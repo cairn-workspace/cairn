@@ -1,7 +1,11 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENT_BROWSER_OWNER_CONTROL_REFUSED, fenceMachineToolText } from '@cairn/shared';
+import {
+  AGENT_BROWSER_OWNER_CONTROL_REFUSED,
+  fenceMachineToolText,
+  TOOL_NAMES,
+} from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { AgentBrowserInstall } from '../src/browser/agent-browser.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
@@ -37,7 +41,7 @@ function serviceOf(overrides: Partial<Parameters<typeof createMachineToolService
 }
 
 describe('machine tool service (agent-browser + cua-driver unified tools)', () => {
-  test('lists browser tools alongside cua-driver desktop tools and never exposes bring_to_front or move_cursor', () => {
+  test('lists browser tools alongside cua-driver desktop tools, exposes bring_to_front, and never exposes move_cursor', () => {
     const ready = serviceOf().service.list();
     const names = ready.map((tool) => tool.name);
     expect(names).toEqual(
@@ -60,9 +64,11 @@ describe('machine tool service (agent-browser + cua-driver unified tools)', () =
         'run_script',
         'verify_state',
         'get_cursor_position',
+        'start_recording',
+        'stop_recording',
       ]),
     );
-    expect(names).not.toContain('bring_to_front');
+    expect(names).toContain('bring_to_front');
     expect(names).not.toContain('move_cursor');
     expect(ready.every((tool) => tool.ready)).toBe(true);
 
@@ -360,6 +366,7 @@ rl.on('line', (line) => {
       reason: 'owner_holds_control',
       message: AGENT_BROWSER_OWNER_CONTROL_REFUSED,
     });
+    expect(AGENT_BROWSER_OWNER_CONTROL_REFUSED).not.toContain(TOOL_NAMES.requestTakeover);
   });
 
   test('hostTools exposes only ready tools and converts a tool failure into an Error', async () => {
@@ -381,5 +388,17 @@ rl.on('line', (line) => {
     await expect(ready[0]?.invoke({ url: 'https://example.com' })).resolves.toContain(
       '> browser result',
     );
+  });
+
+  test('opening a page is reported right away so its screen can be shown', async () => {
+    const onChange = vi.fn();
+    const { service } = serviceOf({ autoInstall: false });
+    service.startProvisioning?.({ onChange });
+    const ctx = { scopeKey: 'browser:worker-1', signal: new AbortController().signal };
+    onChange.mockClear();
+    await service.call('browser_snapshot', {}, ctx);
+    expect(onChange).not.toHaveBeenCalled();
+    await service.call('browser_navigate', { url: 'https://example.com' }, ctx);
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });

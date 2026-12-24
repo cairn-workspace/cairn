@@ -10,6 +10,7 @@ export * from './desktop-release-constants.js';
 export * from './desktop-shell-release.js';
 
 export const DESKTOP_SHELL_USER_AGENT = 'CairnDesktop/mac';
+export const WINDOWS_DESKTOP_SHELL_USER_AGENT = 'CairnDesktop/windows';
 export const DESKTOP_BRIDGE_VERSION = 1;
 export const MIN_SUPPORTED_BRIDGE_VERSION = 1;
 
@@ -76,7 +77,6 @@ export function resolveUpdateFeedBase(
   };
 }
 
-// Commands a desktop app's menu bar or tray sends to the page (apps/web/src/keymap/bindings.ts runs each one).
 const DESKTOP_MENU_COMMANDS = [
   'settings',
   'new-task',

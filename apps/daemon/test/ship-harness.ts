@@ -1,9 +1,12 @@
+import { fakeLogger } from './fake-logger.js';
+
+export { fakeLogger };
+
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { commitEnv, runGitOk } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import type {
@@ -20,27 +23,6 @@ export const DEV_AUTO_UPDATE = {
   state: 'unsupported',
   reason: 'development',
 } as const;
-
-export function fakeLogger(): DaemonLogger & { lines: string[] } {
-  const lines: string[] = [];
-  const push = (msg: string) => lines.push(msg);
-  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
-  return {
-    lines,
-    raw: push,
-    prefixed,
-    supervisor: (m) => prefixed('supervisor', m),
-    machine: (m) => prefixed('machine', m),
-    step: (m) => prefixed('step', m),
-    workspace: (m) => prefixed('workspace', m),
-    recover: (m) => prefixed('recover', m),
-    wake: (m) => prefixed('wake', m),
-    mcp: (m) => prefixed('mcp', m),
-    skills: (m) => prefixed('skills', m),
-    gate: (m) => prefixed('gate', m),
-    trust: (m) => prefixed('trust', m),
-  };
-}
 
 export function gitReceiptOutputs(
   appendBodies: readonly StreamAppendRequest[],
@@ -241,7 +223,6 @@ export async function runFrames(
       name: 'ship-runner',
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 5_000,
     },
     paths,
@@ -250,7 +231,7 @@ export async function runFrames(
     release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
     probeCapabilities: async () => ({}),
     fetchImpl,
-    freeDiskMb: () => 50_000,
+    measureDisk: () => ({ freeMb: 50_000 }),
     worker: {
       initialBackoffMs: 10,
       maxBackoffMs: 20,

@@ -34,7 +34,6 @@ function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<type
     workspacesDir: paths.workspacesDir,
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 1_000,
   };
   return { config, home, paths };
@@ -86,8 +85,9 @@ describe('worker HostTools', () => {
     expect(tools.map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
+      'web_search',
       'attach_file',
-      'attachment',
+      'read_attachment',
       'read_mention',
       'get_secret',
     ]);
@@ -351,7 +351,7 @@ describe('worker HostTools', () => {
         content: 'hello',
       });
     });
-    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_attachment');
 
     expect(tool.alwaysLoad).toBe(true);
     const result = await tool.invoke({ attachmentId: 'att-1', sessionId: 'other', runEpoch: 99 });
@@ -381,7 +381,7 @@ describe('worker HostTools', () => {
         content: 'iVBORw0=',
       }),
     );
-    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_attachment');
 
     const result = await tool.invoke({ attachmentId: 'img-1' });
 

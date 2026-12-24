@@ -5,7 +5,7 @@ description: An open-source agent harness that gets better at your work, and how
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Cairn is an open-source agent harness for your own machines: a desktop app for macOS, Windows x64 and Linux x64, with a self-hosted server path for extra machines. You tell one Coordinator what you want, in one conversation. It opens a thread for each piece of work, the thread runs on your own machine with your own model subscription, and it comes back to you only when a decision is yours. Over time it gets better at your work.
+Cairn is an open-source agent harness for your own machines: a desktop app for macOS (Apple silicon) and Windows x64, with a self-hosted server path that also runs on Linux. You tell one Coordinator what you want, in one conversation. It opens a thread for each piece of work, the thread runs on your own machine with your own model subscription, and it comes back to you only when a decision is yours. Over time it gets better at your work.
 
 - **It remembers what you correct.** A correction worth keeping becomes memory, brought back when it matters; a failed run writes its lessons into the next attempt.
 - **A repeated mistake becomes a check.** When the same mistake comes back, the agent points at the rule and offers to add a repository check as a task; it never installs one unasked.
@@ -17,11 +17,11 @@ Cairn is for one person. You run your own copy; someone else who wants it runs t
 
 | Piece | What it is | Where it runs |
 |---|---|---|
-| **Server** | The web app you open in a browser, the Coordinator and the database. One per person. | Any machine you browse from, or an always-on host. Data lives in `~/.cairn`. |
-| **Runner** | The `cairn` daemon that claims work and runs threads, each in its own git worktree. | Every machine where agents should work. The server's machine can be a Runner too. |
-| **Model source** | Your own subscription or API key: Claude Code, ChatGPT / Codex, or an API key from a provider. | Connect your ChatGPT subscription with Cairn's device login, or add a subscription token or API key under **Settings → Model**. ChatGPT/Codex tasks use bundled pi. Today Cairn resells no compute. |
+| **Server** | The web app you open in a browser, the Coordinator and the database. One per person. | Any machine you browse from, or an always-on host. See [where your data lives](/docs/install/#where-your-data-lives). |
+| **Runner** | The program that takes tasks and runs each one in its own copy of the repository. | Every machine where agents should work. The server's machine can be a Runner too. |
+| **Model source** | Your own subscription or API key, such as ChatGPT, Claude, or a key from a provider. Cairn sells no model use. | At the provider. You connect it under **Settings → Model**. |
 
-You need all three before the Coordinator can answer. The pages below walk through them in order.
+You need all three before the Coordinator can answer. The desktop app brings the first two; you add the model.
 
 ## Getting started
 
@@ -32,9 +32,25 @@ You need all three before the Coordinator can answer. The pages below walk throu
   <LinkCard title="Your first task" description="Say what you want and follow it to a result." href="/docs/first-task/" />
 </CardGrid>
 
+## What you can do with it
+
+| To do this | Read |
+|---|---|
+| Give work, answer questions, approve actions | [The Coordinator](/docs/coordinator/) |
+| Follow, correct and merge work | [Tasks](/docs/tasks/) |
+| Set up repositories and their rules | [Projects](/docs/projects/) |
+| Repeat work on a schedule | [Schedules](/docs/schedules/) |
+| Teach it your preferences and methods | [Memory](/docs/memory/), [Skills](/docs/skills/) |
+| Connect GitHub, Linear and other services | [Apps](/docs/apps/), [Secrets](/docs/secrets/) |
+| Let it use a browser or a computer | [Browser and computers](/docs/computers/) |
+| Use it from your phone or a chat app | [Remote access](/docs/remote-access/), [Chat apps](/docs/chat-apps/) |
+| Use Claude Code and other agents | [Agents, accounts and models](/docs/runtimes/) |
+| Look something up | [Settings](/docs/settings/), [Command line](/docs/cli/), [Configuration](/docs/configuration/), [Shortcuts](/docs/shortcuts/) |
+| Understand the internals | [Architecture overview](/docs/architecture/), [Decision records (ADRs)](/docs/adr/) |
+
 ## What is planned, not shipped
 
-- **Your own affairs.** Mail, calendar and job search as a project with no repository, where agents read, sort and draft, and sending and submitting wait for you. Not available yet.
+- **Your own affairs.** Ready-made help with mail, calendar and job search, where agents read, sort and draft, and sending waits for you. A project can already have no repository, and you can connect services under [Apps](/docs/apps/).
 - **Showcase recordings.** End-to-end recordings of real work, with the pull requests and numbers you can trace.
 
 ## It is not the right fit if you want

@@ -9,7 +9,7 @@ import {
   toolResultValue,
   unwrapCairnToolCall,
 } from '@cairn/shared';
-import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
@@ -30,6 +30,7 @@ import {
 } from './coordinator-inputs.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
 import { signalCoordinator } from './coordinator-signal.js';
+import { requireWritableThread } from './helpers.js';
 
 /**
  * The legacy chief `step` table is retired. Coordinator turns now live as `coordinator_input`
@@ -93,10 +94,48 @@ function inputToStepRow(
   };
 }
 
-function liveChiefSteps(db: Db, threadId: string): StepRow[] {
+export function liveChiefSteps(db: Db, threadId: string): StepRow[] {
   return liveCoordinatorInputs(db, threadId).map(({ input, active, claimedAt }) =>
     inputToStepRow(input, active, claimedAt),
   );
+}
+
+export function placeWaitedMessagesLast(
+  deps: { db: Db; convHub?: ConversationStreamHub },
+  threadId: string,
+  ownerMessageIds: readonly string[],
+): void {
+  const waited = deps.db
+    .select()
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        inArray(chiefMessage.id, [...ownerMessageIds]),
+        eq(chiefMessage.delivery, 'queue'),
+      ),
+    )
+    .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+    .all();
+  const newest = deps.db
+    .select({ at: max(chiefMessage.createdAt) })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, threadId))
+    .get()?.at;
+  let createdAt = Math.max(nowMs(), newest ?? 0);
+  for (const message of waited) {
+    createdAt += 1;
+    deps.db.update(chiefMessage).set({ createdAt }).where(eq(chiefMessage.id, message.id)).run();
+    deps.convHub?.publishMessage(threadId, {
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      createdAt,
+      projectId: message.projectId,
+      clientMessageId: message.clientMessageId,
+      origin: message.origin,
+    });
+  }
 }
 
 export function hasRunningChiefTurn(db: Db, threadId: string): boolean {
@@ -249,7 +288,8 @@ export async function withdrawChiefMessage(
   threadId: string,
   messageId: string,
 ): Promise<{ ok: true }> {
-  requireThread(deps.db, teamId, threadId);
+  const thread = requireThread(deps.db, teamId, threadId);
+  requireWritableThread(deps.db, thread);
   requireUserMessage(deps.db, threadId, messageId);
   const row = liveChiefSteps(deps.db, threadId).find((live) =>
     stepOwners(live).includes(messageId),
@@ -282,8 +322,10 @@ export function steerChiefMessage(
   teamId: string,
   threadId: string,
   messageId: string,
+  how: 'steer' | 'interrupt',
 ): { steered: boolean } {
-  requireThread(deps.db, teamId, threadId);
+  const thread = requireThread(deps.db, teamId, threadId);
+  requireWritableThread(deps.db, thread);
   requireUserMessage(deps.db, threadId, messageId);
   const live = liveChiefSteps(deps.db, threadId);
   const running = live.find((row) => row.status === 'claimed');
@@ -292,7 +334,7 @@ export function steerChiefMessage(
   if (waiting === undefined) return { steered: false };
   // A newly queued owner turn has to become a steer of the running turn before the
   // runtime's steer drain can see it; `pullCoordinatorInput` only admits `steer` rows.
-  steerQueuedCoordinatorTurns(deps.db, threadId, running.id);
+  steerQueuedCoordinatorTurns(deps.db, threadId, running.id, { messageId, how });
   signalCoordinator(threadId, 'steer');
   return { steered: true };
 }
@@ -517,17 +559,22 @@ export function endChiefStepAsStopped(
   deps.db.transaction(() => {
     releaseInput(deps.db, head.id);
   });
+  const anotherTurnClaimed =
+    head.status !== 'claimed' &&
+    liveChiefSteps(deps.db, threadId).some((row) => row.status === 'claimed');
   // A claimed in-server turn is delegated to the runtime stop signal; keep activeRun pinned
   // until the runtime settles it. Queued inputs are removed immediately and can settle now.
-  if (head.status !== 'claimed') settleChiefActiveRun(deps.db, threadId);
+  if (head.status !== 'claimed' && !anotherTurnClaimed) settleChiefActiveRun(deps.db, threadId);
   recordChiefStop(deps, head);
   // Signal after the stop row is committed: a running turn answers the signal by
   // reading `fetchStop`, which looks for this row.
-  signalCoordinator(threadId, 'stop');
-  cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, {
-    includeParked: true,
-    cancelKind: 'turn_ended',
-  });
+  if (!anotherTurnClaimed) {
+    signalCoordinator(threadId, 'stop');
+    cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, {
+      includeParked: true,
+      cancelKind: 'turn_ended',
+    });
+  }
   runAfterCommit(deps, 'imTurnFinished', () =>
     imTurnFinished({ ...head, status: 'stopped' }, deps.db),
   );

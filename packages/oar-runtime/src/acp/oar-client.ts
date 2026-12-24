@@ -30,9 +30,9 @@ import {
   acpConfigPath,
   acpConfigVersion,
   loadAcpConfig,
+  resolveAutoDetectPresetCommand,
   resolveEffectiveAcpAgents,
 } from './config.js';
-import { resolveAcpSpawnCommand } from './platform.js';
 import type { AcpStreamRecordPart } from './translate.js';
 
 interface AcpHeldInput extends HeldInput {
@@ -126,20 +126,31 @@ function serializeToolInput(rawInput: unknown): string | undefined {
   }
 }
 
+function pushTextBlocks(blocks: unknown, out: ToolOutputPart[]): void {
+  if (!Array.isArray(blocks)) return;
+  for (const block of blocks) {
+    if (typeof block !== 'object' || block === null) continue;
+    const rec = block as Record<string, unknown>;
+    const content =
+      typeof rec.content === 'object' && rec.content !== null
+        ? (rec.content as Record<string, unknown>)
+        : rec;
+    if (content.type === 'text' && typeof content.text === 'string') {
+      out.push({ type: 'text', text: content.text });
+    }
+  }
+}
+
 function extractToolOutputParts(payload: Record<string, unknown>): ToolOutputPart[] {
   const out: ToolOutputPart[] = [];
-  if (Array.isArray(payload.content)) {
-    for (const block of payload.content) {
-      if (typeof block !== 'object' || block === null) continue;
-      const rec = block as Record<string, unknown>;
-      const content =
-        typeof rec.content === 'object' && rec.content !== null
-          ? (rec.content as Record<string, unknown>)
-          : rec;
-      if (content.type === 'text' && typeof content.text === 'string') {
-        out.push({ type: 'text', text: content.text });
-      }
-    }
+  pushTextBlocks(payload.content, out);
+  if (
+    out.length === 0 &&
+    typeof payload.rawOutput === 'object' &&
+    payload.rawOutput !== null &&
+    !Array.isArray(payload.rawOutput)
+  ) {
+    pushTextBlocks((payload.rawOutput as Record<string, unknown>).content, out);
   }
   if (out.length === 0 && payload.rawOutput !== undefined) {
     const serialized = serializeToolInput(payload.rawOutput);
@@ -444,13 +455,16 @@ async function openKernelAcpSession(
   return built.session;
 }
 
-export function createAcpOarClient(
-  runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
-): OarRuntimeClient {
+export function createAcpOarClient(runtime: HomeAcpRuntime): OarRuntimeClient {
+  const usableAgent = async () =>
+    (await runtime.catalog()).agents.find((entry) => entry.status === 'available');
   return {
     async probeInstallation(): Promise<InstallationSnapshot> {
-      const { agents } = await runtime.catalog();
-      const usable = agents.find((entry) => entry.status === 'available');
+      let usable = await usableAgent();
+      if (usable === undefined) {
+        runtime.invalidate();
+        usable = await usableAgent();
+      }
       if (usable === undefined) return { kind: 'not_found' };
       return {
         kind: 'available',
@@ -465,9 +479,7 @@ export function createAcpOarClient(
   };
 }
 
-export function createAcpOarRuntime(
-  runtime: Pick<AcpSessionRuntime, 'catalog' | 'openSession'>,
-): Runtime {
+export function createAcpOarRuntime(runtime: HomeAcpRuntime): Runtime {
   const client = createAcpOarClient(runtime);
   return defineRuntime({
     id: 'acp',
@@ -498,9 +510,10 @@ export type HomeAcpRuntime = Pick<AcpSessionRuntime, 'catalog' | 'openSession' |
 function autoDetectVersionFingerprint(opts: HomeAcpRuntimeOptions): string {
   if (opts.autoDetect === false) return 'off';
   return ACP_AUTO_DETECT_PRESETS.map((preset) => {
-    const resolved = opts.resolveCommand
-      ? opts.resolveCommand(preset.command, preset.args)
-      : (resolveAcpSpawnCommand(preset.command, preset.args)?.resolvedPath ?? null);
+    const resolved = resolveAutoDetectPresetCommand(
+      preset,
+      opts.resolveCommand !== undefined ? { resolveCommand: opts.resolveCommand } : {},
+    );
     return `${preset.id}:${resolved ?? 'absent'}`;
   }).join('|');
 }

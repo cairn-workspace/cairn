@@ -8,7 +8,8 @@ import { describe, expect, test } from 'vitest';
 import {
   buildOarRunnerPresenceCapabilities,
   probeComputerName,
-} from '../src/machine-oar-runner.js';
+  probeOsDistribution,
+} from '../src/machine-oar-runner/capabilities.js';
 
 describe('OAR runner presence capabilities', () => {
   test('reports OS platform, arch, hostname, hardware and current runner protocol version', () => {
@@ -79,5 +80,38 @@ describe('OAR runner presence capabilities', () => {
         throw new Error('scutil missing');
       }),
     ).toBeUndefined();
+  });
+
+  test('detects Linux osDistribution from /etc/os-release and omits it when missing or malformed', () => {
+    expect(probeOsDistribution('linux', () => 'ID=ubuntu\nPRETTY_NAME="Ubuntu 24.04 LTS"\n')).toBe(
+      'ubuntu',
+    );
+    expect(probeOsDistribution('linux', () => 'ID="arch"\nNAME="Arch Linux"\n')).toBe('arch');
+    expect(probeOsDistribution('linux', () => 'ID=debian\n')).toBe('debian');
+    expect(probeOsDistribution('linux', () => 'ID=fedora\n')).toBe('fedora');
+    expect(probeOsDistribution('darwin', () => 'ID=ubuntu\n')).toBeUndefined();
+    expect(
+      probeOsDistribution('linux', () => {
+        throw new Error('ENOENT');
+      }),
+    ).toBeUndefined();
+    expect(probeOsDistribution('linux', () => 'ID="invalid distro"\n')).toBeUndefined();
+    const raw = buildOarRunnerPresenceCapabilities(
+      {
+        osDistribution: probeOsDistribution('linux', () => 'ID=ubuntu\n'),
+        disk: { freeMb: 40_960, floorMb: 2_048, blocked: false, reclaimed: 0 },
+        runtimes: {},
+        release: {
+          version: null,
+          autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
+        },
+        machineTools: undefined,
+        desktop: undefined,
+      },
+      { platform: 'linux', arch: 'x64', host: 'ubuntu-box' },
+    );
+    expect(mergeReportedCapabilities(null, parseReportedCapabilities(raw)!).osDistribution).toBe(
+      'ubuntu',
+    );
   });
 });

@@ -12,6 +12,7 @@ import {
 import type { AskUserAnswer } from '../records/message.js';
 
 export interface LocalApiCommandIo {
+  command: string;
   env: NodeJS.ProcessEnv;
   stdin?: Readable;
   writeOut(text: string): void;
@@ -19,16 +20,19 @@ export interface LocalApiCommandIo {
 }
 
 const EXIT = { done: 0, failed: 1, usage: 2, unreachable: 5 } as const;
+const LOCAL_API_TIMEOUT_MS = 30_000;
 
-const USAGE = `Usage:
-  cairn local-api status [--json]
-  cairn local-api projects [--json]
-  cairn local-api schedules [--json]
-  cairn local-api send <text|-> [--thread <id>] [--project <id>] [--id <key>] [--tz <tz>] [--json]
-  cairn local-api schedule-run <scheduleId> [--json]
-  cairn local-api pending [--json]
-  cairn local-api answer <questionId> <answer...> [--json]
-  cairn local-api respond <requestId> <accept|decline> [--json]`;
+function localApiUsage(command: string): string {
+  return `Usage:
+  ${command} local-api status [--json]
+  ${command} local-api projects [--json]
+  ${command} local-api schedules [--json]
+  ${command} local-api send <text|-> [--thread <id>] [--project <id>] [--id <key>] [--tz <tz>] [--json]
+  ${command} local-api schedule-run <scheduleId> [--json]
+  ${command} local-api pending [--json]
+  ${command} local-api answer <questionId> <answer...> [--json]
+  ${command} local-api respond <requestId> <accept|decline> [--json]`;
+}
 
 class CliError extends Error {
   constructor(
@@ -82,7 +86,7 @@ async function requestLocalApi<T>(
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(LOCAL_API_TIMEOUT_MS),
     });
   } catch {
     throw new CliError(`Local scripts API did not answer at ${target.url}.`, EXIT.unreachable);
@@ -202,15 +206,16 @@ async function execute(
   flags: Map<string, string | true>,
   io: LocalApiCommandIo,
 ): Promise<{ data: unknown; text: string }> {
+  const usage = localApiUsage(io.command);
   const [sub, ...rest] = positional;
   if (!sub || flags.has('--help') || flags.has('-h')) {
-    throw new CliError(USAGE, sub ? EXIT.done : EXIT.usage);
+    throw new CliError(usage, sub ? EXIT.done : EXIT.usage);
   }
   const target = await readConnection(localApiStateDir(io.env));
 
   switch (sub) {
     case 'status': {
-      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (rest.length > 0) throw new CliError(usage, EXIT.usage);
       const data = await requestLocalApi<{ ok: boolean; teamId: string; port: number }>(
         target,
         'GET',
@@ -219,7 +224,7 @@ async function execute(
       return { data, text: `Running at ${target.url} (team ${data.teamId})` };
     }
     case 'projects': {
-      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (rest.length > 0) throw new CliError(usage, EXIT.usage);
       const projects = await requestLocalApi<Array<{ id: string; name: string }>>(
         target,
         'GET',
@@ -231,7 +236,7 @@ async function execute(
       };
     }
     case 'schedules': {
-      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (rest.length > 0) throw new CliError(usage, EXIT.usage);
       const schedules = await requestLocalApi<
         Array<{ id: string; kind: string; enabled: boolean; prompt: string }>
       >(target, 'GET', '/v1/schedules');
@@ -247,7 +252,7 @@ async function execute(
     }
     case 'send': {
       const [rawText, ...extra] = rest;
-      if (!rawText || extra.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (!rawText || extra.length > 0) throw new CliError(usage, EXIT.usage);
       const text = rawText === '-' ? await readStdinText(io.stdin) : rawText;
       const threadId = flags.get('--thread');
       const projectId = flags.get('--project');
@@ -273,7 +278,7 @@ async function execute(
     }
     case 'schedule-run': {
       const [scheduleId, ...extra] = rest;
-      if (!scheduleId || extra.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (!scheduleId || extra.length > 0) throw new CliError(usage, EXIT.usage);
       const data = await requestLocalApi<{ ok: boolean; schedule: { id: string } }>(
         target,
         'POST',
@@ -282,7 +287,7 @@ async function execute(
       return { data, text: `Triggered schedule ${data.schedule.id}` };
     }
     case 'pending': {
-      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (rest.length > 0) throw new CliError(usage, EXIT.usage);
       const data = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
       const lines = [
         ...data.questions.map(
@@ -301,7 +306,7 @@ async function execute(
     }
     case 'answer': {
       const [questionId, ...answerArgs] = rest;
-      if (!questionId || answerArgs.length === 0) throw new CliError(USAGE, EXIT.usage);
+      if (!questionId || answerArgs.length === 0) throw new CliError(usage, EXIT.usage);
       const pending = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
       const answers = buildAnswers(pending, questionId, answerArgs);
       const data = await requestLocalApi<{ ok: boolean }>(
@@ -314,7 +319,7 @@ async function execute(
     }
     case 'respond': {
       const [requestId, decision, ...extra] = rest;
-      if (!requestId || !decision || extra.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (!requestId || !decision || extra.length > 0) throw new CliError(usage, EXIT.usage);
       if (
         decision !== 'accept' &&
         decision !== 'decline' &&
@@ -332,7 +337,7 @@ async function execute(
       return { data, text: `Approval ${requestId}: ${data.status}` };
     }
     default:
-      throw new CliError(USAGE, EXIT.usage);
+      throw new CliError(usage, EXIT.usage);
   }
 }
 

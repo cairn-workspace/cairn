@@ -1,0 +1,65 @@
+---
+title: Remote access and notifications
+description: Open Cairn from your phone or another computer, sign devices in and out, and choose when you are notified.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+Your server listens only on its own computer until you give it another route. The recommended one is Tailscale: a private network between your own devices, with no public address.
+
+## Who can open Cairn
+
+| Where the browser is | How it signs in |
+|---|---|
+| The desktop app | Signed in already. |
+| A browser on the server's own computer | Signed in already, on every system. |
+| Any other phone or computer, including one on your Tailscale network | A pairing code, or the sign-in password. |
+
+A server started with `CAIRN_REQUIRE_TOKEN`, as in Docker, asks every browser to sign in.
+
+## Set up a phone
+
+<Steps>
+
+1. Install Tailscale on the server's computer and on the phone, and sign both in to the same account.
+2. On the server's computer, run `tailscale serve --bg http://127.0.0.1:8787`. With the desktop app, use the address shown under **Access addresses** instead of port 8787.
+3. In Cairn, open **Settings → Remote access** and scan the code under **Pair a new device** with the phone's camera. **Copy link** works too.
+4. On iPhone, install the native Cairn app via [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) (`iloader` over USB once, enable **Developer Mode** and reboot, then refresh on Wi-Fi with `LocalDevVPN`). Use [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) or the RoutineHub `@dlshad` **SideStore refresh** shortcut for hands-free 7-day refreshes. Free Apple IDs do not support APNs push notifications — use Slack or WeChat for instant approval alerts.
+
+</Steps>
+
+A pairing code is valid for 5 minutes and works once. Open the page again for a new one.
+
+<Aside type="caution">
+A paired device can use your whole Cairn: read conversations, start tasks, change settings. Pair only your own devices.
+</Aside>
+
+## Sign-in password
+
+Set one under **Sign-in password** on the same page. It needs at least 8 characters. If you are locked out, run `cairn password` on the server's computer; it prints a new random password.
+
+## Remove a device
+
+**Signed-in devices** lists each paired device and when it was last active. **Revoke** signs it out at once; it has to be paired again to return. Do this if you lose a phone.
+
+## Turn on push notifications
+
+Open **Settings → Account → Push notifications** on the device that should be notified, choose **Turn on lock-screen push** and allow notifications.
+
+- **A question for you** is sent right away.
+- **Everything else**, such as finished or failed work, is collected and sent twice a day, at 09:00 and 18:00 server time. Change the times with `CAIRN_PUSH_DIGEST_TIMES`.
+- While you have Cairn open and are using it, that device gets no push.
+
+For links in notifications to open the right address on a server you run yourself, set `CAIRN_WEB_ORIGIN` to the `https://` address your phone uses. See [Configuration](/docs/configuration/).
+
+## If it does not work
+
+| Problem | Check |
+|---|---|
+| The phone cannot open the page | Tailscale is connected on both devices, the computer is awake, and `tailscale serve status` lists Cairn. |
+| **Your phone cannot connect to this computer yet** | The computer is on neither a local network nor Tailscale. Join one, then choose **Check again**. |
+| The pairing code is refused | It expired or was used. Get a new one. |
+| Notifications are blocked by the browser | Allow them in the browser's settings for this site. |
+| No push on an iPhone | Open Cairn from the home screen icon, not a Safari tab. Push also needs `https://`. |
+
+More detail is in [Access Cairn from your phone](/guides/setup-tailscale-mobile-access/).

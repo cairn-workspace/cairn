@@ -8,17 +8,17 @@ geo:
   sources:
     - site/src/content/docs/docs/faq.mdx
     - site/src/content/docs/docs/runner.mdx
-    - apps/tauri/package.json
+    - apps/nsh/nsh.json
   verifiedVersion: desktop-v0.1.790
   verifiedDate: 2026-11-27
 head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix a Cairn Runner going offline after Mac sleep or SSH logout?","acceptedAnswer":{"@type":"Answer","text":"On a Mac, prevent automatic sleep in macOS Energy settings or keep the Cairn desktop app running in the menu bar without quitting. On Linux, cairn start installs the Runner as a systemd user service that comes back after logout and reboot; run cairn start once on a Runner installed before that change."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix a Cairn Runner going offline after Mac sleep or SSH logout?","acceptedAnswer":{"@type":"Answer","text":"On a Mac, prevent automatic sleep in macOS Energy settings or keep the Cairn desktop app running in the menu bar without quitting. On Linux, cairn-runner start installs the Runner as a systemd user service that comes back after logout and reboot; run cairn-runner start once on a Runner installed before that change."}}]}'
 ---
 
-A Cairn Runner goes **Offline** after Mac sleep or SSH logout because macOS suspends background execution when asleep, and on Linux a Runner started by an older `cairn start`, or one without a systemd user manager, exits when your login session ends. Because enrollment credentials stay saved in `machine.json`, you never have to re-approve the machine—you only need to keep the host awake or use a persistent service.
+A Cairn Runner goes **Offline** after Mac sleep or SSH logout because macOS suspends background execution when asleep, and on Linux a Runner started by an older `cairn-runner start`, or one without a systemd user manager, exits when your login session ends. Because enrollment credentials stay saved in `machine.json`, you never have to re-approve the machine—you only need to keep the host awake or use a persistent service.
 
 ## On macOS (Mac desktop app)
 
@@ -28,12 +28,12 @@ A Cairn Runner goes **Offline** after Mac sleep or SSH logout because macOS susp
 
 ## On Linux (standalone CLI Runner)
 
-`cairn start` installs the Runner as a systemd user service with lingering, so it comes back after an SSH logout, a reboot or a crash. A Runner started by an older version runs until the next logout; run this once to move it under the service:
+`cairn-runner start` installs the Runner as a systemd user service with lingering, so it comes back after an SSH logout, a reboot or a crash. A Runner started by an older version runs until the next logout; run this once to move it under the service:
 
 ```sh
-cairn restart
+cairn-runner restart
 ```
 
-`cairn status` shows `Service: cairn-daemon.service (active, starts after a reboot)` when it is set up. See [Keep a Linux Runner online with systemd](/guides/keep-linux-runner-online-systemd/) for containers and hosts without systemd.
+`cairn-runner status` shows `Service: cairn-daemon.service (active, starts after a reboot)` when it is set up. See [Keep a Linux Runner online with systemd](/guides/keep-linux-runner-online-systemd/) for containers and hosts without systemd.
 
 Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.

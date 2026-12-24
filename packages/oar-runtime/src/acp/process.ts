@@ -134,6 +134,7 @@ export class AcpProcess {
   private exitInfo: AcpExitInfo | undefined;
   private exitResolved = false;
   private readonly exitPromise: Promise<AcpExitInfo>;
+  private disposePromise: Promise<AcpExitInfo> | undefined;
 
   constructor(spec: AcpSpawnSpec, handlers: AcpProcessHandlers = {}) {
     this.spec = spec;
@@ -272,7 +273,18 @@ export class AcpProcess {
     const writeSafely = (write: () => void): void => {
       try {
         write();
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+            ? err.code
+            : undefined;
+        if (code !== 'EPIPE' && code !== 'ERR_STREAM_DESTROYED') {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.warn(
+            `[oar-runtime/acp-process] write agent response (${request.method}) failed: ${msg}`,
+          );
+        }
+      }
     };
     const handler = this.handlers.onRequest;
     if (handler === undefined) {
@@ -363,12 +375,15 @@ export class AcpProcess {
   }
 
   async dispose(graceMs = 3000): Promise<AcpExitInfo> {
-    if (!this.exitResolved) {
+    if (this.exitResolved) return this.exitInfo ?? { code: null, signal: null };
+    if (this.disposePromise !== undefined) return this.disposePromise;
+    this.disposePromise = (async () => {
       await terminateChildProcessTree(this.child, graceMs, {
         isExited: () => this.exitResolved,
         onExited: this.exitPromise,
       });
-    }
-    return this.exitInfo ?? { code: null, signal: null };
+      return this.exitInfo ?? { code: null, signal: null };
+    })();
+    return this.disposePromise;
   }
 }

@@ -1,0 +1,1 @@
+ALTER TABLE `mcp_connector` ADD `iconUrl` text;

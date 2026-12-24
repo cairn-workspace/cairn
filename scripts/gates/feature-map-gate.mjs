@@ -8,11 +8,7 @@ export function evaluateFeatureMap(cwd) {
   const uncovered = map.features
     .filter((f) => {
       const c = f?.checks ?? {};
-      const total =
-        (c.e2e?.length ?? 0) +
-        (c.eval?.length ?? 0) +
-        (c.journeys?.length ?? 0) +
-        (c.vp?.length ?? 0);
+      const total = (c.eval?.length ?? 0) + (c.vp?.length ?? 0) + (c.unit?.length ?? 0);
       return total === 0;
     })
     .map((f) => f.id);

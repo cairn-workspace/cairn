@@ -3,7 +3,6 @@ import { join, resolve } from 'node:path';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import type {
@@ -12,32 +11,12 @@ import type {
   OarWorkerRunResult,
 } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
+import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
 const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;
-
-function fakeLogger(): DaemonLogger & { lines: string[] } {
-  const lines: string[] = [];
-  const push = (msg: string) => lines.push(msg);
-  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
-  return {
-    lines,
-    raw: push,
-    prefixed,
-    supervisor: (m) => prefixed('supervisor', m),
-    machine: (m) => prefixed('machine', m),
-    step: (m) => prefixed('step', m),
-    workspace: (m) => prefixed('workspace', m),
-    recover: (m) => prefixed('recover', m),
-    wake: (m) => prefixed('wake', m),
-    mcp: (m) => prefixed('mcp', m),
-    skills: (m) => prefixed('skills', m),
-    gate: (m) => prefixed('gate', m),
-    trust: (m) => prefixed('trust', m),
-  };
-}
 
 let tmpRoot: string;
 let home: string;
@@ -287,7 +266,6 @@ async function runFramesThroughRunner(
       name: 'wt-runner',
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 5_000,
     },
     paths,
@@ -296,7 +274,7 @@ async function runFramesThroughRunner(
     release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
     probeCapabilities: async () => ({}),
     fetchImpl,
-    freeDiskMb: () => 50_000,
+    measureDisk: () => ({ freeMb: 50_000 }),
     worker: {
       initialBackoffMs: 10,
       maxBackoffMs: 20,
@@ -544,9 +522,22 @@ describe('OAR worker runner worktree preparation', () => {
     );
 
     const appended = appendBodies.flatMap((body) => body.records);
-    expect(appended).toHaveLength(2);
-    expect(appended[0]?.oarSeq).toBe(4);
-    expect(appended[1]).toMatchObject({ oarSeq: 5, kind: 'error' });
+    expect(appended).toHaveLength(3);
+    expect(appended[0]).toMatchObject({
+      oarSeq: 4,
+      kind: 'tool',
+      payload: {
+        name: 'workspace_checkout',
+        output: {
+          branch: `cairn/task-${missingSession}`,
+          baseBranch: 'main',
+          cwd: null,
+          status: 'failed',
+        },
+      },
+    });
+    expect(appended[1]?.oarSeq).toBe(5);
+    expect(appended[2]).toMatchObject({ oarSeq: 6, kind: 'error' });
     expect(gitReceiptOutputs(appendBodies)[0]).toMatchObject({
       reason: 'repo_missing',
       pushed: false,
@@ -604,23 +595,39 @@ describe('OAR worker runner worktree preparation', () => {
       pushed: true,
       reason: null,
     });
-    const receiptRecord = appendBodies
-      .flatMap((body) => body.records)
-      .find((record) => {
-        if (
-          record.kind !== 'tool' ||
-          typeof record.payload !== 'object' ||
-          record.payload === null
-        ) {
-          return false;
-        }
-        const output = (record.payload as { output?: unknown }).output;
-        return (
-          typeof output === 'object' &&
-          output !== null &&
-          (output as { branch?: unknown }).branch === branch
-        );
-      });
+    const allRecords = appendBodies.flatMap((body) => body.records);
+    const checkoutRecord = allRecords.find((record) => {
+      if (record.kind !== 'tool' || typeof record.payload !== 'object' || record.payload === null) {
+        return false;
+      }
+      return (record.payload as { name?: unknown }).name === 'workspace_checkout';
+    });
+    expect(checkoutRecord).toMatchObject({
+      oarSeq: 0,
+      kind: 'tool',
+      payload: {
+        name: 'workspace_checkout',
+        output: {
+          branch,
+          baseBranch: 'main',
+          status: 'ok',
+          reason: null,
+        },
+      },
+    });
+    const receiptRecord = allRecords.find((record) => {
+      if (record.kind !== 'tool' || typeof record.payload !== 'object' || record.payload === null) {
+        return false;
+      }
+      const payload = record.payload as { name?: unknown; output?: unknown };
+      if (payload.name !== 'git_receipt') return false;
+      const output = payload.output;
+      return (
+        typeof output === 'object' &&
+        output !== null &&
+        (output as { branch?: unknown }).branch === branch
+      );
+    });
     expect(receiptRecord?.oarSeq).toBe(1);
 
     const ownerBranchHead = (

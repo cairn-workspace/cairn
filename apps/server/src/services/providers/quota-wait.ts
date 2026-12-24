@@ -1,8 +1,10 @@
 import {
   ACCOUNT_VENDOR_NAMES,
+  accountVendorOfHarnessRuntime,
   type ModelRef,
   type QuotaBlock,
   type QuotaWait,
+  SSE_EVENT_TYPES,
   SYSTEM_INPUT,
   type UserRecord,
 } from '@cairn/shared';
@@ -12,18 +14,25 @@ import {
   build,
   chiefMessage,
   machine,
+  project,
   providerCredentialState,
   type QuotaWaitRow,
   session,
   todo,
+  todoRun,
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { meteredDispatchCard, oarMeteredDispatchAction } from '../actions/action-registry.js';
 import { proposalCardId, proposeAction } from '../actions/proposal-store.js';
+import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
+import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
+import {
+  isRunnerVendorAccountUsable,
+  runnerHasUsableVendorAccount,
+} from '../machines/runner-account-eligibility.js';
 import type { VapidKeys } from '../notifications/push.js';
 import {
   oarLifecycleTargetOf,
@@ -42,12 +51,19 @@ import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
+import {
+  isTeamAutomaticAccountSwitchingEnabled,
+  writeCoordinatorQuotaExhaustedNotice,
+} from './account-switch-effects.js';
 import {
   OAR_QUOTA_CONTROL_KIND,
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
+import {
+  buildAccountQuotaRecap,
+  formatQuotaRecapNotificationSnippet,
+} from './quota-usage-recap.js';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
 
@@ -161,13 +177,70 @@ function publishWaitingTask(deps: QuotaWaitDeps, sessionId: string): void {
   if (record !== null) deps.hub.publishTodoDoc(record.teamId, record);
 }
 
+const inFlightReleasesByDb = new WeakMap<Db, Set<string>>();
+
+function inFlightReleasesFor(db: Db): Set<string> {
+  let set = inFlightReleasesByDb.get(db);
+  if (set === undefined) {
+    set = new Set<string>();
+    inFlightReleasesByDb.set(db, set);
+  }
+  return set;
+}
+
+function isSameWaitingSnapshot(
+  current: OarQuotaControl | null,
+  expected: OarQuotaControl,
+): boolean {
+  return (
+    current !== null &&
+    current.state === 'waiting' &&
+    current.updatedAt === expected.updatedAt &&
+    current.quota.attempts === expected.quota.attempts &&
+    current.quota.lastAt === expected.quota.lastAt &&
+    current.quota.providerId === expected.quota.providerId
+  );
+}
+
 function settleControl(deps: QuotaWaitDeps, control: OarQuotaControl): void {
   writeControl(deps, control);
   publishWaitingTask(deps, control.sessionId);
 }
 
+function settleControlIfUnchanged(
+  deps: QuotaWaitDeps,
+  expected: OarQuotaControl,
+  state: 'resumed' | 'switched' | 'cancelled',
+  updatedAt: number,
+): boolean {
+  let settled = false;
+  deps.db.transaction(() => {
+    const latest = readControl(deps, expected.sessionId);
+    if (!isSameWaitingSnapshot(latest, expected)) return;
+    writeControl(deps, { ...expected, state, updatedAt });
+    settled = true;
+  });
+  if (settled) publishWaitingTask(deps, expected.sessionId);
+  return settled;
+}
+
 function sessionRow(deps: QuotaWaitDeps, sessionId: string) {
   return deps.db.select().from(session).where(eq(session.id, sessionId)).get();
+}
+
+function isQuotaWaitIneligibleSession(
+  db: Db,
+  row: typeof session.$inferSelect | undefined,
+  sessionId: string,
+): boolean {
+  if (row === undefined) return true;
+  if (row.status === 'stopping' || isEndedOarSessionStatus(row.status)) return true;
+  if (isSupersededWorkerSession(db, sessionId)) return true;
+  const linkedTodo = db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+  if (linkedTodo?.archivedAt != null) return true;
+  if (isProjectArchived(db, linkedTodo?.projectId ?? row.projectId)) return true;
+  if (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase)) return true;
+  return false;
 }
 
 function markSession(
@@ -233,7 +306,100 @@ function proposeMeteredFallback(
   }
 }
 
-/** Park one OAR worker behind a provider quota window and notify through presence routing. */
+function isProjectArchived(db: Db, projectId: string | null | undefined): boolean {
+  if (projectId == null) return false;
+  const r = db
+    .select({ archivedAt: project.archivedAt })
+    .from(project)
+    .where(eq(project.id, projectId))
+    .get();
+  return r?.archivedAt != null;
+}
+
+function announceQuotaExhausted(
+  deps: QuotaWaitDeps,
+  input: { row: typeof session.$inferSelect; resetsAt: number | null; now: number },
+): string | null {
+  const { row, now } = input;
+  const vendor = accountVendorOfHarnessRuntime(row.runtime);
+  if (vendor === null) return null;
+  try {
+    const owner = row.machineId
+      ? deps.db.select().from(machine).where(eq(machine.id, row.machineId)).get()
+      : undefined;
+    const pool = owner?.capabilities?.accounts?.[vendor];
+    const accounts = pool?.accounts ?? [];
+    const metadata = deps.store?.readSessionMetadata(row.id);
+    const failedId = metadata?.accountId?.trim() || pool?.activeAccountId?.trim() || '';
+    const failed = accounts.find((account) => account.id === failedId);
+    const scope = { vendor, model: metadata?.model };
+    const othersHaveQuota = accounts.some(
+      (account) => account.id !== failedId && isRunnerVendorAccountUsable(account, now, scope),
+    );
+    const resumable =
+      !othersHaveQuota && isTeamAutomaticAccountSwitchingEnabled(deps, row.teamId)
+        ? accounts
+        : failed !== undefined
+          ? [failed]
+          : [];
+    const resets = [
+      input.resetsAt,
+      earliestResumeAt(resumable, now, scope, pool?.activeAccountId ?? null),
+    ].filter((at): at is number => at !== null && at > now);
+    const recap = buildAccountQuotaRecap(deps.db, {
+      teamId: row.teamId,
+      vendor,
+      accountIds:
+        !othersHaveQuota && accounts.length > 0
+          ? accounts.map((account) => account.id)
+          : [failedId],
+      machineRow: owner ?? null,
+      now,
+    });
+    const paused = deps.db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.teamId, row.teamId),
+          eq(session.kind, 'worker'),
+          eq(session.status, 'rate_limited'),
+          eq(session.runtime, row.runtime),
+          row.machineId === null ? isNull(session.machineId) : eq(session.machineId, row.machineId),
+        ),
+      )
+      .all().length;
+    writeCoordinatorQuotaExhaustedNotice(deps, {
+      teamId: row.teamId,
+      ...(owner !== undefined
+        ? { machineId: owner.id, machineName: machineRowDisplayName(owner) }
+        : {}),
+      vendor,
+      ...(othersHaveQuota
+        ? {
+            exhaustedAccountLabel:
+              failed?.label?.trim() || failedId || ACCOUNT_VENDOR_NAMES[vendor],
+          }
+        : {}),
+      pausedTasks: paused,
+      ...(resets.length > 0
+        ? { earliestResetAt: new Date(Math.min(...resets)).toISOString() }
+        : {}),
+      recap,
+      now,
+    });
+    return formatQuotaRecapNotificationSnippet(recap, localeOfTeam(deps.db));
+  } catch (err) {
+    deps
+      .oarWorkers?.()
+      .logger?.warn(
+        { component: 'quota-wait', event: 'quota_recap_failed', sessionId: row.id, err },
+        'quota recap could not be written; the task still waits for quota',
+      );
+    return null;
+  }
+}
+
 export function applyOarQuotaWait(
   deps: QuotaWaitDeps,
   input: {
@@ -247,6 +413,7 @@ export function applyOarQuotaWait(
 ): QuotaWaitApplied | null {
   const row = sessionRow(deps, input.sessionId);
   if (row === undefined || row.teamId !== input.teamId) return null;
+  if (isQuotaWaitIneligibleSession(deps.db, row, input.sessionId)) return null;
   const now = nowMs();
   const prior = readControl(deps, input.sessionId);
   const sameLane = prior?.quota.providerId === input.block.providerId;
@@ -291,6 +458,10 @@ export function applyOarQuotaWait(
     writeControl(deps, control);
   });
   if (attempts === 1) {
+    const recapSnippet =
+      input.block.kind === 'quota'
+        ? announceQuotaExhausted(deps, { row, resetsAt: explicitResetsAt, now })
+        : null;
     routeOarLifecycleOutcome(
       deps,
       oarLifecycleTargetOf(deps.db, {
@@ -300,11 +471,12 @@ export function applyOarQuotaWait(
       }),
       'rate_limited',
       now,
+      recapSnippet,
     );
     proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }
   publishWaitingTask(deps, input.sessionId);
-  deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
+  deps.hub.publish(input.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   return { firstAttempt: attempts === 1 };
 }
 
@@ -456,65 +628,112 @@ async function releaseOne(
   now: number = nowMs(),
   opts?: { liveProbedOnly?: boolean },
 ): Promise<boolean> {
-  const promptOrigin = state === 'resumed' ? SYSTEM_INPUT.quotaResumed : SYSTEM_INPUT.quotaSwitched;
-  const current = readControl(deps, control.sessionId);
-  if (current?.state !== 'waiting') return false;
-  const row = sessionRow(deps, control.sessionId);
-  if (row === undefined) return false;
-  if (row.status !== 'rate_limited' && row.status !== 'parked_offline') return false;
-  const dispatchDeps = deps.oarWorkers?.();
-  if (dispatchDeps === undefined) return false;
+  const inFlight = inFlightReleasesFor(deps.db);
+  if (inFlight.has(control.sessionId)) return false;
+  inFlight.add(control.sessionId);
   try {
-    const outcome = await resumeQuotaParkedWorker(dispatchDeps, {
-      sessionId: row.id,
-      prompt: text,
-      promptOrigin,
-      clientMessageId: `quota-resume-${row.id}-${now}`,
-      now,
-      ...(opts?.liveProbedOnly ? { liveProbedOnly: true } : {}),
-    });
-    if (outcome.kind === 'resumed') {
-      settleControl(deps, { ...current, state, updatedAt: now });
-      return true;
-    }
-    if (outcome.kind === 'still_limited' && !opts?.liveProbedOnly) {
-      const nextProbeAt =
-        outcome.retryAt !== null && outcome.retryAt > now
-          ? outcome.retryAt
-          : now +
-            Math.min(
-              QUOTA_PROBE_BASE_MS * 2 ** Math.min(current.quota.attempts, 5),
-              QUOTA_PROBE_MAX_MS,
-            );
-      settleControl(deps, {
-        ...current,
-        quota: {
-          ...current.quota,
-          lastAt: now,
-          attempts: current.quota.attempts + 1,
-          probeAt: nextProbeAt,
-          userResumeAt: current.userOptedOut === true ? null : nextProbeAt,
-        },
-        updatedAt: now,
-      });
+    const promptOrigin =
+      state === 'resumed' ? SYSTEM_INPUT.quotaResumed : SYSTEM_INPUT.quotaSwitched;
+    const current = readControl(deps, control.sessionId);
+    if (current?.state !== 'waiting') return false;
+    const row = sessionRow(deps, control.sessionId);
+    if (isQuotaWaitStaleForSession(deps, control.sessionId, row)) {
+      settleControlIfUnchanged(deps, current, 'cancelled', nowMs());
       return false;
     }
-    if (
-      outcome.kind === 'offline' &&
-      !opts?.liveProbedOnly &&
-      row.machineId !== null &&
-      deps.machineHub?.isConnected(row.machineId) !== true
-    ) {
-      markSession(deps, control.sessionId, 'parked_offline');
+    if (row === undefined) return false;
+    if (row.status !== 'rate_limited' && row.status !== 'parked_offline') return false;
+    const dispatchDeps = deps.oarWorkers?.();
+    if (dispatchDeps === undefined) return false;
+    try {
+      const outcome = await resumeQuotaParkedWorker(dispatchDeps, {
+        sessionId: row.id,
+        prompt: text,
+        promptOrigin,
+        clientMessageId: `quota-resume-${row.id}-${now}`,
+        now,
+        ...(opts?.liveProbedOnly ? { liveProbedOnly: true } : {}),
+      });
+      if (outcome.kind === 'resumed') {
+        settleControlIfUnchanged(deps, current, state, now);
+        return true;
+      }
+      if (outcome.kind === 'still_limited' && !opts?.liveProbedOnly) {
+        const nextProbeAt =
+          outcome.retryAt !== null && outcome.retryAt > now
+            ? outcome.retryAt
+            : now +
+              Math.min(
+                QUOTA_PROBE_BASE_MS * 2 ** Math.min(current.quota.attempts, 5),
+                QUOTA_PROBE_MAX_MS,
+              );
+        let updated = false;
+        deps.db.transaction(() => {
+          const latest = readControl(deps, current.sessionId);
+          if (!isSameWaitingSnapshot(latest, current)) return;
+          writeControl(deps, {
+            ...current,
+            quota: {
+              ...current.quota,
+              lastAt: now,
+              attempts: current.quota.attempts + 1,
+              probeAt: nextProbeAt,
+              userResumeAt: current.userOptedOut === true ? null : nextProbeAt,
+            },
+            updatedAt: now,
+          });
+          updated = true;
+        });
+        if (updated) publishWaitingTask(deps, current.sessionId);
+        return false;
+      }
+      if (
+        outcome.kind === 'offline' &&
+        !opts?.liveProbedOnly &&
+        row.machineId !== null &&
+        deps.machineHub?.isConnected(row.machineId) !== true
+      ) {
+        markSession(deps, control.sessionId, 'parked_offline');
+      }
+      return false;
+    } catch (err) {
+      dispatchDeps.logger?.warn(
+        { component: 'quota-wait', event: 'quota_resume_failed', sessionId: row.id, err },
+        'quota resume left the session waiting',
+      );
+      return false;
     }
-    return false;
-  } catch (err) {
-    dispatchDeps.logger?.warn(
-      { component: 'quota-wait', event: 'quota_resume_failed', sessionId: row.id, err },
-      'quota resume left the session waiting',
-    );
-    return false;
+  } finally {
+    inFlight.delete(control.sessionId);
   }
+}
+
+function linkedTodoForSession(db: Db, sessionId: string) {
+  const byLatest = db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+  if (byLatest !== undefined) return byLatest;
+  const run = db
+    .select({ todoId: todoRun.todoId })
+    .from(todoRun)
+    .where(eq(todoRun.runId, sessionId))
+    .get();
+  if (run === undefined) return undefined;
+  return db.select().from(todo).where(eq(todo.id, run.todoId)).get();
+}
+
+function isQuotaWaitStaleForSession(
+  deps: QuotaWaitDeps,
+  sessionId: string,
+  sessionData: ReturnType<typeof sessionRow>,
+): boolean {
+  if (isQuotaWaitIneligibleSession(deps.db, sessionData, sessionId)) return true;
+  const linkedTodo = linkedTodoForSession(deps.db, sessionId);
+  return (
+    linkedTodo?.archivedAt != null ||
+    isProjectArchived(deps.db, linkedTodo?.projectId ?? sessionData?.projectId) ||
+    (linkedTodo !== undefined &&
+      (TERMINAL_QUOTA_PHASES.has(linkedTodo.phase) ||
+        (linkedTodo.latestBuildId !== null && linkedTodo.latestBuildId !== sessionId)))
+  );
 }
 
 export async function sweepQuotaWaitSteps(
@@ -534,19 +753,8 @@ export async function sweepQuotaWaitSteps(
     if (control === null || control.state !== 'waiting') continue;
     handledSessionIds.add(control.sessionId);
     const sessionData = sessionRow(deps, control.sessionId);
-    const linkedTodo = deps.db
-      .select()
-      .from(todo)
-      .where(eq(todo.latestBuildId, control.sessionId))
-      .get();
-    if (
-      sessionData === undefined ||
-      isEndedOarSessionStatus(sessionData.status) ||
-      isSupersededWorkerSession(deps.db, control.sessionId) ||
-      linkedTodo?.archivedAt != null ||
-      (linkedTodo !== undefined && TERMINAL_QUOTA_PHASES.has(linkedTodo.phase))
-    ) {
-      settleControl(deps, { ...control, state: 'cancelled', updatedAt: now });
+    if (isQuotaWaitStaleForSession(deps, control.sessionId, sessionData)) {
+      settleControlIfUnchanged(deps, control, 'cancelled', now);
       continue;
     }
     if (control.userOptedOut === true) continue;
@@ -581,6 +789,7 @@ export async function sweepQuotaWaitSteps(
       if (
         linkedTodo === undefined ||
         linkedTodo.archivedAt != null ||
+        isProjectArchived(deps.db, linkedTodo.projectId ?? orphan.projectId) ||
         TERMINAL_QUOTA_PHASES.has(linkedTodo.phase)
       ) {
         continue;

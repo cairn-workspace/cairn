@@ -1,4 +1,9 @@
-import { IN_PROGRESS_PHASES, type TaskShip } from '@cairn/shared';
+import {
+  IN_PROGRESS_PHASES,
+  isEndedPhase,
+  resolveDefaultBranch,
+  type TaskShip,
+} from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
@@ -47,7 +52,7 @@ export function mergeQueueEntries(db: Db, teamId: string, projectId?: string): M
             {
               sessionId: row.sessionId,
               projectId: row.projectId,
-              target: row.ship.target ?? 'main',
+              target: resolveDefaultBranch(row.ship.target),
               ship: row.ship as MergeQueueEntry['ship'],
               machineId: row.machineId,
               status: row.status,
@@ -64,14 +69,11 @@ export function waitsInMergeQueue(todoPhase: string, archived: boolean): boolean
   return !archived && !(IN_PROGRESS_PHASES as readonly string[]).includes(todoPhase);
 }
 
-const ENDED_MERGE_PHASES: ReadonlySet<string> = new Set(['done', 'stopped', 'closed']);
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
 
 export function shippingCanProgress(entry: MergeQueueEntry): boolean {
   return (
-    !entry.archived &&
-    !ENDED_MERGE_PHASES.has(entry.todoPhase) &&
-    !DEAD_SHIPPING_STATUSES.has(entry.status)
+    !entry.archived && !isEndedPhase(entry.todoPhase) && !DEAD_SHIPPING_STATUSES.has(entry.status)
   );
 }
 

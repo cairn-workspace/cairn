@@ -1,0 +1,258 @@
+import { expect, test } from "nsh/test";
+import {
+  createAppUpdateController,
+  formatReleaseNoteItemMarkdown,
+  IDLE_APP_UPDATE,
+  parseReleaseMeta,
+  parseReleaseNotesLines,
+  parseStructuredReleaseNotes,
+  RELEASE_CANARY_URL,
+  RELEASE_PREVIEW_URL,
+  resolveReleaseChannelLabel,
+  resolveReleasePageUrl,
+  type AppUpdateApi,
+  type AppUpdateState,
+} from "../src/lib/app-update";
+
+function harness(over: Partial<AppUpdateApi> = {}) {
+  const calls = { check: 0, download: 0, restart: 0, quit: 0 };
+  const api: AppUpdateApi = {
+    check: async () => {
+      calls.check += 1;
+      return { version: "1.2.0", notes: "修好了", canInstall: true };
+    },
+    download: async (onProgress) => {
+      calls.download += 1;
+      onProgress({ received: 50, total: 100 });
+      onProgress({ received: 100, total: 100 });
+    },
+    installAndRestart: async () => {
+      calls.restart += 1;
+    },
+    installOnQuit: async () => {
+      calls.quit += 1;
+    },
+    ...over,
+  };
+  const states: AppUpdateState[] = [];
+  const controller = createAppUpdateController(api, (state) => states.push(state));
+  return { calls, states, controller };
+}
+
+test("a found update downloads and is set to install at quit, without being asked", async () => {
+  const { controller, calls, states } = harness();
+  await controller.check();
+  expect(controller.state()).toEqual({
+    phase: "ready",
+    version: "1.2.0",
+    notes: "修好了",
+    progress: 1,
+    error: null,
+  });
+  expect(calls.check).toBe(1);
+  expect(calls.download).toBe(1);
+  expect(calls.restart).toBe(0);
+  expect(calls.quit).toBe(1);
+  expect(states[0].phase).toBe("checking");
+  expect(states[states.length - 1].phase).toBe("ready");
+});
+
+test("nothing to install stays idle and never downloads", async () => {
+  const none = harness({ check: async () => null });
+  await none.controller.check();
+  expect(none.controller.state()).toEqual(IDLE_APP_UPDATE);
+  expect(none.calls.download).toBe(0);
+
+  const manual = harness({ check: async () => ({ version: "1.2.0", canInstall: false }) });
+  await manual.controller.check();
+  expect(manual.controller.state()).toEqual(IDLE_APP_UPDATE);
+  expect(manual.calls.download).toBe(0);
+});
+
+test("cancelling a download goes back to idle and never installs", async () => {
+  let started = false;
+  const { controller, calls } = harness({
+    download: (_onProgress, signal) =>
+      new Promise<void>((_resolve, reject) => {
+        started = true;
+        signal.addEventListener("abort", () => {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      }),
+  });
+  const running = controller.check();
+  while (!started) await new Promise((resolve) => setTimeout(resolve, 0));
+  controller.cancel();
+  await running;
+  expect(controller.state()).toEqual(IDLE_APP_UPDATE);
+  expect(calls.restart).toBe(0);
+  expect(calls.quit).toBe(0);
+});
+
+test("a failed download reports the error and never installs", async () => {
+  const { controller, calls } = harness({
+    download: async () => {
+      throw new Error("网络断了");
+    },
+  });
+  await controller.check();
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toBe("网络断了");
+  expect(calls.restart).toBe(0);
+  expect(calls.quit).toBe(0);
+});
+
+test("relaunch only acts once the update is ready", async () => {
+  const { controller, calls } = harness();
+  await controller.relaunch();
+  expect(calls.restart).toBe(0);
+});
+
+test("a later check keeps the waiting update, and takes a newer one", async () => {
+  let version = "1.2.0";
+  const { controller, calls, states } = harness({ check: async () => ({ version, canInstall: true }) });
+  await controller.check();
+  const published = states.length;
+  await controller.check();
+  expect(states.length).toBe(published);
+  expect(calls.download).toBe(1);
+  version = "1.3.0";
+  await controller.check();
+  expect(controller.state().version).toBe("1.3.0");
+  expect(calls.download).toBe(2);
+  expect(calls.quit).toBe(2);
+});
+
+test("a check that cannot reach the release keeps the waiting update", async () => {
+  let online = true;
+  const { controller } = harness({
+    check: async () => {
+      if (!online) throw new Error("offline");
+      return { version: "1.2.0", canInstall: true };
+    },
+  });
+  await controller.check();
+  online = false;
+  await controller.check();
+  expect(controller.state().phase).toBe("ready");
+});
+
+test("relaunch installs and restarts once ready", async () => {
+  const { controller, calls } = harness();
+  await controller.check();
+  await controller.relaunch();
+  expect(calls.restart).toBe(1);
+  expect(controller.state().phase).toBe("installing");
+});
+
+test("an update that cannot be put in place reports why", async () => {
+  const { controller } = harness({
+    installOnQuit: async () => {
+      throw new Error("移不动应用");
+    },
+  });
+  await controller.check();
+  expect(controller.state().phase).toBe("failed");
+  expect(controller.state().error).toBe("移不动应用");
+});
+
+test("a second check while one is running does nothing", async () => {
+  let checks = 0;
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { controller } = harness({
+    check: async () => {
+      checks += 1;
+      await gate;
+      return { version: "1.2.0", canInstall: true };
+    },
+  });
+  const first = controller.check();
+  await controller.check();
+  release();
+  await first;
+  expect(checks).toBe(1);
+});
+
+test("release channel label and URL follow updater manifest URL", () => {
+  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe("Canary");
+  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe(RELEASE_CANARY_URL);
+  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe("Preview");
+  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe(RELEASE_PREVIEW_URL);
+  expect(resolveReleaseChannelLabel(null)).toBe("Preview");
+  expect(resolveReleasePageUrl(undefined)).toBe(RELEASE_PREVIEW_URL);
+});
+
+test("parseReleaseNotesLines strips bullet prefixes and blank lines", () => {
+  expect(parseReleaseNotesLines("- 修复进度环闪烁\n\n* 新增应用内更新说明\n• 优化冷启动\n")).toEqual([
+    "修复进度环闪烁",
+    "新增应用内更新说明",
+    "优化冷启动",
+  ]);
+  expect(parseReleaseNotesLines(null)).toEqual([]);
+  expect(parseReleaseNotesLines("   \n  ")).toEqual([]);
+});
+
+test("parseStructuredReleaseNotes parses bilingual categories, strips details, and splits PR numbers", () => {
+  const md = [
+    "# Cairn Canary 0.1.9290",
+    "> Published automatically",
+    "## English",
+    "### New",
+    "- add canvas rings (#6596)",
+    "### Fixed",
+    "- avoid flicker (#6597)",
+    "## 中文说明",
+    "### 新增",
+    "- 进度环迁移至原生 Canvas (#6596)",
+    "### 修复",
+    "- 消除下载闪烁 (#6597)",
+    "<details>",
+    "<summary>Internal</summary>",
+    "- chore: internal",
+    "</details>",
+    "## Install / 安装",
+    "- curl example",
+  ].join("\n");
+
+  expect(parseStructuredReleaseNotes(md, "zh")).toEqual([
+    { kind: "new", label: "新增", items: [{ text: "进度环迁移至原生 Canvas", pr: "#6596" }] },
+    { kind: "fixed", label: "修复", items: [{ text: "消除下载闪烁", pr: "#6597" }] },
+  ]);
+  expect(parseStructuredReleaseNotes(md, "en")).toEqual([
+    { kind: "new", label: "New", items: [{ text: "add canvas rings", pr: "#6596" }] },
+    { kind: "fixed", label: "Fixes", items: [{ text: "avoid flicker", pr: "#6597" }] },
+  ]);
+  expect(parseStructuredReleaseNotes("Cairn Canary (金丝雀版) 0.1.9290: 0 user-facing update(s), 0 internal change(s).", "zh")).toEqual([]);
+});
+
+test("parseStructuredReleaseNotes parses topic prefixes, Improvements/Fixes, and inline code", () => {
+  const md = [
+    "# Multiple Claude and ChatGPT accounts",
+    "2026-12-24",
+    "## English",
+    "### New",
+    "- **Chat:** Type `/side` to open a side chat",
+    "### Improvements",
+    "- Updater: Show download progress in toast (#6572)",
+    "### Fixes",
+    "- Files: Fixed links breaking after moving folders",
+  ].join("\n");
+
+  expect(parseReleaseMeta(md)).toEqual({
+    headline: "Multiple Claude and ChatGPT accounts",
+    date: "2026-12-24",
+  });
+  const sections = parseStructuredReleaseNotes(md, "en");
+  expect(sections).toEqual([
+    { kind: "new", label: "New", items: [{ topic: "Chat", separator: ":", text: "Type `/side` to open a side chat" }] },
+    { kind: "improved", label: "Improvements", items: [{ topic: "Updater", separator: ":", text: "Show download progress in toast", pr: "#6572" }] },
+    { kind: "fixed", label: "Fixes", items: [{ topic: "Files", separator: ":", text: "Fixed links breaking after moving folders" }] },
+  ]);
+  expect(formatReleaseNoteItemMarkdown(sections[0]!.items[0]!)).toBe("**Chat:** Type `/side` to open a side chat");
+  expect(formatReleaseNoteItemMarkdown(sections[1]!.items[0]!)).toBe("**Updater:** Show download progress in toast #6572");
+});

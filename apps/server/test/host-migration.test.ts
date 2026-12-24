@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { chiefIdFormat } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
@@ -12,6 +13,7 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
+import { defaultOwnerName } from '../src/db/seed.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { bootServer } from './helpers.js';
 
@@ -58,7 +60,7 @@ function sqliteOf(s: { db: unknown }) {
 }
 
 function insertChiefConversation(s: ReturnType<typeof bootFileBacked>) {
-  const chiefId = `chief-${newRecordId()}`;
+  const chiefId = chiefIdFormat(s.user.id, s.team.id);
   const threadId = `thread-${newRecordId()}`;
   const sqlite = sqliteOf(s);
   const now = Date.now();
@@ -151,7 +153,7 @@ describe('host migration', () => {
         body: JSON.stringify({
           targetOrigin: 'http://target.test',
           enrollLocalRunner: true,
-          runnerName: 'Local-Mac',
+          runnerName: '小明的 Mac',
         }),
       });
       expect(moveRes.status).toBe(200);
@@ -329,7 +331,7 @@ describe('host migration', () => {
         body: JSON.stringify({
           targetOrigin: 'http://target.test',
           enrollLocalRunner: true,
-          runnerName: 'Local-Mac',
+          runnerName: '小明的 Mac',
         }),
       });
       const moveText = await moveRes.clone().text();
@@ -362,6 +364,9 @@ describe('host migration', () => {
       .prepare(`SELECT * FROM chief_message WHERE role='user'`)
       .all() as unknown[];
     expect(targetMsgs.length).toBeGreaterThan(0);
+    const opened = await j(await target.app.request('http://localhost/api/bootstrap'));
+    expect(opened.coordinatorChief).not.toBeNull();
+    expect(opened.chiefThreads.length).toBeGreaterThan(0);
     const targetTodos = target.db.select().from(todo).all() as Array<{ id: string }>;
     expect(targetTodos.some((r) => r.id === todoId)).toBe(true);
     expect(existsSync(join(target.homeDir, 'streams', `${sessionId}.jsonl`))).toBe(true);
@@ -499,6 +504,71 @@ describe('host migration', () => {
       source.dispose();
       target.dispose();
     }
+  });
+
+  test('replacing a target that has data backs it up first and keeps its own computers', async () => {
+    const source = bootFileBacked({ name: 'hm-src-r-' });
+    const target = bootFileBacked({ name: 'hm-tgt-r-' });
+    const addProject = (s: typeof source, id: string) =>
+      s.db.insert(project).values({ id, teamId: s.team.id, name: id }).run();
+    addProject(source, 'proj-moving');
+    addProject(target, 'proj-replaced');
+    sqliteOf(target)
+      .prepare(
+        `INSERT INTO machine (id, teamId, name, online, kind) VALUES ('m-server', ?, 'server', 1, 'remote')`,
+      )
+      .run(target.team.id);
+    sqliteOf(source)
+      .prepare("UPDATE user SET displayName = ?, displayNameEdited = NULL, locale = 'zh'")
+      .run(defaultOwnerName());
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown, init?: unknown) =>
+      target.app.request(String(input), init as RequestInit)) as typeof fetch;
+    try {
+      const move = (replaceTargetData: boolean) =>
+        source.app.request('http://localhost/api/server/host-migration/move', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            targetOrigin: 'http://target.test',
+            enrollLocalRunner: true,
+            runnerName: 'mac',
+            replaceTargetData,
+          }),
+        });
+      expect((await j(await move(false))).moved).toBe(false);
+      expect(existsSync(join(target.dataDir, 'replaced-by-move'))).toBe(false);
+      expect((await j(await move(true))).moved).toBe(true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    const names = (table: string) =>
+      (sqliteOf(target).prepare(`SELECT name FROM ${table}`).all() as { name: string }[])
+        .map((row) => row.name)
+        .sort();
+    expect(names('project')).toContain('proj-moving');
+    expect(names('project')).not.toContain('proj-replaced');
+    expect(names('machine')).toEqual(['mac', 'server']);
+    const [owner] = sqliteOf(target).prepare('SELECT displayNameEdited FROM user').all() as {
+      displayNameEdited: number;
+    }[];
+    expect(owner?.displayNameEdited).toBe(0);
+    const seen = (await (await target.app.request('http://localhost/api/bootstrap')).json()) as {
+      user: { locale: string | null };
+    };
+    expect(seen.user.locale).toBe('zh');
+
+    const backups = join(target.dataDir, 'replaced-by-move');
+    const [kept = ''] = readdirSync(backups);
+    expect(statSync(join(backups, kept)).mode & 0o077).toBe(0);
+    const restored = await target.app.request(
+      'http://localhost/api/server/host-migration/import?replaceExisting=1',
+      { method: 'POST', body: readFileSync(join(backups, kept)) },
+    );
+    expect(restored.status).toBe(200);
+    expect(names('project')).toContain('proj-replaced');
+    source.dispose();
+    target.dispose();
   });
 
   test('import refuses an empty or non-archive bundle with 400 and says why', async () => {

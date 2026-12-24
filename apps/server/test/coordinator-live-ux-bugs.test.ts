@@ -255,7 +255,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     ctrl.emitEvents([
       { kind: 'reasoning', content: { kind: 'text', text: 'checking screenshot' } },
       { kind: 'text_delta', text: '我先看一下你的截图。' },
-      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__acp_cairn__attachment' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__acp_cairn__read_attachment' },
       { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
       { kind: 'text_delta', text: '已经看完了。' },
       { kind: 'turn_ended', outcome: { kind: 'completed' } },
@@ -271,7 +271,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
       ['awaiting_model', null, false],
       ['thinking', null, false],
       ['responding', null, false],
-      ['tool', 'attachment', false],
+      ['tool', 'read_attachment', false],
       ['awaiting_model', null, false],
       ['responding', null, false],
     ]);
@@ -413,7 +413,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     await ctrl.prompted;
     ctrl.emitEvents([
       { kind: 'text_delta', text: '我先看一下你的截图。' },
-      { kind: 'tool_call_started', callId: 'tc-1', tool: 'attachment' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'read_attachment' },
     ]);
 
     const user2At = sameMsAt;
@@ -1055,5 +1055,124 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
       .where(eq(chiefMessage.threadId, threadId))
       .all();
     expect(persistedRows).toHaveLength(0);
+  });
+
+  test('discards partial assistant text and resets live stream when the runtime emits retry mid-reply (#6582)', async () => {
+    const s = bootServer({ authToken: 'owner-token-retry-mid-reply' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-retry-mid-reply';
+    seedThread(s, threadId);
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const liveEvents: Array<Record<string, unknown>> = [];
+    const unsubscribe = s.convHub.subscribe(threadId, {
+      send: async (event) => {
+        liveEvents.push(event as unknown as Record<string, unknown>);
+      },
+    });
+    disposables.push(unsubscribe);
+
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'Summarize the changelog',
+      messageId: 'step-retry-1',
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: 'Changelog ready: checkout merged three requests, loads' },
+      { kind: 'retry', attempt: 1, maxAttempts: 3, delayMs: 1000, reason: 'connection dropped' },
+      {
+        kind: 'text_delta',
+        text: 'Changelog ready: checkout merged three requests, loads faster.',
+      },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    expect(result.assistantText).toBe(
+      'Changelog ready: checkout merged three requests, loads faster.',
+    );
+
+    const retryReset = liveEvents.find(
+      (ev) =>
+        ev.type === 'activity' &&
+        (ev.activity as { phase?: string; resetLive?: boolean } | undefined)?.phase ===
+          'awaiting_model' &&
+        (ev.activity as { resetLive?: boolean } | undefined)?.resetLive === true,
+    );
+    expect(retryReset).toBeDefined();
+  });
+
+  test('preserves sealed pre-tool text while discarding only the failed post-tool attempt on retry', async () => {
+    const s = bootServer({ authToken: 'owner-token-retry-after-tool' });
+    disposables.push(() => s.dispose());
+    const threadId = 'chief-thread-retry-after-tool';
+    seedThread(s, threadId);
+
+    const ctrl = createControlledRuntime();
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'streams') });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: ctrl.runtime } });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir: join(s.dataDir, 'streams'),
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      hub: s.hub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const turnPromise = supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'Check the release notes',
+      messageId: 'step-retry-tool-1',
+    });
+
+    await ctrl.prompted;
+    ctrl.emitEvents([
+      { kind: 'text_delta', text: 'Checking the release notes.' },
+      { kind: 'tool_call_started', callId: 'tc-read', tool: 'read_file' },
+      { kind: 'tool_call_ended', callId: 'tc-read', result: 'ok' },
+      { kind: 'text_delta', text: 'Found the' },
+      { kind: 'retry', attempt: 1, maxAttempts: 3, delayMs: 500, reason: 'socket hang up' },
+      { kind: 'text_delta', text: 'Found the updated changelog.' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+
+    const result = await turnPromise;
+    expect(result.assistantText).toBe('Found the updated changelog.');
+
+    const persistedRows = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .all();
+    expect(persistedRows).toHaveLength(1);
+    expect(persistedRows[0]?.content).toEqual([
+      { type: 'text', text: 'Checking the release notes.' },
+    ]);
   });
 });

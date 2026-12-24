@@ -5,12 +5,12 @@ description: Real-world guides for running coding agents on macOS, connecting ex
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Start with the [Cairn Mac desktop app](/docs/install/) (`Cairn-<version>-mac-arm64.dmg` or `x64.dmg`), then use these guides to connect your subscriptions, run parallel tasks in isolated git worktrees, manage a 24/7 Mac mini, or attach headless Linux Runners. Each page answers one real developer question against the Cairn repository.
+Start with the [Cairn Mac desktop app](/docs/install/) (`Cairn-<version>-darwin-arm64.dmg`, then use these guides to connect your subscriptions, run parallel tasks in isolated git worktrees, manage a 24/7 Mac mini, or attach headless Linux Runners. Each page answers one real developer question against the Cairn repository.
 
 ## Workflow Hubs
 
 <CardGrid>
-  <LinkCard title="Cairn for Claude Code subscribers" description="Use claude setup-token across Runners with git worktree isolation." href="/guides/claude-code-subscribers/" />
+  <LinkCard title="Cairn for Claude Code subscribers" description="Use your Claude account across Runners with git worktree isolation." href="/guides/claude-code-subscribers/" />
   <LinkCard title="Cairn for ChatGPT & Codex subscribers" description="Authorize via device login and run tasks with bundled pi—no Codex CLI install needed." href="/guides/chatgpt-codex-subscribers/" />
   <LinkCard title="Mac mini as a 24/7 coding agent runner" description="Run the Mac desktop app around the clock and approve merges from your phone." href="/guides/mac-mini-always-on-runner/" />
   <LinkCard title="Multi-machine & Linux VPS Runners" description="Pair your Mac desktop or advanced self-hosted server with remote Linux Runners." href="/guides/multi-machine-linux-vps-runners/" />
@@ -39,11 +39,11 @@ Start with the [Cairn Mac desktop app](/docs/install/) (`Cairn-<version>-mac-arm
 
 - [Install the Cairn Mac desktop app](/guides/install-cairn-mac-desktop-app/)
 - [Set up Tailscale Serve for private mobile access](/guides/setup-tailscale-mobile-access/)
-- [Connect a Claude Code subscription token](/guides/setup-claude-code-subscription-token/)
+- [Connect a Claude Code subscription](/guides/setup-claude-code-subscription-token/)
 - [Back up and migrate Cairn data and secretbox.key](/guides/backup-and-migrate-cairn-data/)
 - [Advanced: self-host Cairn on Linux with npm or Docker](/guides/run-cairn-headless-linux-server-docker/)
 - [Keep a Linux Runner online with systemd](/guides/keep-linux-runner-online-systemd/)
-- [Receive approval cards via Telegram or Slack](/guides/connect-telegram-slack-im-notifications/)
+- [Receive approval cards via WeChat or Slack](/guides/connect-telegram-slack-im-notifications/)
 - [Enable Scrapling and Agent Reach web tools](/guides/enable-scrapling-and-agent-reach-web-tools/)
 
 ## Comparisons
@@ -63,6 +63,6 @@ Start with the [Cairn Mac desktop app](/docs/install/) (`Cairn-<version>-mac-arm
 - [Fix tasks stuck in Queued](/guides/tasks-stuck-in-queued/)
 - [Fix Runner going offline after sleep or logout](/guides/runner-offline-after-sleep-or-logout/)
 - [Fix claude binary not found on Runner](/guides/claude-binary-not-found-on-runner/)
-- [Fix invalid Claude subscription token](/guides/invalid-claude-subscription-token/)
+- [Fix a rejected Claude subscription](/guides/invalid-claude-subscription-token/)
 - [Fix Tailscale phone connection or pairing errors](/guides/tailscale-phone-cannot-connect-cairn/)
-- [Why paired standalone-server browsers cannot add providers on macOS](/guides/npm-browser-pairing-cannot-add-providers-macos/)
+- [Paired browser cannot add providers or approve Runners](/guides/npm-browser-pairing-cannot-add-providers-macos/)

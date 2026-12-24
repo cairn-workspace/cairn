@@ -194,24 +194,13 @@ describe('token auth: the four exempt surfaces (failure modes 3/4/5/8)', () => {
     expect(me.status).toBe(200);
   });
 
-  test('on + the OAuth callback without a token -> reachable (bad state still goes through the existing 302 error surface)', async () => {
+  test('on + the OAuth callback without a token -> reachable (bad state returns 400 HTML error page)', async () => {
     const s = bootServer({ authToken: TOKEN });
     const res = await req(s.app, 'GET', '/api/oauth/callback?code=x&state=bogus-state');
-    expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toContain('oauth=error&reason=state');
-  });
-
-  test('on + /_mp/* and the static SPA shell -> exempt (the 204 no-op and the non-secret UI)', async () => {
-    const webDir = makeTestTempDir('cairn-token-spa-');
-    tmpDirs.push(webDir);
-    writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>shell</title>');
-    const s = bootServer({ authToken: TOKEN, webDir });
-
-    const shell = await req(s.app, 'GET', '/');
-    expect(shell.status).toBe(200);
-    expect(shell.headers.get('content-type')).toContain('text/html');
-    const deep = await req(s.app, 'GET', '/app/resources/providers');
-    expect(deep.status).toBe(200);
+    expect(res.status).toBe(400);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+    expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
   });
 });
 

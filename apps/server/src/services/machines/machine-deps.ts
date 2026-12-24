@@ -1,4 +1,9 @@
-import type { GitIdentity, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
+import type {
+  GitIdentity,
+  MessageTokenUsage,
+  TranscriptUserOrigin,
+  UserRecord,
+} from '@cairn/shared';
 import { isChiefConversationId, redactPostContent, stripSystemReminder } from '@cairn/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -56,7 +61,6 @@ export interface MachineDeps extends CommitEffects {
   attachmentsDir: string;
   skillsDir: string;
   dataDir?: string | undefined;
-  mcpConfigPath?: string;
   convHub?: ConversationStreamHub;
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;
@@ -309,17 +313,22 @@ export function upsertChiefRow(
     projectId?: string | null;
     origin?: TranscriptUserOrigin | null;
     fileSource?: MessageFileSource | null;
+    tokenUsage?: MessageTokenUsage;
   },
   runSettled?: boolean,
 ): void {
+  const { tokenUsage, ...messageRow } = row;
   const sanitizedRow = {
-    ...row,
-    content: redactPostContent(stripToolCallContentReminder(row.content)),
+    ...messageRow,
+    content: redactPostContent(stripToolCallContentReminder(messageRow.content)),
   };
   const stored = upsertChiefMessage(deps.db, sanitizedRow);
   deps.convHub?.publishMessage(
     sanitizedRow.threadId,
-    publicFileSourceRow(stored),
+    {
+      ...publicFileSourceRow(stored),
+      ...(tokenUsage !== undefined ? { tokenUsage } : {}),
+    },
     undefined,
     undefined,
     runSettled,

@@ -1,7 +1,17 @@
-import { ISSUE_FENCE_OPEN, MAIL_FENCE_OPEN, memoryToolParamsSchemas } from '@cairn/shared';
+import {
+  ISSUE_FENCE_OPEN,
+  MAIL_FENCE_OPEN,
+  memoryToolParamsSchemas,
+  WORKSPACE_MARKERS,
+} from '@cairn/shared';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
+import {
+  type ProtectedMemoryConflict,
+  resolvePreWriteConflicts,
+  type SupersededMemoryLine,
+} from './memory-conflict.js';
 import {
   canonicalMemoryDocumentPath,
   copyProtectedLines,
@@ -11,6 +21,7 @@ import {
   memoryLineRef,
   memoryScopeRoot,
   normalizeMemoryDocumentPath,
+  protectedMemoryLineHashes,
   splitMemoryLines,
 } from './memory-file-layout.js';
 import {
@@ -28,6 +39,19 @@ import {
 } from './memory-files.js';
 import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
 import { recallTerms } from './memory-recall.js';
+import {
+  buildOversizedTopicGuidance,
+  MEMORY_TOPIC_MAX_BYTES,
+  type MemoryTopicSplitPlan,
+  type MemoryTopicSplitResult,
+} from './memory-topic-split.js';
+
+export {
+  buildOversizedTopicGuidance,
+  MEMORY_TOPIC_MAX_BYTES,
+  type MemoryTopicSplitPlan,
+  type MemoryTopicSplitResult,
+};
 
 export interface MemoryToolDeps {
   db: Db;
@@ -59,7 +83,6 @@ const memoryWriteParamsSchema = z.object({
 type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
 
 const CURSOR_PREFIX = 'memory-cursor:';
-export const MEMORY_TOPIC_MAX_BYTES = 64 * 1024;
 export const MEMORY_READ_PAGE_JSON_BUDGET_BYTES = 7_200;
 const MEMORY_LINE_BREAK_GLOBAL_RE = /\r\n|[\r\n\u2028\u2029]/g;
 
@@ -277,7 +300,7 @@ export function executeMemorySearchTool(
         version: hit.sha256,
         docKey: hit.docKey,
         kind:
-          hit.relPath === 'MEMORY.md'
+          hit.relPath === WORKSPACE_MARKERS.memoryIndex
             ? 'index'
             : hit.relPath.startsWith('journal/')
               ? 'journal'
@@ -447,16 +470,29 @@ function finalizeWriteResult(
   deps: MemoryToolDeps,
   scope: MemoryScope,
   result: ReturnType<typeof writeMemoryDocumentAtomic>,
+  conflicts?: {
+    superseded: readonly SupersededMemoryLine[];
+    protectedConflicts: readonly ProtectedMemoryConflict[];
+  },
 ) {
-  if (result.document.relPath === 'MEMORY.md') {
+  const conflictFields = {
+    ...(conflicts !== undefined && conflicts.superseded.length > 0
+      ? { superseded: conflicts.superseded }
+      : {}),
+    ...(conflicts !== undefined && conflicts.protectedConflicts.length > 0
+      ? { protectedConflicts: conflicts.protectedConflicts }
+      : {}),
+  };
+  if (result.document.relPath === WORKSPACE_MARKERS.memoryIndex) {
     const rotated = rotateMemoryFileIfNeededSync(deps, {
       scope,
-      relPath: 'MEMORY.md',
+      relPath: WORKSPACE_MARKERS.memoryIndex,
       maxBytes: MEMORY_INDEX_MAX_BYTES,
       maxLines: MEMORY_INDEX_MAX_LINES,
     });
     purgeExpiredRemovedMemorySync(deps, { scope });
-    const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md') ?? result.document;
+    const current =
+      readMemoryDocument(deps.dataDir, scope, WORKSPACE_MARKERS.memoryIndex) ?? result.document;
     const liveBytes = Buffer.byteLength(current.content, 'utf8');
     const liveLines = logicalMemoryLineCount(current.content);
     const overLimitWarning =
@@ -465,12 +501,13 @@ function finalizeWriteResult(
         : undefined;
     return {
       ...writeResult(result),
+      ...conflictFields,
       version: current.sha256,
       ...(rotated.rotated ? { rotated: true, trimmedBytes: rotated.trimmedBytes } : {}),
       ...(overLimitWarning !== undefined ? { warning: overLimitWarning } : {}),
     };
   }
-  return writeResult(result);
+  return { ...writeResult(result), ...conflictFields };
 }
 
 function copyWithinScope(
@@ -524,14 +561,21 @@ export function executeMemoryWriteTool(
     const text = input.text ?? input.newText;
     if (text === undefined || text.trim() === '')
       throw new HttpError(400, 'append_index requires text');
-    const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md');
+    const current = readMemoryDocument(deps.dataDir, scope, WORKSPACE_MARKERS.memoryIndex);
     if (input.baseVersion !== undefined && current?.sha256 !== input.baseVersion) {
-      throw staleMemoryBase('MEMORY.md', current?.sha256);
+      throw staleMemoryBase(WORKSPACE_MARKERS.memoryIndex, current?.sha256);
     }
+    const scopeRoot = memoryScopeRoot(deps.dataDir, scope);
+    const preWrite = resolvePreWriteConflicts({
+      existingContent: current?.content ?? '',
+      incomingText: text,
+      relPath: WORKSPACE_MARKERS.memoryIndex,
+      protectedHashes: protectedMemoryLineHashes(scopeRoot, WORKSPACE_MARKERS.memoryIndex),
+    });
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
-      relPath: 'MEMORY.md',
-      content: appended(current?.content ?? '', text),
+      relPath: WORKSPACE_MARKERS.memoryIndex,
+      content: appended(preWrite.content, text),
       ...(input.baseVersion !== undefined
         ? { expectedBaseVersion: input.baseVersion }
         : current !== null
@@ -539,7 +583,7 @@ export function executeMemoryWriteTool(
           : { createOnly: true }),
       ...actorInput,
     });
-    return finalizeWriteResult(deps, scope, result);
+    return finalizeWriteResult(deps, scope, result, preWrite);
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.op} requires path`);
   const relPath = canonicalMemoryDocumentPath(input.path);
@@ -547,11 +591,14 @@ export function executeMemoryWriteTool(
   if (input.op === 'create_file') {
     if (current !== null) throw new HttpError(409, `memory file ${relPath} already exists`);
     if (input.text === undefined) throw new HttpError(400, 'create_file requires text');
-    if (relPath !== 'MEMORY.md' && Buffer.byteLength(input.text, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
-      throw new HttpError(
-        400,
-        `memory topic file ${relPath} exceeds ${MEMORY_TOPIC_MAX_BYTES} bytes; split details into smaller topic files under memory/`,
-      );
+    if (
+      relPath !== WORKSPACE_MARKERS.memoryIndex &&
+      Buffer.byteLength(input.text, 'utf8') > MEMORY_TOPIC_MAX_BYTES
+    ) {
+      const plan = buildOversizedTopicGuidance(relPath, Buffer.byteLength(input.text, 'utf8'));
+      throw new HttpError(400, plan.guidance, 'memory_topic_too_large', {
+        code: 'MEMORY_TOPIC_TOO_LARGE',
+      });
     }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
@@ -579,7 +626,7 @@ export function executeMemoryWriteTool(
   requireBaseVersion(current, relPath, input.baseVersion);
   if (current === null) throw new HttpError(404, `memory file ${relPath}`);
   if (input.op === 'delete') {
-    if (relPath === 'MEMORY.md') {
+    if (relPath === WORKSPACE_MARKERS.memoryIndex) {
       const result = writeMemoryDocumentAtomic(deps, {
         scope,
         relPath,
@@ -607,7 +654,8 @@ export function executeMemoryWriteTool(
     };
   }
   if (input.op === 'rename' || input.op === 'move') {
-    if (relPath === 'MEMORY.md') throw new HttpError(400, 'MEMORY.md cannot move or rename');
+    if (relPath === WORKSPACE_MARKERS.memoryIndex)
+      throw new HttpError(400, 'MEMORY.md cannot move or rename');
     if (input.destination === undefined)
       throw new HttpError(400, `${input.op} requires destination`);
     const written = copyWithinScope(deps, scope, current, input.destination, input.actor);
@@ -619,10 +667,24 @@ export function executeMemoryWriteTool(
   }
   if (input.op === 'replace' || input.op === 'insert' || input.op === 'append') {
     let content: string;
+    let appendConflicts:
+      | {
+          superseded: readonly SupersededMemoryLine[];
+          protectedConflicts: readonly ProtectedMemoryConflict[];
+        }
+      | undefined;
     if (input.op === 'append') {
       const text = input.text ?? input.newText;
       if (text === undefined) throw new HttpError(400, 'append requires text');
-      content = appended(current.content, text);
+      const scopeRoot = memoryScopeRoot(deps.dataDir, scope);
+      const preWrite = resolvePreWriteConflicts({
+        existingContent: current.content,
+        incomingText: text,
+        relPath,
+        protectedHashes: protectedMemoryLineHashes(scopeRoot, relPath),
+      });
+      appendConflicts = preWrite;
+      content = appended(preWrite.content, text);
     } else if (input.text !== undefined && input.op === 'replace') {
       content = input.text;
     } else if (input.oldText !== undefined && input.newText !== undefined) {
@@ -640,11 +702,14 @@ export function executeMemoryWriteTool(
     } else {
       throw new HttpError(400, `${input.op} requires text or oldText and newText`);
     }
-    if (relPath !== 'MEMORY.md' && Buffer.byteLength(content, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
-      throw new HttpError(
-        400,
-        `memory topic file ${relPath} exceeds ${MEMORY_TOPIC_MAX_BYTES} bytes; split details into smaller topic files under memory/`,
-      );
+    if (
+      relPath !== WORKSPACE_MARKERS.memoryIndex &&
+      Buffer.byteLength(content, 'utf8') > MEMORY_TOPIC_MAX_BYTES
+    ) {
+      const plan = buildOversizedTopicGuidance(relPath, Buffer.byteLength(content, 'utf8'));
+      throw new HttpError(400, plan.guidance, 'memory_topic_too_large', {
+        code: 'MEMORY_TOPIC_TOO_LARGE',
+      });
     }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
@@ -653,7 +718,7 @@ export function executeMemoryWriteTool(
       expectedBaseVersion: input.baseVersion,
       ...actorInput,
     });
-    return finalizeWriteResult(deps, scope, result);
+    return finalizeWriteResult(deps, scope, result, appendConflicts);
   }
   throw new HttpError(400, `unknown memory write op ${input.op}`);
 }

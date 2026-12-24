@@ -15,6 +15,7 @@ export const DEFAULT_ACP_REGISTRY_URL =
 
 const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_FAILURE_TTL_MS = 60_000;
+const REGISTRY_FETCH_TIMEOUT_MS = 8_000;
 
 export interface AcpContractMatrixEntry {
   readonly id: string;
@@ -266,16 +267,23 @@ export class AcpRegistryService {
     const matrixById = new Map<string, AcpContractMatrixEntry>(
       (matrix?.agents ?? []).map((entry) => [entry.id, entry]),
     );
-    const fallbackPresets = ACP_PUBLIC_REGISTRY_PRESETS.map((preset) => {
-      const m = matrixById.get(preset.id);
-      return {
-        ...preset,
-        installable: true,
-        contractStatus: m?.status ?? ('untested' as const),
-        ...(m?.reason ? { contractReason: m.reason } : {}),
-        ...(m?.checkedAt ? { checkedAt: m.checkedAt } : {}),
-      };
-    });
+    const seen = new Set<string>();
+    const fallbackPresets = [...this.extraPresets, ...ACP_PUBLIC_REGISTRY_PRESETS]
+      .filter((preset) => {
+        if (seen.has(preset.id)) return false;
+        seen.add(preset.id);
+        return true;
+      })
+      .map((preset) => {
+        const m = matrixById.get(preset.id);
+        return {
+          ...preset,
+          installable: true,
+          contractStatus: m?.status ?? ('untested' as const),
+          ...(m?.reason ? { contractReason: m.reason } : {}),
+          ...(m?.checkedAt ? { checkedAt: m.checkedAt } : {}),
+        };
+      });
     return {
       presets: fallbackPresets,
       version: 'fallback',
@@ -321,7 +329,7 @@ export class AcpRegistryService {
         }
         const res = await fetchFn(this.registryUrl, {
           headers,
-          signal: AbortSignal.timeout(8_000),
+          signal: AbortSignal.timeout(REGISTRY_FETCH_TIMEOUT_MS),
         });
         const completedAt = Date.now();
         if (res.status === 304) {

@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { type Db, openMemoryDb } from '../src/db/client.js';
 import { automationRun, chiefThread, project, schedule, team, todo } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { createScheduleWebhookRoutes } from '../src/routes/schedule-webhook.js';
 import { fireScheduleWebhook } from '../src/services/schedules/schedule-webhook.js';
 import { setScheduleClockListener } from '../src/services/schedules/schedules.js';
 import { TeamStreamHub } from '../src/services/system/events.js';
@@ -324,5 +325,101 @@ describe('fireScheduleWebhook', () => {
     expect(updated?.webhookDeliveries?.length).toBe(50);
     expect(updated?.webhookDeliveries?.[0]).toBe('old-1');
     expect(updated?.webhookDeliveries?.[49]).toBe('new-51');
+  });
+});
+
+describe('createScheduleWebhookRoutes HTTP parsing and status codes', () => {
+  test('handles unknown token (401), valid JSON, empty body, and malformed JSON on schedule & event webhooks', async () => {
+    const { db, hub } = setupFixture();
+    insertChiefThread(db, 'ct-main');
+    insertSchedule(db, 's-route-filtered', 'tok-route-filtered', {
+      chiefThreadId: 'ct-main',
+      triggerSpec: {
+        filter: { all: [{ path: 'event', equals: 'deploy' }] },
+      },
+    });
+    insertSchedule(db, 's-route-unfiltered', 'tok-route-unfiltered', {
+      chiefThreadId: 'ct-main',
+    });
+    const routes = createScheduleWebhookRoutes({ db, hub });
+
+    const unknownRes = await routes.request('/api/webhook/schedule/does-not-exist', {
+      method: 'POST',
+      body: JSON.stringify({ hello: 'world' }),
+    });
+    expect(unknownRes.status).toBe(401);
+
+    const validRes = await routes.request('/api/webhook/schedule/tok-route-filtered', {
+      method: 'POST',
+      headers: { 'x-cairn-delivery': 'route-del-valid' },
+      body: JSON.stringify({ event: 'deploy' }),
+    });
+    expect(validRes.status).toBe(202);
+    expect(await validRes.json()).toEqual({ result: 'fired', deliveryId: 'route-del-valid' });
+
+    const badJsonRes = await routes.request('/api/webhook/schedule/tok-route-filtered', {
+      method: 'POST',
+      headers: { 'x-cairn-delivery': 'route-del-bad' },
+      body: '{not-valid-json',
+    });
+    expect(badJsonRes.status).toBe(202);
+    expect(await badJsonRes.json()).toEqual({ result: 'ignored', deliveryId: 'route-del-bad' });
+
+    const emptyBodyRes = await routes.request('/api/webhook/schedule/tok-route-unfiltered', {
+      method: 'POST',
+      headers: { 'x-cairn-delivery': 'route-del-empty' },
+      body: '   ',
+    });
+    expect(emptyBodyRes.status).toBe(202);
+    expect(await emptyBodyRes.json()).toEqual({ result: 'fired', deliveryId: 'route-del-empty' });
+
+    const seededTeamId = db.select().from(team).get()!.id;
+    const badSourceRes = await routes.request('/api/webhook/events/unknown-source', {
+      method: 'POST',
+      body: '{}',
+    });
+    expect(badSourceRes.status).toBe(400);
+
+    const validEventRes = await routes.request(
+      `/api/webhook/events/github?teamId=${seededTeamId}`,
+      {
+        method: 'POST',
+        headers: { 'x-github-event': 'issues', 'x-github-delivery': 'ev-valid-1' },
+        body: JSON.stringify({ repository: { full_name: 'acme/demo' }, issue: { title: 'Hi' } }),
+      },
+    );
+    expect(validEventRes.status).toBe(202);
+    const validEventBody = (await validEventRes.json()) as {
+      deliveryId: string;
+      status: string;
+      reason?: string;
+    };
+    expect(validEventBody.deliveryId).toBe('ev-valid-1');
+    expect(validEventBody.reason).toBe('no_project_route');
+
+    const badEventJsonRes = await routes.request(
+      `/api/webhook/events/github?teamId=${seededTeamId}`,
+      {
+        method: 'POST',
+        headers: { 'x-github-event': 'issues', 'x-github-delivery': 'ev-bad-1' },
+        body: '{broken',
+      },
+    );
+    expect(badEventJsonRes.status).toBe(202);
+    const badEventBody = (await badEventJsonRes.json()) as { reason?: string; status: string };
+    expect(badEventBody.status).toBe('unrouted');
+    expect(badEventBody.reason).toBe('configuration_unavailable');
+
+    const emptyEventRes = await routes.request(
+      `/api/webhook/events/github?teamId=${seededTeamId}`,
+      {
+        method: 'POST',
+        headers: { 'x-github-event': 'issues', 'x-github-delivery': 'ev-empty-1' },
+        body: '   ',
+      },
+    );
+    expect(emptyEventRes.status).toBe(202);
+    const emptyEventBody = (await emptyEventRes.json()) as { reason?: string };
+    expect(emptyEventBody.reason).toBe('no_project_route');
   });
 });

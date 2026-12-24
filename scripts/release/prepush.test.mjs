@@ -17,13 +17,12 @@ test('the plan contains only real engineering checks', () => {
   for (const expected of [
     'node scripts/ops/security/secret-scan.mjs',
     'node scripts/gates/public-content-gate.mjs',
-    'node scripts/gates/allowlist-commit-gate.mjs',
-    'node scripts/gates/lessons-freeze-gate.mjs',
     'pnpm lint',
     'pnpm typecheck',
     'pnpm build',
     'node scripts/gates/import-cycle-gate.mjs',
     'node scripts/gates/type-escape-ratchet.mjs',
+    'node scripts/gates/test-habits-ratchet.mjs',
     'node scripts/gates/comment-source-gate.mjs',
     'node scripts/gates/file-lines-ratchet.mjs',
     'pnpm test:changed',
@@ -42,8 +41,6 @@ test('documentation-only local changes skip expensive product checks', () => {
   assert.deepEqual(plan, [
     'node scripts/ops/security/secret-scan.mjs',
     'node scripts/gates/public-content-gate.mjs',
-    'node scripts/gates/allowlist-commit-gate.mjs',
-    'node scripts/gates/lessons-freeze-gate.mjs',
     'pnpm lint',
   ]);
 });

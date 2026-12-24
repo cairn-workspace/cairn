@@ -272,7 +272,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
     rmSync(localRepoDir, { recursive: true, force: true });
   });
 
-  test('closing a task via updateTodo + stopActiveStepsAfterExit or Coordinator archive_todos({ close: true }) both release shipping locks, cancel quota_wait, and cancel followups', async () => {
+  test('closing a task via updateTodo + stopActiveStepsAfterExit or Coordinator archive_tasks({ close: true }) both release shipping locks, cancel quota_wait, and cancel followups', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'runner-close-parity' });
@@ -319,7 +319,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
       attachmentsDir: s.dataDir,
     });
     const dispatchTool = tools.find((t) => t.name === 'dispatch_task');
-    const archiveTool = tools.find((t) => t.name === 'archive_todos');
+    const archiveTool = tools.find((t) => t.name === 'archive_tasks');
     if (dispatchTool === undefined || archiveTool === undefined) {
       throw new Error('required coordinator tools missing');
     }
@@ -330,8 +330,8 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
       machineId,
     })) as { todoId: string; workerSessionId: string };
     const second = (await dispatchTool.invoke({
-      title: 'Close via MCP archive_todos',
-      prompt: 'Second task closing via MCP archive_todos',
+      title: 'Close via MCP archive_tasks',
+      prompt: 'Second task closing via MCP archive_tasks',
       machineId,
     })) as { todoId: string; workerSessionId: string };
 

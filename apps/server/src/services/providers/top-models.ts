@@ -1,8 +1,10 @@
 import {
   AGENT_FAVORITE_LIST_CORRUPT,
-  accountVendorOfHarnessRuntime,
   devinSweVariant,
   devinWireModelAtEffort,
+  modelSourceVendor,
+  roleNoteSchema,
+  roleTagsSchema,
   type TopModel,
   type TopModelsEnvelope,
   topModelsSchema,
@@ -42,9 +44,17 @@ function canonicalModelId(providerId: string, modelId: string): string {
 
 function hydrated(model: TopModel): TopModel {
   const legacy = model.provider === 'devin' ? devinSweVariant(model.modelId) : null;
-  return legacy === null
-    ? model
-    : { ...model, modelId: legacy.baseId, thinkingLevel: model.thinkingLevel ?? legacy.level };
+  const base =
+    legacy === null
+      ? model
+      : { ...model, modelId: legacy.baseId, thinkingLevel: model.thinkingLevel ?? legacy.level };
+  const roleNote = roleNoteSchema.nullable().optional().parse(base.roleNote);
+  const tags = roleTagsSchema.optional().parse(base.tags);
+  return {
+    ...base,
+    ...(roleNote !== undefined ? { roleNote } : {}),
+    ...(tags !== undefined ? { tags } : {}),
+  };
 }
 
 function storedFavorites(db: FavoriteStore, teamId: string, logger?: Logger): StoredFavorites {
@@ -80,8 +90,9 @@ export function writeTopModels(
 ): TopModelsEnvelope {
   const stored = storedFavorites(db, teamId);
   const previous = stored.state === 'ok' ? stored.models : [];
+  const parsedInput = topModelsSchema.parse(models);
   const normalized: TopModel[] = [];
-  for (const raw of models) {
+  for (const raw of parsedInput) {
     const item = hydrated(raw);
     if (favoriteModelOf(normalized, item) === undefined) {
       normalized.push(item);
@@ -98,14 +109,17 @@ export function writeTopModels(
           view.thinkingLevel === model.thinkingLevel
         );
       });
-      return (
-        old ?? {
-          ...model,
-          modelId:
-            devinWireModelAtEffort(model.provider, model.modelId, model.thinkingLevel) ??
-            model.modelId,
-        }
-      );
+      const base = old ?? {
+        ...model,
+        modelId:
+          devinWireModelAtEffort(model.provider, model.modelId, model.thinkingLevel) ??
+          model.modelId,
+      };
+      return {
+        ...base,
+        ...(model.roleNote !== undefined ? { roleNote: model.roleNote } : {}),
+        ...(model.tags !== undefined ? { tags: model.tags } : {}),
+      };
     }),
   );
   const previousVersion = stored.state === 'absent' ? 0 : stored.updatedAt;
@@ -204,6 +218,8 @@ export interface LiveModelCatalogResult {
     provider: string;
     modelId: string;
     thinkingLevel: string | null;
+    roleNote?: string | null;
+    tags?: string[];
   }>;
   sources: LiveModelCatalogSource[];
   models: string[];
@@ -266,7 +282,7 @@ export function listLiveModelCatalog(
       machineRow === undefined || (machineRow.online && machineRow.acceptsAutoDispatch);
     if (runnableOnly && (!src.runnable || !isMachineDispatchable)) continue;
 
-    const vendor = accountVendorOfHarnessRuntime(src.runtime);
+    const vendor = modelSourceVendor(src);
     const isModelQuotaUsable = (wireId: string): boolean =>
       vendor === null ||
       machineRow === undefined ||
@@ -337,6 +353,8 @@ export function listLiveModelCatalog(
       provider: m.provider,
       modelId: m.modelId,
       thinkingLevel: m.thinkingLevel ?? null,
+      ...(m.roleNote != null && m.roleNote !== '' ? { roleNote: m.roleNote } : {}),
+      ...(Array.isArray(m.tags) && m.tags.length > 0 ? { tags: m.tags } : {}),
     }));
 
   return { topModels, sources, models: flatModels };
@@ -504,13 +522,24 @@ export function resolveTopModelRef(
   return null;
 }
 
-export function formatTopModelsPromptSection(db: Db, teamId: string): string {
+export function formatTopModelsPromptSection(
+  db: Db,
+  teamId: string,
+  opts: { includeRoleMetadata?: boolean } = {},
+): string {
   const models = listAvailableTopModels(db, teamId);
   if (models.length === 0) return '';
-  const lines = models.map((m, idx) => `${idx + 1}. \`${m.provider}/${m.modelId}\``);
+  const includeMeta = opts.includeRoleMetadata === true;
+  const lines = models.map((m, idx) => {
+    const base = `${idx + 1}. \`${m.provider}/${m.modelId}\``;
+    if (!includeMeta) return base;
+    const tagPart = Array.isArray(m.tags) && m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
+    const notePart = m.roleNote != null && m.roleNote !== '' ? ` — ${m.roleNote}` : '';
+    return `${base}${tagPart}${notePart}`;
+  });
   return [
     '## 常用模型 (Team Top Models)',
-    'Use this ordered pool for `dispatch_task` and `call_helper` (no role or privilege labels):',
+    'Use this ordered pool for `dispatch_task` and `call_helper` (use structured role notes/tags when matching owner intent):',
     ...lines,
     '- Default: omit `model` on `dispatch_task` to select #1 (trying in list order if unavailable, falling back to Coordinator model only when empty).',
     '- Explicit preference: pass `model: "<provider>/<modelId>"` when the owner names a model in chat, Memory, or Project Instructions.',

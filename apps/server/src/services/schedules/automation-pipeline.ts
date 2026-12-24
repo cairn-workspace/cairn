@@ -16,12 +16,20 @@ import {
   isSafeAutomationRegex,
   redactSecrets,
 } from '@cairn/shared';
-import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { automationRun, project, schedule } from '../../db/schema.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { repoDirFor } from '../projects/git.js';
+
+export const MANUAL_TRIGGER_KEY_PREFIX = 'manual:';
+
+export function clearManualTriggerKeySql() {
+  return sql<
+    string | null
+  >`CASE WHEN ${schedule.lastTriggerKey} LIKE ${`${MANUAL_TRIGGER_KEY_PREFIX}%`} THEN NULL ELSE ${schedule.lastTriggerKey} END`;
+}
 
 export const AUTOMATION_HUMAN_TAKEOVER_REASON = 'human_takeover';
 
@@ -756,6 +764,7 @@ export function pauseAutomationsOnHumanTakeover(
         nextRunAt: null,
         retryNotBefore: null,
         pausedReason: AUTOMATION_HUMAN_TAKEOVER_REASON,
+        lastTriggerKey: clearManualTriggerKeySql(),
       })
       .where(eq(schedule.id, row.id))
       .run();

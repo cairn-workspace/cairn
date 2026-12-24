@@ -13,6 +13,7 @@ import {
   projectDeleteAction,
   projectUnarchiveAction,
   SLICE1_ACTIONS,
+  SSE_EVENT_TYPES,
   type TodoDeleteInput,
   todoDeleteAction,
   type UiKey,
@@ -21,7 +22,7 @@ import {
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { actionJournal, actionProposal, project, todo } from '../../db/schema.js';
+import { actionJournal, actionProposal, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
@@ -34,6 +35,7 @@ import {
 } from '../oar/oar-worker-dispatch.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
 import { deleteProject } from '../projects/projects.js';
+import { cancelQuotaWaitControl } from '../providers/quota-classifier.js';
 import type { ConversationStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import { type ProjectWorkerMachineHub, stopProjectWorkerSessions } from '../tasks/build-stop.js';
@@ -467,6 +469,23 @@ function archiveOn(
   }
   const archivedAt = archived ? nowMs() : null;
   tx.update(project).set({ archivedAt }).where(eq(project.id, row.id)).run();
+  if (archivedAt !== null) {
+    const sids = new Set<string>();
+    for (const s of tx
+      .select({ id: session.id })
+      .from(session)
+      .where(eq(session.projectId, row.id))
+      .all())
+      sids.add(s.id);
+    for (const t of tx
+      .select({ latestBuildId: todo.latestBuildId })
+      .from(todo)
+      .where(eq(todo.projectId, row.id))
+      .all()) {
+      if (t.latestBuildId !== null) sids.add(t.latestBuildId);
+    }
+    for (const sid of sids) cancelQuotaWaitControl(tx, sid, archivedAt);
+  }
   return { projectId: row.id, archivedAt };
 }
 
@@ -537,7 +556,10 @@ export function executeAction(
       settlePendingProposal(tx, request.teamId, entry.id, targetId, locale);
     });
     if (!removed) throw notFound(`project ${targetId}`);
-    deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
+    deps.hub?.publish(request.teamId, () => ({
+      type: SSE_EVENT_TYPES.projectUpdated,
+      projectId: targetId,
+    }));
     return { status: 'executed', journalId: row.id, output };
   }
   const archived = entry.id === projectArchiveAction.id;
@@ -565,7 +587,10 @@ export function executeAction(
       targetId,
     );
   }
-  deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
+  deps.hub?.publish(request.teamId, () => ({
+    type: SSE_EVENT_TYPES.projectUpdated,
+    projectId: targetId,
+  }));
   return { status: 'executed', journalId: row.id, output };
 }
 
@@ -688,7 +713,7 @@ export function undoJournalEntry(
       );
     }
     deps.hub?.publish(input.teamId, () => ({
-      type: 'project.updated',
+      type: SSE_EVENT_TYPES.projectUpdated,
       projectId: undoneProjectId,
     }));
   }

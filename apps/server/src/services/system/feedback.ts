@@ -8,11 +8,25 @@ import {
   readFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type FeedbackSubmitBody, type FeedbackSubmitResponse, redactSecrets } from '@cairn/shared';
+import {
+  FEEDBACK_ENDPOINT,
+  type FeedbackSubmitBody,
+  type FeedbackSubmitResponse,
+  HTTP_PROBE_TIMEOUT_MS,
+  redactSecrets,
+} from '@cairn/shared';
 
 const MAX_DIAGNOSTICS_CHARS = 12_000;
 const PER_FILE_TAIL_CHARS = 4_000;
-export const DEFAULT_FEEDBACK_ENDPOINT = 'https://feedback.xmon.me/submit';
+export const DEFAULT_FEEDBACK_ENDPOINT = FEEDBACK_ENDPOINT;
+
+function warnFeedbackError(context: string, err: unknown, ignoreMissing = false): void {
+  const code =
+    err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined;
+  if (ignoreMissing && (code === 'ENOENT' || code === 'ENOTDIR')) return;
+  const detail = err instanceof Error ? err.message : String(err);
+  console.warn(`[feedback] ${context}: ${detail}`);
+}
 
 function isHttpsUrl(raw: string): boolean {
   try {
@@ -69,7 +83,9 @@ export function collectSanitizedDiagnostics(input: {
         if (st.isSymbolicLink() || !st.isFile() || st.size === 0) continue;
         candidates.push({ path: full, name: entry, mtimeMs: st.mtimeMs });
       }
-    } catch {}
+    } catch (err) {
+      warnFeedbackError(`scan diagnostics log dir (${dir}) failed`, err, true);
+    }
   }
   candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
   const chunks: string[] = [];
@@ -144,7 +160,7 @@ export async function submitFeedbackReport(input: {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT_MS),
       });
       if (res.ok) {
         const remote = (await res.json()) as { id?: string; issueUrl?: string | null };
@@ -160,7 +176,9 @@ export async function submitFeedbackReport(input: {
           };
         }
       }
-    } catch {}
+    } catch (err) {
+      warnFeedbackError('submit remote feedback failed', err);
+    }
   }
 
   return { ok: true, id: localId };

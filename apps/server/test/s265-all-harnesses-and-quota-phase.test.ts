@@ -12,11 +12,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import {
-  providerQuotaCooldownUntil,
-  resolveWorkerRouteCandidates,
-} from '../src/services/oar/oar-worker-dispatch.js';
 import { todoPhaseForWorkerSessionStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
+import { providerQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { getModelSources } from '../src/services/providers/providers.js';
 import {
   harnessRuntimeForProvider,

@@ -38,13 +38,23 @@ import type { TeamStreamHub } from '../system/events.js';
 import { localeOfUser } from '../system/user-locale.js';
 import { evaluatePresenceRouting } from '../tasks/thread-presence.js';
 import { toNotificationRecord } from './notification-record.js';
-import { type PushMessage, sendPushToUser, type VapidKeys } from './push.js';
+import {
+  CAIRN_DEEP_LINK_SCHEME,
+  type PushMessage,
+  sendPushToUser,
+  type VapidKeys,
+} from './push.js';
+
+export { CAIRN_DEEP_LINK_SCHEME };
+
+export type NotificationLinkTarget = 'web' | 'native';
 
 export interface NotificationRoutingDeps extends CommitEffects {
   db: Db;
   hub: TeamStreamHub;
   user: UserRecord;
   vapidKeys?: VapidKeys | null;
+  linkTarget?: NotificationLinkTarget;
 }
 
 const NOTIFICATION_AWAY_KIND = 'notification-away';
@@ -86,7 +96,18 @@ export function notificationAwayEventId(notificationId: string): string {
   return `notification-away:${notificationId}`;
 }
 
-export function notificationHref(entityId: string): string {
+export function notificationDeepLink(entityId: string): string {
+  const encoded = encodeURIComponent(entityId);
+  return isChiefConversationId(entityId)
+    ? `${CAIRN_DEEP_LINK_SCHEME}chief/${encoded}`
+    : `${CAIRN_DEEP_LINK_SCHEME}todo/${encoded}`;
+}
+
+export function notificationHref(
+  entityId: string,
+  target: NotificationLinkTarget = 'native',
+): string {
+  if (target === 'native') return notificationDeepLink(entityId);
   return isChiefConversationId(entityId)
     ? `/app?chief=${encodeURIComponent(entityId)}`
     : `/app/todo/${encodeURIComponent(entityId)}`;
@@ -104,12 +125,16 @@ export function notificationBodyText(
 export function notificationDisplayText(
   record: NotificationRecord,
   locale: Locale,
+  options?: { target?: NotificationLinkTarget },
 ): {
   title: string;
   body: string;
   href: string;
+  deepLink: string;
 } {
-  const href = notificationHref(record.entityId);
+  const target = options?.target ?? 'native';
+  const href = notificationHref(record.entityId, target);
+  const deepLink = notificationDeepLink(record.entityId);
   const taskTitle =
     record.type === 'chief_message'
       ? record.entityRef.title || record.agent.name || 'Coordinator'
@@ -119,7 +144,7 @@ export function notificationDisplayText(
     record.type === 'build_review' && record.notice !== null && record.entityRef.title !== ''
       ? `${record.entityRef.title} · ${notificationBodyText(record, locale)}`
       : notificationBodyText(record, locale);
-  return { title, body, href };
+  return { title, body, href, deepLink };
 }
 
 const TODO_LINK_RE = /todo:([A-Za-z0-9_-]+)/;
@@ -348,7 +373,9 @@ function dispatchAwayInsideTx(
 ): string | null {
   if (!canDeliverNotification(deps.db, record.id)) return null;
   const locale = deps.user.locale ?? 'zh';
-  const { href } = notificationDisplayText(record, locale);
+  const { href } = notificationDisplayText(record, locale, {
+    target: deps.linkTarget ?? 'native',
+  });
   const subject = awaySubject(record);
   const imResult = imSendAwayNotice(
     {

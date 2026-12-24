@@ -431,7 +431,7 @@ describe('todo deletion approval', () => {
   }
 
   async function modelDeletes(s: ReturnType<typeof taskWorld>, todoIds: string[]) {
-    return (await testCoordinatorMcpTool(s, 'delete_todos', {
+    return (await testCoordinatorMcpTool(s, 'delete_tasks', {
       threadId: 'thread-a',
       projectId: 'project-a',
       sessionId: 'coord-session-action-proposals',
@@ -463,7 +463,7 @@ describe('todo deletion approval', () => {
       { answers: [{ header: '审批', choices: [choice] }] },
     );
 
-  test('the model calling delete_todos deletes nothing and leaves a parked approval card', async () => {
+  test('the model calling delete_tasks deletes nothing and leaves a parked approval card', async () => {
     const s = taskWorld();
     const proposed = await modelDeletes(s, ['todo-1']);
     expect(proposed.status).toBe('pending');
@@ -1054,5 +1054,35 @@ describe('outbound mail approval', () => {
       ),
     ).toThrow(expect.objectContaining({ status: 403 }));
     s.dispose();
+  });
+
+  test('approving project.delete publishes project.updated on the team stream', () => {
+    const s = world();
+    const frames: unknown[] = [];
+    const unsub = s.hub.subscribe(s.team.id, {
+      send: async (payload) => {
+        frames.push(payload);
+      },
+    });
+    try {
+      const proposed = propose(s, 'thread-a', 'project-a');
+      expect(proposed.status).toBe('pending');
+      if (proposed.status !== 'pending') return;
+      const answered = answerProposal(
+        { db: s.db, reposDir: s.reposDir, hub: s.hub, user: s.user },
+        {
+          proposalId: proposed.proposalId,
+          teamId: s.team.id,
+          decision: 'allow-once',
+          decidedBy: s.user.id,
+          viaCard: true,
+        },
+      );
+      expect(answered.status).toBe('executed');
+      expect(frames).toContainEqual({ type: 'project.updated', projectId: 'project-a' });
+    } finally {
+      unsub();
+      s.dispose();
+    }
   });
 });

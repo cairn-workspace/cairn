@@ -21,6 +21,7 @@ const CONFIRM_THEN_EXIT = `
 
 async function setup() {
   const su = await import('../src/self-update.js');
+  const suState = await import('../src/self-update/state.js');
   const boot = await import('../src/self-update-bootstrap.js');
   const home = makeTestTempDir('cairn-su-staged-');
   tempDirs.push(home);
@@ -40,16 +41,16 @@ async function setup() {
       argv: ['start', '--foreground'],
       env: { ...process.env, CAIRN_HOME: home },
     });
-  return { su, home, versionsDir, writeSlot, run };
+  return { su, suState, home, versionsDir, writeSlot, run };
 }
 
 describe('runner self-update staged slot', () => {
   test('confirming the running version keeps a newer slot that is staged for the next swap', async () => {
-    const { su, home, versionsDir, writeSlot, run } = await setup();
+    const { su, suState, home, versionsDir, writeSlot, run } = await setup();
     writeSlot('0.1.710', CONFIRM_THEN_EXIT);
     writeSlot('0.1.711', '// staged by the running process, not swapped yet\n');
     writeSlot('0.1.705', '// older than previous\n');
-    su.writeSelfUpdateState(home, {
+    suState.writeSelfUpdateState(home, {
       activeVersion: '0.1.705',
       previousVersion: '0.1.700',
       pending: '0.1.710',
@@ -67,11 +68,11 @@ describe('runner self-update staged slot', () => {
   });
 
   test('confirming still removes slots that are older than the previous version and blocked newer slots', async () => {
-    const { su, home, versionsDir, writeSlot, run } = await setup();
+    const { suState, home, versionsDir, writeSlot, run } = await setup();
     writeSlot('0.1.710', CONFIRM_THEN_EXIT);
     writeSlot('0.1.690', '// stale\n');
     writeSlot('0.1.712', '// blocked as broken\n');
-    su.writeSelfUpdateState(home, {
+    suState.writeSelfUpdateState(home, {
       activeVersion: '0.1.705',
       previousVersion: '0.1.700',
       pending: '0.1.710',
@@ -87,14 +88,14 @@ describe('runner self-update staged slot', () => {
   });
 
   test('confirming keeps a staging directory that is still downloading and removes an abandoned one', async () => {
-    const { su, home, versionsDir, writeSlot, run } = await setup();
+    const { suState, home, versionsDir, writeSlot, run } = await setup();
     writeSlot('0.1.710', CONFIRM_THEN_EXIT);
     mkdirSync(join(versionsDir, '.staging-0.1.711-1'), { recursive: true });
     const abandoned = join(versionsDir, '.staging-0.1.709-1');
     mkdirSync(abandoned, { recursive: true });
     const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
     utimesSync(abandoned, twoHoursAgo, twoHoursAgo);
-    su.writeSelfUpdateState(home, {
+    suState.writeSelfUpdateState(home, {
       activeVersion: '0.1.705',
       previousVersion: '0.1.700',
       pending: '0.1.710',
@@ -110,8 +111,8 @@ describe('runner self-update staged slot', () => {
   });
 
   test('a pending slot that our own cleanup removed is restaged later, not blocked', async () => {
-    const { su, home, run } = await setup();
-    su.writeSelfUpdateState(home, {
+    const { su, suState, home, run } = await setup();
+    suState.writeSelfUpdateState(home, {
       activeVersion: null,
       previousVersion: null,
       pending: '0.1.720',
@@ -128,9 +129,9 @@ describe('runner self-update staged slot', () => {
   });
 
   test('a pending slot that exists without a runner binary is recorded as a failed attempt', async () => {
-    const { su, home, versionsDir, run } = await setup();
+    const { su, suState, home, versionsDir, run } = await setup();
     mkdirSync(join(versionsDir, '0.1.721', 'dist'), { recursive: true });
-    su.writeSelfUpdateState(home, {
+    suState.writeSelfUpdateState(home, {
       activeVersion: null,
       previousVersion: null,
       pending: '0.1.721',

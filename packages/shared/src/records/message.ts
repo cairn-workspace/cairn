@@ -24,8 +24,10 @@ import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
 import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
+import { runtimeBlockSchema } from './runtime-block.js';
 import { stepActivitySchema } from './step.js';
 import { oarSessionStatusSchema } from './stream.js';
+import { messageTokenUsageSchema } from './token-usage.js';
 
 export const messageRoleSchema = z.enum(['system', 'user', 'assistant']);
 export type MessageRole = z.infer<typeof messageRoleSchema>;
@@ -49,6 +51,7 @@ export const transcriptRowSchema = messageRecordSchema.extend({
   clientMessageId: z.string().nullish(),
   workspaceFileLinks: z.literal(true).optional(),
   workspaceFilePaths: z.array(workspaceFilePathSchema).optional(),
+  tokenUsage: messageTokenUsageSchema.optional(),
 });
 export type TranscriptRow = z.infer<typeof transcriptRowSchema>;
 
@@ -176,6 +179,7 @@ export const chiefTurnErrorContentSchema = z.object({
   elapsedMs: z.number().nonnegative().optional(),
   failureCode: z.string().optional(),
   waitMs: z.number().int().positive().optional(),
+  block: runtimeBlockSchema.optional(),
 });
 export type ChiefTurnErrorContent = z.infer<typeof chiefTurnErrorContentSchema>;
 
@@ -559,6 +563,7 @@ export const ASK_USER_CANCEL_KINDS = [
   'superseded_by_message',
   'task_ended',
   'turn_ended',
+  'replaced',
 ] as const;
 export const askUserCancelKindSchema = z.enum(ASK_USER_CANCEL_KINDS);
 export type AskUserCancelKind = z.infer<typeof askUserCancelKindSchema>;
@@ -573,6 +578,14 @@ export function resolveAskUserCancelKind(item: {
   if (item.cancelReason === AGENT_TURN_END_REASON) return 'turn_ended';
   return 'skipped';
 }
+
+export const mergeConfirmationSchema = z.object({
+  sessionId: z.string().min(1),
+  headSha: z.string().min(1),
+  option: z.string().min(1),
+  shipId: z.string().min(1).optional(),
+});
+export type MergeConfirmation = z.infer<typeof mergeConfirmationSchema>;
 
 export const askUserQuestionContentSchema = z.object({
   kind: z.literal(ASK_USER_QUESTION_KIND),
@@ -590,6 +603,7 @@ export const askUserQuestionContentSchema = z.object({
   deliveredVia: answerDeliveryViaSchema.optional(),
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
+  merge: mergeConfirmationSchema.optional(),
   forwardedFrom: z
     .object({
       todoId: z.string().min(1),

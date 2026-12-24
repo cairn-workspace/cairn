@@ -1,0 +1,513 @@
+import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
+import {
+  ACCOUNT_SWITCHED_KIND,
+  ACCOUNT_VENDOR_NAMES,
+  QUOTA_EXHAUSTED_KIND,
+  type AccountSwitchedContent,
+  type AccountVendor,
+  type QuotaExhaustedContent,
+  type QuotaRecapAccount,
+  type QuotaRecapConsumer,
+  type QuotaUsageRecap,
+} from "../../../../packages/shared/src/records/runner-accounts";
+import { questionCardOf } from "./pending-question";
+import { secretCardOf } from "./secret-card";
+import { reportedTaskOf } from "./reported-tasks";
+import { takeoverCardOf } from "./takeover-card";
+import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
+import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
+import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
+
+export function phaseTone(phase?: string | null): "running" | "waiting" | "error" | "done" {
+  const p = (phase ?? "").toLowerCase();
+  if (
+    p.includes("run") ||
+    p.includes("stream") ||
+    p.includes("work") ||
+    p.includes("plan") ||
+    p.includes("build")
+  ) {
+    return "running";
+  }
+  if (
+    p.includes("wait") ||
+    p.includes("ask") ||
+    p.includes("need") ||
+    p.includes("review") ||
+    p.includes("pause") ||
+    p === "confirm"
+  ) {
+    return "waiting";
+  }
+  if (p.includes("fail") || p.includes("error") || p.includes("block")) {
+    return "error";
+  }
+  return "done";
+}
+
+export function phaseLabel(phase?: string | null): string {
+  const p = (phase ?? "").toLowerCase();
+  if (!p) return "待命";
+  if (p === "todo") return "待开始";
+  if (p === "queued") return "排队中";
+  if (p === "confirm") return "待确认";
+  if (p === "needs_input") return "待回答";
+  if (p === "waiting_merge") return "待合并";
+  if (p === "closed") return "已归档";
+  if (p.includes("run") || p.includes("work") || p.includes("build")) return "运行中";
+  if (p.includes("plan")) return "规划中";
+  if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "等你确认";
+  if (p.includes("review")) return "待验收";
+  if (p.includes("fail") || p.includes("error")) return "失败";
+  if (p.includes("stop") || p.includes("cancel")) return "已停止";
+  if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed"))
+    return "已完成";
+  return phase ?? "待命";
+}
+
+export interface SystemEventView {
+  kind: string;
+  label: string;
+  detail: string;
+  tone: "running" | "waiting" | "error" | "done";
+  raw: string;
+}
+
+function parseJsonObject(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export function extractSystemEvent(content: unknown): SystemEventView | null {
+  const obj = parseJsonObject(content);
+  if (!obj) return null;
+
+  const kind = typeof obj.kind === "string" ? obj.kind : "";
+  if (kind === "toolcall" || kind === ACCOUNT_SWITCHED_KIND || kind === QUOTA_EXHAUSTED_KIND) return null;
+  if (kind === "oar_quota_wait") {
+    const state = typeof obj.state === "string" ? obj.state : "updated";
+    const quota =
+      obj.quota && typeof obj.quota === "object" ? (obj.quota as Record<string, unknown>) : null;
+    const provider = typeof quota?.providerId === "string" ? quota.providerId : "未知服务商";
+    const reason = typeof quota?.reason === "string" ? quota.reason : "";
+    const stateText =
+      state === "cancelled"
+        ? "已取消"
+        : state === "waiting"
+          ? "等待恢复"
+          : state === "resumed"
+            ? "已恢复"
+            : state;
+    return {
+      kind,
+      label: `配额等待${stateText} · ${provider}`,
+      detail: reason || `会话配额状态已更新为 ${stateText}`,
+      tone: state === "cancelled" ? "done" : state === "waiting" ? "waiting" : "running",
+      raw: JSON.stringify(obj, null, 2),
+    };
+  }
+
+  if (kind === "compaction") {
+    return {
+      kind,
+      label: "上下文已完成无感压缩",
+      detail: "主会话保持不中断，旧上下文摘要已自动衔接。",
+      tone: "done",
+      raw: JSON.stringify(obj, null, 2),
+    };
+  }
+
+  const hasProse =
+    typeof obj.text === "string" ||
+    typeof obj.markdown === "string" ||
+    typeof obj.content === "string" ||
+    typeof obj.question === "string" ||
+    Array.isArray(obj.parts);
+  if (!hasProse && (kind || typeof obj.sessionId === "string" || typeof obj.teamId === "string")) {
+    return {
+      kind: kind || "system",
+      label: kind ? `系统事件 · ${kind}` : "系统状态记录",
+      detail: "点击展开查看原始事件数据",
+      tone: "done",
+      raw: JSON.stringify(obj, null, 2),
+    };
+  }
+  return null;
+}
+
+export function turnFailureOf(content: unknown): TurnErrorSource | null {
+  const obj = parseJsonObject(content);
+  if (obj?.kind !== "chief_turn_error" || typeof obj.message !== "string") return null;
+  return { ...obj, message: obj.message };
+}
+
+export function turnFailureText(error: TurnErrorSource): { title: string; why: string; swap: boolean } {
+  const copy = turnErrorCopy(error, true);
+  const vars: Record<string, string> = { ...copy.vars, provider: (error.provider ? providerName(error.provider) : "") || "该服务商" };
+  const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? "");
+  const usableAt = /next usable at (\S+)/.exec(error.message)?.[1];
+  const at = usableAt ? new Date(usableAt) : null;
+  const known = at !== null && !Number.isNaN(at.getTime());
+  const day = known && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
+  return {
+    title: known ? `${fill(copy.title)}，${day}${formatTimeShort(at.getTime())} 恢复` : fill(copy.title),
+    why: known ? "" : fill(copy.why),
+    swap: copy.actions.includes("swap") || copy.actions.includes("pick"),
+  };
+}
+
+export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== RUNNER_OFFLINE_KIND) return null;
+  if (typeof obj.machineId !== "string" || typeof obj.machineName !== "string") return null;
+  if (!Array.isArray(obj.todos)) return null;
+  const todos: RunnerOfflineContent["todos"] = [];
+  for (const raw of obj.todos) {
+    if (!raw || typeof raw !== "object") continue;
+    const t = raw as Record<string, unknown>;
+    if (typeof t.id !== "string" || typeof t.title !== "string") continue;
+    const st = t.state;
+    const state: RunnerOfflineContent["todos"][number]["state"] =
+      st === "waiting" || st === "started" || st === "moved" || st === "gone" ? st : "waiting";
+    todos.push({
+      id: t.id,
+      seqNum: typeof t.seqNum === "number" ? t.seqNum : 0,
+      title: t.title,
+      state,
+    });
+  }
+  return {
+    kind: RUNNER_OFFLINE_KIND,
+    machineId: obj.machineId,
+    machineName: obj.machineName,
+    lastSeenAt: typeof obj.lastSeenAt === "number" ? obj.lastSeenAt : 0,
+    todos,
+    backAt: typeof obj.backAt === "number" ? obj.backAt : null,
+    recoveredAt: typeof obj.recoveredAt === "number" ? obj.recoveredAt : null,
+  };
+}
+
+export function isPureSystemNoise(msg: CairnMessage): boolean {
+  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) return false;
+  if (extractRunnerOfflineNotice(msg.content)) return false;
+  if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
+  if (msg.role === "system") return true;
+  if (extractSystemEvent(msg.content) !== null) return true;
+  return false;
+}
+
+function parseRecapAccounts(raw: unknown): QuotaRecapAccount[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuotaRecapAccount[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.accountId !== "string" || typeof r.label !== "string") continue;
+    out.push({
+      accountId: r.accountId,
+      label: r.label,
+      ...(typeof r.identity === "string" ? { identity: r.identity } : {}),
+      ...(typeof r.windowName === "string" ? { windowName: r.windowName } : {}),
+      ...(typeof r.windowDurationMs === "number" ? { windowDurationMs: r.windowDurationMs } : {}),
+      ...(typeof r.usedPercent === "number" ? { usedPercent: r.usedPercent } : {}),
+      ...(typeof r.resetsAt === "string" ? { resetsAt: r.resetsAt } : {}),
+      ...(typeof r.weeklyLeftPercent === "number" ? { weeklyLeftPercent: r.weeklyLeftPercent } : {}),
+    });
+  }
+  return out;
+}
+
+function parseRecapConsumers(raw: unknown): QuotaRecapConsumer[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuotaRecapConsumer[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    if (
+      (r.kind !== "task" && r.kind !== "coordinator") ||
+      typeof r.id !== "string" ||
+      typeof r.title !== "string" ||
+      typeof r.totalTokens !== "number" ||
+      typeof r.sharePercent !== "number"
+    ) {
+      continue;
+    }
+    out.push({
+      kind: r.kind,
+      id: r.id,
+      title: r.title,
+      ...(typeof r.seqNum === "number" ? { seqNum: r.seqNum } : {}),
+      ...(typeof r.model === "string" ? { model: r.model } : {}),
+      input: typeof r.input === "number" ? r.input : 0,
+      output: typeof r.output === "number" ? r.output : 0,
+      cacheRead: typeof r.cacheRead === "number" ? r.cacheRead : 0,
+      cacheWrite: typeof r.cacheWrite === "number" ? r.cacheWrite : 0,
+      totalTokens: r.totalTokens,
+      sharePercent: r.sharePercent,
+    });
+  }
+  return out;
+}
+
+function parseQuotaUsageRecap(raw: unknown): QuotaUsageRecap | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.windowHours !== "number" ||
+    typeof r.totalTokens !== "number" ||
+    typeof r.consumerCount !== "number"
+  ) {
+    return undefined;
+  }
+  return {
+    windowHours: r.windowHours,
+    totalTokens: r.totalTokens,
+    consumerCount: r.consumerCount,
+    accounts: parseRecapAccounts(r.accounts),
+    topConsumers: parseRecapConsumers(r.topConsumers),
+    ...(typeof r.nextAccountLabel === "string" ? { nextAccountLabel: r.nextAccountLabel } : {}),
+    ...(typeof r.nextAccountLeftPercent === "number" ? { nextAccountLeftPercent: r.nextAccountLeftPercent } : {}),
+  };
+}
+
+export function extractAccountSwitchedNotice(content: unknown): AccountSwitchedContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== ACCOUNT_SWITCHED_KIND) return null;
+  if (
+    typeof obj.machineId !== "string" ||
+    typeof obj.machineName !== "string" ||
+    typeof obj.vendor !== "string" ||
+    typeof obj.fromLabel !== "string" ||
+    typeof obj.toLabel !== "string" ||
+    typeof obj.automatic !== "boolean" ||
+    typeof obj.moved !== "number"
+  ) {
+    return null;
+  }
+  const recap = parseQuotaUsageRecap(obj.recap);
+  return {
+    kind: ACCOUNT_SWITCHED_KIND,
+    machineId: obj.machineId,
+    machineName: obj.machineName,
+    vendor: obj.vendor as AccountVendor,
+    fromLabel: obj.fromLabel,
+    toLabel: obj.toLabel,
+    automatic: obj.automatic,
+    moved: obj.moved,
+    ...(recap !== undefined ? { recap } : {}),
+  };
+}
+
+export function extractQuotaExhaustedNotice(content: unknown): QuotaExhaustedContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== QUOTA_EXHAUSTED_KIND) return null;
+  if (typeof obj.vendor !== "string" || typeof obj.pausedTasks !== "number") return null;
+  const recap = parseQuotaUsageRecap(obj.recap);
+  if (!recap) return null;
+  return {
+    kind: QUOTA_EXHAUSTED_KIND,
+    ...(typeof obj.machineId === "string" ? { machineId: obj.machineId } : {}),
+    ...(typeof obj.machineName === "string" ? { machineName: obj.machineName } : {}),
+    vendor: obj.vendor as AccountVendor,
+    ...(typeof obj.exhaustedAccountLabel === "string" ? { exhaustedAccountLabel: obj.exhaustedAccountLabel } : {}),
+    pausedTasks: obj.pausedTasks,
+    ...(typeof obj.earliestResetAt === "string" ? { earliestResetAt: obj.earliestResetAt } : {}),
+    recap,
+  };
+}
+
+const HEADLINE_LABEL_CHARS = 24;
+
+function headlineLabel(label: string): string {
+  const chars = [...label];
+  return chars.length > HEADLINE_LABEL_CHARS ? `${chars.slice(0, HEADLINE_LABEL_CHARS - 1).join("")}…` : label;
+}
+
+export function accountSwitchedHeadline(notice: AccountSwitchedContent): string {
+  const tail = notice.moved > 0 ? `（${notice.moved} 个任务继续）` : "";
+  if (notice.automatic) {
+    return `已从 ${headlineLabel(notice.fromLabel)} 切至 ${headlineLabel(notice.toLabel)}${tail}`;
+  }
+  return `已手动切至 ${headlineLabel(notice.toLabel)}${tail}`;
+}
+
+export function quotaExhaustedHeadline(notice: QuotaExhaustedContent): string {
+  const reset = notice.earliestResetAt ? `，${formatResetMoment(notice.earliestResetAt)} 自动继续` : "";
+  const who = notice.exhaustedAccountLabel
+    ? `${headlineLabel(notice.exhaustedAccountLabel)} 额度用完`
+    : "全部账号已用完";
+  return `${providerName(notice.vendor)} ${who} · ${notice.pausedTasks} 个任务暂停${reset}`;
+}
+
+export function extractMessageText(content: unknown): string {
+  if (extractSystemEvent(content)) return "";
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const chunks: string[] = [];
+    for (const item of content) {
+      if (typeof item === "string") {
+        if (item.trim().length > 0) chunks.push(item);
+        continue;
+      }
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        if (rec.type === "text" && typeof rec.text === "string" && rec.text.length > 0) {
+          chunks.push(rec.text);
+        } else if (rec.type === undefined && typeof rec.text === "string" && rec.text.length > 0) {
+          chunks.push(rec.text);
+        }
+      }
+    }
+    return chunks.join("\n\n");
+  }
+  if (!content || typeof content !== "object") return "";
+  const obj = content as Record<string, unknown>;
+  if (typeof obj.text === "string") return obj.text;
+  if (typeof obj.markdown === "string") return obj.markdown;
+  if (typeof obj.content === "string") return obj.content;
+  if (Array.isArray(obj.parts)) {
+    return obj.parts
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object") {
+          const p = part as Record<string, unknown>;
+          if (typeof p.text === "string") return p.text;
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+export function formatTimeShort(ts?: string | number | null): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+export function formatMessageTime(ts?: string | number | null, now = Date.now()): string {
+  const time = formatTimeShort(ts);
+  if (!ts || !time) return "";
+  const at = new Date(ts);
+  const today = new Date(now);
+  const days = Math.round((startOfDay(today) - startOfDay(at)) / 86_400_000);
+  if (days <= 0) return time;
+  if (days === 1) return `昨天 ${time}`;
+  if (days < 7) return `${WEEKDAYS[at.getDay()]} ${time}`;
+  const date = `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${time}`;
+  return at.getFullYear() === today.getFullYear() ? date : `${at.getFullYear()} 年 ${date}`;
+}
+
+export function formatResetMoment(ts?: string | number | null, now: number = Date.now()): string {
+  const time = formatTimeShort(ts);
+  if (!ts || !time) return "";
+  const d = new Date(ts);
+  return d.toDateString() === new Date(now).toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+}
+
+export function formatCompactTokens(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0";
+  if (n < 1000) return String(Math.round(n));
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 100_000) return `${Math.round(n / 1000)}K`;
+  return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace(/\.0$/, "")} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1).replace(/\.0$/, "")} GB`;
+}
+
+export function formatRelativeAge(ts?: string | number | null): string {
+  if (!ts) return "";
+  const ms = typeof ts === "number" ? ts : new Date(ts).getTime();
+  if (!Number.isFinite(ms)) return "";
+  const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (diffSec < 60) return "刚刚";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+  return `${Math.floor(diffSec / 86400)} 天前`;
+}
+
+export function machineActivity(machine: CairnMachine) {
+  if (!machine.online) {
+    if (machine.starting) return "启动中";
+    const age = formatRelativeAge(machine.lastSeenAt);
+    return age ? `离线 · ${age}` : "离线";
+  }
+  const running = machine.running?.length ?? 0;
+  return running > 0 ? `运行中 ${running}` : "空闲";
+}
+
+export function deviceName(m?: CairnMachine) {
+  if (!m) return "执行机";
+  return machineDisplayName({ name: m.name || m.hostname || m.id, capabilities: m.capabilities });
+}
+
+const providerNames: Record<string, string> = {
+  claude: "Claude",
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+  devin: "Devin",
+  opencode: "OpenCode",
+  codebuddy: "CodeBuddy",
+  doubao: "豆包",
+  "acp:doubao": "豆包",
+  kiro: "Kiro CLI",
+  "acp:kiro": "Kiro CLI",
+  "opencode-go": "OpenCode Go",
+  pi: "Pi",
+  qoder: "Qoder",
+  "minimax-code": "MiniMax Code",
+  grok: "Grok",
+  xai: "Grok",
+  copilot: "GitHub Copilot",
+  "github-copilot": "GitHub Copilot",
+  dsh: "DSH",
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+};
+const effortNames: Record<string, string> = {
+  auto: "默认",
+  none: "关闭",
+  minimal: "最低",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "极高",
+  max: "最高",
+};
+
+export const effortName = (level: string | null) => effortNames[level ?? "auto"] ?? level ?? "默认";
+
+export function providerName(key: string, label?: string) {
+  return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
+}

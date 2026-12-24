@@ -4,4 +4,3 @@ export interface Bitmap {
   pixels: Buffer;
 }
 export function decodePng(buffer: Buffer): Bitmap;
-export function decodeIcns(buffer: Buffer): [type: string, png: Buffer][];

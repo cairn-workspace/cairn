@@ -31,8 +31,8 @@ const RSYNC_ATTEMPTS = 3;
 
 export const TARGETS = Object.freeze({
   'tw-dev': Object.freeze({
-    installDir: '/home/xmon/cairn-runner',
-    cairnHome: '/home/xmon/.cairn',
+    installDir: posix.join(homedir(), 'cairn-runner'),
+    cairnHome: posix.join(homedir(), '.cairn'),
     machineName: 'tw-dev',
     platform: 'linux',
     arch: 'x64',
@@ -40,9 +40,9 @@ export const TARGETS = Object.freeze({
     restartCommand: ['systemctl', '--user', 'restart', 'cairn-daemon'],
   }),
   macmini: Object.freeze({
-    installDir: '/Users/ian/.cairn-runner',
-    cairnHome: '/Users/ian/.cairn',
-    machineName: 'Ians-Mac-mini.local',
+    installDir: posix.join(process.env.CAIRN_MACMINI_HOME || '/Users/runner', '.cairn-runner'),
+    cairnHome: posix.join(process.env.CAIRN_MACMINI_HOME || '/Users/runner', '.cairn'),
+    machineName: process.env.CAIRN_MACMINI_NAME || 'macmini.local',
     platform: 'darwin',
     arch: 'arm64',
     sshHost: 'macmini',
@@ -53,9 +53,9 @@ export const TARGETS = Object.freeze({
     ],
   }),
   macbook: Object.freeze({
-    installDir: '/Users/xmon/.cairn-runner',
-    cairnHome: '/Users/xmon/.cairn',
-    machineName: 'xmonsMac-3574.local',
+    installDir: posix.join(process.env.CAIRN_MACBOOK_HOME || '/Users/runner', '.cairn-runner'),
+    cairnHome: posix.join(process.env.CAIRN_MACBOOK_HOME || '/Users/runner', '.cairn'),
+    machineName: process.env.CAIRN_MACBOOK_NAME || 'macbook.local',
     platform: 'darwin',
     arch: 'arm64',
     sshHost: 'macbook',
@@ -635,6 +635,14 @@ async function newestSnapshotInProtocolWindow(ops, snapshotsDir, pointerSnapshot
   return null;
 }
 
+async function pruneSnapshots(ops, targetConfig, keptSnapshotName) {
+  const snapshotsDir = targetJoin(targetConfig.cairnHome, 'hot-update', 'snapshots');
+  const expired = (await ops.listDir(snapshotsDir)).filter(
+    (name) => validSnapshotName(name) && name !== keptSnapshotName,
+  );
+  for (const name of expired) await ops.rm(targetJoin(snapshotsDir, name));
+}
+
 async function inspectTarget(ops, targetConfig) {
   const statePath = statePathOf(targetConfig);
   const stateJsonPresent = await ops.exists(statePath);
@@ -814,7 +822,13 @@ async function buildRunner({ sha, stamp, targetConfig, deps }) {
     await deps.exec('git', ['worktree', 'add', '--detach', worktree, sha], { cwd: deps.repoRoot });
     build.worktreeAdded = true;
     if (targetConfig.platform !== deps.platform) {
-      const stageRunnerScript = targetJoin(worktree, 'scripts', 'ops', 'stage-runner.mjs');
+      const stageRunnerScript = targetJoin(
+        worktree,
+        'scripts',
+        'ops',
+        'release',
+        'stage-runner.mjs',
+      );
       let script = '';
       try {
         script = deps.fs.readFileSync(stageRunnerScript, 'utf8');
@@ -1299,6 +1313,9 @@ async function installHotUpdate(opts, deps, sha, stamp, ownerToken, protocolWind
           protocolWindow,
         },
         deps,
+      );
+      await pruneSnapshots(ops, targetConfig, snapshot.snapshotName).catch((error) =>
+        console.error(`old hot-update snapshots were not removed: ${error.message}`),
       );
       return {
         ok: true,

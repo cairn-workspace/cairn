@@ -25,7 +25,7 @@ test('pairwise assumption matrix covers every pair of all 10 environmental assum
   }
 });
 
-test('all five unknown-bug sources catch a seeded bug of their kind', async () => {
+test('every unknown-bug source catches a seeded bug of its kind', async () => {
   const seeded = await runSeededVerification(process.cwd());
   for (const src of UNKNOWN_BUG_SOURCES) {
     assert.equal(seeded[src]?.caught, true, `source ${src} failed to catch seeded bug`);

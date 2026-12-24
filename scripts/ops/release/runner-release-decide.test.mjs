@@ -9,27 +9,11 @@ import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.m
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const workflowPath = join(repoRoot, '.github/workflows/runner-release.yml');
 
-test('nextRunnerVersion allocates strictly newer 0.1.(maxPatch + 1) across runner-artifacts and desktop-v* releases', async () => {
+test('nextRunnerVersion continues from the runner-artifacts manifest and needs no desktop-v* release', async () => {
   const { nextRunnerVersion } = await import('./runner-release-decide.mjs');
-  assert.equal(nextRunnerVersion({ runnerManifest: null, releases: [] }), '0.1.1');
-  assert.equal(
-    nextRunnerVersion({
-      runnerManifest: { version: '0.1.1200' },
-      releases: [
-        { tag_name: 'desktop-v0.1.1195', draft: false, prerelease: false },
-        { tag_name: 'desktop-v0.1.1204', draft: false, prerelease: false },
-        { tag_name: 'desktop-v0.1.9999', draft: true, prerelease: false },
-      ],
-    }),
-    '0.1.1205',
-  );
-  assert.equal(
-    nextRunnerVersion({
-      runnerManifest: { version: '0.1.1210' },
-      releases: [{ tag_name: 'desktop-v0.1.1204', draft: false, prerelease: false }],
-    }),
-    '0.1.1211',
-  );
+  assert.equal(nextRunnerVersion({ runnerManifest: null }), '0.1.1');
+  assert.equal(nextRunnerVersion({ runnerManifest: { version: '0.1.1200' } }), '0.1.1201');
+  assert.equal(nextRunnerVersion({ runnerManifest: { version: 'not-a-version' } }), '0.1.1');
 });
 
 test('runnerSourcesChanged filters strictly to runner paths and skips docs/web changes', (t) => {
@@ -42,20 +26,20 @@ test('runnerSourcesChanged filters strictly to runner paths and skips docs/web c
     git('config', 'user.name', 'Runner Test');
     git('config', 'user.email', 'runner@example.com');
     mkdirSync(join(dir, 'apps/daemon/src'), { recursive: true });
-    mkdirSync(join(dir, 'apps/web/src'), { recursive: true });
+    mkdirSync(join(dir, 'apps/nsh/src'), { recursive: true });
     mkdirSync(join(dir, 'packages/shared/src'), { recursive: true });
     mkdirSync(join(dir, 'packages/oar-runtime/src'), { recursive: true });
     writeFileSync(join(dir, 'apps/daemon/src/cli.ts'), 'export const v = 1;\n');
-    writeFileSync(join(dir, 'apps/web/src/App.tsx'), 'export const w = 1;\n');
+    writeFileSync(join(dir, 'apps/nsh/src/App.tsx'), 'export const w = 1;\n');
     writeFileSync(join(dir, 'packages/shared/src/desktop-shell.ts'), 'export const s = 1;\n');
     writeFileSync(join(dir, 'packages/oar-runtime/src/adapter.ts'), 'export const a = 1;\n');
     git('add', '.');
     git('commit', '--quiet', '-m', 'base');
     const baseSha = git('rev-parse', 'HEAD').trim();
 
-    writeFileSync(join(dir, 'apps/web/src/App.tsx'), 'export const w = 2;\n');
-    git('add', 'apps/web/src/App.tsx');
-    git('commit', '--quiet', '-m', 'web only');
+    writeFileSync(join(dir, 'apps/nsh/src/App.tsx'), 'export const w = 2;\n');
+    git('add', 'apps/nsh/src/App.tsx');
+    git('commit', '--quiet', '-m', 'nsh only');
     const webSha = git('rev-parse', 'HEAD').trim();
     assert.equal(runnerSourcesChanged({ baseSha, sha: webSha, git }).changed, false);
 
@@ -191,9 +175,7 @@ test('runner-release.yml pins actions, keeps read-only top permissions, uses dis
   const raw = readFileSync(workflowPath, 'utf8');
   const wf = parse(raw);
 
-  assert.deepEqual(wf.on.workflow_run, {
-    workflows: ['ci'],
-    types: ['completed'],
+  assert.deepEqual(wf.on.push, {
     branches: ['main'],
   });
   assert.ok('workflow_dispatch' in wf.on);
@@ -273,11 +255,11 @@ test('runner-release-decide CLI forces rebuild on workflow_dispatch with blank I
     '  *"releases?per_page=100&page="*) printf \'[]\\n\' ;;',
     '  *"releases/tags/runner-artifacts"*) printf \'{"assets":[{"id":42,"name":"runner-latest.json"}]}\\n\' ;;',
     '  *"releases/assets/42"*) printf \'%s\\n\' "$MANIFEST_JSON" ;;',
-    '  *"workflows/ci.yml/runs"*"&page=1") printf \'{"workflow_runs":[{"id":1,"event":"push","head_branch":"main"}]}\\n\' ;;',
+    '  *"workflows/ci.yml/runs"*"&page=1") printf \'{"workflow_runs":[{"id":1,"event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}]}\\n\' ;;',
     '  *"workflows/ci.yml/runs"*) printf \'{"workflow_runs":[]}\\n\' ;;',
     '  *"actions/runs/1/attempts/1/jobs"*"&page=1") printf \'{"jobs":[{"name":"check","conclusion":"success"}]}\\n\' ;;',
     '  *"actions/runs/1/attempts/1/jobs"*) printf \'{"jobs":[]}\\n\' ;;',
-    '  *"actions/runs/1"*) printf \'{"id":1,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"push","head_branch":"main"}\\n\' "$HEAD_SHA" ;;',
+    '  *"actions/runs/1"*) printf \'{"id":1,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}\\n\' "$HEAD_SHA" ;;',
     "  *) printf '{}\\n' ;;",
     'esac',
   ].join('\n');
@@ -358,17 +340,17 @@ test('runner-release-decide falls back along first-parent when tip is in_progres
     '  *"releases/tags/runner-artifacts"*)',
     '    if [ -n "$MANIFEST_JSON" ]; then printf \'{"assets":[{"id":42,"name":"runner-latest.json"}]}\\n\'; else printf \'Not Found (HTTP 404)\\n\' >&2; exit 1; fi ;;',
     '  *"releases/assets/42"*) printf \'%s\\n\' "$MANIFEST_JSON" ;;',
-    '  *"workflows/ci.yml/runs"*"head_sha=$TIP_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":20,"event":"push","head_branch":"main"}]}\\n\' ;;',
-    '  *"workflows/ci.yml/runs"*"head_sha=$OLDER_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":19,"event":"push","head_branch":"main"}]}\\n\' ;;',
-    '  *"workflows/ci.yml/runs"*"head_sha=$STALE_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":18,"event":"push","head_branch":"main"}]}\\n\' ;;',
+    '  *"workflows/ci.yml/runs"*"head_sha=$TIP_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":20,"event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}]}\\n\' ;;',
+    '  *"workflows/ci.yml/runs"*"head_sha=$OLDER_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":19,"event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}]}\\n\' ;;',
+    '  *"workflows/ci.yml/runs"*"head_sha=$STALE_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":18,"event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}]}\\n\' ;;',
     '  *"workflows/ci.yml/runs"*) printf \'{"workflow_runs":[]}\\n\' ;;',
-    '  *"actions/runs/20"*) printf \'{"id":20,"run_attempt":1,"status":"in_progress","conclusion":null,"head_sha":"%s","event":"push","head_branch":"main"}\\n\' "$TIP_SHA" ;;',
+    '  *"actions/runs/20"*) printf \'{"id":20,"run_attempt":1,"status":"in_progress","conclusion":null,"head_sha":"%s","event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}\\n\' "$TIP_SHA" ;;',
     '  *"actions/runs/19/attempts/1/jobs"*"&page=1") printf \'{"jobs":[{"name":"check","conclusion":"success"}]}\\n\' ;;',
     '  *"actions/runs/19/attempts/1/jobs"*) printf \'{"jobs":[]}\\n\' ;;',
-    '  *"actions/runs/19"*) printf \'{"id":19,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"push","head_branch":"main"}\\n\' "$OLDER_SHA" ;;',
+    '  *"actions/runs/19"*) printf \'{"id":19,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}\\n\' "$OLDER_SHA" ;;',
     '  *"actions/runs/18/attempts/1/jobs"*"&page=1") printf \'{"jobs":[{"name":"check","conclusion":"success"}]}\\n\' ;;',
     '  *"actions/runs/18/attempts/1/jobs"*) printf \'{"jobs":[]}\\n\' ;;',
-    '  *"actions/runs/18"*) printf \'{"id":18,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"push","head_branch":"main"}\\n\' "$STALE_SHA" ;;',
+    '  *"actions/runs/18"*) printf \'{"id":18,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"merge_group","head_branch":"gh-readonly-queue/main/pr-1-aaaa"}\\n\' "$STALE_SHA" ;;',
     "  *) printf '{}\\n' ;;",
     'esac',
   ].join('\n');

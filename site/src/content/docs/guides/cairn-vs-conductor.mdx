@@ -31,7 +31,7 @@ Cairn and Conductor both solve the same core macOS problem: running multiple AI 
 | **Mac desktop app** | Native DMG (`arm64` / `x64`) + optional headless Linux server | Mac / cloud agent workspace |
 | **Orchestration model** | Resident Coordinator splits work, remembers corrections, proposes repo checks | Direct parallel workspaces with diff viewer, terminal, and checks |
 | **Supported runtimes** | Built-in pi (ChatGPT device login / API keys / Gemini / relays) + optional Claude Code & Devin | Claude Code, Codex, Cursor, and OpenCode |
-| **Remote mobile & IM** | Tailscale Serve HTTPS + iOS Web Push + Telegram / Slack / WeChat adapters | Desktop/cloud workspace model |
+| **Remote mobile & IM** | Tailscale Serve HTTPS + iOS Web Push + Slack / WeChat adapters | Desktop/cloud workspace model |
 | **Multi-machine execution** | Attach extra Linux/Mac/VPS Runners via the Runner release archive | Single workspace / cloud orchestration |
 
 ## Where Conductor is better
@@ -40,6 +40,6 @@ Conductor is a stronger pick if you already rely on **Cursor** or **OpenCode** a
 
 ## When Cairn fits better
 
-Choose the [Cairn Mac desktop app](/guides/install-cairn-mac-desktop-app/) when you want Apache-2.0 transparency, want a Coordinator that remembers your project rules across tasks ([memory loop](/guides/how-cairn-learns-from-corrections-memory/)), or leave an always-on Mac mini running while approving merges from your iPhone over [Tailscale](/guides/setup-tailscale-mobile-access/) or [Telegram/WeChat](/guides/connect-telegram-slack-im-notifications/).
+Choose the [Cairn Mac desktop app](/guides/install-cairn-mac-desktop-app/) when you want Apache-2.0 transparency, want a Coordinator that remembers your project rules across tasks ([memory loop](/guides/how-cairn-learns-from-corrections-memory/)), or leave an always-on Mac mini running while approving merges from your iPhone over [Tailscale](/guides/setup-tailscale-mobile-access/) or [Slack or WeChat](/guides/connect-telegram-slack-im-notifications/).
 
 Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.

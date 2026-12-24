@@ -1,6 +1,6 @@
 ---
-title: Why Paired Standalone-Server Browsers Cannot Add Model Providers on macOS
-description: On macOS and Windows, standalone-server browser pairing yields a paired device session rather than owner access; use the Mac desktop app or the owner token.
+title: Paired Browser Cannot Add Model Providers or Approve Runners on macOS
+description: A paired browser can add providers and approve Runners on every system. What to check when a standalone Cairn server on macOS still refuses it.
 geo:
   questionId: en-ts-npm-pairing-owner
   template: troubleshoot
@@ -8,33 +8,34 @@ geo:
   sources:
     - docs/getting-started.md
     - site/src/content/docs/docs/install.mdx
-    - apps/tauri/package.json
-  verifiedVersion: desktop-v0.1.790
-  verifiedDate: 2026-11-27
+    - apps/nsh/nsh.json
+  verifiedVersion: desktop-v0.1.9086
+  verifiedDate: 2026-12-22
 head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why cannot a paired browser session add model providers or approve Runners on macOS?","acceptedAnswer":{"@type":"Answer","text":"Loopback peer-UID owner verification works on Linux but not on macOS or Windows, so browsers paired with a pairing code against a standalone server lack owner privileges. On macOS, switch to the Cairn Mac desktop app (which signs you in as owner automatically) or authenticate owner writes with the token in ~/.cairn/token."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why cannot a paired browser session add model providers or approve Runners on macOS?","acceptedAnswer":{"@type":"Answer","text":"It can. A browser on the server computer is signed in as the owner on macOS, Windows and Linux, and a paired browser may add model providers and approve Runners. If it is refused, the session is signed out, its device was revoked, or the approval link expired."}}]}'
 ---
 
-If you started a standalone server (`pnpm start`) on macOS or Windows and signed into the browser with a pairing code, your session is a **paired device**, not an **owner** session—so adding model providers, managing secrets, or approving Runners is blocked. On macOS, the easiest fix is to use the **Cairn Mac desktop app**, which signs its window in as the owner automatically.
+A paired browser session can add model providers and approve Runners on macOS, Windows and Linux alike. If yours cannot, the session has usually ended, the device was revoked, or a Runner's approval link expired. Earlier versions of this page said that macOS needed the owner token for this; that no longer applies.
 
-## Why Linux behaves differently from macOS/Windows
+## Who is signed in
 
-Linux lets the server verify the local browser process UID over loopback (`SO_PEERCRED`), automatically granting an owner session. macOS and Windows lack equivalent loopback peer-UID proof, so browser pairing intentionally scopes sessions below owner privileges until authenticated with the local owner token.
+- **A browser on the server's own computer** is the owner automatically. Open `http://127.0.0.1:8787/app`. Use `127.0.0.1`, not the computer's network name, or Cairn treats the browser as another device.
+- **A browser on another computer or phone** signs in with a pairing code from **Settings → Remote access**, or with the sign-in password.
+- **A server that requires sign-in**, such as the Docker image, asks every browser, also the local one.
 
-## Two ways to fix it
+## When adding a provider fails
 
-1. **Recommended on Mac — switch to the Cairn Mac desktop app:** Download `Cairn-<version>-mac-arm64.dmg` (or `x64.dmg`) from [GitHub Releases](https://github.com/xiechimon/cairn/releases/latest). The Electron main process reads `CAIRN_HOME/token`, injects owner bearer auth solely for its own window origin, and automatically enrolls the bundled local Runner ([Install Mac app](/guides/install-cairn-mac-desktop-app/)).
-2. **Advanced headless path — use the owner token from `~/.cairn/token`:**
-   ```sh
-   curl -s -X POST \
-     -H "Authorization: Bearer $(cairn token | head -1)" \
-     -H "Content-Type: application/json" \
-     -d '{"enrollId":"<enroll value>"}' \
-     http://127.0.0.1:8787/api/machine/enroll/confirm
-   ```
-   Remember that owner token curls apply only to standalone source-built or Docker servers; the Mac desktop app handles owner writes internally.
+1. Reload the page. If Cairn asks you to sign in, pair the browser again. A code works once and for 5 minutes.
+2. On the server's computer, open **Settings → Remote access** and look for the browser under **Signed-in devices**. If it is missing, it was revoked.
+3. If the provider itself is refused, read the message: a wrong key or base URL shows the same dialog on every device. See [Connect a model](/docs/models/).
 
-Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.
+## When approving a Runner fails
+
+The link and code from `cairn-runner start` are valid for 10 minutes. Run it again for a new one, then enter the code under **Settings → Runners → Add Runner** and click **Approve**. See [Connect a Runner](/docs/runner/).
+
+If no browser can sign in, run `cairn password` on the server's computer. It prints a new sign-in password.
+
+Written with AI assistance from the Cairn source, verified on 2026-12-22 against desktop-v0.1.9086.

@@ -1,3 +1,4 @@
+import { GITHUB_HTTP_TIMEOUT_MS } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
 import { type FetchLike, githubUserIdentity } from '../../lib/github.js';
 import { githubOauthEndpoints } from '../../lib/github-oauth-base.js';
@@ -29,7 +30,7 @@ async function postForm(
       method: 'POST',
       headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(fields).toString(),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(GITHUB_HTTP_TIMEOUT_MS),
     });
   } catch {
     throw new HttpError(502, 'GitHub authorization is temporarily unavailable');

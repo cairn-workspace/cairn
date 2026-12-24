@@ -6,6 +6,17 @@ import { createInterface } from 'node:readline';
 import type { CredentialStore, Runtime } from '@botiverse/oar';
 import { readEnvValue } from '@cairn/shared/shell-env';
 
+function errorCodeOf(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
+  return typeof err.code === 'string' ? err.code : undefined;
+}
+
+function warnCredentialsError(action: string, err: unknown, target?: string): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  const suffix = target ? ` (${target})` : '';
+  console.warn(`[oar-runtime/credentials] ${action}${suffix} failed: ${msg}`);
+}
+
 function envDir(
   env: Readonly<Record<string, string | undefined>>,
   primary?: string,
@@ -168,7 +179,11 @@ export function probeAntigravityLocalEmail(
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
       const email = projectAntigravityStoredEmail(parsed);
       if (email !== undefined) return email;
-    } catch {}
+    } catch (err) {
+      if (errorCodeOf(err) !== 'ENOENT') {
+        warnCredentialsError('read antigravity credential file', err, filename);
+      }
+    }
   }
 
   const platform = options?.platform ?? process.platform;
@@ -191,7 +206,9 @@ export function probeAntigravityLocalEmail(
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
         const email = projectAntigravityStoredEmail(parsed);
         if (email !== undefined) return email;
-      } catch {}
+      } catch (err) {
+        warnCredentialsError('parse antigravity keychain entry', err, account);
+      }
     }
   }
   return undefined;
@@ -213,7 +230,11 @@ export async function probeAntigravityLocalPlan(
       const parsed = JSON.parse(readFileSync(authStatePath, 'utf8')) as { methodId?: unknown };
       if (parsed?.methodId === 'oauth-business') authMethod = 'oauth-business';
     }
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ENOENT') {
+      warnCredentialsError('read antigravity acp-auth-state.json', err);
+    }
+  }
 
   const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 4_000, 200), 5_000);
   const child = spawn(command, ['acp'], {
@@ -229,7 +250,11 @@ export async function probeAntigravityLocalPlan(
       clearTimeout(timer);
       try {
         child.kill();
-      } catch {}
+      } catch (err) {
+        if (errorCodeOf(err) !== 'ESRCH') {
+          warnCredentialsError('terminate antigravity acp probe process', err);
+        }
+      }
       resolvePromise(plan);
     };
 
@@ -270,7 +295,11 @@ export async function probeAntigravityLocalPlan(
           const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
           finish(trimmed !== '' ? trimmed.slice(0, 64) : undefined);
         }
-      } catch {}
+      } catch (err) {
+        if (!(err instanceof SyntaxError) || line.trim().startsWith('{')) {
+          warnCredentialsError('parse antigravity acp probe message', err);
+        }
+      }
     });
 
     child.on('error', () => finish(undefined));

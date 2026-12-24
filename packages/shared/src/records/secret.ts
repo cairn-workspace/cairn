@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { WEB_BRAVE_KEY_SECRET, WEB_EXA_KEY_SECRET } from '../web-search.js';
+import { ENV_VAR_NAME_RE } from '../patterns.js';
+import { isWebSearchSecretName } from '../web-search.js';
 import { recordId } from './common.js';
 
 export const COMPOSIO_API_KEY_SECRET = 'composio.api-key';
@@ -22,9 +23,22 @@ export const SECRET_KINDS = ['secret', 'env'] as const;
 export const secretKindSchema = z.enum(SECRET_KINDS);
 export type SecretKind = z.infer<typeof secretKindSchema>;
 
-export const SECRET_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
+export const SECRET_NAME_MAX_CHARS = 128;
+export const SECRET_DESCRIPTION_MAX_CHARS = 500;
+export const SECRET_NAME_PATTERN = ENV_VAR_NAME_RE;
 export const SECRET_NAME_RULE =
   'name must use capital letters, digits and _, not starting with a digit';
+export const secretNameSchema = z
+  .string()
+  .max(SECRET_NAME_MAX_CHARS, `name must be at most ${SECRET_NAME_MAX_CHARS} characters`)
+  .regex(SECRET_NAME_PATTERN, SECRET_NAME_RULE);
+export const secretDescriptionSchema = z
+  .string()
+  .max(
+    SECRET_DESCRIPTION_MAX_CHARS,
+    `description must be at most ${SECRET_DESCRIPTION_MAX_CHARS} characters`,
+  )
+  .nullish();
 
 export const RESERVED_SECRET_ENV_PREFIXES = ['CAIRN_', 'OTEL_'] as const;
 
@@ -124,7 +138,7 @@ export function isCredentialSecretName(name: string): boolean {
 }
 
 export function isDaemonReadSecretName(name: string): boolean {
-  return name === WEB_EXA_KEY_SECRET || name === WEB_BRAVE_KEY_SECRET || isComposioSecretName(name);
+  return isWebSearchSecretName(name) || isComposioSecretName(name);
 }
 
 export const secretHttpPolicySchema = z.strictObject({
@@ -164,8 +178,8 @@ export const secretListEntrySchema = secretRecordSchema.extend({
 export type SecretListEntry = z.infer<typeof secretListEntrySchema>;
 
 export const setSecretBodySchema = z.object({
-  name: z.string().regex(SECRET_NAME_PATTERN, SECRET_NAME_RULE),
-  description: z.string().nullish(),
+  name: secretNameSchema,
+  description: secretDescriptionSchema,
   value: z.string(),
   kind: secretKindSchema.optional(),
   projectId: recordId.nullish(),

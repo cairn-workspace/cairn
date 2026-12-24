@@ -160,4 +160,27 @@ describe('PATCH /api/user/me (the #1031 rename round trip)', () => {
       s.dispose();
     }
   });
+
+  test('rejects displayName longer than 120 trimmed characters with 400 and leaves stored name unchanged', async () => {
+    const s = bootServer();
+    try {
+      const initial = s.user.displayName;
+      for (const oversized of ['A'.repeat(121), 'A'.repeat(10_000)]) {
+        const res = await patchName(s, { displayName: oversized });
+        expect(res.status, `len=${oversized.length}`).toBe(400);
+        const body = (await res.json()) as { error?: unknown };
+        expect(typeof body.error).toBe('string');
+      }
+      expect(s.db.select().from(userTable).all()[0]?.displayName).toBe(initial);
+      expect(s.user.displayName).toBe(initial);
+
+      const maxOk = 'B'.repeat(120);
+      const okRes = await patchName(s, { displayName: `  ${maxOk}  ` });
+      expect(okRes.status).toBe(200);
+      expect(((await okRes.json()) as { displayName: string }).displayName).toBe(maxOk);
+      expect(s.db.select().from(userTable).all()[0]?.displayName).toBe(maxOk);
+    } finally {
+      s.dispose();
+    }
+  });
 });

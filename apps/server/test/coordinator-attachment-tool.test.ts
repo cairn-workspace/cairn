@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { escapeRegExp } from '@cairn/shared';
 import { PhotonImage } from '@silvia-odwyer/photon/photon_rs.js';
 import { imageSize } from 'image-size';
 import { describe, expect, it } from 'vitest';
@@ -135,7 +136,7 @@ describe('coordinator attachment tool', () => {
     });
     seedMessage(s, threadId, `看下这个报错\n![pasted-image-1.png](attachment:${storageKey})`);
 
-    const tool = testCoordinatorMcpTool(s, 'attachment', { threadId, sessionId: 'coord-1' });
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', { threadId, sessionId: 'coord-1' });
     for (const ref of [attachmentId, storageKey]) {
       const result = (await tool.invoke({ attachmentId: ref })) as McpContent;
       expect(result.__mcpContent[0]).toEqual({
@@ -199,7 +200,7 @@ describe('coordinator attachment tool', () => {
     });
     seedMessage(s, threadId, 'no attachment here');
 
-    const tool = testCoordinatorMcpTool(s, 'attachment', { threadId, sessionId: 'coord-2' });
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', { threadId, sessionId: 'coord-2' });
     await expect(tool.invoke({ attachmentId: 'att-secret' })).rejects.toMatchObject({
       status: 403,
     });
@@ -224,7 +225,7 @@ describe('coordinator attachment tool', () => {
     seedMessage(s, threadId, `![leak.png](attachment:other-team/att-leak.png)`);
     seedMessage(s, 'chief-other-thread', token);
 
-    const tool = testCoordinatorMcpTool(s, 'attachment', { threadId, sessionId: 'coord-3' });
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', { threadId, sessionId: 'coord-3' });
     await expect(tool.invoke({ attachmentId: 'att-leak' })).rejects.toMatchObject({ status: 403 });
     await expect(tool.invoke({ attachmentId: 'bad id!' })).rejects.toMatchObject({
       status: 400,
@@ -244,7 +245,7 @@ describe('coordinator attachment tool', () => {
     });
     seedMessage(s, threadId, `![photo.png](attachment:${key})`);
 
-    const tool = testCoordinatorMcpTool(s, 'attachment', { threadId, sessionId: 'coord-4' });
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', { threadId, sessionId: 'coord-4' });
     const result = (await tool.invoke({ attachmentId: 'att-misnamed' })) as McpContent;
     expect(result.__mcpContent[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
   });
@@ -273,7 +274,7 @@ describe('coordinator attachment tool', () => {
       `![logo.svg](attachment:${svgKey})\n![broken.png](attachment:${brokenKey})`,
     );
 
-    const tool = testCoordinatorMcpTool(s, 'attachment', { threadId, sessionId: 'coord-5' });
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', { threadId, sessionId: 'coord-5' });
     for (const id of ['att-svg', 'att-broken']) {
       const result = (await tool.invoke({ attachmentId: id })) as Record<string, unknown>;
       expect(result.__mcpContent).toBeUndefined();
@@ -297,7 +298,7 @@ describe('coordinator attachment tool', () => {
     });
     seedMessage(s, threadId, `![big.png](attachment:${key})`);
 
-    const tool = testCoordinatorMcpTool(s, 'attachment', { threadId, sessionId: 'coord-6' });
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', { threadId, sessionId: 'coord-6' });
     const result = (await tool.invoke({ attachmentId: 'att-big' })) as McpContent;
     expect(JSON.parse(result.__mcpContent[0]?.text ?? '{}')).toMatchObject({
       id: 'att-big',
@@ -342,7 +343,7 @@ describe('coordinator attachment tool', () => {
       `[notes.md](attachment:${smallKey}) 和 [server.log](attachment:${hugeKey})\n![spec.pdf](attachment:${pdfKey})`,
     );
 
-    const tool = testCoordinatorMcpTool(s, 'attachment', { threadId, sessionId: 'coord-7' });
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', { threadId, sessionId: 'coord-7' });
     expect(await tool.invoke({ attachmentId: 'att-notes' })).toEqual({
       id: 'att-notes',
       filename: 'notes.md',
@@ -370,7 +371,7 @@ describe('coordinator attachment tool', () => {
       mimeType: 'text/markdown',
       bytes: Buffer.from('# Report'),
     });
-    const tool = testCoordinatorMcpTool(s, 'attachment', {
+    const tool = testCoordinatorMcpTool(s, 'read_attachment', {
       threadId,
       sessionId: 'coord-8',
       turnPrompt: `[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-report thread=${threadId} origin=none`,
@@ -486,7 +487,7 @@ describe('coordinator attachment tool', () => {
       },
     );
 
-    const ownerTool = testCoordinatorMcpTool(s, 'attachment', {
+    const ownerTool = testCoordinatorMcpTool(s, 'read_attachment', {
       threadId,
       sessionId: 'coord-worker-html',
     });
@@ -501,12 +502,27 @@ describe('coordinator attachment tool', () => {
       });
     }
 
-    const otherTool = testCoordinatorMcpTool(s, 'attachment', {
+    const otherTool = testCoordinatorMcpTool(s, 'read_attachment', {
       threadId: otherThreadId,
       sessionId: 'coord-other-html',
     });
     await expect(otherTool.invoke({ attachmentId: attached.id })).rejects.toMatchObject({
       status: 403,
     });
+  });
+  it('reuses shared escapeRegExp and safely escapes regex metacharacters', () => {
+    const special = 'att.[a+b]*(c?^$){1}|\\d';
+    const regex = new RegExp(`^${escapeRegExp(special)}$`);
+    expect(regex.test(special)).toBe(true);
+    expect(regex.test('attXa+b*(c?^$){1}|\\d')).toBe(false);
+
+    const source = readFileSync(
+      resolve(import.meta.dirname, '../src/services/coordinator/coordinator-attachment-tool.ts'),
+      'utf8',
+    );
+    expect(source).not.toMatch(/function\s+escapeRegExp\b/);
+    expect(source).toMatch(
+      /import\s*\{[^}]*\bescapeRegExp\b[^}]*\}\s*from\s*['"]@cairn\/shared['"]/,
+    );
   });
 });

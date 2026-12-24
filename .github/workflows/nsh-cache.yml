@@ -1,0 +1,56 @@
+name: nsh-cache
+
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - 'apps/nsh/native/**'
+      - 'apps/nsh/.cargo/**'
+      - 'apps/nsh/nsh.json'
+      - 'scripts/testing/install-nsh.mjs'
+      - '.github/actions/nsh-rust-cache/**'
+      - '.github/workflows/nsh-cache.yml'
+  pull_request:
+    paths: *inputs
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nsh-cache-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  warm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - id: cache
+        uses: ./.github/actions/nsh-rust-cache
+        with:
+          save: 'true'
+      - name: Install dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Install nsh (sha256-verified)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Install ALSA headers for the microphone
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - name: Build what the native-client job builds
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          nsh check
+          nsh test --jobs 2 < /dev/null
+        working-directory: apps/nsh

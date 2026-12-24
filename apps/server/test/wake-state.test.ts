@@ -256,14 +256,12 @@ describe('wake text is rendered from the todo as it is when the turn is claimed'
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fakeRuntime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -351,9 +349,8 @@ describe('renderWakeState resolves each token from the current todo', () => {
     );
     const waitingClosing = render({ phase: 'waiting_merge', hasChanges: true }, null, ['closing']);
     expect(waitingClosing).toContain('ask_user');
-    expect(waitingClosing).toContain('合并到主干并验收上线');
-    expect(waitingClosing).toContain('仅提 PR 暂不合并');
-    expect(waitingClosing).toContain('暂不合并，继续修改');
+    expect(waitingClosing).toContain('mergeSessionId=sess-r');
+    expect(waitingClosing).toContain('不用你再调用 ship_task');
     expect(render({ phase: 'stopped', hasChanges: true }, landed, ['closing'])).toContain(
       '该任务没有完成，当前状态是 stopped',
     );

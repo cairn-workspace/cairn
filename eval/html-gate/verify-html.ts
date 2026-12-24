@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import type { Browser, ChromiumBrowserContext } from '@playwright/test';
 import {
   DEFAULT_DARK_PREVIEW_TOKENS,
   DEFAULT_LIGHT_PREVIEW_TOKENS,
@@ -8,7 +7,8 @@ import {
   type PreviewThemeMode,
   type PreviewThemeSync,
   withPreviewCsp,
-} from '../../apps/web/src/board/artifact/srcdoc-html.js';
+} from '@cairn/shared/srcdoc-html';
+import type { Browser, ChromiumBrowserContext } from '@playwright/test';
 
 export type HtmlGateName =
   | 'non_blank'
@@ -50,8 +50,7 @@ function buildThemeSync(mode: PreviewThemeMode): PreviewThemeSync {
 }
 
 function loadPlaywright(repoRoot: string): typeof import('@playwright/test') {
-  const webPkg = join(repoRoot, 'apps/web/package.json');
-  const req = createRequire(webPkg);
+  const req = createRequire(join(repoRoot, 'package.json'));
   return req('@playwright/test') as typeof import('@playwright/test');
 }
 

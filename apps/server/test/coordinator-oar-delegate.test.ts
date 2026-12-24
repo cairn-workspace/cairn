@@ -1,3 +1,4 @@
+import { REPLY_UI_VS_HTML_PROMPT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -74,7 +75,7 @@ describe('Coordinator single-task delegation through the live MCP tools', () => 
         sessionId: body.workerSessionId,
         runtime: 'antigravity',
         prompt: 'Inspect the repository',
-        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
         helperPolicy: 'inherit',
         runEpoch: 1,
         clientMessageId: 'client-1',

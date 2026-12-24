@@ -1,11 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   BRAND,
   BROWSER_AUTH_HEADER,
-  type MachineDoneBody,
   type MachineStreamEvent,
   maskApiKey,
   type PolicyUse,
@@ -13,7 +11,6 @@ import {
   type RequiredCapabilities,
   type RouteUse,
 } from '@cairn/shared';
-import type BetterSqlite from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { onTestFinished } from 'vitest';
@@ -44,7 +41,6 @@ import {
 import { createPreviewTokenBook } from '../src/services/conversations/preview-tokens.js';
 import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
 import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
-import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
 import { manualShellsOf } from '../src/services/machines/manual-shell-gateway.js';
 import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
@@ -58,8 +54,7 @@ import { ProviderCredentialStateMachine } from '../src/services/providers/provid
 import { createProvider } from '../src/services/providers/providers.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
-import type { BuildDeps } from '../src/services/tasks/builds.js';
-import { rejectingGithubFetch } from './network-guard.js';
+import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
 import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
 warmMemoryDbImage();
@@ -100,8 +95,6 @@ function removeRecreatedTempDirs(): void {
   }
 }
 
-// The self-use eval (eval/self-use/run.ts) boots this stack from a plain Node process, where
-// vitest has no runner and registering a hook throws; it disposes its servers itself.
 if (process.env.VITEST !== undefined) {
   registerServerFileHooks({
     beforeEach: () => {
@@ -160,7 +153,6 @@ export function bootServer(
     skillImportFetch?: AppContext['skillImportFetch'];
     skillImportTimeoutMs?: number;
     skillTrash?: AppContext['skillTrash'];
-    webDir?: string | null;
     runnerPackagesDir?: string;
     githubFetch?: AppContext['githubFetch'];
     githubBaseFetch?: AppContext['githubBaseFetch'];
@@ -170,6 +162,7 @@ export function bootServer(
     oauthClient?: AppContext['oauthClient'];
     oauthFetch?: AppContext['oauthFetch'];
     providerTestFetch?: AppContext['providerTestFetch'];
+    webSearchFetch?: AppContext['webSearchFetch'];
     providerTestTimeoutMs?: number;
     authToken?: string | null;
     loopbackOwner?: boolean;
@@ -180,8 +173,8 @@ export function bootServer(
     webOrigin?: string;
     trustedProxies?: AppContext['trustedProxies'];
     pushEndpointHosts?: ReadonlySet<string>;
-    mcpConfigPath?: string;
     mcpFetch?: AppContext['mcpFetch'];
+    mcpIconFetch?: AppContext['mcpIconFetch'];
     mcpDnsLookupFn?: AppContext['mcpDnsLookupFn'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
     oauthRelayFetch?: AppContext['oauthRelayFetch'];
@@ -207,7 +200,7 @@ export function bootServer(
     opts.vapidKeys === undefined
       ? {
           ...generatedVapidKeys,
-          subject: 'mailto:push@cairn.dev',
+          subject: 'https://cairne.org',
           webOrigin: opts.webOrigin ?? 'https://cairn.local',
         }
       : opts.vapidKeys;
@@ -295,6 +288,7 @@ export function bootServer(
       ...(opts.providerTestFetch !== undefined
         ? { providerTestFetch: opts.providerTestFetch }
         : {}),
+      ...(opts.webSearchFetch !== undefined ? { webSearchFetch: opts.webSearchFetch } : {}),
       ...(opts.providerTestTimeoutMs === undefined
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),
@@ -325,7 +319,6 @@ export function bootServer(
       get workspacesDir() {
         return opts.resolveWorkspacesDir?.() ?? workspacesDir;
       },
-      ...(opts.webDir !== undefined ? { webDir: opts.webDir } : {}),
       ...(opts.runnerPackagesDir !== undefined
         ? { runnerPackagesDir: opts.runnerPackagesDir }
         : {}),
@@ -336,8 +329,8 @@ export function bootServer(
       ownerChannel: opts.ownerChannel,
       accessVerifier: opts.accessVerifier ?? null,
       clerkAuth: opts.clerkAuth ?? null,
-      mcpConfigPath: opts.mcpConfigPath ?? join(tmpdir(), `cairn-mcp-absent-${randomUUID()}.json`),
       ...(opts.mcpFetch !== undefined ? { mcpFetch: opts.mcpFetch } : {}),
+      mcpIconFetch: opts.mcpIconFetch ?? offlineIconFetch,
       ...(opts.mcpDnsLookupFn !== undefined ? { mcpDnsLookupFn: opts.mcpDnsLookupFn } : {}),
       ...(opts.mcpGithubApp !== undefined ? { mcpGithubApp: opts.mcpGithubApp } : {}),
     };
@@ -348,11 +341,7 @@ export function bootServer(
       init?: RequestInit,
       ...rest: unknown[]
     ) => {
-      const target =
-        new Headers(init?.headers).get('x-cairn-raw-send') === '1' || typeof input !== 'string'
-          ? input
-          : stampMachineClaimPath(db, input);
-      const forward = (next: RequestInit | undefined) => rawRequest(target, next, ...(rest as []));
+      const forward = (next: RequestInit | undefined) => rawRequest(input, next, ...(rest as []));
       if (init?.method !== 'POST' || typeof init.body !== 'string' || typeof input !== 'string') {
         return forward(init);
       }
@@ -564,26 +553,6 @@ export async function postProject(
   return body.id;
 }
 
-export function insertGitApiKey(s: TestServer, secret: string): string {
-  const id = newRecordId();
-  s.db
-    .insert(apiKey)
-    .values({
-      id,
-      teamId: s.team.id,
-      name: 'git-e2e',
-      gitAccess: true,
-      mcpAccess: false,
-      machineAccess: false,
-      toolGrants: { read: [], write: [] },
-      keyHash: sha256Hex(secret),
-      masked: `${secret.slice(0, 12)}…`,
-      createdAt: Date.now(),
-    })
-    .run();
-  return id;
-}
-
 export async function openStream(app: Hono, teamId: string) {
   return openSse(app, `/api/teams/${teamId}/stream`);
 }
@@ -772,32 +741,6 @@ export function insertAntigravitySubscription(
   return `ag-${randomUUID().slice(0, 8)}`;
 }
 
-export function deliverCodeStep(
-  _deps: BuildDeps,
-  _todoId: string,
-  _opts: { hasChanges?: boolean; attachPr?: { prNumber: number; prUrl: string } } = {},
-): { buildId: string; stepId: string } {
-  throw new Error('deliverCodeStep is retired: the legacy step surface was dropped in stage 1B-2');
-}
-
-export function stampMachineClaimPath(db: Db, path: string): string {
-  // The legacy `step` table is retired, so no claim generation can be read
-  // back from server state; leave the path untouched.
-  void db;
-  return path;
-}
-
-export async function finishStepForClaim(
-  _deps: MachineDeps,
-  _machineId: string,
-  _stepId: string,
-  _body: MachineDoneBody,
-): Promise<void> {
-  throw new Error(
-    'finishStepForClaim is retired: the legacy step surface was dropped in stage 1B-2',
-  );
-}
-
 export function insertMachine(
   s: TestServer,
   opts: {
@@ -825,76 +768,6 @@ export function insertMachine(
     )
     .run();
   return id;
-}
-
-function sqliteValue(value: unknown): unknown {
-  if (typeof value === 'boolean') return value ? 1 : 0;
-  if (value instanceof Date) return value.getTime();
-  if (value !== null && typeof value === 'object') return JSON.stringify(value);
-  return value;
-}
-
-export function insertMachineIntoOldSchema(sqlite: BetterSqlite.Database, teamId: string): string {
-  const id = `machine-${Math.random().toString(36).slice(2, 10)}`;
-  const row: Record<string, unknown> = readyMachine({
-    id,
-    teamId,
-    name: 'test-machine',
-    online: true,
-    claudeCodeReport: null,
-  });
-  const columns = new Set(
-    (sqlite.prepare('PRAGMA table_info(machine)').all() as { name: string }[]).map(
-      (column) => column.name,
-    ),
-  );
-  const entries = Object.entries(row).filter(
-    ([key, value]) => columns.has(key) && value !== undefined,
-  );
-  sqlite
-    .prepare(
-      `INSERT INTO machine (${entries.map(([key]) => `"${key}"`).join(', ')}) VALUES (${entries
-        .map(() => '?')
-        .join(', ')})`,
-    )
-    .run(...entries.map(([, value]) => sqliteValue(value)));
-  return id;
-}
-
-export function stepRowsRaw(_sqlite: BetterSqlite.Database): Record<string, unknown>[] {
-  throw new Error('stepRowsRaw is retired: the legacy step table was dropped in stage 1B-2');
-}
-
-export function insertStepIntoOldSchema(
-  _sqlite: BetterSqlite.Database,
-  _rows: Record<string, unknown>[],
-): void {
-  throw new Error(
-    'insertStepIntoOldSchema is retired: the legacy step table was dropped in stage 1B-2',
-  );
-}
-
-export function insertBuildIntoOldSchema(
-  sqlite: BetterSqlite.Database,
-  rows: Record<string, unknown>[],
-): void {
-  const columns = new Set(
-    (sqlite.prepare('PRAGMA table_info(build)').all() as { name: string }[]).map(
-      (column) => column.name,
-    ),
-  );
-  for (const row of rows) {
-    const entries = Object.entries(row).filter(
-      ([key, value]) => columns.has(key) && value !== undefined,
-    );
-    sqlite
-      .prepare(
-        `INSERT INTO build (${entries.map(([key]) => `"${key}"`).join(', ')}) VALUES (${entries
-          .map(() => '?')
-          .join(', ')})`,
-      )
-      .run(...entries.map(([, value]) => sqliteValue(value)));
-  }
 }
 
 export interface RouteSeed {
@@ -985,50 +858,6 @@ export function seedTaskModel(s: TestServer, opts: TaskModelSeed = {}): void {
   ]);
 }
 
-export function machineIdByName(s: TestServer, name: string): string {
-  const row = s.db.select().from(machineTable).where(eq(machineTable.name, name)).get();
-  if (row === undefined) throw new Error(`machineIdByName: ${name} 不在库里`);
-  return row.id;
-}
-
-export function withVerification(plan: string): string {
-  return `Kind: fix\n${plan}\n\n## Verification\n- \`pnpm test\` 通过\n`;
-}
-
-export async function enrollConnectorRunner(
-  s: TestServer,
-  name: string,
-  connectors: boolean,
-  localServers: string[] = [],
-): Promise<{ machineId: string; token: string }> {
-  const apiKey = await issueApiKey(s);
-  const res = await s.app.request('/api/machine/enroll', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      teamId: s.team.id,
-      name,
-      cliVersion: '0.3.0',
-      capabilities: {
-        mcpServers: localServers,
-        skills: [],
-        ...(connectors ? { mcpConnectors: true } : {}),
-      },
-    }),
-  });
-  const body = (await res.json()) as { machineId: string; token: string };
-  s.db
-    .update(machineTable)
-    .set({ online: true, latestCliVersion: '0.3.0' })
-    .where(eq(machineTable.id, body.machineId))
-    .run();
-  return body;
-}
-
-export function queueConnectorStep(_s: TestServer, _projectId: string, _machineId: string): string {
-  throw new Error('queueConnectorStep is retired: the legacy step table was dropped in stage 1B-2');
-}
-
 export function runnerConfirmingAccountChanges(
   s: Pick<TestServer, 'machineHub' | 'team'>,
   machineId: string,
@@ -1062,4 +891,22 @@ export function migrationsBefore(dir: string, tag: string): string {
     copyFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(prior, `${entry.tag}.sql`));
   }
   return prior;
+}
+
+export function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+export function machineHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+}
+
+export function ownerHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` };
 }

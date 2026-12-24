@@ -28,7 +28,7 @@ import {
   checkSuggestedVersion,
   type SuggestedVersionAdvice,
 } from '@botiverse/oar/suggested-versions';
-import { redactText } from '@cairn/shared';
+import { MACHINE_API_ROUTES, redactText } from '@cairn/shared';
 
 /**
  * The subset of an OAR {@link Runtime} that AGY sessionless operations need.
@@ -99,6 +99,7 @@ export interface ModelSummary {
   readonly disabledReason?: string;
   readonly effortLevels?: readonly string[];
   readonly effortUnavailableReason?: string;
+  readonly serviceTiers?: readonly string[];
   readonly provider?: string;
 }
 
@@ -342,6 +343,7 @@ function summarizeModel(model: ModelEntry): ModelSummary {
     ...(model.effortUnavailableReason !== undefined
       ? { effortUnavailableReason: scrub(model.effortUnavailableReason) }
       : {}),
+    ...(model.serviceTiers !== undefined ? { serviceTiers: [...model.serviceTiers] } : {}),
     ...(model.provider !== undefined
       ? { provider: scrub(model.provider.displayName ?? model.provider.id) }
       : {}),
@@ -838,7 +840,7 @@ export async function pushAntigravityInventory(
   options: PushAntigravityInventoryOptions,
 ): Promise<void> {
   const inventory = await collectAgySessionlessInventory(options.operations);
-  const endpoint = new URL('/api/machine/oar/runtimes/antigravity', options.serverUrl).toString();
+  const endpoint = new URL(MACHINE_API_ROUTES.oarRuntimesAntigravity, options.serverUrl).toString();
   const response = await (options.fetch ?? globalThis.fetch)(endpoint, {
     method: 'POST',
     headers: {

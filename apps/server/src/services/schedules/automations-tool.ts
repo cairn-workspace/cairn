@@ -13,6 +13,7 @@ import { runScheduleNow } from './schedule-run.js';
 import {
   assertScheduleProjectWritable,
   assertValidTimezone,
+  clearManualTriggerKeySql,
   createSchedule,
   deleteSchedule,
   listSchedules,
@@ -198,7 +199,13 @@ export function executeAutomationsTool(
       assertScheduleProjectWritable(deps.db, ctx.teamId, row);
       deps.db
         .update(schedule)
-        .set({ enabled: false, nextRunAt: null, pausedReason: input.reason ?? 'paused' })
+        .set({
+          enabled: false,
+          nextRunAt: null,
+          retryNotBefore: null,
+          pausedReason: input.reason ?? 'paused',
+          lastTriggerKey: clearManualTriggerKeySql(),
+        })
         .where(and(eq(schedule.id, row.id), eq(schedule.teamId, ctx.teamId)))
         .run();
       notifyScheduleClock(deps.db, deps);

@@ -6,6 +6,7 @@ import {
   type MemoryEditRecord,
   memoryEditRecordSchema,
   NOTHING_TO_STOP,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -158,11 +159,13 @@ function memoryEditTurnPrompt(db: Db, owner: MemoryOwner, row: EditRow): string 
     'Otherwise reply with one short line naming each document you changed, or explain in one line why nothing needed changing.',
     '',
     '== Team MEMORY.md ==',
-    readDocument(db, owner, 'team', 'MEMORY.md')?.content || '(empty)',
+    readDocument(db, owner, 'team', WORKSPACE_MARKERS.memoryIndex)?.content || '(empty)',
   ];
   if (row.projectId !== null) {
     sections.push('', `== Project ${row.projectId} MEMORY.md ==`);
-    sections.push(readDocument(db, owner, row.projectId, 'MEMORY.md')?.content || '(empty)');
+    sections.push(
+      readDocument(db, owner, row.projectId, WORKSPACE_MARKERS.memoryIndex)?.content || '(empty)',
+    );
   }
   if (row.file !== null) {
     const scope = row.projectId ?? 'team';

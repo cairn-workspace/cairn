@@ -1,17 +1,16 @@
 #!/bin/sh
 # Dual-package pack smoke (#264/#299): `npm pack` (the real publish shape; prepack
-# builds the bundle + web dist) → manifest assertions (both packages) → install the
+# builds the bundle) → manifest assertions (both packages) → install the
 # main tarball in a temp dir outside the repo → boot with bare `node`
-# → assert `/api/user/me` 200 + `/app` 200 + data-root isolation (temp CAIRN_HOME).
+# → assert `/api/user/me` 200 + data-root isolation (temp CAIRN_HOME).
 # Failure-mode enumeration fixed from spec #260 Testing Decisions + the 0.1.0 first-
 # release incident (#266):
 #   1. bundle missing a dependency (external misjudged) → bare node fails to boot → red
-#   2. web dist not in the package / webDir misresolved → /app not 200 → red
-#   3. migrations not in the package → first-boot migrate crashes → red
-#   4. tarball contains src/test → content-list assertion red
-#   5. dependencies still carry catalog:/workspace: (npm packs verbatim, install
+#   2. migrations not in the package → first-boot migrate crashes → red
+#   3. tarball contains src/test → content-list assertion red
+#   4. dependencies still carry catalog:/workspace: (npm packs verbatim, install
 #      fails silently) → red
-#   6. bin path carries a ./ prefix (npm publish deems it invalid and silently
+#   5. bin path carries a ./ prefix (npm publish deems it invalid and silently
 #      strips it, leaving npx without an entry) → red
 # Installing outside the repo avoids npm's ancestor-resolution pitfall where it
 # climbs the directory tree to the repo root to resolve `catalog:`; probes never
@@ -30,7 +29,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "== pack @xiechimon/cairn (prepack: web build + esbuild bundle + stage-web) =="
+echo "== pack @xiechimon/cairn (prepack: esbuild bundle) =="
 # npm pack is the real shape of npm publish: pnpm pack rewrites catalog:/workspace:,
 # npm does not — assertions must test the publish shape (the broken 0.1.0 first-release
 # package, #299).
@@ -54,14 +53,15 @@ process.stdin.on('data',d=>s+=d).on('end',()=>{
   const deps=Object.entries(p.dependencies||{});
   const bad=deps.filter(([,v])=>/workspace:|catalog:/.test(v));
   if (bad.length) { console.error('FAIL: '+p.name+' dependencies still carry workspace/catalog: '+JSON.stringify(bad)); process.exit(1); }
-  if (!p.bin || !p.bin.cairn) { console.error('FAIL: '+p.name+' missing bin.cairn'); process.exit(1); }
+  const expectedBin=process.argv[1];
+  if (!p.bin || !p.bin[expectedBin]) { console.error('FAIL: '+p.name+' missing bin.'+expectedBin); process.exit(1); }
   const binBad=Object.entries(p.bin).filter(([,v])=>String(v).startsWith('./'));
   if (binBad.length) { console.error('FAIL: '+p.name+' bin path carries a ./ prefix (npm publish silently strips such bins): '+JSON.stringify(binBad)); process.exit(1); }
   console.log('ok: '+p.name+'@'+p.version+' deps = ' + (deps.map(([k])=>k).join(', ') || '(none)'));
-})"
+})" "$2"
 }
-assert_manifest "$TGZ"
-assert_manifest "$TGZ_CLI"
+assert_manifest "$TGZ" cairn
+assert_manifest "$TGZ_CLI" cairn-runner
 
 echo "== cli tarball content assertions =="
 LIST_CLI=$(tar -tzf "$TGZ_CLI")
@@ -79,12 +79,12 @@ echo "ok: cli bundle parses"
 
 echo "== tarball content assertions =="
 LIST=$(tar -tzf "$TGZ")
-for want in '^package/dist/index.mjs$' '^package/web/index.html$' '^package/drizzle/meta/_journal.json$' '^package/drizzle/0000' '^package/LICENSE$'; do
+for want in '^package/dist/index.mjs$' '^package/drizzle/meta/_journal.json$' '^package/drizzle/0000' '^package/LICENSE$'; do
   if printf '%s\n' "$LIST" | grep -q "$want"; then :; else echo "FAIL: tarball missing $want"; exit 1; fi
 done
 if printf '%s\n' "$LIST" | grep -q '^package/src/'; then echo "FAIL: src leaked into the tarball"; exit 1; fi
 if printf '%s\n' "$LIST" | grep -q '^package/test/'; then echo "FAIL: test leaked into the tarball"; exit 1; fi
-echo "ok: bundle/web dist/migrations/LICENSE present, no src/test leak ($(printf '%s\n' "$LIST" | wc -l | tr -d ' ') entries)"
+echo "ok: bundle/migrations/LICENSE present, no src/test leak ($(printf '%s\n' "$LIST" | wc -l | tr -d ' ') entries)"
 
 echo "== install outside the repo ($WORK/install) =="
 mkdir "$WORK/install"
@@ -131,13 +131,6 @@ process.stdin.on("data", (chunk) => body += chunk).on("end", () => {
   assert.equal(JSON.parse(body).displayName, expected);
   console.log("ok: /api/user/me 200 + OS owner name seeded");
 });'
-
-if ! wait_200 /app; then
-  echo "FAIL: /app not 200 (web dist missing from the package or webDir misresolved) — server output tail:"
-  tail -8 "$WORK/server.out" || true
-  exit 1
-fi
-echo "ok: /app 200 (in-package webDir detection works)"
 
 kill "$SERVER_PID" 2>/dev/null || true
 SERVER_PID=""

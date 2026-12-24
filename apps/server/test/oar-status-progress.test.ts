@@ -7,12 +7,18 @@ import {
   machine as machineTable,
   session as sessionTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { taskModel } from '../src/services/conversations/conversation-model.js';
 import { newestMessagePage } from '../src/services/conversations/message-page.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { roundStart } from '../src/services/tasks/build-rows.js';
-import { bootServer, insertMachine, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineToken,
+  seedRoute,
+  seedTaskModel,
+  type TestServer,
+} from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -40,16 +46,6 @@ function seedCoordinatorThread(s: TestServer): string {
     })
     .run();
   return chiefRow.id;
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function appendRecords(

@@ -36,6 +36,24 @@ const idShape =
 const codeSymbolShape = /^(?:[A-Z][a-z]{2,}){2,}$|^[a-z]{2,}(?:[A-Z][a-z]{2,})+$/;
 const githubNodeId = /^(?:PRRT|PRR|PRRC|IC|PR|I|D|DC)_kwDO[A-Za-z0-9_-]+$/;
 const publicRepositoryNodePrefix = '_kwDOUSKs6c';
+const piiName = new RegExp(`\\b${'Xmo' + 'n'} ${'Da' + 'i'}\\b`, 'gi');
+const piiEmail = new RegExp(
+  `(?<![+\\w.-])(?:${'xie' + 'chimon'}@(?:qq|outlook|gmail)\\.com|${'xmo' + 'n'}(?:235|267|345)@gmail\\.com|${'xie' + 'mom567'}@gmail\\.com|${'own' + 'er'}@qq\\.com|${'ian.' + 'dogfood'}@gmail\\.com)\\b`,
+  'gi',
+);
+const piiRetiredDomain = new RegExp(`\\b(?:${'xmo' + 'n'}\\.me)\\b`, 'gi');
+const piiPath = new RegExp(
+  `(?:/home/${'xmo' + 'n'}|/Users/(?:${'ia' + 'n'}|${'xmo' + 'n'}))(?=$|[/\\s'"\`):;,\\]])`,
+  'g',
+);
+const piiTailscaleIp = new RegExp(
+  `\\b(?:${['100', '106', '216', '59'].join('\\.')}|${['100', '83', '149', '60'].join('\\.')})\\b`,
+  'g',
+);
+const piiHostname = new RegExp(
+  `\\b(?:${'Ians-Mac-' + 'mini'}\\.local|${'xmonsMac-' + '3574'}\\.local)\\b`,
+  'gi',
+);
 const rules = [
   ['quota/usage', quotaPercent],
   ['quota/usage', labeledPercent],
@@ -43,6 +61,12 @@ const rules = [
   ['quota/usage', reset],
   ['quota/usage', rateLimit],
   ['identifier', identifier],
+  ['personal-pii', piiName],
+  ['personal-pii', piiEmail],
+  ['personal-pii', piiRetiredDomain],
+  ['personal-pii', piiPath],
+  ['personal-pii', piiTailscaleIp],
+  ['personal-pii', piiHostname],
 ];
 
 const isAllowlisted = (path) => allowlist.some((pattern) => matchesGlob(path, pattern));
@@ -99,6 +123,11 @@ export function fileViolations(path, content, additions) {
     }
   }
   return [...hits.values()].sort((a, b) => a.line - b.line);
+}
+
+export function titleViolations(title = '') {
+  const path = '<pull request title, the squash commit subject>';
+  return fileViolations(path, title).map((hit) => ({ path, ...hit }));
 }
 
 const git = (...args) =>
@@ -223,10 +252,13 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       console.error(scope.error);
       process.exit(scope.code);
     }
-    const hits = scanDiff({
-      staged: args[0] === '--staged',
-      base: args[0] === '--base' ? args[1] : process.env.PREPUSH_BASE_SHA,
-    });
+    const hits = [
+      ...titleViolations(process.env.PR_TITLE),
+      ...scanDiff({
+        staged: args[0] === '--staged',
+        base: args[0] === '--base' ? args[1] : process.env.PREPUSH_BASE_SHA,
+      }),
+    ];
     for (const hit of hits)
       console.error(
         `${hit.commit ? `${hit.commit.slice(0, 12)} ` : ''}${JSON.stringify(hit.path)}:${hit.line}: public-content ${hit.kind} disclosure; remove private content or use an approved synthetic fixture path`,

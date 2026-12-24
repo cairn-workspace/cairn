@@ -1,9 +1,11 @@
 import { isOarHarnessRuntimeId, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
+  ACTIVE_WORKER_SLOT_STATUSES,
   type AccountVendor,
   accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
   type HarnessRuntime,
+  isAccountVendor,
   isAcpProviderId,
   isBackendRuntimeId,
   isHarnessRuntime,
@@ -121,6 +123,16 @@ export function runnerCannotConnect(
   return sandboxBlocksTls && runsLegacyMacSandbox(capabilities);
 }
 
+export function acpAgentAccountReady(
+  machineRow: { capabilities?: MachineCapabilities | null },
+  agentId: string,
+): boolean {
+  if (!isAccountVendor(agentId)) return true;
+  const slot = machineRow.capabilities?.accounts?.[agentId];
+  if (slot === undefined) return true;
+  return slot.accounts.some((entry) => entry.state === 'signed-in' || entry.state === 'limited');
+}
+
 export function runnerVendorSignedIn(
   machineRow: {
     claudeCodeReport?: ClaudeCodeReport | null;
@@ -129,7 +141,7 @@ export function runnerVendorSignedIn(
   vendor: HarnessRuntime | AccountVendor | MachineRuntime,
 ): boolean {
   const harness = toHarnessRuntime(vendor);
-  const accountVendor = accountVendorOfHarnessRuntime(vendor);
+  const accountVendor = isAccountVendor(vendor) ? vendor : accountVendorOfHarnessRuntime(vendor);
   if (accountVendor !== null) {
     const vendorAccounts = machineRow.capabilities?.accounts?.[accountVendor];
     if (vendorAccounts !== undefined) {
@@ -293,15 +305,6 @@ export function missingCapabilityItems(
   };
 }
 
-const ACTIVE_WORKER_SESSION_STATUSES = [
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-] as const;
-
 export function machineRunningCount(db: Db, machineId: string): number {
   const row = db
     .select({ count: sql<number>`count(*)` })
@@ -310,7 +313,7 @@ export function machineRunningCount(db: Db, machineId: string): number {
       and(
         eq(session.machineId, machineId),
         eq(session.kind, 'worker'),
-        inArray(session.status, [...ACTIVE_WORKER_SESSION_STATUSES]),
+        inArray(session.status, [...ACTIVE_WORKER_SLOT_STATUSES]),
       ),
     )
     .get();
@@ -334,7 +337,7 @@ export function machineRunningCounts(db: Db, machineIds: readonly string[]): Map
         and(
           inArray(session.machineId, chunk),
           eq(session.kind, 'worker'),
-          inArray(session.status, [...ACTIVE_WORKER_SESSION_STATUSES]),
+          inArray(session.status, [...ACTIVE_WORKER_SLOT_STATUSES]),
         ),
       )
       .groupBy(session.machineId)

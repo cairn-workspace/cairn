@@ -1,4 +1,4 @@
-import type { ActiveRun } from '@cairn/shared';
+import { ACTIVE_WORKER_SLOT_STATUSES, type ActiveRun, WATCH_WAKE_HEADER_RE } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
@@ -22,16 +22,6 @@ import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 export const OAR_COALESCED_WAKE_MAX_CHARS = 24_000;
 export const DEFAULT_WAKE_COALESCE_MS = 1_500;
 
-const LIVE_WORKER_STATUSES = new Set([
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-]);
-
-const WATCH_WAKE_HEADER_RE = /^\[wake:(settle|failed)\]\s+provenance=(watch:[^\s\n]+)\n/;
 const BLOCK_HEADER_RE =
   /^provenance=(watch:[^\s\n]+)\s+status=(completed|failed|stopped)\n([\s\S]*)$/;
 const FOLD_DELIMITER = '\n\n---\n\n';
@@ -221,7 +211,7 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
           .from(session)
           .where(inArray(session.id, sessionIds))
           .all()
-          .filter((s) => LIVE_WORKER_STATUSES.has(s.status))
+          .filter((s) => (ACTIVE_WORKER_SLOT_STATUSES as readonly string[]).includes(s.status))
           .map((s) => s.id),
   );
   return todos.some(

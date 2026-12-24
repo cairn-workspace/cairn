@@ -4,8 +4,7 @@ import { fileURLToPath } from 'node:url';
 export const IMMUTABLE_EVOLVER_PREFIXES = [
   'eval/',
   'scripts/ops/evolver/',
-  'scripts/ops/landing/push-queue.mjs',
-  'scripts/ops/landing/main-guard.mjs',
+  'scripts/ops/landing/land.mjs',
   '.github/workflows/',
 ];
 

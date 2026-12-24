@@ -142,7 +142,7 @@ describe('oar zero-stale scan', () => {
     assert.equal(body.strict.ok, true);
     assert.equal(area(body, 'apps/server/src').stepTableDefinitions.count, 1);
     assert.equal(area(body, 'apps/server/src').legacyStepSymbols.count, 0);
-    assert.equal(body.strict.checks.length, 34);
+    assert.equal(body.strict.checks.length, 33);
     assert.deepEqual(
       body.strict.checks.map((check) => `${check.area}:${check.detector}:${check.ok}`),
       [
@@ -159,10 +159,6 @@ describe('oar zero-stale scan', () => {
         'apps/daemon/src:stepTableImports:true',
         'apps/daemon/src:legacyCoordinatorSymbols:true',
         'apps/daemon/src:retiredRuntimeDeps:true',
-        'apps/web/src:retiredEndpoints:true',
-        'apps/web/src:legacyStepSymbols:true',
-        'apps/web/src:legacyCoordinatorSymbols:true',
-        'apps/web/src:retiredRuntimeDeps:true',
         'integration:retiredEndpoints:true',
         'integration:stepTableImports:true',
         'integration:stepTableQueries:true',
@@ -180,6 +176,9 @@ describe('oar zero-stale scan', () => {
         'repo:merge-gate-exact-path:true',
         'repo:merge-gate-empty-glob:true',
         'repo:scripts-stale-reference:true',
+        'repo:agents-md-budget:true',
+        'repo:retired-skill-in-autoload:true',
+        'repo:docs-unreachable:true',
       ],
     );
   });
@@ -192,7 +191,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 34);
+    assert.equal(body.strict.checks.length, 33);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -212,7 +211,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 34);
+    assert.equal(body.strict.checks.length, 33);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -287,14 +286,13 @@ describe('oar zero-stale scan', () => {
     }
   });
 
-  test('--strict fails on a retired steerPending symbol reintroduced under apps/server/src or apps/web/src', () => {
+  test('--strict fails on a retired steerPending symbol reintroduced under apps/server/src', () => {
     const cases = [
       [
         'apps/server/src/routes/conversations.ts',
         'apps/server/src',
         'const steerPending: unknown[] = [];\n',
       ],
-      ['apps/web/src/api/messages.ts', 'apps/web/src', 'const steerPending = [];\n'],
     ];
 
     for (const [path, areaName, body] of cases) {
@@ -327,11 +325,10 @@ describe('oar zero-stale scan', () => {
     assert.deepEqual(serverSrc.stepTableDefinitions.files, ['apps/server/src/legacy.ts']);
   });
 
-  test('--strict fails on daemon endpoints, daemon step imports and web endpoints', () => {
+  test('--strict fails on daemon endpoints and daemon step imports', () => {
     const cases = [
       ['apps/daemon/src/legacy.ts', "fetch('/api/machine/stop');\n"],
       ['apps/daemon/src/legacy.ts', "import { step } from './db/schema.js';\n"],
-      ['apps/web/src/legacy.ts', "fetch('/api/machine/upload-urls');\n"],
     ];
 
     for (const [path, body] of cases) {
@@ -409,7 +406,6 @@ describe('oar zero-stale scan', () => {
         'apps/server/test',
         "const { JSONPath } = require('jsonpath-plus');\n",
       ],
-      ['apps/web/src/jsonpath.ts', 'apps/web/src', "const dependency = 'jsonpath-plus';\n"],
       ['apps/server/test/smoke.test.ts', 'apps/server/test', "import { cpa } from '@cpajs/cpa';\n"],
       [
         'eval/suggest-replies/run.ts',
@@ -417,7 +413,6 @@ describe('oar zero-stale scan', () => {
         "import { x } from '../../apps/server/src/coordinator/runtime/volatile.js';\n",
       ],
       ['apps/daemon/src/main.ts', 'apps/daemon/src', "import '@cpajs/cpa';\n"],
-      ['apps/web/src/app.ts', 'apps/web/src', "const path = 'coordinator/runtime';\n"],
       ['integration/e2e.test.ts', 'integration', "import '@earendil-works/pi-durable';\n"],
       [
         'packages/oar-runtime/src/gate.ts',
@@ -450,7 +445,6 @@ describe('oar zero-stale scan', () => {
       ['apps/server/src/legacy.ts', 'apps/server/src', 'const x = coordinatorConversation;\n'],
       ['apps/server/src/legacy.ts', 'apps/server/src', 'const x = "coordinator_entry";\n'],
       ['apps/daemon/src/legacy.ts', 'apps/daemon/src', 'const x = coordinatorRun;\n'],
-      ['apps/web/src/legacy.ts', 'apps/web/src', 'const x = coordinatorLease;\n'],
       ['integration/legacy.test.ts', 'integration', 'const x = "coordinator_run";\n'],
       ['eval/legacy.ts', 'eval', 'const x = "coordinator_lease";\n'],
     ];
@@ -694,6 +688,24 @@ describe('oar zero-stale scan', () => {
     assert.equal(body.strict.ok, true);
     assert.equal(body.pathIntegrity.ok, true);
     assert.deepEqual(body.pathIntegrity.violations, []);
+  });
+
+  test('--strict fails on oversized AGENTS.md, retired skills, and unreachable docs', () => {
+    const root = fixture({
+      'AGENTS.md': `${'x'.repeat(4200)}\n`,
+      '.agents/skills/old-skill/SKILL.md': '# old-skill\n\n> **Retired.** Removed.\n',
+      'docs/README.md': '# Docs\n',
+      'docs/orphan.md': '# Orphan\n',
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    const kinds = body.pathIntegrity.violations.map((v) => `${v.kind}:${v.sourceFile}`).sort();
+    assert.deepEqual(kinds, [
+      'agents-md-budget:AGENTS.md',
+      'docs-unreachable:docs/orphan.md',
+      'retired-skill-in-autoload:.agents/skills/old-skill/SKILL.md',
+    ]);
   });
 
   test('the repository itself passes strict path integrity', () => {

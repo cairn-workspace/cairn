@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { ensureMemoryIndex } from '../src/services/memory/memory.js';
 import { readMemoryDocument } from '../src/services/memory/memory-files.js';
 import { migrateRowMemoryToFiles } from '../src/services/memory/memory-migrate-files.js';

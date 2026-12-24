@@ -9,6 +9,7 @@ import {
   redactSecrets,
   renderForwardedWorkerPrompt,
   type SecretBox,
+  SSE_EVENT_TYPES,
   type StreamRecord,
   type TopModel,
   thinkingLevelSchema,
@@ -723,7 +724,7 @@ export async function handoffOarSession(
     }
   }
   deps.machineHub.sendToMachine(runner.id, committed.eventPlan.event);
-  deps.hub.publish(deps.teamId, () => ({ type: 'session.updated' }));
+  deps.hub.publish(deps.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   return oarHandoffResponseSchema.parse({
     sessionId: input.sessionId,
     runEpoch: nextEpoch,

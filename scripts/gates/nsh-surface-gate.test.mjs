@@ -1,0 +1,411 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { parseSync } from 'oxc-parser';
+
+const APP = join(dirname(fileURLToPath(import.meta.url)), '../../apps/nsh');
+const SHARED = new Set(['src/ui/surface-tokens.ts', 'src/ui/floating-primitives.tsx']);
+const HAND_DRAWN = [
+  ['shadow', /(?<![\w-])shadow-(?:xs|sm|md|lg|xl|2xl)\b/],
+  ['glass', /\bglassEffect\b/],
+  ['popup window', /kind="popup"/],
+  ['press scale', /\bactive:scale-/],
+  ['copy button', /<Icon\b[^>]*name="copy"/],
+];
+
+function violations(source) {
+  return HAND_DRAWN.filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
+}
+
+function sources(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith('.') || entry.name === 'target') return [];
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry.name) && !entry.name.includes('.test.') ? [path] : [];
+  });
+}
+
+test('shadow, glass, popup windows, press effects and copy buttons come from the shared nsh surfaces', () => {
+  const files = sources(APP);
+  assert.ok(files.length > 20);
+  const found = files
+    .map((path) => [relative(APP, path), violations(readFileSync(path, 'utf8'))])
+    .filter(([path, names]) => !SHARED.has(path) && names.length > 0);
+  assert.deepEqual(found, []);
+});
+
+test('the composer keeps its glass and nothing opaque sits behind it', () => {
+  const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  assert.match(tokens, /const GLASS: ViewStyle = \{ glassEffect: "regular interactive"/);
+  const dock = pane.slice(
+    pane.indexOf('composerHeight.set('),
+    pane.indexOf('testID="composer-bar"'),
+  );
+  assert.ok(dock.length > 0);
+  assert.match(dock, /preset="composer"/);
+  assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
+});
+
+test('every floating surface shares the composer glass, with no fill under it', () => {
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  const presets = tokens.slice(tokens.indexOf('export const SURFACE_PRESETS'));
+  for (const name of [
+    'popover',
+    'palette',
+    'toast',
+    'notice',
+    'pill',
+    'menu',
+    'composer',
+    'question',
+    'sheet',
+  ]) {
+    assert.match(presets, new RegExp(`\\n  ${name}: isMac\\s*\\? \\{ \\.\\.\\.GLASS,`), name);
+  }
+  const shell = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
+  assert.doesNotMatch(shell, /bg-popover\/\d+|glassTintColor/);
+});
+
+test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
+  const pages = sources(APP).filter((path) => !path.endsWith('src/ui/top-bar.tsx'));
+  const own = pages.filter((path) =>
+    /<TitleBar class="h-\[52px\] w-full|_EDGE_FADE\b/.test(readFileSync(path, 'utf8')),
+  );
+  assert.deepEqual(
+    own.map((path) => relative(APP, path)),
+    [],
+  );
+  for (const page of ['ConversationPane', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
+    assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
+  }
+});
+
+test('a choice from a list opens from PopUpButton', () => {
+  const own = sources(APP).filter((path) =>
+    /<Button\b(?:(?!<\/Button>)[\s\S])*?openNativeMenu\((?:(?!<\/Button>)[\s\S])*?\bchecked:/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.deepEqual(
+    own.map((path) => relative(APP, path)),
+    [],
+  );
+});
+
+test('text fields share one skin', () => {
+  const own = sources(APP).filter((path) =>
+    /<Input\b(?:(?!\/>)[\s\S])*?class="[^"]*\bborder\b[^"]*\bbg-background\b/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.deepEqual(
+    own.map((path) => relative(APP, path)),
+    [],
+  );
+});
+
+test('buttons have one skin', () => {
+  const skins = sources(APP).filter((path) =>
+    /function (?!CopyButton|MacButton|PopUpButton|SheetButton)\w*(?:SheetButton|PrimaryButton|PrimaryPill)\b|\b(?:bg|border)-button\b/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.deepEqual(
+    skins.map((path) => relative(APP, path)),
+    [],
+  );
+});
+
+const HOVER_FILLS = new Set([
+  'foreground/[0.055]',
+  'foreground/[0.085]',
+  'foreground/[0.12]',
+  'foreground/80',
+  'primary/90',
+  'white/[0.2]',
+  'resize/40',
+]);
+
+test('rows and plain buttons light up with one hover fill', () => {
+  const other = sources(APP).flatMap((path) =>
+    [
+      ...readFileSync(path, 'utf8').matchAll(
+        /(?<![\w-])hover:bg-([\w-]+(?:\/(?:\d+|\[[\d.]+\]))?)/g,
+      ),
+    ]
+      .filter(([, fill]) => !HOVER_FILLS.has(fill))
+      .map(([, fill]) => `${relative(APP, path)} ${fill}`),
+  );
+  assert.deepEqual(other, []);
+});
+
+test('dialogs, switches and spinners come from the shared native controls', () => {
+  const own = sources(APP).flatMap((path) => {
+    const file = relative(APP, path);
+    const text = readFileSync(path, 'utf8');
+    return [
+      [/<Dialog\b/, 'src/ui/app-sheet.tsx'],
+      [/import \{[^}]*\bSlider\b[^}]*\} from "nsh\/base"/, 'src/ui/value-slider.tsx'],
+      [/<Switch\b/, 'src/ui/settings-parts.tsx'],
+      [/animationName: "spin"/, 'src/ui/loading.tsx'],
+      [/\bnativeComponent[<(]/, 'src/ui/native-controls.tsx'],
+    ]
+      .filter(([pattern, home]) => file !== home && pattern.test(text))
+      .map(([pattern]) => `${file} ${pattern}`);
+  });
+  assert.deepEqual(own, []);
+});
+
+test('each hand-drawn effect is recognised', () => {
+  assert.deepEqual(violations('class="rounded-2xl shadow-2xl"'), ['shadow']);
+  assert.deepEqual(violations('style={{ glassEffect: "regular" }}'), ['glass']);
+  assert.deepEqual(violations('<Window kind="popup" />'), ['popup window']);
+  assert.deepEqual(violations('class="active:scale-[0.97]"'), ['press scale']);
+  assert.deepEqual(violations('<Icon name="copy" size={13} />'), ['copy button']);
+  assert.deepEqual(violations('class="bg-card"'), []);
+});
+
+test('glass keeps the shadow the system draws for it, except what floats inside the window', () => {
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  const shadowed = [...tokens.matchAll(/\{[^{}]*(?:glassEffect|\.\.\.GLASS)[^{}]*\}/g)]
+    .map((m) => m[0])
+    .filter((glass) => glass.includes('boxShadow'));
+  assert.deepEqual(
+    shadowed.map((glass) => glass.match(/boxShadow: (\w+)/)?.[1]),
+    ['FLOATING_SHADOW', 'COMPOSER_SHADOW'],
+  );
+});
+
+test('vertical scrolling goes through AppScroll, which carries the system scroller', () => {
+  const offenders = sources(APP)
+    .map((path) => [relative(APP, path), readFileSync(path, 'utf8')])
+    .filter(
+      ([path, text]) =>
+        path !== 'src/ui/app-scroll.tsx' &&
+        [...text.matchAll(/<Scroll\b[^>]*/g)].some((m) => !/\bhorizontal\b/.test(m[0])),
+    )
+    .map(([path]) => path);
+  assert.deepEqual(offenders, []);
+});
+
+test("the shipped client names nobody's home folder", () => {
+  const shipped = [...sources(APP), join(APP, 'nsh.json')];
+  const offenders = shipped
+    .filter((path) => /\/Users\/(?!you\/)[a-z]/i.test(readFileSync(path, 'utf8')))
+    .map((path) => relative(APP, path));
+  assert.deepEqual(offenders, []);
+});
+
+test('layout animations go through the helper that respects reduced motion', () => {
+  const helper = 'src/lib/animate-layout.ts';
+  assert.match(readFileSync(join(APP, helper), 'utf8'), /if \(!reduceMotion\(\)\)/);
+  const direct = sources(APP)
+    .map((path) => relative(APP, path))
+    .filter(
+      (path) =>
+        path !== helper && /\bLayoutAnimation\./.test(readFileSync(join(APP, path), 'utf8')),
+    );
+  assert.deepEqual(direct, []);
+});
+
+test('every background job the store exports is started by the app', () => {
+  const exported = [
+    ...readFileSync(join(APP, 'src/store/app-store.ts'), 'utf8').matchAll(
+      /^\s+(start[A-Z]\w*),$/gm,
+    ),
+  ].map(([, name]) => name);
+  assert.ok(exported.includes('startAppUpdateChecks'));
+  const screens = [
+    join(APP, 'App.tsx'),
+    ...sources(join(APP, 'src')).filter((path) => !path.includes('/store/')),
+  ];
+  const code = screens.map((path) => readFileSync(path, 'utf8')).join('\n');
+  assert.deepEqual(
+    exported.filter((name) => !new RegExp(`\\b${name}\\(`).test(code)),
+    [],
+  );
+});
+
+const GLASS_ELEMENTS = new Set([
+  'FloatingSurface',
+  'GlassCircleButton',
+  'GlassPillGroup',
+  'NavHistoryPill',
+]);
+const GLASS_GROUNDS = new Set(['FloatingSurface', 'NativePopover']);
+const FLAT_PRESETS = new Set(['card', 'control', 'track']);
+const GLASS_STYLE =
+  /\bglass(?:Capsule|Card|Panel)Style\b|\bVIEWER_CONTROL\.style\b|\bSURFACE_PRESETS\.(?!card\b|control\b|track\b)\w+/;
+
+function nestedGlass(source) {
+  const found = [];
+  const attribute = (element, name) =>
+    element.openingElement.attributes.find(
+      (a) => a.type === 'JSXAttribute' && a.name.name === name,
+    );
+  const isFlat = (element) => FLAT_PRESETS.has(attribute(element, 'preset')?.value?.value);
+  const visit = (node, onGlass) => {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, onGlass);
+      return;
+    }
+    if (!node || typeof node.type !== 'string') return;
+    if (node.type !== 'JSXElement') {
+      for (const value of Object.values(node))
+        if (value && typeof value === 'object') visit(value, onGlass);
+      return;
+    }
+    const name = node.openingElement.name.name;
+    const style = attribute(node, 'style');
+    const drawsGlass =
+      (GLASS_ELEMENTS.has(name) && !isFlat(node)) ||
+      (style && GLASS_STYLE.test(source.slice(style.start, style.end)));
+    if (onGlass && drawsGlass) found.push(source.slice(0, node.start).split('\n').length);
+    visit(node.openingElement.attributes, onGlass);
+    const ground =
+      name === 'FloatingWindow'
+        ? false
+        : onGlass || drawsGlass || (GLASS_GROUNDS.has(name) && !isFlat(node));
+    visit(node.children, ground);
+  };
+  visit(parseSync('source.tsx', source).program, false);
+  return found;
+}
+
+test('no glass is drawn on glass', () => {
+  const found = sources(APP)
+    .filter((path) => path.endsWith('.tsx'))
+    .map((path) => [relative(APP, path), nestedGlass(readFileSync(path, 'utf8'))])
+    .filter(([, lines]) => lines.length > 0);
+  assert.deepEqual(found, []);
+});
+
+test('the glass-on-glass check sees a nested shell and leaves flat, triggering and separate-window ones alone', () => {
+  assert.deepEqual(
+    nestedGlass('<NativePopover>\n<View style={glassCapsuleStyle} /></NativePopover>'),
+    [2],
+  );
+  assert.deepEqual(
+    nestedGlass(
+      '<FloatingSurface preset="composer">{a() && <View style={{ ...SURFACE_PRESETS.pill }} />}</FloatingSurface>',
+    ),
+    [1],
+  );
+  assert.deepEqual(
+    nestedGlass(
+      '<NativePopover trigger={() => <View style={glassCapsuleStyle} />}><Row /></NativePopover>',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    nestedGlass('<FloatingSurface preset="card"><GlassPillGroup /></FloatingSurface>'),
+    [],
+  );
+  assert.deepEqual(
+    nestedGlass(
+      '<FloatingSurface preset="popover"><FloatingWindow><FloatingSurface preset="tooltip" /></FloatingWindow></FloatingSurface>',
+    ),
+    [],
+  );
+});
+
+const RAW_HEX_ALLOWLIST = new Set([
+  'src/ui/surface-tokens.ts',
+  'src/ui/search-engine-marks.ts',
+  'src/ui/badge-glyphs.ts',
+  'src/ui/scroll-edge.ts',
+]);
+
+const RAW_HEX_PATTERN =
+  /(?<!url\()(?<!\w)#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F\w])|(?<=["'[:,\s])#[0-9a-fA-F]{4}(?=["'\],;)])/g;
+
+function rawHexLines(source) {
+  const found = [];
+  const lines = source.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const matches = lines[i].match(RAW_HEX_PATTERN);
+    if (matches) found.push(`L${i + 1}: ${matches.join(', ')}`);
+  }
+  return found;
+}
+
+test('no raw hex colors in apps/nsh/src/components or apps/nsh/src/ui outside token/brand registries', () => {
+  const roots = [join(APP, 'src/components'), join(APP, 'src/ui')];
+  const found = roots
+    .flatMap((dir) => sources(dir))
+    .map((filePath) => [relative(APP, filePath), filePath])
+    .filter(([rel]) => !RAW_HEX_ALLOWLIST.has(rel))
+    .map(([rel, filePath]) => [rel, rawHexLines(readFileSync(filePath, 'utf8'))])
+    .filter(([, hits]) => hits.length > 0);
+  assert.deepEqual(found, []);
+});
+
+test('raw hex detector flags hex colors and ignores non-color hashes', () => {
+  assert.deepEqual(rawHexLines('class="bg-[#0a6cff]"'), ['L1: #0a6cff']);
+  assert.deepEqual(rawHexLines('fill="#fff" backgroundColor: "#ffb34059"'), [
+    'L1: #fff, #ffb34059',
+  ]);
+  assert.deepEqual(rawHexLines('Refs #6559 url(#face) id="#top"'), []);
+});
+
+test('apps/nsh/src/api/types.ts imports shared record contracts instead of hand-mirroring them', () => {
+  const src = readFileSync(join(APP, 'src/api/types.ts'), 'utf8');
+  const requiredSharedImports = [
+    'packages/shared/src/git-settings',
+    'packages/shared/src/protocol/worktrees-wire',
+    'packages/shared/src/records/conversation-usage',
+    'packages/shared/src/records/daily-usage',
+    'packages/shared/src/records/machine-capabilities',
+    'packages/shared/src/records/project',
+    'packages/shared/src/records/stream',
+    'packages/shared/src/records/thread-pr',
+    'packages/shared/src/records/token-usage',
+  ];
+  for (const mod of requiredSharedImports) {
+    assert.ok(src.includes(mod), `expected apps/nsh/src/api/types.ts to import from ${mod}`);
+  }
+  const forbiddenHandMirrors = [
+    /^export interface ProjectRepository\b/m,
+    /^export interface ProjectBranchesResponse\b/m,
+    /^export interface MachineWorktree\b/m,
+    /^export interface CairnThreadPr\b/m,
+    /^export interface CleanupGroup\b/m,
+    /^export interface SpeechModelState\b/m,
+    /^export interface DailyUsageModel\b/m,
+    /^export interface ConversationUsageModel\b/m,
+    /^export interface ConversationUsageEntry\b/m,
+    /^export interface ConversationUsageResponse\b/m,
+    /^export type OarStreamRecordKind\s*=\s*\n\s*\|/m,
+  ];
+  for (const re of forbiddenHandMirrors) {
+    assert.equal(
+      re.test(src),
+      false,
+      `expected hand-mirrored declaration ${re} to be replaced by @cairn/shared import`,
+    );
+  }
+});
+
+test('floating windows clip their root to a declared continuous corner radius', () => {
+  const floatingSrc = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
+  assert.match(
+    floatingSrc,
+    /export function FloatingWindow\(props:\s*\{[\s\S]*?\bcorner:\s*number;/,
+    'FloatingWindow must declare a required corner: number prop',
+  );
+  assert.match(
+    floatingSrc,
+    /overflow:\s*"hidden"[\s\S]*?borderRadius:\s*props\.corner\s*\*\s*z\(\)[\s\S]*?borderCurve:\s*"continuous"/,
+    'FloatingWindow root container must clip with continuous scaled corner radius',
+  );
+  const missingCorner = sources(join(APP, 'src')).flatMap((filePath) => {
+    const text = readFileSync(filePath, 'utf8');
+    const tags = [...text.matchAll(/<FloatingWindow\b[\s\S]*?>/g)].map((m) => m[0]);
+    return tags.filter((tag) => !/\bcorner=/.test(tag)).map(() => relative(APP, filePath));
+  });
+  assert.deepEqual(missingCorner, []);
+});

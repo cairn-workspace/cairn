@@ -1,5 +1,5 @@
 body {
-  -webkit-font-smoothing: auto;
+  -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
@@ -9,13 +9,17 @@ body {
 }
 
 header.header {
+  background: var(--sheet);
   border-bottom: 1px solid var(--line);
 }
 
 h1#_top {
-  font-family: var(--font-serif);
-  font-weight: 500;
-  letter-spacing: normal;
+  font-weight: 620;
+  letter-spacing: -0.04em;
+}
+
+html[lang="zh-CN"] h1#_top {
+  letter-spacing: -0.03em;
 }
 
 .sl-markdown-content :is(h2, h3, h4, h5) {
@@ -79,6 +83,10 @@ starlight-tabs [role="tablist"] {
 
 .sl-markdown-content table {
   font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content th {
+  white-space: nowrap;
 }
 
 .sidebar-content a {
@@ -161,4 +169,70 @@ site-search button[data-open-modal] {
 starlight-tabs [role="tab"] {
   white-space: nowrap;
   padding-inline: 0.875rem;
+}
+
+.cairn-diagram {
+  --pele-bg: var(--card);
+  --pele-fg: var(--ink);
+  --pele-muted: var(--ink-3);
+  --pele-line: var(--ink-3);
+  --pele-surface: var(--sheet);
+  --pele-surface-alt: var(--secondary);
+  --pele-border: var(--line-strong);
+  --pele-accent: var(--accent);
+  --pele-critical: var(--danger);
+  --pele-error: var(--danger);
+  --pele-font: var(--font-sans);
+  --pele-font-mono: var(--font-mono);
+  --pele-radius: var(--radius-control);
+  margin: 1.5rem 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.cairn-diagram-svg {
+  padding: 1.25rem;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+}
+
+.cairn-diagram-svg > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  min-width: 0;
+}
+
+.cairn-diagram-source {
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+  font-size: var(--sl-text-xs);
+  color: var(--ink-3);
+}
+
+.cairn-diagram-source > summary {
+  cursor: pointer;
+  padding: 0.5rem 1rem;
+  user-select: none;
+  font-weight: 500;
+}
+
+.cairn-diagram-source > summary:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.cairn-diagram-source > pre {
+  margin: 0;
+  padding: 0.875rem 1rem;
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+  background: var(--secondary);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
 }

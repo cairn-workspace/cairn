@@ -4,6 +4,8 @@ import {
   askUserQuestionContentSchema,
   COMPACTION_ROW_KIND,
   compactionRowContentSchema,
+  NON_RUNNING_COMPACTION_PHASES,
+  secretCardOf,
 } from '@cairn/shared';
 import { and, asc, desc, eq, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -65,7 +67,7 @@ export function compactionStateBlock(
         thread?.projectId == null ? undefined : eq(todo.projectId, thread.projectId),
         isNull(todo.archivedAt),
         isNotNull(todo.latestBuildId),
-        notInArray(todo.phase, ['todo', 'done', 'closed', 'failed', 'stopped']),
+        notInArray(todo.phase, [...NON_RUNNING_COMPACTION_PHASES]),
       ),
     )
     .orderBy(asc(todo.seqNum))
@@ -89,6 +91,10 @@ export function compactionStateBlock(
     .limit(QUESTION_SCAN_ROWS)
     .all()
     .flatMap((row) => {
+      const secret = secretCardOf(row.content);
+      if (secret?.status === 'waiting') {
+        return [{ header: secret.name, question: secret.description }];
+      }
       const question = pendingQuestionOf(row.content);
       return question?.status === 'pending' ? question.questions : [];
     })

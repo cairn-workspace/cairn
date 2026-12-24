@@ -1,3 +1,4 @@
+import { turnErrorId } from '@cairn/shared';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, chiefMessage, chiefThread, session, todo } from '../../db/schema.js';
@@ -132,7 +133,7 @@ export function resolveRunTarget(db: Db, teamId: string, id: string): RunTarget 
   const msg = db
     .select({ threadId: chiefMessage.threadId })
     .from(chiefMessage)
-    .where(or(eq(chiefMessage.id, `chief-err-${id}`), eq(chiefMessage.id, id)))
+    .where(or(eq(chiefMessage.id, turnErrorId(id)), eq(chiefMessage.id, id)))
     .get();
   if (msg !== undefined) {
     const msgThread = teamThread(db, msg.threadId, teamId);

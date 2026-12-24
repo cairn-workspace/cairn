@@ -8,7 +8,7 @@ import { startFakeServiceSuite } from '../fakes/index.js';
 const _REPO_ROOT = resolve(import.meta.dirname, '../..');
 
 describe('s168 agent soak wired to s169 fake services', () => {
-  it('walks all 46 s167 features against fake model, OAuth, and IM servers with scheduled 429 rate-limit faults', async () => {
+  it('walks all 41 s167 features against fake model, OAuth, and IM servers with scheduled 429 rate-limit faults', async () => {
     const fakes = await startFakeServiceSuite({
       model: { defaultReply: { text: 'soak-ok' } },
     });
@@ -25,7 +25,7 @@ describe('s168 agent soak wired to s169 fake services', () => {
         maxSteps: 50,
         durationMs: 30_000,
         faultEverySteps: 10,
-        runners: ['tw-dev-linux', 'macmini-tauri', 'temp-home-client'],
+        runners: ['tw-dev-linux', 'macmini', 'temp-home-client'],
         executeStep: async ({ feature, fuzz, fault }) => {
           if (fault === 'rate_limit_429') {
             fakes.model.enqueue({
@@ -77,18 +77,16 @@ describe('s168 agent soak wired to s169 fake services', () => {
 
           return {
             ok: true,
-            blankScreen: false,
             unhandledError: null,
             stuckTask: null,
             messageAnomaly: null,
-            tauriIdleRssMb: 92.0,
             serverHeapMb: process.memoryUsage().heapUsed / (1024 * 1024),
           };
         },
       });
 
       expect(report.verdict).toBe('pass');
-      expect(report.featuresCovered).toBe(46);
+      expect(report.featuresCovered).toBe(41);
       expect(report.faultKindsCovered.length).toBe(FAULT_KINDS.length);
       expect(rateLimitsObserved).toBeGreaterThanOrEqual(1);
       expect(oauthChecks + imChecks).toBeGreaterThanOrEqual(1);

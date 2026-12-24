@@ -270,6 +270,7 @@ describe('s121 local project records its machine', () => {
       projectId: created.id,
       cloneUrl: originUrl,
       baseBranch: null,
+      branch: `cairn/task-${miniEvents[0]?.sessionId}`,
     });
   });
 
@@ -396,7 +397,7 @@ describe('s121 local project records its machine', () => {
       headers: authHeaders(),
       body: JSON.stringify({
         repoKind: 'local',
-        localPath: '/home/xmon/Code/AgentProjects/cairn',
+        localPath: '/home/alice/Code/AgentProjects/cairn',
         localMachineId: twDevId,
         baseBranch: 'main',
         landingMode: 'branch',
@@ -414,7 +415,7 @@ describe('s121 local project records its machine', () => {
     };
     expect(patched.repoKind).toBe('local');
     expect(patched.githubRepo).toBeUndefined();
-    expect(patched.localPath).toBe('/home/xmon/Code/AgentProjects/cairn');
+    expect(patched.localPath).toBe('/home/alice/Code/AgentProjects/cairn');
     expect(patched.localMachineId).toBe(twDevId);
     expect(patched.baseBranch).toBe('main');
     expect(patched.shipInstruction).toBe('run the lane gate');
@@ -445,7 +446,7 @@ describe('s121 local project records its machine', () => {
         {
           repoKind: 'local',
           localMachineId: 'machine-does-not-exist',
-          localPath: '/home/xmon/Code/repo',
+          localPath: '/home/alice/Code/repo',
         },
         'localMachineId',
       ],
@@ -478,7 +479,7 @@ describe('s121 local project records its machine', () => {
       body: JSON.stringify({
         name: 'mac-only-project',
         kind: 'local',
-        localPath: '/Users/xmon/Code/mac-only-repo',
+        localPath: '/Users/alice/Code/mac-only-repo',
         localMachineId: macMiniId,
       }),
     });
@@ -487,7 +488,7 @@ describe('s121 local project records its machine', () => {
       localPath?: string;
       localMachineId?: string | null;
     };
-    expect(remote.localPath).toBe('/Users/xmon/Code/mac-only-repo');
+    expect(remote.localPath).toBe('/Users/alice/Code/mac-only-repo');
     expect(remote.localMachineId).toBe(macMiniId);
 
     const badMachineRes = await s.app.request(`/api/teams/${s.team.id}/projects`, {
@@ -496,7 +497,7 @@ describe('s121 local project records its machine', () => {
       body: JSON.stringify({
         name: 'bad-machine',
         kind: 'local',
-        localPath: '/Users/xmon/Code/mac-only-repo',
+        localPath: '/Users/alice/Code/mac-only-repo',
         localMachineId: 'machine-does-not-exist',
       }),
     });

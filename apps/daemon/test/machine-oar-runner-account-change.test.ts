@@ -90,7 +90,6 @@ async function connectRunnerBuiltLikeTheCli(home: string, accounts: RunnerAccoun
       workspacesDir: paths.workspacesDir,
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 1_000,
     },
     paths,

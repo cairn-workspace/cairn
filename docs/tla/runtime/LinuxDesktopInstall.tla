@@ -1,7 +1,6 @@
 ---- MODULE LinuxDesktopInstall ----
 \* Formal lifecycle model for Cairn's Linux desktop installer & stale X11 lock repair
 \* (apps/daemon/src/desktop/linux-desktop-install.ts).
-\* Paseo reference: getpaseo/paseo@e1fe6d020fbc4176fcebe05dcebcc4888aea8943
 
 EXTENDS Integers
 

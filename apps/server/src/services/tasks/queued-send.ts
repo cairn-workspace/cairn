@@ -1,9 +1,9 @@
 import {
+  isEndedOarSessionStatus,
   type MachineStreamEvent,
   machineOarWorkerAbortEventSchema,
   machineOarWorkerDisposeEventSchema,
   machineOarWorkerStopTaskEventSchema,
-  type OarSessionStatus,
   type ThreadMessageDelivery,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -28,7 +28,7 @@ import {
   workerAccountOnRunner,
 } from '../oar/oar-worker-dispatch.js';
 
-export interface QueuedReceipt {
+interface QueuedReceipt {
   via: 'queue';
   conversationId: string;
   delivered?: ThreadMessageDelivery;
@@ -36,7 +36,7 @@ export interface QueuedReceipt {
   cancelled?: true;
 }
 
-export type QueuedSend =
+type QueuedSend =
   | {
       kind: 'received';
       conversationId: string;
@@ -59,13 +59,6 @@ export type QueuedMessageRow = {
   createdAt: number;
 };
 
-export function latestStepStatus(
-  db: Db,
-  conversationId: string,
-): NonNullable<ReturnType<typeof workerSessionById>>['status'] | undefined {
-  return workerSessionById(db, conversationId)?.status;
-}
-
 export function buildsOf(db: Db, todoId: string): string[] {
   return db
     .select({ id: build.id })
@@ -73,14 +66,6 @@ export function buildsOf(db: Db, todoId: string): string[] {
     .where(eq(build.todoId, todoId))
     .all()
     .map((row) => row.id);
-}
-
-export function moveQueuedMessages(
-  _db: Db,
-  _fromConversationId: string,
-  _toConversationId: string,
-): void {
-  // OAR runners own delivery order inside the live session, so the server has no parked rows to move.
 }
 
 function isQueuedReceipt(response: unknown): response is QueuedReceipt {
@@ -143,25 +128,6 @@ export function queuedSendUnderKey(
   return { kind: 'received', conversationId, delivered: 'steer', answer: { conversationId } };
 }
 
-export function forgetCancelledSend(db: Db, todoId: string, messageId: string): void {
-  const receipts = db
-    .select()
-    .from(clientMessage)
-    .where(inArray(clientMessage.scopeId, buildsOf(db, todoId)))
-    .all()
-    .filter((entry) => isQueuedReceipt(entry.response) && entry.response.message.id === messageId);
-  for (const entry of receipts)
-    db.update(clientMessage)
-      .set({ response: { ...(entry.response as QueuedReceipt), cancelled: true } })
-      .where(
-        and(
-          eq(clientMessage.scopeId, entry.scopeId),
-          eq(clientMessage.clientMessageId, entry.clientMessageId),
-        ),
-      )
-      .run();
-}
-
 export function refuseRemovedSend(db: Db, todoId: string, clientMessageId: string): void {
   const removed = db
     .select({ response: clientMessage.response })
@@ -182,10 +148,6 @@ export interface Replacement {
   commit: () => void;
 }
 
-export function sentByResend(_db: Db, _todoId: string, _messageId: string): boolean {
-  return false;
-}
-
 export async function replacingStrandedSend<T>(
   db: Db,
   todoId: string,
@@ -198,8 +160,8 @@ export async function replacingStrandedSend<T>(
   return send();
 }
 
-export const LIVE_OAR_SESSION_STATUSES = LIVE_OAR_INPUT_STATUSES;
-export type LiveOarSessionStatus = (typeof LIVE_OAR_SESSION_STATUSES)[number];
+const LIVE_OAR_SESSION_STATUSES = LIVE_OAR_INPUT_STATUSES;
+type LiveOarSessionStatus = (typeof LIVE_OAR_SESSION_STATUSES)[number];
 
 export function isLiveOarSessionStatus(status: string): status is LiveOarSessionStatus {
   return isLiveOarInputStatus(status);
@@ -237,14 +199,6 @@ export function liveWorkerSessionForBuild(
 ): ReturnType<typeof workerSessionById> {
   const row = workerSessionForBuild(db, buildRow);
   return row !== undefined && isLiveOarSessionStatus(row.status) ? row : undefined;
-}
-
-export function liveWorkerSessionForTodo(
-  db: Db,
-  row: { latestBuildId: string | null },
-): ReturnType<typeof workerSessionById> {
-  const linked = workerSessionForTodo(db, row);
-  return linked !== undefined && isLiveOarSessionStatus(linked.status) ? linked : undefined;
 }
 
 type OarMachineChannel = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
@@ -345,7 +299,12 @@ export function dispatchOarWorkerSession(
         texts: input.grantAttachmentTexts,
         verify: true,
       });
-    } catch {}
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[queued-send] grant worker attachments failed for session ${input.sessionId}: ${detail}`,
+      );
+    }
   }
   const effectiveAccountId =
     route?.accountId ?? workerAccountOnRunner(dispatchDeps, target, runtime, model);
@@ -366,18 +325,9 @@ export function dispatchOarWorkerSession(
   return { machineId: target.id, runEpoch };
 }
 
-export type OarWorkerControlKind = 'abort' | 'dispose' | 'stopTask';
+type OarWorkerControlKind = 'abort' | 'dispose' | 'stopTask';
 
-export const ENDED_OAR_SESSION_STATUSES: readonly OarSessionStatus[] = [
-  'completed',
-  'failed',
-  'disposed',
-  'interrupted',
-];
-
-export function isEndedOarSessionStatus(status: string): boolean {
-  return (ENDED_OAR_SESSION_STATUSES as readonly string[]).includes(status);
-}
+export { isEndedOarSessionStatus };
 
 export function sendOarWorkerControl(
   deps: OarSessionControlDeps,

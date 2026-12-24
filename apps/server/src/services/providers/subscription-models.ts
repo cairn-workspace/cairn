@@ -8,10 +8,12 @@ import {
   runnerProtocolOf,
   runnerRunsVendor,
   type SubscriptionModelsRecord,
+  turnErrorKind,
   type UpstreamModelsResult,
 } from '@cairn/shared';
 import { machineDisplayName } from '@cairn/shared/machine-display-name';
 import type { Db } from '../../db/client.js';
+import { coordinatorHarnessForVendor } from '../coordinator/host-runtime-block.js';
 import { type RunnerReplyHub, requestRunnerReply } from '../machines/runner-replies.js';
 import {
   listActiveTeamMachines,
@@ -91,9 +93,9 @@ function checkRunner(db: Db, teamId: string, vendor: AccountVendor, hub: RunnerR
     ];
   });
   const rank = (entry: (typeof candidates)[number]) =>
-    (entry.online ? 0 : 2) +
-    (entry.current ? 0 : 1) +
-    (entry.account.state === 'signed-in' ? 0 : 4);
+    (entry.online ? 0 : 4) +
+    (entry.current ? 0 : 2) +
+    (entry.account.state === 'signed-in' ? 0 : 1);
   return candidates.sort((a, b) => rank(a) - rank(b))[0];
 }
 
@@ -106,7 +108,37 @@ function testResult(
   return { status, reason: detail, failure, httpStatus: null, detail, latencyMs };
 }
 
+export interface CoordinatorReadiness {
+  checkReadiness(input: {
+    readonly teamId: string;
+    readonly runtime: NonNullable<ReturnType<typeof coordinatorHarnessForVendor>>['runtime'];
+    readonly provider: string;
+    readonly model: string;
+  }): Promise<void>;
+}
+
 export async function testSubscriptionModel(
+  ctx: { db: Db; machineHub: RunnerReplyHub; coordinator?: CoordinatorReadiness | undefined },
+  teamId: string,
+  vendor: AccountVendor,
+  model: string,
+): Promise<ProviderTestResult> {
+  const answered = await testOnRunner(ctx, teamId, vendor, model);
+  const harness = coordinatorHarnessForVendor(ctx.db, teamId, vendor);
+  if (answered.status !== 'ok' || harness === null || ctx.coordinator === undefined) {
+    return answered;
+  }
+  try {
+    await ctx.coordinator.checkReadiness({ teamId, ...harness, model });
+    return answered;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    const failure = turnErrorKind(detail) === 'mcp-startup' ? 'tools' : 'upstream';
+    return testResult('failed', failure, detail, answered.latencyMs);
+  }
+}
+
+async function testOnRunner(
   ctx: { db: Db; machineHub: RunnerReplyHub },
   teamId: string,
   vendor: AccountVendor,

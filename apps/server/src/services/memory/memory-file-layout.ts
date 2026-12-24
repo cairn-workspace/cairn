@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -19,8 +18,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { redactSecrets } from '@cairn/shared';
+import { redactSecrets, WORKSPACE_MARKERS } from '@cairn/shared';
+import { sha256Text } from '@cairn/shared/sha256-text';
 import { HttpError } from '../../lib/errors.js';
+
+export const BULLET_PREFIX_RE = /^\s*[-*]\s+/;
+export const MEMORY_INDEX_MAX_LINES = 200;
+export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 
 export type MemoryScopeKind = 'team' | 'project' | 'agent';
 export type MemoryFileKind = 'index' | 'topic' | 'journal';
@@ -66,6 +70,10 @@ export interface AtomicMemoryWriteResult {
 
 const MEMORY_LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
 export const MEMORY_TRAILING_LINE_BREAK_RE = /(?:\r\n|[\r\n\u2028\u2029])*$/;
+export const STALE_MEMORY_MARKER_RE =
+  /\[(?:deprecated|stale|superseded)\]|(?:已废弃|已过时|不再使用)/i;
+export const STRIKETHROUGH_BULLET_RE = /^\s*[-*]\s*~~.+~~/;
+export const TRAILING_PUNCT_RE = /[.。;；]+$/;
 
 const URL_USERINFO_RE = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s/@:]+:[^\s/@]+)@/g;
 const BEARER_EDGE_RE =
@@ -150,10 +158,6 @@ export function redactMemorySecrets(text: string): {
   return { value, count, promptInjectionsSanitized };
 }
 
-function sha256Text(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
-}
-
 function safeSegment(value: string, label: string): string {
   if (
     value === '' ||
@@ -212,7 +216,7 @@ function normalizeMemoryRelPath(relPath: string): string {
 
 function memoryFileKind(relPath: string): MemoryFileKind {
   const normalized = normalizeMemoryRelPath(relPath);
-  if (normalized === 'MEMORY.md') return 'index';
+  if (normalized === WORKSPACE_MARKERS.memoryIndex) return 'index';
   if (normalized === '_removed.md') return 'topic';
   if (/^memory\/[^/]+\.md$/.test(normalized)) return 'topic';
   if (/^journal\/\d{4}-\d{2}\.md$/.test(normalized)) return 'journal';
@@ -232,7 +236,7 @@ function appendMdSuffix(name: string): string {
 export function canonicalMemoryDocumentPath(path: string): string {
   const raw = path.trim();
   if (raw === '') throw new HttpError(400, 'memory path is required');
-  if (raw === 'MEMORY.md') return normalizeMemoryDocumentPath(raw);
+  if (raw === WORKSPACE_MARKERS.memoryIndex) return normalizeMemoryDocumentPath(raw);
   if (!raw.includes('/')) {
     if (raw === '.' || raw === '..' || raw.startsWith('.')) {
       throw new HttpError(400, `invalid memory path ${path}`);
@@ -258,7 +262,7 @@ export function canonicalMemoryDocumentPath(path: string): string {
 export function canonicalMemoryTopicRenamePath(title: string): string {
   const destination = canonicalMemoryDocumentPath(title);
   const fileName = basename(destination);
-  if (destination === 'MEMORY.md' || fileName === 'MEMORY.md') {
+  if (destination === WORKSPACE_MARKERS.memoryIndex || fileName === WORKSPACE_MARKERS.memoryIndex) {
     throw new HttpError(400, 'MEMORY.md is reserved for the index');
   }
   if (fileName === '_removed.md' || !/^memory\/[^/]+\.md$/.test(destination)) {
@@ -676,7 +680,7 @@ function appendScopeFiles(dataDir: string, scope: MemoryScope, out: MemoryDiskFi
       // Non-canonical file names inside memory/ and journal/ are operator data, not memory documents.
     }
   };
-  add('MEMORY.md');
+  add(WORKSPACE_MARKERS.memoryIndex);
   for (const directory of ['memory', 'journal'] as const) {
     const dir = join(root, directory);
     const dirStat = lstatOrNull(dir);

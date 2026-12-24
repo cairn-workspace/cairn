@@ -1,0 +1,215 @@
+import {
+  CLIENT_ERROR_CODES,
+  type OarSessionKind,
+  type OarSessionStatus,
+  oarPreparingSchema,
+  oarWorkerAdditionalWorkspaceSchema,
+  oarWorkerShipSpecSchema,
+  oarWorkerWorkspaceSchema,
+  type RunUsage,
+  type StreamAppendResponse,
+  type StreamCreateSessionRequest,
+  type StreamFileRecord,
+  type StreamServerEvent,
+  type StreamViewCheckpointAccumulator,
+  type StreamWriteCheckpointRequest,
+  serviceTierSchema,
+  topModelSchema,
+  workspaceFileInstanceSchema,
+} from '@cairn/shared';
+import { z } from 'zod';
+import type { session } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+
+export type SessionRow = typeof session.$inferSelect;
+
+export type WorkerTokenCounts = Pick<RunUsage, 'input' | 'output' | 'cacheRead' | 'cacheWrite'>;
+
+export interface WorkerUsageScopeState {
+  model: string | null;
+  cumulative: WorkerTokenCounts | null;
+}
+
+export interface WorkerUsageFoldState {
+  scopes: Record<string, WorkerUsageScopeState>;
+}
+
+export interface StreamPosition {
+  cursors: Record<string, number>;
+  fingerprints: Map<string, string>;
+  maxGlobalSeq: number;
+  /**
+   * Highest global seq this process has fdatasync'd. Zero after a cold load: anything read
+   * from the file may still live only in the page cache, so a duplicate replay must sync again.
+   */
+  syncedGlobalSeq: number;
+  fileFingerprint: StreamFileFingerprint | null;
+  workerUsage: WorkerUsageFoldState;
+  viewFold: StreamViewCheckpointAccumulator;
+}
+
+export interface StreamFileFingerprint {
+  dev: number;
+  ino: number;
+  fileSize: number;
+  mtimeMs: number;
+  ctimeMs: number;
+}
+
+export interface CachedStreamEntry {
+  fingerprint: StreamFileFingerprint;
+  validBytes: number;
+  records: StreamFileRecord[];
+}
+
+export class StreamSequenceGapError extends Error {
+  constructor(
+    message: string,
+    readonly expectedSeq: number,
+    readonly actualSeq: number,
+  ) {
+    super(message);
+    this.name = 'StreamSequenceGapError';
+  }
+}
+
+export class StreamSequenceConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StreamSequenceConflictError';
+  }
+}
+
+export const OAR_OPENING_TIMEOUT_MS = 60_000;
+
+export type OpeningSessionFailureReason = 'machine_disconnected' | 'opening_timeout';
+
+export interface ReconcileOpeningSessionsInput {
+  kind: OarSessionKind;
+  isMachineConnected: (machineId: string) => boolean;
+  teamId?: string;
+  machineId?: string;
+}
+
+export interface ReconciledOpeningSession {
+  sessionId: string;
+  machineId: string | null;
+  reason: OpeningSessionFailureReason;
+}
+
+export type CreateOarSessionInput = StreamCreateSessionRequest;
+export type CreateOarSessionIfAbsentInput = CreateOarSessionInput & {
+  dispatchClientMessageId?: string;
+  parentChiefThreadId?: string | null;
+  projectId?: string | null;
+};
+export type WriteStreamCheckpointInput = StreamWriteCheckpointRequest;
+export type OarStreamAppendResult = StreamAppendResponse & {
+  readonly acceptedRecords: readonly StreamFileRecord[];
+};
+
+export interface UpdateOarSessionStatusInput {
+  sessionId: string;
+  status: OarSessionStatus;
+  runtimeSessionId?: string;
+}
+
+export interface ListOarSessionsInput {
+  teamId: string;
+  kind?: OarSessionKind;
+  status?: OarSessionStatus;
+  limit?: number;
+}
+
+/**
+ * Dispatch-time facts the runtime never repeats on its own stream: the initial
+ * prompt and the append-only context the worker was opened with. Stored next to
+ * the session's JSONL as `<sessionId>.meta.json`; it is not a stream record, so
+ * it never consumes an epoch-local `oarSeq`.
+ */
+export const oarSessionStreamMetadataSchema = z.object({
+  prompt: z.string().optional(),
+  workspace: oarWorkerWorkspaceSchema.optional(),
+  additionalWorkspaces: z.array(oarWorkerAdditionalWorkspaceSchema).optional(),
+  workspaceFileInstance: workspaceFileInstanceSchema.optional(),
+  projectId: z.string().nullable().optional(),
+  model: z.string().optional(),
+  serviceTier: serviceTierSchema.optional(),
+  fastMode: z.boolean().optional(),
+  preparing: oarPreparingSchema.nullable().optional(),
+  modelChoice: topModelSchema.nullable().optional(),
+  pendingModelSwitchEpoch: z.number().int().nonnegative().optional(),
+  accountId: z.string().optional(),
+  appendSystemPrompt: z
+    .object({
+      present: z.boolean(),
+      chars: z.number().int().nonnegative(),
+      sha256: z.string().nullable(),
+      memoryIds: z.array(z.string()).optional(),
+      memoriesOmitted: z.number().int().nonnegative().optional(),
+    })
+    .nullable()
+    .optional(),
+  projectInstructions: z
+    .object({
+      source: z.string(),
+      present: z.boolean(),
+      chars: z.number().int().nonnegative(),
+      name: z.string().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  grantedAttachmentIds: z.array(z.string()).optional(),
+  announcedAttachmentIds: z.array(z.string()).optional(),
+  ownerInputs: z
+    .array(z.object({ text: z.string(), at: z.number().int().nonnegative() }))
+    .optional(),
+  parkedFollowupIds: z.array(z.string()).optional(),
+  pendingShip: oarWorkerShipSpecSchema
+    .extend({
+      startedAt: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .optional(),
+});
+export type OarSessionStreamMetadata = z.infer<typeof oarSessionStreamMetadataSchema>;
+
+export type OarSessionListener = (event: StreamServerEvent) => void;
+
+export function admitOarSessionWrite(
+  row: Pick<SessionRow, 'kind' | 'status' | 'runEpoch'>,
+  runEpoch: number,
+  options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus; backfill?: boolean } = {},
+): void {
+  const completedToWarmIdle = row.status === 'completed' && options.reportedStatus === 'warm_idle';
+  const helperBackfill = options.backfill === true && row.kind === 'helper';
+  if (
+    !completedToWarmIdle &&
+    !helperBackfill &&
+    (row.status === 'completed' ||
+      row.status === 'failed' ||
+      row.status === 'disposed' ||
+      (row.kind === 'helper' && row.status === 'interrupted') ||
+      (row.status === 'stopping' && options.allowStopping !== true))
+  ) {
+    throw new HttpError(409, `OAR session is ${row.status}`, undefined, {
+      code: CLIENT_ERROR_CODES.sessionClosed,
+    });
+  }
+  if (runEpoch < row.runEpoch) {
+    throw new HttpError(
+      409,
+      `OAR session runEpoch ${runEpoch} is superseded by ${row.runEpoch}`,
+      undefined,
+      { code: CLIENT_ERROR_CODES.staleRunEpoch },
+    );
+  }
+  if (runEpoch > row.runEpoch) {
+    throw new HttpError(
+      409,
+      `OAR session runEpoch ${runEpoch} is ahead of ${row.runEpoch}`,
+      undefined,
+      { code: 'future_run_epoch' },
+    );
+  }
+}

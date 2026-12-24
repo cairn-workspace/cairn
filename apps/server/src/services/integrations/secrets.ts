@@ -15,6 +15,8 @@ import {
   isReservedSecretEnvName,
   normalizeSecretOrigin,
   replaceSecretValueGroup,
+  SECRET_DESCRIPTION_MAX_CHARS,
+  SECRET_NAME_MAX_CHARS,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
 } from '@cairn/shared';
@@ -30,11 +32,12 @@ import { assertProjectWritable } from '../projects/project-writable.js';
 export interface SecretDeps {
   db: Db;
   box: SecretBox;
+  logger?: { warn(obj: Record<string, unknown>, msg: string): void };
 }
 
 type SecretRow = typeof secret.$inferSelect;
 
-const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.'] as const;
+const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.', 'web_search.'] as const;
 
 function isReservedWorkerSecretName(name: string): boolean {
   const lower = name.toLowerCase();
@@ -213,6 +216,15 @@ export function createSecret(
   },
 ): SecretRecord {
   const kind = input.kind ?? 'secret';
+  if (input.name.length > SECRET_NAME_MAX_CHARS) {
+    throw new HttpError(400, `name must be at most ${SECRET_NAME_MAX_CHARS} characters`);
+  }
+  if (input.description != null && input.description.length > SECRET_DESCRIPTION_MAX_CHARS) {
+    throw new HttpError(
+      400,
+      `description must be at most ${SECRET_DESCRIPTION_MAX_CHARS} characters`,
+    );
+  }
   assertNotReservedEnvName(input.name);
   const policy = policyColumns(input.delivery ?? 'plaintext', input.http);
   assertStorable(kind, policy.delivery, input.value);
@@ -265,8 +277,17 @@ export function updateSecret(
   const row = getRow(deps, teamId, id);
   if (!row) throw notFound(`secret ${id}`);
   if (row.projectId !== null) assertProjectWritable(deps.db, teamId, row.projectId);
+  if (patch.name !== undefined && patch.name.length > SECRET_NAME_MAX_CHARS) {
+    throw new HttpError(400, `name must be at most ${SECRET_NAME_MAX_CHARS} characters`);
+  }
   if (patch.name !== undefined && !SECRET_NAME_PATTERN.test(patch.name)) {
     throw new HttpError(400, SECRET_NAME_RULE);
+  }
+  if (patch.description != null && patch.description.length > SECRET_DESCRIPTION_MAX_CHARS) {
+    throw new HttpError(
+      400,
+      `description must be at most ${SECRET_DESCRIPTION_MAX_CHARS} characters`,
+    );
   }
   if (patch.name !== undefined) {
     assertNotReservedEnvName(patch.name);
@@ -345,7 +366,12 @@ export function syncRegisteredTeamSecrets(deps: SecretDeps): void {
     try {
       const plaintext = deps.box.open(row.valueCipher);
       if (plaintext !== '') values.push(plaintext);
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { err, secretId: row.id },
+        'failed to decrypt team secret while refreshing redaction list',
+      );
+    }
   }
   replaceSecretValueGroup('team-secrets', [{ values }]);
 }

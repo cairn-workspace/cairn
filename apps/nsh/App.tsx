@@ -1,0 +1,532 @@
+import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
+import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
+import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
+import trayIcon from "./assets/tray.svg";
+import trayAwakeIcon from "./assets/tray-awake.svg";
+import { openFind, stepFind } from "./src/components/ConversationFind";
+import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
+import { OnboardingFlow } from "./src/components/OnboardingFlow";
+import { AddProviderSheet } from "./src/components/ProviderChoices";
+import { stopThisComputer } from "./src/api/this-computer";
+import { PairingView } from "./src/components/PairingView";
+import { MediaViewer } from "./src/components/MessageAttachments";
+import { RightPanel, RightToolbar } from "./src/components/RightPanel";
+import { SearchPalette } from "./src/components/SearchPalette";
+import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
+import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
+import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
+import { SettingsWindow } from "./src/components/SettingsWindow";
+import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
+import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
+import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { TrayPopover } from "./src/components/TrayPopover";
+import { openCairnDocs } from "./src/lib/docs-links";
+import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
+import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
+import { SlidingPanel } from "./src/ui/sliding-panel";
+import { TooltipZoom } from "./src/ui/native-tooltip";
+import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
+import { ToastBanner } from "./src/components/ToastBanner";
+import { loadSystemIcons } from "./src/lib/system-icons";
+import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
+import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
+import { loadVoicePrefs } from "./src/lib/voice-prefs";
+import { loadVoiceVocab } from "./src/lib/voice-vocab";
+import {
+  activeRightTabId,
+  backgroundNotifications,
+  bootstrapData,
+  closeRightTab,
+  connectionState,
+  currentConversationId,
+  hostTrayState,
+  localRunnerManaged,
+  notificationPermission,
+  restoreRightTab,
+  runnerStateLabel,
+  startHostEventStream,
+  stopHostEventStream,
+  syncDesktopPresence,
+  toggleLocalRunner,
+  loadSavedHosts,
+  switchRightTab,
+  selectRightTabNumber,
+  checkAppUpdate,
+  noteAppVersion,
+  startAppUpdateChecks,
+  connectAndBootstrap,
+  reconnect,
+  foldAllProjects,
+  activeView,
+  appZoom,
+  loadLook,
+  loadNotificationPrefs,
+  loadRecentModels,
+  loadServerAccounts,
+  loadZoom,
+  loadProjectOrder,
+  goBack,
+  goForward,
+  handleDeepLink,
+  loadSettingsSection,
+  refreshBootstrapQuiet,
+  refreshNotificationPermission,
+  settingsOpen,
+  settingsSection,
+  shortcutsOpen,
+  traceLocale,
+  resetZoom,
+  stepZoom,
+  modelNeededOpen,
+  needsPairing,
+  openNewTab,
+  onboardingDue,
+  onboardingOpen,
+  openSettings,
+  openOnboarding,
+  rightExpanded,
+  rightOpen,
+  rightWidth,
+  searchOpen,
+  selectView,
+  setRightTab,
+  sidebarOpen,
+  sidebarLaidWidth,
+  sidebarWidth,
+  toggleRightPanel,
+  tasksBySection,
+  toggleSidebar,
+  toggleTrayPopover,
+  pageHeights,
+  pickAndUploadFiles,
+} from "./src/store/app-store";
+
+const isMac = platform.os === "macos";
+
+function refreshOnReturn() {
+  let away = false;
+  effect(() => {
+    const state = lifecycle();
+    if (state === "active" && away) {
+      void refreshBootstrapQuiet();
+      void refreshNotificationPermission();
+      if (settingsOpen() && settingsSection() === "apps") void loadSettingsSection("apps");
+    }
+    away = state !== "active";
+  });
+}
+
+function closeTabOrWindow() {
+  const focusedId = focusedWindow()?.id;
+  if (isAvailable && focusedId && focusedId !== "main") return Menu.perform("close");
+  if (searchOpen()) searchOpen.set(false);
+  else if (rightOpen() && !needsPairing() && !onboardingOpen()) closeRightTab(activeRightTabId());
+  else if (isAvailable) Menu.perform("close");
+}
+
+const DIVIDER_PX = 1;
+
+function Workspace() {
+  sidebarSlide.follow();
+  rightSlide.follow();
+  void turnOffAutomaticWindowAnimation();
+  void loadSystemIcons();
+  void connectAndBootstrap();
+  effect(() => {
+    if (lifecycle() === "active") untracked(() => void reconnect());
+  });
+  void loadProjectOrder();
+  void loadZoom();
+  void loadLook();
+  void loadVoicePrefs();
+  void loadVoiceVocab();
+  void loadNotificationPrefs();
+  void loadRecentModels();
+  void loadSavedHosts();
+  void pageHeights.load();
+  void loadServerAccounts();
+  void noteAppVersion();
+  startAppUpdateChecks();
+  startHostEventStream();
+  effect(() => {
+    const conn = connectionState();
+    const open = mainWindowOpen();
+    const state = lifecycle();
+    const convId = currentConversationId();
+    const notify = backgroundNotifications();
+    const perm = notificationPermission();
+    if (conn !== "connected") return;
+    untracked(() => {
+      void syncDesktopPresence({
+        mainWindowOpen: open,
+        windowFocused: state === "active",
+        sleeping: false,
+        canNotify: notify && perm !== "denied",
+      });
+    });
+    void convId;
+  });
+
+  const gettingReady = () =>
+    onboardingDue() !== false && !onboardingOpen() && !needsPairing() && !["connected", "error"].includes(connectionState());
+
+  const railWidth = signal(rightWidth());
+  const rootSize = signal({ width: 1280, height: 820 });
+  effect(() => {
+    if (needsPairing() || onboardingOpen() || searchOpen()) return;
+    const next = () => switchRightTab(1);
+    const previous = () => switchRightTab(-1);
+    const bindings: Record<string, () => void> = {
+      "mod+f": openFind,
+      "mod+t": openNewTab,
+      "mod+shift+t": restoreRightTab,
+      "mod+shift+a": () => searchOpen.set("tabs"),
+      "ctrl+shift+`": () => setRightTab("terminal"),
+    };
+    if (rightOpen()) {
+      bindings["mod+w"] = closeTabOrWindow;
+      for (const key of ["mod+alt+right", "ctrl+tab", "mod+shift+]", "ctrl+pagedown"]) bindings[key] = next;
+      for (const key of ["mod+alt+left", "ctrl+shift+tab", "mod+shift+[", "ctrl+pageup"]) bindings[key] = previous;
+      for (let n = 1; n <= 9; n++) bindings[`mod+${n}`] = () => selectRightTabNumber(n);
+    }
+    cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
+  });
+
+  const unbindKeys = keymap.bind({
+    "mod+,": () => openSettings(),
+    "mod+/": () => shortcutsOpen.update((v) => !v),
+    "mod+plus": () => stepZoom(1),
+    "mod+shift+plus": () => stepZoom(1),
+    "mod+minus": () => stepZoom(-1),
+    "mod+0": resetZoom,
+    "mod+n": startNewConversation,
+    "mod+l": focusComposer,
+    "mod+alt+r": renameCurrentTask,
+    "mod+alt+up": () => stepTask(-1),
+    "mod+alt+down": () => stepTask(1),
+    "mod+[": goBack,
+    "mod+]": goForward,
+    "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
+    "mod+shift+c": copyLatestReply,
+    "mod+shift+k": () => void pickAndUploadFiles(),
+    "mod+shift+d": toggleVoiceInput,
+    "mod+shift+m": () => modelPickerOpen.update((v) => !v),
+    "mod+shift+s": () => toggleTrayPopover(null),
+    "mod+\\": () => toggleSidebar(),
+    "mod+.": () => toggleRightPanel(),
+    "alt+shift+mod+t": () => setRightTab("tasks"),
+    "alt+shift+mod+o": () => setRightTab("outputs"),
+    "alt+shift+mod+b": () => setRightTab("browser"),
+    "alt+shift+mod+c": () => setRightTab("computers"),
+    "alt+shift+mod+m": () => setRightTab("memory"),
+  }, { when: "always", overFocused: true });
+  cleanup(unbindKeys);
+  cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
+
+  return (
+    <TooltipZoom.Provider value={appZoom}>
+    <If when={hasNativeControls}>
+      <NativeDockBadge label={trayWaitingCount(tasksBySection()) > 0 ? String(trayWaitingCount(tasksBySection())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
+    </If>
+    <View
+      testID="workspace-root"
+      class="flex-1"
+      onLayout={(e) => rootSize.set(e.bounds.size)}
+      style={
+        appZoom() === 1
+          ? undefined
+          : {
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: `${100 / appZoom()}%`,
+              height: `${100 / appZoom()}%`,
+              transform: `scale(${appZoom()})`,
+              transformOrigin: "top left",
+            }
+      }
+    >
+      <If when={needsPairing()}>
+        <PairingView />
+      </If>
+
+      <If when={!needsPairing() && onboardingOpen()}>
+        <OnboardingFlow />
+      </If>
+
+      <If when={gettingReady()}>
+        <View testID="first-run-wait" class="flex-1 bg-onboard-bg" />
+      </If>
+
+      <If when={!needsPairing() && !onboardingOpen() && !gettingReady()}>
+        <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
+          <ResizablePanelGroup
+            axis="horizontal"
+            handleClass="w-[2px] bg-transparent group-hover:bg-resize/40 group-active:bg-resize group-focus-visible:bg-resize transition-colors duration-100"
+            handleAccessibilityLabel="调整面板宽度"
+            class="flex-1"
+          >
+            <ResizablePanel
+              visible={sidebarSlide.mounted()}
+              size={sidebarWidth()}
+              minSize={232}
+              maxSize={380}
+              onResize={(e) => sidebarWidth.set(e.size)}
+              style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
+            >
+              <View
+                class="flex-1"
+                onLayout={(e) => {
+                  if (e.bounds.size.width > 0) sidebarLaidWidth.set(e.bounds.size.width);
+                }}
+              >
+                <SlidingPanel slide={sidebarSlide} side="left" width={sidebarLaidWidth()}>
+                  <Sidebar />
+                </SlidingPanel>
+              </View>
+            </ResizablePanel>
+
+            <ResizablePanel visible={!rightExpanded()} minSize={360} style={{ overflow: "visible" }}>
+              <View
+                class="flex-1"
+                style={{
+                  marginLeft: sidebarSlide.leaving() ? -(sidebarLaidWidth() + DIVIDER_PX) : 0,
+                  marginRight: rightSlide.leaving() ? -(railWidth() + DIVIDER_PX) : 0,
+                }}
+              >
+                <ConversationPane />
+              </View>
+            </ResizablePanel>
+
+            <ResizablePanel
+              visible={rightSlide.mounted()}
+              size={rightExpanded() ? undefined : rightWidth()}
+              minSize={280}
+              maxSize={rightExpanded() ? undefined : 680}
+              onResize={(e) => {
+                if (!rightExpanded()) rightWidth.set(e.size);
+              }}
+              style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
+            >
+              <View
+                class="flex-1"
+                onLayout={(e) => {
+                  if (e.bounds.size.width > 0) railWidth.set(e.bounds.size.width);
+                }}
+              >
+                <SlidingPanel slide={rightSlide} side="right" width={railWidth()}>
+                  <RightPanel />
+                </SlidingPanel>
+              </View>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </View>
+        <TopActionsCapsule />
+        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0)} />
+      </If>
+
+      <MediaViewer width={rootSize().width} height={rootSize().height} />
+
+      <SearchPalette onNewConversation={startNewConversation} />
+
+      <ToastBanner />
+
+      <CreateProjectSheet />
+      <AddProviderSheet
+        window="main"
+        title="先接入一个模型，再发送这条消息"
+        open={modelNeededOpen()}
+        onClose={() => {
+          modelNeededOpen.set(false);
+          focusComposer();
+        }}
+      />
+      <RenameTaskSheet />
+      <AccountLoginSheet window="main" />
+      <MachineEnrollmentSheet />
+      <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
+
+      <SettingsWindow />
+    </View>
+    </TooltipZoom.Provider>
+  );
+}
+
+function startNewConversation() {
+  selectView({ kind: "coordinator" });
+  focusComposer();
+}
+
+const mainWindowOpen = signal(true);
+
+function showMainWindow() {
+  mainWindowOpen.set(true);
+  Window.get("main")?.focus();
+}
+
+function syncTray() {
+  const sections = tasksBySection();
+  const waiting = trayWaitingCount(sections);
+  const awake = keepAwakeEnabled();
+  const boot = bootstrapData();
+  Tray.set({
+    icon: awake ? trayAwakeIcon : trayIcon,
+    tooltip: [waiting > 0 ? `${waiting} 项等你处理` : "", awake ? "防休眠已开启" : ""]
+      .filter(Boolean)
+      .join(" · ") || "Cairn",
+    title: waiting > 0 ? [{ text: String(waiting) }] : undefined,
+    onClick: (event) => toggleTrayPopover(event.bounds),
+    menu: trayMenuItems(
+      {
+        sections,
+        machines: boot?.machines ?? [],
+        userName: boot?.user?.displayName ?? boot?.user?.name ?? null,
+        localRunnerLabel: localRunnerManaged()
+          ? `本机执行机：${runnerStateLabel(hostTrayState()?.runner)}`
+          : null,
+      },
+      {
+        openCoordinator: () => {
+          showMainWindow();
+          selectView({ kind: "coordinator" });
+        },
+        openTask: (todo) => {
+          showMainWindow();
+          openTask(todo);
+        },
+        openSettings: () => openSettings(),
+        onToggleLocalRunner: localRunnerManaged() ? () => void toggleLocalRunner() : undefined,
+      },
+    ),
+  });
+}
+
+function App() {
+  if (isAvailable && isMac) {
+    Menu.setApplicationMenu([
+      {
+        label: "Cairn",
+        submenu: [
+          { role: "about" },
+          {
+            label: "检查更新…",
+            symbol: "arrow.down.circle",
+            onSelect: () => void checkAppUpdate(true),
+          },
+          { type: "separator" },
+          {
+            label: "设置…",
+            shortcut: "mod+,",
+            onSelect: () => openSettings(),
+          },
+          { type: "separator" },
+          { role: "hide" },
+          { role: "hideOthers" },
+          { role: "showAll" },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      {
+        label: "编辑",
+        submenu: [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+          { type: "separator" },
+          { label: "复制链接", onSelect: () => copyThreadLink(activeView()) },
+          { label: "复制整段对话", onSelect: copyConversation },
+          { label: "在对话中查找…", shortcut: "mod+f", onSelect: openFind },
+          { label: "查找下一个", shortcut: "mod+g", onSelect: () => stepFind(1) },
+          { label: "查找上一个", onSelect: () => stepFind(-1) },
+        ],
+      },
+      {
+        label: "视图",
+        submenu: [
+          { label: "切换侧边栏", shortcut: "mod+\\", onSelect: () => toggleSidebar() },
+          { label: "切换右侧面板", shortcut: "mod+.", onSelect: () => toggleRightPanel() },
+          { label: "状态面板", shortcut: "mod+shift+s", onSelect: () => toggleTrayPopover(null) },
+          { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => (v ? false : "all")) },
+          { type: "separator" },
+          { label: "展开全部项目", onSelect: () => foldAllProjects(false) },
+          { label: "折叠全部项目", onSelect: () => foldAllProjects(true) },
+          { type: "separator" },
+          { label: "放大", shortcut: "mod+plus", onSelect: () => stepZoom(1) },
+          { label: "缩小", shortcut: "mod+minus", onSelect: () => stepZoom(-1) },
+          { label: "实际大小", shortcut: "mod+0", onSelect: resetZoom },
+          { type: "separator" },
+          { role: "toggleFullScreen" },
+        ],
+      },
+      {
+        label: "前往",
+        submenu: [
+          { label: "新对话", shortcut: "mod+n", onSelect: startNewConversation },
+          { label: "聚焦输入框", shortcut: "mod+l", onSelect: focusComposer },
+          { label: "语音输入", shortcut: "mod+shift+d", onSelect: toggleVoiceInput },
+          { type: "separator" },
+          { label: "后退", shortcut: "mod+[", onSelect: goBack },
+          { label: "前进", shortcut: "mod+]", onSelect: goForward },
+          { type: "separator" },
+          { label: "上一个任务", shortcut: "mod+alt+up", onSelect: () => stepTask(-1) },
+          { label: "下一个任务", shortcut: "mod+alt+down", onSelect: () => stepTask(1) },
+          { label: "重命名任务…", shortcut: "mod+alt+r", onSelect: renameCurrentTask },
+        ],
+      },
+      {
+        label: "窗口",
+        submenu: [{ role: "minimize" }, { role: "zoom" },
+          { label: "关闭标签页或窗口", shortcut: "mod+w", onSelect: closeTabOrWindow },
+          { role: "close", label: "关闭窗口", shortcut: "mod+shift+w" }],
+      },
+      {
+        label: "帮助",
+        submenu: [
+          { label: "使用文档", onSelect: () => void openCairnDocs(traceLocale()) },
+          { type: "separator" },
+          { label: "键盘快捷键", shortcut: "mod+/", onSelect: () => shortcutsOpen.set(true) },
+        ],
+      },
+    ]);
+    cleanup(Application.on("reopen", showMainWindow));
+  }
+  cleanup(UrlScheme.on("open", ({ url }) => void handleDeepLink(url, showMainWindow)));
+  refreshOnReturn();
+  if (isAvailable) {
+    cleanup(
+      Application.on("quit", () => {
+        stopHostEventStream();
+        void stopThisComputer().catch(() => {});
+      }),
+    );
+  }
+  cleanup(disposeKeepAwake);
+  if (isAvailable) effect(syncTray);
+  return (
+    <>
+      <Window
+        id="main"
+        open={mainWindowOpen()}
+        onOpenChange={(e) => mainWindowOpen.set(e.open)}
+        title="Cairn"
+        restoreBounds
+        defaultSize={{ width: 1280, height: 820 }}
+        minSize={{ width: 920, height: 600 }}
+        backdrop={isMac ? "sidebar" : "none"}
+        titleBar={desktopWindowTitleBar(platform.os)}
+      >
+        <Workspace />
+      </Window>
+      <TrayPopover onShowMain={showMainWindow} />
+    </>
+  );
+}
+
+mount(App);

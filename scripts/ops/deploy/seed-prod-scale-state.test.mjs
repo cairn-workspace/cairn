@@ -170,9 +170,9 @@ describe('prod-scale state seeder (s233)', () => {
     assert.ok(counts[0] > 0 && counts[1] > 0);
   });
 
-  it('enforces zero fake mock-server acceptance harnesses across scripts/, eval/, and apps/web/e2e/', () => {
+  it('enforces zero fake mock-server acceptance harnesses across scripts/ and eval/', () => {
     const bannedPatterns = ['startMock' + 'RfbWsServer', 'startMock' + 'Rfb', 'mock' + 'Machines'];
-    const scanDirs = ['scripts', 'eval', path.join('apps', 'web', 'e2e')];
+    const scanDirs = ['scripts', 'eval'];
     const selfPath = path.resolve(fileURLToPath(import.meta.url));
     const violations = [];
 

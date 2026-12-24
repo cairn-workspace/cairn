@@ -1,5 +1,7 @@
-const REPO = 'xiechimon/cairn';
-const RELEASE_TAG = 'desktop-preview';
+import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+
+const REPO = siteConfig.githubRepoSlug;
+const RELEASE_TAG = siteConfig.desktopReleaseTag;
 const RELEASE_API_URL = `https://api.github.com/repos/${REPO}/releases/tags/${RELEASE_TAG}`;
 
 const RELEASE_PAGE_URL = `https://github.com/${REPO}/releases/tag/${RELEASE_TAG}`;
@@ -27,12 +29,12 @@ const PACKAGE_MATCHERS = [
   {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
-    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_aarch64\.dmg$/,
+    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-darwin-arm64\.dmg$/,
   },
   {
     system: 'win-x64',
     label: 'Windows · x64',
-    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_x64_en-US\.msi$/,
+    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-windows-x86_64\.zip$/,
   },
 ];
 
@@ -142,7 +144,7 @@ export function renderPackagesHtml(packages) {
       const meta = escapeAttr(
         pkg.sizeMb === null ? pkg.version : `${pkg.version} · ${pkg.sizeMb} MB`,
       );
-      return `<a class="package" data-system="${system}" ${fileAttrs} href="${url}" target="_blank" rel="noopener">${icon}<strong>${label}</strong><small>${meta}</small>${DOWNLOAD_ICON}</a>`;
+      return `<a class="package" data-system="${system}" ${fileAttrs} href="${url}" target="_blank" rel="noopener">${icon}<span class="pkg-info"><strong>${label}</strong><span class="badge-rec"><span lang="en">Recommended</span><span lang="zh-CN">推荐</span></span></span><small>${meta}</small>${DOWNLOAD_ICON}</a>`;
     })
     .join('\n');
   return `<div id="packages">${items}</div>`;

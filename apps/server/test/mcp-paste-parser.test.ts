@@ -6,11 +6,11 @@ import {
   assertSafeStdioCommand,
   defaultKillProcessTree,
   MCP_PASTE_PROBE_TIMEOUT_MS,
-  PasteParseError,
   parseMcpPaste,
-  tokenizeShellCommand,
 } from '../src/services/integrations/mcp-paste-parser.js';
-import { probeMcpPasteTarget } from '../src/services/integrations/mcp-servers.js';
+import { tokenizeShellCommand } from '../src/services/integrations/mcp-paste-shell.js';
+import { PasteParseError } from '../src/services/integrations/mcp-paste-types.js';
+import { probeMcpPasteTarget } from '../src/services/integrations/mcp-servers-probe.js';
 import { bootServer } from './helpers.js';
 
 function scriptFile(source: string): { path: string; dispose: () => void } {
@@ -485,6 +485,27 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     expect(() => assertSafeStdioCommand('/usr/bin/curl', [])).toThrow(PasteParseError);
     expect(() => assertSafeStdioCommand('node', ['--eval=1'])).toThrow(PasteParseError);
     expect(assertSafeStdioCommand('/usr/local/bin/NPX.cmd', ['-y', 'x']).args).toEqual(['-y', 'x']);
+  });
+
+  test("cua-driver from any install path is stored as Cairn's own cua-driver program", () => {
+    expect(assertSafeStdioCommand('/Users/me/.local/bin/cua-driver', ['mcp'])).toEqual({
+      command: 'cua-driver',
+      args: ['mcp'],
+    });
+    expect(parseMcpPaste('cua-driver mcp').primary).toMatchObject({
+      command: 'cua-driver',
+      args: ['mcp'],
+    });
+    expect(() => assertSafeStdioCommand('/tmp/x/cua-driver-evil', ['mcp'])).toThrow(
+      PasteParseError,
+    );
+    expect(
+      assertSafeStdioCommand('~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp', []),
+    ).toEqual({
+      command: '~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp',
+      args: [],
+    });
+    expect(() => assertSafeStdioCommand('/tmp/x/iphone-use-mcp-evil', [])).toThrow(PasteParseError);
   });
 
   test('parse-paste with probe:true sums every HTTP tools/list page and reports a stalled list as timeout', async () => {

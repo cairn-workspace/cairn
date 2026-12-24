@@ -23,6 +23,8 @@ import type {
   ResolveGlobalInstructionsConflictBody,
   TeamGlobalInstructionsRecord,
 } from '@cairn/shared';
+import { MAX_SYNC_SKILL_FILE_BYTES } from '@cairn/shared';
+import { sha256Text } from '@cairn/shared/sha256-text';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -40,8 +42,9 @@ export interface SecretBox {
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
-import { assertSafeStdioCommand } from './mcp-paste-parser.js';
-import { openConnectorHeaders, openStdioEnv } from './mcp-servers.js';
+import { normalizeLocalSlug } from './local-slug.js';
+import { storeDetectedMcp } from './mcp-local.js';
+import { openStdioEnv, safeStdioLaunch, stdioConnectorStatus } from './mcp-servers.js';
 import { gitBlobSha, skillContentHash } from './skill-source-store.js';
 import {
   hashSkillDirForSync,
@@ -66,17 +69,7 @@ export interface SyncMachineRef {
 }
 
 const MAX_SYNC_SKILL_FILES = 100;
-const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
 const MAX_SYNC_SKILL_PATH_CHARS = 300;
-
-function normalizeSlug(raw: string): string {
-  const cleaned = raw
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  return cleaned || `local-${newRecordId().slice(0, 8)}`;
-}
 
 export function machineAllowed(
   machineIds: string[] | null | undefined,
@@ -104,16 +97,34 @@ function isSafeSkillRelPath(relPath: string): boolean {
   return !relPath.split('/').some((seg) => seg === '' || seg === '.' || seg === '..');
 }
 
+function warnSkillsSyncFsError(
+  action: string,
+  targetPath: string,
+  err: unknown,
+  ignoreMissing = true,
+): void {
+  const code =
+    err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined;
+  if (ignoreMissing && (code === 'ENOENT' || code === 'ENOTDIR')) return;
+  const detail = err instanceof Error ? err.message : String(err);
+  console.warn(`[skills-sync] ${action} (${targetPath}): ${detail}`);
+}
+
 function skillDirUpdatedAtMs(skillDir: string, relPaths: readonly string[]): number {
   let maxMtime = 0;
   try {
     maxMtime = Math.max(maxMtime, statSync(skillDir).mtimeMs);
-  } catch {}
+  } catch (err) {
+    warnSkillsSyncFsError('stat skill dir failed', skillDir, err);
+  }
   for (const relPath of relPaths) {
+    const filePath = join(skillDir, relPath);
     try {
-      const mtime = statSync(join(skillDir, relPath)).mtimeMs;
+      const mtime = statSync(filePath).mtimeMs;
       if (mtime > maxMtime) maxMtime = mtime;
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('stat skill file failed', filePath, err);
+    }
   }
   return Math.max(0, Math.floor(maxMtime));
 }
@@ -191,18 +202,24 @@ function writeSafeSkillFile(
     try {
       const st = lstatSync(cur);
       if (st.isSymbolicLink() || !st.isDirectory()) return null;
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('lstat parent dir failed', cur, err);
+    }
   }
   try {
     const st = lstatSync(target);
     if (st.isSymbolicLink() || !st.isFile()) return null;
-  } catch {}
+  } catch (err) {
+    warnSkillsSyncFsError('lstat target file failed', target, err);
+  }
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, content, 'utf8');
   if (process.platform !== 'win32') {
     try {
       chmodSync(target, executable ? 0o755 : 0o644);
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('chmod skill file failed', target, err, false);
+    }
   }
   return target;
 }
@@ -219,7 +236,9 @@ function applySkillTimestamp(
     if (!target.startsWith(resolve(skillDir) + sep)) continue;
     try {
       utimesSync(target, ts, ts);
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('utimes skill file failed', target, err);
+    }
     let parent = dirname(target);
     while (parent.startsWith(resolve(skillDir) + sep)) {
       dirs.add(parent);
@@ -229,7 +248,9 @@ function applySkillTimestamp(
   for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
     try {
       utimesSync(dir, ts, ts);
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('utimes skill dir failed', dir, err);
+    }
   }
 }
 
@@ -241,7 +262,9 @@ function pruneStaleSkillFiles(skillDir: string, keepPaths: ReadonlySet<string>):
     if (!target.startsWith(resolve(skillDir) + sep)) continue;
     try {
       rmSync(target, { force: true });
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('remove stale skill file failed', target, err);
+    }
   }
   const removeEmptyDirs = (dir: string): void => {
     let entries: string[];
@@ -258,7 +281,9 @@ function pruneStaleSkillFiles(skillDir: string, keepPaths: ReadonlySet<string>):
           removeEmptyDirs(full);
           if (readdirSync(full).length === 0) rmSync(full, { recursive: true, force: true });
         }
-      } catch {}
+      } catch (err) {
+        warnSkillsSyncFsError('prune empty skill dir failed', full, err);
+      }
     }
   };
   removeEmptyDirs(skillDir);
@@ -285,8 +310,9 @@ export function computeSyncRevision(deps: SkillsSyncDeps, teamId: string): strin
     .all()
     .sort((a, b) => a.id.localeCompare(b.id));
   for (const c of connectors) {
+    if (c.transport !== 'stdio') continue;
     hash.update(
-      `mcp:${c.id}:${c.enabled}:${c.scope}:${c.projectId ?? ''}:${c.label}:${c.authKind}:${JSON.stringify(c.machineIds ?? null)}:${c.updatedAt}:`,
+      `mcp:${c.id}:${c.slug}:${c.command ?? ''}:${JSON.stringify(c.args ?? [])}:${c.valuesCipher ?? ''}:`,
     );
   }
   const giRow = deps.db
@@ -332,44 +358,17 @@ export function buildMachineSyncBundle(
     });
   }
 
-  const connectors = deps.db
+  const mcpServers: MachineSyncDesiredMcp[] = deps.db
     .select()
     .from(mcpConnector)
-    .where(eq(mcpConnector.teamId, machineRef.teamId))
-    .all();
-
-  const mcpServers: MachineSyncDesiredMcp[] = [];
-  for (const row of connectors) {
-    if (!machineAllowed(row.machineIds, machineRef.id)) continue;
-    const oauthProxied = row.authKind === 'oauth' || row.authKind === 'github-app';
-    const env = row.transport === 'stdio' ? openStdioEnv(deps, row) : undefined;
-    const headers =
-      row.transport === 'http' && !oauthProxied
-        ? openConnectorHeaders(
-            { db: deps.db, box: deps.box } as Parameters<typeof openConnectorHeaders>[0],
-            row,
-          )
-        : undefined;
-    const originalName =
-      row.label !== row.slug && row.label.length > 0 ? row.label.slice(0, 128) : null;
-    mcpServers.push({
-      id: row.id,
-      slug: row.slug,
-      label: row.label,
-      originalName,
-      transport: row.transport,
-      url: row.url ?? null,
-      command: row.command ?? null,
-      args: row.args ?? null,
-      ...(env && Object.keys(env).length > 0 ? { env } : {}),
-      ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
-      oauthProxied,
-      scope: row.scope,
-      projectId: row.projectId ?? null,
-      enabled: row.enabled,
-      machineIds: row.machineIds ?? null,
+    .where(and(eq(mcpConnector.teamId, machineRef.teamId), eq(mcpConnector.transport, 'stdio')))
+    .all()
+    .flatMap((row) => {
+      const safe = row.status === 'revoked' ? null : safeStdioLaunch(row);
+      return safe === null
+        ? []
+        : [{ id: row.id, slug: row.slug, ...safe, env: openStdioEnv(deps, row) }];
     });
-  }
 
   const giRow = deps.db
     .select()
@@ -411,7 +410,7 @@ export function ingestMachineSyncReport(
     let wroteSkill = false;
 
     for (const item of payload.discoveredSkills) {
-      const slug = normalizeSlug(item.slug);
+      const slug = normalizeLocalSlug(item.slug);
       const skillDir = resolve(skillsRoot, slug);
       if (skillDir === skillsRoot || !skillDir.startsWith(skillsRoot + sep)) continue;
 
@@ -605,90 +604,8 @@ export function ingestMachineSyncReport(
     if (wroteSkill) invalidateSkillScanCache(deps.skillsDir);
   }
 
-  if (payload.discoveredMcpServers && payload.discoveredMcpServers.length > 0) {
-    const existingRows = deps.db
-      .select({
-        id: mcpConnector.id,
-        slug: mcpConnector.slug,
-        label: mcpConnector.label,
-        origin: mcpConnector.origin,
-      })
-      .from(mcpConnector)
-      .where(eq(mcpConnector.teamId, machineRef.teamId))
-      .all();
-    const existingBySlug = new Map(existingRows.map((r) => [r.slug, r]));
-
-    for (const item of payload.discoveredMcpServers) {
-      const slug = normalizeSlug(item.name);
-      const existingRow = existingBySlug.get(slug);
-      if (existingRow) {
-        if (
-          existingRow.origin === 'local' &&
-          existingRow.label === existingRow.slug &&
-          item.name !== slug
-        ) {
-          deps.db
-            .update(mcpConnector)
-            .set({ label: item.name, updatedAt: now })
-            .where(eq(mcpConnector.id, existingRow.id))
-            .run();
-          existingBySlug.set(slug, { ...existingRow, label: item.name });
-        }
-        continue;
-      }
-      if (item.transport === 'stdio' && !item.command) continue;
-      if (item.transport === 'http' && !item.url) continue;
-      const secretObj = item.transport === 'stdio' ? (item.env ?? {}) : (item.headers ?? {});
-      const headerNames = Object.keys(secretObj);
-      const valuesCipher = headerNames.length > 0 ? deps.box.seal(JSON.stringify(secretObj)) : null;
-      let mcpEnabled = true;
-      let mcpStatus: 'unchecked' | 'error' = 'unchecked';
-      let statusReason: string | null = null;
-      if (item.transport === 'stdio') {
-        try {
-          assertSafeStdioCommand(item.command ?? '', item.args ?? []);
-        } catch (err) {
-          mcpEnabled = false;
-          mcpStatus = 'error';
-          statusReason = err instanceof Error ? err.message : String(err);
-        }
-      }
-
-      const id = newRecordId();
-      deps.db
-        .insert(mcpConnector)
-        .values({
-          id,
-          teamId: machineRef.teamId,
-          slug,
-          label: item.name,
-          catalogId: null,
-          transport: item.transport,
-          url: item.transport === 'http' ? (item.url ?? null) : null,
-          command: item.transport === 'stdio' ? (item.command ?? null) : null,
-          args: item.transport === 'stdio' ? (item.args ?? []) : null,
-          scope: item.scope ?? 'global',
-          projectId: null,
-          enabled: mcpEnabled,
-          machineIds: null,
-          origin: 'local',
-          sourceHarness: item.harness,
-          sourceMachineId: machineRef.id,
-          machineAvailability: null,
-          headerNames,
-          valuesCipher,
-          authKind: item.transport === 'http' && headerNames.length > 0 ? 'static' : 'none',
-          status: mcpStatus,
-          statusReason,
-          toolCount: null,
-          checkedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoNothing()
-        .run();
-      existingBySlug.set(slug, { id, slug, label: item.name, origin: 'local' });
-    }
+  if (payload.discoveredMcpServers !== undefined) {
+    storeDetectedMcp(deps, machineRef, payload.discoveredMcpServers);
   }
 
   if (payload.availability && payload.availability.length > 0) {
@@ -700,19 +617,29 @@ export function ingestMachineSyncReport(
           and(eq(mcpConnector.id, report.connectorId), eq(mcpConnector.teamId, machineRef.teamId)),
         )
         .get();
-      if (!row) continue;
+      if (row?.transport !== 'stdio') continue;
+      const reason = report.available ? null : (report.reason ?? null);
+      const previous = row.machineAvailability?.[machineRef.id];
+      const tools = report.available ? (report.tools ?? null) : null;
+      if (
+        previous !== undefined &&
+        previous.available === report.available &&
+        (previous.reason ?? null) === reason &&
+        (tools === null || JSON.stringify(tools) === JSON.stringify(row.toolsJson ?? []))
+      ) {
+        continue;
+      }
       const nextAvailability = {
         ...(row.machineAvailability ?? {}),
-        [machineRef.id]: {
-          available: report.available,
-          reason: report.reason ?? null,
-          checkedAt: now,
-        },
+        [machineRef.id]: { available: report.available, reason, checkedAt: now },
       };
       deps.db
         .update(mcpConnector)
         .set({
           machineAvailability: nextAvailability,
+          ...stdioConnectorStatus(nextAvailability),
+          ...(tools !== null ? { toolsJson: tools, toolCount: tools.length } : {}),
+          checkedAt: now,
           updatedAt: Math.max(now, row.updatedAt + 1),
         })
         .where(eq(mcpConnector.id, row.id))
@@ -733,10 +660,6 @@ export function ingestMachineSyncReport(
   }
 
   return buildMachineSyncBundle(deps, machineRef);
-}
-
-function sha256Text(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
 function ingestGlobalInstructionsReport(

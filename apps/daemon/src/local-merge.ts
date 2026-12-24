@@ -1,7 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { LocalMergeCommand, LocalMergeResult } from '@cairn/shared';
+import {
+  CLIENT_ERROR_CODES,
+  type LocalMergeCommand,
+  type LocalMergeResult,
+  localMergeRef,
+} from '@cairn/shared';
 import { commitEnv, gitPrim, landGitSquash, runGit, runGitOk } from './git.js';
 import { decideLocalMerge } from './merge-decision.js';
 
@@ -41,7 +46,7 @@ async function mergeCommit(
   const candidate = join(temp, 'candidate');
   let added = false;
   try {
-    await runGitOk(['worktree', 'add', '--detach', candidate, base], { cwd: dir });
+    await gitPrim.worktreeAddDetached(dir, candidate, base);
     added = true;
     const merged = await runGit(['merge', '--no-ff', '--no-commit', command.judgedHead], {
       cwd: candidate,
@@ -80,7 +85,7 @@ export async function landLocalMerge(
   }
   await runGitOk(['check-ref-format', `refs/heads/${command.defaultBranch}`], { cwd: dir });
   const ref = `refs/heads/${command.defaultBranch}`;
-  const receipt = `refs/cairn/local-merges/${command.buildId}`;
+  const receipt = localMergeRef(command.buildId);
   await runGitOk(['check-ref-format', receipt], { cwd: dir });
   await runGitOk(['check-ref-format', `refs/heads/${command.workBranch}`], { cwd: dir });
 
@@ -128,7 +133,7 @@ export async function landLocalMerge(
       commit: built.commit,
       receipt,
     });
-    if (landed === 'dirty') return { outcome: 'held', reason: 'worktree-dirty' };
+    if (landed === 'dirty') return { outcome: 'held', reason: CLIENT_ERROR_CODES.worktreeDirty };
     if (landed === 'landed') return { outcome: 'merged', commit: built.commit };
   }
   return { outcome: 'failed', reason: '默认分支在合并时更新，请重试' };

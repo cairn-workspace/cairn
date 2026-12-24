@@ -4,10 +4,11 @@ import {
   nonBlankText,
   phaseSchema,
   routeOverrideInputSchema,
-  SECRET_NAME_PATTERN,
-  SECRET_NAME_RULE,
   secretDeliverySchema,
+  secretDescriptionSchema,
   secretHttpPolicySchema,
+  secretNameSchema,
+  TODO_TITLE_MAX_CHARS,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -55,7 +56,7 @@ export function requireProject(ctx: AppContext, id: string): typeof project.$inf
 }
 
 export const patchTodoBodySchema = z.object({
-  title: nonBlankText.optional(),
+  title: nonBlankText.max(TODO_TITLE_MAX_CHARS).optional(),
   spec: z.string().optional(),
   phase: phaseSchema.optional(),
   orderIndex: z.number().optional(),
@@ -66,9 +67,9 @@ export const patchTodoBodySchema = z.object({
 });
 
 export const patchSecretBodySchema = z.object({
-  name: z.string().regex(SECRET_NAME_PATTERN, SECRET_NAME_RULE).optional(),
+  name: secretNameSchema.optional(),
   kind: z.enum(['secret']).optional(),
-  description: z.string().nullish(),
+  description: secretDescriptionSchema,
   value: z.string().optional(),
   delivery: secretDeliverySchema.optional(),
   http: secretHttpPolicySchema.optional(),
@@ -185,7 +186,6 @@ export function svcOf(ctx: AppContext) {
     reposDir: ctx.reposDir,
     attachmentsDir: ctx.attachmentsDir,
     skillsDir: ctx.skillsDir,
-    mcpConfigPath: ctx.mcpConfigPath,
     box: ctx.secretBox,
     oauthClient: ctx.oauthClient,
     oarWorkers: () => oarWorkerDispatchOf(ctx),

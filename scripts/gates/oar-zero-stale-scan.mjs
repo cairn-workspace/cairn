@@ -16,6 +16,7 @@ import {
   resolve,
   sep,
 } from 'node:path';
+import { GATE_JS_TS_EXT_RE, GATE_SKIP_DIRS } from '../lib/gate-scope.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -25,23 +26,12 @@ const AREAS = [
   'integration',
   'eval',
   'apps/daemon/src',
-  'apps/web/src',
   'packages/oar-runtime/src',
 ];
 
 const EXCLUDED_PREFIXES = ['apps/server/drizzle/'];
-const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  'build',
-  'coverage',
-  'test-results',
-  'playwright-report',
-  '.vite',
-  '.turbo',
-  '.git',
-]);
-const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
+const SKIP_DIRS = GATE_SKIP_DIRS;
+const SOURCE_EXT = GATE_JS_TS_EXT_RE;
 
 // Note: POST /api/machine/tool/:requestId is active (runner-hosted machine tool service).
 const RETIRED_ENDPOINTS = [
@@ -170,7 +160,16 @@ const PATH_INTEGRITY_KINDS = [
   'merge-gate-exact-path',
   'merge-gate-empty-glob',
   'scripts-stale-reference',
+  'agents-md-budget',
+  'retired-skill-in-autoload',
+  'docs-unreachable',
 ];
+
+const AGENTS_ROOT_MAX_LINES = 60;
+const AGENTS_ROOT_MAX_BYTES = 4096;
+const AGENTS_SUBTREE_MAX_LINES = 80;
+const AGENTS_SUBTREE_MAX_BYTES = 12000;
+const RETIRED_SKILL_HEADER = /^>\s*\*\*(?:Retired|Deprecated)\b/m;
 
 const REPO_ROOT_PREFIXES = [
   '.github/',
@@ -203,10 +202,6 @@ const STRICT_CHECKS = [
   { area: 'apps/daemon/src', detector: 'stepTableImports' },
   { area: 'apps/daemon/src', detector: 'legacyCoordinatorSymbols' },
   { area: 'apps/daemon/src', detector: 'retiredRuntimeDeps' },
-  { area: 'apps/web/src', detector: 'retiredEndpoints' },
-  { area: 'apps/web/src', detector: 'legacyStepSymbols' },
-  { area: 'apps/web/src', detector: 'legacyCoordinatorSymbols' },
-  { area: 'apps/web/src', detector: 'retiredRuntimeDeps' },
   { area: 'integration', detector: 'retiredEndpoints' },
   { area: 'integration', detector: 'stepTableImports' },
   { area: 'integration', detector: 'stepTableQueries' },
@@ -515,6 +510,17 @@ function scanPathIntegrity(root) {
   for (const agentsFile of collectAgentsFiles(unignoredFiles)) {
     scanned.agentsMdFiles += 1;
     const text = readFileSync(join(root, agentsFile), 'utf8');
+    const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+    const bytes = Buffer.byteLength(text, 'utf8');
+    const maxLines = agentsFile === 'AGENTS.md' ? AGENTS_ROOT_MAX_LINES : AGENTS_SUBTREE_MAX_LINES;
+    const maxBytes = agentsFile === 'AGENTS.md' ? AGENTS_ROOT_MAX_BYTES : AGENTS_SUBTREE_MAX_BYTES;
+    if (lines > maxLines || bytes > maxBytes) {
+      violations.push({
+        kind: 'agents-md-budget',
+        sourceFile: agentsFile,
+        path: `${lines}L/${bytes}B`,
+      });
+    }
     const reported = new Set();
     for (const token of agentsPathTokens(text)) {
       if (!isAgentsPathCandidate(token) || reported.has(token)) continue;
@@ -594,6 +600,43 @@ function scanPathIntegrity(root) {
     }
   }
 
+  for (const skillFile of trackedFiles.filter((file) =>
+    /^\.agents\/skills\/[^/]+\/SKILL\.md$/.test(file),
+  )) {
+    const fullPath = join(root, skillFile);
+    if (!existsSync(fullPath)) continue;
+    const text = readFileSync(fullPath, 'utf8');
+    if (RETIRED_SKILL_HEADER.test(text)) {
+      violations.push({
+        kind: 'retired-skill-in-autoload',
+        sourceFile: skillFile,
+        path: skillFile,
+      });
+    }
+  }
+
+  if (existsSync(join(root, 'docs/README.md'))) {
+    const indexSources = [
+      ...trackedFiles.filter((file) => file === 'docs/README.md' || basename(file) === 'AGENTS.md'),
+    ]
+      .filter((file) => existsSync(join(root, file)))
+      .map((file) => readFileSync(join(root, file), 'utf8'))
+      .join('\n');
+    for (const docFile of trackedFiles.filter(
+      (file) => file.startsWith('docs/') && file.endsWith('.md') && file !== 'docs/README.md',
+    )) {
+      if (!existsSync(join(root, docFile))) continue;
+      const relFromDocs = docFile.slice('docs/'.length);
+      if (!indexSources.includes(docFile) && !indexSources.includes(relFromDocs)) {
+        violations.push({
+          kind: 'docs-unreachable',
+          sourceFile: docFile,
+          path: docFile,
+        });
+      }
+    }
+  }
+
   return { ok: violations.length === 0, violations, scanned };
 }
 
@@ -661,7 +704,7 @@ function printText(result) {
       `coordinator symbols ${totals.legacyCoordinatorSymbols} | retired deps ${totals.retiredRuntimeDeps}`,
   );
   if (result.pathIntegrity.ok) {
-    lines.push('path integrity: 4 check(s) hold');
+    lines.push(`path integrity: ${PATH_INTEGRITY_KINDS.length} check(s) hold`);
   } else {
     lines.push('path integrity: FAILED');
     for (const violation of result.pathIntegrity.violations) {

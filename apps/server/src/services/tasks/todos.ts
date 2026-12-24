@@ -4,6 +4,7 @@ import type {
   TaskRequest,
   TodoOutputKind,
   TodoRecord,
+  TodoSection,
   TodoSourceKind,
   TurnOrigin,
 } from '@cairn/shared';
@@ -17,14 +18,17 @@ import {
   PLACEHOLDER_TITLE_FALLBACK,
   renderTaskText,
   runnerOsOf,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { withCommitEffects } from '../../db/commit-effects.js';
 import {
   build,
+  chief,
   machine,
   memoryCorrection,
+  message,
   schedule,
   todo,
   todoGithubLabel,
@@ -44,12 +48,17 @@ import {
 } from '../integrations/github-labels.js';
 import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
 import { assertCorrectionDone } from '../memory/correction.js';
-import { notifyTodo } from '../notifications/notifications.js';
+import { notifyTodo, retireEntityNotifications } from '../notifications/notifications.js';
 import { retireTodoPushState } from '../notifications/push.js';
 import { cancelPendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { projectOfTodo } from '../projects/git.js';
 import { isPersonalSpace } from '../projects/project-scope.js';
-import { cancelQuotaWaitControl, TERMINAL_QUOTA_PHASES } from '../providers/quota-classifier.js';
+import { assertProjectWritable } from '../projects/project-writable.js';
+import {
+  cancelQuotaWaitControl,
+  cancelQuotaWaitControlsForTodo,
+  TERMINAL_QUOTA_PHASES,
+} from '../providers/quota-classifier.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
 import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
@@ -115,6 +124,7 @@ function archiveWithPhase(
 export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): TodoRecord | null {
   const row = getRow(deps, id);
   if (!row) return null;
+  assertProjectWritable(deps.db, row.teamId, row.projectId);
   if (!archived && row.phase === 'closed') return setTodoPhase(deps, id, 'todo');
   if ((row.archivedAt !== null) === archived) return getTodo(deps, id);
   deps.db
@@ -124,7 +134,7 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
     .run();
   if (archived) {
     pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
-    if (row.latestBuildId !== null) cancelQuotaWaitControl(deps.db, row.latestBuildId);
+    cancelQuotaWaitControlsForTodo(deps.db, id, [row.latestBuildId]);
   }
   reconcileOwners(deps, [id]);
   const record = getTodo(deps, id);
@@ -132,9 +142,25 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
   return record;
 }
 
+export type TodoSectionFilter = TodoSection | 'active';
+
+export function isActiveTodoSection(section: TodoSection | null | undefined): boolean {
+  return (
+    section === 'needs_input' ||
+    section === 'working' ||
+    section === 'up_next' ||
+    section === 'failed'
+  );
+}
+
 export function listTodos(
   deps: TodoDeps,
-  filter: { teamId?: string; projectId?: string; archived?: boolean } = {},
+  filter: {
+    teamId?: string;
+    projectId?: string;
+    archived?: boolean;
+    section?: TodoSectionFilter;
+  } = {},
 ): TodoRecord[] {
   const conds = [
     filter.archived === true ? isNotNull(todo.archivedAt) : isNull(todo.archivedAt),
@@ -147,7 +173,15 @@ export function listTodos(
     .where(and(...conds, includingArchived()))
     .orderBy(asc(todo.seqNum))
     .all();
-  return toTodoRecords(deps, rows);
+  const records = toTodoRecords(deps, rows);
+  if (filter.section === undefined) return records;
+  if (filter.section === 'active') {
+    return records.filter((record) => isActiveTodoSection(record.section));
+  }
+  if (filter.section === 'resolved') {
+    return records.filter((record) => !isActiveTodoSection(record.section));
+  }
+  return records.filter((record) => record.section === filter.section);
 }
 
 export function createTodo(
@@ -549,8 +583,7 @@ export function setTodoPhase(
   return withCommitEffects(deps, (txDeps) => {
     const at = nowMs();
     if (TERMINAL_QUOTA_PHASES.has(to)) {
-      const buildId = extra.latestBuildId ?? row.latestBuildId;
-      if (buildId !== null) cancelQuotaWaitControl(txDeps.db, buildId, at);
+      cancelQuotaWaitControlsForTodo(txDeps.db, id, [row.latestBuildId, extra.latestBuildId], at);
     }
     if (abandonsQuestions(to) && row.latestBuildId !== null) {
       cancelPendingWorkerQuestions(
@@ -633,12 +666,21 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
       .all()
       .map((r) => r.id);
     if (buildIds.length > 0) {
+      db.delete(message).where(inArray(message.conversationId, buildIds)).run();
       db.delete(memoryCorrection).where(inArray(memoryCorrection.buildId, buildIds)).run();
     }
     db.delete(schedule).where(eq(schedule.todoId, id)).run();
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
+    retireEntityNotifications(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
+    for (const chiefRow of db.select().from(chief).where(eq(chief.teamId, existing.teamId)).all()) {
+      const next = chiefRow.watches.filter((w) => w.todoId !== id);
+      if (next.length !== chiefRow.watches.length) {
+        db.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+      }
+    }
   });
+  deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;
 }

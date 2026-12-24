@@ -14,8 +14,9 @@ import { VERIFIER_READONLY_TOOLS } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
+import { defaultGitExec } from '../src/runtime/oar/helper-crew/git-workspace.js';
+import { SHARED_READONLY_HELPER_CONSTRAINT } from '../src/runtime/oar/helper-crew/types.js';
 import {
-  defaultGitExec,
   HelperCrewManager,
   type HelperReportPayload,
   type HelperSendMode,
@@ -24,7 +25,6 @@ import {
   type HelperSubagentInfo,
   type HelperSubagentReport,
   type HelperSubagents,
-  SHARED_READONLY_HELPER_CONSTRAINT,
 } from '../src/runtime/oar/helper-crew.js';
 
 const HELPER_HOST_TOOL_NAMES = [
@@ -238,7 +238,6 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
       workspacesDir: paths.workspacesDir,
       foreground: true,
       skillsDir: path.join(repo, 'skills'),
-      mcpConfigPath: path.join(repo, 'mcp.json'),
       hookTimeoutMs: 1000,
     };
     const tools = createOarHostTools(
@@ -363,7 +362,6 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
       workspacesDir: paths.workspacesDir,
       foreground: true,
       skillsDir: path.join(repo, 'skills'),
-      mcpConfigPath: path.join(repo, 'mcp.json'),
       hookTimeoutMs: 1000,
     };
     const worker = {

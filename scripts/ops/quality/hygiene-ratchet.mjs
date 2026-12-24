@@ -3,14 +3,14 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const DEFAULT_MAX_UNUSED_EXPORTS = 90;
-export const DEFAULT_MAX_CLONE_WINDOWS_12 = 41;
-export const DEFAULT_MAX_CLONE_FILES = 14;
+export const DEFAULT_MAX_UNUSED_EXPORTS = 70;
+export const DEFAULT_MAX_CLONE_WINDOWS_12 = 39;
+export const DEFAULT_MAX_CLONE_FILES = 13;
 
 const SCAN_ROOTS = [
   'apps/server/src',
   'apps/daemon/src',
-  'apps/web/src',
+  'apps/nsh/src',
   'packages/shared/src',
   'packages/oar-runtime/src',
 ];
@@ -20,8 +20,7 @@ function walkSourceFiles(dir, out = []) {
     const full = join(dir, entry);
     const st = statSync(full);
     if (st.isDirectory()) {
-      if (['node_modules', '__tests__', 'generated', 'dist', 'components'].includes(entry))
-        continue;
+      if (['node_modules', '__tests__', 'generated', 'dist'].includes(entry)) continue;
       walkSourceFiles(full, out);
     } else if (/\.(ts|tsx)$/.test(entry) && !/\.(test|spec|d)\.(ts|tsx)$/.test(entry)) {
       out.push(full);

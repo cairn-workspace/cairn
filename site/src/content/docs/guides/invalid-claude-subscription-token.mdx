@@ -1,6 +1,6 @@
 ---
-title: Fix Invalid or Rejected Claude Subscription Token in Cairn
-description: Why Cairn rejects non-sk-ant-oat01 tokens or local claude logins, and how to mint and verify a working setup token under Settings -> Model.
+title: Fix an Invalid or Rejected Claude Subscription in Cairn
+description: What to do when Cairn says a Claude account is signed out or its token is invalid, and how to tell a subscription from an API key.
 geo:
   questionId: en-ts-invalid-token
   template: troubleshoot
@@ -9,34 +9,41 @@ geo:
     - docs/getting-started.md
     - site/src/content/docs/docs/models.mdx
     - site/src/content/docs/docs/faq.mdx
-  verifiedVersion: desktop-v0.1.790
-  verifiedDate: 2026-11-27
+  verifiedVersion: desktop-v0.1.9086
+  verifiedDate: 2026-12-22
 head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix an invalid or rejected Claude subscription token in Cairn?","acceptedAnswer":{"@type":"Answer","text":"Cairn Claude (Subscription) provider accepts only setup tokens beginning with sk-ant-oat01- generated via claude setup-token. Standard sk-ant-api API keys must be added as an Anthropic API key provider instead, and expired tokens must be regenerated and verified under Settings -> Model."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix an invalid or rejected Claude subscription token in Cairn?","acceptedAnswer":{"@type":"Answer","text":"Open Settings, Model, Providers, choose Claude and click Sign in again on the account, or import the sign-in from the Runner. Cairn manages the token itself, so there is nothing to paste. An Anthropic API key belongs under API key instead."}}]}'
 ---
 
-Cairn rejects a Claude subscription credential when the pasted string is not an `sk-ant-oat01-…` subscription setup token, has been revoked or expired, or was confused with a standard Anthropic API key (`sk-ant-api…`). Mint a fresh token with `claude setup-token` and verify it directly in **Settings -> Model**.
+When Cairn reports an invalid or rejected Claude subscription, the sign-in saved on a Runner has expired or was revoked. Sign in to that account again under **Settings → Model → Providers → Claude**. Cairn keeps the token itself, so you do not need to create or paste one.
 
-## Check which credential type you actually have
+## Sign in again
 
-| Credential prefix | Where it goes in Cairn | Requires `claude` CLI? |
+1. Open **Settings → Model → Providers** and choose **Claude**.
+2. Find the account that needs attention and click **Sign in again**.
+3. Open the page, sign in with the same Claude account, and paste the code it shows.
+
+The account returns by itself, and waiting tasks continue. If you signed in with `claude` in a terminal on that Runner, use **Import** instead.
+
+## Check that it is the right kind of credential
+
+| You have | Where it goes | Needs Claude Code? |
 |---|---|---|
-| `sk-ant-oat01-…` (from `claude setup-token`) | **Settings -> Model -> Add provider -> Claude (Subscription)** | Yes, on Runners running Claude Code |
-| `sk-ant-api…` (from Anthropic Console) | **Settings -> Model -> Add provider -> Anthropic (API key)** | No (runs via bundled pi) |
+| A Claude subscription | **Providers → Claude → Add account** | Yes, on the Runner |
+| An Anthropic API key (`sk-ant-api…`) | **Add provider → API key → Anthropic** | No |
 
-## Regenerate and re-verify a subscription token
+The two are separate connections. A key does not renew a subscription sign-in.
 
-1. On a machine signed in to your active Claude subscription, run:
-   ```sh
-   claude setup-token
-   ```
-2. Copy the complete `sk-ant-oat01-…` line with no trailing whitespace or quotes.
-3. Under **Settings -> Model**, replace the connection token and click **Verify**.
-4. Cairn calls the Anthropic account API to confirm the token is active; if it reports an authentication failure, run `claude auth login` first to refresh your local Claude sign-in, then re-run `claude setup-token`.
+## If it is refused again
 
-Note that running `claude` interactively in Terminal (or `cairn claude login`) alone does not replace the team subscription token inside Cairn ([Models guide](/docs/models/)).
+- **The Runner is offline.** Sign-in happens on that machine, so it must be online.
+- **The Mac is locked.** Claude Code keeps its sign-in in the Keychain. Unlock the Mac and check again.
+- **The quota is used up.** That is not a sign-in problem. The task waits and shows when it continues.
+- **Another copy is newer.** After changing the account on one machine, use **Sync accounts** to update the others.
 
-Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.
+The full setup is in [Connect a Claude Code subscription](/guides/setup-claude-code-subscription-token/).
+
+Written with AI assistance from the Cairn source, verified on 2026-12-22 against desktop-v0.1.9086.

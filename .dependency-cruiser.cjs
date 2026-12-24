@@ -15,12 +15,6 @@ module.exports = {
       },
     },
     {
-      name: 'no-browser-imports-node-shared',
-      severity: 'error',
-      from: { path: '^apps/web/(?:src|fixtures|design)/' },
-      to: { path: '^packages/shared/src/node/' },
-    },
-    {
       name: 'no-browser-shared-imports-node-shared',
       severity: 'error',
       from: { path: '^packages/shared/src/(?!node/)' },
@@ -35,7 +29,7 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules|dist|^apps/server/web/|\\.d\\.[cm]?ts$' },
-    exclude: { path: '^apps/server/web/|\\.d\\.[cm]?ts$' },
+    exclude: { path: '^apps/server/web/|^apps/nsh/\\.nsh/|\\.d\\.[cm]?ts$' },
     tsPreCompilationDeps: true,
     parser: 'swc',
     enhancedResolveOptions: {

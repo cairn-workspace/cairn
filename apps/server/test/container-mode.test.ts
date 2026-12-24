@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -43,15 +43,12 @@ async function boot(
   existingHome?: string,
 ): Promise<Booted> {
   const home = existingHome ?? tempDir();
-  const webDir = tempDir();
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn</title>');
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: serverDir,
     env: {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: undefined,
       CAIRN_REQUIRE_TOKEN: undefined,
       CAIRN_AUTH: undefined,
@@ -112,11 +109,11 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     expect(await booted.exited).toBe(1);
   });
 
-  test('flag on and token set: serves SPA shell open, /api/user/me 200 with token and 401 without, token never logged', async () => {
+  test('flag on and token set: /app returns 404, /api/user/me 200 with token and 401 without, token never logged', async () => {
     const booted = await boot({ CAIRN_REQUIRE_TOKEN: '1', CAIRN_TOKEN: TOKEN });
     await untilOnline(booted);
     const base = `http://127.0.0.1:${booted.port}`;
-    expect((await fetch(`${base}/app`)).status).toBe(200);
+    expect((await fetch(`${base}/app`)).status).toBe(404);
     expect((await fetch(`${base}/api/user/me`)).status).toBe(401);
     expect(
       (await fetch(`${base}/api/user/me`, { headers: { authorization: `Bearer ${TOKEN}x` } }))
@@ -153,7 +150,7 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     });
     expect(output).toContain(TOKEN);
     expect(output).not.toContain('#token=');
-    expect(output).toContain('cairn password');
+    expect(output).toContain('cairn-runner password');
     expect(
       (
         await fetch(`http://127.0.0.1:${booted.port}/api/user/me`, {
@@ -318,7 +315,8 @@ describe('#2057 safe bare-server defaults on a real process', () => {
     const callback = await fetch(`${base}/api/oauth/callback?code=x&state=bogus`, {
       redirect: 'manual',
     });
-    expect(callback.status).toBe(302);
+    expect(callback.status).toBe(400);
+    expect(callback.headers.get('x-cairn-oauth-reason')).toBe('state');
     const enroll = await fetch(`${base}/api/machine/enroll/start`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

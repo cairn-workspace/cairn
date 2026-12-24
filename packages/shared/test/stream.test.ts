@@ -10,6 +10,12 @@ import {
   streamWriteCheckpointRequestSchema,
   streamWsClientMessageSchema,
 } from '../src/records/stream.js';
+import {
+  formatWorkspaceCheckoutLine,
+  WORKSPACE_CHECKOUT_STREAM_TYPE,
+  workspaceCheckoutOfStreamPayload,
+  workspaceCheckoutStreamPayload,
+} from '../src/records/stream-workspace-checkout.js';
 
 describe('OAR stream contracts', () => {
   test('wire contracts cover session creation, checkpoint writes, HTTP routes, and WS client messages', () => {
@@ -172,5 +178,46 @@ describe('OAR stream contracts', () => {
       },
     });
     expect(matrix.operations.replaceSystemPrompt).toBe('unsupported');
+  });
+});
+
+describe('workspace_checkout stream record (#6664)', () => {
+  test('formats and round-trips a successful checkout payload', () => {
+    const payload = workspaceCheckoutStreamPayload({
+      branch: 'cairn/task-123',
+      baseBranch: 'main',
+      cwd: '/tmp/ws/task-123',
+      status: 'ok',
+      reason: null,
+    });
+    expect(payload.type).toBe(WORKSPACE_CHECKOUT_STREAM_TYPE);
+    expect(payload.result).toBe('ok');
+    expect(payload.text).toBe(
+      'Workspace checkout: branch=cairn/task-123 base=main cwd=/tmp/ws/task-123',
+    );
+    expect(workspaceCheckoutOfStreamPayload(payload)).toEqual({
+      branch: 'cairn/task-123',
+      baseBranch: 'main',
+      cwd: '/tmp/ws/task-123',
+      status: 'ok',
+      reason: null,
+    });
+  });
+
+  test('formats and round-trips a failed checkout payload', () => {
+    const checkout = {
+      branch: 'cairn/task-123',
+      baseBranch: 'main',
+      cwd: null,
+      status: 'failed' as const,
+      reason: 'repository not found',
+    };
+    const payload = workspaceCheckoutStreamPayload(checkout);
+    expect(payload.result).toBe('failed');
+    expect(formatWorkspaceCheckoutLine(checkout)).toBe(
+      'Workspace checkout failed: branch=cairn/task-123 base=main reason=repository not found',
+    );
+    expect(workspaceCheckoutOfStreamPayload(payload)).toEqual(checkout);
+    expect(workspaceCheckoutOfStreamPayload({ type: 'git_receipt', output: {} })).toBeNull();
   });
 });

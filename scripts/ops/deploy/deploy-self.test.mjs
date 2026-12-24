@@ -173,12 +173,10 @@ const _MARKER_FILE = 'apps/server/drizzle/0300_step_marker.sql';
 function writeRelease(releases, sha, label) {
   const release = join(releases, `${label}-${sha.slice(0, 12)}`);
   mkdirSync(join(release, 'dist'), { recursive: true });
-  mkdirSync(join(release, 'web'), { recursive: true });
   mkdirSync(join(release, 'drizzle', 'meta'), { recursive: true });
   mkdirSync(join(release, 'node_modules', 'better-sqlite3'), { recursive: true });
   writeFileSync(join(release, 'dist', 'index.mjs'), `artifact:${sha}\n`);
   writeFileSync(join(release, 'dist', 'photon_rs_bg.wasm'), 'wasm');
-  writeFileSync(join(release, 'web', 'index.html'), `<html>${sha}</html>`);
   writeFileSync(join(release, 'drizzle', 'meta', '_journal.json'), '{"entries":[]}');
   writeFileSync(join(release, 'node_modules', 'better-sqlite3', 'package.json'), '{}');
   writeFileSync(join(release, 'DEPLOYED_SHA'), `${sha}\n`);
@@ -288,10 +286,6 @@ if [[ "$*" == *install* ]]; then
   printf '{"name":"better-sqlite3","version":"13.0.3"}' > apps/server/node_modules/better-sqlite3/package.json
   printf 'native fixture' > apps/server/node_modules/better-sqlite3/lib/native.fixture
 fi
-if [[ "$*" == *"@cairn/web"* && "$*" == *build* ]]; then
-  mkdir -p apps/web/dist
-  printf '<html>%s</html>' "$(cat marker.txt)" > apps/web/dist/index.html
-fi
 exit 0`,
   );
 
@@ -349,11 +343,11 @@ if [ -f "${fake}/up" ]; then
     if [ "$count" -gt "$limit" ]; then
       rm -f "${fake}/booting"
     else
-      case "$url" in */app) printf 200 ;; */api/user/me) printf 503 ;; *) printf 404 ;; esac
+      case "$url" in */api/user/me) printf 503 ;; *) printf 404 ;; esac
       exit 0
     fi
   fi
-  case "$url" in */app) printf 200 ;; */api/user/me) printf 401 ;; *) printf 404 ;; esac
+  case "$url" in */api/user/me) printf 401 ;; *) printf 404 ;; esac
 else printf 000; fi`,
   );
 
@@ -439,8 +433,8 @@ if (args[0] === 'issue' && args[1] === 'close') rmSync(open, { force: true });
               ? [
                   {
                     head_sha: sha,
-                    head_branch: 'main',
-                    event: 'push',
+                    head_branch: 'gh-readonly-queue/main/pr-1-abc',
+                    event: 'merge_group',
                     status: 'completed',
                     conclusion: 'success',
                   },
@@ -573,12 +567,13 @@ test('refuses a malformed SHA and a SHA outside main before touching the service
   }
 });
 
-test('admits only exact main push CI success with every required check green', async () => {
+test('admits only exact main merge-queue CI success with every required check green', async () => {
   for (const run of [
     null,
     { status: 'in_progress', conclusion: null },
     { conclusion: 'failure' },
     { event: 'pull_request' },
+    { event: 'push', head_branch: 'main' },
     { head_branch: 'feature' },
     { head_sha: ZERO },
   ]) {
@@ -587,15 +582,15 @@ test('admits only exact main push CI success with every required check green', a
       const target = pushTarget(f);
       const success = {
         head_sha: target,
-        head_branch: 'main',
-        event: 'push',
+        head_branch: 'gh-readonly-queue/main/pr-1-abc',
+        event: 'merge_group',
         status: 'completed',
         conclusion: 'success',
       };
       f.evidenceState.set(`ci:${target}`, run === null ? [] : [{ ...success, ...run }]);
       const result = await f.run(DEPLOY, [target]);
       assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stderr, /main push CI is not successful/);
+      assert.match(result.stderr, /main merge-queue CI is not successful/);
       assert.equal(serviceLog(f), '');
     } finally {
       f.close();
@@ -627,7 +622,6 @@ test('deploys a green target into an immutable release and records it', async ()
     assert.notEqual(active, f.previousRelease);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
     assert.match(readFileSync(join(f.root, 'dist', 'index.mjs'), 'utf8'), /artifact:target/);
-    assert.ok(existsSync(join(f.root, 'web', 'index.html')));
     assert.ok(existsSync(join(f.root, 'drizzle', 'meta', '_journal.json')));
     assert.ok(existsSync(join(f.root, 'node_modules', 'better-sqlite3', 'lib', 'native.fixture')));
     assert.ok(existsSync(join(f.root, 'tsnet-sidecar-fixture')));
@@ -1024,9 +1018,8 @@ test('health check waits while server reports booting progress (s27)', async () 
   try {
     // The server reports booting (503) past the normal health window, then becomes healthy.
     // HEALTH_TRIES=60, HEALTH_INTERVAL=2 => 120s window. "10s after" => 5 more iterations.
-    // Each iteration probes /app and /api/user/me (2 probes). So boot past 120 probes.
     writeFileSync(join(f.fake, 'booting'), '');
-    writeFileSync(join(f.fake, 'booting-until-probe'), '140');
+    writeFileSync(join(f.fake, 'booting-until-probe'), '70');
     const target = pushTarget(f, 'slow-boot-target');
     const result = await f.run(DEPLOY, [target]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -1192,5 +1185,20 @@ test('the self-deploy timer runs the watcher right away when the user manager re
     }
   } finally {
     releaseTestTempDir(home);
+  }
+});
+
+test('health check passes when /app returns 404 and /api/user/me returns 401', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'api-only-target');
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const record = JSON.parse(readFileSync(join(f.data, 'deploy.json'), 'utf8'));
+    assert.equal(record.result, 'deployed');
+    assert.equal(record.sha, target);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
   }
 });

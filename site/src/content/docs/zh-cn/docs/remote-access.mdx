@@ -1,0 +1,65 @@
+---
+title: 远程访问与通知
+description: 在手机或另一台电脑上打开 Cairn，让设备登录或退出，决定什么时候通知你。
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+服务端默认只在自己那台电脑上能打开，想从别处访问，得给它一条路。推荐用 Tailscale：它在你自己的设备之间建一个私有网络，不需要公网地址。
+
+## 谁能打开
+
+| 浏览器在哪 | 怎么登录 |
+|---|---|
+| 桌面应用 | 已经登录好了。 |
+| 服务端那台电脑上的浏览器 | 已经登录好了，什么系统都一样。 |
+| 其他手机或电脑，包括同一个 Tailscale 网络里的 | 配对码，或登录密码。 |
+
+用 `CAIRN_REQUIRE_TOKEN` 启动的服务端（比如 Docker），所有浏览器都要登录。
+
+## 接上手机
+
+<Steps>
+
+1. 在服务端那台电脑和手机上都装好 Tailscale，登录同一个账号。
+2. 在服务端那台电脑上运行 `tailscale serve --bg http://127.0.0.1:8787`。用桌面应用的话，端口不是 8787，请换成 **访问地址** 里显示的那个。
+3. 在 Cairn 里打开 **设置 → 远程访问**，用手机相机扫 **配对新设备** 下面的二维码，也可以 **复制链接**。
+4. iPhone 上通过 [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) 安装原生 Cairn 客户端（首次在 Mac / Windows / Linux 用 `iloader` 插线安装并开启 **开发者模式** 重启一次，后续每 7 天在 Wi-Fi 下用 `LocalDevVPN` 无线续签）。自动续签可直接用 [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) 或 RoutineHub `@dlshad` 的 **SideStore refresh** 快捷指令。免费 Apple ID 不支持 APNs 推送通知，实时审批提醒建议走微信或 Slack。
+
+</Steps>
+
+配对码 5 分钟内有效，只能用一次。需要新的就重新打开这一页。
+
+<Aside type="caution">
+配对过的设备能用你整个 Cairn：看对话、开任务、改设置。只配对你自己的设备。
+</Aside>
+
+## 登录密码
+
+在同一页的 **登录密码** 里设置，至少 8 个字符。把自己锁在外面时，到服务端那台电脑上运行 `cairn password`，它会打印一个新的随机密码。
+
+## 移除设备
+
+**已登录设备** 列出每台配对过的设备和最近活跃时间。点 **撤销设备**，它会立刻退出，要重新配对才能再进来。手机丢了就这么做。
+
+## 开启推送通知
+
+在要收通知的那台设备上打开 **设置 → 账号 → 推送通知**，选 **开启锁屏推送**，并允许通知。
+
+- **有问题要你回答**：立刻推送。
+- **其他的**，比如任务完成或失败：攒起来，每天服务端时间 09:00 和 18:00 各发一次。时间可以用 `CAIRN_PUSH_DIGEST_TIMES` 改。
+- 你正开着 Cairn 在用时，那台设备不会收到推送。
+
+自己跑服务端的话，把 `CAIRN_WEB_ORIGIN` 设成手机上用的 `https://` 地址，通知里的链接才会打开对的地方。见[配置项](/zh-cn/docs/configuration/)。
+
+## 不管用时
+
+| 问题 | 检查什么 |
+|---|---|
+| 手机打不开页面 | 两边的 Tailscale 都连着，电脑没休眠，`tailscale serve status` 里有 Cairn。 |
+| **手机尚无法连接这台电脑** | 这台电脑既不在局域网，也没开 Tailscale。连上其中一个，再点 **重新检查**。 |
+| 配对码不能用 | 过期了或已经用过，换一个新的。 |
+| 浏览器拒绝了通知权限 | 到浏览器的站点设置里重新允许。 |
+| iPhone 收不到推送 | 要从主屏幕图标打开，不是 Safari 标签页；而且地址必须是 `https://`。 |
+
+更详细的步骤见[手机远程访问](/zh-cn/guides/shouji-tailscale-yuancheng-shenpi/)。

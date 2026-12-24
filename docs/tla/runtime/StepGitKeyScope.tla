@@ -1,7 +1,6 @@
 ---- MODULE StepGitKeyScope ----
 \* Formal scope & epoch model for Cairn's step-scoped Git key issuance & validation
 \* (apps/server/src/services/credentials.ts after deleting dead StepCredentialBundle code).
-\* Paseo reference: getpaseo/paseo@e1fe6d020fbc4176fcebe05dcebcc4888aea8943
 
 EXTENDS Integers
 

@@ -10,7 +10,6 @@ export declare const SIM_FAULT_KINDS: readonly [
 export declare const DEFAULT_SLO_THRESHOLDS: Readonly<{
   taskSuccessRateMin: number;
   unnamedFailuresMax: number;
-  tauriIdleRssMaxMb: number;
   leakSlopeMaxMbPerCycle: number;
 }>;
 
@@ -59,7 +58,6 @@ export interface ProductionSloResult {
   metrics: {
     taskSuccessRate: number | null;
     unnamedFailures: number;
-    tauriIdleRssMb: number | null;
   };
   breaches: Array<{ slo: string; actual: string; threshold: string }>;
 }
@@ -87,10 +85,8 @@ export interface CoverageFuzzSimReport {
   };
   leakSlope: {
     cycles: number;
-    tauriRss: LeakSlopeResult;
     serverHeap: LeakSlopeResult;
   };
-  maxTauriIdleRssMb: number;
   verdict: 'pass' | 'fail';
   findings: Array<{ invariant: string; detail: string }>;
 }
@@ -112,7 +108,7 @@ export declare function evaluateProductionSlos(
   summary: {
     taskRuns?: { successRateExcludingStops?: number | null; total?: number; failed?: number };
     topFailures?: Array<{ text?: string; model?: string; count?: number }>;
-    agentSoak?: { recent?: Array<{ maxTauriIdleRssMb?: number | null }> };
+    agentSoak?: { recent?: Array<{ serverRssGrowthRatio?: number | null }> };
   },
   thresholds?: typeof DEFAULT_SLO_THRESHOLDS,
 ): ProductionSloResult;

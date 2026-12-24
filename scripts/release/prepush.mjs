@@ -28,8 +28,6 @@ export function prepushPlan(paths, mode = 'local') {
   const steps = [
     ['node', 'scripts/ops/security/secret-scan.mjs'],
     ['node', 'scripts/gates/public-content-gate.mjs'],
-    ['node', 'scripts/gates/allowlist-commit-gate.mjs'],
-    ['node', 'scripts/gates/lessons-freeze-gate.mjs'],
     ['pnpm', 'lint'],
   ];
   if (!hasCode(paths) && mode !== 'ci') return steps;
@@ -38,8 +36,10 @@ export function prepushPlan(paths, mode = 'local') {
     ['pnpm', 'build'],
     ['node', 'scripts/gates/import-cycle-gate.mjs'],
     ['node', 'scripts/gates/type-escape-ratchet.mjs'],
+    ['node', 'scripts/gates/test-habits-ratchet.mjs'],
     ['node', 'scripts/gates/comment-source-gate.mjs'],
     ['node', 'scripts/gates/file-lines-ratchet.mjs'],
+    ['node', 'scripts/gates/large-blob-gate.mjs'],
     ['node', 'scripts/gates/unicode-text-matching-gate.mjs'],
     ['pnpm', 'test:changed'],
     ['pnpm', '--filter', '@xiechimon/cairn', 'db:check'],

@@ -1,8 +1,10 @@
 import type {
+  AccountLoginMode,
   AccountLoginPayload,
   AccountVendor,
   MachineAccountLoginEventBody,
 } from '@cairn/shared';
+import { ACCOUNT_LOGIN_RATE_WINDOW_MS, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
@@ -13,8 +15,6 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { isServerHostMachineId, type ServerAccountsManager } from './server-host-accounts.js';
 
 const SESSION_TTL_MS = 300_000;
-const TERMINAL_RETENTION_MS = 300_000;
-const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_STARTS = 10;
 
 interface LoginSessionRecord {
@@ -90,7 +90,7 @@ function bookOf(hub: MachineWakeHub, teamHub?: TeamStreamHub): HubLoginBook {
         session.state = 'failed';
         session.error = 'Runner disconnected';
         publishState(teamHub, session);
-        scheduleCleanup(created, session, TERMINAL_RETENTION_MS);
+        scheduleCleanup(created, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
       }
     });
   }
@@ -108,7 +108,9 @@ function requireTeamRunner(db: Pick<Db, 'select'>, teamId: string, machineId: st
 }
 
 function claimStartRateWindow(book: HubLoginBook, key: string, now: number): void {
-  const fresh = (book.rateWindows.get(key) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
+  const fresh = (book.rateWindows.get(key) ?? []).filter(
+    (ts) => now - ts < ACCOUNT_LOGIN_RATE_WINDOW_MS,
+  );
   if (fresh.length >= RATE_MAX_STARTS) {
     book.rateWindows.set(key, fresh);
     throw new HttpError(429, 'Too many account login attempts; try again in a minute.');
@@ -130,6 +132,7 @@ export function startMachineAccountLogin(
     vendor: AccountVendor;
     label?: string;
     accountId?: string;
+    mode?: AccountLoginMode;
     sessionTtlMs?: number;
   },
 ): { loginId: string } {
@@ -158,7 +161,7 @@ export function startMachineAccountLogin(
     active.error = 'Login timed out';
     deps.machineHub.pushAccountLoginCancel(params.machineId, loginId);
     publishState(deps.hub, active);
-    scheduleCleanup(book, active, TERMINAL_RETENTION_MS);
+    scheduleCleanup(book, active, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
   }, params.sessionTtlMs ?? SESSION_TTL_MS);
   ttlTimer.unref?.();
 
@@ -178,12 +181,13 @@ export function startMachineAccountLogin(
     vendor: params.vendor,
     ...(params.label !== undefined ? { label: params.label } : {}),
     ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+    ...(params.mode !== undefined ? { mode: params.mode } : {}),
   });
   if (!pushed) {
     session.state = 'failed';
     session.error = 'Runner is offline.';
     publishState(deps.hub, session);
-    scheduleCleanup(book, session, TERMINAL_RETENTION_MS);
+    scheduleCleanup(book, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
     throw new HttpError(409, 'Runner is offline.');
   }
 
@@ -283,7 +287,7 @@ export function cancelMachineAccountLogin(
   if (!isTerminal(session.state)) {
     session.state = 'cancelled';
     publishState(deps.hub, session);
-    scheduleCleanup(book, session, TERMINAL_RETENTION_MS);
+    scheduleCleanup(book, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
   }
   return { ok: true, loginId: params.loginId, state: session.state };
 }
@@ -312,7 +316,7 @@ export function receiveMachineAccountLoginEvent(
 
   publishState(deps.hub, session);
   if (isTerminal(session.state)) {
-    scheduleCleanup(book, session, TERMINAL_RETENTION_MS);
+    scheduleCleanup(book, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
   }
   return true;
 }

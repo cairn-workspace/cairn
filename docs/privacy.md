@@ -4,11 +4,11 @@ Cairn is self-hosted and has no built-in product analytics, advertising trackers
 
 ## What Cairn stores locally
 
-- **Server data directory** (`~/.cairn/server` for npm, `~/Library/Application Support/@cairn/desktop` on macOS, `$XDG_CONFIG_HOME/@cairn/desktop` on Linux, or `/data` in Docker):
+- **Server data directory** (`~/.cairn/server` for npm, `~/Library/Application Support/com.xiechimon.cairn/server` on macOS, `%APPDATA%\com.xiechimon.cairn\server` on Windows, or `/data` in Docker):
   - `server.db`: SQLite database holding conversations, tasks, projects, schedules, memory documents, routing rules, and encrypted credentials.
   - `secretbox.key`: encryption key used to seal model API keys, subscription tokens, secrets & environment variables, and integration credentials stored in `server.db`.
   - `vapid.json`: Web Push key pair generated on first start.
-  - Hosted bare Git repositories, task attachments, step session records, and `feedback.jsonl` (if you submit an in-app feedback report).
+  - Hosted Git repositories, task attachments, session records, and `feedback.jsonl` (if you submit an in-app feedback report).
 - **Runner data directory** (`~/.cairn` for CLI Runners, or the desktop app's bundled runner folder):
   - `machine.json` (Runner enrollment credentials), `daemon.log`, and `workspaces/` (isolated git worktrees where tasks execute directly on the Runner host).
   - `browser-profiles/` on a Runner: cookies and logins made in the browser Cairn runs for the Coordinator, one profile per thread. It is separate from your own Chrome profile.
@@ -16,11 +16,11 @@ Cairn is self-hosted and has no built-in product analytics, advertising trackers
 
 ## Task session records
 
-When a task finishes a step, the Runner uploads that step's session record (the agent's messages, tool calls, and tool output) to your Cairn server (the `--server` you configured). This upload goes only to your own server, not to any third party. The server stores it under its attachments directory to support resuming sessions across machines and exporting trajectories.
+When a task run finishes, the Runner uploads that session's record (the agent's messages, tool calls, and tool output) to your Cairn server (the `--server` you configured). This upload goes only to your own server, not to any third party. The server stores it under its attachments directory to support resuming sessions across machines and exporting trajectories.
 
 Before uploading, the Runner replaces strings that look like secrets (GitHub and `sk-` style keys, bearer tokens, `token=` values) with `[REDACTED]`. If it cannot redact a record, it skips uploading it. Source code and file contents printed by the agent are uploaded as they appear, so treat the server's disk as holding anything an agent read.
 
-The server keeps a session record for as long as its step exists; it deletes the record of a removed step after a 7-day grace period.
+The server keeps a session record for as long as its session exists; it deletes the record of a removed session after a 7-day grace period.
 
 ## What leaves your machines when configured
 
@@ -35,16 +35,16 @@ Data is sent to external services only when you connect an integration, enable a
 - **Push notifications and remote access (`Settings → Remote access`)**:
   - Enabling Web Push sends notification payloads through your browser vendor's push service.
   - Enabling Tailscale Serve communicates with the local Tailscale daemon for tailnet identity verification and private HTTPS routing.
-  - Zero-LAN WebRTC remote access keeps an outbound hibernating WebSocket room open to `CAIRN_SIGNAL_URL` (default `wss://signal.xmon.me`) authenticated with an HMAC token derived from `secretbox.key`, and supplies `CAIRN_WEBRTC_ICE_SERVERS` (default `stun:stun.cloudflare.com:3478`) for NAT traversal; only peer-connection SDP/ICE metadata crosses the relay while session tokens and `/api/*` traffic stay end-to-end encrypted inside DTLS DataChannels. Set `CAIRN_SIGNAL_URL=off` (or `""`) to disable all external signaling and STUN connections and stay in local `private` mode.
+  - Zero-LAN WebRTC remote access keeps an outbound hibernating WebSocket room open to `CAIRN_SIGNAL_URL` (default `wss://signal.cairne.org`) authenticated with an HMAC token derived from `secretbox.key`, and supplies `CAIRN_WEBRTC_ICE_SERVERS` (default `stun:stun.cloudflare.com:3478`) for NAT traversal; only peer-connection SDP/ICE metadata crosses the relay while session tokens and `/api/*` traffic stay end-to-end encrypted inside DTLS DataChannels. Set `CAIRN_SIGNAL_URL=off` (or `""`) to disable all external signaling and STUN connections and stay in local `private` mode.
 - **Optional observability / Langfuse (`CAIRN_OTEL_ENDPOINT` / `CAIRN_OTEL_ENV_FILE`)**: Off by default. When configured, the server and Runner export OpenTelemetry (OTLP) spans covering Coordinator turns, task steps, tool execution, and token usage to the endpoint you specify (such as a self-hosted or cloud Langfuse instance), with secret redaction applied before export.
 - **Optional Clerk authentication (`CAIRN_CLERK_*`)**: Off by default on self-hosted installations. When configured for a remote or hosted deployment, browser sign-in uses Clerk and the server verifies session JWTs against the configured Clerk JWKS URL.
 - **Explicit user-initiated actions**:
-  - **In-app feedback**: Nothing is sent automatically. If you submit a feedback report in the app, Cairn writes a sanitized copy locally to `feedback.jsonl` and, unless `CAIRN_FEEDBACK_ENDPOINT` is cleared, sends the sanitized message, current route, error summary, OS/architecture/Node version, and (when log inclusion is enabled) redacted tails of recent local log files to the configured endpoint (default `https://feedback.xmon.me/submit`).
+  - **In-app feedback**: Nothing is sent automatically. If you submit a feedback report in the app, Cairn writes a sanitized copy locally to `feedback.jsonl` and, unless `CAIRN_FEEDBACK_ENDPOINT` is cleared, sends the sanitized message, current route, error summary, OS/architecture/Node version, and (when log inclusion is enabled) redacted tails of recent local log files to the configured endpoint (default `https://feedback.cairne.org/submit`).
   - **macOS desktop updates**: Cairn for Mac checks GitHub Releases for newer desktop versions and downloads update packages from GitHub.
   - **Coordinator browser on a Mac**: The Runner downloads its pinned Chrome for Testing from Google (`storage.googleapis.com`) and runs it without a window, in a profile separate from your own Chrome. Pages the Coordinator opens receive ordinary browser requests.
   - **Your own Chrome**: On a computer with Google Chrome or Chromium installed, only when you ask the Coordinator to use your own browser, the Runner starts the browser-control server bundled with Cairn, which talks on that computer to the companion extension you install from the Chrome Web Store and keeps its pairing in a folder in your home directory. Pages it opens use your Chrome profile and its signed-in sessions; nothing leaves that computer beyond the requests those pages make.
-  - **Optional web tools**: Running `cairn web-tools install` or enabling Agent Reach downloads packages from GitHub and PyPI only when you invoke those commands.
+  - **Optional web tools**: Running `cairn-runner web-tools install` or enabling Agent Reach downloads packages from GitHub and PyPI only when you invoke those commands.
 
 ## Where to ask
 
-Questions about this document go to the [Q&A category](https://github.com/xiechimon/cairn/discussions) or the issue tracker. Security reports follow [SECURITY.md](../SECURITY.md).
+Questions about this document go to the [Q&A category](https://github.com/cairn-workspace/cairn/discussions) or the issue tracker. Security reports follow [SECURITY.md](../SECURITY.md).

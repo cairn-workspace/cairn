@@ -3,16 +3,19 @@ import {
   machine,
   mcpConnector,
   oarSessionFollowup,
+  PENDING_FOLLOWUP_STATES,
+  project,
   routingRule,
   session,
   skillState,
   team,
+  todo,
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
+import { includingArchived } from '../tasks/active-records.js';
 import type { MachineDeps } from './machine-deps.js';
 import { markOffline } from './machines.js';
-
-const PENDING_FOLLOWUP_STATES = ['queued_offline', 'relayed', 'resuming'] as const;
 
 export function deleteMachineRecord(
   db: MachineDeps['db'],
@@ -34,17 +37,42 @@ export function deleteMachineRecord(
       .set({ machineId: null, updatedAt: now })
       .where(eq(routingRule.machineId, machineId))
       .run();
+    tx.update(project)
+      .set({ localMachineId: null })
+      .where(and(eq(project.teamId, teamId), eq(project.localMachineId, machineId)))
+      .run();
+
+    const overriddenTodos = tx
+      .select({ id: todo.id, v: todo.v, routeOverride: todo.routeOverride })
+      .from(todo)
+      .where(and(eq(todo.teamId, teamId), isNotNull(todo.routeOverride), includingArchived()))
+      .all();
+    for (const entry of overriddenTodos) {
+      if (entry.routeOverride?.machineId !== machineId) continue;
+      const { machineId: _removed, ...rest } = entry.routeOverride;
+      const nextOverride = Object.keys(rest).length > 0 ? rest : null;
+      tx.update(todo)
+        .set({ routeOverride: nextOverride, v: entry.v + 1 })
+        .where(eq(todo.id, entry.id))
+        .run();
+    }
 
     const connectors = tx
-      .select({ id: mcpConnector.id, machineIds: mcpConnector.machineIds })
+      .select({ id: mcpConnector.id, machineAvailability: mcpConnector.machineAvailability })
       .from(mcpConnector)
-      .where(and(eq(mcpConnector.teamId, teamId), isNotNull(mcpConnector.machineIds)))
+      .where(
+        and(
+          eq(mcpConnector.teamId, teamId),
+          eq(mcpConnector.transport, 'stdio'),
+          isNotNull(mcpConnector.machineAvailability),
+        ),
+      )
       .all();
     for (const row of connectors) {
-      if (!row.machineIds?.includes(machineId)) continue;
-      const filtered = row.machineIds.filter((entry) => entry !== machineId);
+      if (row.machineAvailability?.[machineId] === undefined) continue;
+      const { [machineId]: _revoked, ...remaining } = row.machineAvailability;
       tx.update(mcpConnector)
-        .set({ machineIds: filtered.length > 0 ? filtered : null, updatedAt: now })
+        .set({ machineAvailability: remaining, ...stdioConnectorStatus(remaining), updatedAt: now })
         .where(eq(mcpConnector.id, row.id))
         .run();
     }

@@ -1,43 +1,34 @@
 # Tested-SHA landing
 
-`xiechimon/cairn` lands without pull requests, so GitHub's native merge queue does not apply. Each lane proves an exact head green, then `scripts/ops/landing/push-queue.mjs` fast-forwards `main` to that head. The `green-main` ruleset requires the single `check` context, blocks deletion and non-fast-forward pushes, and names no bypass actor.
+Every change reaches `main` through GitHub's native merge queue. The `green-main` ruleset refuses a direct push to `main` (`Changes must be made through the merge queue`), requires the single `check` context, blocks deletion and non-fast-forward pushes, and names no bypass actor. The queue's `ci` run is the one full run and the only tested-SHA gate: nothing runs the full suite before the queue, and a push to `main` starts no `ci` run.
 
 ## Normal path
 
-1. Work in a lane worktree and rebase onto current `origin/main`.
-2. Run `node scripts/ops/landing/preflight.mjs --wait`. Preflight proves the lane head through the preflight branch/checks and must pass before landing. To check or stop your own preflight run, use `node scripts/ops/landing/preflight.mjs --status` / `--cancel`; they act only on this worktree.
-3. Run `node scripts/ops/landing/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`. Once the head is on `main` it deletes this worktree's `preflight/<lane>` branch; a lane that is red or not yet landed keeps its branch, which is how the preflight overlap check sees lanes in flight.
-4. Watch the resulting `ci` run on `main`.
-5. Verify production read-only: `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
+1. Work in a lane worktree and run the focused tests for what you changed (`pnpm exec biome check <paths>`, one test file at a time).
+2. Run `node scripts/ops/landing/land.mjs`. It fetches `origin/main`, rebases merge commits out so `main` stays linear, stamps missing lane trailers, refuses commits that change no files, rebases onto `origin/main` (a conflict aborts and says to rebase in the lane), runs the secret scan and `revert-guard.mjs`, pushes `HEAD` to a `land/<sha>` branch and opens a pull request from it (title = first commit subject, body = the commit messages plus the Claude Code footer). It runs `gh pr merge --auto --squash` and polls until GitHub reports `MERGED`, then prints the merge commit on `main` and deletes the `land/<sha>` branch. The squash message is the commit messages, so trailers survive.
+3. On the pull request `ci` runs `verify-core` and `vitest-light` (about two minutes), plus `native-client` (`nsh check`, the headless `apps/nsh` tests and a new user's first ten minutes on a real empty server) when the change touches `apps/nsh/`, `packages/shared/` or the workflow, and reports `check`, so the pull request can enter the queue. The queue then runs the full suite (ops tests, vitest light and integration, browser/e2e, pack-smoke) on the exact SHA that becomes `main`. `changes` classifies a queue run by everything between `main` and that SHA, because a green run also lands the entries queued ahead of it. The native Rust build comes from the cache `nsh-cache.yml` saves on `main`.
+4. Verify production read-only: `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <merge commit> --wait-deploy`.
 
-A flaky red preflight is rerun by running `node scripts/ops/landing/preflight.mjs --wait` again on the same head: it reruns the failed jobs of that SHA's existing ci run instead of pushing, and `push-queue` refuses any commit that changes no files, so never add an empty "rerun" commit.
+A pull request that leaves the merge queue (a failed check or a conflict with `main`) makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
 
-`preflight` and `push-queue` rebase any merge commit out of the range above `origin/main` before judging or landing a head, so `main` stays linear; if that rebase conflicts they refuse and say to rebase in the lane.
+## Closing issues
 
-A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun preflight, then run push-queue again. Never use force-push or bypass the ruleset.
+- **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body; `land.mjs` copies commit messages into the pull request body so GitHub closes the issue on merge to `main`.
+- **Multi-PR or parent issue**: use `Refs #<n>` on intermediate PRs and `Closes #<n>` on the final PR that finishes the code.
+- **Code merged, manual real-device acceptance remaining**: move the remaining manual checks into the unified acceptance checklist (`#6404`) and close the original implementation issue so automated sweeps do not re-dispatch finished code.
 
 ## Cairn task commits
 
-`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. Where the task title (`CAIRN_TASK_TITLE`) and identity (`GIT_AUTHOR_*`) are in the worker env and the branch is linear, the script first rewrites such commits itself in the task worktree (it never pushes the task branch); otherwise it refuses and names each commit.
-
-## Verdicts bind to their base
-
-A preflight verdict belongs to the base it ran on, as in GitHub merge queue and bors, where a result is only for the candidate merged onto the base it was staged on. Nothing refuses mid-run because `origin/main` moved. Staleness is handled once, at landing: `push-queue` rebases onto current `origin/main`; if `scripts/ops/**` changed between the tested base and main it continues with the rebased `push-queue.mjs` and adds `ops-landing-tests` to the whole-repo gates run on the rebased head before any reuse.
+`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. Where the task title (`CAIRN_TASK_TITLE`) and identity (`GIT_AUTHOR_*`) are in the worker env and the branch is linear, the script first rewrites such commits itself in the task worktree (it never pushes the task branch); otherwise it refuses and names each commit. It then runs the quality gates through `integrate-slice.mjs`, which records them in `gate-checks.json` and lands through `land.mjs`.
 
 ## Pull requests
 
-Pull requests (`qa-fix/*`) merge under `green-main` with `strict_required_status_checks_policy: true` (PRs must be up-to-date with `main` before merging) and `check` required. `ci` triggers on `opened`, `synchronize`, `reopened`, and `ready_for_review`: draft PRs skip the 8-shard web e2e to conserve runner capacity, and `check` fails any code pull request that is still a draft or did not pass the full eight-shard web e2e (`e2e-tier=full`).
+Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light` and `native-client` (when its inputs changed) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
 
-## Reuse after a clean rebase
+## CI evidence for main
 
-When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/landing/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. Before that it runs the whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main; `scripts/ops/landing/whole-repo-gates.mjs`) on the rebased tree and refuses on any red, because two lanes that each pass alone can break them together. It runs the secret scan before reusing evidence and pushes a temporary `land/<sha>` ref only so GitHub accepts the commit statuses; the ref is deleted after landing.
-
-## Main guard
-
-`main-guard.yml` reacts to a failed completed `ci` run on `main`. It reruns failed jobs once. If the failure is inherited from the previous run or already fixed (a later main run on a descendant SHA passed the same failed job — or, for any broken `browser-tests (e2e, ...)` shard, passed all eight `browser-tests (e2e, 1..8, 8)` shards in one run; a green run that never ran that job clears nothing), it stops. Otherwise it posts fix-forward comments on the suspect commits and stops short of reverting.
-
-Every fix-forward comment names an owner derived from the breaking commit: Lane/Amp trailer, else the PR head branch and author (`commits/<sha>/pulls`), else the commit author. When none exists the comment and the job log say `NO OWNER COULD BE DERIVED` and the job annotates an error.
+A SHA on `main` is tested when `ci` has a completed `success` `merge_group` run on that exact SHA with the required `check` green (`gh-readonly-queue/main/...` branch). `scripts/ops/landing/github-ci-evidence.mjs` (deploy watcher) and `scripts/ops/release/release-gate.mjs` (releases) both read that run and refuse a SHA without it. There is no `main-guard`: a red `main` cannot happen through the queue, so there is no post-merge run to rerun or revert. The whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main) run inside `verify-core` and re-run on the queue's SHA, which already includes everything merged ahead of it.
 
 ## Releases
 
-Desktop and runner release automation selects only green `main` SHAs. Release workflows are downstream consumers of landing evidence; they are not a substitute for preflight. See the workflow files and `docs/ops/desktop-signing.md` for release-specific operations.
+Desktop and runner release automation selects only green `main` SHAs. Release workflows are downstream consumers of the queue's evidence. See the workflow files and `docs/ops/desktop-signing.md` for release-specific operations.

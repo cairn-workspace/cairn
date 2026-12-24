@@ -27,7 +27,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime, buildProgram, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
-import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-mcp.js';
+import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-tool-specs.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
@@ -172,7 +172,6 @@ function testConfig(home: string): DaemonConfig {
     workspacesDir: join(home, 'workspaces'),
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 1_000,
   };
 }
@@ -279,7 +278,7 @@ describe('daemon CLI OAR worker wiring', () => {
         'ask_user',
         'request_approval',
         'attach_file',
-        'attachment',
+        'read_attachment',
         'read_mention',
         'get_secret',
         'browser_navigate',
@@ -318,7 +317,7 @@ describe('daemon CLI OAR worker wiring', () => {
         'ask_user',
         'request_approval',
         'attach_file',
-        'attachment',
+        'read_attachment',
         'read_mention',
         'get_secret',
         'browser_navigate',
@@ -1775,7 +1774,7 @@ setInterval(() => {
       runner = await connectOarMachineRunner({
         ...options,
         fetchImpl,
-        freeDiskMb: () => freeMb,
+        measureDisk: () => ({ freeMb }),
         diskFloorMb: 10,
         worker: {
           ...options.worker,

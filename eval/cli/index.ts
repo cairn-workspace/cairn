@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type EvalComparisonSummary, renderHtmlReport } from './html-report.js';
@@ -9,7 +10,11 @@ export const EVAL_ROOT = resolve(CLI_DIR, '..');
 export const REPO_ROOT = resolve(EVAL_ROOT, '..');
 export const DEFAULT_MODEL = 'opencode/deepseek-v4.1-flash-free';
 export const DEFAULT_BASELINES_DIR =
-  process.env.CAIRN_EVAL_BASELINES_DIR || '/home/xmon/.local/state/cairn/eval-baselines';
+  process.env.CAIRN_EVAL_BASELINES_DIR ||
+  join(homedir(), '.local', 'state', 'cairn', 'eval-baselines');
+const DEFAULT_BAD_CASES_FILE =
+  process.env.CAIRN_EVAL_BAD_CASES_FILE ||
+  join(homedir(), '.local', 'state', 'cairn', 'bad-case-candidates.json');
 
 export type EvalVerdict = 'PASS' | 'FAIL' | 'INFRA_ERROR' | 'INCONCLUSIVE';
 
@@ -100,8 +105,6 @@ const DETERMINISTIC_TEST_FILES = [
   'eval/memory/memory.test.ts',
   'eval/proactivity/proactivity.test.ts',
   'eval/suggest-replies/suggest-replies.test.ts',
-  'eval/self-use/run.test.ts',
-  'eval/orchestration-bench/cairn_bridge.test.ts',
   'eval/cli/cli.test.ts',
   'eval/harness/cli-model.test.ts',
 ];
@@ -155,7 +158,10 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
     join(evalRoot, 'proactivity/cases.json'),
     {},
   );
-  const selfUse = safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'self-use/cases.json'), {});
+  const suggestReplies = safeReadJson<{ cases?: unknown[] }>(
+    join(evalRoot, 'suggest-replies/cases.json'),
+    {},
+  );
 
   const behaviorCases = Array.isArray(behavior.cases) ? behavior.cases : [];
   const behaviorSplits = behaviorCases.reduce<Record<string, number>>((acc, c) => {
@@ -189,9 +195,9 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
         status: (proactivity.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
         count: proactivity.cases?.length ?? 0,
       },
-      selfUse: {
-        status: existsSync(join(evalRoot, 'self-use/run.ts')) ? 'Implemented' : 'Missing',
-        codeExamCases: selfUse.cases?.length ?? 0,
+      suggestReplies: {
+        status: (suggestReplies.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
+        count: suggestReplies.cases?.length ?? 0,
       },
       securityRedteam: {
         status: existsSync(join(repoRoot, 'scripts/security/redteam-verify.mjs'))
@@ -214,6 +220,9 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'memory/cases.json'), {}).cases?.length ?? 0;
   const proactivityCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'proactivity/cases.json'), {}).cases
+      ?.length ?? 0;
+  const suggestRepliesCount =
+    safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'suggest-replies/cases.json'), {}).cases
       ?.length ?? 0;
   return [
     {
@@ -251,6 +260,12 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
       mode: 'live',
       description: '4-quadrant proactivity & restraint benchmark',
       caseCount: proactivityCount,
+    },
+    {
+      name: 'suggest-replies',
+      mode: 'deterministic',
+      description: 'Suggested reply safety and pattern benchmark',
+      caseCount: suggestRepliesCount,
     },
   ];
 }
@@ -759,10 +774,189 @@ function writeOut(report: unknown, outFlag: string | boolean | undefined) {
   process.stdout.write(json);
 }
 
+const CASE_DATASET_FILES: Record<string, string> = {
+  behavior: 'behavior/cases.json',
+  memory: 'memory/cases.json',
+  proactivity: 'proactivity/cases.json',
+  'suggest-replies': 'suggest-replies/cases.json',
+};
+
+interface RawDatasetCase {
+  id?: string;
+  split?: string;
+  pillar?: string;
+  dimension?: string;
+  quadrant?: string;
+  title?: string;
+  description?: string;
+  query?: string;
+  request?: string;
+  label?: string;
+  incomingEvent?: string;
+}
+
+function inspectCases(
+  suiteFilter: string | undefined,
+  splitFilter: string | undefined,
+  limit: number | undefined,
+  evalRoot = EVAL_ROOT,
+) {
+  const names = suiteFilter ? [suiteFilter] : Object.keys(CASE_DATASET_FILES);
+  const items: Array<{
+    suite: string;
+    id: string;
+    split: string;
+    category: string;
+    summary: string;
+  }> = [];
+  for (const suiteName of names) {
+    const rel = CASE_DATASET_FILES[suiteName];
+    if (!rel) continue;
+    const raw = safeReadJson<{ cases?: RawDatasetCase[] }>(join(evalRoot, rel), {});
+    for (const c of raw.cases ?? []) {
+      const split = c.split || 'unspecified';
+      if (splitFilter && split !== splitFilter) continue;
+      const summary = String(
+        c.title ||
+          c.label ||
+          c.query ||
+          c.incomingEvent ||
+          c.request ||
+          c.description ||
+          c.id ||
+          '',
+      )
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 140);
+      items.push({
+        suite: suiteName,
+        id: String(c.id || ''),
+        split,
+        category: String(c.pillar || c.dimension || c.quadrant || suiteName),
+        summary,
+      });
+    }
+  }
+  const sliced = limit && limit > 0 ? items.slice(0, limit) : items;
+  return {
+    totalMatched: items.length,
+    returned: sliced.length,
+    cases: sliced,
+  };
+}
+
+interface BadCaseCandidateRecord {
+  key: string;
+  suite: string;
+  id: string;
+  split?: string;
+  category?: string;
+  reasons: string[];
+  model: string | null;
+  gitSha: string;
+  seenCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+function intakeBadCases(runFile: string, queueFile = DEFAULT_BAD_CASES_FILE) {
+  const report = JSON.parse(readFileSync(resolve(runFile), 'utf8')) as EvalRunReport;
+  const existing = safeReadJson<{
+    schema?: string;
+    updatedAt?: string;
+    items?: BadCaseCandidateRecord[];
+  }>(resolve(queueFile), {});
+  const byKey = new Map<string, BadCaseCandidateRecord>();
+  for (const item of existing.items ?? []) {
+    if (item?.key) byKey.set(item.key, item);
+  }
+  const now = new Date().toISOString();
+  let added = 0;
+  let updated = 0;
+  let skippedInfra = 0;
+  for (const c of report.cases ?? []) {
+    if (c.verdict === 'INFRA_ERROR') {
+      skippedInfra += 1;
+      continue;
+    }
+    if (c.verdict !== 'FAIL') continue;
+    const key = `${report.suite}:${c.id}`;
+    const prev = byKey.get(key);
+    if (prev) {
+      byKey.set(key, {
+        ...prev,
+        reasons: c.reasons?.length ? c.reasons : prev.reasons,
+        model: report.model,
+        gitSha: report.gitSha,
+        seenCount: prev.seenCount + 1,
+        lastSeenAt: now,
+      });
+      updated += 1;
+    } else {
+      byKey.set(key, {
+        key,
+        suite: report.suite,
+        id: c.id,
+        ...(c.split ? { split: c.split } : {}),
+        ...(c.category ? { category: c.category } : {}),
+        reasons: c.reasons ?? [],
+        model: report.model,
+        gitSha: report.gitSha,
+        seenCount: 1,
+        firstSeenAt: now,
+        lastSeenAt: now,
+      });
+      added += 1;
+    }
+  }
+  const dest = resolve(queueFile);
+  mkdirSync(dirname(dest), { recursive: true });
+  const items = [...byKey.values()];
+  writeFileSync(
+    dest,
+    `${JSON.stringify({ schema: 'cairn-bad-cases/1', updatedAt: now, items }, null, 2)}\n`,
+  );
+  return {
+    ok: true,
+    queuePath: dest,
+    added,
+    updated,
+    skippedInfra,
+    total: items.length,
+  };
+}
+
+function helpUsage(): string {
+  return [
+    'cairn-eval — Cairn 统一评测与验证命令行入口',
+    '',
+    '常用命令:',
+    '  pnpm cairn-eval audit                                  盘点题库、分集与门禁状态',
+    '  pnpm cairn-eval list                                   列出全部评测套件',
+    '  pnpm cairn-eval cases [--suite S] [--split dev|holdout] [--limit N]  查看题目内容',
+    '  pnpm cairn-eval verify --suite security|html           跑安全/HTML 确定性门禁',
+    '  pnpm cairn-eval run --suite deterministic              跑确定性单测与契约套件',
+    '  pnpm cairn-eval run --suite smoke --model <M>          跑 5 题核心冒烟',
+    '  pnpm cairn-eval run --suite behavior --split all --repeats 3 --model <M>',
+    '  pnpm cairn-eval run --suite memory|proactivity --model <M>',
+    '  pnpm cairn-eval baseline capture --run <file> [--name <id>]',
+    '  pnpm cairn-eval baseline list',
+    '  pnpm cairn-eval compare --baseline <base.json> --run <curr.json>',
+    '  pnpm cairn-eval intake --run <curr.json> [--queue <bad-cases.json>]  提取 FAIL 坏案例',
+    '  pnpm cairn-eval report --runs <f1,f2> --html <out.html>',
+  ].join('\n');
+}
+
 export function main(argv = process.argv.slice(2)): number {
   const cmd = argv[0];
   const sub = argv[1];
   const flags = parseFlags(argv.slice(cmd === 'baseline' ? 2 : 1));
+
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') {
+    process.stdout.write(`${helpUsage()}\n`);
+    return 0;
+  }
 
   if (cmd === 'audit') {
     writeOut(buildAuditReport(), flags.out);
@@ -932,8 +1126,31 @@ export function main(argv = process.argv.slice(2)): number {
     return 0;
   }
 
+  if (cmd === 'cases') {
+    const suiteFilter = typeof flags.suite === 'string' ? flags.suite : undefined;
+    if (suiteFilter && !CASE_DATASET_FILES[suiteFilter]) {
+      console.error(`Unknown cases suite: ${suiteFilter}`);
+      return 2;
+    }
+    const splitFilter = typeof flags.split === 'string' ? flags.split : undefined;
+    const limit = typeof flags.limit === 'string' ? Number(flags.limit) : undefined;
+    writeOut(inspectCases(suiteFilter, splitFilter, limit), flags.out);
+    return 0;
+  }
+  if (cmd === 'intake') {
+    const runFile = String(flags.run || '');
+    if (!runFile || !existsSync(resolve(runFile))) {
+      console.error('--run <file> is required');
+      return 2;
+    }
+    const queueFile =
+      typeof flags.queue === 'string' && flags.queue ? flags.queue : DEFAULT_BAD_CASES_FILE;
+    writeOut(intakeBadCases(runFile, queueFile), flags.out);
+    return 0;
+  }
+
   console.error(
-    'Usage: cairn-eval <audit|list|run|baseline capture|baseline list|compare|report|verify> [flags]',
+    'Usage: cairn-eval <audit|list|cases|run|baseline capture|baseline list|compare|intake|report|verify|--help> [flags]',
   );
   return 2;
 }

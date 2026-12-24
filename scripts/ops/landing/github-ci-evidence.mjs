@@ -12,7 +12,10 @@ function usage() {
 
 const NOT_GREEN_EXIT = 1;
 const API_ERROR_EXIT = 3;
-const NO_RUN_REASON = 'no push run of its own';
+const NO_RUN_REASON = 'no merge-queue run of its own';
+const QUEUE_BRANCH_PREFIX = 'gh-readonly-queue/main/';
+const isQueueRun = (run) =>
+  run?.event === 'merge_group' && String(run.head_branch ?? '').startsWith(QUEUE_BRANCH_PREFIX);
 const RED_RECHECK_MS = 5 * 60_000;
 const rawArgs = process.argv.slice(2);
 const superseded = rawArgs.includes('--superseded');
@@ -34,7 +37,7 @@ try {
   if (cached.green === true) process.exit(0);
   const fresh = Date.now() - Date.parse(cached.at) < RED_RECHECK_MS;
   if ((cached.reason === NO_RUN_REASON || superseded) && fresh) {
-    console.error(`main push CI is not successful on ${sha}: ${cached.reason} (cached)`);
+    console.error(`main merge-queue CI is not successful on ${sha}: ${cached.reason} (cached)`);
     process.exit(NOT_GREEN_EXIT);
   }
 } catch {}
@@ -92,16 +95,16 @@ function fail(message, code = NOT_GREEN_EXIT) {
   process.exit(code);
 }
 
-async function resolveMainPushRun() {
+async function resolveQueueRun() {
   const runQuery = new URLSearchParams({
-    branch: 'main',
-    event: 'push',
+    event: 'merge_group',
     head_sha: sha,
     per_page: '1',
   });
   const runs = await fetchJson(`/repos/${repo}/actions/workflows/ci.yml/runs?${runQuery}`);
   const direct = runs.workflow_runs ?? [];
-  if (direct.length > 0) return direct[0];
+  const queued = direct.filter(isQueueRun);
+  if (queued.length > 0) return queued[0];
 
   let newest = null;
   for (let page = 1; page <= 3; page++) {
@@ -111,7 +114,7 @@ async function resolveMainPushRun() {
     );
     const rows = fallback.workflow_runs ?? [];
     for (const row of rows) {
-      if (row?.head_sha !== sha || row?.event !== 'push' || row?.head_branch !== 'main') continue;
+      if (row?.head_sha !== sha || !isQueueRun(row)) continue;
       if (newest === null || (row?.id != null && (newest.id == null || row.id > newest.id))) {
         newest = row;
       }
@@ -122,12 +125,12 @@ async function resolveMainPushRun() {
 }
 
 try {
-  const run = await resolveMainPushRun();
-  const bound = [run?.head_sha, run?.head_branch, run?.event, run?.status, run?.conclusion];
-  if (bound.join('\t') !== [sha, 'main', 'push', 'completed', 'success'].join('\t')) {
+  const run = await resolveQueueRun();
+  const bound = [run?.head_sha, isQueueRun(run), run?.status, run?.conclusion];
+  if (bound.join('\t') !== [sha, true, 'completed', 'success'].join('\t')) {
     const reason = !run ? NO_RUN_REASON : `run ${run.status}/${run.conclusion ?? 'none'}`;
     if (run ? run.status === 'completed' : superseded) writeVerdict({ green: false, reason });
-    fail(`main push CI is not successful on ${sha}: ${reason}`);
+    fail(`main merge-queue CI is not successful on ${sha}: ${reason}`);
   }
 
   const seen = new Map();
@@ -143,6 +146,7 @@ try {
   }
   writeVerdict({ green: true });
 } catch (error) {
-  if (error instanceof Error && /^(main push CI|required check)/.test(error.message)) throw error;
+  if (error instanceof Error && /^(main merge-queue CI|required check)/.test(error.message))
+    throw error;
   fail(error instanceof Error ? error.message : String(error), API_ERROR_EXIT);
 }

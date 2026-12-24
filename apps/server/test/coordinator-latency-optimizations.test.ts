@@ -25,10 +25,8 @@ import { setCoordinatorWake } from '../src/services/coordinator/coordinator-cont
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import {
-  COORDINATOR_MEMORY_FLUSH_PROMPT,
-  OarCoordinatorSupervisor,
-} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   enqueueChiefStep,
   sendChiefMessage,
@@ -284,8 +282,6 @@ describe('coordinator latency optimizations', () => {
         label: 'Slow Connector',
         transport: 'http',
         url: 'https://93.184.216.34/mcp',
-        scope: 'global',
-        enabled: true,
         origin: 'cairn',
         headerNames: [],
         authKind: 'none',
@@ -335,7 +331,6 @@ describe('coordinator latency optimizations', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: dir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
         mcpFetch: delayedMcpFetch,
@@ -343,7 +338,6 @@ describe('coordinator latency optimizations', () => {
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -493,14 +487,12 @@ describe('coordinator latency optimizations', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: dir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: launchRuntime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -659,14 +651,12 @@ describe('coordinator latency optimizations', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: dir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -789,14 +779,12 @@ describe('coordinator latency optimizations', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: dir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -869,7 +857,6 @@ describe('coordinator latency optimizations', () => {
           mcp: {
             db: s.db,
             box: s.secretBox,
-            mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
             fetch: globalThis.fetch,
             oauthFetch: globalThis.fetch,
             oauthState: newMcpOAuthState(),
@@ -983,14 +970,12 @@ describe('coordinator latency optimizations', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: noCredDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(noCredDir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       prewarmMainThreads: true,
       tickMs: 60_000,
     });
@@ -1016,14 +1001,12 @@ describe('coordinator latency optimizations', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: withCredDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(withCredDir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       prewarmMainThreads: true,
       tickMs: 60_000,
     });

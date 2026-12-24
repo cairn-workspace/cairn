@@ -14,14 +14,6 @@ function makeTempRepo() {
     fs.writeFileSync(abs, content, 'utf8');
   };
   write(
-    'apps/web/src/App.tsx',
-    `const PAGE_ROUTES = [{ path: '/app' }, { path: '/app/resources/providers' }, { path: '/tray' }];\n`,
-  );
-  write(
-    'apps/web/src/coordinator/sample-panel.tsx',
-    `export const Panel = () => <div data-testid="chief-panel" />;\n`,
-  );
-  write(
     'apps/server/src/routes-sample.ts',
     `app.get('/api/health', () => {});\napp.post('/api/teams/:teamId/tasks', () => {});\n`,
   );
@@ -37,16 +29,11 @@ function makeTempRepo() {
     'packages/shared/src/records/stream.ts',
     `export const harnessRuntimeSchema = z.enum(['pi', 'claude-code', 'codex']);\n`,
   );
-  write(
-    '.claude/skills/verify-cairn/packaged-journeys.json',
-    JSON.stringify({ journeys: { 'j-core': { features: ['threads', 'providers'] } } }),
-  );
   return dir;
 }
 
-test('generates a complete feature map from the real repo covering routes, tools, runtimes, and journeys', () => {
+test('generates a complete feature map from the real repo covering routes, tools and runtimes', () => {
   const map = generateFeatureMap(process.cwd());
-  assert.ok(map.stats.webRoutes > 0);
   assert.ok(map.stats.apiRoutes > 20);
   assert.ok(map.stats.coordinatorTools > 5);
   assert.ok(map.stats.runtimes > 5);
@@ -62,23 +49,23 @@ test('generates a complete feature map from the real repo covering routes, tools
   }
 });
 
-test('scans apps/web/e2e specs and maps verified e2e coverage without feature-map drift', () => {
+test('maps verified server test anchors without feature-map drift', () => {
   const map = generateFeatureMap(process.cwd());
   const byId = new Map(map.features.map((f) => [f.id, f]));
-  for (const [fid, expectedSpec] of [
-    ['token-usage', 'apps/web/e2e/usage-page.spec.ts'],
-    ['machine-enrollment', 'apps/web/e2e/token-gate-enroll-poll.spec.ts'],
-    ['push-notifications', 'apps/web/e2e/push-device-switch.spec.ts'],
-    ['git-hosting', 'apps/web/e2e/project-new-github.spec.ts'],
-    ['design-surface', 'apps/web/e2e/design-scale.spec.ts'],
-    ['tailnet-login', 'apps/web/e2e/machine-tailnet-add.spec.ts'],
-    ['research-loop', 'apps/web/e2e/made-deliverables.spec.ts'],
+  for (const [fid, expectedTest] of [
+    ['token-usage', 'apps/server/test/token-usage-cost.test.ts'],
+    ['machine-enrollment', 'apps/server/test/machine-enrollment-requests.test.ts'],
+    ['push-notifications', 'apps/server/test/push.test.ts'],
+    ['git-hosting', 'apps/server/test/github-connection.test.ts'],
+    ['design-surface', 'apps/server/test/oar-artifacts.test.ts'],
+    ['tailnet-login', 'apps/server/test/cloudflare-access.test.ts'],
+    ['research-loop', 'apps/server/test/agent-turn-kernel.test.ts'],
   ]) {
     const row = byId.get(fid);
     assert.ok(row, `missing feature ${fid}`);
     assert.ok(
-      row.checks.e2e.includes(expectedSpec),
-      `expected ${fid} checks.e2e to include ${expectedSpec}, got ${JSON.stringify(row.checks.e2e)}`,
+      row.checks.unit.includes(expectedTest),
+      `expected ${fid} checks.unit to include ${expectedTest}, got ${JSON.stringify(row.checks.unit)}`,
     );
   }
   const strict = evaluateFeatureMap(process.cwd());
@@ -86,16 +73,16 @@ test('scans apps/web/e2e specs and maps verified e2e coverage without feature-ma
   assert.deepEqual(strict.uncovered, []);
 });
 
-test('gate needs no committed map: a lane adding a spec file passes with no map edit', () => {
+test('gate needs no committed map: a lane adding a test file passes with no map edit', () => {
   const dir = makeTempRepo();
   try {
     const mapErrors = (result) => result.errors.filter((e) => /feature map|drift/i.test(e));
     assert.deepEqual(mapErrors(evaluateFeatureMap(dir)), []);
 
-    fs.mkdirSync(path.join(dir, 'apps/web/e2e'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'apps/server/test'), { recursive: true });
     fs.writeFileSync(
-      path.join(dir, 'apps/web/e2e/brand-new.spec.ts'),
-      `import { test } from '@playwright/test';\ntest('x', async () => {});\n`,
+      path.join(dir, 'apps/server/test/brand-new.test.ts'),
+      `import { test } from 'vitest';\ntest('x', async () => {});\n`,
       'utf8',
     );
     assert.deepEqual(mapErrors(evaluateFeatureMap(dir)), []);

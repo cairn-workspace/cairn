@@ -1,12 +1,17 @@
 import {
   type GitReceipt,
   latestGitReceipt,
+  type OarWorkerAdditionalWorkspace,
   type OarWorkerShipSpec,
+  projectRepositoryLabel,
+  resolveDefaultBranch,
   type StreamRecord,
   shipClientMessageId,
   stripWorkerHandBackLines,
   type TaskShip,
   type TaskShipConflictReason,
+  TURN_RUNNING_OAR_SESSION_STATUSES,
+  taskBranchForSession,
   taskShipSchema,
 } from '@cairn/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -17,6 +22,7 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { type OarWorkerDispatchDeps, relayOarWorkerInput } from '../oar/oar-worker-dispatch.js';
+import { repositoriesOfProjectRow } from '../projects/git.js';
 import {
   clearMainCatchUp,
   handBackForMainCatchUp,
@@ -36,14 +42,6 @@ import {
 } from './merge-queue.js';
 import { toTodoRecord } from './todo-read.js';
 
-const RUNNING_STATUSES = new Set<string>([
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-]);
-
 const PR_URL_RE = new RegExp(
   `${['ht', 'tps?://'].join('')}[^\\s<>()"'\`]+\\/(?:pull|pulls|merge_requests)\\/\\d+`,
   'i',
@@ -61,7 +59,9 @@ export function buildCoordinatorShipPromptSection(
       repoKind: project.repoKind,
       githubRepo: project.githubRepo,
       localPath: project.localPath,
+      localMachineId: project.localMachineId,
       baseBranch: project.baseBranch,
+      repositories: project.repositories,
       shipInstruction: project.shipInstruction,
       archivedAt: project.archivedAt,
     })
@@ -75,15 +75,22 @@ export function buildCoordinatorShipPromptSection(
     .filter(
       (row) =>
         row.archivedAt === null &&
-        (Boolean(row.githubRepo?.trim()) || Boolean(row.localPath?.trim())),
+        (Boolean(row.githubRepo?.trim()) ||
+          Boolean(row.localPath?.trim()) ||
+          (row.repositories?.length ?? 0) > 0),
     );
 
   if (rows.length === 0) return '';
 
   const blocks = rows.map((row) => {
-    const baseBranch = row.baseBranch?.trim() || 'main';
+    const baseBranch = resolveDefaultBranch(row.baseBranch);
     const customTag = row.shipInstruction?.trim() ? ', custom ship rule' : '';
-    return `- ${row.name} (id: ${row.id}, base: ${baseBranch}${customTag})`;
+    const repos = repositoriesOfProjectRow(row) ?? [];
+    const repoList =
+      repos.length > 1
+        ? `, repos: ${repos.map((r, i) => `${projectRepositoryLabel(r)}${i === 0 ? ' (default)' : ''}`).join(', ')}`
+        : '';
+    return `- ${row.name} (id: ${row.id}, base: ${baseBranch}${repoList}${customTag})`;
   });
 
   return [
@@ -116,7 +123,8 @@ export function buildDefaultShipPrompt(input: {
     `3. Push HEAD directly to the base branch without force: \`git push --no-force origin HEAD:refs/heads/${input.baseBranch}\`. This is an explicit owner Ship action—run this direct push yourself; do not divert to a separate push-queue or CI-queue script unless a custom project ship instruction asks for it.`,
     `4. If that push is rejected because \`${input.baseBranch}\` moved after your fetch (git reports \`non-fast-forward\` or \`fetch first\`), go back to step 2: fetch again, rebase onto the new \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, rerun the tests your change touched, and push again. Repeat until the push lands.`,
     `5. Only if the remote rejects pushing to \`${input.baseBranch}\` for a protection (protected branch, required reviews or failing required checks), never because \`${input.baseBranch}\` moved, push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open a pull request when the forge allows (and print its URL), and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
-    `6. Never force-push.`,
+    `6. After a push to \`${input.baseBranch}\` lands, follow the CI runs of that commit with the forge's own CLI until they finish, then check the change where the project deploys when the repository says how. Report each result, including what failed or could not be checked.`,
+    `7. Never force-push.`,
   ].join('\n');
 }
 
@@ -125,17 +133,32 @@ export function buildShipTurnPrompt(input: {
   repoKind: 'github' | 'local';
   taskBranch: string;
   baseBranch: string;
+  additionalWorkspaces?: readonly OarWorkerAdditionalWorkspace[] | undefined;
 }): { prompt: string; customInstruction: boolean } {
   const custom = input.shipInstruction?.trim() ?? '';
   if (custom !== '') {
     return { prompt: custom, customInstruction: true };
   }
+  const basePrompt = buildDefaultShipPrompt({
+    repoKind: input.repoKind,
+    taskBranch: input.taskBranch,
+    baseBranch: input.baseBranch,
+  });
+  const extras = input.additionalWorkspaces ?? [];
+  if (extras.length === 0) {
+    return { prompt: basePrompt, customInstruction: false };
+  }
+  const extraLines = extras.map(
+    (extra) =>
+      `- ${extra.repoKey}: branch \`${extra.branch ?? input.taskBranch}\` -> base \`${resolveDefaultBranch(extra.baseBranch)}\` (${extra.repoKind})`,
+  );
   return {
-    prompt: buildDefaultShipPrompt({
-      repoKind: input.repoKind,
-      taskBranch: input.taskBranch,
-      baseBranch: input.baseBranch,
-    }),
+    prompt: [
+      basePrompt,
+      '',
+      'Additional repositories prepared for this task (commit, rebase, and ship/open a separate PR in EACH repository that has changes, and print every PR URL next to its repository name):',
+      ...extraLines,
+    ].join('\n'),
     customInstruction: false,
   };
 }
@@ -219,14 +242,21 @@ function latestEpochReceipt(records: readonly StreamRecord[], runEpoch: number):
   return null;
 }
 
-type ShipPlan = {
+export type ShipPlan = {
   prompt: string;
   shipSpec: OarWorkerShipSpec;
   targetBranch: string;
   projectId: string;
+  repoKind: 'github' | 'local';
+  headSha: string;
+  fileCount: number;
 };
 
-function shipPlanOf(deps: OarWorkerDispatchDeps, sessionId: string, shipId: string): ShipPlan {
+export function shipPlanOf(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipId: string,
+): ShipPlan {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
@@ -264,35 +294,66 @@ function shipPlanOf(deps: OarWorkerDispatchDeps, sessionId: string, shipId: stri
     throwShipConflict('no-git-workspace', 'Task has no git workspace.');
   }
 
-  if (
-    receipt === null ||
-    receipt.headSha === null ||
-    receipt.reason === 'no_changes' ||
-    (receipt.ahead === 0 && receipt.ship === undefined) ||
-    (row.ship?.state === 'shipped' &&
+  const additionalReceipts = receipt?.additionalReceipts ?? [];
+  const hasAdditionalChanges = additionalReceipts.some(
+    (extra) => extra.headSha !== null && extra.reason !== 'no_changes' && extra.ahead > 0,
+  );
+  const primaryUnshipped =
+    receipt !== null &&
+    receipt.headSha !== null &&
+    receipt.reason !== 'no_changes' &&
+    (receipt.ahead > 0 || receipt.ship !== undefined) &&
+    !(
+      row.ship?.state === 'shipped' &&
       row.ship.headSha === receipt.headSha &&
-      row.ship.prUrl === undefined)
-  ) {
+      row.ship.prUrl === undefined
+    );
+  if (receipt === null || (!primaryUnshipped && !hasAdditionalChanges)) {
     throwShipConflict('nothing-to-ship', 'Task has no unshipped commits.');
   }
 
-  const targetBranch = projectRow.baseBranch?.trim() || workspace.baseBranch?.trim() || 'main';
+  const targetBranch = resolveDefaultBranch(projectRow.baseBranch, workspace.baseBranch);
+  const sessionBranch = workspace.branch ?? taskBranchForSession(sessionId);
+  const additionalWorkspaces = metadata?.additionalWorkspaces ?? [];
+  const additionalTargets =
+    additionalWorkspaces.length > 0
+      ? additionalWorkspaces.map((extra) => ({
+          repoKey: extra.repoKey,
+          targetBranch: resolveDefaultBranch(extra.baseBranch),
+        }))
+      : undefined;
   const { prompt, customInstruction } = buildShipTurnPrompt({
     shipInstruction: projectRow.shipInstruction,
     repoKind: workspace.repoKind,
-    taskBranch: receipt.branch || `cairn/task-${sessionId}`,
+    taskBranch: receipt.branch || sessionBranch,
     baseBranch: targetBranch,
+    ...(additionalWorkspaces.length > 0 ? { additionalWorkspaces } : {}),
   });
   return {
     prompt,
-    shipSpec: { shipId, targetBranch, customInstruction },
+    shipSpec: {
+      shipId,
+      targetBranch,
+      customInstruction,
+      ...(additionalTargets !== undefined ? { additionalTargets } : {}),
+    },
     targetBranch,
     projectId: projectRow.id,
+    repoKind: workspace.repoKind,
+    headSha: receipt.headSha ?? additionalReceipts.find((r) => r.headSha !== null)?.headSha ?? '',
+    fileCount:
+      receipt.files.length +
+      (receipt.omittedFiles ?? 0) +
+      additionalReceipts.reduce((acc, r) => acc + r.files.length + (r.omittedFiles ?? 0), 0),
   };
 }
 
 function sessionIsBusy(deps: OarWorkerDispatchDeps, sessionId: string, status: string): boolean {
-  if (RUNNING_STATUSES.has(status)) return true;
+  if (
+    (TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(status) ||
+    status === 'stopping'
+  )
+    return true;
   return (
     deps.db
       .select({ id: oarSessionFollowup.id })
@@ -307,10 +368,11 @@ function sessionIsBusy(deps: OarWorkerDispatchDeps, sessionId: string, status: s
   );
 }
 
-export async function startOarSessionShip(
+export function startOarSessionShip(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-): Promise<{ shipId: string; queued: boolean; ahead: number }> {
+  confirmed?: { headSha: string },
+): { shipId: string; queued: boolean; ahead: number } {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
@@ -323,7 +385,10 @@ export async function startOarSessionShip(
   }
 
   const shipId = `ship_${newRecordId()}`;
-  const { shipSpec, targetBranch, projectId } = shipPlanOf(deps, sessionId, shipId);
+  const { shipSpec, targetBranch, projectId, headSha } = shipPlanOf(deps, sessionId, shipId);
+  if (confirmed !== undefined && confirmed.headSha !== headSha) {
+    throwShipConflict('head-moved', 'The task has newer commits than the ones confirmed.');
+  }
   const at = mergeQueueEntries(deps.db, deps.teamId, projectId).reduce(
     (latest, entry) => Math.max(latest, entry.ship.at + 1),
     nowMs(),
@@ -448,43 +513,144 @@ function startQueueTurn(deps: OarWorkerDispatchDeps, sessionId: string): boolean
     .where(eq(session.id, sessionId))
     .run();
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
-  beginMerge(deps, sessionId).catch((error: unknown) => {
+  beginMerge(deps, sessionId, pending.shipId).catch((error: unknown) => {
     deps.logger?.warn({ err: error, sessionId }, 'starting the merge failed');
   });
   return true;
 }
 
-async function beginMerge(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
+async function beginMerge(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipId: string,
+): Promise<void> {
+  if (!isActiveShip(deps, sessionId, shipId)) return;
   if (mergeConflictOf(deps.db, sessionId)?.state === 'stuck') clearMainCatchUp(deps, sessionId);
   const target = mergeTargetOf(deps, sessionId);
-  const tested = target === null ? null : await testMerge(deps, target);
-  if (!isShipping(deps.db, sessionId)) return;
+  const tested =
+    target === null
+      ? null
+      : await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
+          testMerge(deps, target, { expectedShipId: shipId }),
+        );
+  if (!isActiveShip(deps, sessionId, shipId)) {
+    releaseOrphanedShippingLock(deps, sessionId, shipId);
+    return;
+  }
   if (target !== null && tested?.kind === 'conflict') {
-    await endMergeIfNotRelayed(deps, sessionId, () =>
+    await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
       handBackForMainCatchUp(deps, target, tested.conflict),
     );
     return;
   }
-  await relayShipTurn(deps, sessionId);
+  await relayShipTurn(deps, sessionId, shipId);
 }
 
-function isShipping(db: Db, sessionId: string): boolean {
+function isActiveShip(
+  deps: { db: Db; store: OarStreamStore },
+  sessionId: string,
+  shipId: string,
+): boolean {
+  const ship = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get()?.ship;
   return (
-    db.select({ ship: session.ship }).from(session).where(eq(session.id, sessionId)).get()?.ship
-      ?.state === 'shipping'
+    ship?.state === 'shipping' &&
+    deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId === shipId
   );
 }
 
-async function endMergeIfNotRelayed(
+function releaseShippingLock(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-  relay: () => Promise<void>,
-): Promise<void> {
+  expectedShipId?: string,
+): boolean {
+  const released = deps.db.transaction(() => {
+    const ship = deps.db
+      .select({ ship: session.ship })
+      .from(session)
+      .where(eq(session.id, sessionId))
+      .get()?.ship;
+    if (ship?.state !== 'shipping') return false;
+    if (expectedShipId !== undefined) {
+      const currentShipId = deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId;
+      if (currentShipId !== undefined && currentShipId !== expectedShipId) return false;
+    }
+    deps.db
+      .update(session)
+      .set({ ship: null, updatedAt: nowMs() })
+      .where(eq(session.id, sessionId))
+      .run();
+    return true;
+  });
+  if (!released) return false;
+  const metadata = deps.store.readSessionMetadata(sessionId);
+  if (metadata?.pendingShip != null) {
+    deps.store.writeSessionMetadata(sessionId, { ...metadata, pendingShip: null });
+  }
+  publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
+  advanceMergeQueueOfSession(deps, sessionId);
+  return true;
+}
+
+function releaseOrphanedShippingLock(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  expectedShipId: string,
+): void {
+  if (deps.store.readSessionMetadata(sessionId)?.pendingShip == null) {
+    releaseShippingLock(deps, sessionId, expectedShipId);
+  }
+}
+
+export function rollbackMergeIfStillPending(
+  deps: { db: Db; store: OarStreamStore; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
+  sessionId: string,
+  expected: { shipId: string | null; shipAt: number | null },
+): boolean {
+  const currentShip = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get()?.ship;
+  if (currentShip?.state !== 'shipping') return false;
+  if (expected.shipAt !== null && currentShip.at !== expected.shipAt) return false;
+  const currentPendingShipId =
+    deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId ?? null;
+  if (
+    expected.shipId !== null
+      ? currentPendingShipId !== expected.shipId
+      : currentPendingShipId !== null
+  ) {
+    return false;
+  }
+  endMerge(deps, sessionId);
+  return true;
+}
+
+async function endMergeIfNotRelayed<T>(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipId: string,
+  relay: () => Promise<T>,
+): Promise<T> {
+  const expectedShipAt =
+    deps.db.select({ ship: session.ship }).from(session).where(eq(session.id, sessionId)).get()
+      ?.ship?.at ?? null;
   try {
-    await relay();
+    return await relay();
   } catch (error) {
-    endMerge(deps, sessionId);
-    advanceMergeQueueOfSession(deps, sessionId);
+    if (
+      rollbackMergeIfStillPending(deps, sessionId, {
+        shipId,
+        shipAt: expectedShipAt,
+      })
+    ) {
+      clearMainCatchUp(deps, sessionId);
+      advanceMergeQueueOfSession(deps, sessionId);
+    }
     throw error;
   }
 }
@@ -502,15 +668,21 @@ export function endMerge(
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
 }
 
-async function relayShipTurn(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
-  const pending = deps.store.readSessionMetadata(sessionId)?.pendingShip;
-  if (pending == null) return;
-  await endMergeIfNotRelayed(deps, sessionId, async () => {
-    const { prompt } = shipPlanOf(deps, sessionId, pending.shipId);
+async function relayShipTurn(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipId: string,
+): Promise<void> {
+  if (!isActiveShip(deps, sessionId, shipId)) {
+    releaseOrphanedShippingLock(deps, sessionId, shipId);
+    return;
+  }
+  await endMergeIfNotRelayed(deps, sessionId, shipId, async () => {
+    const { prompt } = shipPlanOf(deps, sessionId, shipId);
     await relayOarWorkerInput(
       deps,
       sessionId,
-      { text: prompt, clientMessageId: shipClientMessageId(pending.shipId) },
+      { text: prompt, clientMessageId: shipClientMessageId(shipId) },
       { origin: 'coordinator' },
     );
   });
@@ -522,27 +694,35 @@ export async function continueMergeAfterCatchUp(
 ): Promise<void> {
   const caughtUp = mergeConflictOf(deps.db, sessionId);
   if (caughtUp?.state !== 'caught_up') return;
+  const shipId = deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId;
   const target = mergeTargetOf(deps.dispatchDeps, sessionId);
-  if (target === null || !target.shipping) {
+  if (
+    shipId === undefined ||
+    target === null ||
+    !target.shipping ||
+    !isActiveShip(deps, sessionId, shipId)
+  ) {
     clearMainCatchUp(deps, sessionId);
+    releaseShippingLock(deps.dispatchDeps, sessionId, shipId);
     return;
   }
-  const tested = await testMerge(deps.dispatchDeps, target);
-  if (!isShipping(deps.db, sessionId)) return;
+  const tested = await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, () =>
+    testMerge(deps.dispatchDeps, target, { expectedShipId: shipId }),
+  );
+  if (!isActiveShip(deps, sessionId, shipId)) return;
   if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
     markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
-    endMerge(deps, sessionId);
-    advanceMergeQueueOfSession(deps.dispatchDeps, sessionId);
+    releaseShippingLock(deps.dispatchDeps, sessionId, shipId);
     return;
   }
   if (tested.kind === 'conflict') {
-    await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, () =>
+    await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, () =>
       handBackForMainCatchUp(deps.dispatchDeps, target, tested.conflict),
     );
     return;
   }
   clearMainCatchUp(deps, sessionId);
-  await relayShipTurn(deps.dispatchDeps, sessionId);
+  await relayShipTurn(deps.dispatchDeps, sessionId, shipId);
 }
 
 const SHIP_TURN_STOPPED = '合并回合被中止';
@@ -621,12 +801,67 @@ export function settleOarSessionShipIfPending(input: {
   const receipt = latestEpochReceipt(records, input.runEpoch);
   const assistantText = latestAssistantTextForEpoch(records, input.runEpoch);
   const errorText = latestErrorTextForEpoch(records, input.runEpoch);
-  const prMatch = PR_URL_RE.exec(assistantText);
-  const prUrl = prMatch ? prMatch[0].replace(/[.,;!?]+$/, '') : undefined;
+  const prUrls = [...assistantText.matchAll(new RegExp(PR_URL_RE.source, 'gi'))].map((m) =>
+    m[0].replace(/[.,;!?]+$/, ''),
+  );
+  const prUrl = prUrls[0];
   const at = nowMs();
 
   let settled: TaskShip;
-  if (receipt?.ship !== undefined) {
+  const changedExtras = (receipt?.additionalReceipts ?? []).filter(
+    (extra) => extra.reason !== 'no_changes' && (extra.ahead > 0 || extra.ship !== undefined),
+  );
+  if (changedExtras.length > 0 && receipt !== null) {
+    const pickPrForRepo = (repoLabel: string): string | undefined => {
+      const lower = repoLabel.toLowerCase();
+      return prUrls.find((url) => url.toLowerCase().includes(lower));
+    };
+    const primaryLabel = receipt.repo ?? 'default';
+    const primaryChanged =
+      receipt.reason !== 'no_changes' && (receipt.ahead > 0 || receipt.ship !== undefined);
+    const entries: { label: string; ok: boolean; prUrl?: string; text: string }[] = [];
+    if (primaryChanged) {
+      const primaryPr = receipt.ship?.prUrl ?? pickPrForRepo(primaryLabel) ?? prUrl;
+      const ok = receipt.ship?.state === 'shipped' || (primaryPr !== undefined && receipt.pushed);
+      entries.push({
+        label: primaryLabel,
+        ok,
+        ...(primaryPr !== undefined ? { prUrl: primaryPr } : {}),
+        text: ok
+          ? `${primaryLabel} shipped${primaryPr ? ` (${primaryPr})` : ''}`
+          : `${primaryLabel} unmerged (${receipt.ship?.reason ?? receipt.detail ?? receipt.reason ?? 'failed'})`,
+      });
+    }
+    for (const extra of changedExtras) {
+      const extraPr = extra.ship?.prUrl ?? pickPrForRepo(extra.repo);
+      const ok = extra.ship?.state === 'shipped' || (extraPr !== undefined && extra.pushed);
+      entries.push({
+        label: extra.repo,
+        ok,
+        ...(extraPr !== undefined ? { prUrl: extraPr } : {}),
+        text: ok
+          ? `${extra.repo} shipped${extraPr ? ` (${extraPr})` : ''}`
+          : `${extra.repo} unmerged (${extra.ship?.reason ?? extra.detail ?? extra.reason ?? 'failed'})`,
+      });
+    }
+    const allOk = entries.every((e) => e.ok);
+    const anyOk = entries.some((e) => e.ok);
+    const summaryPrefix = allOk
+      ? 'All repositories shipped'
+      : anyOk
+        ? 'Partial ship'
+        : 'Ship failed';
+    const summary = `${summaryPrefix}: ${entries.map((e) => e.text).join('; ')}`.slice(0, 2000);
+    const firstPr = entries.find((e) => e.prUrl !== undefined)?.prUrl ?? prUrl;
+    settled = taskShipSchema.parse({
+      state: allOk ? 'shipped' : 'failed',
+      target: pendingShip.targetBranch,
+      ...(receipt.headSha !== null ? { headSha: receipt.headSha } : {}),
+      ...(firstPr !== undefined ? { prUrl: firstPr } : {}),
+      reason: summary,
+      at,
+    });
+  } else if (receipt?.ship !== undefined) {
     if (receipt.ship.state === 'shipped') {
       settled = taskShipSchema.parse({
         ...receipt.ship,
@@ -647,14 +882,13 @@ export function settleOarSessionShipIfPending(input: {
     } else {
       const reason = (
         assistantText !== '' &&
-        (receipt.ship.reason === undefined ||
-          receipt.ship.reason.startsWith('未能直接推送到') ||
-          receipt.ship.reason.startsWith('Failed to push'))
+        (receipt.ship.reason === undefined || receipt.ship.reasonCode === 'direct_push_failed')
           ? assistantText
           : receipt.ship.reason || assistantText || errorText || '合并未完成'
       ).slice(0, 2000);
       settled = taskShipSchema.parse({
         state: 'failed',
+        ...(receipt.ship.reasonCode !== undefined ? { reasonCode: receipt.ship.reasonCode } : {}),
         ...(receipt.ship.target !== undefined ? { target: receipt.ship.target } : {}),
         ...(receipt.ship.headSha !== undefined ? { headSha: receipt.ship.headSha } : {}),
         reason,
@@ -663,9 +897,10 @@ export function settleOarSessionShipIfPending(input: {
       });
     }
   } else if (input.terminalStatus === 'completed' && prUrl !== undefined) {
+    const sessionBranch = metadata?.workspace?.branch ?? taskBranchForSession(input.sessionId);
     settled = taskShipSchema.parse({
       state: 'shipped',
-      ...(pendingShip?.targetBranch ? { target: `cairn/task-${input.sessionId}` } : {}),
+      ...(pendingShip?.targetBranch ? { target: sessionBranch } : {}),
       prUrl,
       ...(assistantText ? { reason: assistantText.slice(0, 2000) } : {}),
       at,

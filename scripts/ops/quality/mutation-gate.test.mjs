@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 
 import {
   appendMaxOldSpace,
+  findCandidateTestsForFile,
   mutationFailureReasons,
   runBuiltinDiffMutator,
   runCommandInProcessGroupSync,
@@ -115,4 +116,70 @@ describe('mutation-gate failure names the source no test file is paired with', (
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('pairs refactored sub-modules via parent directory name or direct importer test', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mutation-submodule-'));
+    try {
+      const daemonSub = 'apps/daemon/src/oar-git-receipt/remote-landing.ts';
+      fs.mkdirSync(path.dirname(path.join(tmp, daemonSub)), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'apps/daemon/test'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, daemonSub), 'export const ok = true;\n', 'utf8');
+      fs.writeFileSync(path.join(tmp, 'apps/daemon/test/oar-git-receipt.test.ts'), '', 'utf8');
+
+      assert.deepEqual(findCandidateTestsForFile(tmp, daemonSub), {
+        pkgDir: 'apps/daemon',
+        tests: ['test/oar-git-receipt.test.ts'],
+      });
+
+      const serverSub = 'apps/server/src/services/oar/oar-stream-file-io.ts';
+      const serverBarrel = 'apps/server/src/services/oar/oar-stream-store.ts';
+      fs.mkdirSync(path.dirname(path.join(tmp, serverSub)), { recursive: true });
+      fs.mkdirSync(path.join(tmp, 'apps/server/test'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, serverSub), 'export const read = true;\n', 'utf8');
+      fs.writeFileSync(
+        path.join(tmp, serverBarrel),
+        "export { read } from './oar-stream-file-io.js';\n",
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(tmp, 'apps/server/test/oar-store-behavior.test.ts'),
+        "import { read } from '../src/services/oar/oar-stream-store.js';\n",
+        'utf8',
+      );
+
+      assert.deepEqual(findCandidateTestsForFile(tmp, serverSub), {
+        pkgDir: 'apps/server',
+        tests: ['test/oar-store-behavior.test.ts'],
+      });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+it('findCandidateTestsForFile prioritizes exact basename test match deterministically', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mutation-gate-exact-'));
+  try {
+    const testDir = path.join(tmp, 'packages/shared/test');
+    fs.mkdirSync(testDir, { recursive: true });
+    for (const name of [
+      'agent-todo-stream.test.ts',
+      'alpha-stream.test.ts',
+      'beta-stream.test.ts',
+      'stream-retry.test.ts',
+      'stream.test.ts',
+    ]) {
+      fs.writeFileSync(path.join(testDir, name), '// test\n');
+    }
+    const found = findCandidateTestsForFile(tmp, 'packages/shared/src/records/stream.ts');
+    assert.ok(found);
+    assert.equal(found.tests[0], 'test/stream.test.ts');
+    assert.deepEqual(found.tests, [
+      'test/stream.test.ts',
+      'test/agent-todo-stream.test.ts',
+      'test/alpha-stream.test.ts',
+    ]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

@@ -1,6 +1,8 @@
 import {
   CHIEF_NOTICE_KIND,
   mainCatchUpClientMessageId,
+  NEEDS_OWNER_LABEL,
+  resolveDefaultBranch,
   type WorkspaceTestMergeSource,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -103,7 +105,7 @@ export function mergeTargetOf(deps: TestMergeDeps, sessionId: string): MergeTarg
     projectId: row.projectId,
     machineId: row.machineId,
     workspace,
-    baseBranch: row.baseBranch?.trim() || 'main',
+    baseBranch: resolveDefaultBranch(row.baseBranch),
     source,
     shipping: row.ship?.state === 'shipping',
     queued: row.ship?.state === 'queued',
@@ -166,6 +168,7 @@ export function mergeConflictOf(db: Db, sessionId: string): SessionMergeConflict
 export async function testMerge(
   deps: TestMergeDeps,
   target: MergeTarget,
+  options?: { expectedShipId?: string | undefined },
 ): Promise<TestMergeResult> {
   if (deps.testMergeHub === undefined) return { kind: 'unknown' };
   const outcome = await requestWorkspaceTestMerge(
@@ -173,6 +176,11 @@ export async function testMerge(
     { teamId: target.teamId, machineId: target.machineId, workspace: target.workspace },
     { baseBranch: target.baseBranch, source: target.source },
   );
+  if (
+    options?.expectedShipId !== undefined &&
+    deps.store.readSessionMetadata(target.sessionId)?.pendingShip?.shipId !== options.expectedShipId
+  )
+    return { kind: 'unknown' };
   const current = mergeConflictOf(deps.db, target.sessionId);
   if (current?.state === 'handing_back' || current?.state === 'stuck') return { kind: 'unknown' };
   if (outcome.status === 'clean' || outcome.status === 'contained') {
@@ -226,6 +234,12 @@ async function markIfConflicting(deps: TestMergeDeps, sessionId: string): Promis
 }
 
 export function settleLandedWaitingMergeTodo(deps: PublishDeps, sessionId: string): boolean {
+  const shipState = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get()?.ship?.state;
+  if (shipState === 'queued' || shipState === 'shipping') return false;
   const linked = deps.db
     .select()
     .from(todo)
@@ -311,7 +325,7 @@ export function mainCatchUpPrompt(
     `2. Resolve each conflict so your task's intended effect still holds on top of what \`${input.baseBranch}\` changed. When \`${input.baseBranch}\` reworked the same page, component or code your change touches (a redesign, rename or move), rebuild your change on its new version instead of restoring the old code.`,
     '3. Rerun the checks your change touched. If your change is visible in the UI, take a fresh screenshot that shows it working on the new version and attach it.',
     '4. Commit the merge, then push your task branch.',
-    'If your effect cannot survive on the new version without the owner deciding something, reply with one line `NEEDS_OWNER: <what they must decide>` instead.',
+    `If your effect cannot survive on the new version without the owner deciding something, reply with one line \`${NEEDS_OWNER_LABEL}: <what they must decide>\` instead.`,
   ].join('\n');
 }
 

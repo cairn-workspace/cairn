@@ -18,10 +18,10 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Cairn vs Vibe Kanban: migrating after the Vibe Kanban sunset announcement","acceptedAnswer":{"@type":"Answer","text":"As of November 2026, the BloopAI/vibe-kanban repository states that Vibe Kanban is sunsetting. Cairn is actively maintained under Apache-2.0, offers a native desktop app for macOS, Windows and Linux plus an optional headless server, isolates tasks in git worktrees, and adds a Coordinator that remembers corrections and waits before irreversible merges."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Cairn vs Vibe Kanban: migrating after the Vibe Kanban sunset announcement","acceptedAnswer":{"@type":"Answer","text":"As of November 2026, the BloopAI/vibe-kanban repository states that Vibe Kanban is sunsetting. Cairn is actively maintained under Apache-2.0, offers a native desktop app for macOS and Windows plus an optional headless server, isolates tasks in git worktrees, and adds a Coordinator that remembers corrections and waits before irreversible merges."}}]}'
 ---
 
-As of November 2026, the official [BloopAI/vibe-kanban](https://github.com/BloopAI/vibe-kanban) README explicitly states **"Vibe Kanban is sunsetting."** For developers looking for an actively maintained open-source alternative on macOS and Linux, **Cairn** offers a native desktop app for macOS, Windows and Linux, isolated git worktrees per task, existing subscription support, and an active Apache-2.0 codebase.
+As of November 2026, the official [BloopAI/vibe-kanban](https://github.com/BloopAI/vibe-kanban) README explicitly states **"Vibe Kanban is sunsetting."** For developers looking for an actively maintained open-source alternative on macOS and Linux, **Cairn** offers a native desktop app for macOS and Windows, isolated git worktrees per task, existing subscription support, and an active Apache-2.0 codebase.
 
 ## Feature comparison (checked 2026-11-27)
 
@@ -31,7 +31,7 @@ As of November 2026, the official [BloopAI/vibe-kanban](https://github.com/Bloop
 | **Primary install** | Mac DMG (`arm64` / `x64`), or Windows/Linux desktop | `npx vibe-kanban` |
 | **Task workflow** | Coordinator chat + task list (`Ready for review`, `Needs input`, `In progress`, `Resolved`, `To start`) | Kanban board + workspace branch/terminal/dev server |
 | **Supported agents** | Built-in pi (ChatGPT, Gemini, relays) + Claude Code + Devin | 10+ CLIs (Claude Code, Codex, Gemini CLI, Amp, Cursor, OpenCode, etc.) |
-| **Remote & multi-machine** | Extra Runners (release archive), Tailscale mobile HTTPS, Telegram/Slack/WeChat | Local single-host browser preview + devtools |
+| **Remote & multi-machine** | Extra Runners (release archive), Tailscale mobile HTTPS, Slack/WeChat | Local single-host browser preview + devtools |
 
 ## Where Vibe Kanban is better
 
@@ -40,7 +40,7 @@ Vibe Kanban supported a wider array of third-party CLI harnesses out of the box 
 ## Migrating your workflow to Cairn
 
 1. Download the [Cairn desktop app](/guides/install-cairn-mac-desktop-app/) (or run the headless server from source or Docker).
-2. Connect your ChatGPT subscription (no Codex CLI install needed) or `claude setup-token` under **Settings -> Model** ([Models guide](/docs/models/)).
+2. Connect your ChatGPT subscription (no Codex CLI install needed) or your Claude account under **Settings -> Model** ([Models guide](/docs/models/)).
 3. Point Cairn at your existing local Git folder or GitHub repo; each task still isolates in its own worktree and lands only after your merge approval.
 
 Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.

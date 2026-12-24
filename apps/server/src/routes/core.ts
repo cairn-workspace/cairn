@@ -14,6 +14,7 @@ import {
   type OwnerPasswordState,
   ownerPasswordSetBodySchema,
   ownerPasswordSignInBodySchema,
+  patchGitSettingsBodySchema,
   patchRoutingRuleBodySchema,
   patchUserBodySchema,
   patchWorkPolicyBodySchema,
@@ -53,6 +54,7 @@ import {
   startTeamStreamSession,
   streamSessionsOf,
 } from '../services/conversations/team-stream-session.js';
+import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { filterKnownSkillIds } from '../services/integrations/skills.js';
 import {
   AUTH_COOKIE,
@@ -66,11 +68,17 @@ import {
 } from '../services/machines/browser-session.js';
 import { createDesktopReleaseReader } from '../services/machines/desktop-release.js';
 import {
+  listTeamWorktrees,
+  requestRemoveMachineWorktree,
+  updateTeamGitSettings,
+} from '../services/machines/machine-worktrees.js';
+import {
   createPairedDevice,
   deviceStreamsOf,
   hasRoomForDevice,
   pairedDeviceExists,
   pairedDeviceIdOfToken,
+  revokePairedDevice,
 } from '../services/machines/paired-devices.js';
 import {
   handleDeliveryFailed,
@@ -226,6 +234,7 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json({ ...base, authenticated, passwordSet: hasOwnerPassword(ctx.homeDir) });
     })
     .post(OWNER_PASSWORD_PATH, zodJson(ownerPasswordSignInBodySchema), (c) => {
+      c.header('cache-control', 'no-store');
       if (ctx.authToken === null) return c.json({ error: 'sign-in is off on this server' }, 409);
       const body = c.req.valid('json');
       if (!hasOwnerPassword(ctx.homeDir)) {
@@ -242,6 +251,24 @@ export function createCoreRoutes(ctx: AppContext) {
         return c.json({ error: 'wrong password', code: 'wrong-password' }, 401);
       }
       passwordAttempts.clear(peer);
+      if (body.deviceName !== undefined) {
+        if (!hasRoomForDevice(ctx.db)) {
+          return c.json({ error: 'paired device limit reached' }, 409);
+        }
+        const created = createPairedDevice(ctx.db, { teamId: ctx.team.id, name: body.deviceName });
+        const session = issueBrowserSession(ctx.db, 'device', created.device.id);
+        setAuthCookie(
+          c,
+          session.token,
+          requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
+          session.expiresAt,
+        );
+        ctx.logger?.info(
+          { outcome: 'owner-device', deviceId: created.device.id, status: 201 },
+          'password sign-in',
+        );
+        return c.json({ token: created.token, deviceId: created.device.id }, 201);
+      }
       ctx.logger?.info({ outcome: 'owner', status: 204 }, 'password sign-in');
       const session = issueBrowserSession(ctx.db, 'external', null);
       setAuthCookie(
@@ -373,6 +400,10 @@ export function createCoreRoutes(ctx: AppContext) {
       if (c.req.query('all') === '1' && c.get('callerAuth') !== undefined) {
         revokeAllExternalBrowserSessions(ctx.db);
       }
+      const deviceId = pairedDeviceIdOf(c);
+      if (deviceId !== null && c.req.query('revokeDevice') === '1') {
+        revokePairedDevice(ctx.db, ctx.team.id, deviceId);
+      }
       clearAuthCookie(c, requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies));
       return c.body(null, 204);
     })
@@ -475,8 +506,7 @@ export function createCoreRoutes(ctx: AppContext) {
     .post('/api/server/host-migration/import', async (c) => {
       c.header('cache-control', 'no-store');
       const bytes = Buffer.from(await c.req.arrayBuffer());
-      const enrollRunnerName =
-        c.req.query('enrollRunnerName') ?? c.req.header('x-cairn-enroll-runner-name');
+      const enrollRunnerName = c.req.query('enrollRunnerName');
       const enrollRunnerHostKey = c.req.query('enrollRunnerHostKey') ?? undefined;
       const enrollRunnerOsPlatform = c.req.query('enrollRunnerOsPlatform') ?? undefined;
       const enrollRunner = enrollRunnerName
@@ -486,7 +516,10 @@ export function createCoreRoutes(ctx: AppContext) {
             ...(enrollRunnerOsPlatform ? { osPlatform: enrollRunnerOsPlatform } : {}),
           }
         : undefined;
-      const result = await importHostMigrationBundle(ctx, bytes, { enrollRunner });
+      const result = await importHostMigrationBundle(ctx, bytes, {
+        enrollRunner,
+        replaceExisting: c.req.query('replaceExisting') === '1',
+      });
       return c.json(result);
     })
     .post('/api/server/host-migration/move', zodJson(hostMigrationMoveBodySchema), async (c) => {
@@ -573,6 +606,27 @@ export function createCoreRoutes(ctx: AppContext) {
       if (!updated) throw new HttpError(404, `team ${id} not found`);
       return c.json(toTeamRecord(updated));
     })
+    .patch('/api/teams/:id/git-settings', zodJson(patchGitSettingsBodySchema), (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      return c.json(updateTeamGitSettings(ctx.db, id, c.req.valid('json')));
+    })
+    .get('/api/teams/:id/worktrees', (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      return c.json({ worktrees: listTeamWorktrees(ctx.db, id) });
+    })
+    .delete('/api/teams/:id/worktrees/:machineId/:worktreeId', async (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      const machineId = c.req.param('machineId');
+      const worktreeId = c.req.param('worktreeId');
+      return c.json(
+        await requestRemoveMachineWorktree(
+          { db: ctx.db, machineHub: ctx.machineHub },
+          id,
+          machineId,
+          worktreeId,
+        ),
+      );
+    })
     .get('/api/teams/:id/model-routing', conditionalGet(), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));
       return c.json(getModelRouting(ctx.db, id));
@@ -616,6 +670,7 @@ export function createCoreRoutes(ctx: AppContext) {
       const use = parseWith(routeUseSchema, c.req.param('use'), 'use');
       const body = c.req.valid('json');
       const saved = upsertRoutingRule(ctx.db, id, use, body);
+      if (use === 'coordinator') installMissingCoordinatorRuntime(ctx, id, saved.provider);
       return c.json(saved);
     })
     .patch('/api/teams/:id/work-policies/:use', zodJson(patchWorkPolicyBodySchema), (c) => {

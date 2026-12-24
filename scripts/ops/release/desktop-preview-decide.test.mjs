@@ -30,7 +30,6 @@ function makeSignedComment(version, file = 'Cairn.app.tar.gz') {
 
 test('channelReleaseTag parameterizes release channel cleanly', () => {
   assert.equal(channelReleaseTag('preview'), 'desktop-preview');
-  assert.equal(channelReleaseTag('stable'), 'desktop-stable');
   assert.equal(channelReleaseTag(''), 'desktop-preview');
 });
 
@@ -61,10 +60,10 @@ test('desktopBundleChanged skips when no bundle inputs changed', () => {
   const changed = desktopBundleChanged({
     baseSha,
     sha,
-    git: () => 'apps/tauri/src-tauri/src/updater.rs\n',
+    git: () => 'apps/server/src/index.ts\n',
   });
   assert.equal(changed.changed, true);
-  assert.deepEqual(changed.files, ['apps/tauri/src-tauri/src/updater.rs']);
+  assert.deepEqual(changed.files, ['apps/server/src/index.ts']);
 });
 
 test('decideDesktopPreview requires green CI and bundle changes unless forced', () => {
@@ -142,8 +141,8 @@ test('selectGreenCandidate passes sha and repo to release-gate evaluate', () => 
         conclusion: 'success',
         head_sha: sha,
         repository: repo,
-        event: 'push',
-        head_branch: 'main',
+        event: 'merge_group',
+        head_branch: 'gh-readonly-queue/main/pr-1-aaaa',
       },
       jobs: [{ name: 'check', conclusion: 'success' }],
     }),
@@ -281,15 +280,6 @@ test('mergeUpdaterManifest preserves same-version windows-x86_64 when macOS upda
   });
   assert.ok(merged.platforms['windows-x86_64']);
   assert.ok(merged.platforms['darwin-aarch64']);
-});
-
-test('desktopBundleChanged triggers on tauri-win-build.yml changes', () => {
-  const changed = desktopBundleChanged({
-    baseSha: '1'.repeat(40),
-    sha: '2'.repeat(40),
-    git: () => '.github/workflows/tauri-win-build.yml\n',
-  });
-  assert.equal(changed.changed, true);
 });
 
 test('extractPublishedSha isolates per-platform SHA so macOS publish does not block Windows', () => {

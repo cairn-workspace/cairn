@@ -7,6 +7,7 @@ import {
   PAIRING_CODE_TTL_MS,
   type PairedDevice,
 } from '@cairn/shared';
+import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
 import { and, asc, count, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { Db } from '../../db/client.js';
@@ -238,13 +239,32 @@ export function pairFromGrant(
 }
 
 export function redeemPairingGrant(db: Db, code: string, now = nowMs()): boolean {
+  const providedHash = Buffer.from(hashCredential(code), 'hex');
+  const active = db
+    .select({ id: pairingGrant.id, codeHash: pairingGrant.codeHash })
+    .from(pairingGrant)
+    .where(
+      and(
+        isNull(pairingGrant.revokedAt),
+        isNull(pairingGrant.redeemedAt),
+        gt(pairingGrant.expiresAt, now),
+      ),
+    )
+    .all();
+  let matchedId: string | null = null;
+  for (const row of active) {
+    if (timingSafeBytesEqual(Buffer.from(row.codeHash, 'hex'), providedHash)) {
+      matchedId = row.id;
+    }
+  }
+  if (matchedId === null) return false;
   return (
     db
       .update(pairingGrant)
       .set({ redeemedAt: now })
       .where(
         and(
-          eq(pairingGrant.codeHash, hashCredential(code)),
+          eq(pairingGrant.id, matchedId),
           isNull(pairingGrant.revokedAt),
           isNull(pairingGrant.redeemedAt),
           gt(pairingGrant.expiresAt, now),

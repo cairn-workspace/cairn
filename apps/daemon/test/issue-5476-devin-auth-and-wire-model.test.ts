@@ -126,11 +126,19 @@ describe('issue #5476: Devin unreadable credentials failover & canonical ACP wir
     const home = makeTempHome();
     const codexStub: RunnerAccountRuntime = makeRuntime({
       installation: async () => CLI_INSTALL,
-      authStatus: async () => ({
-        kind: 'logged_in',
-        source: 'cli',
-        account: { email: 'user@example.com' },
-      }),
+      authStatus: async (_inst, opts) => {
+        const codexHome = opts?.env?.CODEX_HOME ?? '';
+        const email = codexHome.includes('acct_slow')
+          ? 'slow@example.com'
+          : codexHome.includes('acct_revoked')
+            ? 'revoked@example.com'
+            : 'ok@example.com';
+        return {
+          kind: 'logged_in',
+          source: 'cli',
+          account: { email },
+        };
+      },
       listModels: async (_inst, opts) => {
         const codexHome = opts?.env?.CODEX_HOME ?? '';
         if (codexHome.includes('acct_revoked')) {
@@ -221,10 +229,15 @@ describe('issue #5476: Devin unreadable credentials failover & canonical ACP wir
             account: { email: 'expired@example.com', expiresAt: expiredAt as UtcInstant },
           };
         }
+        const email = xdg.includes('acct_second')
+          ? 'second@example.com'
+          : xdg.includes('acct_paused')
+            ? 'paused@example.com'
+            : 'first@example.com';
         return {
           kind: 'logged_in',
           source: 'devin auth status',
-          account: { email: 'ok@example.com' },
+          account: { email },
         };
       },
       listModels: async () => ({

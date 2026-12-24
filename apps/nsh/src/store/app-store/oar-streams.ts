@@ -1,0 +1,450 @@
+import { phrase } from "../../lib/phrase";
+import { latestStep } from "../../lib/trace-text";
+import { traceLocale, errorText } from "./state";
+import { showToast } from "../../lib/toast";
+import { childrenOf, type ChildSession } from "../../lib/work-trace";
+import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
+import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, handoffOarSession, sendOarInput, withdrawOarInput } from "../../api/cairn-client";
+import { batch, computed, signal } from "nsh";
+import type { HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
+import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
+import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
+
+interface FollowedSession {
+  sessionId: string;
+  hostUrl: string;
+  close: () => void;
+}
+
+let recordRequest = 0;
+
+let workerSessionId: string | null = null;
+
+let workerStream: FollowedSession | null = null;
+
+let helperStream: { close: () => void } | null = null;
+
+let helperRequest: symbol | null = null;
+
+let childrenTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function closeWorkerStream() {
+  workerStream?.close();
+  workerStream = null;
+  oarReconnecting.set(false);
+  currentOarSession.set(null);
+}
+
+export function closeHelper() {
+  helperStream?.close();
+  helperStream = null;
+  helperView.set(null);
+}
+
+export function scheduleChildrenRefresh(host: HostConfig) {
+  if (childrenTimer) return;
+  childrenTimer = setTimeout(() => {
+    childrenTimer = null;
+    const parent = currentTodo()?.oarSessionId;
+    if (parent && activeView().kind === "worker") void loadChildren(host, parent, recordRequest, true);
+  }, 1500);
+}
+
+export async function inspectHelper(session: ChildSession) {
+  const host = hostConfig();
+  if (
+    !host ||
+    session.kind !== "helper" ||
+    !session.parentSessionId ||
+    session.parentSessionId !== currentTodo()?.oarSessionId
+  )
+    return;
+  closeHelper();
+  const request = Symbol(session.id);
+  helperRequest = request;
+  helperView.set({ session, records: [], loading: true });
+  const update = (patch: Partial<NonNullable<ReturnType<typeof helperView>>>) => {
+    const view = helperView();
+    if (view && helperRequest === request) helperView.set({ ...view, ...patch });
+  };
+  try {
+    const data = await fetchOarRecords(host, session.id, 200);
+    if (!helperView() || helperRequest !== request) return;
+    update({ loading: false, records: data.records });
+    const stream = openRecordStream(host, session.id, newestSeq(data), {
+      onRecords: (records) => {
+        update({ records: mergeRecords(helperView()?.records ?? [], records) });
+        if (changesSessionStatus(records)) scheduleChildrenRefresh(host);
+      },
+      onReconnecting: (reconnecting) => {
+        update({ reconnecting });
+        if (!reconnecting) scheduleChildrenRefresh(host);
+      },
+      onExpired: () => {
+        const view = helperView();
+        if (view && helperRequest === request) void inspectHelper(view.session);
+      },
+    });
+    helperStream = stream;
+  } catch {
+    update({ loading: false, error: "读取助手会话失败" });
+  }
+}
+
+function newestSeq(page: { records: OarStreamRecord[]; latestGlobalSeq: number }) {
+  return Math.max(page.latestGlobalSeq, page.records.at(-1)?.globalSeq ?? 0);
+}
+
+function dropEchoedInputs(records: OarStreamRecord[]) {
+  const echoed = new Set(records.map((r) => r.payload?.clientMessageId));
+  if (pendingInputs().some((p) => echoed.has(p.id)))
+    pendingInputs.update((prev) => prev.filter((p) => !echoed.has(p.id)));
+  const session = currentOarSession();
+  if (session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))) {
+    currentOarSession.set({
+      ...session,
+      queuedInputs: session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)),
+    });
+  }
+}
+
+export function refreshCurrentOarSession(host: HostConfig) {
+  const activeSid = currentTodo()?.oarSessionId;
+  if (!activeSid || activeView().kind !== "worker") return;
+  void fetchOarSession(host, activeSid)
+    .then((session) => {
+      if (session && currentTodo()?.oarSessionId === activeSid) currentOarSession.set(session);
+    })
+    .catch(() => {});
+}
+
+function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
+  const agents = new Map(nativeAgents().map((path) => [path.join("\n"), path]));
+  for (const r of records) {
+    const path = r.payload?.agentPath;
+    if (Array.isArray(path) && path.length > 0) agents.set(path.join("\n"), path.map(String));
+  }
+  batch(() => {
+    oarRecords.update((prev) => mergeRecords(prev, records));
+    if (agents.size !== nativeAgents().length) nativeAgents.set([...agents.values()]);
+    dropEchoedInputs(records);
+  });
+  if (changesSessionStatus(records)) {
+    scheduleChildrenRefresh(host);
+    const activeSid = currentTodo()?.oarSessionId;
+    if (activeSid) {
+      void fetchOarSession(host, activeSid)
+        .then((session) => {
+          if (session && currentTodo()?.oarSessionId === activeSid) currentOarSession.set(session);
+        })
+        .catch(() => {});
+    }
+  }
+}
+
+export async function loadWorkerRecords(host: HostConfig, id: string) {
+  const request = ++recordRequest;
+  if (workerStream && (workerStream.sessionId !== id || workerStream.hostUrl !== host.url))
+    closeWorkerStream();
+  if (workerSessionId !== id) {
+    oarRecords.set([]);
+    currentOarSession.set(null);
+  }
+  workerSessionId = id;
+  void loadChildren(host, id, request);
+  oarLoading.set(oarRecords().length === 0);
+  oarError.set(null);
+  try {
+    const [res, sessionMeta] = await Promise.all([
+      fetchOarRecords(host, id, 200),
+      fetchOarSession(host, id).catch(() => null),
+    ]);
+    if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
+    if (sessionMeta) currentOarSession.set(sessionMeta);
+    batch(() => {
+      nativeAgents.set(res.nativeAgents);
+      oarRecords.set(joinNewestPage(oarRecords(), res.records));
+      dropEchoedInputs(res.records);
+    });
+    if (workerStream) return;
+    const stream = openRecordStream(host, id, newestSeq(res), {
+      onRecords: (records) => receiveWorkerRecords(host, records),
+      onReconnecting: (reconnecting) => oarReconnecting.set(reconnecting),
+      onExpired: () => {
+        workerStream = null;
+        oarRecords.set([]);
+        void loadWorkerRecords(host, id);
+      },
+    });
+    workerStream = { sessionId: id, hostUrl: host.url, close: stream.close };
+  } catch (err) {
+    if (request === recordRequest) oarError.set(errorText(err));
+  } finally {
+    if (request === recordRequest) oarLoading.set(false);
+  }
+}
+
+const coordinatorSessions = signal<OarStreamRecord[][]>([]);
+
+export const coordinatorRecords = computed(() => coordinatorSessions().flat());
+
+let coordinatorStream: (FollowedSession & { threadId: string }) | null = null;
+
+let coordinatorRequest = 0;
+
+const COORDINATOR_HISTORY_READS = 6;
+
+export function closeCoordinatorStream() {
+  coordinatorRequest++;
+  coordinatorStream?.close();
+  coordinatorStream = null;
+  coordinatorSessions.set([]);
+}
+
+function followCoordinatorSession(host: HostConfig, threadId: string, sessionId: string, afterSeq: number) {
+  coordinatorStream?.close();
+  const stream = openRecordStream(host, sessionId, afterSeq, {
+    onRecords: (records) =>
+      coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]),
+    onReconnecting: () => {},
+    onExpired: () => {
+      closeCoordinatorStream();
+      void loadCoordinatorRecords(host, threadId);
+    },
+  });
+  coordinatorStream = { threadId, sessionId, hostUrl: host.url, close: stream.close };
+}
+
+export async function loadCoordinatorRecords(host: HostConfig, threadId: string) {
+  const request = ++coordinatorRequest;
+  const stale = () => request !== coordinatorRequest || currentConversationId() !== threadId;
+  try {
+    const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(host, "/api/oar/sessions?kind=coordinator&limit=1000");
+    if (stale() || !Array.isArray(sessions)) return;
+    const own = sessions.filter((s) => s.parentChiefThreadId === threadId);
+    const newest = own[0];
+    if (!newest || newest.id === coordinatorStream?.sessionId) return;
+    const oldestMessage = Math.min(...messages().map((m) => new Date(m.createdAt ?? Date.now()).getTime()));
+    const loaded: OarStreamRecord[][] = [];
+    let latest = 0;
+    let reads = 0;
+    for (const session of own) {
+      let page = await fetchOarRecords(host, session.id);
+      if (stale()) return;
+      if (session === newest) latest = newestSeq(page);
+      let records = page.records;
+      reads++;
+      while (reads < COORDINATOR_HISTORY_READS && records[0] && records[0].globalSeq > 1 && records[0].at > oldestMessage) {
+        page = await fetchOarRecords(host, session.id, undefined, records[0].globalSeq);
+        if (stale()) return;
+        if (page.records.length === 0) break;
+        records = mergeRecords(page.records, records);
+        reads++;
+      }
+      loaded.unshift(records);
+      if (reads >= COORDINATOR_HISTORY_READS || (records[0] && records[0].at <= oldestMessage)) break;
+    }
+    coordinatorSessions.set(loaded);
+    followCoordinatorSession(host, threadId, newest.id, latest);
+  } catch {
+    if (!stale()) showToast("读取主对话的步骤失败");
+  }
+}
+
+async function loadChildren(host: HostConfig, parent: string, request: number, quiet = false) {
+  try {
+    const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
+      host,
+      "/api/oar/sessions?kind=helper&limit=1000",
+    );
+    if (recordRequest !== request || currentTodo()?.oarSessionId !== parent || !Array.isArray(sessions))
+      return;
+    const children = childrenOf(parent, sessions);
+    helperSessions.set(children);
+    const view = helperView();
+    const session = children.find((s) => s.id === view?.session.id);
+    if (view && session && session.status !== view.session.status) helperView.set({ ...view, session });
+  } catch {
+    if (!quiet && recordRequest === request && currentTodo()?.oarSessionId === parent)
+      showToast("读取助手列表失败");
+  }
+}
+
+let handoffSessionId: string | null = null;
+
+let handoffRequest = 0;
+
+export function resetHandoffState() {
+  handoffRequest += 1;
+  handoffSessionId = null;
+  batch(() => {
+    handoffTargets.set([]);
+    handoffTargetsLoading.set(false);
+    handoffTargetsError.set(null);
+    handoffBusyMachineId.set(null);
+    handoffError.set(null);
+  });
+}
+
+export async function loadHandoffTargets(sessionId: string, offlineMachineId?: string | null) {
+  const host = hostConfig();
+  if (!host || !sessionId) return;
+  const request = ++handoffRequest;
+  const switchedSession = handoffSessionId !== sessionId;
+  handoffSessionId = sessionId;
+  batch(() => {
+    if (switchedSession) {
+      handoffTargets.set([]);
+      handoffError.set(null);
+      handoffBusyMachineId.set(null);
+    }
+    handoffTargetsLoading.set(true);
+    handoffTargetsError.set(null);
+  });
+  try {
+    const raw = await fetchOarHandoffTargets(host, sessionId);
+    if (request !== handoffRequest || handoffSessionId !== sessionId) return;
+    handoffTargets.set(normalizeHandoffTargets(raw, offlineMachineId));
+  } catch (err) {
+    if (request !== handoffRequest || handoffSessionId !== sessionId) return;
+    handoffTargetsError.set(
+      `读取可用执行机失败：${errorText(err)}`,
+    );
+  } finally {
+    if (request === handoffRequest) handoffTargetsLoading.set(false);
+  }
+}
+
+export async function runMachineHandoff(
+  sessionId: string,
+  target: OarHandoffTarget,
+): Promise<boolean> {
+  const host = hostConfig();
+  if (!host || !sessionId || handoffBusyMachineId() !== null) return false;
+  handoffBusyMachineId.set(target.machineId);
+  handoffError.set(null);
+  try {
+    await handoffOarSession(host, sessionId, { machineId: target.machineId });
+    handoffBusyMachineId.set(null);
+    showToast(phrase`已换到 ${target.name} 继续`);
+    await sessionBridge.refreshBootstrapQuiet();
+    if (currentTodo()?.oarSessionId === sessionId) {
+      await loadWorkerRecords(host, sessionId);
+    }
+    return true;
+  } catch (err) {
+    const message = formatHandoffError(target.name, err);
+    handoffBusyMachineId.set(null);
+    handoffError.set(message);
+    showToast(message);
+    void loadHandoffTargets(sessionId, currentTodo()?.execution?.machineId);
+    return false;
+  }
+}
+
+export const hasEarlierRecords = () => (oarRecords()[0]?.globalSeq ?? 1) > 1;
+
+export async function loadEarlierRecords() {
+  const host = hostConfig();
+  const id = workerSessionId;
+  const first = oarRecords()[0]?.globalSeq ?? 1;
+  if (!host || !id || first <= 1 || earlierLoading()) return;
+  earlierLoading.set(true);
+  try {
+    const page = await fetchOarRecords(host, id, 200, first);
+    if (workerSessionId === id && oarRecords()[0]?.globalSeq === first)
+      oarRecords.update((prev) => mergeRecords(page.records, prev));
+  } catch {
+    showToast("读取更早的记录失败，请重试");
+  } finally {
+    earlierLoading.set(false);
+  }
+}
+
+export function getWorkerSessionId(): string | null {
+  return workerSessionId;
+}
+
+export function resetWorkerRecordState() {
+  recordRequest++;
+  workerSessionId = null;
+}
+
+export const taskSteps = signal<Record<string, string>>({});
+const taskStreams = new Map<string, () => void>();
+const TASK_STEP_RECORDS = 60;
+
+export function followTaskSteps(sessionIds: string[]) {
+  const host = hostConfig();
+  const wanted = new Set(host ? sessionIds : []);
+  for (const [id, close] of taskStreams) {
+    if (wanted.has(id)) continue;
+    close();
+    taskStreams.delete(id);
+  }
+  if (!host) return;
+  for (const id of wanted) if (!taskStreams.has(id)) void followTaskStep(host, id);
+}
+
+async function followTaskStep(host: HostConfig, id: string) {
+  let records: OarStreamRecord[] = [];
+  let closed = false;
+  let stream: { close: () => void } | null = null;
+  const close = () => {
+    closed = true;
+    stream?.close();
+  };
+  const receive = (fresh: OarStreamRecord[]) => {
+    records = mergeRecords(records, fresh).slice(-TASK_STEP_RECORDS);
+    const step = latestStep(records, traceLocale());
+    if (step && taskSteps()[id] !== step) taskSteps.update((all) => ({ ...all, [id]: step }));
+  };
+  taskStreams.set(id, close);
+  try {
+    const page = await fetchOarRecords(host, id, TASK_STEP_RECORDS);
+    if (closed) return;
+    receive(page.records);
+    stream = openRecordStream(host, id, newestSeq(page), {
+      onRecords: receive,
+      onReconnecting: () => {},
+      onExpired: () => void followTaskStep(host, id),
+    });
+  } catch {
+    if (taskStreams.get(id) === close) taskStreams.delete(id);
+  }
+}
+
+export function patchCurrentOarQueued(sessionId: string, updater: (items: OarQueuedInput[]) => OarQueuedInput[]) {
+  currentOarSession.update((cur) => {
+    if (!cur || cur.id !== sessionId) return cur;
+    return { ...cur, queuedInputs: updater(cur.queuedInputs ?? []) };
+  });
+}
+
+export async function sendQueuedOarInput(sessionId: string, item: Pick<OarQueuedInput, "clientMessageId" | "text">): Promise<void> {
+  const host = hostConfig();
+  if (!host) return;
+  patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== item.clientMessageId));
+  pendingInputs.update((prev) =>
+    prev.some((p) => p.id === item.clientMessageId) ? prev : [...prev, { sessionId, id: item.clientMessageId, text: item.text }],
+  );
+  try {
+    await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
+  } catch (err) {
+    pendingInputs.update((prev) => prev.filter((p) => p.id !== item.clientMessageId));
+    showToast(`发送失败：${errorText(err)}`);
+  }
+  refreshCurrentOarSession(host);
+}
+
+export async function withdrawQueuedOarInput(sessionId: string, clientMessageId: string): Promise<void> {
+  const host = hostConfig();
+  if (!host) return;
+  patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== clientMessageId));
+  try {
+    await withdrawOarInput(host, sessionId, clientMessageId);
+  } catch (err) {
+    showToast(`撤回失败：${errorText(err)}`);
+  }
+  refreshCurrentOarSession(host);
+}

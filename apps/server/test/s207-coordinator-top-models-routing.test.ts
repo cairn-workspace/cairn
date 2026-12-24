@@ -5,11 +5,8 @@ import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import {
-  admitOrQueueHelper,
-  COORDINATOR_HELPER_BOUNDARY_NOTE,
-} from '../src/services/oar/hierarchical-workers.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../src/services/oar/hierarchical-workers.js';
 import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
 import { markModelDead } from '../src/services/providers/model-liveness.js';
 import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
@@ -167,51 +164,9 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     expect(COORDINATOR_HELPER_BOUNDARY_NOTE).not.toContain('list_profiles');
   });
 
-  it('folds metered API-key approval into team_top_models membership and retires agent-profiles routes', async () => {
+  it('has no agent-profiles route', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-
-    writeTopModels(s.db, s.team.id, [
-      { provider: 'openrouter', modelId: 'qwen-3-coder', thinkingLevel: null },
-    ]);
-
-    const runnerId = insertMachine(s, { name: 'm-1' });
-    const store = oarStreamStoreOf(s.ctx);
-    const parent = await store.createSessionIfAbsent({
-      teamId: s.team.id,
-      kind: 'worker',
-      runtime: 'pi',
-      machineId: runnerId,
-    });
-
-    const unlisted = admitOrQueueHelper(s.db, {
-      teamId: s.team.id,
-      parentSessionId: parent.session.id,
-      machineId: runnerId,
-      runtime: 'pi',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: true,
-      meteredApproved: false,
-      model: 'openai/gpt-5',
-    });
-    expect(unlisted.outcome).toBe('rejected');
-    if (unlisted.outcome === 'rejected') {
-      expect(unlisted.code).toBe('needs_owner');
-    }
-
-    const listed = admitOrQueueHelper(s.db, {
-      teamId: s.team.id,
-      parentSessionId: parent.session.id,
-      machineId: runnerId,
-      runtime: 'pi',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: true,
-      meteredApproved: false,
-      model: 'openrouter/qwen-3-coder',
-    });
-    expect(listed.outcome).toBe('admitted');
 
     const routeRes = await s.app.request(`/api/teams/${s.team.id}/agent-profiles`, {
       method: 'GET',

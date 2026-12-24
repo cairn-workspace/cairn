@@ -8,7 +8,14 @@ import type {
   StreamViewCheckpoint,
   TaskShip,
 } from '@cairn/shared';
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 import { project, team } from './core.js';
 import { epochMs, json } from './helpers.js';
 import { machine } from './machines.js';
@@ -87,6 +94,14 @@ export const streamCheckpoint = sqliteTable(
   ],
 );
 
+export const PENDING_FOLLOWUP_STATES = [
+  'queued_offline',
+  'queued_turn',
+  'relayed',
+  'resuming',
+] as const;
+export type FollowupState = (typeof PENDING_FOLLOWUP_STATES)[number] | 'delivered';
+
 export const oarSessionFollowup = sqliteTable(
   'oar_session_followup',
   {
@@ -96,7 +111,7 @@ export const oarSessionFollowup = sqliteTable(
     machineId: text('machine_id').notNull(),
     clientMessageId: text('client_message_id').notNull(),
     text: text('text').notNull(),
-    state: text('state').$type<'queued_offline' | 'relayed' | 'resuming' | 'delivered'>().notNull(),
+    state: text('state').$type<FollowupState>().notNull(),
     targetEpoch: integer('target_epoch'),
     userRecordEmitted: integer('user_record_emitted').notNull().default(0),
     failureStreak: integer('failure_streak').notNull().default(0),
@@ -141,5 +156,25 @@ export const helperReport = sqliteTable(
   (t) => [
     uniqueIndex('helper_report_helper_turn_idx').on(t.helperSessionId, t.turn),
     index('helper_report_parent_delivery_idx').on(t.parentSessionId, t.deliveryState),
+  ],
+);
+
+export const workerUsageMinute = sqliteTable(
+  'worker_usage_minute',
+  {
+    sessionId: text('sessionId')
+      .notNull()
+      .references(() => session.id, { onDelete: 'cascade' }),
+    model: text('model').notNull(),
+    accountId: text('accountId').notNull(),
+    minuteAt: epochMs('minuteAt').notNull(),
+    input: integer('input').notNull(),
+    output: integer('output').notNull(),
+    cacheRead: integer('cacheRead').notNull(),
+    cacheWrite: integer('cacheWrite').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sessionId, t.model, t.accountId, t.minuteAt] }),
+    index('worker_usage_minute_at_idx').on(t.minuteAt),
   ],
 );

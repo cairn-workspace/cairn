@@ -155,23 +155,43 @@ describe('ACP platform helpers, Windows shim unwrapping, and Doubao auto-detecti
 
   test('resolves effective ACP agents with Doubao auto-detection, config overrides, and disabled presets', async () => {
     const home = makeTempDir('cairn-acp-autodetect-');
-    const binDir = join(home, 'bin');
+    const userBin = join(home, 'user-bin');
+    mkdirSync(userBin, { recursive: true });
+    writeFileSync(join(userBin, 'doubao'), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(userBin, 'doubao'), 0o755);
+    const binDir = join(home, '.local', 'bin');
+    const configFile = acpConfigPath(home);
+
+    expect(
+      resolveEffectiveAcpAgents(loadAcpConfig(configFile), {
+        platform: 'linux',
+        env: { PATH: userBin },
+        homeDir: home,
+      }),
+    ).toEqual([
+      {
+        id: 'doubao',
+        name: '豆包 (Doubao)',
+        command: join(userBin, 'doubao'),
+        args: ['acp', 'serve'],
+        source: 'auto',
+      },
+    ]);
+
     mkdirSync(binDir, { recursive: true });
     const doubaoBin = join(binDir, 'doubao');
     writeFileSync(doubaoBin, '#!/bin/sh\nexit 0\n');
     chmodSync(doubaoBin, 0o755);
-    const configFile = acpConfigPath(home);
-
     const detected = resolveEffectiveAcpAgents(loadAcpConfig(configFile), {
       platform: 'linux',
-      env: { PATH: binDir },
+      env: { PATH: userBin },
       homeDir: home,
     });
     expect(detected).toEqual([
       {
         id: 'doubao',
         name: '豆包 (Doubao)',
-        command: 'doubao',
+        command: doubaoBin,
         args: ['acp', 'serve'],
         source: 'auto',
       },
@@ -222,5 +242,40 @@ describe('ACP platform helpers, Windows shim unwrapping, and Doubao auto-detecti
     const onExited = once(child, 'exit');
     await terminateChildProcessTree(child, 1000, { platform: process.platform, onExited });
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+  });
+
+  test('auto-detects Kiro CLI (kiro-cli acp) when installed in standard CLI directories', () => {
+    const home = makeTempDir('cairn-kiro-autodetect-');
+    const binDir = join(home, '.local', 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const kiroBin = join(binDir, 'kiro-cli');
+    writeFileSync(kiroBin, '#!/bin/sh\nexit 0\n');
+    chmodSync(kiroBin, 0o755);
+    const configFile = acpConfigPath(home);
+
+    const detected = resolveEffectiveAcpAgents(loadAcpConfig(configFile), {
+      platform: 'linux',
+      env: { PATH: '' },
+      homeDir: home,
+    });
+    expect(detected).toEqual([
+      {
+        id: 'kiro',
+        name: 'Kiro CLI',
+        command: 'kiro-cli',
+        args: ['acp'],
+        source: 'auto',
+      },
+    ]);
+
+    removeAcpAgent(configFile, 'kiro');
+    expect(loadAcpConfig(configFile).disabledPresetIds).toContain('kiro');
+    expect(
+      resolveEffectiveAcpAgents(loadAcpConfig(configFile), {
+        platform: 'linux',
+        env: { PATH: '' },
+        homeDir: home,
+      }),
+    ).toEqual([]);
   });
 });

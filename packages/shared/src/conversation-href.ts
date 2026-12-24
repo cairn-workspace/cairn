@@ -1,14 +1,14 @@
 import { isChiefConversationId } from './records/chief.js';
 
-/**
- * Relative `/app` deep link for a live conversation (`chief-*` -> `?chief=`,
- * non-chief thread -> `?thread=`), matching `apps/web/src/api/notification-display.ts`
- * and `apps/web/src/chief/chief-root.tsx`.
- */
-export function conversationAppHref(entityId: string): string {
-  return isChiefConversationId(entityId)
-    ? `/app?chief=${encodeURIComponent(entityId)}`
-    : `/app?thread=${encodeURIComponent(entityId)}`;
+export function conversationAppHref(entityId: string, projectId?: string | null): string {
+  if (isChiefConversationId(entityId)) {
+    return `/app?chief=${encodeURIComponent(entityId)}`;
+  }
+  const encodedThread = encodeURIComponent(entityId);
+  if (typeof projectId === 'string' && projectId.trim() !== '') {
+    return `/app?project=${encodeURIComponent(projectId)}&thread=${encodedThread}`;
+  }
+  return `/app?thread=${encodedThread}`;
 }
 
 /**

@@ -1,6 +1,6 @@
 # Mac app signing certificate
 
-Every Mac release is signed with one self-signed code-signing certificate that Cairn owns. It is not an Apple certificate: there is no Developer ID, no notarization and no hardened runtime, so Gatekeeper still asks before the first launch. Its purpose is a stable designated requirement, `identifier "io.github.xiechimon.cairn" and certificate leaf = H"<fingerprint>"` (macOS may write `root` for a self-signed certificate). macOS ties Accessibility and Screen Recording grants to that requirement, so they survive updates. An ad-hoc signature's requirement is the build's cdhash, so every update drops them.
+Every Mac release is signed with one self-signed code-signing certificate that Cairn owns. It is not an Apple certificate: there is no Developer ID, no notarization and no hardened runtime, so Gatekeeper still asks before the first launch. Its purpose is a stable designated requirement, `identifier "dev.cairn.nsh" and certificate leaf = H"<fingerprint>"` (macOS may write `root` for a self-signed certificate). macOS ties microphone, speech recognition, Accessibility and Screen Recording grants to that requirement, so they survive updates. An ad-hoc signature's requirement is the build's cdhash, so every update drops them.
 
 | Item | Value |
 |---|---|
@@ -14,20 +14,17 @@ Every Mac release is signed with one self-signed code-signing certificate that C
 
 | Copy | Location | Who can read it |
 |---|---|---|
-| Public certificate | Historically committed in the retired Electron desktop package | anyone; it holds no key |
+| Public certificate | `scripts/release/signing/cairn-mac-self-signed.crt` | anyone; it holds no key |
 | Private key, certificate, PKCS#12 and its password | `~/.config/cairn/desktop-signing-20261127/` on the owner's MacBook and Mac mini: the directory is mode 0700, every file 0600 (`signing.key.pem`, `signing.cert.pem`, `signing.p12`, `p12-password`, `openssl.cnf`) | the owner's local accounts on those two Macs |
-| CI | GitHub environment `desktop-release`, secrets `MAC_SIGNING_P12_BASE64` (the base64 PKCS#12) and `MAC_SIGNING_P12_PASSWORD`. The environment admits deployments from `main` only, and only the `release` job of `desktop-release.yml` names it | release runs on `main`; GitHub secrets cannot be read back |
+| CI | GitHub environment `desktop-release`, secrets `MAC_SIGNING_P12_BASE64` (the base64 PKCS#12) and `MAC_SIGNING_P12_PASSWORD`. The environment admits deployments from `main` only, and only the jobs of `nsh-build.yml` and `nsh-canary.yml` name it | release runs on `main`; GitHub secrets cannot be read back |
 
 The repository ignores `*.pem` and `*.key`, which is why the public certificate is committed as `.crt`. Never commit anything from `~/.config/cairn/desktop-signing-*/`.
 
-Pull requests never see the key. Release signing uses the PKCS#12 stored in GitHub environment secrets (for the Tauri 2 desktop build in `apps/tauri/`). The trust boundary is the signing job: every later step in it can use the unlocked keychain, and `security import` takes the PKCS#12 password as a process argument on the runner. So the job runs only code from `main`, and the decoded PKCS#12 and password files are removed when the import step exits, whether it succeeds or not.
+Pull requests never see the key. `nsh-build.yml` and `nsh-canary.yml` import the PKCS#12 from the environment secrets with `scripts/release/signing/import-signing-identity.sh`, and `scripts/release/nsh-bundle-local-host.mjs` signs the finished app with it; without `CAIRN_MAC_SIGN_IDENTITY` (a local build) that signature is ad hoc. The trust boundary is the signing job: every later step in it can use the unlocked keychain, and `security import` takes the PKCS#12 password as a process argument on the runner. So the job runs only code from `main`, and the decoded PKCS#12 and password files are removed when the import step exits, whether it succeeds or not.
 
 ## What the updater accepts
 
-The updater verifies the staged app against the pinned signing certificate and bundle identifier rather than trusting an arbitrary ad-hoc signature.
-
-- A locally built or ad-hoc copy, so one this certificate did not sign, updates only to an official release. That first update installs an officially signed build, and every later one passes normally.
-- Rotating the certificate needs a manual install for clients pinned to the old certificate, because they refuse a build signed with the new certificate.
+The app installs an update whose manifest is signed with the updater key in `apps/nsh/nsh.json`; it does not look at the Mac certificate. Rotating the certificate therefore reaches installed apps by itself, and macOS asks for each permission once more.
 
 ## Backup
 
@@ -42,7 +39,7 @@ Holding the directory on both owner machines is the backup; there is no separate
 
 ## Losing it or leaking it
 
-- **Lost key, no backup:** make a new certificate and rotate (below). Users whose updater still pins the old certificate install the new build from the official GitHub release page by hand and grant Accessibility and Screen Recording again.
+- **Lost key, no backup:** make a new certificate and rotate (below). Users grant the permissions again after that update.
 - **Leaked key:** anyone holding it can sign a binary that macOS treats as Cairn for those grants. The key alone cannot push an update: the updater installs only a zip whose SHA-256 matches the manifest in this repository's latest GitHub release. An attacker still has to get the binary onto the Mac and run it. Rotating does **not** revoke the old identity: there is no revocation for a self-signed certificate, and a Mac keeps its old grants until they are removed on that Mac. Follow the compromise steps below.
 
 ## Compromise
@@ -50,7 +47,7 @@ Holding the directory on both owner machines is the backup; there is no separate
 1. Rotate (below) and delete the two old secrets, then publish a release signed with the new certificate.
 2. Tell users that the old Cairn certificate leaked and what to do on each Mac:
    1. Update Cairn from the GitHub release page, not from a file someone sent them.
-   2. In `System Settings > Privacy & Security`, remove Cairn from Accessibility and Screen Recording with the minus button. `tccutil reset Accessibility io.github.xiechimon.cairn` and `tccutil reset ScreenCapture io.github.xiechimon.cairn` do the same from a terminal.
+   2. In `System Settings > Privacy & Security`, remove Cairn from Accessibility and Screen Recording with the minus button. `tccutil reset All dev.cairn.nsh` do the same from a terminal.
    3. Open the new Cairn and grant both again, only to it.
 3. Until a Mac has done step 2, a binary signed with the leaked key still gets that Mac's Cairn grants. Say so in the notice.
 
@@ -62,7 +59,7 @@ Holding the directory on both owner machines is the backup; there is no separate
    base64 < signing.p12 | tr -d '\n' | gh secret set MAC_SIGNING_P12_BASE64 --repo xiechimon/cairn --env desktop-release
    gh secret set MAC_SIGNING_P12_PASSWORD --repo xiechimon/cairn --env desktop-release < p12-password
    ```
-3. In one PR, update the pinned public certificate/fingerprint in `apps/tauri/` and in this file. Releases fail their signature check until the secrets and the committed certificate match.
+3. In one PR, replace `scripts/release/signing/cairn-mac-self-signed.crt` and the fingerprint in this file. Releases fail their signature check until the secrets and the committed certificate match.
 4. Make a new backup and move the old directory out of the way.
 
 ## Checking an installed app
@@ -71,4 +68,4 @@ Holding the directory on both owner machines is the backup; there is no separate
 codesign -d -r- /Applications/Cairn.app
 ```
 
-The `designated =>` line must name `io.github.xiechimon.cairn` and the fingerprint above.
+The `designated =>` line must name `dev.cairn.nsh` and the fingerprint above.

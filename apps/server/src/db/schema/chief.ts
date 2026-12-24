@@ -131,6 +131,7 @@ export const chiefTurnUsage = sqliteTable(
     stepId: text('stepId').notNull(),
     threadId: text('threadId').notNull(),
     model: text('model').notNull(),
+    accountId: text('accountId').notNull().default(''),
     input: integer('input').notNull().default(0),
     output: integer('output').notNull().default(0),
     cacheRead: integer('cacheRead').notNull().default(0),
@@ -144,9 +145,10 @@ export const chiefTurnUsage = sqliteTable(
     firstReportAt: epochMs('firstReportAt').notNull().default(0),
   },
   (t) => [
-    primaryKey({ columns: [t.stepId, t.model] }),
+    primaryKey({ columns: [t.stepId, t.model, t.accountId] }),
     index('chief_turn_usage_thread_idx').on(t.threadId, t.createdAt),
     index('chief_turn_usage_firstReportAt_idx').on(t.firstReportAt),
+    index('chief_turn_usage_account_firstReportAt_idx').on(t.accountId, t.firstReportAt),
   ],
 );
 

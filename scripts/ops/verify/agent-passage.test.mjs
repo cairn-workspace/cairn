@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
@@ -25,7 +18,6 @@ import {
   otlpTraceIdOfBuild,
   parseAccessTokenContent,
   parseArgs,
-  parseBrowserSessionOutput,
   RUNNER_RECLAIM_FAILURE_LIMIT,
   readRunnerProtocolFloor,
   redactReport,
@@ -102,7 +94,7 @@ test('parseArgs rejects invalid commands, targets, and missing flag values', () 
   assert.throws(() => parseArgs(['health', 'extra-arg']), /Unexpected arguments/);
 });
 
-test('parseArgs accepts api METHOD path with a JSON body and browser-session page options', () => {
+test('parseArgs accepts api METHOD path with a JSON body', () => {
   const api = parseArgs([
     'api',
     '--target',
@@ -119,26 +111,12 @@ test('parseArgs accepts api METHOD path with a JSON body and browser-session pag
   assert.deepEqual(api.body, { name: 'probe' });
   assert.equal(api.json, false);
 
-  const browser = parseArgs([
-    'browser-session',
-    '--target',
-    'local',
-    '--page',
-    '/app/todos',
-    '--out',
-    '/tmp/evidence',
-  ]);
-  assert.equal(browser.command, 'browser-session');
-  assert.equal(browser.pagePath, '/app/todos');
-  assert.equal(browser.outDir, '/tmp/evidence');
-
   assert.throws(() => parseArgs(['api', 'GET']), /requires a path/);
   assert.throws(() => parseArgs(['api', 'GET', 'api/teams']), /starting with/);
   assert.throws(
     () => parseArgs(['api', 'GET', '/api/teams', '--json', '{oops}']),
     /Invalid --json/,
   );
-  assert.throws(() => parseArgs(['browser-session', '--page', 'app']), /Invalid --page/);
 });
 
 test('OTel trace IDs match packages/shared/src/otel.ts derivation', () => {
@@ -647,7 +625,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
         machines: [
           {
             id: 'mac-headless',
-            name: 'Ians-Mac-mini.local',
+            name: 'macmini.local',
             kind: 'local',
             online: true,
             hubConnected: true,
@@ -657,7 +635,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
         ],
       },
     },
-    machines: [{ id: 'mac-headless', name: 'Ians-Mac-mini.local', kind: 'local', online: true }],
+    machines: [{ id: 'mac-headless', name: 'macmini.local', kind: 'local', online: true }],
     deployAlignment: { ok: true, checks: [], errors: [] },
   });
   assert.equal(headlessOnline.ok, true);
@@ -675,7 +653,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
         machines: [
           {
             id: 'mac-headless',
-            name: 'Ians-Mac-mini.local',
+            name: 'macmini.local',
             kind: 'local',
             online: true,
             hubConnected: true,
@@ -699,7 +677,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
       },
     },
     machines: [
-      { id: 'mac-headless', name: 'Ians-Mac-mini.local', kind: 'local', online: true },
+      { id: 'mac-headless', name: 'macmini.local', kind: 'local', online: true },
       { id: 'mac-laptop', name: 'xmonsMac.local', kind: 'remote', online: true },
     ],
     deployAlignment: { ok: true, checks: [], errors: [] },
@@ -829,7 +807,9 @@ test('evaluateHealth flags enrolled runners below the protocol or release floor,
     ],
     runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
   });
-  assert.equal(runnerCheck(offlineStale)?.ok, false);
+  assert.equal(runnerCheck(offlineStale)?.ok, true);
+  assert.match(runnerCheck(offlineStale)?.detail, /\(offline\)/);
+  assert.doesNotMatch(offlineStale.errors.join('\n'), /Runner stale/);
 
   const hotUpdated = evaluateHealth({
     ...baseInput,
@@ -915,7 +895,8 @@ test('runner self-update grace: a runner behind a young release is PENDING, past
     machines: [machine(0, '0.1.1387')],
     runnerFloor: floor(1),
   });
-  assert.equal(runnerCheck(protocolShort)?.ok, false);
+  assert.equal(runnerCheck(protocolShort)?.ok, true);
+  assert.equal(runnerCheck(protocolShort)?.pending, true);
 
   const caughtUp = evaluateHealth({
     ...baseInput,
@@ -1002,6 +983,7 @@ test('health --wait-deploy waits for runner PENDING to clear and then exits by t
     readDeployArtifacts: () => mock.readDeployArtifacts(),
     isAncestor: () => true,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   const deps = {
@@ -1171,7 +1153,7 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
 
   assert.equal(isProdLocalHost({ AGENT_PASSAGE_PROD_LOCAL: '1' }, 'laptop'), true);
   assert.equal(isProdLocalHost({}, 'tw-dev'), true);
-  assert.equal(isProdLocalHost({}, 'Ians-Mac-mini.local'), false);
+  assert.equal(isProdLocalHost({}, 'macmini.local'), false);
   assert.equal(isProdLocalHost({}, 'MacBook-Pro.local'), false);
 });
 
@@ -1184,7 +1166,6 @@ test('local client changedPaths uses repo git with runner pathspecs', async () =
       worktree: repoRoot,
       stackId: 'agent-passage-test',
       serverPort: 1,
-      webPort: 2,
       homeDir: join(runDir, 'home'),
     }),
   );
@@ -1594,6 +1575,7 @@ function createMockClient({
     isAncestor() {
       return ancestorResult;
     },
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
 }
@@ -1661,8 +1643,8 @@ test('runCli top-journeys on an empty stack creates a non-hosted probe project a
   assert.equal(mockClient.deletedProject, true);
 });
 
-test('ops and journey scripts never pass retired hosted repoKind when creating projects', () => {
-  const dirs = [new URL('../', import.meta.url), new URL('../../journeys/', import.meta.url)];
+test('ops scripts never pass retired hosted repoKind when creating projects', () => {
+  const dirs = [new URL('../', import.meta.url)];
   for (const dirUrl of dirs) {
     for (const entry of readdirSync(dirUrl)) {
       if (!entry.endsWith('.mjs') || entry.endsWith('.test.mjs')) continue;
@@ -1777,6 +1759,7 @@ test('health --wait-deploy keeps checking until the expected SHA is deployed and
     },
     isAncestor: (_expected, deployed) => deployed === NEW,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   let clock = 0;
@@ -1827,6 +1810,7 @@ test('health --wait-deploy keeps checking while a deploy has switched DEPLOYED_S
     },
     isAncestor: (_expected, deployed) => deployed === NEW,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   let clock = 0;
@@ -1862,6 +1846,7 @@ test('health --wait-deploy fails at the deadline when the deploy record never ca
     },
     isAncestor: (_expected, deployed) => deployed === NEW,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   const logged = [];
@@ -1925,77 +1910,6 @@ test('api passes method, path and JSON body through and exits non-zero on an HTT
   assert.equal(failed.command, 'api');
 });
 
-test('browser-session writes the screenshot, reports checks, and never exposes the cookie', async () => {
-  const outDir = makeTempDir('agent-passage-browser-');
-  const png = Buffer.from('89504e470d0a1a0a0000', 'hex');
-  const client = {
-    target: 'prod',
-    async openBrowserSession(config) {
-      assert.equal(config.pagePath, '/app');
-      return {
-        ok: true,
-        sessionChecked: true,
-        pageStatus: 200,
-        url: 'http://127.0.0.1:8787/app',
-        title: 'Cairn',
-        gateVisible: false,
-        screenshotBase64: png.toString('base64'),
-        cookie: 'cairn_auth=should-never-appear',
-      };
-    },
-    async cleanup() {},
-  };
-
-  const { exitCode, report } = await runCli(
-    ['browser-session', '--target', 'local', '--out', outDir],
-    { createClient: async () => client },
-  );
-  assert.equal(exitCode, 0);
-  assert.equal(report.ok, true);
-  assert.equal(report.screenshot, join(outDir, 'browser-session.png'));
-  assert.equal(existsSync(join(outDir, 'browser-session.png')), true);
-  assert.equal(readFileSync(join(outDir, 'browser-session.png')).equals(png), true);
-  assert.equal('screenshotBase64' in report, false);
-  assert.equal(String(report.screenshot).includes('cairn_auth'), false);
-  assert.deepEqual(
-    report.checks.map((c) => [c.id, c.ok]),
-    [
-      ['page-load', true],
-      ['no-auth-gate', true],
-    ],
-  );
-
-  const written = JSON.parse(readFileSync(join(outDir, 'result.json'), 'utf8'));
-  assert.equal(JSON.stringify(written).includes('cairn_auth'), false);
-});
-
-test('browser-session fails when the auth gate is visible', async () => {
-  const outDir = makeTempDir('agent-passage-browser-fail-');
-  const client = {
-    target: 'prod',
-    async openBrowserSession() {
-      return {
-        ok: true,
-        sessionChecked: false,
-        pageStatus: 200,
-        url: 'http://127.0.0.1:8787/app',
-        title: 'Bearer leaking-title-value-123',
-        gateVisible: true,
-        screenshotBase64: Buffer.from('8950', 'hex').toString('base64'),
-      };
-    },
-    async cleanup() {},
-  };
-  const { exitCode, report } = await runCli(
-    ['browser-session', '--target', 'local', '--out', outDir],
-    { createClient: async () => client },
-  );
-  assert.equal(exitCode, 1);
-  assert.equal(report.ok, false);
-  assert.equal(report.checks.find((c) => c.id === 'no-auth-gate').ok, false);
-  assert.equal(report.title.includes('leaking-title-value-123'), false);
-});
-
 test('--target prod reaches only health and api GET, so a verification run never writes to the owner server', async () => {
   for (const argv of [
     ['top-journeys', '--target', 'prod', '--live'],
@@ -2003,8 +1917,6 @@ test('--target prod reaches only health and api GET, so a verification run never
     ['computer-run', '--target', 'prod'],
     ['chat-result', '--target', 'prod'],
     ['diagnose', '--target', 'prod'],
-    ['browser-session', '--target', 'prod'],
-    ['chat-latency', '--target', 'prod', '--message', 'hi', '--project', 'p1'],
     ['api', '--target', 'prod', 'POST', '/api/projects', '--json', '{"name":"probe"}'],
     ['api', '--target', 'prod', 'DELETE', '/api/projects/p1'],
   ]) {
@@ -2028,19 +1940,6 @@ test('--target prod reaches only health and api GET, so a verification run never
   }
   assert.equal(parseArgs(['health', '--target', 'prod']).command, 'health');
   assert.equal(parseArgs(['api', '--target', 'prod', 'GET', '/api/user/me']).method, 'GET');
-});
-
-test('parseBrowserSessionOutput tolerates host text before the JSON result and redacts errors', () => {
-  const parsed = parseBrowserSessionOutput(
-    'Using Node v24.22.3\n{"ok":true,"pageStatus":200,"screenshotBase64":"AA=="}\n',
-  );
-  assert.equal(parsed.pageStatus, 200);
-  assert.throws(
-    () => parseBrowserSessionOutput('failed with Authorization: Bearer leaked_value_12345'),
-    (error) =>
-      !String(error.message).includes('leaked_value_12345') &&
-      /\[REDACTED\]/.test(String(error.message)),
-  );
 });
 
 test('prod remote failures and non-JSON output are redacted before they surface', async () => {
@@ -2171,7 +2070,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
           status: 200,
           data: [
             { id: 'm-tw', name: 'tw-dev', online: true, protocolVersion: 6 },
-            { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true, protocolVersion: 6 },
+            { id: 'm-mini', name: 'macmini.local', online: true, protocolVersion: 6 },
           ],
         };
       }
@@ -2192,7 +2091,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
         id: 'proj-remote',
         name: 'Peer Swarm 实测仓',
         repoKind: 'local',
-        localPath: '/Users/ian/nonexistent-on-tw-dev',
+        localPath: '/Users/alice/nonexistent-on-tw-dev',
         localMachineId: 'm-mini',
         baseBranch: 'main',
         archivedAt: null,
@@ -2202,7 +2101,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
   );
   const remoteCheck = remotePass.checks.find((c) => c.id === 'project-local-path');
   assert.equal(remoteCheck?.ok, true);
-  assert.match(remoteCheck?.detail ?? '', /remote skipped: Peer Swarm 实测仓@Ians-Mac-mini\.local/);
+  assert.match(remoteCheck?.detail ?? '', /remote skipped: Peer Swarm 实测仓@macmini\.local/);
 
   const localFail = await runHealth(
     mkClient([
@@ -2228,7 +2127,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
         id: 'proj-unknown-machine',
         name: 'Ghost Machine',
         repoKind: 'local',
-        localPath: '/Users/ian/ghost',
+        localPath: '/Users/alice/ghost',
         localMachineId: 'm-missing',
         baseBranch: 'main',
         archivedAt: null,
@@ -2386,13 +2285,525 @@ test('evaluateHealth fails when a desktop platform stopped publishing', () => {
     teams: { status: 200, data: [{ id: 'team-1' }] },
     desktopLag: [
       {
-        id: 'desktop-release-current:darwin-aarch64',
+        id: 'desktop-release-current:macos-aarch64',
         ok: false,
         detail: 'missing changes from 49h ago',
       },
     ],
   });
   assert.equal(report.ok, false);
-  assert.ok(report.checks.some((c) => c.id === 'desktop-release-current:darwin-aarch64' && !c.ok));
+  assert.ok(report.checks.some((c) => c.id === 'desktop-release-current:macos-aarch64' && !c.ok));
   assert.ok(report.errors.some((e) => /Desktop release stalled/.test(e)));
+});
+
+test('runner protocol floor comes from the deployed commit, not the gate worktree', () => {
+  const root = makeTempDir('protocol-deployed-');
+  const records = join(root, 'packages/shared/src/records');
+  mkdirSync(records, { recursive: true });
+  writeFileSync(
+    join(records, 'runner-protocol.ts'),
+    'export const RUNNER_PROTOCOL_VERSION = 9;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 8;\n',
+  );
+  const exec = (cmd, args) => {
+    assert.equal(cmd, 'git');
+    assert.deepEqual(args, [
+      '-C',
+      root,
+      'show',
+      'abc1234:packages/shared/src/records/runner-protocol.ts',
+    ]);
+    return 'export const RUNNER_PROTOCOL_VERSION = 8;\n';
+  };
+  assert.equal(readRunnerProtocolFloor(root, { deployedSha: 'abc1234', exec }), 8);
+  assert.equal(
+    readRunnerProtocolFloor(root, {
+      deployedSha: 'missing',
+      exec: () => {
+        throw new Error('bad revision');
+      },
+    }),
+    null,
+  );
+});
+
+test('a runner below the protocol floor gets the self-update window; a published release below the floor fails', () => {
+  const now = Date.parse('2026-12-19T14:00:00Z');
+  const minutesAgo = (m) => new Date(now - m * 60_000).toISOString();
+  const baseInput = {
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: { offeredToolCount: 1, coreToolsPresent: true, missingCoreTools: [] },
+        machines: [],
+      },
+    },
+    deployAlignment: { ok: true, checks: [], errors: [] },
+    now,
+  };
+  const machine = (protocol, release) => ({
+    id: 'mac-1',
+    name: 'Mac mini',
+    kind: 'local',
+    online: true,
+    capabilities: { runnerProtocolVersion: protocol, runnerReleaseVersion: release },
+  });
+  const runnerCheck = (report) => report.checks.find((c) => c.id === 'runner-current:Mac mini');
+
+  const chasing = evaluateHealth({
+    ...baseInput,
+    machines: [machine(7, '0.1.1459')],
+    runnerFloor: { protocol: 8, latestRelease: '0.1.1462', latestPublishedAt: minutesAgo(10) },
+  });
+  assert.equal(runnerCheck(chasing)?.ok, true);
+  assert.equal(runnerCheck(chasing)?.pending, true);
+  assert.match(runnerCheck(chasing)?.detail ?? '', /PENDING/);
+
+  const noNewerRelease = evaluateHealth({
+    ...baseInput,
+    machines: [machine(7, '0.1.1462')],
+    runnerFloor: { protocol: 8, latestRelease: '0.1.1462', latestPublishedAt: minutesAgo(10) },
+  });
+  assert.equal(runnerCheck(noNewerRelease)?.ok, false);
+  assert.match(
+    runnerCheck(noNewerRelease)?.detail ?? '',
+    /published runner release 0\.1\.1462 does not reach floor protocol 8/,
+  );
+});
+
+test('health names runners that cannot self-update and releases that rolled back', () => {
+  const now = Date.parse('2026-12-19T14:00:00Z');
+  const baseInput = {
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: { offeredToolCount: 1, coreToolsPresent: true, missingCoreTools: [] },
+        machines: [],
+      },
+    },
+    deployAlignment: { ok: true, checks: [], errors: [] },
+    now,
+  };
+  const machineWith = (runnerAutoUpdate) => ({
+    id: 'mac-1',
+    name: 'Mac mini',
+    kind: 'local',
+    online: true,
+    capabilities: {
+      runnerProtocolVersion: 9,
+      runnerReleaseVersion: '0.1.1525',
+      runnerAutoUpdate,
+    },
+  });
+  const floor = {
+    protocol: 9,
+    latestRelease: '0.1.1525',
+    latestPublishedAt: new Date(now - 60_000).toISOString(),
+  };
+  const selfUpdateCheck = (report) =>
+    report.checks.find((c) => c.id === 'runner-self-update:Mac mini');
+
+  const unsupported = evaluateHealth({
+    ...baseInput,
+    machines: [machineWith({ supported: false, state: 'unsupported', reason: 'docker' })],
+    runnerFloor: floor,
+  });
+  assert.equal(selfUpdateCheck(unsupported)?.ok, false);
+  assert.match(selfUpdateCheck(unsupported)?.detail ?? '', /state=unsupported/);
+  assert.match(selfUpdateCheck(unsupported)?.detail ?? '', /reason=docker/);
+  assert.match(unsupported.errors.join('\n'), /cannot self-update/);
+
+  const rolledBack = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machineWith({
+        supported: true,
+        state: 'rolled-back',
+        reason: 'smoke-failed',
+        failedVersion: '0.1.1418',
+        restoredVersion: '0.1.1417',
+      }),
+    ],
+    runnerFloor: floor,
+  });
+  assert.equal(selfUpdateCheck(rolledBack)?.ok, false);
+  assert.match(selfUpdateCheck(rolledBack)?.detail ?? '', /failedVersion=0\.1\.1418/);
+  assert.match(selfUpdateCheck(rolledBack)?.detail ?? '', /restoredVersion=0\.1\.1417/);
+
+  const idle = evaluateHealth({
+    ...baseInput,
+    machines: [machineWith({ supported: true, state: 'idle' })],
+    runnerFloor: floor,
+  });
+  assert.equal(selfUpdateCheck(idle)?.ok, true);
+});
+
+test('health --target prod retries briefly when only deploy-record-match lags during an in-flight deploy', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const switching = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = switching.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => switching.requestJson(...args),
+    readDeployArtifacts: () => {
+      polls += 1;
+      return {
+        ...baseArtifacts,
+        deployJson: { sha: polls < 3 ? OLD : NEW },
+      };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 0, result.report.errors.join('\n'));
+  assert.equal(polls, 3);
+  assert.ok(clock > 0 && clock < 30_000, `expected brief settle wait, got ${clock}ms`);
+});
+
+test('health --target prod fails with deploy-record-match after the settle window when deploy.json never catches up', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const stuck = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = stuck.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => stuck.requestJson(...args),
+    readDeployArtifacts: () => {
+      polls += 1;
+      if (polls > 25) throw new Error(`still polling after ${polls} checks`);
+      return { ...baseArtifacts, deployJson: { sha: OLD } };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.report.errors.join('\n'), /deploy\.json sha .* does not match DEPLOYED_SHA/);
+  assert.ok(clock >= 30_000, `expected full 30s settle window before failing, got ${clock}ms`);
+});
+
+test('health --target prod does not wait when another check fails alongside deploy-record-match', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const broken = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = broken.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: async (method, path, ...rest) => {
+      if (path === '/api/server/version') return { status: 200, data: { commit: OLD.slice(0, 7) } };
+      return broken.requestJson(method, path, ...rest);
+    },
+    readDeployArtifacts: () => {
+      polls += 1;
+      return { ...baseArtifacts, deployJson: { sha: OLD } };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 1);
+  assert.equal(polls, 1);
+  assert.equal(clock, 0);
+});
+
+test('health --target prod measures the production host disk over SSH instead of the local machine', async () => {
+  const SHA = 'abcdef1234567890';
+  const sshCommands = [];
+  const spawnFn = (cmd, args, options) => {
+    sshCommands.push({ cmd, args });
+    const rawRemoteCmd = args.at(-1) ?? '';
+    const b64Match = /b64decode\('([^']+)'\)/.exec(rawRemoteCmd);
+    const remoteCmd = b64Match ? Buffer.from(b64Match[1], 'base64').toString('utf8') : rawRemoteCmd;
+    if (remoteCmd.includes('statvfs')) {
+      const blockSize = 4096;
+      const bavail = Math.floor((74 * 1024 * 1024 * 1024) / blockSize);
+      const blocks = Math.floor((197 * 1024 * 1024 * 1024) / blockSize);
+      return {
+        status: 0,
+        stdout: JSON.stringify({ host: 'tw-dev', bsize: blockSize, bavail, blocks }),
+        stderr: '',
+      };
+    }
+    if (remoteCmd.includes('DEPLOYED_SHA')) {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ deployedShaFile: SHA, deployJson: { sha: SHA } }),
+        stderr: '',
+      };
+    }
+    if (options?.input) {
+      const req = JSON.parse(options.input);
+      if (req.path === '/api/user/me') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { displayName: 'Owner' } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/deploy') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { deployed: { sha: SHA } } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/version') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { commit: SHA.slice(0, 7) } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [{ id: 'team-1' }] }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/machines') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            status: 200,
+            data: [
+              {
+                id: 'm1',
+                name: 'tw-dev',
+                online: true,
+                hubConnected: true,
+                runnerVersion: '1.0.0',
+                protocolVersion: 9,
+                buildSha: SHA,
+              },
+            ],
+          }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/chief/diagnostics') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            status: 200,
+            data: {
+              runtimeOk: true,
+              tools: ['run_on_computer', 'create_todo', 'list_machines'],
+            },
+          }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/projects') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [] }),
+          stderr: '',
+        };
+      }
+    }
+    return { status: 0, stdout: JSON.stringify({ status: 200, data: {} }), stderr: '' };
+  };
+
+  const client = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: { AGENT_PASSAGE_SSH_HOST: 'tw-dev' },
+      host: 'local-mac',
+      spawnFn,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ version: '1.0.0', sha: SHA }),
+      }),
+    },
+  );
+  client.readDeployedProtocolFloor = () => 9;
+  client.readDesktopReleaseLag = async () => [];
+
+  const localLowDisk = () => ({
+    ok: false,
+    host: 'local-mac',
+    freeMb: 3891,
+    totalMb: 233472,
+    freeGb: 3.8,
+    totalGb: 228,
+    floorMb: 5120,
+  });
+
+  const report = await runHealth(client, { target: 'prod' }, { probeLocalDisk: localLowDisk });
+  const diskCheck = report.checks.find((c) => c.id === 'host-disk-free');
+  assert.ok(diskCheck, 'expected host-disk-free check');
+  assert.equal(diskCheck.ok, true);
+  assert.equal(report.hostDisk.host, 'tw-dev');
+  assert.equal(report.hostDisk.freeGb, 74);
+  assert.match(diskCheck.detail, /host=tw-dev/);
+  assert.match(diskCheck.detail, /free=74GB/);
+  assert.ok(
+    sshCommands.some((entry) => entry.cmd === 'ssh' && entry.args.includes('tw-dev')),
+    'expected SSH probe to target tw-dev',
+  );
+});
+
+test('health --target prod fails and names the production host when prod disk is below floor', async () => {
+  const SHA = 'abcdef1234567890';
+  const spawnFn = (_cmd, args, options) => {
+    const rawRemoteCmd = args.at(-1) ?? '';
+    const b64Match = /b64decode\('([^']+)'\)/.exec(rawRemoteCmd);
+    const remoteCmd = b64Match ? Buffer.from(b64Match[1], 'base64').toString('utf8') : rawRemoteCmd;
+    if (remoteCmd.includes('statvfs')) {
+      const blockSize = 4096;
+      const bavail = Math.floor((3891 * 1024 * 1024) / blockSize);
+      const blocks = Math.floor((197 * 1024 * 1024 * 1024) / blockSize);
+      return {
+        status: 0,
+        stdout: JSON.stringify({ host: 'tw-dev', bsize: blockSize, bavail, blocks }),
+        stderr: '',
+      };
+    }
+    if (remoteCmd.includes('DEPLOYED_SHA')) {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ deployedShaFile: SHA, deployJson: { sha: SHA } }),
+        stderr: '',
+      };
+    }
+    if (options?.input) {
+      const req = JSON.parse(options.input);
+      if (req.path === '/api/user/me') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { displayName: 'Owner' } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/deploy') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { deployed: { sha: SHA } } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/version') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { commit: SHA.slice(0, 7) } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [{ id: 'team-1' }] }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/machines') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [] }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/chief/diagnostics') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            status: 200,
+            data: {
+              runtimeOk: true,
+              tools: ['run_on_computer', 'create_todo', 'list_machines'],
+            },
+          }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/projects') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [] }),
+          stderr: '',
+        };
+      }
+    }
+    return { status: 0, stdout: JSON.stringify({ status: 200, data: {} }), stderr: '' };
+  };
+
+  const client = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: { AGENT_PASSAGE_SSH_HOST: 'tw-dev' },
+      host: 'local-mac',
+      spawnFn,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ version: '1.0.0', sha: SHA }),
+      }),
+    },
+  );
+  client.readDeployedProtocolFloor = () => 9;
+  client.readDesktopReleaseLag = async () => [];
+
+  const localHighDisk = () => ({
+    ok: true,
+    host: 'local-mac',
+    freeMb: 122880,
+    totalMb: 233472,
+    freeGb: 120,
+    totalGb: 228,
+    floorMb: 5120,
+  });
+
+  const report = await runHealth(client, { target: 'prod' }, { probeLocalDisk: localHighDisk });
+  const diskCheck = report.checks.find((c) => c.id === 'host-disk-free');
+  assert.equal(report.ok, false);
+  assert.equal(diskCheck.ok, false);
+  assert.equal(report.hostDisk.host, 'tw-dev');
+  assert.equal(report.hostDisk.freeMb, 3891);
+  assert.match(diskCheck.detail, /host=tw-dev/);
+  assert.match(
+    report.errors.join('\n'),
+    /Host tw-dev free disk 3891 MB is below runner floor 5120 MB/,
+  );
 });

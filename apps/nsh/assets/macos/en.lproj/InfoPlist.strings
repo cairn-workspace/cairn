@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Cairn listens through the microphone while you dictate or talk to it.";
+"NSSpeechRecognitionUsageDescription" = "Cairn turns what you say into text with the system's speech recognition. Audio may be sent to Apple.";

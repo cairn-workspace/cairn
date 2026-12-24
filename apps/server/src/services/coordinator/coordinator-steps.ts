@@ -1,6 +1,7 @@
 import type {
   MachineDoneBody,
   ModelUsage,
+  RuntimeBlock,
   StepFailureCode,
   StepFailureDetail,
 } from '@cairn/shared';
@@ -10,6 +11,7 @@ import {
   orchestratedTodoIdOf,
   stripTurnContext,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+  turnErrorId,
 } from '@cairn/shared';
 import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
@@ -40,12 +42,14 @@ import {
 import { settleMemoryEditTurn } from '../memory/memory-edit-turns.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
-import { ranModel } from '../providers/model-fallback.js';
+import { loadTeamModelCatalog, resolveTeamModelEntry } from '../providers/model-catalog.js';
+import { modelKey, ranModel } from '../providers/model-fallback.js';
 import { convertProviderSchedules } from '../providers/provider-schedule-conversion.js';
 import { coordinatorProfile } from '../providers/routing-rules.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
 import { finishScheduledStep } from '../schedules/schedules.js';
 import { harnessRuntimeForProvider } from '../tasks/dispatch-eligibility.js';
+import { deliverThreadReplyDiagrams } from '../tasks/reply-diagrams.js';
 import { getTodo } from '../tasks/todos.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
 import {
@@ -302,9 +306,11 @@ export function finishCoordinatorTurn(
   {
     endedToReadMessage = false,
     assistantText,
+    runtimeBlock,
   }: {
     endedToReadMessage?: boolean;
     assistantText?: string;
+    runtimeBlock?: RuntimeBlock;
   } = {},
 ): void {
   const { db } = deps;
@@ -316,7 +322,20 @@ export function finishCoordinatorTurn(
       runAfterCommit(deps, 'sealCoordinatorTurnSnapshot', () =>
         sealCoordinatorTurnSnapshot(db, stepRow, teamId, outcome.status, nowMs()),
       );
-  } catch {}
+    runAfterCommit(deps, 'deliverReplyDiagrams', () =>
+      deliverThreadReplyDiagrams(deps, {
+        threadId: stepRow.buildId,
+        since: stepRow.createdAt,
+        createdBy: `step:${stepRow.id}`,
+      }),
+    );
+  } catch (err) {
+    console.warn('[coordinator-steps] failed to schedule post-commit coordinator turn hooks', {
+      stepId: stepRow.id,
+      threadId: stepRow.buildId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
   const provenance = turnProvenance(stepRow.prompt);
   const reportedSessionId =
     provenance?.startsWith('mail:') === true || provenance?.startsWith('im:') === true
@@ -409,7 +428,7 @@ export function finishCoordinatorTurn(
     );
   if (outcome.status === 'failed') {
     upsertChiefRow(deps, {
-      id: `chief-err-${stepRow.id}`,
+      id: turnErrorId(stepRow.id),
       threadId: stepRow.buildId,
       projectId: stepScopeProjectId(stepRow),
       role: 'system',
@@ -422,6 +441,7 @@ export function finishCoordinatorTurn(
           ...(outcome.failureCode !== undefined ? { code: outcome.failureCode } : {}),
           ...(outcome.failureDetail !== undefined ? { detail: outcome.failureDetail } : {}),
         }),
+        ...(runtimeBlock !== undefined ? { block: runtimeBlock } : {}),
       }),
       createdAt: nowMs(),
     });
@@ -488,7 +508,16 @@ function turnErrorFacts(
     provider: row?.label ?? ran.provider,
     ...(modelId === null
       ? {}
-      : { model: row?.models.find((m) => m.id === modelId)?.name || modelId }),
+      : {
+          model:
+            row?.models.find((m) => m.id === modelId)?.name ||
+            resolveTeamModelEntry(
+              loadTeamModelCatalog(deps.db, teamId),
+              modelKey({ provider: ran.provider, modelId }),
+              null,
+              { formatFallback: false },
+            ).modelName,
+        }),
   };
 }
 
@@ -537,7 +566,7 @@ export function recordStepUsage(
             firstReportAt: nowMs(),
           })
           .onConflictDoUpdate({
-            target: [chiefTurnUsage.stepId, chiefTurnUsage.model],
+            target: [chiefTurnUsage.stepId, chiefTurnUsage.model, chiefTurnUsage.accountId],
             set: {
               input: sql`${chiefTurnUsage.input} + ${u.input}`,
               output: sql`${chiefTurnUsage.output} + ${u.output}`,

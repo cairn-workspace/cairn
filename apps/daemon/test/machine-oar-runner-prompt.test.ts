@@ -3,37 +3,21 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
+import { WorkspacePortAllocator } from '../src/workspace-port-allocator.js';
+import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
 const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;
 
-function fakeLogger(): DaemonLogger {
-  const noop = () => {};
-  return {
-    raw: noop,
-    prefixed: noop,
-    supervisor: noop,
-    machine: noop,
-    step: noop,
-    workspace: noop,
-    recover: noop,
-    wake: noop,
-    mcp: noop,
-    skills: noop,
-    gate: noop,
-    trust: noop,
-  };
-}
-
 async function runWorkspaceDispatchWithPrompt(
   appendSystemPrompt?: string,
+  portAllocator?: WorkspacePortAllocator,
 ): Promise<OarWorkerRunInput> {
   stubOutInheritedGitConfig();
   const tmpRoot = testTempDir('oar-runner-prompt-');
@@ -169,7 +153,6 @@ async function runWorkspaceDispatchWithPrompt(
       name: 'prompt-test-runner',
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 5_000,
     },
     paths,
@@ -178,7 +161,8 @@ async function runWorkspaceDispatchWithPrompt(
     release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
     probeCapabilities: async () => ({}),
     fetchImpl,
-    freeDiskMb: () => 50_000,
+    measureDisk: () => ({ freeMb: 50_000 }),
+    ...(portAllocator !== undefined ? { portAllocator } : {}),
     worker: {
       initialBackoffMs: 10,
       maxBackoffMs: 20,
@@ -237,5 +221,26 @@ describe('machine-oar-runner appendSystemPrompt composition', () => {
 
     const who = await runGit(['log', '-1', '--format=%an <%ae> | %cn <%ce>'], { cwd });
     expect(who.stdout.trim()).toBe('Owner <cairn@localhost> | Owner <cairn@localhost>');
+  });
+
+  test('allocates exclusive worktree ports into worker env and releases the slot on session exit', async () => {
+    const allocator = new WorkspacePortAllocator({
+      rangeStart: 25_000,
+      rangeEnd: 25_029,
+      blockSize: 10,
+      isPortFree: async () => true,
+    });
+    const first = await runWorkspaceDispatchWithPrompt(undefined, allocator);
+    expect(first.env?.PORT).toBe('25000');
+    expect(first.env?.VITE_PORT).toBe('25001');
+    expect(first.env?.CAIRN_PORT_BASE).toBe('25000');
+    expect(first.env?.CAIRN_PORT_END).toBe('25009');
+    expect(first.env?.CAIRN_PORT_RANGE).toBe('25000-25009');
+    expect(first.appendSystemPrompt).toContain('Allocated local ports: 25000-25009');
+    expect(allocator.activeCount).toBe(0);
+
+    const second = await runWorkspaceDispatchWithPrompt(undefined, allocator);
+    expect(second.env?.CAIRN_PORT_BASE).toBe('25000');
+    expect(allocator.activeCount).toBe(0);
   });
 });

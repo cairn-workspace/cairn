@@ -161,4 +161,119 @@ describe('s131: preview-origin token minting and strict-CSP preview serving', ()
     );
     expect(expiredRes.status).toBe(401);
   });
+
+  it('rejects cross-project and thread-scoped designVersion in preview-token minting and root preview route', async () => {
+    const srv = bootServer();
+    seedProjectWithHtmlArtifact(
+      srv,
+      { projectId: 'proj_a', todoId: 'todo_a', attachmentId: 'att_a', versionId: 'ver_a' },
+      '<h1>Project A</h1>',
+    );
+    seedProjectWithHtmlArtifact(
+      srv,
+      { projectId: 'proj_b', todoId: 'todo_b', attachmentId: 'att_b', versionId: 'ver_b' },
+      '<h1>Secret Project B</h1>',
+    );
+    const chanRes = await srv.app.request(`/api/teams/${srv.team.id}/chief/channels/proj_a`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(chanRes.status).toBe(201);
+    const { id: threadId } = (await chanRes.json()) as { id: string };
+    const at = nowMs();
+    const threadHtml = '<h1>Coordinator Thread Secret</h1>';
+    const threadKey = 'att_thread.html';
+    mkdirSync(srv.ctx.attachmentsDir, { recursive: true });
+    writeFileSync(join(srv.ctx.attachmentsDir, threadKey), threadHtml, 'utf8');
+    srv.db
+      .insert(attachment)
+      .values({
+        id: 'att_thread',
+        teamId: srv.team.id,
+        createdBy: srv.user.id,
+        grantId: 'grant_att_thread',
+        scope: 'design',
+        storageKey: threadKey,
+        fileName: 'index.html',
+        mimeType: 'text/html',
+        sizeBytes: Buffer.byteLength(threadHtml, 'utf8'),
+        status: 'ready',
+        createdAt: at,
+      })
+      .run();
+    srv.db
+      .insert(designVersion)
+      .values({
+        id: 'ver_thread',
+        teamId: srv.team.id,
+        todoId: null,
+        threadId,
+        scopeKey: `thread:${threadId}`,
+        fileName: 'index.html',
+        seq: 1,
+        attachmentId: 'att_thread',
+        source: 'agent',
+        createdBy: srv.user.id,
+        createdAt: at,
+      })
+      .run();
+
+    const postCross = await srv.app.request('/api/projects/proj_a/preview-token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ versionId: 'ver_b' }),
+    });
+    expect(postCross.status).toBe(404);
+
+    const getCross = await srv.app.request('/api/projects/proj_a/preview-token?versionId=ver_b');
+    expect(getCross.status).toBe(404);
+
+    const postThread = await srv.app.request('/api/projects/proj_a/preview-token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ versionId: 'ver_thread' }),
+    });
+    expect(postThread.status).toBe(404);
+
+    const getThread = await srv.app.request(
+      '/api/projects/proj_a/preview-token?versionId=ver_thread',
+    );
+    expect(getThread.status).toBe(404);
+
+    const forgedCross = srv.ctx.previewTokens?.issue({
+      teamId: srv.team.id,
+      projectId: 'proj_a',
+      versionId: 'ver_b',
+    });
+    expect(forgedCross).toBeDefined();
+    const rootCrossRes = await srv.app.request(
+      `/preview/projects/proj_a?token=${encodeURIComponent(forgedCross?.token ?? '')}`,
+    );
+    expect(rootCrossRes.status).toBe(404);
+
+    const forgedThread = srv.ctx.previewTokens?.issue({
+      teamId: srv.team.id,
+      projectId: 'proj_a',
+      versionId: 'ver_thread',
+    });
+    expect(forgedThread).toBeDefined();
+    const rootThreadRes = await srv.app.request(
+      `/preview/projects/proj_a?token=${encodeURIComponent(forgedThread?.token ?? '')}`,
+    );
+    expect(rootThreadRes.status).toBe(404);
+
+    const validPost = await srv.app.request('/api/projects/proj_a/preview-token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ versionId: 'ver_a' }),
+    });
+    expect(validPost.status).toBe(201);
+    const { token: validToken } = (await validPost.json()) as { token: string };
+    const rootValidRes = await srv.app.request(
+      `/preview/projects/proj_a?token=${encodeURIComponent(validToken)}`,
+    );
+    expect(rootValidRes.status).toBe(200);
+    expect(await rootValidRes.text()).toBe('<h1>Project A</h1>');
+  });
 });

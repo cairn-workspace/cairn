@@ -11,13 +11,10 @@ const DEFAULT_BOARD_DIR = path.join(os.homedir(), 'cairn-board');
 
 const QA_TIMER_UNITS = [
   'cairn-agent-soak.timer',
-  'cairn-self-use-weekly.timer',
-  'cairn-code-exam-harvest-weekly.timer',
   'cairn-board-audit.timer',
   'cairn-self-use-scorecard.timer',
   'cairn-unknown-bugs-nightly.timer',
   'cairn-main-path-probe.timer',
-  'cairn-desktop-idle.timer',
 ];
 
 function safeExecJson(cmd, args, cwd) {

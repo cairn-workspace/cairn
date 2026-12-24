@@ -9,7 +9,9 @@ import {
   redactPostText,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
+  secretCardOf,
   serverText,
+  turnErrorId,
 } from '@cairn/shared';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -117,7 +119,8 @@ function isNonTextAssistantRow(id: string, content: unknown): boolean {
   return (
     id.startsWith('attach-') ||
     id.startsWith('worker-attach-') ||
-    askQuestionContentOf(content) !== null
+    askQuestionContentOf(content) !== null ||
+    secretCardOf(content) !== null
   );
 }
 
@@ -157,14 +160,19 @@ export function turnFailureText(db: Db, locale: Locale, stepRow: ImStepRow): str
   const row = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
-    .where(eq(chiefMessage.id, `chief-err-${stepRow.id}`))
+    .where(eq(chiefMessage.id, turnErrorId(stepRow.id)))
     .get();
   let message = '';
   if (typeof row?.content === 'string') {
     try {
       const parsed = JSON.parse(row.content) as { message?: unknown } | null;
       if (typeof parsed?.message === 'string') message = parsed.message;
-    } catch {}
+    } catch (err) {
+      console.warn('[im-formatting] failed to parse turn error payload', {
+        stepId: stepRow.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   const known = TURN_FAILURE_REASONS.find(([pattern]) => pattern.test(message));
   const scrubbed = known === undefined ? scrubFailureLine(message) : serverText(locale, known[1]);
@@ -406,6 +414,11 @@ export function inboundUserText(
   return [...tokens, ...(text === '' ? [] : [text])].join('\n');
 }
 
+const RECAP_COMMAND = /^\/recap$/i;
+
+const RECAP_REQUEST =
+  '对方发来 /recap，想知道离开桌面端以后的情况。只根据这个对话最近几轮的内容，用 3 到 5 条短句列出：做完了什么、什么在等对方确认、出了什么错；没有的就不写。需要核对任务状态时可以查看，不要新建任务，也不要改动任何东西。用对方平时说的语言，只发纯文字要点。';
+
 export function inboundPrompt(
   platform: ImPlatform,
   msg: ImInboundMessage,
@@ -417,7 +430,11 @@ export function inboundPrompt(
   const lines = [
     `主人通过 ${platform} ${where}收到 ${who} 的消息。对方在等你回复，这不是后台事件：照平时一样处理，该建任务就建，该查就查，回复会发回同一个聊天。`,
     '',
-    msg.text === '' ? '（这条消息没有文字，只有下面的附件。）' : msg.text,
+    RECAP_COMMAND.test(msg.text.trim())
+      ? RECAP_REQUEST
+      : msg.text === ''
+        ? '（这条消息没有文字，只有下面的附件。）'
+        : msg.text,
   ];
   if (stored.length > 0) {
     lines.push('', '对方发来的附件（用 attachment 工具打开 attachment= 的 id）：');

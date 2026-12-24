@@ -121,14 +121,31 @@ function resolveDefaultConfig(rootDir) {
 }
 
 const EXPECTED_UNRESOLVED_EXTERNALS = {
-  'apps/web/src/board/artifact/viewers/whiteboard-canvas.tsx': new Set([
-    '@excalidraw/excalidraw/index.css',
-    '@excalidraw/excalidraw/types',
-  ]),
+  'apps/nsh/src/lib/diagram.ts': new Set(['pele']),
+  'apps/nsh/src/lib/message-attachments.ts': new Set(['acorn']),
+  'apps/nsh/src/lib/reply-ui/element.ts': new Set(['acorn']),
+  'apps/nsh/src/lib/reply-ui/evaluate.ts': new Set(['acorn']),
+  'apps/nsh/src/lib/reply-ui/parse.ts': new Set(['acorn', 'acorn-jsx']),
   'packages/oar-probes/src/backend-probe.mjs': new Set(['@cpajs/cpa/server']),
   'packages/oar-probes/src/ui-browser.jsx': new Set(['ghostty-web']),
   'scripts/ops/deploy/restore-drill-sql.mts': new Set(['better-sqlite3']),
 };
+
+const NSH_RUNTIME_MODULES = new Set([
+  'nsh',
+  'nsh/base',
+  'nsh/desktop',
+  'cairn/native',
+  'nsh-extra',
+  'nsh/test',
+  'nsh/updater',
+  'websocket',
+]);
+
+function isExpectedExternal(source, specifier) {
+  if (EXPECTED_UNRESOLVED_EXTERNALS[source]?.has(specifier)) return true;
+  return source.startsWith('apps/nsh/') && NSH_RUNTIME_MODULES.has(specifier);
+}
 
 export function unresolvedResolutionBlindSpots(report) {
   const blindSpots = [];
@@ -137,7 +154,7 @@ export function unresolvedResolutionBlindSpots(report) {
     for (const dependency of module.dependencies ?? []) {
       if (!dependency.couldNotResolve) continue;
       const specifier = dependency.module ?? dependency.resolved ?? '';
-      if (EXPECTED_UNRESOLVED_EXTERNALS[source]?.has(specifier)) continue;
+      if (isExpectedExternal(source, specifier)) continue;
       blindSpots.push(`${source} -> ${specifier}`);
     }
   }
@@ -158,21 +175,11 @@ export async function cruise({ root = REPO_ROOT, configPath, targets } = {}) {
   const resolvedConfig = configPath ? path.resolve(configPath) : resolveDefaultConfig(resolvedRoot);
   const resolvedTargets = resolveTargets(resolvedRoot, targets);
   const cruiseOptions = await extractDepcruiseOptions(resolvedConfig);
-  const result = await cruiseDependencyGraph(
-    resolvedTargets,
-    {
-      ...cruiseOptions,
-      baseDir: resolvedRoot,
-      outputType: 'json',
-    },
-    {
-      alias: {
-        '@': path.resolve(resolvedRoot, 'apps/web/src'),
-        '@fixtures': path.resolve(resolvedRoot, 'apps/web/fixtures'),
-        cn$: path.resolve(resolvedRoot, 'apps/web/src/lib/cn.ts'),
-      },
-    },
-  );
+  const result = await cruiseDependencyGraph(resolvedTargets, {
+    ...cruiseOptions,
+    baseDir: resolvedRoot,
+    outputType: 'json',
+  });
   return parseCruiseOutput(result.output);
 }
 

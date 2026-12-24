@@ -1,7 +1,14 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import { attachmentKindOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
+import {
+  attachmentKindOf,
+  escapeRegExp,
+  INLINE_IMAGE_MIME_BY_EXT,
+  OAR_SESSION_PREFIX,
+  TOOL_NAMES,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+} from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { imageSize } from 'image-size';
 import type { Db } from '../../db/client.js';
@@ -23,12 +30,6 @@ export const COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES = 3_750_000;
 export const COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE = 1568;
 const PROVIDER_IMAGE_MAX_EDGE = 8000;
 const IMAGE_SOURCE_MAX_BYTES = 25 * 1024 * 1024;
-const MODEL_IMAGE_MIME_BY_TYPE: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-};
 
 export interface CoordinatorAttachmentToolDeps {
   readonly db: Db;
@@ -60,10 +61,6 @@ function messageText(content: unknown): string {
 }
 
 const BARE_ID_MIN_LENGTH = 6;
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function containsIdentifierToken(text: string, id: string): boolean {
   return new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(id)}(?![A-Za-z0-9_-])`).test(text);
@@ -156,8 +153,6 @@ export function ownerReferencedAttachment(
   return ownerReferencedAttachmentIdsInThread(db, teamId, threadId).has(attachmentId);
 }
 
-const OAR_SESSION_CREATOR_PREFIX = 'oar-session:';
-
 export function workerDeliverableAuthorizedForThread(
   db: Db,
   teamId: string,
@@ -173,7 +168,7 @@ export function workerDeliverableAuthorizedForThread(
     .from(attachment)
     .where(and(eq(attachment.id, attachmentId), eq(attachment.teamId, teamId)))
     .get();
-  if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_CREATOR_PREFIX)) {
+  if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_PREFIX)) {
     return false;
   }
   const surfaced = db
@@ -189,7 +184,7 @@ export function workerDeliverableAuthorizedForThread(
     .get();
   if (surfaced !== undefined) return true;
 
-  const workerSessionId = att.createdBy.slice(OAR_SESSION_CREATOR_PREFIX.length);
+  const workerSessionId = att.createdBy.slice(OAR_SESSION_PREFIX.length);
   if (workerSessionId === '') return false;
   const workerRow = db
     .select({
@@ -324,7 +319,7 @@ function viewableImage(
   } catch {
     return null;
   }
-  const mimeType = MODEL_IMAGE_MIME_BY_TYPE[info.type ?? ''];
+  const mimeType = INLINE_IMAGE_MIME_BY_EXT[info.type ?? ''];
   if (mimeType === undefined) return null;
   const withinEdge =
     info.width <= PROVIDER_IMAGE_MAX_EDGE && info.height <= PROVIDER_IMAGE_MAX_EDGE;
@@ -390,7 +385,7 @@ export function readCoordinatorAttachment(
 
 export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): HostToolDefinition {
   return {
-    name: 'attachment',
+    name: TOOL_NAMES.attachment,
     description:
       'Read a file a person attached in this conversation, e.g. a pasted screenshot. ' +
       'Message tokens of the form ![name](attachment:<teamId>/<id>.<ext>) embed an attachment; ' +
@@ -409,10 +404,10 @@ export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): 
     },
     invoke: async (args) => {
       const raw = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
-      if (!raw) throw new HttpError(400, 'attachment requires a non-empty attachmentId');
+      if (!raw) throw new HttpError(400, 'read_attachment requires a non-empty attachmentId');
       const cleanId = normalizeAttachmentIdRef(raw);
       if (!/^[A-Za-z0-9_-]+$/.test(cleanId)) {
-        throw new HttpError(400, 'attachment requires a valid attachmentId');
+        throw new HttpError(400, 'read_attachment requires a valid attachmentId');
       }
       const threadId = deps.threadId ?? deps.sessionId;
       if (!isThreadAuthorizedAttachment(deps, threadId, cleanId)) {

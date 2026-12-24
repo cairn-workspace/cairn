@@ -1,5 +1,7 @@
 import {
+  type GithubRepoRef,
   type MachineOarGitCredential,
+  type OarWorkerAdditionalWorkspace,
   type OarWorkerWorkspace,
   parseGithubRepoInput,
 } from '@cairn/shared';
@@ -57,7 +59,9 @@ export type OarGitCredentialContext = Pick<
   | 'githubFetch'
   | 'githubBaseFetch'
   | 'oauthClient'
->;
+> & {
+  logger?: AppContext['logger'];
+};
 
 export async function resolveOarSessionGitCredential(
   ctx: OarGitCredentialContext,
@@ -109,6 +113,24 @@ export async function resolveOarSessionGitCredential(
       ? parseGithubRepoInput(readLocalCheckoutOriginUrl(projectRow.localPath) ?? '')
       : null);
   if (ref === null) return undefined;
+  return mintGithubCredential(ctx, {
+    teamId: input.teamId,
+    sessionId: input.sessionId,
+    ref,
+    forceGitRefresh: input.forceGitRefresh,
+  });
+}
+
+async function mintGithubCredential(
+  ctx: OarGitCredentialContext,
+  input: {
+    teamId: string;
+    sessionId: string;
+    ref: GithubRepoRef;
+    forceGitRefresh?: boolean | undefined;
+  },
+): Promise<MachineOarGitCredential | undefined> {
+  const { ref } = input;
   const forceUserRefresh =
     input.forceGitRefresh === true && admitForceGithubRefresh(ctx.db, input.teamId);
   const githubToken = await autonomousToken(
@@ -128,12 +150,54 @@ export async function resolveOarSessionGitCredential(
     { forceUserRefresh },
   );
   if (githubToken === null) return undefined;
-  const expiresAt = isAppToken(githubToken) ? githubAppTokenExpiry(githubToken) : undefined;
+  const appToken = isAppToken(githubToken);
+  if (!appToken) {
+    ctx.logger?.warn(
+      {
+        event: 'oar_git_credential_unattributed_fallback',
+        sessionId: input.sessionId,
+        teamId: input.teamId,
+        repo: `${ref.owner}/${ref.repo}`,
+        appSlug: ctx.githubAppIdentity?.name ?? null,
+      },
+      'OAR git credential fell back to unattributed user token; pushes fail with 403 if the GitHub App is not installed on the target org/repo',
+    );
+  }
+  const expiresAt = appToken ? githubAppTokenExpiry(githubToken) : undefined;
   return {
     username: GITHUB_ACCESS_TOKEN_USERNAME,
     password: tokenValue(githubToken),
     url: githubCloneUrl(ref),
-    kind: isAppToken(githubToken) ? 'app' : 'unattributed',
+    kind: appToken ? 'app' : 'unattributed',
     ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
+}
+
+export async function resolveOarAdditionalGitCredentials(
+  ctx: OarGitCredentialContext,
+  input: {
+    teamId: string;
+    sessionId: string;
+    additionalWorkspaces?: readonly OarWorkerAdditionalWorkspace[] | undefined;
+    forceGitRefresh?: boolean | undefined;
+  },
+): Promise<MachineOarGitCredential[]> {
+  const extras = input.additionalWorkspaces ?? [];
+  if (extras.length === 0) return [];
+  const results: MachineOarGitCredential[] = [];
+  for (const extra of extras) {
+    const ref =
+      extra.repoKind === 'github'
+        ? parseGithubRepoInput(extra.cloneUrl)
+        : parseGithubRepoInput(readLocalCheckoutOriginUrl(extra.localPath) ?? '');
+    if (ref === null) continue;
+    const cred = await mintGithubCredential(ctx, {
+      teamId: input.teamId,
+      sessionId: input.sessionId,
+      ref,
+      forceGitRefresh: input.forceGitRefresh,
+    });
+    if (cred !== undefined) results.push(cred);
+  }
+  return results;
 }

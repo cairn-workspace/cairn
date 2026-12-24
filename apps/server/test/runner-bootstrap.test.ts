@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { machine, runnerBootstrapJob } from '../src/db/schema.js';
 import type { MachineDeps } from '../src/services/machines/machine-deps.js';
 import type { TailnetPeerView } from '../src/services/machines/runner-bootstrap.js';
@@ -48,7 +48,6 @@ function machineDeps(s: TestServer): MachineDeps {
     workspacesDir: s.workspacesDir,
     attachmentsDir: s.attachmentsDir,
     skillsDir: s.skillsDir,
-    mcpConfigPath: s.ctx.mcpConfigPath,
     githubFetch: s.svc.githubFetch,
   };
 }
@@ -87,12 +86,16 @@ async function waitFor(
   id: string,
   predicate: (job: NonNullable<ReturnType<RunnerBootstrap['get']>>) => boolean,
 ): Promise<NonNullable<ReturnType<RunnerBootstrap['get']>>> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    const job = service.get(id);
-    if (job !== null && predicate(job)) return job;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error(`job ${id} did not settle: ${JSON.stringify(service.get(id))}`);
+  return vi.waitFor(
+    () => {
+      const job = service.get(id);
+      if (job === null || !predicate(job)) {
+        throw new Error(`job ${id} did not settle: ${JSON.stringify(job)}`);
+      }
+      return job;
+    },
+    { timeout: 2_000, interval: 5 },
+  );
 }
 
 function deferred<T>() {

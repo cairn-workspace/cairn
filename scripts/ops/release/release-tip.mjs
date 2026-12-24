@@ -25,7 +25,7 @@ export function mainDecision({ repo, sha, gh }) {
 }
 
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
-  const repo = process.env.GATE_REPO ?? process.env.GITHUB_REPOSITORY ?? 'xiechimon/cairn';
+  const repo = process.env.GATE_REPO ?? process.env.GITHUB_REPOSITORY ?? 'cairn-workspace/cairn';
   const sha =
     process.argv[2] ??
     process.env.GITHUB_SHA ??

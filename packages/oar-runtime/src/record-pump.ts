@@ -1,9 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { StreamAppendRequest, StreamAppendResponse, StreamRecordInput } from '@cairn/shared';
+import { CLIENT_ERROR_CODES } from '@cairn/shared';
 import type { OarStreamRecordPart } from './stream-mapper.js';
 
 export type OarAppendRecords = (input: StreamAppendRequest) => Promise<StreamAppendResponse>;
-export type OarPumpSleep = (ms: number) => Promise<void>;
+export type OarPumpSleep = (ms: number, signal?: AbortSignal) => Promise<void>;
 
 const TRANSIENT_HTTP_STATUSES = new Set([408, 425, 429]);
 
@@ -21,9 +22,9 @@ export function isTerminalOarAppendError(error: unknown): boolean {
 }
 
 const OAR_SESSION_CLOSE_CODES = new Set([
-  'session_closed',
-  'session_not_found',
-  'stale_run_epoch',
+  CLIENT_ERROR_CODES.sessionClosed,
+  CLIENT_ERROR_CODES.sessionNotFound,
+  CLIENT_ERROR_CODES.staleRunEpoch,
   'future_run_epoch',
 ]);
 
@@ -88,6 +89,7 @@ export class OarStreamRecordPump {
   private sending: Promise<void> | undefined;
   private terminalError: Error | undefined;
   private readonly idleWaiters = new Set<() => void>();
+  private readonly terminalAbortController = new AbortController();
 
   constructor(private readonly options: OarStreamRecordPumpOptions) {
     const pending = options.initialPending ? [...options.initialPending] : [];
@@ -97,7 +99,9 @@ export class OarStreamRecordPump {
     this.batchSize = options.batchSize ?? 100;
     this.retryBaseMs = options.retryBaseMs ?? 100;
     this.retryMaxMs = options.retryMaxMs ?? 2_000;
-    this.sleep = options.sleep ?? ((ms) => delay(ms, undefined, { ref: false }));
+    this.sleep =
+      options.sleep ??
+      ((ms, signal) => delay(ms, undefined, { ref: false, signal }).catch(() => {}));
     if (this.pending.length > 0) this.scheduleKick();
   }
 
@@ -132,15 +136,9 @@ export class OarStreamRecordPump {
     for (;;) {
       if (this.terminalError) throw this.terminalError;
       if (this.pending.length === 0 && !this.sending && !this.scheduled) return;
-      if (this.sending) {
-        await this.sending.catch(() => {});
-      } else if (this.scheduled) {
-        await Promise.resolve();
-      } else {
-        await new Promise<void>((resolve) => {
-          this.idleWaiters.add(resolve);
-        });
-      }
+      await new Promise<void>((resolve) => {
+        this.idleWaiters.add(resolve);
+      });
     }
   }
 
@@ -181,15 +179,32 @@ export class OarStreamRecordPump {
           this.markTerminal(error);
           return;
         }
-        await this.sleep(backoff);
+        if (this.terminalError) return;
+        await this.sleepUntilRetry(backoff);
         backoff = Math.min(Math.max(backoff * 2, 1), this.retryMaxMs);
       }
     }
   }
 
+  private async sleepUntilRetry(ms: number): Promise<void> {
+    const signal = this.terminalAbortController.signal;
+    if (signal.aborted) return;
+    await new Promise<void>((resolve) => {
+      const finish = (): void => {
+        signal.removeEventListener('abort', finish);
+        resolve();
+      };
+      signal.addEventListener('abort', finish, { once: true });
+      Promise.resolve()
+        .then(() => this.sleep(ms, signal))
+        .then(finish, finish);
+    });
+  }
+
   private markTerminal(error: unknown): void {
     if (this.terminalError) return;
     this.terminalError = asError(error);
+    this.terminalAbortController.abort(this.terminalError);
     try {
       this.options.onTerminalFailure?.(this.terminalError);
     } catch {}

@@ -3,7 +3,9 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
+import { addOutsideUsage, outsideProjectId, readOutsideUsage } from './outside-usage.js';
 import { costFromRates, ratesForModel, type TokenCounts } from './token-usage-cost.js';
 
 const SLOT_MS = 15 * 60_000;
@@ -35,15 +37,15 @@ function usageSlots(db: Db, teamId: string, from: number, to: number): SlotRow[]
     WITH
     chief_legacy AS (
       SELECT ctu.threadId AS threadId, ct.projectId AS projectId, ctu.model AS model,
-        ctu.firstReportAt AS at,
+        ctu.accountId AS accountId, ctu.firstReportAt AS at,
         ctu.input AS input, ctu.output AS output, ctu.cacheRead AS cacheRead,
         ctu.cacheWrite AS cacheWrite
       FROM chief_turn_usage ctu
       JOIN chief_thread ct ON ct.id = ctu.threadId AND ct.teamId = ${teamId}
     ),
     chief_legacy_by_key AS (
-      SELECT threadId, model, ${sums((type) => type)}
-      FROM chief_legacy GROUP BY threadId, model
+      SELECT threadId, model, accountId, ${sums((type) => type)}
+      FROM chief_legacy GROUP BY threadId, model, accountId
     )
     SELECT 1 AS coordinator, at / ${SLOT_MS} AS slot, model AS model,
       projectId AS projectId, NULL AS todoId, ${sums((type) => type)}
@@ -54,16 +56,26 @@ function usageSlots(db: Db, teamId: string, from: number, to: number): SlotRow[]
       ${sums((type) => `max(0, tu.${type} - coalesce(l.${type}, 0))`)}
     FROM token_usage tu
     JOIN chief_thread ct ON ct.id = tu.buildId AND ct.teamId = ${teamId}
-    LEFT JOIN chief_legacy_by_key l ON l.threadId = tu.buildId AND l.model = tu.model
+    LEFT JOIN chief_legacy_by_key l ON l.threadId = tu.buildId AND l.model = tu.model AND l.accountId = tu.accountId
     WHERE ct.createdAt >= ${from} AND ct.createdAt <= ${to}
     GROUP BY 2, 3, 4
+    UNION ALL
+    SELECT 0, s.createdAt / ${SLOT_MS}, tu.model, coalesce(td.projectId, s.projectId), td.id,
+      ${sums((type) => `tu.${type}`)}
+    FROM token_usage tu
+    JOIN session s ON s.id = tu.buildId AND s.teamId = ${teamId} AND s.kind = 'worker'
+    LEFT JOIN ${TASK_USAGE_OWNERS} o ON o.ownerId = s.id
+    LEFT JOIN todo td ON td.id = o.todoId AND td.teamId = ${teamId}
+    WHERE s.createdAt >= ${from} AND s.createdAt <= ${to}
+    GROUP BY 2, 3, 4, 5
     UNION ALL
     SELECT 0, b.createdAt / ${SLOT_MS}, tu.model, td.projectId, td.id,
       ${sums((type) => `tu.${type}`)}
     FROM token_usage tu
     JOIN build b ON b.id = tu.buildId
     JOIN todo td ON td.id = b.todoId AND td.teamId = ${teamId}
-    WHERE b.createdAt >= ${from} AND b.createdAt <= ${to}
+    WHERE NOT EXISTS (SELECT 1 FROM session s WHERE s.id = tu.buildId)
+      AND b.createdAt >= ${from} AND b.createdAt <= ${to}
     GROUP BY 2, 3, 4, 5
   `);
 }
@@ -136,8 +148,7 @@ export function dailyUsage(
   const accs = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const modelKeys = [...new Set(accs.flatMap((day) => [...day.models.keys()]))].sort();
   const rates = new Map(modelKeys.map((key) => [key, ratesForModel(db, teamId, key)]));
-  const projectIds = [...new Set(accs.flatMap((day) => [...day.projects.keys()]))];
-  const result: DailyUsageDay[] = accs.map((day) => {
+  const cairnDays: DailyUsageDay[] = accs.map((day) => {
     let cost: number | null = null;
     for (const [key, counts] of day.models) {
       const rate = rates.get(key);
@@ -149,6 +160,7 @@ export function dailyUsage(
       date: day.date,
       coordinator: Math.round(day.coordinator),
       tasks: Math.round(day.tasks),
+      outside: 0,
       input: Math.round(day.types.input),
       output: Math.round(day.types.output),
       cacheRead: Math.round(day.types.cacheRead),
@@ -162,15 +174,27 @@ export function dailyUsage(
       projects: Object.fromEntries(
         [...day.projects].map(([id, tokens]) => [id, Math.round(tokens)]),
       ),
+      machines: {},
       todos: [...day.todos].sort(),
       cost,
     };
   });
+  const shown = [...dates].sort();
+  const outside = readOutsideUsage(db, teamId, shown[0] ?? '', shown.at(-1) ?? '');
+  const result = addOutsideUsage(cairnDays, outside, modelKeys);
+  const projectIds = [...new Set(result.flatMap((day) => Object.keys(day.projects)))];
+  const folders = new Map(
+    outside.rows.map((row) => [outsideProjectId(outside, row.project), row.project]),
+  );
   return {
     days: result,
-    models: modelLabels(db, teamId, modelKeys),
-    projects:
-      projectIds.length === 0
+    models: modelLabels(
+      db,
+      teamId,
+      [...new Set(result.flatMap((day) => Object.keys(day.models)))].sort(),
+    ),
+    projects: [
+      ...(projectIds.length === 0
         ? []
         : db
             .select({ id: project.id, name: project.name })
@@ -182,6 +206,11 @@ export function dailyUsage(
                 isNull(project.archivedAt),
               ),
             )
-            .all(),
+            .all()),
+      ...[...folders]
+        .filter(([id]) => id.startsWith('folder:'))
+        .map(([id, name]) => ({ id, name })),
+    ],
+    machines: outside.machines,
   };
 }

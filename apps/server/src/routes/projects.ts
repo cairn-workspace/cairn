@@ -19,6 +19,7 @@ import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { answerProposal } from '../services/actions/action-proposals.js';
 import { executeAction, undoJournalEntry } from '../services/actions/action-registry.js';
 import { PREVIEW_CSP } from '../services/conversations/preview-tokens.js';
+import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
 import { listDir } from '../services/projects/fs-list.js';
@@ -32,6 +33,7 @@ import {
 } from '../services/projects/projects.js';
 import { listTeamProjects } from '../services/system/bootstrap.js';
 import { runDataMigrationOnce } from '../services/system/data-migrations.js';
+import { requireProjectDesignVersion } from '../services/tasks/artifact-versions.js';
 import { toBuildRecord } from '../services/tasks/builds.js';
 import { listTodos } from '../services/tasks/todos.js';
 import {
@@ -272,6 +274,13 @@ export function createProjectRoutes(ctx: AppContext) {
         pairedDeviceIdOf(c),
       );
       if (updated === null) throw notFound(`project ${row.id}`);
+      if (body.modelOverrides?.coordinator != null) {
+        installMissingCoordinatorRuntime(
+          ctx,
+          updated.teamId,
+          body.modelOverrides.coordinator.provider,
+        );
+      }
       return c.json(toProjectRecord(updated, requestOrigin(c)));
     })
     .post('/api/fs/pick', async (c) => {
@@ -319,6 +328,9 @@ export function createProjectRoutes(ctx: AppContext) {
           : undefined;
       const ref =
         typeof raw?.ref === 'string' && raw.ref.trim() !== '' ? raw.ref.trim() : undefined;
+      if (versionId !== undefined) {
+        requireProjectDesignVersion(ctx.db, ctx.team.id, row.id, versionId);
+      }
       const ttlMs =
         typeof raw?.ttlMs === 'number' && Number.isFinite(raw.ttlMs) && raw.ttlMs > 0
           ? Math.min(raw.ttlMs, 15 * 60_000)
@@ -355,6 +367,9 @@ export function createProjectRoutes(ctx: AppContext) {
         throw new HttpError(503, 'Preview token service unavailable');
       }
       const versionId = c.req.query('versionId')?.trim() || undefined;
+      if (versionId !== undefined) {
+        requireProjectDesignVersion(ctx.db, ctx.team.id, row.id, versionId);
+      }
       const ref = c.req.query('ref')?.trim() || undefined;
       const minted = ctx.previewTokens.issue({
         teamId: ctx.team.id,

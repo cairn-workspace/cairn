@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import {
+  chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -10,18 +12,26 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AES_256_GCM_ALGORITHM,
+  AES_256_GCM_IV_BYTES,
+  AES_256_GCM_KEY_BYTES,
+  AES_256_GCM_TAG_BYTES,
+  chiefIdFormat,
   type HostMigrationCounts,
   type HostMigrationEnrollRunner,
   type HostMigrationMoveBody,
   type HostMigrationMoveResult,
   type HostMigrationStatus,
   hostMigrationStatusSchema,
+  REMOTE_RUNNER_SUBDIR,
+  SECRET_BOX_ENVELOPE_VERSION,
 } from '@cairn/shared';
 import * as tar from 'tar';
 import type { Db } from '../../db/client.js';
+import { defaultOwnerName, seed } from '../../db/seed.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import { newMachineToken } from '../../lib/keys.js';
@@ -122,6 +132,7 @@ export function hostMigrationStatus(
 }
 
 const MANIFEST_VERSION = 1;
+const REPLACED_DATA_SUBDIR = 'replaced-by-move';
 
 type CredentialMap = Record<string, Record<string, Record<string, string>>>; // table -> rowId -> column -> sealed
 
@@ -134,26 +145,26 @@ function unb64(s: string): Buffer {
 
 function makeEphemeralBox(key: Buffer) {
   // same envelope format as SecretBox but standalone
-  const KEY_BYTES = 32;
-  if (key.length !== KEY_BYTES) throw new Error('bad ephemeral key');
+  if (key.length !== AES_256_GCM_KEY_BYTES) throw new Error('bad ephemeral key');
   return {
     key,
     seal(plaintext: string): string {
-      const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const iv = randomBytes(AES_256_GCM_IV_BYTES);
+      const cipher = createCipheriv(AES_256_GCM_ALGORITHM, key, iv);
       const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
       const body = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]);
-      return `v1:${body.toString('base64')}`;
+      return `${SECRET_BOX_ENVELOPE_VERSION}:${body.toString('base64')}`;
     },
     open(envelope: string): string {
       const sep = envelope.indexOf(':');
       const version = sep >= 0 ? envelope.slice(0, sep) : '';
-      if (version !== 'v1') throw new Error(`unknown envelope version: ${version}`);
+      if (version !== SECRET_BOX_ENVELOPE_VERSION)
+        throw new Error(`unknown envelope version: ${version}`);
       const body = Buffer.from(envelope.slice(sep + 1), 'base64');
-      const iv = body.subarray(0, 12);
-      const authTag = body.subarray(body.length - 16);
-      const ciphertext = body.subarray(12, body.length - 16);
-      const decipher = createDecipheriv('aes-256-gcm', key, iv);
+      const iv = body.subarray(0, AES_256_GCM_IV_BYTES);
+      const authTag = body.subarray(body.length - AES_256_GCM_TAG_BYTES);
+      const ciphertext = body.subarray(AES_256_GCM_IV_BYTES, body.length - AES_256_GCM_TAG_BYTES);
+      const decipher = createDecipheriv(AES_256_GCM_ALGORITHM, key, iv);
       decipher.setAuthTag(authTag);
       return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
     },
@@ -326,6 +337,11 @@ export async function exportHostMigrationBundle(ctx: HostMigrationCtx): Promise<
       staged.pragma('foreign_keys = OFF');
       const ephemeral = makeEphemeralBox(randomBytes(32));
       const creds = resealAndStripExportDb(staged, ctx.secretBox, ephemeral);
+      staged
+        .prepare(
+          'UPDATE user SET displayNameEdited = 0 WHERE displayNameEdited IS NULL AND displayName = ?',
+        )
+        .run(defaultOwnerName());
       staged.pragma('foreign_keys = ON');
       writeFileSync(join(root, 'credentials.json'), JSON.stringify(creds));
       writeFileSync(join(root, 'credentials.key'), `${b64(ephemeral.key)}\n`);
@@ -420,12 +436,20 @@ function bumpNonTerminalSessionRunEpoch(sqlite: SqliteDb): void {
     .run(...terminal);
 }
 
+function warnHostMigrationError(context: string, err: unknown, ignoreNoSuchColumn = false): void {
+  const detail = err instanceof Error ? err.message : String(err);
+  if (ignoreNoSuchColumn && detail.includes('no such column')) return;
+  console.warn(`[host-migration] ${context}: ${detail}`);
+}
+
 function stripMachinesInStaged(sqlite: SqliteDb): void {
   if (hasTable(sqlite, 'machine')) sqlite.exec('DELETE FROM machine');
   if (hasTable(sqlite, 'team')) {
     try {
       sqlite.exec('UPDATE team SET defaultMachineId = NULL WHERE defaultMachineId IS NOT NULL');
-    } catch {}
+    } catch (err) {
+      warnHostMigrationError('clear team.defaultMachineId in staged DB failed', err, true);
+    }
   }
   for (const tbl of [
     'machine_enrollment',
@@ -525,6 +549,16 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
         .run(target.userId, srcUserId);
     }
   }
+  const oldChief = chiefIdFormat(srcUserId, srcTeamId);
+  const newChief = chiefIdFormat(target.userId, target.teamId);
+  for (const table of tables) {
+    if (getColumns(sqlite, table).has('chiefId')) {
+      sqlite.prepare(`UPDATE "${table}" SET chiefId = ? WHERE chiefId = ?`).run(newChief, oldChief);
+    }
+  }
+  if (hasTable(sqlite, 'chief')) {
+    sqlite.prepare('UPDATE chief SET id = ? WHERE id = ?').run(newChief, oldChief);
+  }
   if (srcTeamId !== target.teamId && hasTable(sqlite, 'project')) {
     const oldResearch = `research-${srcTeamId}`;
     const newResearch = `research-${target.teamId}`;
@@ -546,7 +580,7 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
   }
 }
 
-function copyTableFromAttached(main: SqliteDb, table: string): void {
+function copyTableFromAttached(main: SqliteDb, table: string, keepExisting: boolean): void {
   const mainCols = getColumns(main, table);
   const migratedColsRows = main.prepare(`PRAGMA migrated.table_info("${table}")`).all() as Array<{
     name: string;
@@ -555,7 +589,7 @@ function copyTableFromAttached(main: SqliteDb, table: string): void {
   const cols = [...mainCols].filter((c) => migratedCols.has(c));
   if (cols.length === 0) return;
   const colList = cols.map((c) => `"${c}"`).join(',');
-  main.exec(`DELETE FROM main."${table}"`);
+  if (!keepExisting) main.exec(`DELETE FROM main."${table}"`);
   main
     .prepare(`INSERT INTO main."${table}" (${colList}) SELECT ${colList} FROM migrated."${table}"`)
     .run();
@@ -589,29 +623,48 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
       for (const table of tables) {
         if (hostLocalAccessTables.has(table)) continue;
         if (!migratedTables.has(table)) continue;
-        copyTableFromAttached(live, table);
+        copyTableFromAttached(live, table, table === 'machine' || table === 'machine_enrollment');
       }
       live.exec('COMMIT');
     } catch (err) {
       try {
         live.exec('ROLLBACK');
-      } catch {}
+      } catch (rollbackErr) {
+        warnHostMigrationError('live DB rollback failed', rollbackErr);
+      }
       throw err;
     }
   } finally {
     try {
       live.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`);
-    } catch {}
+    } catch (err) {
+      warnHostMigrationError('restore live DB foreign_keys pragma failed', err);
+    }
     try {
       live.exec('DETACH DATABASE migrated');
-    } catch {}
+    } catch (err) {
+      warnHostMigrationError('detach migrated DB failed', err);
+    }
+  }
+}
+
+async function backUpBeforeReplace(ctx: HostMigrationCtx): Promise<void> {
+  const { bundlePath, cleanup } = await exportHostMigrationBundle(ctx);
+  try {
+    const dir = join(ctx.dataDir, REPLACED_DATA_SUBDIR);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const kept = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.tar.gz`);
+    copyFileSync(bundlePath, kept);
+    chmodSync(kept, 0o600);
+  } finally {
+    cleanup();
   }
 }
 
 export async function importHostMigrationBundle(
   ctx: HostMigrationCtx,
   bundleBytes: Buffer,
-  opts?: { enrollRunner?: HostMigrationEnrollRunner },
+  opts?: { enrollRunner?: HostMigrationEnrollRunner; replaceExisting?: boolean },
 ): Promise<{
   imported: true;
   counts: HostMigrationCounts;
@@ -619,7 +672,7 @@ export async function importHostMigrationBundle(
 }> {
   if (bundleBytes.length === 0) throw new HttpError(400, 'migration bundle is empty');
   const status = hostMigrationStatus(ctx);
-  if (!status.empty) {
+  if (!status.empty && !opts?.replaceExisting) {
     throw new HttpError(409, 'target host already has data', undefined, {
       code: 'target_has_data',
     });
@@ -656,7 +709,9 @@ export async function importHostMigrationBundle(
       } catch (err) {
         try {
           staged.exec('ROLLBACK');
-        } catch {}
+        } catch (rollbackErr) {
+          warnHostMigrationError('staged DB rollback failed', rollbackErr);
+        }
         throw err;
       }
       staged.pragma('foreign_keys = ON');
@@ -664,8 +719,12 @@ export async function importHostMigrationBundle(
       staged.close();
     }
 
+    if (!status.empty) await backUpBeforeReplace(ctx);
     const live = sqliteOf(ctx.db);
     attachCopyStagedIntoLive(live, stagedDbPath);
+    const moved = seed(ctx.db);
+    Object.assign(ctx.user, moved.user);
+    Object.assign(ctx.team, moved.team);
 
     safeReplaceDir(join(root, 'streams'), join(ctx.homeDir, 'streams'));
     clearOarStreamTailCache();
@@ -707,8 +766,6 @@ async function readJsonOrText(res: Response): Promise<unknown> {
   }
 }
 
-export const REMOTE_RUNNER_SUBDIR = 'remote-runner';
-
 export function remoteRunnerCredentialPath(homeDir: string): string {
   return join(homeDir, REMOTE_RUNNER_SUBDIR, 'machine.json');
 }
@@ -732,7 +789,7 @@ export async function moveHostMigration(
   }
   const statusJson = (await statusRes.json()) as unknown;
   const status = hostMigrationStatusSchema.parse(statusJson);
-  if (!status.empty) {
+  if (!status.empty && !body.replaceTargetData) {
     return { moved: false, reason: 'target_has_data', counts: status.counts };
   }
 
@@ -744,11 +801,11 @@ export async function moveHostMigration(
       'content-type': 'application/octet-stream',
     };
     const enrollRunner = body.enrollLocalRunner
-      ? { name: body.runnerName ?? 'Local runner' }
+      ? { name: body.runnerName ?? hostname() }
       : undefined;
     const url = new URL(`${target}/api/server/host-migration/import`);
     if (enrollRunner) url.searchParams.set('enrollRunnerName', enrollRunner.name);
-    if (enrollRunner) importHeaders['x-cairn-enroll-runner-name'] = enrollRunner.name;
+    if (body.replaceTargetData) url.searchParams.set('replaceExisting', '1');
 
     const importRes = await fetch(url.toString(), {
       method: 'POST',
@@ -768,6 +825,11 @@ export async function moveHostMigration(
         typeof importJson === 'object' &&
         importJson.code === 'target_has_data'
       ) {
+        if (body.replaceTargetData) {
+          throw new HttpError(409, 'target server is too old to replace its data', undefined, {
+            code: 'target_too_old',
+          });
+        }
         return {
           moved: false,
           reason: 'target_has_data',
@@ -800,7 +862,9 @@ export async function moveHostMigration(
           `${JSON.stringify(machineJson, null, 2)}\n`,
           { mode: 0o600 },
         );
-      } catch {}
+      } catch (err) {
+        warnHostMigrationError('write remote runner credentials failed', err);
+      }
     }
 
     return { moved: true, counts, ...(runner ? { runner } : {}) };

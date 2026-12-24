@@ -213,7 +213,7 @@ def decrypt(db, key, env, report, node):
 
 def api(db, home, env, report, node):
     expected = dict(db.execute('select teamId,count(*) from todo group by teamId'))
-    env = dict(env, CAIRN_HOME=str(home), CAIRN_SKILLS_DIR=str(home / 'skills'), CAIRN_MCP_CONFIG=str(home / 'mcp.json'), HOST='127.0.0.1', PORT='0', NODE_ENV='production', LOG_LEVEL='info')
+    env = dict(env, CAIRN_HOME=str(home), CAIRN_SKILLS_DIR=str(home / 'skills'), HOST='127.0.0.1', PORT='0', NODE_ENV='production', LOG_LEVEL='info')
     stderr = tempfile.TemporaryFile(mode='w+')
     try:
         process = subprocess.Popen([node, '--import', 'tsx', str(ROOT / 'scripts/ops/deploy/restore-drill-api.mts'), str(home)], cwd=ROOT / 'apps/server', env=env, stdout=subprocess.PIPE, stderr=stderr, text=True)

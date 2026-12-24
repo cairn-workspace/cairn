@@ -3,12 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node src/home/build.mjs && astro dev",
-    "build": "node ../scripts/geo/quality-gate.mjs && node src/home/build.mjs && astro build",
+    "dev": "astro dev",
+    "build": "node ../scripts/geo/quality-gate.mjs && astro build",
     "preview": "astro preview"
   },
   "dependencies": {
     "@astrojs/starlight": "0.43.1",
-    "astro": "7.4.12"
+    "astro": "7.4.12",
+    "pele": "1.13.0"
   }
 }

@@ -1,0 +1,19 @@
+import type { WebSearchConfigResponse, WebSearchTestBody, WebSearchTestResponse, WebSearchUpdateBody } from "../../../../packages/shared/src/web-search";
+import { cairnFetch } from "./http";
+import type { HostConfig } from "./types";
+
+export type { WebProvider, WebSearchConfigResponse, WebSearchProviderStatus, WebSearchUpdateBody } from "../../../../packages/shared/src/web-search";
+
+const path = (teamId: string) => `/api/teams/${encodeURIComponent(teamId)}/web-search`;
+
+export function fetchWebSearch(host: HostConfig, teamId: string): Promise<WebSearchConfigResponse> {
+  return cairnFetch(host, path(teamId));
+}
+
+export function putWebSearch(host: HostConfig, teamId: string, body: WebSearchUpdateBody): Promise<WebSearchConfigResponse> {
+  return cairnFetch(host, path(teamId), { method: "PUT", body });
+}
+
+export function testWebSearch(host: HostConfig, teamId: string, body: Omit<WebSearchTestBody, "query">): Promise<WebSearchTestResponse> {
+  return cairnFetch(host, `${path(teamId)}/test`, { method: "POST", body });
+}

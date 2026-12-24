@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
@@ -88,7 +87,6 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       mcp: {
         db: s.db,
         box: s.secretBox,
-        mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
         fetch: mcp.fetch,
         oauthFetch: mcp.fetch,
         oauthState: newMcpOAuthState(),
@@ -138,30 +136,36 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
     }
 
     expect([...COORDINATOR_CORE_TOOL_NAMES].sort()).toEqual([
-      'archive_todos',
+      'archive_tasks',
       'ask_user',
-      'attachment',
       'automations',
       'dispatch_task',
       'inspect_task',
+      'list_machines',
       'list_models',
       'list_tasks',
       'memory_search',
       'memory_write',
+      'read_attachment',
+      'request_secret',
       'ship_task',
       'steer_task',
       'stop_task',
-      'unarchive_todos',
+      'unarchive_tasks',
+      'update_project',
     ]);
     expect([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES].sort()).toEqual([
       'ask_user',
-      'attachment',
       'automations',
       'dispatch_task',
+      'find_thread',
       'inspect_task',
       'list_tasks',
       'memory_search',
       'memory_write',
+      'read_attachment',
+      'read_thread',
+      'request_secret',
       'search_history',
       'ship_task',
       'steer_task',

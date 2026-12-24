@@ -1,4 +1,4 @@
-import type { Phase, StepKind } from '@cairn/shared';
+import { isEndedPhase, type Phase, type StepKind } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, type todo } from '../../db/schema.js';
@@ -8,7 +8,7 @@ import { canStopTransitionPhase } from './phase.js';
 import { setTodoPhase, settleSplitOnDone } from './todos.js';
 
 export function hasLeftExecution(phase: Phase): boolean {
-  return phase === 'closed' || phase === 'done' || phase === 'todo' || phase === 'stopped';
+  return phase === 'todo' || isEndedPhase(phase);
 }
 
 export function settleAfterStopPhase(deps: BuildDeps, buildId: string, land?: () => void): void {

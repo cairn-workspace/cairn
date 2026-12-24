@@ -1,99 +1,132 @@
 ---
 title: 安装
-description: 启动 Cairn 服务端，打开网页应用。
+description: 安装桌面应用，或自己跑 Cairn 服务端，并弄清数据放在哪。
 ---
 
-import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import { Steps, Aside } from '@astrojs/starlight/components';
 
-推荐直接使用 Cairn 桌面应用：它内置了网页应用、Coordinator、SQLite 数据库和本地 pi 执行机，并自动完成 owner 登录，目前提供 macOS（Apple 芯片）和 Windows x64 安装包。只有在需要独立常驻 Linux 服务端或挂载多台服务器时，才需要走下面的源码运行（`pnpm start`）或 Docker 进阶自托管路线。
+能用原生桌面应用就先用它，客户端、Coordinator、数据库和一台执行机都在里面。想让服务端住在 Linux 机器上，或没有桌面也一直开着，再自己跑。
 
-## 桌面应用（macOS、Windows）
+## 让 Agent 帮你安装（推荐）
 
-**macOS（Apple 芯片）**：从 [preview 发布页](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) 下载最新的 `_aarch64.dmg`，拖进「应用程序」再打开。应用还没有公证；被拦时到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 14 及更早：右键应用选「打开」）。它会启动服务端和 pi Runner，并以 owner 身份登录。不需要 Node.js、单独安装 pi 或 Codex CLI。接着看[接入模型](/zh-cn/docs/models/)。
+把这句话发给 Claude Code、Codex、Cursor 或 Antigravity：
 
-**Windows x64**：从同一 [preview 发布页](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) 下载 `_x64_en-US.msi` 安装包并运行（安装向导支持自定义安装目录）。它自带服务端和 Runner、自动登录本机，并原地自动更新。
+```text
+帮我在这台电脑上安装 Cairn：
+- macOS：运行 https://cairne.org/install.sh，装完打开 Cairn.app。
+- Windows：运行 https://cairne.org/install.ps1，装完启动 Cairn.exe。
+```
 
-**Linux**：桌面预编译包目前暂停维护（预览通道优先保障 macOS 和 Windows）；如需图形桌面端可从 [`apps/tauri`](https://github.com/xiechimon/cairn/tree/main/apps/tauri) 源码构建，无图形界面的 Linux 服务端用下面的 npm 或 Docker 路线。
+## 终端安装
 
-## 进阶：独立服务端运行环境
+**macOS**
 
-- **Node.js 22.19+（22 或 24 LTS）和 Git。** 这两条 LTS 线有预编译的 `better-sqlite3`；别的版本可能要从源码编译，得装编译工具链。
-- 服务端跑在 Linux 或 macOS 上。Windows 要多走下面的配对一步。
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
 
-## 进阶：启动独立服务端
+**Homebrew**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+## 桌面应用（直接下载）
+
+到 [preview 发布页](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview)下载。
+
+| 系统 | 文件 | 怎么装 |
+|---|---|---|
+| **macOS 13+**，Apple 芯片 / Intel | `-darwin-arm64.dmg` / `-darwin-x64.dmg` | 拖进“应用程序”，再从那里打开。 |
+| **Windows**，x64 | `-windows-x86_64.zip` | 解压后运行 Cairn。 |
+
+Mac 应用尚未公证，浏览器直接下载的 DMG 在 macOS Sequoia 及以上首次打开会被拦下。可执行 `xattr -cr /Applications/Cairn.app`，或到 **系统设置 → 隐私与安全性** 点 **仍要打开**。
+
+不需要 Node.js，不需要另装 agent 程序，也不用注册我们的账号。应用会让你以所有者身份登录，并自己更新，见[桌面应用](/zh-cn/docs/desktop-app/)。
+
+**Linux** 目前没有现成的桌面应用。可以按下面的方法自托管服务端，桌面端使用 macOS 或 Windows 原生客户端。
+
+## 第一次打开
+
+一个简短的向导，最多三步：
+
+1. **接入模型**：登录 ChatGPT，或添加一个服务商。见[接入模型](/zh-cn/docs/models/)。
+2. **确认设置**：核对 Coordinator 用的模型，Cairn 会给它发一句话试试。
+3. **授权这台 Mac**（只有 Mac 有）：让 Coordinator 能看屏幕、用应用。可以选 **稍后再说**，[以后再开](/zh-cn/docs/computers/)。
+
+点 **暂时跳过** 可以离开向导，但没接入模型之前，Coordinator 不能回答。另一台电脑上已经有 Cairn 的话，选 **连接已有 Cairn 主机**。
+
+## 自己跑服务端
+
+需要 Git、pnpm，以及 Node.js 22.19 或更高（22 或 24 这两条线）。用别的 Node.js 版本，可能要现场编译数据库驱动。
 
 <Steps>
 
-1. 从源码跑起来（需要 Node.js 22.19+、pnpm 和 Git）：
+1. 拿源码，启动：
 
    ```sh
-   git clone https://github.com/xiechimon/cairn.git
+   git clone https://github.com/cairn-workspace/cairn.git
    cd cairn
    pnpm install --frozen-lockfile --ignore-scripts
    pnpm start
    ```
 
-   它会构建网页界面并只在本机回环地址上服务。它不会打印网址，地址就是下面这个。第一次启动会在 `~/.cairn` 下建数据库、跑迁移、建一个默认团队。换端口：`PORT=9000 pnpm start`，这时 Runner 要加 `--server http://127.0.0.1:9000`。
+   它会构建网页应用并启动服务端。第一次启动会建好数据库。
 
-2. 在同一台机器的浏览器里打开 **[http://127.0.0.1:8787/app](http://127.0.0.1:8787/app)**。
+2. 在同一台电脑上打开 Cairn App，连接 `http://127.0.0.1:8787`。
 
-3. 让浏览器登录：
-
-   <Tabs syncKey="os">
-   <TabItem label="Linux">
-   服务端所在机器上的浏览器会通过本机回环自动登录，什么都不用粘贴。
-   </TabItem>
-   <TabItem label="macOS / Windows">
-   这两个系统拿不到本机回环的对端证明，第一个浏览器会话要用 owner 令牌换一个配对码。第一次启动时令牌写在 `~/.cairn/token`（权限 0600）：
-
-   ```sh
-   curl -s -X POST -H "Authorization: Bearer $(cat ~/.cairn/token)" \
-     http://127.0.0.1:8787/api/remote/pairing
-   ```
-
-   在浏览器的配对页输入返回的配对码。
-   </TabItem>
-   </Tabs>
+3. [连接执行机](/zh-cn/docs/runner/)。服务端自己不跑任务；执行机可以就装在同一台电脑上。
 
 </Steps>
 
-界面跟随浏览器语言。首次向导依次显示 **接入模型** 和 **确认设置**（核对 Coordinator 模型，任务默认复用该模型）。按[接入模型](/zh-cn/docs/models/)操作后确认选择。独立的 npm 安装还要[连接 Runner](/zh-cn/docs/runner/) 并确认其在线。
-
-macOS 和 Windows 的 npm 浏览器配对不是 owner 会话，目前不能添加模型连接或批准 Runner。按[上手指南](https://github.com/xiechimon/cairn/blob/main/docs/getting-started.md#run-the-server)用 owner-token API，或改用自带 owner 登录的桌面应用。浏览器配对成功不等于模型设置完成。
+换端口用 `PORT=9000 pnpm start`，执行机那边加 `--server http://127.0.0.1:9000`。其他选项都在[配置项](/zh-cn/docs/configuration/)。
 
 <Aside type="caution">
-服务端只监听 `127.0.0.1`，非浏览器的客户端一律要带令牌。不要在没有令牌的情况下把它绑到公网地址；见下面的 [用 Docker 跑](#用-docker-跑) 和 [在手机上访问](#在手机上访问)。
+服务端只在自己那台电脑上能打开。没有设令牌时，它拒绝监听别的地址。想从别处访问，用 [Tailscale](#在手机上访问)，不要直接开端口。
 </Aside>
-
-## 数据放在哪
-
-npm 默认都在 `~/.cairn` 下（设 `CAIRN_HOME` 可以换位置）：服务端有 `server/server.db` 和 `server/secretbox.key`；Runner 有 `machine.json`、`daemon.log` 和 `workspaces/`。桌面端 macOS 在 `~/Library/Application Support/@cairn/desktop`，Linux 在 `$XDG_CONFIG_HOME/@cairn/desktop`（默认 `~/.config/@cairn/desktop`）。**备份就是复制整个数据目录。** 只拷数据库没用，少了密钥文件解不开。
 
 ## 用 Docker 跑
 
-只有服务端和网页应用做成了镜像；agent 还是通过你自己机器上的 Runner 干活。镜像绑定 `0.0.0.0`，所有状态放在 `/data`，没有令牌就拒绝启动：
+容器里是服务端和网页应用，agent 还是在你自己机器的[执行机](/zh-cn/docs/runner/)上干活。在仓库目录里运行：
 
 ```sh
-docker build -t cairn .
+docker build -t cairn -f infra/docker/Dockerfile .
 docker run -d --name cairn -v cairn-data:/data \
-  -e CAIRN_TOKEN="$(openssl rand -hex 32)" -p 8787:8787 cairn
+  -e CAIRN_TOKEN="$(openssl rand -hex 32)" \
+  -e CAIRN_PASSWORD="<你自己定的密码>" \
+  -p 127.0.0.1:8787:8787 cairn
 ```
 
-在[仓库](https://github.com/xiechimon/cairn)的检出目录里构建。前面要有 TLS 终结，因为令牌放在请求头里。备份整个 `/data` 卷。
+没有令牌它不会启动，每个浏览器都要用密码登录。让别的电脑访问之前，先在前面加上 HTTPS。`infra/compose/` 里有一套现成的，用 Caddy 和你自己的域名。
+
+## 数据放在哪
+
+| 安装方式 | 文件夹 |
+|---|---|
+| 桌面应用，macOS | `~/Library/Application Support/com.xiechimon.cairn` |
+| 桌面应用，Windows | `%APPDATA%\com.xiechimon.cairn` |
+| 自己跑的服务端或执行机 | `~/.cairn`，或 `CAIRN_HOME` |
+| Docker | `/data` 卷 |
+
+服务端的 `server.db` 和 `secretbox.key` 在里面的 `server` 文件夹。执行机存着它的登录信息、日志，以及 `workspaces`，也就是任务干活用的副本。
+
+**备份时先退出 Cairn，再复制整个文件夹。** 存下的密钥是用 `secretbox.key` 加密的，只拷数据库不够。
 
 ## 在手机上访问
 
-在本机回环的服务端前面挂 [Tailscale Serve](https://github.com/xiechimon/cairn/blob/main/docs/deploy/tailscale-mobile.md)。这样 Cairn 只在你的私有 tailnet 里可达，不用公网地址；每台新设备仍要用设置里 `远程访问` 生成的一次性配对码登录。走 Serve 的 HTTPS 之后，iOS 还能把 Cairn 添加到主屏幕、收推送。
+在服务端前面接上 Tailscale，再到 **设置 → 远程访问** 配对手机。步骤见[远程访问与通知](/zh-cn/docs/remote-access/)。
 
-## 从源码构建
+## 启动不了
 
-需要 Node.js 22.19 或更高，以及 pnpm（比如用 `corepack enable`）：
-
-```sh
-git clone https://github.com/xiechimon/cairn
-cd cairn
-pnpm install --frozen-lockfile --ignore-scripts
-pnpm start
-```
-
-`pnpm start` 会构建网页并启动同源托管它的服务端。服务端和 Runner 的全部环境变量见 [configuration.md](https://github.com/xiechimon/cairn/blob/main/docs/configuration.md)。
+| 问题 | 怎么办 |
+|---|---|
+| macOS 说打不开这个应用 | 见 [macOS 首次打开受阻](/zh-cn/guides/macos-shouci-dakali-weigonozheng-jiejue/)。 |
+| 端口被占用 | 换一个 `PORT` 启动。 |
+| 服务端因为令牌拒绝启动 | `HOST` 不是本机，或开了 `CAIRN_REQUIRE_TOKEN`。设好 `CAIRN_TOKEN`。 |
+| 浏览器要你登录 | 你不在服务端那台电脑上，或服务端要求登录。配对这台设备，或在服务端那台电脑上运行 `cairn password`。 |

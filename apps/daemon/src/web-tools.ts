@@ -12,11 +12,17 @@ import {
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { type MachineCapabilities, machineCapabilitiesSchema } from '@cairn/shared';
+import {
+  BRAND,
+  ENV_VARS,
+  type MachineCapabilities,
+  machineCapabilitiesSchema,
+} from '@cairn/shared';
 
 const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';
 const UV_VERSION = '0.13.8';
+const WEB_TOOLS_DOWNLOAD_TIMEOUT_MS = 120_000;
 export const WEB_TOOLS_REFRESH_MS = 10 * 60_000;
 const UV_ARCHIVES: Record<string, { target: string; sha256: string }> = {
   'darwin-arm64': {
@@ -38,7 +44,7 @@ const UV_ARCHIVES: Record<string, { target: string; sha256: string }> = {
 };
 
 export function webToolsHome(env: NodeJS.ProcessEnv = process.env): string {
-  return resolve(env.CAIRN_HOME ?? join(homedir(), '.cairn'));
+  return resolve(env[ENV_VARS.home] ?? join(homedir(), '.cairn'));
 }
 
 export function agentReachEnabled(home = webToolsHome()): boolean {
@@ -77,7 +83,7 @@ async function ensureUv(home: string): Promise<string> {
   try {
     const response = await fetch(
       `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${archive.target}.tar.gz`,
-      { signal: AbortSignal.timeout(120_000) },
+      { signal: AbortSignal.timeout(WEB_TOOLS_DOWNLOAD_TIMEOUT_MS) },
     );
     if (!response.ok) throw new Error(`uv download: HTTP ${response.status}`);
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -141,7 +147,9 @@ export async function ensureWebTools(home: string, log: (message: string) => voi
     if (!(await readScrapling(home))) throw new Error('HTTP fetcher import failed');
     log(`Scrapling ${SCRAPLING_VERSION} ready`);
   } catch (error) {
-    log(`Scrapling unavailable: ${String(error)}. Retry with cairn web-tools install.`);
+    log(
+      `Scrapling unavailable: ${String(error)}. Retry with ${BRAND.runnerCommandName} web-tools install.`,
+    );
   }
 }
 
@@ -171,7 +179,9 @@ export async function setAgentReachEnabled(home: string, enabled: boolean): Prom
 
 export async function runAgentReach(home: string, args: string[]): Promise<string> {
   if (!agentReachEnabled(home))
-    throw new Error('Enable Agent Reach first: cairn web-tools agent-reach --enable');
+    throw new Error(
+      `Enable Agent Reach first: ${BRAND.runnerCommandName} web-tools agent-reach --enable`,
+    );
   activateWebTools(home);
   const { stdout } = await exec('agent-reach', args, {
     timeout: 180_000,

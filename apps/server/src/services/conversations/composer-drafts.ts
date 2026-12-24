@@ -1,11 +1,12 @@
+import { COMPOSER_DRAFT_MAX_CHARS, COMPOSER_DRAFT_SCOPE_RE } from '@cairn/shared';
 import { and, eq, lt } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
+import { teamUserWhere } from '../../db/owner-where.js';
 import { composerDraft } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 
-export const COMPOSER_DRAFT_MAX_CHARS = 100_000;
+export { COMPOSER_DRAFT_MAX_CHARS, COMPOSER_DRAFT_SCOPE_RE };
 export const COMPOSER_DRAFT_IDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-export const COMPOSER_DRAFT_SCOPE_RE = /^(chief(:[A-Za-z0-9_-]{1,64})?|todo:[A-Za-z0-9_-]{1,64})$/;
 
 export interface DraftOwner {
   teamId: string;
@@ -19,11 +20,7 @@ export interface DraftSnapshot {
 }
 
 function ownerWhere(owner: DraftOwner) {
-  return and(
-    eq(composerDraft.teamId, owner.teamId),
-    eq(composerDraft.userId, owner.userId),
-    eq(composerDraft.scope, owner.scope),
-  );
+  return and(teamUserWhere(composerDraft, owner), eq(composerDraft.scope, owner.scope));
 }
 
 export function readComposerDraft(db: Db, owner: DraftOwner): DraftSnapshot {

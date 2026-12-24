@@ -4,7 +4,8 @@ export const DESKTOP_RELEASE_ERROR_TTL_MS = 60_000;
 const DESKTOP_RELEASE_FETCH_TIMEOUT_MS = 4_000;
 const DEFAULT_DESKTOP_RELEASE_REPO = 'xiechimon/cairn';
 const DEFAULT_DESKTOP_RELEASE_API_BASE = 'https://api.github.com';
-const FALLBACK_RELEASE_URL = 'https://github.com/xiechimon/cairn/releases/latest';
+const DESKTOP_RELEASE_TAG = 'nsh-preview';
+const FALLBACK_RELEASE_URL = `https://github.com/xiechimon/cairn/releases/tag/${DESKTOP_RELEASE_TAG}`;
 
 export interface DesktopReleaseAsset {
   name: string;
@@ -102,22 +103,31 @@ export function createDesktopReleaseReader(
 
     const promise = (async (): Promise<DesktopReleaseInfo> => {
       try {
-        const res = await activeFetch(`${apiBase}/repos/${repo}/releases/latest`, {
-          headers: { accept: 'application/vnd.github+json', 'user-agent': 'cairn-server' },
-          signal: AbortSignal.timeout(DESKTOP_RELEASE_FETCH_TIMEOUT_MS),
-        });
+        const res = await activeFetch(
+          `${apiBase}/repos/${repo}/releases/tags/${DESKTOP_RELEASE_TAG}`,
+          {
+            headers: { accept: 'application/vnd.github+json', 'user-agent': 'cairn-server' },
+            signal: AbortSignal.timeout(DESKTOP_RELEASE_FETCH_TIMEOUT_MS),
+          },
+        );
         if (!res.ok) {
           await res.body?.cancel().catch(() => {});
           return cacheResult(unavailableRelease(), errorTtlMs);
         }
         const data = (await res.json()) as {
           tag_name?: string;
+          name?: string;
           published_at?: string;
           html_url?: string;
           assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
         };
         const tag = typeof data.tag_name === 'string' ? data.tag_name : null;
-        const version = tag?.replace(/^desktop-v/, '').replace(/^v/, '') ?? null;
+        const version =
+          (typeof data.name === 'string'
+            ? /\((\d+\.\d+\.\d+)\)/.exec(data.name)?.[1]
+            : undefined) ??
+          tag?.replace(/^desktop-v/, '').replace(/^v/, '') ??
+          null;
         const assets: DesktopReleaseAsset[] = Array.isArray(data.assets)
           ? data.assets
               .filter(

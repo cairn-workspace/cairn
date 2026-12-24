@@ -19,6 +19,15 @@ function safeSegment(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
+function tryParseHttpsHostname(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && parsed.hostname !== '' ? parsed.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
 export class OarSessionGitCredential {
   private credential: BoundGitCredentials;
   private readonly tokenFile: string;
@@ -101,27 +110,25 @@ export class OarSessionGitCredential {
     }
     writePrivateFile(this.tokenFile, credential.password);
     this.hasGhConfig = false;
-    try {
-      const parsed = new URL(credential.url);
-      if (parsed.protocol === 'https:' && parsed.hostname !== '') {
-        writePrivateFile(
-          join(this.configDir, 'hosts.yml'),
-          JSON.stringify({
-            [parsed.hostname]: {
-              oauth_token: credential.password,
-              user: credential.username,
-              git_protocol: 'https',
-              users: {
-                [credential.username]: {
-                  oauth_token: credential.password,
-                },
+    const hostname = tryParseHttpsHostname(credential.url);
+    if (hostname !== null) {
+      writePrivateFile(
+        join(this.configDir, 'hosts.yml'),
+        JSON.stringify({
+          [hostname]: {
+            oauth_token: credential.password,
+            user: credential.username,
+            git_protocol: 'https',
+            users: {
+              [credential.username]: {
+                oauth_token: credential.password,
               },
             },
-          }),
-        );
-        this.hasGhConfig = true;
-      }
-    } catch {}
+          },
+        }),
+      );
+      this.hasGhConfig = true;
+    }
     this.credential = {
       ...credential,
       passwordFile: this.tokenFile,
@@ -150,6 +157,7 @@ export async function openOarSessionGitCredential(input: {
   fetchCredential: FetchOarWorkerCredential;
   now?: () => number;
   log?: (line: string) => void;
+  onAdditionalGit?: (creds: BoundGitCredentials[]) => void;
 }): Promise<OarSessionGitCredential | null> {
   const request = (forceGitRefresh: boolean): MachineOarWorkerCredentialRequest => ({
     sessionId: input.sessionId,
@@ -159,7 +167,19 @@ export async function openOarSessionGitCredential(input: {
   });
   let initial: BoundGitCredentials | null = null;
   try {
-    initial = toBoundGitCredentials(await input.fetchCredential(request(false)));
+    const response = await input.fetchCredential(request(false));
+    initial = toBoundGitCredentials(response);
+    if (response.additionalGit && response.additionalGit.length > 0) {
+      input.onAdditionalGit?.(
+        response.additionalGit.map((git) => ({
+          username: git.username,
+          password: git.password,
+          url: git.url,
+          ...(git.kind !== undefined ? { kind: git.kind } : {}),
+          ...(git.expiresAt !== undefined ? { expiresAt: git.expiresAt } : {}),
+        })),
+      );
+    }
   } catch (error) {
     const detail = error instanceof Error && error.message !== '' ? error.message : String(error);
     input.log?.(`OAR session ${input.sessionId} git credential fetch skipped: ${detail}`);

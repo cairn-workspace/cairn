@@ -8,6 +8,7 @@ import {
   project as projectTable,
   provider as providerTable,
   routingRule,
+  session as sessionTable,
   team as teamTable,
   teamTopModels,
   todo as todoTable,
@@ -173,6 +174,29 @@ describe('provider PATCH rename rewrites every stored reference', () => {
       .map((r) => r.model);
     expect(tokens.sort()).toEqual(['relay-new/glm', 'relay-new/glm-2']);
     expect(s.db.select().from(chiefTurnUsage).get()?.model).toBe('relay-new/glm');
+  });
+
+  test('token_usage of an OAR worker session (no build row) moves to the new key', async () => {
+    const { s, deps } = world();
+    const pid = addProvider(s, 'relay-old');
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: 'oar-worker-1',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        epochCursors: {},
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    s.db
+      .insert(tokenUsage)
+      .values({ buildId: 'oar-worker-1', model: 'relay-old/glm', input: 5 })
+      .run();
+    updateProvider(deps, s.team.id, pid, { providerId: 'relay-new' });
+    expect(s.db.select().from(tokenUsage).get()?.model).toBe('relay-new/glm');
   });
 
   test('a usage row that already exists under the new key merges instead of violating the pk', async () => {

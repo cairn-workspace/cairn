@@ -1,5 +1,13 @@
 import type { OarSessionStatus, StepKind } from '@cairn/shared';
-import { NOTHING_TO_STOP, STOP_MESSAGE, type StopAttribution } from '@cairn/shared';
+import {
+  ENDED_OAR_SESSION_STATUSES,
+  isEndedOarSessionStatus,
+  NOTHING_TO_STOP,
+  SSE_EVENT_TYPES,
+  STOP_MESSAGE,
+  type StopAttribution,
+  TURN_RUNNING_OAR_SESSION_STATUSES,
+} from '@cairn/shared';
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, session, todo, todoRun } from '../../db/schema.js';
@@ -19,8 +27,6 @@ import {
   settleAfterStopPhase,
 } from './build-stop-phase.js';
 import {
-  ENDED_OAR_SESSION_STATUSES,
-  isEndedOarSessionStatus,
   liveWorkerSessionForBuild,
   type OarSessionControlDeps,
   sendOarWorkerControl,
@@ -117,13 +123,6 @@ function disposeOarWorker(
   return { delivered, status: 'disposed' };
 }
 
-const TURN_RUNNING_STATUSES: ReadonlySet<string> = new Set<OarSessionStatus>([
-  'opening',
-  'active',
-  'waiting_approval',
-  'waiting_question',
-]);
-
 export const SUPERSEDED_SESSION_REASON = 'A newer run of this task replaced this session';
 
 export const PROJECT_ARCHIVE_STOP_REASON = 'Project was archived';
@@ -187,7 +186,7 @@ export function stopProjectWorkerSessions(
 
   for (const row of liveSessions) {
     const now = nowMs();
-    if (TURN_RUNNING_STATUSES.has(row.status)) {
+    if ((TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(row.status)) {
       const result = stopOarWorker(controlDeps, row, PROJECT_ARCHIVE_STOP_REASON);
       if (!result.delivered) {
         deps.db
@@ -252,7 +251,7 @@ export function stopProjectWorkerSessions(
         .where(eq(todo.id, row.id))
         .run();
     }
-    deps.hub?.publish(teamId, () => ({ type: 'session.updated' }));
+    deps.hub?.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
 
   return stoppedIds;
@@ -279,9 +278,10 @@ export function retireSupersededWorkerSessions(
     )
     .all();
   for (const row of superseded) {
-    if (TURN_RUNNING_STATUSES.has(row.status)) stopOarWorker(deps, row, SUPERSEDED_SESSION_REASON);
+    if ((TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(row.status))
+      stopOarWorker(deps, row, SUPERSEDED_SESSION_REASON);
     else disposeOarWorker(deps, row, SUPERSEDED_SESSION_REASON);
-    deps.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+    deps.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   return superseded.map((row) => row.id);
 }

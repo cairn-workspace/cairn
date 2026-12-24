@@ -24,10 +24,8 @@ import type {
   OarWorkerInputQueue as OarWorkerInputQueueContract,
 } from '../src/runtime/oar/worker-adapter.js';
 import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
-import {
-  OarWorkerInputQueue,
-  OarWorkerSessionDispatcher,
-} from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream-dispatcher.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -100,7 +98,7 @@ class ControllableOarSession implements OarRuntimeSession {
   deliverImplementation:
     | ((input: string, request: RequestRecord) => Promise<DeliverResult>)
     | undefined;
-  private status: 'idle' | 'running' = 'idle';
+  private turn: 'idle' | 'running' = 'idle';
   private observer: ((record: RawEvent) => void) | undefined;
   private nextSeq = 0;
 
@@ -131,7 +129,7 @@ class ControllableOarSession implements OarRuntimeSession {
     });
     // OAR contract: a valid prompt recorded while the root turn is running is
     // rejected as busy. Only deliver()/steerOrQueue() may carry a follow-up.
-    if (this.status === 'running') {
+    if (this.turn === 'running') {
       const response = this.respond(request.id, {
         kind: 'rejected',
         code: 'busy',
@@ -147,7 +145,7 @@ class ControllableOarSession implements OarRuntimeSession {
         response,
       };
     }
-    this.status = 'running';
+    this.turn = 'running';
     if (this.promptImplementation) return this.promptImplementation(input, request);
     return this.acceptPrompt(request);
   }
@@ -155,7 +153,7 @@ class ControllableOarSession implements OarRuntimeSession {
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
     const inputId = options?.inputId ?? `deliver-${this.deliverCalls.length + 1}`;
     this.deliverCalls.push({ input, inputId: options?.inputId });
-    if (this.status !== 'running') {
+    if (this.turn !== 'running') {
       const outcome = await this.prompt(input);
       return outcome.kind === 'rejected'
         ? {
@@ -183,7 +181,7 @@ class ControllableOarSession implements OarRuntimeSession {
   }
 
   completeTurn(): void {
-    this.status = 'idle';
+    this.turn = 'idle';
     this.frame([{ kind: 'turn_ended', outcome: { kind: 'completed' } }]);
   }
 

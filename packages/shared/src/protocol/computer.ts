@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { epochMs, recordId } from '../records/common.js';
 import { coordinatorWorkspaceSchema } from './coordinator-workspace.js';
+import { CAIRN_HEADERS } from './headers.js';
 import { workspaceFileInstanceSchema } from './workspace-file.js';
 
 export const COMPUTER_TOOLS = [
@@ -30,7 +31,7 @@ export const COMPUTER_TOOLS = [
   'edit',
   'write',
 ] as const;
-export const computerToolSchema = z.enum(COMPUTER_TOOLS);
+const computerToolSchema = z.enum(COMPUTER_TOOLS);
 export type ComputerTool = z.infer<typeof computerToolSchema>;
 
 export const COMPUTER_REPLAY_SAFE_TOOLS: ReadonlySet<ComputerTool> = new Set([
@@ -44,19 +45,16 @@ export const COMPUTER_REPLAY_SAFE_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'read',
 ]);
 
-export const STAGED_UPLOADS_DIR_NAME = 'cairn-uploads';
-export const STAGE_ATTACHMENT_TIMEOUT_MS = 30_000;
-
 export const computerCallIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
-export const COMPUTER_ACK_HEADER = 'x-cairn-computer-ack';
+export const COMPUTER_ACK_HEADER = CAIRN_HEADERS.computerAck;
 
 export const computerAcknowledgementSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
 
 export const COMPUTER_IMAGE_MAX_BASE64_CHARS = 4 * 1024 * 1024;
 export const COMPUTER_IMAGES_MAX = 4;
-export const COMPUTER_FRAME_TEXT_MAX_CHARS = 64 * 1024;
-export const COMPUTER_FRAMES_PER_POST_MAX = 64;
+const COMPUTER_FRAME_TEXT_MAX_CHARS = 64 * 1024;
+const COMPUTER_FRAMES_PER_POST_MAX = 64;
 
 export const computerImageSchema = z.object({
   data: z
@@ -96,14 +94,14 @@ export const LOGIN_SIGNALS = [
   'username',
   'challenge',
 ] as const;
-export const loginSignalSchema = z.enum(LOGIN_SIGNALS);
+const loginSignalSchema = z.enum(LOGIN_SIGNALS);
 export type LoginSignal = z.infer<typeof loginSignalSchema>;
-export const loginFormSchema = z.object({
+const loginFormSchema = z.object({
   signals: z.array(loginSignalSchema).min(1).max(LOGIN_SIGNALS.length),
 });
 export type LoginForm = z.infer<typeof loginFormSchema>;
 
-export const computerFrameSchema = z.discriminatedUnion('kind', [
+const computerFrameSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('output'),
     seq: frameSeq,
@@ -127,9 +125,8 @@ export const computerFrameSchema = z.discriminatedUnion('kind', [
     delivery: z.enum(['not_delivered', 'unknown']),
   }),
 ]);
-export type ComputerFrame = z.infer<typeof computerFrameSchema>;
 
-export const machineComputerFramesBodySchema = z.object({
+const machineComputerFramesBodySchema = z.object({
   frames: z.array(computerFrameSchema).min(1).max(COMPUTER_FRAMES_PER_POST_MAX),
 });
 export type MachineComputerFramesBody = z.infer<typeof machineComputerFramesBodySchema>;
@@ -140,7 +137,7 @@ export const machineComputerFramesResponseSchema = z.object({
 });
 export type MachineComputerFramesResponse = z.infer<typeof machineComputerFramesResponseSchema>;
 
-export const COMPUTER_CALL_STATES = [
+const COMPUTER_CALL_STATES = [
   'dispatched',
   'running',
   'done',
@@ -150,42 +147,13 @@ export const COMPUTER_CALL_STATES = [
 ] as const;
 export type ComputerCallState = (typeof COMPUTER_CALL_STATES)[number];
 
-export const SCREEN_REFUSAL_KINDS = ['no-permission', 'locked', 'no-display', 'other'] as const;
-export type ScreenRefusalKind = (typeof SCREEN_REFUSAL_KINDS)[number];
-
-export function encodeScreenRefusal(kind: ScreenRefusalKind, reason: string): string {
-  return `[${kind}] ${reason}`;
-}
-
-export function parseScreenRefusal(text: string): { kind: ScreenRefusalKind; reason: string } {
-  const match = /^\[([a-z-]+)\] ([\s\S]*)$/.exec(text);
-  const kind = SCREEN_REFUSAL_KINDS.find((candidate) => candidate === match?.[1]);
-  return kind === undefined || match === null
-    ? { kind: 'other', reason: text }
-    : { kind, reason: match[2] ?? '' };
-}
-
 export const COMPUTER_STATES = ['stopped', 'starting', 'running', 'failed'] as const;
 export type ComputerState = (typeof COMPUTER_STATES)[number];
 
-export const COMPUTER_CONTROL_HOLDERS = ['none', 'bot', 'user'] as const;
+const COMPUTER_CONTROL_HOLDERS = ['none', 'bot', 'user'] as const;
 export type ComputerControlHolder = (typeof COMPUTER_CONTROL_HOLDERS)[number];
 
-export const machineComputerRelayBodySchema = z.object({
-  computer: z.literal(true),
-  name: computerToolSchema,
-  toolCallId: z.string().min(1).max(200),
-  params: z.record(z.string(), z.unknown()),
-});
-export type MachineComputerRelayBody = z.infer<typeof machineComputerRelayBodySchema>;
-
-export const computerRelayResultSchema = z.object({
-  text: z.string(),
-  images: z.array(computerImageSchema).max(COMPUTER_IMAGES_MAX).optional(),
-});
-export type ComputerRelayResult = z.infer<typeof computerRelayResultSchema>;
-
-export const computerActivitySchema = z.object({
+const computerActivitySchema = z.object({
   inUse: z.boolean(),
   title: z.string().nullable(),
   todoId: recordId.nullable(),
@@ -194,7 +162,7 @@ export const computerActivitySchema = z.object({
 });
 export type ComputerActivity = z.infer<typeof computerActivitySchema>;
 
-export const computerRecordSchema = z.object({
+const computerRecordSchema = z.object({
   id: recordId,
   kind: z.enum(['orb', 'browser', 'desktop', 'machine']).default('orb'),
   scopeKey: z.string(),
@@ -206,38 +174,18 @@ export const computerRecordSchema = z.object({
 });
 export type ComputerRecord = z.infer<typeof computerRecordSchema>;
 
-export const computerStepSchema = z.object({
-  machineId: z.string(),
-  callId: z.string(),
-  surface: z.enum(['browser', 'desktop', 'app']),
-  inFlight: z.boolean(),
-  at: epochMs,
-  shot: z
-    .object({
-      callId: z.string(),
-      width: z.number().int().positive(),
-      height: z.number().int().positive(),
-      point: z.object({ x: z.number(), y: z.number() }).nullable(),
-    })
-    .nullable(),
-  shotMissing: z.boolean(),
-});
-export type ComputerStep = z.infer<typeof computerStepSchema>;
-
-export const AGENT_BROWSER_UNAVAILABLE_PREFIX = 'The agent browser is not ready: ';
-
 export const COMPUTER_BROWSER_TOOLS = [
   'browser_navigate',
   'browser_snapshot',
   'browser_act',
 ] as const;
-export type ComputerBrowserTool = (typeof COMPUTER_BROWSER_TOOLS)[number];
+type ComputerBrowserTool = (typeof COMPUTER_BROWSER_TOOLS)[number];
 
 export function isComputerBrowserTool(name: string): name is ComputerBrowserTool {
   return (COMPUTER_BROWSER_TOOLS as readonly string[]).includes(name);
 }
 
-export const browserSecretGrantItemSchema = z.strictObject({
+const browserSecretGrantItemSchema = z.strictObject({
   secretName: z.string().min(1),
   approvedOrigin: z.string().min(1),
   value: z.string().min(1),

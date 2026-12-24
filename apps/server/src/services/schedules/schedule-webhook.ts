@@ -1,4 +1,4 @@
-import { isChiefSideThreadId } from '@cairn/shared';
+import { CAIRN_HEADERS, isChiefSideThreadId } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, project, schedule, todo } from '../../db/schema.js';
@@ -12,7 +12,7 @@ import {
   evaluateAutomationIngress,
   recordAutomationDuplicate,
 } from './automation-pipeline.js';
-import { notifyScheduleClock } from './schedules.js';
+import { clearScheduleDueEvent, notifyScheduleClock } from './schedules.js';
 
 export interface ScheduleWebhookDeps {
   db: Db;
@@ -94,7 +94,7 @@ export function fireScheduleWebhook(
   const causedByAutomationId =
     typeof bodyObject.causedByAutomationId === 'string'
       ? bodyObject.causedByAutomationId
-      : (input.headers?.['x-cairn-automation-id'] ?? null);
+      : (input.headers?.[CAIRN_HEADERS.automationId] ?? null);
   const triggerKey = automationTriggerKey({
     triggerKind: 'webhook',
     deliveryId,
@@ -134,10 +134,12 @@ export function fireScheduleWebhook(
           webhookDeliveries: [...freshDeliveries, deliveryId].slice(-DELIVERY_HISTORY_LIMIT),
           webhookLastUsedAt: now,
           nextRunAt: now,
+          retryNotBefore: null,
           lastTriggerKey: triggerKey,
         })
         .where(eq(schedule.id, row.id))
         .run();
+      clearScheduleDueEvent(tx, row.id);
       return 'fired' as const;
     },
     { behavior: 'immediate' },

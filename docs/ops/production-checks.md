@@ -6,7 +6,7 @@ The deploy scripts fix their paths and settings in `scripts/ops/deploy/deploy-se
 
 For an emergency local deploy, first load the deploy environment with `set -a; . ~/.config/cairn/deploy.env; set +a`, then run `scripts/ops/deploy/deploy-self.sh --local <40-hex sha> [--now]` on the server host. The SHA must be on the local repository's `main` branch (`CAIRN_DEPLOY_LOCAL_REPO`, default `$HOME/Code/AgentProjects/cairn`); local mode builds locally without GitHub CI evidence or a prebuilt release artifact, then writes a watcher hold that prevents `origin/main` auto-deploys until that SHA reaches `origin/main`.
 
-Run these from an up-to-date worktree (`git fetch origin main && git worktree add --detach <dir> origin/main`), never from a long-lived checkout: `agent-passage.mjs`, `preflight.mjs` and `push-queue.mjs` exit 2 without a verdict when `scripts/ops` is behind `origin/main`.
+Run these from an up-to-date worktree (`git fetch origin main && git worktree add --detach <dir> origin/main`), never from a long-lived checkout: `agent-passage.mjs` exits 2 without a verdict when `scripts/ops` is behind `origin/main`.
 
 ```sh
 node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <landed-sha> --wait-deploy
@@ -16,15 +16,11 @@ node scripts/ops/verify/agent-passage.mjs api --target prod GET /api/teams/<team
 
 The second `GET` lists the team's recent idle skill reviews, newest first,.
 
-Journeys run on an isolated verify-cairn stack at the landed SHA on a GitHub runner:
+Commands that write run on an isolated stack in a worktree at the landed SHA:
 
 ```sh
-gh workflow run verify-journey.yml -f sha=<landed-sha> -f page=/app
-gh workflow run verify-journey.yml -f sha=<landed-sha> -f script=<journey module in that tree>
+node scripts/ops/verify/agent-passage.mjs top-journeys --target local --own-stack --live --out <dir>
 ```
-
-The journey module exports `default async ({ page, shot, log, origin })` and does its own `goto`. The run's artifact holds `health.json` (the stack's health report), `journey.json` (checks, URL, title) and the screenshots.
-
 
 ## Nightly real-model smoke
 
@@ -53,14 +49,15 @@ Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `gr
 
 | Situation | Output | What to do |
 |---|---|---|
-| A write or journey command aimed at prod | `--target prod is read-only: ...` | Run it in `verify-journey.yml` at the landed SHA |
+| A write or journey command aimed at prod | `--target prod is read-only: ...` | Run it with `--target local --own-stack` in a worktree at the landed SHA |
 | Token file missing or empty on the server host | `owner token file is missing or empty on the server host` | Check `~/.cairn-server/token` on the server host as the owner; do not copy it |
 | Remote command fails | Redacted stderr; `Authorization`, `Cookie` and `Bearer` values are masked | Fix the remote condition; do not re-run with the token in the command |
 | A `GET` returns 4xx/5xx | `{status, data}` with exit 1 | Report the API problem, not the credential |
 | A runner is behind the latest release for under 45 minutes | `PENDING runner-current:<name>` / `PENDING runner-sha-match`, `RESULT PENDING`, exit 0 | Runners self-update within the window (measured p95 31 min); `--wait-deploy` re-checks until it clears, and past 45 minutes the check FAILs and names the lag |
+| A runner is offline and behind the latest release | `PASS runner-current:<name>` with `(offline)` | An offline machine cannot update; it updates on its next connection, and the check applies again from then |
 | The deployed SHA lacks the landed commit | `health` fails `prod-deploy-sha` | Wait for `desktop-release` / the deploy, then check again |
 
-Keep screenshots and verification output in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
+Keep verification output in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
 
 ## Gate 2 resilience real-run check (isolated stack only)
 
@@ -79,4 +76,4 @@ Production serves both API and UI from `cairn-proxy.service` (`:8787`, wait-retr
 
 - Agent-passage commands: `.agents/skills/verify-cairn/features/agent-passages.md`.
 - Verification as part of landing: `docs/ops/landing.md`.
-- Local isolated stacks and Playwright probes: `.agents/skills/verify-cairn/SKILL.md`.
+- Local isolated stacks: `.agents/skills/verify-cairn/SKILL.md`.

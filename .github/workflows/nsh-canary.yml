@@ -1,0 +1,648 @@
+name: nsh-canary
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/nsh/**'
+      - 'apps/server/**'
+      - 'apps/daemon/**'
+      - 'packages/shared/**'
+      - 'packages/oar-runtime/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/nsh-canary.yml'
+      - 'scripts/release/nsh-stamp-release.mjs'
+      - 'scripts/release/stage-local-host.mjs'
+      - 'scripts/release/nsh-bundle-local-host.mjs'
+      - 'scripts/release/cairn-windows.iss'
+      - 'scripts/ops/release/nsh-preview-decide.mjs'
+      - 'scripts/ops/release/prune-rolling-release-assets.mjs'
+      - 'scripts/testing/install-nsh.mjs'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the canary GitHub Release with self-signed macOS arm64 DMG, Windows zip and signed updater manifest
+        required: false
+        default: true
+        type: boolean
+      force:
+        description: Build and publish even if nsh bundle inputs have not changed
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nsh-canary
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.decision.outputs.release }}
+      sha: ${{ steps.decision.outputs.sha }}
+      version: ${{ steps.decision.outputs.version }}
+      tag: ${{ steps.decision.outputs.tag }}
+    steps:
+      - name: Resolve main tip SHA
+        id: tip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_REPO: ${{ github.repository }}
+        run: |
+          tip=$(gh api "repos/$GATE_REPO/branches/main" --jq .commit.sha)
+          echo "sha=$tip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ steps.tip.outputs.sha }}
+
+      - name: Decide whether to build and publish the nsh canary release
+        id: decision
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_REPO: ${{ github.repository }}
+          NSH_CHANNEL: canary
+          FORCE_RELEASE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force != false && 'true' || 'false') || 'false' }}
+        run: node scripts/ops/release/nsh-preview-decide.mjs "${{ steps.tip.outputs.sha }}" >> "$GITHUB_OUTPUT"
+
+  build-macos:
+    needs: [decide]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    environment: desktop-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-latest
+            nsh_arch: arm64
+            node_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache nsh Rust build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: nsh-release-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Stamp the release version and canary updater source into nsh.json
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          NSH_CHANNEL: canary
+        run: |
+          set -euo pipefail
+          node scripts/release/nsh-stamp-release.mjs \
+            --config apps/nsh/nsh.json \
+            --version "$BUILD_VERSION" \
+            --build "${BUILD_VERSION##*.}" \
+            --repo "${{ github.repository }}" \
+            --channel "$NSH_CHANNEL"
+
+      - name: Build the server and Runner that ship inside the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+          node scripts/release/stage-local-host.mjs --platform darwin --arch ${{ matrix.node_arch }} --out dist/nsh-local-host
+
+      - name: Import the release signing certificate
+        if: github.ref == 'refs/heads/main'
+        env:
+          P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/signing.password"' EXIT
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          printf '%s' "$P12_PASSWORD" > "$RUNNER_TEMP/signing.password"
+          scripts/release/signing/import-signing-identity.sh "$RUNNER_TEMP/signing.p12" \
+            "$RUNNER_TEMP/signing.password" scripts/release/signing/cairn-mac-self-signed.crt
+
+      - name: Package Cairn.app with its update archive and build the DMG
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          NSH_PLATFORM: ${{ matrix.platform }}
+          NSH_ARCH: ${{ matrix.nsh_arch }}
+        run: |
+          set -euo pipefail
+          PKG_OUT="dist/nsh-release/pkg"
+          rm -rf dist/nsh-release
+          mkdir -p "$PKG_OUT"
+          nsh package apps/nsh --target macos --arch "$NSH_ARCH" --sign - --out "$PKG_OUT"
+          node scripts/release/nsh-bundle-local-host.mjs dist/nsh-local-host "$PKG_OUT"
+          APP_BUNDLE=$(find "$PKG_OUT" -maxdepth 2 -name '*.app' | head -n 1)
+          test -n "$APP_BUNDLE"
+          ACTUAL_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_BUNDLE/Contents/Info.plist")
+          test "$ACTUAL_VERSION" = "$BUILD_VERSION"
+          codesign --verify --deep --strict "$APP_BUNDLE"
+          if [ -n "${CAIRN_MAC_SIGN_IDENTITY:-}" ]; then
+            codesign -d -r- "$APP_BUNDLE" 2>&1 | grep -qi "H\"$CAIRN_MAC_SIGN_IDENTITY\""
+          fi
+          UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-macos-*.tar.gz" | head -n 1)
+          test -n "$UPDATE_ARCHIVE"
+          cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
+          DMG_STAGE="dist/nsh-release/dmg-stage"
+          mkdir -p "$DMG_STAGE"
+          ditto "$APP_BUNDLE" "$DMG_STAGE/$(basename "$APP_BUNDLE")"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          DMG_FILE="dist/nsh-release/Cairn-${BUILD_VERSION}-${NSH_PLATFORM}.dmg"
+          hdiutil create -volname "Cairn" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_FILE"
+          rm -rf "$DMG_STAGE"
+          (cd dist/nsh-release && shasum -a 256 "$(basename "$DMG_FILE")" "$(basename "$UPDATE_ARCHIVE")" > "SHA256SUMS-${NSH_PLATFORM}.txt")
+
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/cairn-signing.keychain-db"
+          if [ -e "$keychain" ]; then
+            security delete-keychain "$keychain"
+          fi
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-nsh-canary-${{ matrix.platform }}
+          path: |
+            dist/nsh-release/*.dmg
+            dist/nsh-release/*.tar.gz
+            dist/nsh-release/SHA256SUMS-*.txt
+
+  build-windows:
+    needs: [decide]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    environment: desktop-release
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        shell: pwsh
+        run: node scripts/testing/install-nsh.mjs --dest "$env:RUNNER_TEMP\nsh" >> $env:GITHUB_PATH
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache nsh Rust build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: nsh-release-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Stamp the release version and canary updater source into nsh.json
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          NSH_CHANNEL: canary
+        run: |
+          set -euo pipefail
+          node scripts/release/nsh-stamp-release.mjs \
+            --config apps/nsh/nsh.json \
+            --version "$BUILD_VERSION" \
+            --build "${BUILD_VERSION##*.}" \
+            --repo "${{ github.repository }}" \
+            --channel "$NSH_CHANNEL"
+
+      - name: Build the server and Runner that ship inside the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+          node scripts/release/stage-local-host.mjs --platform win32 --arch x64 --out dist/nsh-local-host
+
+      - name: Package the Windows app with its installer and update archive
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          PKG_OUT="dist/nsh-release/pkg"
+          rm -rf dist/nsh-release
+          mkdir -p "$PKG_OUT"
+          nsh package apps/nsh --target windows --out "$PKG_OUT"
+          node scripts/release/nsh-bundle-local-host.mjs dist/nsh-local-host "$PKG_OUT"
+          UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-windows-*.zip" | head -n 1)
+          test -n "$UPDATE_ARCHIVE"
+          cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
+          APP_DIR=$(find "$PKG_OUT" -mindepth 1 -maxdepth 1 -type d -exec test -f '{}/Cairn.exe' ';' -print | head -n 1)
+          test -n "$APP_DIR"
+          ISCC_BIN=""
+          if command -v iscc >/dev/null 2>&1; then
+            ISCC_BIN="$(command -v iscc)"
+          elif command -v ISCC.exe >/dev/null 2>&1; then
+            ISCC_BIN="$(command -v ISCC.exe)"
+          elif [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+            ISCC_BIN="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          elif [ -x "/c/Program Files/Inno Setup 6/ISCC.exe" ]; then
+            ISCC_BIN="/c/Program Files/Inno Setup 6/ISCC.exe"
+          else
+            choco install innosetup --no-progress -y
+            if command -v iscc >/dev/null 2>&1; then
+              ISCC_BIN="$(command -v iscc)"
+            elif command -v ISCC.exe >/dev/null 2>&1; then
+              ISCC_BIN="$(command -v ISCC.exe)"
+            else
+              ISCC_BIN="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+            fi
+          fi
+          test -x "$ISCC_BIN"
+          SETUP_BASE="Cairn-${BUILD_VERSION}-windows-x86_64-setup"
+          SETUP_FILE="dist/nsh-release/${SETUP_BASE}.exe"
+          MSYS2_ARG_CONV_EXCL='*' "$ISCC_BIN" \
+            "/DAppVersion=${BUILD_VERSION}" \
+            "/DSourceDir=$(cygpath -w "$(realpath "$APP_DIR")")" \
+            "/DOutputDir=$(cygpath -w "$(realpath dist/nsh-release)")" \
+            "/DOutputBaseFilename=${SETUP_BASE}" \
+            "$(cygpath -w "$(realpath scripts/release/cairn-windows.iss)")"
+          test -f "$SETUP_FILE"
+          (cd dist/nsh-release && sha256sum "$(basename "$SETUP_FILE")" "$(basename "$UPDATE_ARCHIVE")" > "SHA256SUMS-windows-x86_64.txt")
+
+      - name: Smoke-test Windows Inno Setup silent install and launch
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/nsh-release/Cairn-*-windows-x86_64-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "Missing Inno Setup installer" }
+          $installDir = Join-Path $env:LOCALAPPDATA "Programs\Cairn"
+          $exe = Join-Path $installDir "Cairn.exe"
+          $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT","/NORESTART","/SUPPRESSMSGBOXES" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "Installer exited with code $($proc.ExitCode)" }
+          if (-not (Test-Path $exe)) { throw "Installed executable missing at $exe" }
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 3
+          if ($app.HasExited) { throw "Cairn.exe exited immediately with code $($app.ExitCode)" }
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          $uninst = Join-Path $installDir "unins000.exe"
+          if (Test-Path $uninst) {
+            Start-Process -FilePath $uninst -ArgumentList "/VERYSILENT","/NORESTART","/SUPPRESSMSGBOXES" -Wait | Out-Null
+          }
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-nsh-canary-windows-x86_64
+          path: |
+            dist/nsh-release/*.exe
+            dist/nsh-release/*.zip
+            dist/nsh-release/SHA256SUMS-*.txt
+
+  screenshots-macos:
+    needs: [decide]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache nsh Rust screenshot build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Capture macOS native screenshots
+        run: |
+          set -euo pipefail
+          TMP_TEST="apps/nsh/scripts/_release-screenshots.test.tsx"
+          trap 'rm -f "$TMP_TEST"' EXIT
+          cp apps/nsh/scripts/release-screenshots.capture.tsx "$TMP_TEST"
+          rm -rf apps/nsh/dist/nsh-screenshots
+          mkdir -p apps/nsh/dist/nsh-screenshots
+          (cd apps/nsh && nsh test scripts/_release-screenshots.test.tsx --target macos)
+          test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
+
+      - name: Upload macOS screenshots artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-screenshots-canary-darwin-arm64
+          path: apps/nsh/dist/nsh-screenshots/*.png
+
+  screenshots-windows:
+    needs: [decide]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        shell: pwsh
+        run: node scripts/testing/install-nsh.mjs --dest "$env:RUNNER_TEMP\nsh" >> $env:GITHUB_PATH
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache nsh Rust screenshot build artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Capture Windows native screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_TEST="apps/nsh/scripts/_release-screenshots.test.tsx"
+          trap 'rm -f "$TMP_TEST"' EXIT
+          cp apps/nsh/scripts/release-screenshots.capture.tsx "$TMP_TEST"
+          rm -rf apps/nsh/dist/nsh-screenshots
+          mkdir -p apps/nsh/dist/nsh-screenshots
+          (cd apps/nsh && nsh test scripts/_release-screenshots.test.tsx --target windows)
+          test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
+
+      - name: Upload Windows screenshots artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-screenshots-canary-windows-x86_64
+          path: apps/nsh/dist/nsh-screenshots/*.png
+
+  release:
+    needs: [decide, build-macos, build-windows]
+    environment: desktop-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - name: Download every platform artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cairn-nsh-canary-*
+          merge-multiple: true
+          path: dist/nsh-release
+
+      - name: Fetch the published canary version so installed apps download only what changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/nsh-previous
+          ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)"
+          if grep -qx 'latest.json' <<< "$ASSETS"; then
+            PUBLISHED="$(gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --pattern latest.json --output - | jq -er .version)"
+            if [ "$PUBLISHED" != "$BUILD_VERSION" ]; then
+              gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir dist/nsh-previous \
+                --pattern "Cairn-$PUBLISHED-macos-*.tar.gz" \
+                --pattern "Cairn-$PUBLISHED-windows-*.zip"
+            fi
+          fi
+          ls -l dist/nsh-previous
+
+      - name: Write the signed updater manifest for macOS arm64 and Windows
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
+          NSH_CHANNEL: canary
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
+          CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS_DIR: dist/nsh-previous
+        run: |
+          set -euo pipefail
+          test -n "$CAIRN_NSH_UPDATE_PRIVATE_KEY" || { echo "::error::missing secret CAIRN_NSH_UPDATE_PRIVATE_KEY"; exit 1; }
+          node scripts/release/nsh-stamp-release.mjs \
+            --config apps/nsh/nsh.json \
+            --version "$BUILD_VERSION" \
+            --build "${BUILD_VERSION##*.}" \
+            --repo "${{ github.repository }}" \
+            --channel "$NSH_CHANNEL"
+          KEY_FILE="$RUNNER_TEMP/nsh-update.secret"
+          NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          RELEASE_NOTES_API_KEY="${{ secrets.RELEASE_NOTES_API_KEY }}" \
+          RELEASE_NOTES_AI_URL="${{ vars.RELEASE_NOTES_AI_URL }}" \
+          RELEASE_NOTES_AI_MODEL="${{ vars.RELEASE_NOTES_AI_MODEL }}" \
+          node scripts/ops/release/generate-release-notes.mjs \
+            --channel "$NSH_CHANNEL" \
+            --version "$BUILD_VERSION" \
+            --sha "$BUILD_SHA" \
+            --repo "${{ github.repository }}" \
+            --out "$NOTES_FILE"
+          set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
+          test "$#" = "2"
+          for archive in "$PREVIOUS_DIR"/*; do
+            if [ -f "$archive" ]; then set -- "$@" --previous "$archive"; fi
+          done
+          nsh update-manifest "$@" \
+            --entry apps/nsh \
+            --key "$KEY_FILE" \
+            --notes "$NOTES_FILE" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}" \
+            --out dist/nsh-manifest
+          grep -q '"macos-aarch64"' dist/nsh-manifest/latest.json
+          grep -q '"windows-x86_64"' dist/nsh-manifest/latest.json
+          test -s dist/nsh-manifest/latest.json.sig
+          MIRROR_BASE_URL="${NSH_UPDATE_MIRROR_BASE_URL:-https://dl.cairne.org}"
+          MIRROR_BASE_URL="${MIRROR_BASE_URL%/}"
+          nsh update-manifest "$@" \
+            --entry apps/nsh \
+            --key "$KEY_FILE" \
+            --notes "$NOTES_FILE" \
+            --base-url "${MIRROR_BASE_URL}/${RELEASE_TAG}" \
+            --out dist/nsh-manifest-r2
+          test -s dist/nsh-manifest-r2/latest.json
+          test -s dist/nsh-manifest-r2/latest.json.sig
+
+      - name: Upload updater manifest artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-nsh-canary-manifest
+          path: |
+            dist/nsh-manifest/latest.json
+            dist/nsh-manifest/latest.json.sig
+            dist/nsh-manifest/*.patch
+
+      - name: Publish GitHub Release assets
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
+          NSH_CHANNEL: canary
+        run: |
+          set -euo pipefail
+          TITLE="Cairn Native ${NSH_CHANNEL} (${BUILD_VERSION})"
+          NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
+          trap 'rm -f "$NOTES_FILE"' EXIT
+          test -s "$NOTES_FILE"
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --target "$BUILD_SHA" \
+              --prerelease \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE"
+          else
+            gh release create "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --target "$BUILD_SHA" \
+              --prerelease \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE"
+          fi
+          shopt -s nullglob
+          gh release upload "$RELEASE_TAG" \
+            dist/nsh-manifest/*.patch \
+            dist/nsh-release/*.dmg \
+            dist/nsh-release/*.tar.gz \
+            dist/nsh-release/*.exe \
+            dist/nsh-release/*.zip \
+            dist/nsh-release/SHA256SUMS-*.txt \
+            dist/nsh-manifest/latest.json \
+            dist/nsh-manifest/latest.json.sig \
+            --repo "${{ github.repository }}" \
+            --clobber
+          node scripts/ops/release/verify-release-notes-smoke.mjs \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG"
+          node scripts/ops/release/prune-rolling-release-assets.mjs \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG" \
+            --manifest dist/nsh-manifest/latest.json \
+            --pin "$BUILD_VERSION" \
+            --keep 2
+
+      - name: Mirror signed release assets to Cloudflare R2
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}
+        env:
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_BUCKET:-}" ] || [ -z "${R2_ENDPOINT:-}" ] || [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+            echo "Cloudflare R2 mirror secrets not configured; skipping R2 mirror upload."
+            exit 0
+          fi
+          node scripts/ops/release/mirror-nsh-r2.mjs \
+            --bucket "$R2_BUCKET" \
+            --endpoint "$R2_ENDPOINT" \
+            --tag "$RELEASE_TAG" \
+            --release-dir dist/nsh-release \
+            --manifest-dir dist/nsh-manifest-r2

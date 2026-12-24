@@ -1,0 +1,621 @@
+import {
+  MACHINE_API_ROUTES,
+  machineOarSessionStatusBodySchema,
+  machineOarWorkerControlResultBodySchema,
+  SSE_EVENT_TYPES,
+  streamCreateSessionResponseSchema,
+  streamWriteCheckpointRequestSchema,
+  streamWriteCheckpointResponseSchema,
+} from '@cairn/shared';
+import type { Hono } from 'hono';
+import type { AppContext } from '../../context.js';
+import { HttpError, parseWith } from '../../lib/errors.js';
+import { emitOarWorkerSessionSpans } from '../../runtime-otel.js';
+import {
+  hasPendingParkedOarQuestion,
+  parkPendingOarQuestionsForSession,
+} from '../../services/coordinator/coordinator-question-store.js';
+import { runReflexionCycle } from '../../services/integrations/skill-lifecycle.js';
+import { publishLinkedTodo } from '../../services/machines/runner-offline.js';
+import {
+  cascadeStopHelpersForParent,
+  notifyHelperSlotChange,
+  promoteNextQueuedHelper,
+} from '../../services/oar/hierarchical-workers.js';
+import {
+  closeOarWorkerCardsForSession,
+  isCoordinatorWatchedWorker,
+  OAR_LIFECYCLE_OUTCOMES,
+  type OarLifecycleOutcome,
+  oarLifecycleTargetOf,
+  routeOarLifecycleOutcome,
+} from '../../services/oar/oar-control-plane-hooks.js';
+import { admitOarSessionWrite } from '../../services/oar/oar-stream-store.js';
+import {
+  drainOarSessionFollowups,
+  hasPendingQuestionFollowup,
+  isDeterministicDispatchError,
+  listFollowupsWaitingTheirTurn,
+  markOarFollowupsDeliveredForEpoch,
+  recordDeterministicDispatchFailure,
+  resumeRelayedFollowupsOnTerminalStatus,
+} from '../../services/oar/oar-worker-dispatch.js';
+import {
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from '../../services/oar/oar-worker-dispatch-context.js';
+import {
+  parkOarWorkerTodoForQuestion,
+  settleOarWorkerTodoStopped,
+  syncOarWorkerTodoStatus,
+  todoPhaseForWorkerSessionStatus,
+  workerTurnNeedsOwner,
+} from '../../services/oar/oar-worker-todo-sync.js';
+import { testWaitingTasksOfProject } from '../../services/projects/main-catch-up.js';
+import {
+  holdAccountUntilQuotaReset,
+  settleAutomaticAccountSwitchOnTurnEnd,
+  withOarSessionAccount,
+} from '../../services/providers/automatic-account-switch.js';
+import { settleAutomationRun } from '../../services/schedules/automation-pipeline.js';
+import {
+  recordScheduledSessionFailure,
+  settleScheduledSessionCompletion,
+} from '../../services/schedules/schedules.js';
+import {
+  advanceMergeQueueOfSession,
+  settleOarSessionShipIfPending,
+} from '../../services/tasks/task-ship.js';
+import { oarFailureReasonOf, readOarStreamTail } from '../../services/tasks/todo-read.js';
+import { jsonBody } from '../helpers.js';
+import {
+  latestErrorPayloadOf,
+  providerFailureEvidenceOf,
+  recordWorkerFailure,
+  recordWorkerProviderFailure,
+} from './provider-failure.js';
+import {
+  latestAssistantStreamText,
+  machineSession,
+  oarControlPlaneDepsOf,
+  oarWorkerTodoSyncDepsOf,
+  resolvePendingWorkerControl,
+  sessionRow,
+} from './shared.js';
+
+function isOarLifecycleOutcome(status: string): status is OarLifecycleOutcome {
+  return (OAR_LIFECYCLE_OUTCOMES as readonly string[]).includes(status);
+}
+
+function clearSessionPreparing(ctx: AppContext, sessionId: string): boolean {
+  const store = oarStreamStoreOf(ctx);
+  const existingMeta = store.readSessionMetadata(sessionId);
+  if (existingMeta?.preparing == null) return false;
+  const { preparing: _cleared, ...restMeta } = existingMeta;
+  store.writeSessionMetadata(sessionId, restMeta);
+  return true;
+}
+
+export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext): void {
+  app.post(MACHINE_API_ROUTES.oarSessionControlResult, async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(machineOarWorkerControlResultBodySchema, await jsonBody(c), 'body');
+    machineSession(ctx, c, sessionId);
+    resolvePendingWorkerControl(body);
+    return c.json({ ok: true });
+  });
+
+  app.post(MACHINE_API_ROUTES.oarSessionCheckpoint, async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(streamWriteCheckpointRequestSchema, await jsonBody(c), 'body');
+    if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
+    machineSession(ctx, c, sessionId);
+    const checkpoint = await oarStreamStoreOf(ctx).writeCheckpoint(body);
+    return c.json(streamWriteCheckpointResponseSchema.parse({ checkpoint }));
+  });
+
+  app.post(MACHINE_API_ROUTES.oarSessionStatus, async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(machineOarSessionStatusBodySchema, await jsonBody(c), 'body');
+    if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
+    const { row } = machineSession(ctx, c, sessionId);
+    admitOarSessionWrite(row, body.runEpoch, {
+      allowStopping: true,
+      reportedStatus: body.status,
+    });
+    if (row.kind === 'helper') {
+      const helper = await oarStreamStoreOf(ctx).updateSessionStatus({
+        sessionId,
+        status: body.status,
+        ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      });
+      if (
+        helper.machineId !== null &&
+        [
+          'warm_idle',
+          'needs_attention',
+          'completed',
+          'failed',
+          'interrupted',
+          'disposed',
+          'rate_limited',
+          'parked_offline',
+        ].includes(helper.status)
+      ) {
+        const promoted = promoteNextQueuedHelper(ctx.db, {
+          teamId: helper.teamId,
+          machineId: helper.machineId,
+          ...(ctx.maxRunningHelpers !== undefined
+            ? { maxRunningHelpers: ctx.maxRunningHelpers }
+            : {}),
+        });
+        if (
+          promoted.promotedHelperIds.length > 0 ||
+          promoted.cancelledHelperIds.length > 0 ||
+          row.queuedAt !== null
+        ) {
+          notifyHelperSlotChange(ctx.db, helper.machineId);
+        }
+      }
+      ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+      return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
+    }
+    const streamStore = oarStreamStoreOf(ctx);
+    const clearsPreparing =
+      row.kind === 'worker' &&
+      (row.status === 'stopping' ||
+        [
+          'completed',
+          'failed',
+          'disposed',
+          'interrupted',
+          'rate_limited',
+          'parked_offline',
+        ].includes(body.status));
+    if (body.workspace !== undefined || (body.preparing !== undefined && !clearsPreparing)) {
+      const existingMeta = streamStore.readSessionMetadata(sessionId);
+      const baseMeta =
+        clearsPreparing && existingMeta?.preparing != null
+          ? (() => {
+              const { preparing: _cleared, ...rest } = existingMeta;
+              return rest;
+            })()
+          : (existingMeta ?? {});
+      streamStore.writeSessionMetadata(sessionId, {
+        ...baseMeta,
+        ...(body.workspace !== undefined ? { workspaceFileInstance: body.workspace } : {}),
+        ...(body.preparing !== undefined && !clearsPreparing ? { preparing: body.preparing } : {}),
+      });
+    } else if (clearsPreparing) {
+      clearSessionPreparing(ctx, sessionId);
+    }
+    if (row.kind === 'worker' && row.status === 'stopping') {
+      if (!['disposed', 'failed', 'completed'].includes(body.status)) {
+        return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
+      }
+      const stopped = await oarStreamStoreOf(ctx).updateSessionStatus({
+        sessionId,
+        status: 'disposed',
+        ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      });
+      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), stopped.id);
+      if (stopped.kind === 'worker') {
+        settleOarWorkerTodoStopped(
+          {
+            db: ctx.db,
+            hub: ctx.hub,
+            user: ctx.user,
+            machineHub: ctx.machineHub,
+            store: oarStreamStoreOf(ctx),
+            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+          },
+          { ...stopped, kind: stopped.kind },
+        );
+      }
+      try {
+        await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(ctx), {
+          sessionId: stopped.id,
+          runEpoch: body.runEpoch,
+          status: stopped.status,
+        });
+        await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), stopped.id);
+      } catch (error) {
+        ctx.logger?.warn(
+          { err: error, sessionId, status: stopped.status },
+          'OAR follow-up drain after stop failed',
+        );
+      }
+      return c.json(
+        streamCreateSessionResponseSchema.parse({
+          session: withOarSessionAccount(oarStreamStoreOf(ctx), stopped),
+        }),
+      );
+    }
+    const autoSwitched = await settleAutomaticAccountSwitchOnTurnEnd(ctx, {
+      row,
+      runEpoch: body.runEpoch,
+      reportedStatus: body.status,
+      ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      store: oarStreamStoreOf(ctx),
+      dispatchDeps: oarWorkerDispatchOf(ctx),
+      quotaDeps: oarControlPlaneDepsOf(ctx),
+      recordFailure: (targetRow, payload) => {
+        const evidence = providerFailureEvidenceOf(payload);
+        recordWorkerFailure(
+          ctx,
+          targetRow,
+          evidence.failure === 'auth' ? evidence : { ...evidence, failure: 'quota' },
+        );
+      },
+    });
+    if (autoSwitched !== null) {
+      if (autoSwitched.kind === 'parked_rate_limited' && autoSwitched.session.kind === 'worker') {
+        clearSessionPreparing(ctx, autoSwitched.session.id);
+        closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), autoSwitched.session.id);
+        try {
+          await syncOarWorkerTodoStatus(
+            {
+              db: ctx.db,
+              hub: ctx.hub,
+              user: ctx.user,
+              machineHub: ctx.machineHub,
+              ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+              store: oarStreamStoreOf(ctx),
+              homeDir: ctx.homeDir,
+              dataDir: ctx.dataDir,
+              attachmentsDir: ctx.attachmentsDir,
+            },
+            { ...autoSwitched.session, kind: 'worker' },
+            'rate_limited',
+            { fromStatus: row.status },
+          );
+        } catch (error) {
+          ctx.logger?.warn(
+            {
+              component: 'oar-control-plane',
+              event: 'worker_todo_sync_failed',
+              err: error,
+              sessionId,
+            },
+            'OAR worker todo sync failed after parked_rate_limited',
+          );
+        }
+      }
+      return c.json(
+        streamCreateSessionResponseSchema.parse({
+          session: withOarSessionAccount(oarStreamStoreOf(ctx), autoSwitched.session),
+        }),
+      );
+    }
+    const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
+      sessionId,
+      status: body.status,
+      ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+    });
+    if (
+      updated.kind === 'worker' &&
+      ['completed', 'failed', 'disposed', 'interrupted', 'rate_limited', 'parked_offline'].includes(
+        updated.status,
+      )
+    ) {
+      clearSessionPreparing(ctx, updated.id);
+    } else if (updated.kind === 'worker' && body.preparing !== undefined) {
+      publishLinkedTodo(oarWorkerTodoSyncDepsOf(ctx), sessionId);
+    }
+    if (
+      updated.kind === 'worker' &&
+      ['failed', 'disposed', 'interrupted'].includes(updated.status) &&
+      cascadeStopHelpersForParent(ctx.db, updated.id).stoppedHelperIds.length > 0
+    ) {
+      if (updated.machineId !== null) {
+        promoteNextQueuedHelper(ctx.db, {
+          teamId: updated.teamId,
+          machineId: updated.machineId,
+          ...(ctx.maxRunningHelpers !== undefined
+            ? { maxRunningHelpers: ctx.maxRunningHelpers }
+            : {}),
+        });
+        notifyHelperSlotChange(ctx.db, updated.machineId);
+      }
+      ctx.hub.publish(updated.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+    }
+
+    if (
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'failed' || updated.status === 'rate_limited')
+    ) {
+      recordWorkerProviderFailure(ctx, updated);
+      if (updated.status === 'rate_limited') {
+        const streamStore = oarStreamStoreOf(ctx);
+        holdAccountUntilQuotaReset(ctx, {
+          row: updated,
+          store: streamStore,
+          payload: latestErrorPayloadOf(streamStore.readAll(updated.id)),
+        });
+      }
+    }
+    if (
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'completed' ||
+        updated.status === 'failed' ||
+        updated.status === 'disposed' ||
+        updated.status === 'rate_limited' ||
+        updated.status === 'interrupted')
+    ) {
+      if (row.status === 'waiting_question' && updated.status === 'completed') {
+        parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
+      }
+      const warmIdleDisposed = row.status === 'warm_idle' && updated.status === 'disposed';
+      closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), updated.id, {
+        includeParked: updated.status !== 'completed' && !warmIdleDisposed,
+      });
+      const settledShip = settleOarSessionShipIfPending({
+        db: ctx.db,
+        store: oarStreamStoreOf(ctx),
+        hub: ctx.hub,
+        sessionId: updated.id,
+        runEpoch: body.runEpoch,
+        terminalStatus:
+          updated.status === 'rate_limited'
+            ? 'failed'
+            : updated.status === 'interrupted'
+              ? 'disposed'
+              : updated.status,
+      });
+      if (settledShip !== null) advanceMergeQueueOfSession(oarWorkerDispatchOf(ctx), updated.id);
+      if (settledShip?.state === 'shipped' && updated.projectId !== null) {
+        testWaitingTasksOfProject(oarWorkerDispatchOf(ctx), updated.projectId);
+      }
+      try {
+        const streamStore = oarStreamStoreOf(ctx);
+        const meta = streamStore.readSessionMetadata(updated.id);
+        const records = streamStore.readAll(updated.id);
+        emitOarWorkerSessionSpans({
+          sessionId: updated.id,
+          teamId: updated.teamId,
+          projectId: updated.projectId,
+          parentChiefThreadId: updated.parentChiefThreadId,
+          runtime: updated.runtime,
+          status: updated.status,
+          model: meta?.model ?? null,
+          prompt: meta?.prompt ?? null,
+          createdAt: updated.createdAt,
+          endedAt: updated.updatedAt,
+          records,
+        });
+      } catch (err) {
+        ctx.logger?.warn(
+          { err, sessionId: updated.id },
+          'failed to capture completed session archive',
+        );
+      }
+    }
+    const parkedForQuestion =
+      updated.kind === 'worker' &&
+      updated.status === 'completed' &&
+      (hasPendingParkedOarQuestion(ctx.db, updated.id) ||
+        hasPendingQuestionFollowup(ctx.db, updated.id));
+    let automationQuiet = false;
+    let scheduledFailureRecorded = false;
+    const watchedByCoordinator =
+      updated.kind === 'worker' &&
+      isCoordinatorWatchedWorker(ctx.db, {
+        sessionId: updated.id,
+        teamId: updated.teamId,
+        parentChiefThreadId: updated.parentChiefThreadId,
+      });
+    const answersNextMessage =
+      !parkedForQuestion &&
+      updated.kind === 'worker' &&
+      updated.status === 'completed' &&
+      listFollowupsWaitingTheirTurn(ctx.db, updated.id).length > 0;
+    if (
+      !parkedForQuestion &&
+      !answersNextMessage &&
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'completed' || updated.status === 'failed')
+    ) {
+      const workerFailureText =
+        updated.status === 'failed'
+          ? (oarFailureReasonOf(readOarStreamTail({ homeDir: ctx.homeDir }, sessionId)) ??
+            'OAR worker session failed')
+          : null;
+      const settlement = settleAutomationRun(ctx.db, {
+        sessionId,
+        text: latestAssistantStreamText(oarStreamStoreOf(ctx), sessionId),
+        isDirectUserTurn: false,
+        ...(workerFailureText !== null ? { error: workerFailureText } : {}),
+      });
+      automationQuiet = settlement.suppress;
+      if (updated.status === 'failed') {
+        if (workerFailureText !== null && isDeterministicDispatchError(workerFailureText)) {
+          const meta = oarStreamStoreOf(ctx).readSessionMetadata(updated.id);
+          if (meta?.prompt) {
+            recordDeterministicDispatchFailure({
+              db: ctx.db,
+              teamId: updated.teamId,
+              sessionId: updated.id,
+              parentChiefThreadId: updated.parentChiefThreadId,
+              projectId: updated.projectId,
+              runtime: updated.runtime,
+              ...(meta.model !== undefined ? { model: meta.model } : {}),
+              prompt: meta.prompt,
+              error: workerFailureText,
+            });
+          }
+        }
+        scheduledFailureRecorded = recordScheduledSessionFailure(
+          {
+            db: ctx.db,
+            hub: ctx.hub,
+            user: ctx.user,
+            ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),
+          },
+          sessionId,
+          workerFailureText ?? 'OAR worker session failed',
+        );
+        if (workerFailureText !== null && workerFailureText.trim() !== '') {
+          void runReflexionCycle({
+            db: ctx.db,
+            skillsDir: ctx.skillsDir,
+            taskId: updated.id,
+            failureTrace: workerFailureText,
+          }).catch((error: unknown) => {
+            ctx.logger?.warn({ err: error, sessionId }, 'reflexion distillation on failure failed');
+          });
+        }
+      } else if (settlement.run === null) {
+        settleScheduledSessionCompletion(ctx.db, sessionId);
+      }
+    }
+    const suppressWatchedTerminalNotification =
+      updated.kind === 'worker' &&
+      watchedByCoordinator &&
+      (updated.status === 'completed' || updated.status === 'failed');
+    if (
+      !parkedForQuestion &&
+      !answersNextMessage &&
+      !automationQuiet &&
+      !scheduledFailureRecorded &&
+      !suppressWatchedTerminalNotification &&
+      row.status !== updated.status &&
+      isOarLifecycleOutcome(updated.status)
+    ) {
+      const lifecycleOutcome: OarLifecycleOutcome =
+        updated.kind === 'worker' &&
+        updated.status === 'completed' &&
+        workerTurnNeedsOwner(oarStreamStoreOf(ctx).readAll(updated.id), body.runEpoch)
+          ? 'waiting_question'
+          : updated.status;
+      try {
+        routeOarLifecycleOutcome(
+          oarControlPlaneDepsOf(ctx),
+          oarLifecycleTargetOf(ctx.db, {
+            sessionId: updated.id,
+            teamId: updated.teamId,
+            kind: updated.kind,
+          }),
+          lifecycleOutcome,
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          {
+            component: 'oar-control-plane',
+            event: 'lifecycle_route_failed',
+            err: error,
+            sessionId,
+            status: updated.status,
+          },
+          'OAR lifecycle route failed after status committed',
+        );
+      }
+    }
+    if (parkedForQuestion) {
+      try {
+        parkOarWorkerTodoForQuestion(
+          {
+            db: ctx.db,
+            hub: ctx.hub,
+            user: ctx.user,
+            machineHub: ctx.machineHub,
+            store: oarStreamStoreOf(ctx),
+            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+          },
+          updated,
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          {
+            component: 'oar-control-plane',
+            event: 'worker_todo_park_failed',
+            err: error,
+            sessionId,
+          },
+          'OAR worker todo park for question failed after status committed',
+        );
+      }
+    } else if (
+      !answersNextMessage &&
+      updated.kind === 'worker' &&
+      (row.status !== updated.status || updated.status === 'active') &&
+      todoPhaseForWorkerSessionStatus(updated.status) !== null
+    ) {
+      try {
+        await syncOarWorkerTodoStatus(
+          oarWorkerTodoSyncDepsOf(ctx),
+          { ...updated, kind: 'worker' },
+          updated.status as Parameters<typeof syncOarWorkerTodoStatus>[2],
+          { fromStatus: row.status },
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          {
+            component: 'oar-control-plane',
+            event: 'worker_todo_sync_failed',
+            err: error,
+            sessionId,
+            status: updated.status,
+          },
+          'OAR worker todo sync failed after status committed',
+        );
+      }
+    }
+    if (updated.kind === 'worker') {
+      if (
+        ['active', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention'].includes(
+          updated.status,
+        )
+      ) {
+        try {
+          markOarFollowupsDeliveredForEpoch(ctx.db, updated.id, body.runEpoch);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, sessionId, status: updated.status },
+            'OAR follow-up delivery mark failed',
+          );
+        }
+      }
+      if (
+        [
+          'completed',
+          'failed',
+          'disposed',
+          'aborted',
+          'rate_limited',
+          'parked_offline',
+          'interrupted',
+        ].includes(updated.status)
+      ) {
+        try {
+          await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(ctx), {
+            sessionId: updated.id,
+            runEpoch: body.runEpoch,
+            status: updated.status,
+          });
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, sessionId, status: updated.status },
+            'OAR follow-up terminal recovery failed',
+          );
+        }
+      }
+      try {
+        await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), updated.id);
+      } catch (error) {
+        ctx.logger?.warn(
+          { err: error, sessionId, status: updated.status },
+          'OAR follow-up drain failed',
+        );
+      }
+    }
+    const finalSession = sessionRow(ctx, sessionId) ?? updated;
+    return c.json(
+      streamCreateSessionResponseSchema.parse({
+        session: withOarSessionAccount(oarStreamStoreOf(ctx), finalSession),
+      }),
+    );
+  });
+}

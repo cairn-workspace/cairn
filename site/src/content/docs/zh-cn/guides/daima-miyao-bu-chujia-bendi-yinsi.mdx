@@ -22,11 +22,11 @@ head:
 
 ## 四道本地隐私与防泄漏机制
 
-1. **所有密钥用 `secretbox.key` 本地加密：** 模型 API key、订阅令牌、团队密钥和聊天集成凭据在写入 `server.db` 前都由本地 `secretbox.key` 密封。Mac 桌面端数据存放在 `~/Library/Application Support/@cairn/desktop/`（备份时务必连同 `secretbox.key` 一起备份）。
+1. **所有密钥用 `secretbox.key` 本地加密：** 模型 API key、订阅令牌、团队密钥和聊天集成凭据在写入 `server.db` 前都由本地 `secretbox.key` 密封。Mac 桌面端数据存放在 `~/Library/Application Support/com.xiechimon.cairn/`（备份时务必连同 `secretbox.key` 一起备份）。
 2. **团队密钥不进子进程环境变量：** 授权给任务的团队密钥不会预先塞进 shell 环境变量里，而是通过受审计的检索通道按需获取，减少被误打印或扫描的风险。
 3. **独立配置目录：** Cairn 为 agent 维护隔离的配置目录（不直接混用你本机的 `~/.claude` 或 `~/.gemini` 登录目录）。任务和 Coordinator 的命令都以你的系统用户身份运行，没有操作系统沙箱。
 4. **日志与追踪脱敏：** Runner 上传步骤记录到你自己的服务端前，会把形如 `sk-`、Bearer、`token=` 的凭据替换为 `[REDACTED]`。
 
-如果连 GitHub 都不想接，建项目时选择 **本地文件夹**，代码甚至不会推送到任何外部 Git 托管平台（见[隐私说明](https://github.com/xiechimon/cairn/blob/main/docs/privacy.md)与[常见问题](/zh-cn/docs/faq/)）。
+如果连 GitHub 都不想接，建项目时选择 **本地文件夹**，代码甚至不会推送到任何外部 Git 托管平台（见[隐私说明](https://github.com/cairn-workspace/cairn/blob/main/docs/privacy.md)与[常见问题](/zh-cn/docs/faq/)）。
 
 由 AI 基于 Cairn 源码撰写，2026-11-27 对照 desktop-v0.1.790 核对。

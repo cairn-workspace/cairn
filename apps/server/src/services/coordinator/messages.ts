@@ -1,8 +1,16 @@
-import type { AskUserAnswer, AskUserQuestionContent, ChiefThread, TurnOrigin } from '@cairn/shared';
+import type {
+  AskUserAnswer,
+  AskUserQuestionContent,
+  ChiefThread,
+  MergeConfirmation,
+  MessageArrival,
+  TurnOrigin,
+} from '@cairn/shared';
 import {
   agentQuestionsClosedByMessage,
   formatAskUserAnswerText,
   isChiefSideThreadId,
+  parseHandoffCommand,
   redactPostContent,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -15,13 +23,21 @@ import {
   findClientMessage,
   replayAfterConflict,
 } from '../conversations/client-message.js';
+import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { pauseAutomationsOnHumanTakeover } from '../schedules/automation-pipeline.js';
 import { isValidTimezone } from '../schedules/schedules.js';
-import { askQuestionContentOf } from './coordinator-question-store.js';
+import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
+import {
+  askQuestionContentOf,
+  cancelQuestion,
+  readQuestion,
+} from './coordinator-question-store.js';
 import {
   answerQuestion,
   answerQuestionsWith,
   assertAnswerAttachmentTeam,
+  createOrGetQuestion,
+  validateAnswers,
 } from './coordinator-questions.js';
 import { existingCoordinatorThread } from './coordinator-rows.js';
 import {
@@ -31,7 +47,12 @@ import {
   ensureChief,
   type ThreadRow,
 } from './coordinator-store.js';
-import { addTurnOwnerMessage, endDeadChiefTurn, steerChiefMessage } from './coordinator-turns.js';
+import {
+  addTurnOwnerMessage,
+  endDeadChiefTurn,
+  liveChiefSteps,
+  steerChiefMessage,
+} from './coordinator-turns.js';
 import {
   directThreadMessagesSinceLastTurn,
   getChiefThread,
@@ -45,6 +66,7 @@ import {
 } from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
+import { type ChiefHandoffPayload, handoffChiefThread } from './thread-handoff.js';
 
 export interface ChiefSendBody {
   threadId: string | null;
@@ -52,6 +74,7 @@ export interface ChiefSendBody {
   projectId?: string | null | undefined;
   clientMessageId?: string | undefined;
   tz?: string | undefined;
+  arrival?: MessageArrival | undefined;
 }
 
 export interface ChiefSendResult {
@@ -63,6 +86,11 @@ export interface ChiefSendResult {
     createdAt: number;
     clientMessageId?: string | null;
   };
+  handoff?: ChiefHandoffPayload;
+}
+
+interface MergeDeps {
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
 interface StoredChiefSend {
@@ -130,6 +158,24 @@ export function submitChiefMessage(
   ) {
     throw new HttpError(400, `chief thread ${threadRow.id} belongs to another project`);
   }
+  const handoffCommand = parseHandoffCommand(body.content);
+  if (handoffCommand !== null) {
+    const handoffResult = handoffChiefThread(deps, teamId, {
+      threadId: threadRow.id,
+      focus: handoffCommand.focus,
+      projectId: body.projectId,
+      clientMessageId: body.clientMessageId,
+      tz: body.tz,
+    });
+    return {
+      result: {
+        thread: handoffResult.thread,
+        message: handoffResult.message,
+        handoff: handoffResult.handoff,
+      },
+      replayed: false,
+    };
+  }
   const projectId = threadRow.projectId ?? body.projectId;
   const picked = pickedProjectOf(deps.db, teamId, projectId);
   if (projectId != null && picked === null) {
@@ -138,6 +184,7 @@ export function submitChiefMessage(
   if (picked !== null) requireUnarchivedProject(deps.db, picked.id);
   const now = nowMs();
   const directNote = directThreadMessagesSinceLastTurn(deps.db, threadRow.id);
+  const answering = liveChiefSteps(deps.db, threadRow.id).length > 0;
 
   const origin = opts.ownerWords === false ? ('synthetic' as const) : ('user' as const);
   const sanitizedContent = String(redactPostContent(body.content));
@@ -164,6 +211,7 @@ export function submitChiefMessage(
           origin,
           sentByAgent: deps.sentByAgent ?? null,
           clientMessageId: body.clientMessageId ?? null,
+          delivery: answering ? (body.arrival ?? null) : null,
           createdAt: now,
         })
         .run();
@@ -232,12 +280,13 @@ export function sendChiefMessageFromComposer(
 ): { result: ChiefSendResult; replayed: boolean } {
   if (body.threadId !== null) endDeadChiefTurn(deps, teamId, body.threadId);
   const sent = submitChiefMessage(deps, teamId, body, opts);
-  if (sent.replayed) return sent;
+  if (sent.replayed || body.arrival === 'queue') return sent;
   const { steered } = steerChiefMessage(
     deps,
     teamId,
     sent.result.thread.id,
     sent.result.message.id,
+    body.arrival === 'interrupt' ? 'interrupt' : 'steer',
   );
   if (steered) {
     const fresh = getChiefThread(deps, sent.result.thread.id);
@@ -260,8 +309,50 @@ function markSentByAgent(deps: ChiefDeps, messageId: string): void {
     .run();
 }
 
+function confirmMerge(
+  deps: ChiefDeps & MergeDeps,
+  input: {
+    threadId: string;
+    requestId: string;
+    projectId: string | null;
+    answers: AskUserAnswer[];
+  },
+): MergeConfirmation | null {
+  const content = readQuestion(deps.db, input.threadId, input.requestId);
+  if (content === null || content.status !== 'pending') return null;
+  const merge = choosesMerge(content, validateAnswers(content, input.answers));
+  if (merge === null) return null;
+  const workers = deps.oarWorkers?.();
+  if (workers === undefined) throw new HttpError(503, 'Merging is not available here.');
+  const started = startConfirmedMerge(workers, {
+    merge,
+    question: content.questions[0]?.question ?? '',
+    locale: deps.user.locale ?? 'zh',
+    threadId: input.threadId,
+  });
+  if (started.kind === 'started') return started.merge;
+  if (started.kind === 'moved') {
+    createOrGetQuestion(deps, {
+      threadId: input.threadId,
+      requestId: newRecordId(),
+      ...started.card,
+      askedFor: content.askedFor ?? [],
+      projectId: input.projectId,
+      parked: true,
+    });
+  } else if (started.settled) {
+    cancelQuestion(deps, {
+      threadId: input.threadId,
+      requestId: input.requestId,
+      reason: started.error.message,
+      cancelKind: 'task_ended',
+    });
+  }
+  throw started.error;
+}
+
 export function answerChiefQuestion(
-  deps: ChiefDeps,
+  deps: ChiefDeps & MergeDeps,
   teamId: string,
   input: {
     threadId: string;
@@ -278,10 +369,17 @@ export function answerChiefQuestion(
   const threadRow = getChiefThread(deps, input.threadId);
   if (!threadRow) throw new HttpError(404, `chief thread ${input.threadId}`);
   requireWritableQuestionTarget(deps.db, threadRow, [waiting?.projectId]);
+  const merge = confirmMerge(deps, { ...input, projectId: waiting?.projectId ?? null });
+  const answer = merge === null ? input : { ...input, merge };
   if (askQuestionContentOf(waiting?.content)?.parkedAt === undefined) {
-    const answered = answerQuestion(deps, input);
+    const answered = answerQuestion(deps, answer);
     markSentByAgent(deps, answered.requestId);
     addTurnOwnerMessage(deps.db, input.threadId, answered.requestId);
+    return answered;
+  }
+  if (merge !== null) {
+    const answered = answerQuestion(deps, answer);
+    markSentByAgent(deps, answered.requestId);
     return answered;
   }
   requireCoordinatorRule(deps, teamId);

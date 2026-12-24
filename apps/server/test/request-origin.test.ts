@@ -2,7 +2,11 @@ import type { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 import { TLSSocket } from 'node:tls';
 import { describe, expect, test } from 'vitest';
-import { isSameOriginRequest } from '../src/lib/request-origin.js';
+import {
+  isLoopbackAddress,
+  isLoopbackHostHeader,
+  isSameOriginRequest,
+} from '../src/lib/request-origin.js';
 
 function fakeRequest(
   headers: Record<string, string | string[] | undefined>,
@@ -84,5 +88,46 @@ describe('isSameOriginRequest', () => {
         fakeRequest({ origin: 'http://127.0.0.1:8787', host: 'bad host with spaces' }),
       ),
     ).toBe(false);
+  });
+});
+
+describe('isLoopbackAddress', () => {
+  test.each([
+    ['127.0.0.1', true],
+    ['127.0.0.2', true],
+    ['::1', true],
+    ['[::1]', true],
+    ['0:0:0:0:0:0:0:1', true],
+    ['::1%lo0', true],
+    ['::ffff:127.0.0.1', true],
+    ['[::ffff:127.0.0.1]', true],
+    ['::ffff:7f00:1', true],
+    ['localhost', false],
+    ['127.foo', false],
+    ['0.0.0.0', false],
+    ['::', false],
+    ['192.168.1.10', false],
+    ['::ffff:10.0.0.1', false],
+    ['cairn.example.com', false],
+  ])('isLoopbackAddress(%s) = %s', (address, expected) => {
+    expect(isLoopbackAddress(address)).toBe(expected);
+  });
+});
+
+describe('isLoopbackHostHeader', () => {
+  test.each([
+    [undefined, true],
+    ['', true],
+    ['localhost:8787', true],
+    ['127.0.0.1:8787', true],
+    ['127.0.0.2:8787', true],
+    ['[::1]:8787', true],
+    ['[::ffff:127.0.0.1]:8787', true],
+    ['foo.localhost:8787', true],
+    ['cairn.example.com', false],
+    ['192.168.1.10:8787', false],
+    ['bad host', false],
+  ])('isLoopbackHostHeader(%s) = %s', (host, expected) => {
+    expect(isLoopbackHostHeader(host)).toBe(expected);
   });
 });

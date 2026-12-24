@@ -11,7 +11,7 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { drainQueuedOarFollowupsForMachine } from '../src/services/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { stopOarWorker } from '../src/services/tasks/build-stop.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, machineHeaders, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-stop-followup-cancel';
 const unsubscribers: Array<() => void> = [];
@@ -21,10 +21,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function registerMachine(s: TestServer, machineId: string): string {

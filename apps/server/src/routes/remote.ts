@@ -16,6 +16,7 @@ import { Hono } from 'hono';
 import type { AppContext } from '../context.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, parseWith } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
 import {
   buildRemoteRoutes,
   createCachedTailscaleBinaryProbeReader,
@@ -24,7 +25,7 @@ import {
   readTailscaleServeStatus,
   resolveTailscaleAccess,
 } from '../lib/remote-routes.js';
-import { hasProxyForwardingHeaders } from '../lib/request-origin.js';
+import { hasProxyForwardingHeaders, requestPeerOf } from '../lib/request-origin.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { requestIsSecure, setAuthCookie } from '../services/machines/browser-session.js';
 import { browseLanHosts, createCachedLanHostsBrowser } from '../services/machines/mdns.js';
@@ -37,6 +38,7 @@ import {
   revokePairingGrant,
 } from '../services/machines/paired-devices.js';
 import { submitFeedbackReport } from '../services/system/feedback.js';
+import { createPasswordAttempts } from '../services/system/owner-password.js';
 import { jsonBody, zodJson } from './helpers.js';
 
 export function createRemoteRoutes(ctx: AppContext) {
@@ -55,6 +57,7 @@ export function createRemoteRoutes(ctx: AppContext) {
   const FEEDBACK_WINDOW_MS = 60_000;
   const FEEDBACK_MAX_PER_WINDOW = 10;
   const feedbackHits = new Map<string, number[]>();
+  const pairAttempts = createPasswordAttempts();
   const tailscaleServeReader = createCachedTailscaleServeReader(
     remote?.tailscaleServeStatus ?? readTailscaleServeStatus,
   );
@@ -225,6 +228,7 @@ export function createRemoteRoutes(ctx: AppContext) {
       return c.json(result, 201);
     })
     .post('/api/remote/pair', async (c) => {
+      c.header('cache-control', 'no-store');
       const r = reqRemote();
       if (
         c.req.header('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json'
@@ -233,6 +237,15 @@ export function createRemoteRoutes(ctx: AppContext) {
       }
       if (ctx.authToken === null) {
         throw new HttpError(409, 'pairing needs token auth, which is turned off');
+      }
+      const peer = requestPeerOf(c, ctx.trustedProxies);
+      const now = nowMs();
+      if (pairAttempts.blocked(peer, now)) {
+        ctx.logger?.info({ outcome: 'rate-limited', status: 429 }, 'remote pair');
+        return c.json(
+          { error: 'too many pairing attempts; wait and retry', code: 'rate-limited' },
+          429,
+        );
       }
       const body = parseWith(pairBodySchema, await jsonBody(c), 'body');
       if (body.environmentId !== undefined && body.environmentId !== r.environmentId) {
@@ -244,8 +257,15 @@ export function createRemoteRoutes(ctx: AppContext) {
         name: body.name,
       });
       if (paired === null) {
+        pairAttempts.fail(peer, now);
+        ctx.logger?.info({ outcome: 'invalid-code', status: 401 }, 'remote pair');
         throw new HttpError(401, 'pairing code is invalid or expired');
       }
+      pairAttempts.clear(peer);
+      ctx.logger?.info(
+        { outcome: 'paired', deviceId: paired.device.id, status: 201 },
+        'remote pair',
+      );
       setAuthCookie(
         c,
         paired.sessionToken,

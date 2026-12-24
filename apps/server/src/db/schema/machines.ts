@@ -8,9 +8,11 @@ import type {
   ComputerImage,
   ComputerState,
   ComputerTool,
+  DetectedMcpEntry,
   GlobalInstructionConflict,
   MachineCapabilities,
   MachineSyncHealth,
+  MachineWorktreeItem,
   McpConnectorAuthKind,
   McpConnectorOAuthMeta,
   McpConnectorStatus,
@@ -24,7 +26,15 @@ import type {
   SecretDelivery,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 import { project, team } from './core.js';
 import { bool, epochMs, json } from './helpers.js';
 
@@ -50,10 +60,35 @@ export const machine = sqliteTable(
     retiredAt: epochMs('retiredAt'),
     acceptsAutoDispatch: bool('acceptsAutoDispatch').notNull().default(true),
     syncHealth: json<MachineSyncHealth | null>('syncHealth'),
+    detectedMcp: json<DetectedMcpEntry[] | null>('detectedMcp'),
+    roleNote: text('roleNote'),
+    tags: json<string[] | null>('tags'),
+    worktrees: json<MachineWorktreeItem[] | null>('worktrees'),
   },
   (t) => [
     index('machine_online_lastSeenAt_idx').on(t.online, t.lastSeenAt),
     index('machine_team_hostKey_idx').on(t.teamId, t.hostKey),
+  ],
+);
+
+export const outsideUsage = sqliteTable(
+  'outside_usage',
+  {
+    machineId: text('machineId')
+      .notNull()
+      .references(() => machine.id, { onDelete: 'cascade' }),
+    tool: text('tool').notNull(),
+    date: text('date').notNull(),
+    model: text('model').notNull(),
+    project: text('project').notNull(),
+    input: integer('input').notNull(),
+    output: integer('output').notNull(),
+    cacheRead: integer('cacheRead').notNull(),
+    cacheWrite: integer('cacheWrite').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.machineId, t.tool, t.date, t.model, t.project] }),
+    index('outside_usage_date_idx').on(t.date),
   ],
 );
 
@@ -383,10 +418,6 @@ export const mcpConnector = sqliteTable(
     url: text('url'),
     command: text('command'),
     args: json<string[]>('args'),
-    scope: text('scope').$type<'global' | 'project'>().notNull().default('global'),
-    projectId: text('projectId'),
-    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
-    machineIds: json<string[]>('machineIds'),
     origin: text('origin').$type<'cairn' | 'local'>().notNull().default('cairn'),
     sourceHarness: text('sourceHarness'),
     sourceMachineId: text('sourceMachineId'),
@@ -405,6 +436,7 @@ export const mcpConnector = sqliteTable(
     statusReason: text('statusReason'),
     toolCount: integer('toolCount'),
     toolsJson: json<McpConnectorTool[]>('toolsJson'),
+    iconUrl: text('iconUrl'),
     composioSession: text('composioSession'),
     composioAccount: text('composioAccount'),
     checkedAt: epochMs('checkedAt'),

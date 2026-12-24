@@ -7,7 +7,11 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { machineOarSessionStatusBodySchema, machineStreamEventSchema } from '@cairn/shared';
+import {
+  machineOarSessionStatusBodySchema,
+  machineStreamEventSchema,
+  REPLY_UI_VS_HTML_PROMPT,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -18,7 +22,6 @@ import {
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
@@ -30,27 +33,19 @@ import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { buildOarWorkerEvent, dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/oar/worker-hand-back.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-worker-dispatch';
 const disposables: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
 
 function ownerDispatch(s: TestServer, machineId: string, overrides: Record<string, unknown> = {}) {
   return s.app.request('/api/oar/worker-sessions', {
@@ -151,7 +146,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'client-1',
@@ -558,7 +553,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
@@ -1007,6 +1002,7 @@ describe('OAR worker dispatch', () => {
         projectId: localProjectId,
         localPath: '/repos/local-app',
         baseBranch: 'main',
+        branch: `cairn/task-${localRes.workerSessionId}`,
       });
 
       // 2. GitHub project without localPath -> github workspace derived via projectRepoRef, no cwd
@@ -1034,6 +1030,7 @@ describe('OAR worker dispatch', () => {
         projectId: githubProjectId,
         cloneUrl: 'https://github.com/acme/app.git',
         baseBranch: 'release',
+        branch: `cairn/task-${ghRes.workerSessionId}`,
       });
 
       // 3. Plain no-repo project -> neither cwd nor workspace
@@ -1083,6 +1080,7 @@ describe('OAR worker dispatch', () => {
         projectId: localProjectId,
         localPath: '/repos/local-app',
         baseBranch: 'main',
+        branch: `cairn/task-${explicitEvent?.sessionId}`,
       });
     } finally {
       release();

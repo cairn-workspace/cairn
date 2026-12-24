@@ -1,0 +1,581 @@
+import {
+  CLIENT_ERROR_CODES,
+  MACHINE_API_ROUTES,
+  machineOarWorkerCredentialRequestSchema,
+  machineOarWorkerCredentialResponseSchema,
+  OAR_WORKER_ASK_PARKED_REASON,
+  oarQuestionParkMsForRuntime,
+  redactSecrets,
+  sleep,
+  webProviderSchema,
+} from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import type { AppContext } from '../../context.js';
+import { session, todo } from '../../db/schema.js';
+import { HttpError, parseWith } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
+import { proposalCardId } from '../../services/actions/action-proposals.js';
+import {
+  chiefQuestionWakeups,
+  publishQuestion,
+  readQuestion,
+  writeQuestion,
+} from '../../services/coordinator/coordinator-question-store.js';
+import {
+  connectorToolDescriptorsForTeam,
+  executeConnectorToolCall,
+} from '../../services/integrations/connector-broker.js';
+import {
+  connectorSlugs,
+  mcpConnectorDepsOf,
+  stdioMcpServerSpecs,
+} from '../../services/integrations/mcp-servers.js';
+import { openGrantedSecretValue, recordSecretAudit } from '../../services/integrations/secrets.js';
+import { executeWebSearch } from '../../services/integrations/web-search.js';
+import {
+  forwardOarApproval,
+  forwardOarQuestion,
+  oarLifecycleTargetOf,
+  oarQuestionAnswerText,
+  resolveOarTargetThread,
+  routeOarLifecycleOutcome,
+} from '../../services/oar/oar-control-plane-hooks.js';
+import {
+  resolveOarAdditionalGitCredentials,
+  resolveOarSessionGitCredential,
+} from '../../services/oar/oar-git-credential.js';
+import { buildPiAgentCredential } from '../../services/oar/oar-pi-agent-dir.js';
+import { admitOarSessionWrite } from '../../services/oar/oar-stream-store.js';
+import {
+  allowedPiProviderIds,
+  providerIdOfModel,
+  reopenTodoForFollowup,
+  resolveWorkerRoute,
+} from '../../services/oar/oar-worker-dispatch.js';
+import {
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from '../../services/oar/oar-worker-dispatch-context.js';
+import {
+  parkOarWorkerTodoForQuestion,
+  surfaceWorkerSessionAttachments,
+} from '../../services/oar/oar-worker-todo-sync.js';
+import { workPolicyFor } from '../../services/providers/routing-rules.js';
+import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
+import { jsonBody } from '../helpers.js';
+import {
+  oarHostToolApprovalBodySchema,
+  oarHostToolConnectorCallBodySchema,
+  oarHostToolConnectorListBodySchema,
+  oarHostToolQuestionBodySchema,
+  oarHostToolSecretBodySchema,
+} from './schemas.js';
+import { hostToolWorkerSession, machineRow, oarControlPlaneDepsOf, sessionRow } from './shared.js';
+
+type OarQuestionResolution =
+  | {
+      kind: 'answered';
+      content: {
+        questions: readonly { header: string; question: string }[];
+        answers:
+          | readonly {
+              text?: string | undefined;
+              choices?: readonly string[] | undefined;
+              attachments?: readonly string[] | undefined;
+            }[]
+          | null;
+      };
+    }
+  | { kind: 'cancelled' }
+  | { kind: 'parked' }
+  | { kind: 'closed' };
+
+async function waitForOarQuestionResolution(
+  ctx: AppContext,
+  input: {
+    sessionId: string;
+    threadId: string;
+    requestId: string;
+    parkMs: number;
+    signal?: AbortSignal;
+  },
+): Promise<OarQuestionResolution> {
+  const deadline = Date.now() + Math.max(0, input.parkMs);
+  for (;;) {
+    const content = readQuestion(ctx.db, input.threadId, input.requestId);
+    if (content?.status === 'answered' && content.answers !== null) {
+      return { kind: 'answered', content };
+    }
+    if (content?.status === 'cancelled') return { kind: 'cancelled' };
+    if (content !== null && content.status === 'pending' && content.parkedAt !== undefined) {
+      return { kind: 'parked' };
+    }
+    const row = ctx.db
+      .select({ status: session.status })
+      .from(session)
+      .where(eq(session.id, input.sessionId))
+      .get();
+    if (
+      row === undefined ||
+      isEndedOarSessionStatus(row.status) ||
+      row.status === 'stopping' ||
+      row.status === 'disposed'
+    ) {
+      return { kind: 'closed' };
+    }
+    const now = Date.now();
+    if (
+      content !== null &&
+      content.status === 'pending' &&
+      (content.parkedAt !== undefined || input.signal?.aborted === true || now >= deadline)
+    ) {
+      if (content.parkedAt === undefined) {
+        writeQuestion(
+          ctx.db,
+          input.threadId,
+          input.requestId,
+          { ...content, parkedAt: nowMs() },
+          nowMs(),
+        );
+        publishQuestion(oarControlPlaneDepsOf(ctx), input.threadId, input.requestId);
+      }
+      return { kind: 'parked' };
+    }
+    const waitMs = Math.min(400, Math.max(1, deadline - now));
+    await chiefQuestionWakeups.wait(input.requestId, waitMs, input.signal);
+  }
+}
+
+export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): void {
+  app.post(MACHINE_API_ROUTES.oarQuestions, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolQuestionBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const controlDeps = oarControlPlaneDepsOf(ctx);
+    const targetThread = resolveOarTargetThread(controlDeps, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      parentChiefThreadId: bound.parentChiefThreadId,
+    });
+    const { store } = controlDeps;
+    const surfaced = surfaceWorkerSessionAttachments(controlDeps, {
+      sessionIds: [bound.id],
+      teamId: runner.teamId,
+      projectId: targetThread.projectId ?? null,
+      threadId: targetThread.id,
+    });
+    const cardCreatedAt =
+      surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
+    const forwarded = forwardOarQuestion(controlDeps, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      parentChiefThreadId: bound.parentChiefThreadId,
+      createdAt: cardCreatedAt,
+      record: {
+        kind: 'ask_user',
+        requestId: body.requestId,
+        questions: redactSecrets(body.questions).value as typeof body.questions,
+        ...(body.provenance !== undefined ? { provenance: body.provenance } : {}),
+        ...(body.askedFor !== undefined ? { askedFor: body.askedFor } : {}),
+      },
+    });
+    await store.updateSessionStatus({
+      sessionId: bound.id,
+      status: 'waiting_question',
+    });
+    parkOarWorkerTodoForQuestion(
+      {
+        db: ctx.db,
+        hub: ctx.hub,
+        user: ctx.user,
+        machineHub: ctx.machineHub,
+        store,
+        ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+      },
+      bound,
+    );
+    const resolved = await waitForOarQuestionResolution(ctx, {
+      sessionId: bound.id,
+      threadId: forwarded.threadId,
+      requestId: forwarded.requestId,
+      parkMs: ctx.oarQuestionParkMs ?? oarQuestionParkMsForRuntime(bound.runtime),
+      signal: c.req.raw.signal,
+    });
+    if (resolved.kind === 'answered') {
+      const text = oarQuestionAnswerText(resolved.content);
+      const resumed = ctx.db
+        .update(session)
+        .set({ status: 'active', updatedAt: Date.now() })
+        .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_question')))
+        .run();
+      if (resumed.changes > 0) {
+        reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
+      }
+      return c.json({ requestId: forwarded.requestId, answer: text });
+    }
+    if (resolved.kind === 'cancelled') {
+      return c.json({ requestId: forwarded.requestId, cancelled: true });
+    }
+    if (resolved.kind === 'parked') {
+      return c.json({
+        requestId: forwarded.requestId,
+        parked: true,
+        reason: OAR_WORKER_ASK_PARKED_REASON,
+      });
+    }
+    throw new HttpError(409, 'session closed', undefined, {
+      code: CLIENT_ERROR_CODES.sessionClosed,
+    });
+  });
+
+  app.post(MACHINE_API_ROUTES.oarApprovals, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolApprovalBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const forwarded = forwardOarApproval(oarControlPlaneDepsOf(ctx), {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      parentChiefThreadId: bound.parentChiefThreadId,
+      record: {
+        ...body,
+        ...(body.text !== undefined ? { text: String(redactSecrets(body.text).value) } : {}),
+      },
+    });
+    await oarStreamStoreOf(ctx).updateSessionStatus({
+      sessionId: bound.id,
+      status: 'waiting_approval',
+    });
+    parkOarWorkerTodoForQuestion(
+      {
+        db: ctx.db,
+        hub: ctx.hub,
+        user: ctx.user,
+        machineHub: ctx.machineHub,
+        ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+      },
+      bound,
+    );
+    if (forwarded.created) {
+      try {
+        routeOarLifecycleOutcome(
+          oarControlPlaneDepsOf(ctx),
+          oarLifecycleTargetOf(ctx.db, { sessionId: bound.id, teamId: runner.teamId }),
+          'waiting_approval',
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          { err: error, sessionId: bound.id, requestId: body.requestId },
+          'OAR approval presence notification failed',
+        );
+      }
+    }
+    for (;;) {
+      const content = readQuestion(ctx.db, forwarded.threadId, forwarded.cardId);
+      if (content?.status === 'answered' && content.answers !== null) {
+        const choice = content.answers[0]?.choices?.[0] ?? content.answers[0]?.text ?? 'Decline';
+        const option = content.questions[0]?.options.find(
+          (candidate) => candidate.label === choice,
+        );
+        const approved = option?.decision === 'allow-once' || choice === 'Approve';
+        const resumed = ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
+          .run();
+        if (resumed.changes > 0) {
+          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
+        }
+        return c.json({ requestId: body.requestId, approved });
+      }
+      if (content?.status === 'cancelled') {
+        const resumed = ctx.db
+          .update(session)
+          .set({ status: 'active', updatedAt: Date.now() })
+          .where(and(eq(session.id, bound.id), eq(session.status, 'waiting_approval')))
+          .run();
+        if (resumed.changes > 0) {
+          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), bound.id);
+        }
+        return c.json({ requestId: body.requestId, approved: false, cancelled: true });
+      }
+      const row = ctx.db
+        .select({ status: session.status })
+        .from(session)
+        .where(eq(session.id, bound.id))
+        .get();
+      if (
+        row === undefined ||
+        isEndedOarSessionStatus(row.status) ||
+        row.status === 'stopping' ||
+        row.status === 'disposed'
+      ) {
+        throw new HttpError(409, 'session closed', undefined, {
+          code: CLIENT_ERROR_CODES.sessionClosed,
+        });
+      }
+      await sleep(400);
+    }
+  });
+
+  app.post(MACHINE_API_ROUTES.oarSecrets, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolSecretBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const metadata = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
+    const linkedTodo =
+      metadata?.projectId !== undefined
+        ? undefined
+        : ctx.db
+            .select({ projectId: todo.projectId })
+            .from(todo)
+            .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
+            .get();
+    const projectId = metadata?.projectId ?? linkedTodo?.projectId ?? null;
+    const grantedIds = workPolicyFor(ctx.db, runner.teamId, 'session').secrets;
+    const value = openGrantedSecretValue(
+      { db: ctx.db, box: ctx.secretBox },
+      runner.teamId,
+      grantedIds,
+      projectId,
+      body.name,
+    );
+    const granted = value !== null;
+    recordSecretAudit(ctx.db, {
+      teamId: runner.teamId,
+      name: body.name,
+      sessionId: bound.id,
+      projectId,
+      machineId: runner.id,
+      outcome: granted ? 'granted' : 'denied',
+    });
+    ctx.logger?.info(
+      {
+        component: 'oar-host-tools',
+        event: 'get_secret',
+        teamId: runner.teamId,
+        machineId: runner.id,
+        sessionId: bound.id,
+        secretName: body.name,
+        granted,
+      },
+      granted ? 'OAR worker read granted secret' : 'OAR worker denied secret read',
+    );
+    if (!granted) {
+      throw new HttpError(403, `secret ${body.name} is not granted to this worker`);
+    }
+    return c.json({ name: body.name, value });
+  });
+
+  app.post(MACHINE_API_ROUTES.oarWebSearch, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(
+      oarHostToolConnectorListBodySchema.extend({
+        query: z.string().trim().min(1).max(1000),
+        maxResults: z.number().int().min(1).max(20).optional().default(5),
+        provider: webProviderSchema.optional(),
+      }),
+      await jsonBody(c),
+      'body',
+    );
+    hostToolWorkerSession(ctx, runner, body);
+    const result = await executeWebSearch(
+      {
+        db: ctx.db,
+        box: ctx.secretBox,
+        ...(ctx.webSearchFetch !== undefined ? { fetchImpl: ctx.webSearchFetch } : {}),
+      },
+      runner.teamId,
+      {
+        query: body.query,
+        maxResults: body.maxResults,
+        ...(body.provider !== undefined ? { provider: body.provider } : {}),
+      },
+      c.req.raw.signal,
+    );
+    return c.json({ output: JSON.stringify(result) });
+  });
+
+  app.post(MACHINE_API_ROUTES.oarConnectors, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolConnectorListBodySchema, await jsonBody(c), 'body');
+    hostToolWorkerSession(ctx, runner, body);
+    const tools = connectorToolDescriptorsForTeam(ctx.db, runner.teamId);
+    return c.json({ tools });
+  });
+
+  app.post(MACHINE_API_ROUTES.oarConnectorsCall, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolConnectorCallBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const metadata = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
+    const linkedTodo = ctx.db
+      .select({ projectId: todo.projectId })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
+      .get();
+    const scopeProjectId = metadata?.projectId ?? linkedTodo?.projectId ?? null;
+    const threadId = bound.parentChiefThreadId ?? bound.id;
+    const brokerDeps = {
+      db: ctx.db,
+      mcp: mcpConnectorDepsOf({
+        db: ctx.db,
+        box: ctx.secretBox,
+        ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
+        mcpOAuthState: ctx.mcpOAuthState,
+        ...(ctx.mcpDnsLookupFn !== undefined ? { dnsLookupFn: ctx.mcpDnsLookupFn } : {}),
+      }),
+      reposDir: ctx.reposDir,
+      hub: ctx.hub,
+      ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+      user: ctx.user,
+      ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),
+    };
+    const callCtx = {
+      teamId: runner.teamId,
+      threadId,
+      scopeProjectId,
+      untrustedTurn: true,
+      mcpGrant: connectorSlugs(ctx.db, runner.teamId),
+      assertTurnClaim: () => {
+        const fresh = sessionRow(ctx, bound.id);
+        if (
+          fresh?.kind !== 'worker' ||
+          fresh.teamId !== runner.teamId ||
+          fresh.machineId !== runner.id
+        ) {
+          throw new HttpError(404, `OAR session ${bound.id} not found`, undefined, {
+            code: CLIENT_ERROR_CODES.sessionNotFound,
+          });
+        }
+        admitOarSessionWrite(fresh, body.runEpoch);
+      },
+    };
+    const args = (body as { arguments?: Record<string, unknown> }).arguments ?? {};
+    const output = await executeConnectorToolCall(brokerDeps, callCtx, body.toolName, args);
+    let pending: { status?: string; proposalId?: string } | null = null;
+    try {
+      pending = JSON.parse(output) as { status?: string; proposalId?: string };
+    } catch {
+      pending = null;
+    }
+    if (pending?.status === 'pending' && typeof pending.proposalId === 'string') {
+      const cardId = proposalCardId(pending.proposalId);
+      for (;;) {
+        const content = readQuestion(ctx.db, threadId, cardId);
+        if (content?.status === 'answered' && content.answers !== null) {
+          const choice = content.answers[0]?.choices?.[0] ?? content.answers[0]?.text ?? 'Decline';
+          const option = content.questions[0]?.options.find(
+            (candidate) => candidate.label === choice,
+          );
+          const approved = option?.decision === 'allow-once' || choice === 'Approve';
+          if (!approved) {
+            return c.json({
+              output: JSON.stringify({ status: 'declined', proposalId: pending.proposalId }),
+            });
+          }
+          const retried = await executeConnectorToolCall(brokerDeps, callCtx, body.toolName, args);
+          return c.json({ output: retried });
+        }
+        if (content?.status === 'cancelled') {
+          return c.json({
+            output: JSON.stringify({ status: 'cancelled', proposalId: pending.proposalId }),
+          });
+        }
+        const row = sessionRow(ctx, bound.id);
+        if (
+          !row ||
+          isEndedOarSessionStatus(row.status) ||
+          row.status === 'stopping' ||
+          row.status === 'disposed'
+        ) {
+          throw new HttpError(409, 'session closed', undefined, {
+            code: CLIENT_ERROR_CODES.sessionClosed,
+          });
+        }
+        await sleep(400);
+      }
+    }
+    return c.json({ output });
+  });
+
+  app.post(MACHINE_API_ROUTES.oarCredential, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(machineOarWorkerCredentialRequestSchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const metadata = oarStreamStoreOf(ctx).readSessionMetadata(bound.id);
+    ctx.logger?.info(
+      {
+        component: 'oar-credential',
+        sessionId: bound.id,
+        machineId: runner.id,
+        runtime: bound.runtime,
+      },
+      'OAR worker credential requested',
+    );
+    const stdioMcpServers = stdioMcpServerSpecs(
+      { db: ctx.db, box: ctx.secretBox },
+      runner.teamId,
+      runner.id,
+    );
+    const git = await resolveOarSessionGitCredential(ctx, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      runEpoch: bound.runEpoch,
+      sessionProjectId: bound.projectId,
+      metadataProjectId: metadata?.projectId,
+      metadataWorkspace: metadata?.workspace,
+      origin: new URL(c.req.url).origin,
+      forceGitRefresh: body.forceGitRefresh,
+    });
+    const additionalGit = await resolveOarAdditionalGitCredentials(ctx, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      additionalWorkspaces: metadata?.additionalWorkspaces,
+      forceGitRefresh: body.forceGitRefresh,
+    });
+    if (bound.runtime === 'pi') {
+      const linkedTodo =
+        metadata?.projectId !== undefined && metadata?.model !== undefined
+          ? undefined
+          : ctx.db
+              .select({ routeOverride: todo.routeOverride })
+              .from(todo)
+              .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
+              .get();
+      const overrideModel = linkedTodo?.routeOverride?.model ?? null;
+      const routedModel =
+        metadata?.model ??
+        resolveWorkerRoute(ctx.db, runner.teamId, { explicitRuntime: 'pi', overrideModel }).model;
+      const allowed = allowedPiProviderIds(ctx.db, runner.teamId, providerIdOfModel(routedModel));
+      const piAgent = buildPiAgentCredential({
+        db: ctx.db,
+        box: ctx.secretBox,
+        teamId: runner.teamId,
+        allowedProviderIds: allowed,
+      });
+      return c.json(
+        machineOarWorkerCredentialResponseSchema.parse({
+          env: {},
+          piAgent: {
+            allowedProviderIds: piAgent.allowedProviderIds,
+            providers: piAgent.providers,
+            auth: piAgent.auth,
+          },
+          ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
+          ...(git !== undefined ? { git } : {}),
+          ...(additionalGit.length > 0 ? { additionalGit } : {}),
+        }),
+      );
+    }
+    return c.json(
+      machineOarWorkerCredentialResponseSchema.parse({
+        env: {},
+        ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
+        ...(git !== undefined ? { git } : {}),
+        ...(additionalGit.length > 0 ? { additionalGit } : {}),
+      }),
+    );
+  });
+}

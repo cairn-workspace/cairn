@@ -1,3 +1,17 @@
+import {
+  HAND_BACK_FOLLOW_UP_LABEL,
+  HAND_BACK_LABEL,
+  HAND_BACK_LABELS,
+  HAND_BACK_SCOPE_LABEL,
+} from './prompt-protocol-markers.js';
+import {
+  classifyFences,
+  type LabeledField,
+  parseLabeledFields,
+  unwrapMarkdown,
+  WORKER_MARKER_MAX_FIELD_CHARS,
+} from './worker-line-markers.js';
+
 export type WorkerHandBackScope = 'whole' | 'part';
 
 export interface WorkerHandBack {
@@ -6,71 +20,14 @@ export interface WorkerHandBack {
   readonly followUp?: string;
 }
 
-const MAX_FIELD_CHARS = 500;
-const LABEL_AT = /(?:^|\s)(HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/g;
-const STARTS_WITH_LABEL = /^(?:HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/;
+const LABEL_GROUP = `${HAND_BACK_FOLLOW_UP_LABEL}|${HAND_BACK_SCOPE_LABEL}|${HAND_BACK_LABEL}`;
+const LABEL_AT = new RegExp(`(?:^|\\s)(${LABEL_GROUP})\\s*[:：]`, 'g');
+const STARTS_WITH_LABEL = new RegExp(`^(?:${LABEL_GROUP})\\s*[:：]`);
 
-interface HandBackLine {
-  readonly label: 'HAND_BACK' | 'HAND_BACK_FOLLOW_UP' | 'HAND_BACK_SCOPE';
-  readonly value: string;
-}
+type HandBackLabel = (typeof HAND_BACK_LABELS)[number];
 
-function unwrapMarkdown(line: string): string {
-  return line
-    .trim()
-    .replace(/^(?:>\s*)+/, '')
-    .replace(/^[-*•]\s+/, '')
-    .replace(/[*`]/g, '')
-    .trim();
-}
-
-function handBackFields(line: string): HandBackLine[] | null {
-  const unwrapped = unwrapMarkdown(line);
-  if (!STARTS_WITH_LABEL.test(unwrapped)) return null;
-  const marks = [...unwrapped.matchAll(LABEL_AT)];
-  const fields: HandBackLine[] = [];
-  marks.forEach((mark, index) => {
-    const valueStart = (mark.index ?? 0) + mark[0].length;
-    const valueEnd =
-      index + 1 < marks.length ? (marks[index + 1]?.index ?? unwrapped.length) : unwrapped.length;
-    fields.push({
-      label: mark[1] as HandBackLine['label'],
-      value: unwrapped.slice(valueStart, valueEnd).trim(),
-    });
-  });
-  return fields;
-}
-
-interface TextLine {
-  readonly text: string;
-  readonly inFence: boolean;
-}
-
-function classifyFences(text: string): TextLine[] {
-  const out: TextLine[] = [];
-  let fence: { marker: '`' | '~'; length: number } | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (match !== null) {
-      const seq = match[1] ?? '';
-      const marker = seq[0] === '~' ? '~' : '`';
-      const length = seq.length;
-      const rest = match[2] ?? '';
-      if (fence === null) {
-        if (marker === '~' || !rest.includes('`')) {
-          fence = { marker, length };
-          out.push({ text: line, inFence: true });
-          continue;
-        }
-      } else if (fence.marker === marker && length >= fence.length && rest.trim() === '') {
-        fence = null;
-        out.push({ text: line, inFence: true });
-        continue;
-      }
-    }
-    out.push({ text: line, inFence: fence !== null });
-  }
-  return out;
+function handBackFields(line: string): LabeledField<HandBackLabel>[] | null {
+  return parseLabeledFields<HandBackLabel>(line, STARTS_WITH_LABEL, LABEL_AT);
 }
 
 export function linesOutsideCodeFences(text: string): string[] {
@@ -80,20 +37,20 @@ export function linesOutsideCodeFences(text: string): string[] {
 }
 
 function clip(value: string): string {
-  return [...value].slice(0, MAX_FIELD_CHARS).join('');
+  return [...value].slice(0, WORKER_MARKER_MAX_FIELD_CHARS).join('');
 }
 
 export function parseWorkerHandBack(text: string | null | undefined): WorkerHandBack | null {
-  if (text === null || text === undefined || !text.includes('HAND_BACK')) return null;
+  if (text === null || text === undefined || !text.includes(HAND_BACK_LABEL)) return null;
   let reason: string | null = null;
   let followUp: string | null = null;
   let scope: WorkerHandBackScope = 'part';
   for (const line of linesOutsideCodeFences(text)) {
     for (const field of handBackFields(line) ?? []) {
       if (field.value === '') continue;
-      if (field.label === 'HAND_BACK_SCOPE') {
+      if (field.label === HAND_BACK_SCOPE_LABEL) {
         scope = field.value.toLowerCase() === 'whole' ? 'whole' : 'part';
-      } else if (field.label === 'HAND_BACK_FOLLOW_UP') {
+      } else if (field.label === HAND_BACK_FOLLOW_UP_LABEL) {
         followUp = clip(field.value);
       } else {
         reason = clip(field.value);
@@ -107,7 +64,7 @@ export function parseWorkerHandBack(text: string | null | undefined): WorkerHand
 }
 
 export function stripWorkerHandBackLines(text: string): string {
-  if (!text.includes('HAND_BACK')) return text;
+  if (!text.includes(HAND_BACK_LABEL)) return text;
   const kept = classifyFences(text).filter(
     (line) => line.inFence || handBackFields(line.text) === null,
   );
@@ -116,8 +73,6 @@ export function stripWorkerHandBackLines(text: string): string {
     .join('\n')
     .replace(/\s+$/, '');
 }
-
-const HAND_BACK_LABELS = ['HAND_BACK', 'HAND_BACK_FOLLOW_UP', 'HAND_BACK_SCOPE'];
 
 export function withoutPartialHandBackLine(text: string): string {
   const lines = classifyFences(text);

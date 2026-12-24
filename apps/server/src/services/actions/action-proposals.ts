@@ -1,5 +1,6 @@
 import { dirname } from 'node:path';
 import {
+  ACTION_PROPOSAL_CARD_MARKER,
   type ActionEntry,
   agentProposalApprovedWithArguments,
   agentProposalExecuted,
@@ -9,6 +10,7 @@ import {
   isExternalActionClass,
   type Locale,
   SLICE1_ACTIONS,
+  SSE_EVENT_TYPES,
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, inArray, lte } from 'drizzle-orm';
@@ -346,9 +348,16 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       );
     }
     dispatchHostedCleanup(deps.db, deps.reposDir);
+    if (outcome.deletedProjectId !== undefined) {
+      const deletedProjectId = outcome.deletedProjectId;
+      deps.hub.publish(input.teamId, () => ({
+        type: SSE_EVENT_TYPES.projectUpdated,
+        projectId: deletedProjectId,
+      }));
+    }
   }
   if (outcome.switchedSessionId !== undefined) {
-    deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
+    deps.hub.publish(input.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   return { status: outcome.status };
 }
@@ -434,7 +443,12 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
       let binding = null;
       try {
         binding = parseBrowserSecretBinding(JSON.parse(proposal.inputJson));
-      } catch {}
+      } catch (err) {
+        console.warn('[action-proposals] failed to parse browser secret binding', {
+          proposalId: row.proposalId,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
       prompt = browserSecretWakePrompt(row.outcome, binding, row.proposalId);
     } else {
       const entry =
@@ -459,7 +473,7 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
         ownerMessageIds: [],
         turnOrigin: 'woken',
         trigger: 'wake',
-        provenance: `action-proposal:${row.proposalId}`,
+        provenance: `${ACTION_PROPOSAL_CARD_MARKER}${row.proposalId}`,
       });
       markWake(deps.db, row.id, 'delivered');
       delivered += 1;

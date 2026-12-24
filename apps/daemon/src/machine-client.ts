@@ -1,6 +1,8 @@
 import {
   ATTACHMENT_MAX_BYTES,
+  CAIRN_HEADERS,
   COMPUTER_ACK_HEADER,
+  MACHINE_API_ROUTES,
   type MachineAccountChangeReply,
   type MachineAccountLoginEventBody,
   type MachineAccountSyncEventBody,
@@ -9,6 +11,7 @@ import {
   type MachineBrowserSecretsResponse,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
+  type MachineDiskCleanupReply,
   type MachineEnrollBody,
   type MachineEnrollResponse,
   type MachineModelCheckReply,
@@ -29,6 +32,9 @@ import {
   type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
   type MachineWorkspaceTestMergeReply,
+  type MachineWorktreeItem,
+  type MachineWorktreesRemoveReply,
+  machineApiPath,
   machineBrowserSecretsResponseSchema,
   machineComputerFramesResponseSchema,
   machineEnrollPollResponseSchema,
@@ -41,6 +47,7 @@ import {
   machineStreamEventSchema,
   machineSyncResponseSchema,
   machineWorkspaceReclaimResponseSchema,
+  type OutsideUsageRow,
   type StreamAppendRequest,
   type StreamAppendResponse,
   type StreamCreateSessionResponse,
@@ -90,12 +97,30 @@ export const DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS: readonly number[] = [
   500, 2_000, 5_000, 15_000, 30_000,
 ];
 
+export const DEFAULT_TRANSIENT_RETRY_DELAYS_MS: readonly number[] = [250, 1_000, 3_000];
+
+const TRANSIENT_MACHINE_HTTP_STATUSES: readonly number[] = [502, 503, 504];
+const TRANSIENT_MACHINE_ERROR_RE =
+  /\b(?:connection closed|econnreset|econnrefused|epipe|socket hang up|other side closed|fetch failed|und_err_socket)\b/i;
+
+function isTransientMachineFetchError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'AbortError') return false;
+  const msg = error instanceof Error ? error.message : String(error);
+  if (TRANSIENT_MACHINE_ERROR_RE.test(msg)) return true;
+  if (error instanceof Error && error.cause !== undefined) {
+    const causeMsg = error.cause instanceof Error ? error.cause.message : String(error.cause);
+    return TRANSIENT_MACHINE_ERROR_RE.test(causeMsg);
+  }
+  return false;
+}
+
 export interface MachineClientOpts {
   serverUrl: string;
   getToken?: () => string;
   fetchImpl?: typeof fetch;
   onUnauthorized?: () => Promise<boolean>;
   unauthorizedRetryDelaysMs?: readonly number[];
+  transientRetryDelaysMs?: readonly number[];
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
@@ -147,6 +172,7 @@ export interface MachineApi {
   me(): Promise<MachineRecord>;
   presence(body: MachinePresenceBody, signal?: AbortSignal): Promise<MachinePresenceResponse>;
   syncSkillsAndMcp?(body: MachineSyncPayload, signal?: AbortSignal): Promise<MachineSyncResponse>;
+  outsideUsage?(rows: OutsideUsageRow[], signal?: AbortSignal): Promise<void>;
   offline(body: MachineOfflineBody, signal?: AbortSignal): Promise<MachineOfflineResponse>;
   computerFrames?(
     callId: string,
@@ -220,9 +246,11 @@ export class MachineClient implements MachineApi {
       headers?: Record<string, string>;
       signal?: AbortSignal;
       parse?: (raw: unknown) => T;
+      retryTransient?: boolean;
     } = {},
   ): Promise<T> {
-    const send = () => {
+    const sleep = this.opts.sleep ?? abortableSleep;
+    const sendOnce = () => {
       const token = opts.bearer ?? this.opts.getToken?.();
       const headers: Record<string, string> = { ...opts.headers };
       if (token) headers.authorization = `Bearer ${token}`;
@@ -234,10 +262,38 @@ export class MachineClient implements MachineApi {
         ...(opts.signal ? { signal: opts.signal } : {}),
       });
     };
+    const send = async (): Promise<Response> => {
+      if (opts.retryTransient !== true) return sendOnce();
+      const delays = this.opts.transientRetryDelaysMs ?? DEFAULT_TRANSIENT_RETRY_DELAYS_MS;
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const response = await sendOnce();
+          if (
+            !TRANSIENT_MACHINE_HTTP_STATUSES.includes(response.status) ||
+            attempt >= delays.length ||
+            opts.signal?.aborted
+          ) {
+            return response;
+          }
+          await response.text().catch(() => {});
+        } catch (error) {
+          if (
+            attempt >= delays.length ||
+            opts.signal?.aborted ||
+            !isTransientMachineFetchError(error)
+          ) {
+            throw error;
+          }
+        }
+        await sleep(delays[attempt] ?? 0, opts.signal);
+        if (opts.signal?.aborted) {
+          return sendOnce();
+        }
+      }
+    };
     let res = await send();
     const refresh = opts.bearer === undefined ? this.opts.onUnauthorized : undefined;
     if (res.status === 401 && refresh !== undefined) {
-      const sleep = this.opts.sleep ?? abortableSleep;
       for (const delayMs of this.opts.unauthorizedRetryDelaysMs ??
         DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS) {
         const rejectedBody = await res.text();
@@ -261,7 +317,7 @@ export class MachineClient implements MachineApi {
 
   async enroll(body: MachineEnrollBody & { apiKey: string }): Promise<MachineEnrollResponse> {
     const { apiKey, ...enrollment } = body;
-    return this.request('POST', '/api/machine/enroll', {
+    return this.request('POST', MACHINE_API_ROUTES.enroll, {
       bearer: apiKey,
       body: enrollment,
       parse: (raw) => machineEnrollResponseSchema.parse(raw),
@@ -282,7 +338,7 @@ export class MachineClient implements MachineApi {
     code?: string;
     pollSecret?: string;
   }> {
-    return this.request('POST', '/api/machine/enroll/start', {
+    return this.request('POST', MACHINE_API_ROUTES.enrollStart, {
       body,
       parse: (raw) => machineEnrollStartResponseSchema.parse(raw),
     });
@@ -297,14 +353,14 @@ export class MachineClient implements MachineApi {
     | { status: 'expired' }
     | { status: 'rejected' }
   > {
-    return this.request('POST', '/api/machine/enroll/poll', {
+    return this.request('POST', MACHINE_API_ROUTES.enrollPoll, {
       body: { enrollId, ...(pollSecret !== undefined ? { pollSecret } : {}) },
       parse: (raw) => machineEnrollPollResponseSchema.parse(raw) as never,
     });
   }
 
   async me(): Promise<MachineRecord> {
-    return this.request('GET', '/api/machine/me', {
+    return this.request('GET', MACHINE_API_ROUTES.me, {
       parse: (raw) => machineRecordSchema.parse(raw),
     });
   }
@@ -314,7 +370,7 @@ export class MachineClient implements MachineApi {
     body: MachinePresenceBody,
     signal?: AbortSignal,
   ): Promise<MachinePresenceResponse> {
-    return this.request('POST', '/api/machine/presence', {
+    return this.request('POST', MACHINE_API_ROUTES.presence, {
       body,
       ...(signal ? { signal } : {}),
       parse: (raw) => machinePresenceResponseSchema.parse(raw),
@@ -325,10 +381,18 @@ export class MachineClient implements MachineApi {
     body: MachineSyncPayload,
     signal?: AbortSignal,
   ): Promise<MachineSyncResponse> {
-    return this.request('POST', '/api/machine/sync', {
+    return this.request('POST', MACHINE_API_ROUTES.sync, {
       body,
       ...(signal ? { signal } : {}),
       parse: (raw) => machineSyncResponseSchema.parse(raw),
+    });
+  }
+
+  async outsideUsage(rows: OutsideUsageRow[], signal?: AbortSignal): Promise<void> {
+    await this.request('POST', MACHINE_API_ROUTES.outsideUsage, {
+      body: { rows },
+      ...(signal ? { signal } : {}),
+      parse: () => undefined,
     });
   }
 
@@ -336,24 +400,25 @@ export class MachineClient implements MachineApi {
     machineId: string,
     conversationIds?: readonly string[],
     signal?: AbortSignal,
+    projectIds?: readonly string[],
   ): Promise<MachineWorkspaceReclaimResponse> {
-    const query =
-      conversationIds !== undefined && conversationIds.length > 0
-        ? `?ids=${encodeURIComponent(conversationIds.join(','))}`
-        : '';
-    return this.request(
-      'GET',
-      `/api/machines/${encodeURIComponent(machineId)}/workspaces/reclaimable${query}`,
-      {
-        ...(signal ? { signal } : {}),
-        parse: (raw) => machineWorkspaceReclaimResponseSchema.parse(raw),
-      },
-    );
+    const params: string[] = [];
+    if (conversationIds !== undefined && conversationIds.length > 0) {
+      params.push(`ids=${encodeURIComponent(conversationIds.join(','))}`);
+    }
+    if (projectIds !== undefined && projectIds.length > 0) {
+      params.push(`projectIds=${encodeURIComponent(projectIds.join(','))}`);
+    }
+    const query = params.length > 0 ? `?${params.join('&')}` : '';
+    return this.request('GET', machineApiPath.workspacesReclaimable(machineId, query), {
+      ...(signal ? { signal } : {}),
+      parse: (raw) => machineWorkspaceReclaimResponseSchema.parse(raw),
+    });
   }
 
   /** Notify the server on clean shutdown so the machine goes offline immediately. */
   async offline(body: MachineOfflineBody, signal?: AbortSignal): Promise<MachineOfflineResponse> {
-    return this.request('POST', '/api/machine/offline', {
+    return this.request('POST', MACHINE_API_ROUTES.offline, {
       body,
       ...(signal ? { signal } : {}),
       parse: (raw) => machineOfflineResponseSchema.parse(raw),
@@ -365,7 +430,7 @@ export class MachineClient implements MachineApi {
     body: MachineComputerFramesBody,
     signal?: AbortSignal,
   ): Promise<MachineComputerFramesResponse> {
-    return this.request('POST', `/api/machine/computer/${callId}`, {
+    return this.request('POST', machineApiPath.computerCall(callId), {
       body,
       signal,
       parse: (raw) => machineComputerFramesResponseSchema.parse(raw),
@@ -377,7 +442,7 @@ export class MachineClient implements MachineApi {
     acknowledgement: string,
     signal?: AbortSignal,
   ): Promise<MachineComputerFramesResponse> {
-    return this.request('POST', `/api/machine/computer/${callId}`, {
+    return this.request('POST', machineApiPath.computerCall(callId), {
       body: { frames: [{ kind: 'heartbeat', seq: 1 }] },
       headers: { [COMPUTER_ACK_HEADER]: acknowledgement },
       signal,
@@ -387,7 +452,7 @@ export class MachineClient implements MachineApi {
 
   async downloadComputerAttachment(callId: string, signal?: AbortSignal): Promise<Buffer> {
     const token = this.opts.getToken?.();
-    const res = await this.fetchImpl(this.url(`/api/machine/computer/${callId}/attachment`), {
+    const res = await this.fetchImpl(this.url(machineApiPath.computerAttachment(callId)), {
       method: 'GET',
       ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
       ...(signal ? { signal } : {}),
@@ -408,7 +473,7 @@ export class MachineClient implements MachineApi {
     callId: string,
     signal?: AbortSignal,
   ): Promise<MachineBrowserSecretsResponse> {
-    return this.request('GET', `/api/machine/computer/${callId}/secrets`, {
+    return this.request('GET', machineApiPath.computerSecrets(callId), {
       ...(signal ? { signal } : {}),
       parse: (raw) => machineBrowserSecretsResponseSchema.parse(raw),
     });
@@ -424,11 +489,11 @@ export class MachineClient implements MachineApi {
       input.caption !== undefined ? encodeURIComponent(input.caption.slice(0, 500)) : undefined;
     const headers: Record<string, string> = {
       'content-type': 'application/octet-stream',
-      'x-cairn-filename': encodeURIComponent(input.fileName),
-      ...(encodedCaption !== undefined ? { 'x-cairn-caption': encodedCaption } : {}),
+      [CAIRN_HEADERS.filename]: encodeURIComponent(input.fileName),
+      ...(encodedCaption !== undefined ? { [CAIRN_HEADERS.caption]: encodedCaption } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     };
-    const res = await this.fetchImpl(this.url(`/api/machine/computer/${callId}/attachment`), {
+    const res = await this.fetchImpl(this.url(machineApiPath.computerAttachment(callId)), {
       method: 'POST',
       headers,
       body: new Uint8Array(input.bytes),
@@ -443,8 +508,9 @@ export class MachineClient implements MachineApi {
     body: MachineToolResultBody,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', `/api/machine/tool/${encodeURIComponent(requestId)}`, {
+    return this.request('POST', machineApiPath.tool(requestId), {
       body,
+      retryTransient: true,
       ...(signal ? { signal } : {}),
     });
   }
@@ -454,7 +520,7 @@ export class MachineClient implements MachineApi {
     body: MachineWorkspaceFileReply,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', `/api/machine/workspace-file/${encodeURIComponent(requestId)}`, {
+    return this.request('POST', machineApiPath.workspaceFile(requestId), {
       body,
       ...(signal ? { signal } : {}),
     });
@@ -465,7 +531,7 @@ export class MachineClient implements MachineApi {
     body: MachineAccountChangeReply,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', `/api/machine/accounts/change/${encodeURIComponent(requestId)}`, {
+    return this.request('POST', machineApiPath.accountsChange(requestId), {
       body,
       ...(signal ? { signal } : {}),
     });
@@ -476,11 +542,10 @@ export class MachineClient implements MachineApi {
     body: MachineWorkspaceTestMergeReply,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request(
-      'POST',
-      `/api/machine/workspace-test-merge/${encodeURIComponent(requestId)}`,
-      { body, ...(signal ? { signal } : {}) },
-    );
+    return this.request('POST', machineApiPath.workspaceTestMerge(requestId), {
+      body,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   async workspaceFileRawError(
@@ -488,14 +553,10 @@ export class MachineClient implements MachineApi {
     body: MachineWorkspaceFileRawError,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request(
-      'POST',
-      `/api/machine/workspace-file-raw/${encodeURIComponent(requestId)}`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-      },
-    );
+    return this.request('POST', machineApiPath.workspaceFileRaw(requestId), {
+      body,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   async workspaceFileRawStream(
@@ -513,11 +574,11 @@ export class MachineClient implements MachineApi {
     const token = this.opts.getToken?.();
     const headers: Record<string, string> = {
       'content-type': 'application/octet-stream',
-      'x-cairn-connection-id': meta.connectionId,
-      'x-cairn-total-size': String(meta.totalSize),
-      'x-cairn-range-start': String(meta.start),
-      'x-cairn-range-end': String(meta.end),
-      'x-cairn-partial': meta.partial ? '1' : '0',
+      [CAIRN_HEADERS.connectionId]: meta.connectionId,
+      [CAIRN_HEADERS.totalSize]: String(meta.totalSize),
+      [CAIRN_HEADERS.rangeStart]: String(meta.start),
+      [CAIRN_HEADERS.rangeEnd]: String(meta.end),
+      [CAIRN_HEADERS.partial]: meta.partial ? '1' : '0',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     };
     const init: RequestInit & { duplex: 'half' } = {
@@ -527,10 +588,7 @@ export class MachineClient implements MachineApi {
       duplex: 'half',
       ...(signal ? { signal } : {}),
     };
-    const res = await this.fetchImpl(
-      this.url(`/api/machine/workspace-file-raw/${encodeURIComponent(requestId)}`),
-      init,
-    );
+    const res = await this.fetchImpl(this.url(machineApiPath.workspaceFileRaw(requestId)), init);
     if (!res.ok) throw new MachineApiError(res.status, await res.text());
     return (await res.json()) as unknown;
   }
@@ -540,14 +598,10 @@ export class MachineClient implements MachineApi {
     body: { connectionId: string },
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request(
-      'POST',
-      `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/claim`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-      },
-    );
+    return this.request('POST', machineApiPath.antigravityUsageClaim(requestId), {
+      body,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   async reportAntigravityUsageProbe(
@@ -555,21 +609,17 @@ export class MachineClient implements MachineApi {
     body: { connectionId: string; result: MachineAntigravityUsageProbeResult },
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request(
-      'POST',
-      `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/result`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-      },
-    );
+    return this.request('POST', machineApiPath.antigravityUsageResult(requestId), {
+      body,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   async reportAntigravityVerify(
     body: MachineAntigravityVerifyBody,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', '/api/machine/antigravity/verify', {
+    return this.request('POST', MACHINE_API_ROUTES.antigravityVerify, {
       body,
       ...(signal ? { signal } : {}),
     });
@@ -579,7 +629,7 @@ export class MachineClient implements MachineApi {
     body: MachineAccountSyncEventBody,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', '/api/machine/accounts/sync/event', {
+    return this.request('POST', MACHINE_API_ROUTES.accountsSyncEvent, {
       body,
       ...(signal ? { signal } : {}),
     });
@@ -589,7 +639,7 @@ export class MachineClient implements MachineApi {
     body: MachineAccountLoginEventBody,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', '/api/machine/accounts/login/event', {
+    return this.request('POST', MACHINE_API_ROUTES.accountsLoginEvent, {
       body,
       ...(signal ? { signal } : {}),
     });
@@ -600,7 +650,41 @@ export class MachineClient implements MachineApi {
     body: MachineModelCheckReply,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request('POST', `/api/machine/model-check/${encodeURIComponent(requestId)}`, {
+    return this.request('POST', machineApiPath.modelCheck(requestId), {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportWorktrees(
+    machineId: string,
+    worktrees: readonly MachineWorktreeItem[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.request('POST', `/api/machine/${encodeURIComponent(machineId)}/worktrees`, {
+      body: { worktrees },
+      ...(signal ? { signal } : {}),
+      parse: () => undefined,
+    });
+  }
+
+  async worktreesRemoveReply(
+    requestId: string,
+    body: MachineWorktreesRemoveReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/worktrees/remove/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async diskCleanupReply(
+    requestId: string,
+    body: MachineDiskCleanupReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/disk-cleanup/${encodeURIComponent(requestId)}`, {
       body,
       ...(signal ? { signal } : {}),
     });
@@ -611,15 +695,11 @@ export class MachineClient implements MachineApi {
     body: StreamAppendRequest,
     signal?: AbortSignal,
   ): Promise<StreamAppendResponse> {
-    return this.request(
-      'POST',
-      `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/append`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-        parse: (raw) => streamAppendResponseSchema.parse(raw),
-      },
-    );
+    return this.request('POST', machineApiPath.oarSessionAppend(sessionId), {
+      body,
+      ...(signal ? { signal } : {}),
+      parse: (raw) => streamAppendResponseSchema.parse(raw),
+    });
   }
 
   async reportOarWorkerControlResult(
@@ -627,15 +707,12 @@ export class MachineClient implements MachineApi {
     body: MachineOarWorkerControlResultBody,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    return this.request(
-      'POST',
-      `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/control-result`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-        parse: (raw) => raw,
-      },
-    );
+    return this.request('POST', machineApiPath.oarSessionControlResult(sessionId), {
+      body,
+      retryTransient: true,
+      ...(signal ? { signal } : {}),
+      parse: (raw) => raw,
+    });
   }
 
   async reportOarSessionStatus(
@@ -643,23 +720,20 @@ export class MachineClient implements MachineApi {
     body: MachineOarSessionStatusBody,
     signal?: AbortSignal,
   ): Promise<StreamCreateSessionResponse> {
-    return this.request(
-      'POST',
-      `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/status`,
-      {
-        body,
-        ...(signal ? { signal } : {}),
-        parse: (raw) => streamCreateSessionResponseSchema.parse(raw),
-      },
-    );
+    return this.request('POST', machineApiPath.oarSessionStatus(sessionId), {
+      body,
+      ...(signal ? { signal } : {}),
+      parse: (raw) => streamCreateSessionResponseSchema.parse(raw),
+    });
   }
 
   async fetchOarWorkerCredential(
     body: MachineOarWorkerCredentialRequest,
     signal?: AbortSignal,
   ): Promise<MachineOarWorkerCredentialResponse> {
-    return this.request('POST', '/api/machine/oar/credential', {
+    return this.request('POST', MACHINE_API_ROUTES.oarCredential, {
       body,
+      retryTransient: true,
       ...(signal ? { signal } : {}),
       parse: (raw) => machineOarWorkerCredentialResponseSchema.parse(raw),
     });
@@ -732,7 +806,7 @@ export class MachineClient implements MachineApi {
     heard();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
-      const res = await this.fetchImpl(this.url('/api/machine/stream'), {
+      const res = await this.fetchImpl(this.url(MACHINE_API_ROUTES.stream), {
         headers: {
           accept: 'text/event-stream',
           ...(token ? { authorization: `Bearer ${token}` } : {}),

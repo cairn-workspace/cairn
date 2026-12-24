@@ -39,8 +39,6 @@ export const COMMANDS = [
   'top-journeys',
   'diagnose',
   'api',
-  'browser-session',
-  'chat-latency',
 ];
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -50,32 +48,43 @@ const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
 const DEPLOY_POLL_MS = 60_000;
+const DEPLOY_RECORD_SETTLE_POLL_MS = 3_000;
+const DEPLOY_RECORD_SETTLE_WINDOW_MS = 30_000;
 export const RUNNER_SELF_UPDATE_WINDOW_MS = 45 * 60_000;
 export const RUNNER_RECLAIM_FAILURE_LIMIT = 20;
 const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 const RUNNER_DISK_FLOOR_MB = 5120;
 
-export function probeHostDiskFree(targetPath = REPO_ROOT, statfsImpl = statfsSync) {
+function formatHostDiskStats(st, hostName = null) {
+  const blockSize = Number(st.bsize ?? 4096);
+  const availBlocks = Number(st.bavail ?? st.bfree ?? 0);
+  const totalBlocks = Number(st.blocks ?? 0);
+  const freeMb = Math.floor((availBlocks * blockSize) / (1024 * 1024));
+  const totalMb = Math.floor((totalBlocks * blockSize) / (1024 * 1024));
+  const freeGb = Number((freeMb / 1024).toFixed(1));
+  const totalGb = Number((totalMb / 1024).toFixed(1));
+  return {
+    ok: freeMb >= RUNNER_DISK_FLOOR_MB,
+    ...(hostName ? { host: hostName } : {}),
+    freeMb,
+    totalMb,
+    freeGb,
+    totalGb,
+    floorMb: RUNNER_DISK_FLOOR_MB,
+  };
+}
+
+export function probeHostDiskFree(
+  targetPath = REPO_ROOT,
+  statfsImpl = statfsSync,
+  hostName = hostname(),
+) {
   try {
-    const st = statfsImpl(targetPath);
-    const blockSize = Number(st.bsize ?? 4096);
-    const availBlocks = Number(st.bavail ?? st.bfree ?? 0);
-    const totalBlocks = Number(st.blocks ?? 0);
-    const freeMb = Math.floor((availBlocks * blockSize) / (1024 * 1024));
-    const totalMb = Math.floor((totalBlocks * blockSize) / (1024 * 1024));
-    const freeGb = Number((freeMb / 1024).toFixed(1));
-    const totalGb = Number((totalMb / 1024).toFixed(1));
-    return {
-      ok: freeMb >= RUNNER_DISK_FLOOR_MB,
-      freeMb,
-      totalMb,
-      freeGb,
-      totalGb,
-      floorMb: RUNNER_DISK_FLOOR_MB,
-    };
+    return formatHostDiskStats(statfsImpl(targetPath), hostName);
   } catch (error) {
     return {
       ok: true,
+      ...(hostName ? { host: hostName } : {}),
       freeMb: null,
       totalMb: null,
       freeGb: null,
@@ -96,9 +105,6 @@ Commands:
   top-journeys      Run health -> coordinator-task -> computer-run -> chat-result; diagnose on fail
   diagnose          Inspect failed todo/worker session rows, OTel traceId, Langfuse hint, and logs
   api               Call the target API with the owner credential injected on the server host
-  browser-session   Open an authenticated target page in headless Chromium and screenshot it
-                    (--script <file> runs a self-contained Playwright journey on that authenticated page)
-  chat-latency      Send real chat turns from the composer and time the first visible reply
 
 Options:
   --target <local|prod>   Target stack (default: local); prod accepts only health and api GET
@@ -110,13 +116,8 @@ Options:
   --session <id>          OAR worker session id (a task's latestBuildId) to inspect or drive
   --thread <id>           Chief thread id to inspect
   --project <id>          Project id for task creation
-  --out <dir>             Output directory for result.json and the browser screenshot
+  --out <dir>             Output directory for result.json
   --timeout-ms <ms>       Poll timeout in ms (default: 90000)
-  --page <path>           Page path for browser-session (default: /app)
-  --script <file>         Self-contained Playwright journey module for browser-session: it exports
-                          default async ({ page, shot, log, origin }) and does its own goto
-  --message <text>        Message typed by chat-latency on each turn
-  --turns <n>             Turns for chat-latency (default: 3)
   --live                  Send real Coordinator/runner execution requests
   --own-stack             Spawn isolated local stack via launch.mjs and clean up on exit
   --real-mac-runner       Also boot an isolated local Mac daemon connected to the local stack
@@ -132,10 +133,6 @@ const VALUE_FLAGS = new Set([
   '--thread',
   '--project',
   '--out',
-  '--page',
-  '--script',
-  '--message',
-  '--turns',
   '--timeout-ms',
 ]);
 
@@ -163,10 +160,6 @@ export function parseArgs(argv) {
     timeoutMs: DEFAULT_TIMEOUT_MS,
     timeoutSet: false,
     waitDeploy: false,
-    pagePath: '/app',
-    script: undefined,
-    message: undefined,
-    turns: 3,
     method: undefined,
     requestPath: undefined,
     body: undefined,
@@ -259,24 +252,6 @@ export function parseArgs(argv) {
       case '--out':
         opts.outDir = value;
         break;
-      case '--page':
-        if (!value.startsWith('/')) throw new Error(`Invalid --page ${value}; expected /path`);
-        opts.pagePath = value;
-        break;
-      case '--script':
-        opts.script = value;
-        break;
-      case '--message':
-        opts.message = value;
-        break;
-      case '--turns': {
-        const parsed = Number(value);
-        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10) {
-          throw new Error(`Invalid --turns ${value}; expected 1..10`);
-        }
-        opts.turns = parsed;
-        break;
-      }
       case '--timeout-ms': {
         const parsed = Number(value);
         if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -320,14 +295,6 @@ export function parseArgs(argv) {
       throw new Error(
         `--target prod is read-only: only health and api GET reach the production server, which is a real user's environment. Run ${opts.command === 'api' ? `api ${opts.method}` : opts.command} on an isolated verify-cairn stack at the landed SHA (--target local --own-stack).`,
       );
-    }
-    if (opts.command === 'chat-latency') {
-      if (typeof opts.message !== 'string' || opts.message.trim() === '') {
-        throw new Error('chat-latency requires --message <text>');
-      }
-      if (typeof opts.projectId !== 'string' || opts.projectId === '') {
-        throw new Error('chat-latency requires --project <projectId>');
-      }
     }
   }
   return opts;
@@ -703,16 +670,24 @@ export function evaluateHealth({
   }
 
   if (hostDisk !== null && hostDisk.freeMb !== null) {
+    const hostPrefix = hostDisk.host ? `host=${hostDisk.host} ` : '';
+    const hostLabel = hostDisk.host ? `${hostDisk.host} ` : '';
     checks.push({
       id: 'host-disk-free',
       ok: hostDisk.ok,
-      detail: `free=${hostDisk.freeGb}GB (${hostDisk.freeMb}MB) total=${hostDisk.totalGb}GB floor=${hostDisk.floorMb}MB`,
+      detail: `${hostPrefix}free=${hostDisk.freeGb}GB (${hostDisk.freeMb}MB) total=${hostDisk.totalGb}GB floor=${hostDisk.floorMb}MB`,
     });
     if (!hostDisk.ok) {
       errors.push(
-        `Host free disk ${hostDisk.freeMb} MB is below runner floor ${hostDisk.floorMb} MB`,
+        `Host ${hostLabel}free disk ${hostDisk.freeMb} MB is below runner floor ${hostDisk.floorMb} MB`,
       );
     }
+  }
+
+  if (runnerFloor.protocol === null) {
+    const detail = 'deployed protocol floor could not be read';
+    checks.push({ id: 'runner-floor-readable', ok: false, detail });
+    errors.push(`Runner protocol floor unreadable: ${detail}`);
   }
 
   for (const machine of machines) {
@@ -724,27 +699,26 @@ export function evaluateHealth({
       runnerFloor.latestRelease === null
         ? null
         : compareRunnerVersions(release, runnerFloor.latestRelease);
-    const protocolShort = protocol < runnerFloor.protocol;
-    const stale =
-      protocolShort ||
-      (runnerFloor.latestRelease !== null &&
-        (release === null || releaseComparison === null || releaseComparison < 0));
+    const floorProtocol = runnerFloor.protocol;
+    const floorReadable = typeof floorProtocol === 'number';
+    const protocolShort = floorReadable && protocol < floorProtocol;
+    const releaseBehind =
+      runnerFloor.latestRelease !== null &&
+      (release === null || releaseComparison === null || releaseComparison < 0);
+    const offline = machine.online === false;
+    const stale = !offline && (protocolShort || releaseBehind);
     const lagMs = runnerReleaseAgeMs(runnerFloor.latestPublishedAt, now);
     const catchingUp =
-      stale &&
-      !protocolShort &&
-      releaseComparison !== null &&
-      releaseComparison < 0 &&
-      lagMs !== null &&
-      lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
-    const baseDetail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${runnerFloor.protocol} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
-    const lagNote =
-      stale && !protocolShort && releaseComparison !== null && releaseComparison < 0
-        ? runnerLagLabel(lagMs)
+      stale && releaseBehind && lagMs !== null && lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
+    const baseDetail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${floorReadable ? floorProtocol : 'unknown'} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
+    const lagNote = stale && releaseBehind ? runnerLagLabel(lagMs) : '';
+    const floorNote =
+      stale && protocolShort && !releaseBehind
+        ? `; published runner release ${runnerFloor.latestRelease} does not reach floor protocol ${floorProtocol}`
         : '';
     const detail = catchingUp
       ? `PENDING self-update (release published ${Math.floor(lagMs / 60_000)} min ago, window ${RUNNER_SELF_UPDATE_WINDOW_MS / 60_000} min): ${baseDetail}`
-      : `${baseDetail}${lagNote}`;
+      : `${baseDetail}${lagNote}${floorNote}${offline ? ' (offline)' : ''}`;
     checks.push({
       id: `runner-current:${machineName}`,
       ok: !stale || catchingUp,
@@ -753,6 +727,31 @@ export function evaluateHealth({
     });
     if (stale && !catchingUp) {
       errors.push(`Runner stale on ${machineName}: ${detail}`);
+    }
+
+    const autoUpdate = machine.capabilities.runnerAutoUpdate;
+    if (autoUpdate && machine.online !== false) {
+      const cannotConverge =
+        autoUpdate.supported !== true ||
+        autoUpdate.state === 'unsupported' ||
+        autoUpdate.state === 'rolled-back' ||
+        autoUpdate.state === 'failed';
+      const parts = [
+        `state=${autoUpdate.state ?? 'unknown'}`,
+        `supported=${autoUpdate.supported === true}`,
+      ];
+      if (autoUpdate.reason) parts.push(`reason=${autoUpdate.reason}`);
+      if (autoUpdate.failedVersion) parts.push(`failedVersion=${autoUpdate.failedVersion}`);
+      if (autoUpdate.restoredVersion) parts.push(`restoredVersion=${autoUpdate.restoredVersion}`);
+      const autoDetail = parts.join(' ');
+      checks.push({
+        id: `runner-self-update:${machineName}`,
+        ok: !cannotConverge,
+        detail: autoDetail,
+      });
+      if (cannotConverge) {
+        errors.push(`Runner ${machineName} cannot self-update: ${autoDetail}`);
+      }
     }
 
     const reclaimFailures = machine.capabilities.workspaceDisk?.reclaimFailures ?? 0;
@@ -970,6 +969,24 @@ print(json.dumps({
 `.trim();
 }
 
+function buildRemoteDiskScript() {
+  return `
+import json, os, socket
+home = os.path.expanduser('~')
+host = socket.gethostname()
+try:
+    st = os.statvfs(home)
+    print(json.dumps({
+        'host': host,
+        'bsize': int(st.f_frsize or st.f_bsize or 4096),
+        'bavail': int(st.f_bavail),
+        'blocks': int(st.f_blocks),
+    }))
+except Exception as exc:
+    print(json.dumps({'host': host, 'error': str(exc)}))
+`.trim();
+}
+
 function buildRemoteTailScript(lines) {
   return `
 import json, os, subprocess
@@ -999,258 +1016,6 @@ print(json.dumps({
     'daemonLog': tail(os.path.join(home, '.cairn', 'daemon.log')) or tail(os.path.join(home, 'Library', 'Application Support', '@cairn', 'desktop', 'runner', 'daemon.log')),
 }))
 `.trim();
-}
-
-export function buildBrowserSessionScript({
-  origin,
-  pagePath = '/app',
-  viewport = { width: 1440, height: 732 },
-  timeoutMs = 45_000,
-  scriptSource = null,
-}) {
-  const config = JSON.stringify({
-    origin,
-    pagePath,
-    viewport,
-    timeoutMs,
-    scriptSource,
-    gateText: '登录 Cairn',
-  });
-  return `
-import { chromium } from '@playwright/test';
-
-const cfg = ${config};
-
-const browser = await chromium.launch({ headless: true });
-try {
-  const context = await browser.newContext({
-    viewport: cfg.viewport,
-    colorScheme: 'dark',
-    locale: 'zh-CN',
-  });
-  const page = await context.newPage();
-  const shots = {};
-  const shot = async (name) => {
-    shots[name] = (await page.screenshot({ type: 'png' })).toString('base64');
-    return name;
-  };
-  const logs = [];
-  let pageStatus = 0;
-  if (cfg.scriptSource === null) {
-    const response = await page.goto(cfg.origin + cfg.pagePath, {
-      waitUntil: 'domcontentloaded',
-      timeout: cfg.timeoutMs,
-    });
-    pageStatus = response?.status() ?? 0;
-    await page.waitForTimeout(1500);
-  } else {
-    const journey = await import(
-      'data:text/javascript;charset=utf-8;base64,' +
-        Buffer.from(cfg.scriptSource, 'utf8').toString('base64')
-    );
-    await journey.default({ page, shot, log: (line) => logs.push(String(line)), origin: cfg.origin });
-  }
-  const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
-  const image = await page.screenshot({ type: 'png' });
-  console.log(JSON.stringify({
-    ok: true,
-    pageStatus,
-    url: page.url(),
-    title: await page.title(),
-    gateVisible: visible.includes(cfg.gateText) || /sign in to cairn/i.test(visible),
-    logs,
-    shots,
-    screenshotBase64: image.toString('base64'),
-  }));
-} finally {
-  await browser.close();
-}
-`.trim();
-}
-
-export function buildChatLatencyScript({
-  origin,
-  pagePath,
-  projectId,
-  viewport = { width: 1440, height: 732 },
-  timeoutMs = 60_000,
-  turns = 3,
-  message,
-}) {
-  const config = JSON.stringify({
-    origin,
-    pagePath,
-    projectId,
-    viewport,
-    timeoutMs,
-    turns,
-    message,
-    gateText: '登录 Cairn',
-  });
-  return `
-import { chromium } from '@playwright/test';
-const cfg = ${config};
-const ACK = /^(?:收到，我来处理|收到你这条|我先核对|On it —|Got it —|Let me check)/;
-
-const browser = await chromium.launch({ headless: true });
-try {
-  const context = await browser.newContext({
-    viewport: cfg.viewport,
-    colorScheme: 'dark',
-    locale: 'zh-CN',
-  });
-  const page = await context.newPage();
-  const posted = [];
-  page.on('request', (request) => {
-    const url = request.url();
-    if (request.method() !== 'POST') return;
-    if (!url.includes('/api/conversations/') || !url.endsWith('/messages')) return;
-    const id = /\\/api\\/conversations\\/([^/]+)\\/messages/.exec(url)?.[1] ?? null;
-    let body = null;
-    try {
-      body = request.postDataJSON();
-    } catch {}
-    posted.push({ id, at: Date.now(), body });
-  });
-  const response = await page.goto(cfg.origin + cfg.pagePath, {
-    waitUntil: 'domcontentloaded',
-    timeout: cfg.timeoutMs,
-  });
-  const input = page.locator('[data-testid=chief-composer-input]');
-  await input.waitFor({ state: 'visible', timeout: cfg.timeoutMs });
-  await page.waitForTimeout(1200);
-  const replies = () =>
-    page.$$eval('[data-testid=chief-reply]', (nodes) =>
-      nodes.map((node) => (node.textContent ?? '').trim()),
-    );
-  const waitIdle = async () => {
-    const deadline = Date.now() + cfg.timeoutMs;
-    while (Date.now() < deadline) {
-      const active = await page.locator('[data-testid=chief-composer-block][data-turn=active]').count();
-      const sending = await page.locator('[data-testid=chief-msg-sending]').count();
-      if (active === 0 && sending === 0) {
-        await page.waitForTimeout(350);
-        if (
-          (await page.locator('[data-testid=chief-composer-block][data-turn=active]').count()) === 0 &&
-          (await page.locator('[data-testid=chief-msg-sending]').count()) === 0
-        )
-          return true;
-        continue;
-      }
-      await page.waitForTimeout(80);
-    }
-    return false;
-  };
-  const results = [];
-  for (let turn = 1; turn <= cfg.turns; turn++) {
-    const idle = await waitIdle();
-    const before = await replies();
-    const t0 = Date.now();
-    await input.click();
-    await input.fill(cfg.message);
-    await input.press('Enter');
-    let userRowMs = null;
-    let firstReplyMs = null;
-    let ackMs = null;
-    let firstModelTextMs = null;
-    let firstReplyText = '';
-    let firstModelText = '';
-    let screenshotBase64 = null;
-    const deadline = t0 + cfg.timeoutMs;
-    while (Date.now() < deadline) {
-      const now = Date.now();
-      if (userRowMs === null) {
-        const seen = await page.locator('[data-testid=chief-msg]').allInnerTexts();
-        const snippet = cfg.message.slice(0, 8);
-        if (seen.some((text) => text.includes(snippet))) userRowMs = now - t0;
-      }
-      const current = await replies();
-      const added = current.slice(before.length);
-      if (firstReplyMs === null && added.length > 0 && added[0] !== '') {
-        firstReplyMs = now - t0;
-        firstReplyText = added[0];
-        if (ACK.test(firstReplyText)) ackMs = firstReplyMs;
-      }
-      const snippet = cfg.message.slice(0, 8);
-      const model = added.find(
-        (text) => text !== '' && !ACK.test(text) && !text.includes(snippet),
-      );
-      if (model !== undefined) {
-        firstModelTextMs = now - t0;
-        firstModelText = model;
-        if (screenshotBase64 === null) {
-          screenshotBase64 = (await page.screenshot({ type: 'png' })).toString('base64');
-        }
-        break;
-      }
-      await page.waitForTimeout(40);
-    }
-    const request = posted.at(-1) ?? null;
-    results.push({
-      turn,
-      at: new Date(t0).toISOString(),
-      idleBefore: idle,
-      userRowMs,
-      firstReplyMs,
-      ackMs,
-      firstModelTextMs,
-      firstReplyText: firstReplyText.slice(0, 160),
-      firstModelText: firstModelText.slice(0, 240),
-      conversationId: request?.id ?? null,
-      screenshotBase64,
-    });
-    await page.waitForTimeout(900);
-  }
-  const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
-  console.log(JSON.stringify({
-    ok: true,
-    pageStatus: response?.status() ?? 0,
-    url: page.url(),
-    title: await page.title(),
-    gateVisible: visible.includes(cfg.gateText) || /sign in to cairn/i.test(visible),
-    turns: results,
-    requests: posted.map((entry) => ({
-      id: entry.id,
-      at: new Date(entry.at).toISOString(),
-      content: entry.body?.content ?? null,
-    })),
-  }));
-} finally {
-  await browser.close();
-}
-`.trim();
-}
-
-export function parseBrowserSessionOutput(raw) {
-  const lines = String(raw ?? '')
-    .trim()
-    .split('\n')
-    .filter(Boolean);
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    try {
-      const parsed = JSON.parse(lines[index]);
-      if (parsed !== null && typeof parsed === 'object') return parsed;
-    } catch {}
-  }
-  throw new Error(
-    `browser session returned no JSON result: ${redactSecrets(String(raw).slice(0, 400))}`,
-  );
-}
-
-function runLocalNodeScript(script, cwd, spawnFn) {
-  const res = spawnFn(process.execPath, ['--input-type=module', '-'], {
-    cwd,
-    input: script,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-  });
-  if (res.error) throw redactError(res.error);
-  if (res.status !== 0) {
-    throw new Error(
-      `browser session failed (${res.status}): ${redactSecrets((res.stderr || res.stdout || '').trim().slice(-800))}`,
-    );
-  }
-  return res.stdout;
 }
 
 export function isProdLocalHost(env = process.env, host = hostname()) {
@@ -1432,14 +1197,33 @@ async function readRunnerLatestVersion(env, fetchImpl) {
   return manifest?.version ?? null;
 }
 
-export function readRunnerProtocolFloor(repoRoot) {
-  for (const rel of [
+export function readRunnerProtocolFloor(
+  repoRoot,
+  { deployedSha = null, exec = execFileSync } = {},
+) {
+  const rels = [
     'packages/shared/src/records/runner-protocol.ts',
     'packages/shared/src/records/machine-capabilities.ts',
-  ]) {
+  ];
+  const protocolOf = (source) =>
+    /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
+  if (deployedSha) {
+    for (const rel of rels) {
+      try {
+        const match = protocolOf(
+          exec('git', ['-C', repoRoot, 'show', `${deployedSha}:${rel}`], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          }),
+        );
+        if (match) return Number.parseInt(match[1], 10);
+      } catch {}
+    }
+    return null;
+  }
+  for (const rel of rels) {
     try {
-      const source = readFileSync(join(repoRoot, rel), 'utf8');
-      const match = /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
+      const match = protocolOf(readFileSync(join(repoRoot, rel), 'utf8'));
       if (match) return Number.parseInt(match[1], 10);
     } catch {}
   }
@@ -1503,6 +1287,45 @@ export async function createTargetClient(
           host,
         });
         return parseRemoteJson(raw, 'remote deploy probe');
+      },
+      probeHostDisk() {
+        const sshHost = env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST;
+        try {
+          const raw = runProdCommand('python3', ['-c', buildRemoteDiskScript()], undefined, {
+            env,
+            spawnFn,
+            host,
+          });
+          const parsed = parseRemoteJson(raw, 'remote disk probe');
+          const remoteHost =
+            typeof parsed?.host === 'string' && parsed.host.trim().length > 0
+              ? parsed.host.trim()
+              : sshHost;
+          if (parsed?.error) {
+            return {
+              ok: true,
+              host: remoteHost,
+              freeMb: null,
+              totalMb: null,
+              freeGb: null,
+              totalGb: null,
+              floorMb: RUNNER_DISK_FLOOR_MB,
+              error: String(parsed.error),
+            };
+          }
+          return formatHostDiskStats(parsed, remoteHost);
+        } catch (error) {
+          return {
+            ok: true,
+            host: sshHost,
+            freeMb: null,
+            totalMb: null,
+            freeGb: null,
+            totalGb: null,
+            floorMb: RUNNER_DISK_FLOOR_MB,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
       },
       async readRunnerLatest() {
         return readRunnerLatestVersion(env, fetchImpl);
@@ -1614,30 +1437,6 @@ export async function createTargetClient(
       } catch {}
       return { status: res.status, data, text };
     },
-    async openBrowserSession(config) {
-      const appDir = join(repoRoot, 'apps', 'web');
-      const script = buildBrowserSessionScript({
-        origin: `http://127.0.0.1:${stack.webPort}`,
-        pagePath: config.pagePath,
-        viewport: config.viewport,
-        timeoutMs: config.timeoutMs,
-        scriptSource: config.scriptSource ?? null,
-      });
-      return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
-    },
-    async probeChat(config) {
-      const appDir = join(repoRoot, 'apps', 'web');
-      const script = buildChatLatencyScript({
-        origin: `http://127.0.0.1:${stack.webPort}`,
-        pagePath: config.pagePath,
-        projectId: config.projectId,
-        viewport: config.viewport,
-        timeoutMs: config.timeoutMs,
-        turns: config.turns,
-        message: config.message,
-      });
-      return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
-    },
     queryDb(sql, params = []) {
       return queryLocalSqlite(dbPath, sql, params, repoRoot);
     },
@@ -1653,7 +1452,7 @@ export async function createTargetClient(
     tailLogs(lines = 40) {
       return {
         serverErr: tailLocalFile(join(runDir, 'server.log'), lines),
-        serverOut: tailLocalFile(join(runDir, 'web.log'), lines),
+        serverOut: null,
         daemonLog:
           tailLocalFile(
             join(stack.daemonHome ?? stack.homeDir ?? join(runDir, 'home'), 'daemon.log'),
@@ -1707,7 +1506,11 @@ function shortHostName(value) {
   );
 }
 
-export async function runHealth(client, opts, { now = Date.now } = {}) {
+export async function runHealth(
+  client,
+  opts,
+  { now = Date.now, probeLocalDisk = probeHostDiskFree } = {},
+) {
   const [userMe, deployRes, versionRes, teamsRes, runnerLatestMeta] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
     client.requestJson('GET', '/api/server/deploy'),
@@ -1750,7 +1553,10 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
       client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
   });
 
-  const hostDisk = probeHostDiskFree(client.repoRoot ?? REPO_ROOT);
+  const hostDisk =
+    typeof client.probeHostDisk === 'function'
+      ? await client.probeHostDisk()
+      : probeLocalDisk(client.repoRoot ?? REPO_ROOT);
   const desktopLag = (await client.readDesktopReleaseLag?.()) ?? [];
   const health = evaluateHealth({
     target: client.target,
@@ -1761,7 +1567,11 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
     deployAlignment,
     realMacRunner: opts.realMacRunner === true,
     runnerFloor: {
-      protocol: readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT),
+      protocol:
+        client.readDeployedProtocolFloor?.() ??
+        readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT, {
+          deployedSha: artifacts.deployedShaFile ?? deployApiSha ?? artifacts.localHeadSha ?? null,
+        }),
       latestRelease: runnerLatestRelease,
       latestPublishedAt: runnerLatestMeta?.publishedAt ?? null,
     },
@@ -1871,6 +1681,27 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
     machines,
     hostDisk,
   };
+}
+
+function isOnlyDeployRecordLag(report) {
+  if (report.ok) return false;
+  const failed = report.checks.filter((c) => !c.ok);
+  return failed.length === 1 && failed[0].id === 'deploy-record-match';
+}
+
+async function runHealthWithDeployRecordSettle(client, opts, deps = {}) {
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+  let report = await runHealth(client, opts, { now });
+  if (client.target !== 'prod' || !isOnlyDeployRecordLag(report)) return report;
+  const deadline = now() + DEPLOY_RECORD_SETTLE_WINDOW_MS;
+  while (now() < deadline && isOnlyDeployRecordLag(report)) {
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    await sleep(Math.min(DEPLOY_RECORD_SETTLE_POLL_MS, remaining));
+    report = await runHealth(client, opts, { now });
+  }
+  return report;
 }
 
 async function waitForDeploy(client, opts, deps = {}) {
@@ -2406,105 +2237,6 @@ export async function runApi(client, opts) {
   };
 }
 
-export async function runBrowserSession(client, opts) {
-  const scriptSource =
-    opts.script === undefined ? null : readFileSync(resolve(opts.script), 'utf8');
-  const result = await client.openBrowserSession({
-    pagePath: opts.pagePath,
-    viewport: { width: 1440, height: 732 },
-    timeoutMs: opts.timeoutMs,
-    scriptSource,
-  });
-  const image = Buffer.from(result.screenshotBase64 ?? '', 'base64');
-  if (image.length === 0) throw new Error('browser session produced no screenshot');
-  const checks = [];
-  const pageStatus = Number(result.pageStatus ?? 0);
-  if (opts.script === undefined) {
-    checks.push({
-      id: 'page-load',
-      ok: pageStatus > 0 && pageStatus < 400,
-      detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
-    });
-  }
-  checks.push({
-    id: 'no-auth-gate',
-    ok: result.gateVisible !== true,
-    detail: result.gateVisible === true ? 'token gate visible' : 'authenticated page content',
-  });
-  return {
-    command: 'browser-session',
-    ok: checks.every((check) => check.ok),
-    target: client.target,
-    url: result.url ?? null,
-    title: result.title ?? null,
-    pageStatus,
-    checks,
-    logs: Array.isArray(result.logs) ? result.logs : [],
-    screenshotsBase64: result.shots ?? {},
-    screenshotBase64: image.toString('base64'),
-  };
-}
-
-function median(values) {
-  const numbers = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
-  if (numbers.length === 0) return null;
-  const middle = Math.floor(numbers.length / 2);
-  return numbers.length % 2 === 0
-    ? Math.round((numbers[middle - 1] + numbers[middle]) / 2)
-    : numbers[middle];
-}
-
-export async function runChatLatency(client, opts) {
-  const result = await client.probeChat({
-    pagePath: opts.pagePath,
-    projectId: opts.projectId,
-    viewport: { width: 1440, height: 732 },
-    timeoutMs: opts.timeoutMs,
-    turns: opts.turns,
-    message: opts.message,
-  });
-  const checks = [];
-  const pageStatus = Number(result.pageStatus ?? 0);
-  checks.push({
-    id: 'page-load',
-    ok: pageStatus > 0 && pageStatus < 400,
-    detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
-  });
-  checks.push({
-    id: 'no-auth-gate',
-    ok: result.gateVisible !== true,
-    detail: result.gateVisible === true ? 'token gate visible' : 'authenticated page content',
-  });
-  const turns = (result.turns ?? []).map((turn) => {
-    const { screenshotBase64, ...rest } = turn;
-    return { ...rest, screenshotBase64 };
-  });
-  const measured = turns.filter((turn) => Number.isFinite(turn.firstModelTextMs));
-  checks.push({
-    id: 'model-text-observed',
-    ok: measured.length === turns.length && turns.length > 0,
-    detail: `${measured.length}/${turns.length} turns showed model text`,
-  });
-  return {
-    command: 'chat-latency',
-    ok: checks.every((check) => check.ok),
-    target: client.target,
-    url: result.url ?? null,
-    title: result.title ?? null,
-    pageStatus,
-    message: opts.message,
-    checks,
-    p50: {
-      userRowMs: median(turns.map((turn) => turn.userRowMs)),
-      firstReplyMs: median(turns.map((turn) => turn.firstReplyMs)),
-      ackMs: median(turns.map((turn) => turn.ackMs)),
-      firstModelTextMs: median(turns.map((turn) => turn.firstModelTextMs)),
-    },
-    turns,
-    requests: result.requests ?? [],
-  };
-}
-
 export async function runTopJourneys(client, opts) {
   const stages = [];
   const context = {
@@ -2610,34 +2342,6 @@ function printHumanSummary(report) {
     }
     return;
   }
-  if (report.command === 'chat-latency') {
-    for (const c of report.checks ?? []) {
-      console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
-    }
-    console.log(
-      `p50  user-row ${report.p50?.userRowMs ?? '-'} ms  first-reply ${report.p50?.firstReplyMs ?? '-'} ms  ack ${report.p50?.ackMs ?? '-'} ms  model-text ${report.p50?.firstModelTextMs ?? '-'} ms`,
-    );
-    for (const turn of report.turns ?? []) {
-      console.log(
-        `turn ${turn.turn}  first-reply ${turn.firstReplyMs ?? '-'} ms  model-text ${turn.firstModelTextMs ?? '-'} ms  ${String(
-          turn.firstModelText ?? '',
-        )
-          .replace(/\s+/g, ' ')
-          .slice(0, 60)}`,
-      );
-    }
-    return;
-  }
-  if (report.command === 'browser-session') {
-    for (const c of report.checks ?? []) {
-      console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
-    }
-    console.log(`page  ${report.url ?? 'unknown'}  ${report.title ?? ''}`.trim());
-    console.log(`shot  ${report.screenshot ?? 'not written'}`);
-    for (const shot of report.screenshots ?? []) console.log(`shot  ${shot}`);
-    for (const line of report.logs ?? []) console.log(`log   ${line}`);
-    return;
-  }
   console.log(JSON.stringify(report, null, 2));
 }
 
@@ -2654,17 +2358,7 @@ export async function runCli(argv, deps = {}) {
 
   const repoRoot = deps.repoRoot ?? REPO_ROOT;
   const env = deps.env ?? process.env;
-  const outDirRaw =
-    opts.outDir ??
-    env.VERIFY_EVIDENCE_DIR ??
-    (opts.command === 'browser-session' || opts.command === 'chat-latency'
-      ? join(
-          repoRoot,
-          '.claude',
-          'verify-evidence',
-          `${new Date().toISOString().replace(/[:.]/g, '-')}-${opts.command}`,
-        )
-      : null);
+  const outDirRaw = opts.outDir ?? env.VERIFY_EVIDENCE_DIR ?? null;
   const outDir = assertSafeOutDir(outDirRaw, repoRoot);
 
   const clientFactory = deps.createClient ?? createTargetClient;
@@ -2676,7 +2370,7 @@ export async function runCli(argv, deps = {}) {
       case 'health':
         rawReport = opts.waitDeploy
           ? await waitForDeploy(client, opts, deps)
-          : await runHealth(client, opts);
+          : await runHealthWithDeployRecordSettle(client, opts, deps);
         break;
       case 'coordinator-task':
         rawReport = await runCoordinatorTask(client, opts);
@@ -2696,48 +2390,11 @@ export async function runCli(argv, deps = {}) {
       case 'api':
         rawReport = await runApi(client, opts);
         break;
-      case 'browser-session':
-        rawReport = await runBrowserSession(client, opts);
-        break;
-      case 'chat-latency':
-        rawReport = await runChatLatency(client, opts);
-        break;
       default:
         throw new Error(`Unsupported command: ${opts.command}`);
     }
   } finally {
     await client.cleanup();
-  }
-
-  if (rawReport.screenshotBase64 !== undefined) {
-    if (!outDir) throw new Error('browser-session needs an output directory');
-    mkdirSync(outDir, { recursive: true });
-    const screenshot = join(outDir, 'browser-session.png');
-    writeFileSync(screenshot, Buffer.from(rawReport.screenshotBase64, 'base64'));
-    const shots = rawReport.screenshotsBase64 ?? {};
-    const written = Object.entries(shots).map(([name, base64]) => {
-      const path = join(outDir, `${name}.png`);
-      writeFileSync(path, Buffer.from(String(base64), 'base64'));
-      return path;
-    });
-    rawReport = { ...rawReport, screenshot, screenshots: written };
-    delete rawReport.screenshotBase64;
-    delete rawReport.screenshotsBase64;
-  }
-
-  if (Array.isArray(rawReport.turns)) {
-    if (!outDir) throw new Error('chat-latency needs an output directory');
-    mkdirSync(outDir, { recursive: true });
-    rawReport = {
-      ...rawReport,
-      turns: rawReport.turns.map((turn) => {
-        if (typeof turn.screenshotBase64 !== 'string') return turn;
-        const { screenshotBase64, ...rest } = turn;
-        const screenshot = join(outDir, `turn-${turn.turn}.png`);
-        writeFileSync(screenshot, Buffer.from(screenshotBase64, 'base64'));
-        return { ...rest, screenshot };
-      }),
-    };
   }
 
   const report = redactReport(rawReport);

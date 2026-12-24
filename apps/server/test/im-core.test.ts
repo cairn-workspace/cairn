@@ -394,6 +394,23 @@ describe('inbound turns and origin scoping', () => {
     expect(stepRow.ownerMessageIds).toContain(row?.id);
   });
 
+  test('/recap asks the Coordinator for the recent state of this conversation, and stays /recap on screen', async () => {
+    await connectAndPair('55');
+    sessions[0]?.handlers.onMessage(inbound('55', ' /Recap '));
+    const turn = latestChiefStep();
+    expect(turn.prompt).toContain('什么在等对方确认');
+    expect(turn.prompt).toContain('不要新建任务');
+    expect(imRows().map((row) => String(row.content).trim())).toEqual(['/Recap']);
+  });
+
+  test('a message that only mentions /recap is passed on as written', async () => {
+    await connectAndPair('55');
+    sessions[0]?.handlers.onMessage(inbound('55', '/recap 是什么意思'));
+    const turn = latestChiefStep();
+    expect(turn.prompt).toContain('/recap 是什么意思');
+    expect(turn.prompt).not.toContain('什么在等对方确认');
+  });
+
   test('two messages before the turn starts coalesce into one turn with both bubbles', async () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'hello?'));
@@ -1912,12 +1929,12 @@ describe('honest IM turn failures', () => {
     sessions[0]?.handlers.onMessage(inbound('55', 'unknown failure'));
     failTurn(
       latestChiefStep().id,
-      'boom https://provider.example/x at /Users/ian/secret/file.ts:12\nsecond line',
+      'boom https://provider.example/x at /Users/alice/secret/file.ts:12\nsecond line',
     );
 
     await vi.waitFor(() => expect(sentTexts()).toContain(failureText('boom at')));
     expect(sentTexts().every((text) => !text.includes('http'))).toBe(true);
-    expect(sentTexts().every((text) => !text.includes('/Users/ian'))).toBe(true);
+    expect(sentTexts().every((text) => !text.includes('/Users/alice'))).toBe(true);
     expect(sentTexts().every((text) => !text.includes('second line'))).toBe(true);
   });
 

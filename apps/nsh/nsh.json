@@ -1,0 +1,115 @@
+{
+  "name": "Cairn",
+  "id": "dev.cairn.nsh",
+  "version": "0.1.0",
+  "build": 1,
+  "rust": "native",
+  "theme": "tokens.json",
+  "resolve": {
+    "alias": {
+      "pele": "../../node_modules/pele/dist/pele.js",
+      "acorn": "../../node_modules/acorn/dist/acorn.mjs",
+      "acorn-jsx": "../../node_modules/acorn-jsx/index.js"
+    }
+  },
+  "icon": {
+    "macos": "assets/icon.png",
+    "windows": "assets/icon.png",
+    "android": "assets/icon.png"
+  },
+  "window": {
+    "restoreBounds": true
+  },
+  "schemes": [
+    "cairn"
+  ],
+  "features": [
+    "websocket"
+  ],
+  "updater": {
+    "url": "https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json",
+    "channels": {
+      "mirror": "https://dl.cairne.org/nsh-preview/latest.json"
+    },
+    "publicKey": "GJtbMj3uFz3J9j/QX6oLoysYMmTMWGqeAVNJDzAR+zU="
+  },
+  "capabilities": {
+    "windows": {
+      "kinds": [
+        "normal",
+        "popup",
+        "dialog"
+      ],
+      "levels": [
+        "normal",
+        "floating"
+      ],
+      "max": 6,
+      "overlay": true
+    },
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "webview": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "clipboard": true,
+    "notifications": true,
+    "picker": true,
+    "homeDir": true,
+    "application": true,
+    "statusBar": true,
+    "speech": true,
+    "fs": {
+      "read": [
+        "${homeDir}/Library/Application Support/com.xiechimon.cairn",
+        "${homeDir}",
+        "/Volumes",
+        "/var/folders",
+        "/private/var/folders"
+      ],
+      "write": [
+        "${homeDir}"
+      ]
+    },
+    "process": {
+      "execute": [
+        "/usr/bin/script",
+        "/bin/zsh",
+        "/usr/bin/qlmanage",
+        "/usr/bin/caffeinate",
+        "zsh",
+        "env"
+      ]
+    },
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https",
+        "mailto",
+        "x-apple.systempreferences"
+      ]
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsArbitraryLoads": true
+      },
+      "NSMicrophoneUsageDescription": "Cairn listens through the microphone while you dictate or talk to it.",
+      "NSSpeechRecognitionUsageDescription": "Cairn turns what you say into text with the system's speech recognition. Audio may be sent to Apple."
+    }
+  },
+  "dependencies": {
+    "nsh-extra": {
+      "version": "^0.10.0",
+      "features": [
+        "speech"
+      ]
+    }
+  }
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { basename, join, relative, resolve, sep } from 'node:path';
 
@@ -12,30 +12,9 @@ const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 const COMMITTED = resolve(ROOT, 'docs', 'verify');
 
 const TICKET_NAMED = new Set([
-  'drive-1007-pages.mjs',
-  'drive-1008-overlay-registry.mjs',
-  'drive-1010-select.mjs',
-  'drive-1035-zoom-fit.mjs',
-  'drive-1050-claude-bin.mjs',
   'drive-1136-stale-sweep.mjs',
-  'drive-1137-webhook-tracer.mjs',
-  'drive-1170-skill-import.mjs',
   'drive-1185-import-rollback.mjs',
-  'drive-1242-project-identity.mjs',
-  'drive-1258-fail-links.mjs',
-  'drive-1259-1260-binding.mjs',
-  'drive-1259-mea-live.mjs',
-  'drive-1262-ansi-error.mjs',
-  'drive-1279-restart-combo.mts',
-  'drive-1303-chief-unread.mjs',
-  'drive-1308-thinking-delta.mjs',
-  'drive-1313-empty-review.mjs',
-  'drive-1400-chip-word.mjs',
   'drive-926-convergence.mts',
-  'drive-943-board-sidebar.mjs',
-  'drive-945-detail.mjs',
-  'drive-949-overlays.mjs',
-  'drive-953-sealed.mjs',
 ]);
 const STATUSES = new Set(['current', 'stale', 'host-bound']);
 const NEEDS = new Set([
@@ -66,12 +45,16 @@ const cases = Object.entries(features).flatMap(([feature, entry]) =>
 if (cases.length === 0) problems.push('vp-registry.json has no cases');
 
 const caseScripts = new Set();
+const realScriptsDir = realpathSync(SCRIPTS_DIR);
 for (const { id, c } of cases) {
   const script = resolve(ROOT, c.script ?? '');
   if (!c.script || !existsSync(script)) problem(id, `script ${c.script} does not exist`);
-  if (script.startsWith(`${SCRIPTS_DIR}${sep}`)) caseScripts.add(script.slice(SCRIPTS_DIR.length + 1));
-  else if (TICKET_NAME.test(basename(script))) {
-    problem(id, `${relative(ROOT, script)} is named after a ticket (drive-<number>); name the script after the feature`);
+  else {
+    const realScript = realpathSync(script);
+    if (realScript.startsWith(`${realScriptsDir}${sep}`)) caseScripts.add(realScript.slice(realScriptsDir.length + 1));
+    else if (TICKET_NAME.test(basename(script))) {
+      problem(id, `${relative(ROOT, script)} is named after a ticket (drive-<number>); name the script after the feature`);
+    }
   }
   if (!STATUSES.has(c.status)) problem(id, `status ${c.status} is not current, stale or host-bound`);
   const needs = Array.isArray(c.needs) ? c.needs : [];
@@ -89,7 +72,7 @@ for (const { id, c } of cases) {
 
 const files = execFileSync('git', ['ls-files', '-z', '--', '.'], { cwd: SCRIPTS_DIR, encoding: 'utf8' })
   .split('\0')
-  .filter((name) => name !== '' && !name.includes('/'));
+  .filter((name) => name !== '' && !name.includes('/') && existsSync(join(SCRIPTS_DIR, name)));
 for (const name of Object.keys(support)) {
   if (!files.includes(name)) problem(`support ${name}`, 'no tracked file in scripts/');
 }

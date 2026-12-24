@@ -109,7 +109,7 @@ try {
 
   const binLink = run('node', [join(installDir, 'node_modules', '.bin', BIN_NAME), '--version']);
   step(
-    'node <.bin/cairn> --version === package.json version',
+    `node <.bin/${BIN_NAME}> --version === package.json version`,
     binLink.status === 0 && binLink.stdout.trim() === pkg.version,
     fmt(binLink),
   );

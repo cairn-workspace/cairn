@@ -6,11 +6,9 @@ import {
   chiefMessage,
   chiefThread,
   coordinatorInput,
-  machine as machineTable,
   notification as notificationTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
@@ -20,17 +18,25 @@ import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar/oar-worker-dispatch.js';
 import {
-  gitReceiptHasChanges,
-  hasUnmergedRepoChanges,
-  OAR_WORKER_RESULT_MAX_CHARS,
-  receiptLandedOnBase,
   reconcileLandedWaitingMergeTodos,
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
 } from '../src/services/oar/oar-worker-todo-sync.js';
+import {
+  gitReceiptHasChanges,
+  hasUnmergedRepoChanges,
+  OAR_WORKER_RESULT_MAX_CHARS,
+  receiptLandedOnBase,
+} from '../src/services/oar/worker-todo-sync-state.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -57,20 +63,6 @@ function seedCoordinatorThread(s: TestServer): void {
       sessionOpenedAt: now,
     })
     .run();
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 async function appendRecords(
@@ -1887,7 +1879,8 @@ ${handBackText}`,
     expect(unmergedWake).not.toContain('任务已标为 done');
     expect(unmergedWake).toContain('1–2 句');
     expect(unmergedWake).toContain('ask_user');
-    expect(unmergedWake).toContain('合并到主干并验收上线');
+    expect(unmergedWake).toContain(`mergeSessionId=${changedTask.workerSessionId}`);
+    expect(unmergedWake).toContain('options 传空数组');
     expect(unmergedWake).not.toContain('merge button');
 
     s.db

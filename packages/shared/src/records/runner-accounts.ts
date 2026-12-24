@@ -9,8 +9,16 @@ export const ACCOUNT_VENDORS = [
   'antigravity',
   'codebuddy',
   'xai',
+  'grok',
   'copilot',
   'doubao',
+  'cursor',
+  'qwen',
+  'kimi',
+  'minimax-code',
+  'qoder',
+  'z-ai',
+  'factory',
 ] as const;
 export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
 export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
@@ -22,8 +30,15 @@ export function isAccountVendor(value: string | null | undefined): value is Acco
 export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
   'devin',
   'opencode',
-  'codebuddy',
   'doubao',
+  'cursor',
+  'qwen',
+  'kimi',
+  'minimax-code',
+  'qoder',
+  'z-ai',
+  'factory',
+  'grok',
 ];
 
 export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
@@ -35,9 +50,18 @@ export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[
   'doubao',
 ];
 
-export function accountVendorSignsInOncePerRunner(vendor: AccountVendor): boolean {
-  return ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER.includes(vendor);
+export function accountVendorSignsInOncePerRunner(vendor: string): boolean {
+  return isAccountVendor(vendor) && ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER.includes(vendor);
 }
+
+export const PROVIDER_SOLD_BY: Readonly<Record<string, string>> = {
+  'opencode-go': 'opencode',
+  'kimi-coding': 'kimi',
+  'qwen-token-plan': 'qwen',
+  'qwen-token-plan-cn': 'qwen',
+  'qwen-token-plan-individual': 'qwen',
+  'z-ai-coding-cn': 'z-ai',
+};
 
 export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'claude',
@@ -45,6 +69,10 @@ export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'antigravity',
   'codebuddy',
   'doubao',
+  'cursor',
+  'kimi',
+  'grok',
+  'factory',
 ];
 
 export function accountVendorSignsOutOnRemoval(vendor: AccountVendor): boolean {
@@ -78,8 +106,16 @@ export const ACCOUNT_COPY_MODE: Record<AccountVendor, AccountCopyMode> = {
   antigravity: 'sign-in',
   codebuddy: 'sign-in',
   xai: 'sign-in',
+  grok: 'sign-in',
   copilot: 'sign-in',
   doubao: 'sign-in',
+  cursor: 'sign-in',
+  qwen: 'sign-in',
+  kimi: 'sign-in',
+  'minimax-code': 'sign-in',
+  qoder: 'sign-in',
+  'z-ai': 'sign-in',
+  factory: 'sign-in',
 };
 
 export const ACCOUNT_COPY_TARGET_STATES = ['waiting', 'copying', 'completed', 'failed'] as const;
@@ -148,8 +184,16 @@ export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
   antigravity: 'Antigravity',
   codebuddy: 'CodeBuddy',
   xai: 'xAI',
+  grok: 'Grok',
   copilot: 'GitHub Copilot',
   doubao: '豆包',
+  cursor: 'Cursor',
+  qwen: 'Qwen',
+  kimi: 'Kimi',
+  'minimax-code': 'MiniMax Code',
+  qoder: 'Qoder',
+  'z-ai': 'Z.AI',
+  factory: 'Factory',
 };
 
 /** The account an OAR session runs on (`OarSession.account`); a resumed session keeps or updates it on switch. */
@@ -190,6 +234,44 @@ export const accountSwitchRecordSchema = z.object({
 });
 export type AccountSwitchRecord = z.infer<typeof accountSwitchRecordSchema>;
 
+export const quotaRecapConsumerSchema = z.object({
+  kind: z.enum(['task', 'coordinator']),
+  id: z.string().min(1),
+  title: z.string().min(1),
+  seqNum: z.number().int().positive().optional(),
+  model: z.string().min(1).optional(),
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cacheRead: z.number().int().nonnegative(),
+  cacheWrite: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  sharePercent: z.number().int().min(0).max(100),
+});
+export type QuotaRecapConsumer = z.infer<typeof quotaRecapConsumerSchema>;
+
+export const quotaRecapAccountSchema = z.object({
+  accountId: z.string().min(1),
+  label: z.string().min(1),
+  identity: z.string().min(1).optional(),
+  windowName: z.string().min(1).optional(),
+  windowDurationMs: z.number().int().positive().optional(),
+  usedPercent: z.number().min(0).max(100).optional(),
+  resetsAt: z.string().min(1).optional(),
+  weeklyLeftPercent: z.number().min(0).max(100).optional(),
+});
+export type QuotaRecapAccount = z.infer<typeof quotaRecapAccountSchema>;
+
+export const quotaUsageRecapSchema = z.object({
+  windowHours: z.number().int().positive(),
+  totalTokens: z.number().int().nonnegative(),
+  consumerCount: z.number().int().nonnegative(),
+  accounts: z.array(quotaRecapAccountSchema).max(6),
+  topConsumers: z.array(quotaRecapConsumerSchema).max(5),
+  nextAccountLabel: z.string().min(1).optional(),
+  nextAccountLeftPercent: z.number().min(0).max(100).optional(),
+});
+export type QuotaUsageRecap = z.infer<typeof quotaUsageRecapSchema>;
+
 /** A Coordinator conversation row the server writes after a runner's account changes. */
 export const ACCOUNT_SWITCHED_KIND = 'account_switched';
 export const accountSwitchedContentSchema = z.object({
@@ -202,8 +284,22 @@ export const accountSwitchedContentSchema = z.object({
   automatic: z.boolean(),
   /** How many running tasks continue on the new account. */
   moved: z.number().int().nonnegative(),
+  recap: quotaUsageRecapSchema.optional(),
 });
 export type AccountSwitchedContent = z.infer<typeof accountSwitchedContentSchema>;
+
+export const QUOTA_EXHAUSTED_KIND = 'quota_exhausted';
+export const quotaExhaustedContentSchema = z.object({
+  kind: z.literal(QUOTA_EXHAUSTED_KIND),
+  machineId: z.string().min(1).optional(),
+  machineName: z.string().min(1).optional(),
+  vendor: accountVendorSchema,
+  exhaustedAccountLabel: z.string().min(1).optional(),
+  pausedTasks: z.number().int().nonnegative(),
+  earliestResetAt: z.string().min(1).optional(),
+  recap: quotaUsageRecapSchema,
+});
+export type QuotaExhaustedContent = z.infer<typeof quotaExhaustedContentSchema>;
 
 const QUOTA_OR_RATE_LIMIT_TEXT = /quota|\brate.?limit|usage limit|too many requests/i;
 

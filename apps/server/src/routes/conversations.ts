@@ -1,4 +1,5 @@
 import {
+  CLIENT_ERROR_CODES,
   COMPACTION_ROW_KIND,
   type ConversationMessagesResponse,
   conversationMessagesQuerySchema,
@@ -13,6 +14,10 @@ import { openSseStream } from '../lib/sse-headers.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { compactionMarkerOf } from '../services/conversations/compaction-state.js';
 import { latestAgentTodo, newestMessagePage } from '../services/conversations/message-page.js';
+import {
+  chiefTurnStepIdOfMessage,
+  chiefTurnTokenUsageByStep,
+} from '../services/coordinator/coordinator-rows.js';
 import { getChiefThread } from '../services/coordinator/service.js';
 import { isChiefConversation } from '../services/machines/machines.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../services/machines/paired-devices.js';
@@ -52,17 +57,27 @@ export function createConversationRoutes(ctx: AppContext) {
           const thread = getChiefThread(svc, conversationId);
           if (!thread) throw notFound(`conversation ${conversationId}`);
           const page = newestMessagePage(ctx.db, chiefMessage, conversationId, query);
+          const usageByStep = chiefTurnTokenUsageByStep(
+            ctx.db,
+            conversationId,
+            page.messages.filter((r) => r.role === 'assistant').map((r) => r.id),
+          );
           return c.json({
-            messages: page.messages.map((r) => ({
-              id: r.id,
-              role: r.role,
-              content: chiefPageContent(r.content),
-              createdAt: r.createdAt,
-              projectId: r.projectId,
-              origin: r.origin,
-              ...(r.clientMessageId != null ? { clientMessageId: r.clientMessageId } : {}),
-              ...workspaceFileLinksOf(r.fileSource, r.content, r.role),
-            })),
+            messages: page.messages.map((r) => {
+              const stepId = r.role === 'assistant' ? chiefTurnStepIdOfMessage(r.id) : null;
+              const tokenUsage = stepId !== null ? usageByStep.get(stepId) : undefined;
+              return {
+                id: r.id,
+                role: r.role,
+                content: chiefPageContent(r.content),
+                createdAt: r.createdAt,
+                projectId: r.projectId,
+                origin: r.origin,
+                ...(r.clientMessageId != null ? { clientMessageId: r.clientMessageId } : {}),
+                ...workspaceFileLinksOf(r.fileSource, r.content, r.role),
+                ...(tokenUsage !== undefined ? { tokenUsage } : {}),
+              };
+            }),
             chips: [],
             historyEpoch: 0,
             activeActivity:
@@ -119,7 +134,7 @@ export function createConversationRoutes(ctx: AppContext) {
         if (replay.status === 'expired') {
           return c.json(
             {
-              error: 'cursor_expired',
+              error: CLIENT_ERROR_CODES.cursorExpired,
               afterSeq,
               earliestSeq: replay.earliestSeq,
               latestSeq: replay.latestSeq,

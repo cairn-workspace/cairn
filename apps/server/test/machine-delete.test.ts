@@ -4,10 +4,12 @@ import {
   machine,
   mcpConnector,
   oarSessionFollowup,
+  project,
   routingRule,
   session,
   skillState,
   team,
+  todo,
 } from '../src/db/schema.js';
 import { bootServer, req } from './helpers.js';
 
@@ -105,13 +107,16 @@ describe('DELETE /api/machines/:id', () => {
           teamId: s.team.id,
           slug: 'only-del',
           label: 'Only Del',
-          transport: 'http',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['only-del-mcp'],
           authKind: 'none',
-          enabled: true,
-          scope: 'global',
           headerNames: [],
-          status: 'unchecked',
-          machineIds: ['mach-del'],
+          status: 'error',
+          statusReason: 'command not found: npx',
+          machineAvailability: {
+            'mach-del': { available: false, reason: 'command not found: npx', checkedAt: now },
+          },
           createdAt: now,
           updatedAt: now,
         },
@@ -120,13 +125,17 @@ describe('DELETE /api/machines/:id', () => {
           teamId: s.team.id,
           slug: 'both',
           label: 'Both',
-          transport: 'http',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['both-mcp'],
           authKind: 'none',
-          enabled: true,
-          scope: 'global',
           headerNames: [],
-          status: 'unchecked',
-          machineIds: ['mach-del', 'mach-keep'],
+          status: 'error',
+          statusReason: 'command not found: npx',
+          machineAvailability: {
+            'mach-del': { available: false, reason: 'command not found: npx', checkedAt: now },
+            'mach-keep': { available: true, reason: null, checkedAt: now },
+          },
           createdAt: now,
           updatedAt: now,
         },
@@ -172,11 +181,15 @@ describe('DELETE /api/machines/:id', () => {
       null,
     );
     expect(
-      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-only-del')).get()?.machineIds,
-    ).toBe(null);
+      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-only-del')).get(),
+    ).toMatchObject({ machineAvailability: {}, status: 'unchecked', statusReason: null });
     expect(
-      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-both')).get()?.machineIds,
-    ).toEqual(['mach-keep']);
+      s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-both')).get(),
+    ).toMatchObject({
+      machineAvailability: { 'mach-keep': { available: true, reason: null, checkedAt: now } },
+      status: 'connected',
+      statusReason: null,
+    });
     expect(
       s.db.select().from(skillState).where(eq(skillState.skillId, 'skill-only-del')).get()
         ?.machineIds,
@@ -213,6 +226,130 @@ describe('DELETE /api/machines/:id', () => {
     expect(s.db.select().from(team).where(eq(team.id, s.team.id)).get()?.defaultMachineId).toBe(
       null,
     );
+
+    s.dispose();
+  });
+
+  test('clears project.localMachineId and todo.routeOverride.machineId on delete while preserving other override fields', async () => {
+    const s = bootServer();
+    const now = Date.now();
+
+    s.db
+      .insert(machine)
+      .values([
+        {
+          id: 'mach-del',
+          teamId: s.team.id,
+          name: 'Local Runner',
+          tokenHash: 'hash-del',
+          online: false,
+          lastSeenAt: now - 60_000,
+        },
+        {
+          id: 'mach-keep',
+          teamId: s.team.id,
+          name: 'Other Runner',
+          tokenHash: 'hash-keep',
+          online: true,
+          lastSeenAt: now,
+        },
+      ])
+      .run();
+
+    s.db
+      .insert(project)
+      .values([
+        {
+          id: 'proj-del',
+          teamId: s.team.id,
+          name: 'Bound To Deleted',
+          repoKind: 'local',
+          localPath: '/tmp/bound-del',
+          localMachineId: 'mach-del',
+        },
+        {
+          id: 'proj-keep',
+          teamId: s.team.id,
+          name: 'Bound To Kept',
+          repoKind: 'local',
+          localPath: '/tmp/bound-keep',
+          localMachineId: 'mach-keep',
+        },
+      ])
+      .run();
+
+    s.db
+      .insert(todo)
+      .values([
+        {
+          id: 'td-only-mach',
+          seqNum: 1,
+          teamId: s.team.id,
+          projectId: 'proj-del',
+          title: 'Pinned only to deleted machine',
+          routeOverride: { machineId: 'mach-del' },
+          v: 1,
+          phaseAt: now,
+        },
+        {
+          id: 'td-with-profile',
+          seqNum: 2,
+          teamId: s.team.id,
+          projectId: 'proj-del',
+          title: 'Pinned with profile',
+          routeOverride: { machineId: 'mach-del', profileId: 'prof-1' },
+          v: 2,
+          phaseAt: now,
+        },
+        {
+          id: 'td-archived',
+          seqNum: 3,
+          teamId: s.team.id,
+          projectId: 'proj-del',
+          title: 'Archived pinned todo',
+          routeOverride: { machineId: 'mach-del' },
+          archivedAt: now - 1000,
+          v: 3,
+          phaseAt: now - 2000,
+        },
+        {
+          id: 'td-keep',
+          seqNum: 4,
+          teamId: s.team.id,
+          projectId: 'proj-keep',
+          title: 'Pinned to kept machine',
+          routeOverride: { machineId: 'mach-keep' },
+          v: 4,
+          phaseAt: now,
+        },
+      ])
+      .run();
+
+    const res = await req(s.app, 'DELETE', '/api/machines/mach-del');
+    expect(res.status).toBe(204);
+
+    expect(
+      s.db.select().from(project).where(eq(project.id, 'proj-del')).get()?.localMachineId,
+    ).toBeNull();
+    expect(
+      s.db.select().from(project).where(eq(project.id, 'proj-keep')).get()?.localMachineId,
+    ).toBe('mach-keep');
+
+    const onlyMach = s.db.select().from(todo).where(eq(todo.id, 'td-only-mach')).get();
+    expect(onlyMach?.routeOverride).toBeNull();
+    expect(onlyMach?.v).toBe(2);
+
+    const withProfile = s.db.select().from(todo).where(eq(todo.id, 'td-with-profile')).get();
+    expect(withProfile?.routeOverride).toEqual({ profileId: 'prof-1' });
+    expect(withProfile?.v).toBe(3);
+
+    const archived = s.db.select().from(todo).where(eq(todo.id, 'td-archived')).get();
+    expect(archived?.routeOverride).toBeNull();
+    expect(archived?.v).toBe(4);
+
+    const kept = s.db.select().from(todo).where(eq(todo.id, 'td-keep')).get();
+    expect(kept?.routeOverride).toEqual({ machineId: 'mach-keep' });
+    expect(kept?.v).toBe(4);
 
     s.dispose();
   });

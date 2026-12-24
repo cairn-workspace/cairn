@@ -13,7 +13,6 @@ import {
   todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { createSecret } from '../src/services/integrations/secrets.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
@@ -22,10 +21,16 @@ import {
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
 } from '../src/services/oar/oar-session-handoff.js';
-import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-store.js';
+import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
 import * as quotaWaitService from '../src/services/providers/quota-wait.js';
 import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-gate3';
 const SECRET = ['sk', 'test', '8f9a2c1b8d7e6f5a4b3c2d1e'].join('-');
@@ -40,20 +45,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 /** A real git workspace so handoff can prove the worktree stays untouched. */

@@ -8,16 +8,10 @@ import {
   serverNotice,
   type UserRecord,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
-import {
-  chiefMessage,
-  chiefThread,
-  type noticeMark,
-  notification,
-  todo as todoTable,
-} from '../../db/schema.js';
+import { chiefMessage, chiefThread, notification, todo as todoTable } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
@@ -207,6 +201,7 @@ export function notifyTodo(
   todo: TodoNoticeSource,
   type: NotificationRecord['type'],
   notice: ServerNotice | null = null,
+  snippetOverride: string | null = null,
 ): NotificationRecord {
   return upsertAndPublish(deps, {
     teamId: todo.teamId,
@@ -214,7 +209,7 @@ export function notifyTodo(
     entityId: todo.id,
     entityRef: { title: todo.title, projectId: todo.projectId, seqNum: todo.seqNum },
     agent: todoNoticeAgent(deps),
-    snippet: noticeText(deps, notice, null),
+    snippet: snippetOverride ?? noticeText(deps, notice, null),
     notice,
   });
 }
@@ -499,14 +494,6 @@ export function notifyNoMachine(
   });
 }
 
-export type NoticeCondition = (typeof noticeMark.$inferSelect)['condition'];
-
-export interface ActiveCondition {
-  subjectId: string;
-  fingerprint: string;
-  notify: () => void;
-}
-
 export const LOCKED_NEEDS_INPUT_NOTIFICATION_TYPES = [
   'build_question',
   'build_approval',
@@ -555,4 +542,30 @@ export function clearDismissibleNotifications(
     clearedIds.push(row.id);
   }
   return { clearedIds, lockedIds };
+}
+
+export function retireEntityNotifications(
+  db: Db,
+  teamId: string,
+  entityIds: readonly string[],
+): void {
+  if (entityIds.length === 0) return;
+  const rows = db
+    .select({ id: notification.id, deliveryId: notification.deliveryId })
+    .from(notification)
+    .where(and(eq(notification.teamId, teamId), inArray(notification.entityId, [...entityIds])))
+    .all();
+  for (const row of rows) {
+    cancelPendingNotificationDelivery(db, row.id, row.deliveryId);
+  }
+  if (rows.length > 0) {
+    db.delete(notification)
+      .where(
+        inArray(
+          notification.id,
+          rows.map((row) => row.id),
+        ),
+      )
+      .run();
+  }
 }

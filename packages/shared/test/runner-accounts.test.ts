@@ -10,6 +10,7 @@ import {
   ACCOUNT_SWITCHED_KIND,
   ACCOUNT_VENDOR_NAMES,
   ACCOUNT_VENDORS,
+  ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE,
   accountSwitchedContentSchema,
   accountSwitchRecordSchema,
   accountVendorReportsQuota,
@@ -18,6 +19,8 @@ import {
   isAccountVendor,
   isQuotaOrRateLimitError,
   oarSessionAccountSchema,
+  QUOTA_EXHAUSTED_KIND,
+  quotaExhaustedContentSchema,
   quotaResetsAtOf,
 } from '../src/records/runner-accounts.js';
 
@@ -33,6 +36,8 @@ describe('runner-accounts', () => {
     expect(isAccountVendor(undefined)).toBe(false);
 
     expect(isAccountVendor('codebuddy')).toBe(true);
+    expect(accountVendorReportsQuota('codebuddy')).toBe(true);
+    expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('codebuddy');
     expect(ACCOUNT_VENDOR_NAMES.codebuddy).toBe('CodeBuddy');
     expect(DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS).toBe(5 * 60 * 60 * 1000);
   });
@@ -65,6 +70,66 @@ describe('runner-accounts', () => {
       moved: 2,
     });
     expect(switchedRow.moved).toBe(2);
+
+    const recap = {
+      windowHours: 5,
+      totalTokens: 1_420_000,
+      consumerCount: 18,
+      accounts: [
+        {
+          accountId: 'acct-work',
+          label: 'Work',
+          identity: 'work@example.com',
+          windowName: '5h',
+          usedPercent: 100,
+          resetsAt: '2026-12-23T14:20:00.000Z',
+          weeklyLeftPercent: 38,
+        },
+      ],
+      topConsumers: [
+        {
+          kind: 'task' as const,
+          id: 't1',
+          title: 'Task A',
+          seqNum: 101,
+          model: 'claude/claude-opus-4-6',
+          input: 100,
+          output: 50,
+          cacheRead: 850,
+          cacheWrite: 0,
+          totalTokens: 1000,
+          sharePercent: 54,
+        },
+      ],
+      nextAccountLabel: 'Personal',
+      nextAccountLeftPercent: 82,
+    };
+
+    expect(
+      accountSwitchedContentSchema.parse({
+        kind: ACCOUNT_SWITCHED_KIND,
+        machineId: 'm1',
+        machineName: 'MacBook',
+        vendor: 'claude',
+        fromLabel: 'Work',
+        toLabel: 'Personal',
+        automatic: true,
+        moved: 2,
+        recap,
+      }).recap?.totalTokens,
+    ).toBe(1_420_000);
+
+    expect(
+      quotaExhaustedContentSchema.parse({
+        kind: QUOTA_EXHAUSTED_KIND,
+        machineId: 'm1',
+        machineName: 'MacBook',
+        vendor: 'claude',
+        pausedTasks: 2,
+        earliestResetAt: '2026-12-23T14:20:00.000Z',
+        recap,
+      }).pausedTasks,
+    ).toBe(2);
   });
 
   it('classifies structured quota and rate-limit failures while prioritizing auth failures', () => {
@@ -244,5 +309,50 @@ describe('machine capabilities account slots', () => {
     expect(Object.keys(machineAccountsCapabilitiesSchema.parse(reported)).sort()).toEqual(
       [...ACCOUNT_VENDORS].sort(),
     );
+  });
+});
+
+describe('P1 Coding Plan and subscription account vendors (#6490)', () => {
+  it('registers all 7 P1 vendors with explicit login-only quota semantics and harness/server classification', async () => {
+    const { ACCOUNT_COPY_MODE, ACCOUNT_VENDOR_NAMES, PROVIDER_SOLD_BY, accountVendorReportsQuota } =
+      await import('../src/records/runner-accounts.js');
+    const { OAR_HARNESS_ACCOUNT_VENDORS, accountVendorOfHarnessRuntime } = await import(
+      '../src/oar-harnesses.js'
+    );
+
+    const p1HarnessVendors = [
+      'cursor',
+      'qwen',
+      'kimi',
+      'minimax-code',
+      'qoder',
+      'factory',
+    ] as const;
+    for (const vendor of p1HarnessVendors) {
+      expect(isAccountVendor(vendor)).toBe(true);
+      expect(ACCOUNT_VENDOR_NAMES[vendor as keyof typeof ACCOUNT_VENDOR_NAMES]).toBeTruthy();
+      expect(ACCOUNT_COPY_MODE[vendor as keyof typeof ACCOUNT_COPY_MODE]).toBe('sign-in');
+      expect(accountVendorReportsQuota(vendor as never)).toBe(false);
+      expect(OAR_HARNESS_ACCOUNT_VENDORS).toContain(vendor);
+      expect(OAR_RUNNER_ACCOUNT_VENDORS).toContain(vendor);
+    }
+
+    expect(isAccountVendor('z-ai')).toBe(true);
+    expect(ACCOUNT_VENDOR_NAMES['z-ai' as keyof typeof ACCOUNT_VENDOR_NAMES]).toBeTruthy();
+    expect(ACCOUNT_COPY_MODE['z-ai' as keyof typeof ACCOUNT_COPY_MODE]).toBe('sign-in');
+    expect(accountVendorReportsQuota('z-ai' as never)).toBe(false);
+    expect(OAR_SERVER_ONLY_ACCOUNT_VENDORS).toContain('z-ai');
+
+    expect(PROVIDER_SOLD_BY['kimi-coding']).toBe('kimi');
+    expect(PROVIDER_SOLD_BY['qwen-token-plan']).toBe('qwen');
+    expect(PROVIDER_SOLD_BY['qwen-token-plan-cn']).toBe('qwen');
+    expect(PROVIDER_SOLD_BY['qwen-token-plan-individual']).toBe('qwen');
+    expect(PROVIDER_SOLD_BY['z-ai-coding-cn']).toBe('z-ai');
+
+    expect(accountVendorOfHarnessRuntime('kimi-coding')).toBe('kimi');
+    expect(accountVendorOfHarnessRuntime('qwen-token-plan')).toBe('qwen');
+    expect(accountVendorOfHarnessRuntime('mcode')).toBe('minimax-code');
+    expect(accountVendorOfHarnessRuntime('qodercli')).toBe('qoder');
+    expect(accountVendorOfHarnessRuntime('droid')).toBe('factory');
   });
 });

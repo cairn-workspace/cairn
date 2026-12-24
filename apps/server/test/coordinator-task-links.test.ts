@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -13,7 +15,7 @@ import {
   normalizeTeamCoordinatorTaskLinks,
 } from '../src/services/coordinator/coordinator-task-links.js';
 import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
 import { taskLink } from '../src/services/coordinator/service.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
@@ -150,7 +152,7 @@ describe('Coordinator task reference contract', () => {
     expect(stopped.title).toBe('UI 重设计 2');
     expect(stopped.link).toBe(expectedLink);
 
-    const archived = (await testCoordinatorMcpTool(s, 'archive_todos', {
+    const archived = (await testCoordinatorMcpTool(s, 'archive_tasks', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
     }).invoke({ todoIds: [parked.todoId] })) as {
@@ -158,7 +160,7 @@ describe('Coordinator task reference contract', () => {
     };
     expect(archived.archived[0]?.link).toBe(taskLink(parked.todoId, '稍后再做'));
 
-    const unarchived = (await testCoordinatorMcpTool(s, 'unarchive_todos', {
+    const unarchived = (await testCoordinatorMcpTool(s, 'unarchive_tasks', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
     }).invoke({ todoIds: [parked.todoId] })) as {
@@ -376,5 +378,31 @@ describe('normalizeCoordinatorTaskLinks', () => {
       '```',
     ].join('\n');
     expect(normalizeCoordinatorTaskLinks(preserved, candidates)).toBe(preserved);
+  });
+  test('escapes all regex metacharacters in task titles and reuses shared escapeRegExp', () => {
+    const specialCandidates = [
+      { id: 't-regex-1', title: 'Fix [v1.2]+ (a*b?^$)', projectId: 'p1' },
+      { id: 't-regex-2', title: 'Parse (foo|bar){2}\\baz', projectId: 'p1' },
+    ];
+    expect(
+      normalizeCoordinatorTaskLinks(
+        'Tracking Fix [v1.2]+ (a*b?^$) and **Parse (foo|bar){2}\\baz** now.',
+        specialCandidates,
+      ),
+    ).toBe(
+      'Tracking [Fix \\[v1.2\\]+ (a*b?^$)](todo:t-regex-1) and [Parse (foo|bar){2}\\\\baz](todo:t-regex-2) now.',
+    );
+
+    const wildcardAttempt = 'Tracking Fix v1X2 (ab) and Parse foo now.';
+    expect(normalizeCoordinatorTaskLinks(wildcardAttempt, specialCandidates)).toBe(wildcardAttempt);
+
+    const source = readFileSync(
+      resolve(import.meta.dirname, '../src/services/coordinator/coordinator-task-links.ts'),
+      'utf8',
+    );
+    expect(source).not.toMatch(/function\s+escapeRegExp\b/);
+    expect(source).toMatch(
+      /import\s*\{[^}]*\bescapeRegExp\b[^}]*\}\s*from\s*['"]@cairn\/shared['"]/,
+    );
   });
 });

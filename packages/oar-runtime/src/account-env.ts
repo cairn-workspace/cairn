@@ -11,7 +11,18 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { OarRunnerAccountVendor } from '@cairn/shared';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
+
+function errorCodeOf(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
+  return typeof err.code === 'string' ? err.code : undefined;
+}
+
+function warnAccountEnvError(action: string, target: string, err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.warn(`[oar-runtime/account-env] ${action} (${target}) failed: ${msg}`);
+}
 
 export interface AccountEnvOptions {
   readonly hostHome?: string;
@@ -21,7 +32,9 @@ export function ensureDir0700(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
     chmodPosixSync(dir, 0o700);
-  } catch {}
+  } catch (err) {
+    warnAccountEnvError('chmod 0700 directory', dir, err);
+  }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -46,18 +59,26 @@ function writePrivateFileIfChanged(filePath: string, content: string): void {
   let current: string | undefined;
   try {
     current = readFileSync(filePath, 'utf8');
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ENOENT') {
+      warnAccountEnvError('read private file', filePath, err);
+    }
+  }
   if (current === content) {
     try {
       chmodPosixSync(filePath, 0o600);
-    } catch {}
+    } catch (err) {
+      warnAccountEnvError('chmod 0600 private file', filePath, err);
+    }
     return;
   }
   ensureDir0700(dirname(filePath));
   writeFileSync(filePath, content, { mode: 0o600 });
   try {
     chmodPosixSync(filePath, 0o600);
-  } catch {}
+  } catch (err) {
+    warnAccountEnvError('chmod 0600 private file', filePath, err);
+  }
 }
 
 function ensureSymlink(target: string, linkPath: string, type: 'dir' | 'file'): void {
@@ -69,14 +90,22 @@ function ensureSymlink(target: string, linkPath: string, type: 'dir' | 'file'): 
     const currentTarget = readlinkSync(linkPath);
     if (resolve(dirname(linkPath), currentTarget) === resolvedTarget) return;
     unlinkSync(linkPath);
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ENOENT') {
+      warnAccountEnvError('inspect or replace symlink', linkPath, err);
+    }
+  }
   try {
     symlinkSync(
       target,
       linkPath,
       type === 'dir' && process.platform === 'win32' ? 'junction' : type,
     );
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'EEXIST') {
+      warnAccountEnvError('create symlink', linkPath, err);
+    }
+  }
 }
 
 function linkFirstExisting(
@@ -90,6 +119,25 @@ function linkFirstExisting(
       return;
     }
   }
+}
+
+function linkDotDirSkillsAndAgents(
+  effectiveHostHome: string,
+  targetDir: string,
+  dotDir: string,
+): void {
+  const agents = join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir);
+  const vendorHome = join(effectiveHostHome, dotDir);
+  linkFirstExisting(
+    [join(agents, 'skills'), join(vendorHome, 'skills')],
+    join(targetDir, 'skills'),
+    'dir',
+  );
+  linkFirstExisting(
+    [join(agents, 'AGENTS.md'), join(vendorHome, 'AGENTS.md')],
+    join(targetDir, 'AGENTS.md'),
+    'file',
+  );
 }
 
 function linkSharedHistorySubdir(sharedRoot: string, linkPath: string): void {
@@ -316,96 +364,38 @@ function extractAndStripTomlMcp(text: string): {
   };
 }
 
-function syncClaudeMcpServersFromHost(hostHome: string, accountDir: string): void {
-  const hostFile = join(hostHome, '.claude.json');
+function stripClaudeAccountMcp(accountDir: string): void {
   const acctFile = join(accountDir, '.claude.json');
-  let hostMcp: Record<string, unknown> | undefined;
-  if (existsSync(hostFile)) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(hostFile, 'utf8'));
-      if (isPlainObject(parsed) && isPlainObject(parsed.mcpServers)) {
-        hostMcp = parsed.mcpServers;
-      }
-    } catch {}
-  }
-
-  if (!existsSync(acctFile)) {
-    if (hostMcp === undefined) return;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify({ mcpServers: hostMcp }, null, 2)}\n`);
-    return;
-  }
-
+  if (!existsSync(acctFile)) return;
   let acctObj: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(readFileSync(acctFile, 'utf8'));
-    if (!isPlainObject(parsed)) return;
+    if (!isPlainObject(parsed) || !('mcpServers' in parsed)) return;
     acctObj = { ...parsed };
   } catch {
     return;
   }
-
-  if (hostMcp !== undefined) {
-    acctObj.mcpServers = hostMcp;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(acctObj, null, 2)}\n`);
-  } else if ('mcpServers' in acctObj) {
-    delete acctObj.mcpServers;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(acctObj, null, 2)}\n`);
-  }
+  delete acctObj.mcpServers;
+  writePrivateFileIfChanged(acctFile, `${JSON.stringify(acctObj, null, 2)}\n`);
 }
 
-function syncCodexMcpTomlFromHost(hostHome: string, accountDir: string): void {
-  const hostFile = join(hostHome, '.codex', 'config.toml');
+function stripCodexAccountMcp(accountDir: string): void {
   const acctFile = join(accountDir, 'config.toml');
-  const hostText = existsSync(hostFile) ? readFileSync(hostFile, 'utf8') : '';
-  const { mcpText: hostMcpText } = extractAndStripTomlMcp(hostText);
-
-  if (!existsSync(acctFile)) {
-    if (!hostMcpText) return;
-    writePrivateFileIfChanged(acctFile, `${hostMcpText}\n`);
-    return;
-  }
-
+  if (!existsSync(acctFile)) return;
   const acctText = readFileSync(acctFile, 'utf8');
-  const { nonMcpText } = extractAndStripTomlMcp(acctText);
-  const combined = [nonMcpText, hostMcpText].filter(Boolean).join('\n\n');
-  writePrivateFileIfChanged(acctFile, combined ? `${combined}\n` : '');
+  const { nonMcpText, mcpText } = extractAndStripTomlMcp(acctText);
+  if (mcpText === '') return;
+  writePrivateFileIfChanged(acctFile, nonMcpText ? `${nonMcpText}\n` : '');
 }
 
-function syncOpenCodeMcpFromHost(hostHome: string, opencodeConfigDir: string): void {
-  const hostJsonc = join(hostHome, '.config', 'opencode', 'opencode.jsonc');
-  const hostJson = join(hostHome, '.config', 'opencode', 'opencode.json');
-  const hostFile = existsSync(hostJsonc) ? hostJsonc : existsSync(hostJson) ? hostJson : null;
-  let hostMcp: Record<string, unknown> | undefined;
-  if (hostFile !== null) {
-    const parsed = parseJsoncObject(readFileSync(hostFile, 'utf8'));
-    if (parsed !== null && isPlainObject(parsed.mcp)) {
-      hostMcp = parsed.mcp;
-    }
-  }
-
+function stripOpenCodeAccountMcp(opencodeConfigDir: string): void {
   const acctFile = join(opencodeConfigDir, 'opencode.json');
-  if (!existsSync(acctFile)) {
-    if (hostMcp === undefined) return;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify({ mcp: hostMcp }, null, 2)}\n`);
-    return;
-  }
-
+  if (!existsSync(acctFile)) return;
   const acctObj = parseJsoncObject(readFileSync(acctFile, 'utf8'));
-  if (acctObj === null) return;
+  if (acctObj === null || !('mcp' in acctObj)) return;
   const nextObj: Record<string, unknown> = { ...acctObj };
-
-  if (hostMcp !== undefined) {
-    if (isPlainObject(hostMcp.servers)) {
-      const existingMcp = isPlainObject(nextObj.mcp) ? { ...nextObj.mcp } : {};
-      nextObj.mcp = { ...existingMcp, servers: hostMcp.servers };
-    } else {
-      nextObj.mcp = hostMcp;
-    }
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(nextObj, null, 2)}\n`);
-  } else if ('mcp' in nextObj) {
-    delete nextObj.mcp;
-    writePrivateFileIfChanged(acctFile, `${JSON.stringify(nextObj, null, 2)}\n`);
-  }
+  delete nextObj.mcp;
+  writePrivateFileIfChanged(acctFile, `${JSON.stringify(nextObj, null, 2)}\n`);
 }
 
 function syncAntigravityStoreSurface(
@@ -423,7 +413,10 @@ function syncAntigravityStoreSurface(
   if (!withinHostHome) return;
 
   linkFirstExisting(
-    [join(effectiveHostHome, '.agents', 'skills'), join(effectiveHostHome, '.gemini', 'skills')],
+    [
+      join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
+      join(effectiveHostHome, '.gemini', 'skills'),
+    ],
     join(store, 'skills'),
     'dir',
   );
@@ -433,7 +426,7 @@ function syncAntigravityStoreSurface(
   }
   linkFirstExisting(
     [
-      join(effectiveHostHome, '.agents', 'AGENTS.md'),
+      join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
       join(effectiveHostHome, '.gemini', 'GEMINI.md'),
     ],
     join(store, 'GEMINI.md'),
@@ -441,7 +434,7 @@ function syncAntigravityStoreSurface(
   );
   linkFirstExisting(
     [
-      join(effectiveHostHome, '.agents', 'AGENTS.md'),
+      join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
       join(effectiveHostHome, '.gemini', 'AGENTS.md'),
     ],
     join(store, 'AGENTS.md'),
@@ -468,7 +461,7 @@ export function ensureAccountInheritedSurfaceLinks(
       if (withinHostHome) {
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'skills'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
             join(effectiveHostHome, '.claude', 'skills'),
           ],
           join(dir, 'skills'),
@@ -476,7 +469,7 @@ export function ensureAccountInheritedSurfaceLinks(
         );
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
             join(effectiveHostHome, '.claude', 'CLAUDE.md'),
           ],
           join(dir, 'CLAUDE.md'),
@@ -490,24 +483,7 @@ export function ensureAccountInheritedSurfaceLinks(
         ? join(effectiveHostHome, '.codex', 'sessions')
         : join(home, 'accounts', 'codex', '_shared', 'sessions');
       linkSharedHistorySubdir(sessionsTarget, join(dir, 'sessions'));
-      if (withinHostHome) {
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, '.agents', 'skills'),
-            join(effectiveHostHome, '.codex', 'skills'),
-          ],
-          join(dir, 'skills'),
-          'dir',
-        );
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
-            join(effectiveHostHome, '.codex', 'AGENTS.md'),
-          ],
-          join(dir, 'AGENTS.md'),
-          'file',
-        );
-      }
+      if (withinHostHome) linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.codex');
       return;
     }
     case 'antigravity': {
@@ -519,28 +495,15 @@ export function ensureAccountInheritedSurfaceLinks(
     }
     case 'doubao':
       return;
+    case 'grok': {
+      if (withinHostHome) linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.grok');
+      return;
+    }
     case 'codebuddy': {
       if (withinHostHome) {
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, '.agents', 'skills'),
-            join(effectiveHostHome, '.codebuddy', 'skills'),
-          ],
-          join(dir, 'skills'),
-          'dir',
-        );
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
-            join(effectiveHostHome, '.codebuddy', 'AGENTS.md'),
-          ],
-          join(dir, 'AGENTS.md'),
-          'file',
-        );
+        linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.codebuddy');
         const hostMcpJson = join(effectiveHostHome, '.codebuddy', 'mcp.json');
-        if (existsSync(hostMcpJson)) {
-          ensureSymlink(hostMcpJson, join(dir, 'mcp.json'), 'file');
-        }
+        if (existsSync(hostMcpJson)) ensureSymlink(hostMcpJson, join(dir, 'mcp.json'), 'file');
       }
       return;
     }
@@ -551,25 +514,10 @@ export function ensureAccountInheritedSurfaceLinks(
       ensureDir0700(dataDir);
       ensureDir0700(stateDir);
       ensureDir0700(configDir);
-      if (vendor === 'opencode' && withinHostHome) {
-        const ocConfigDir = join(configDir, 'opencode');
-        ensureDir0700(ocConfigDir);
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, '.agents', 'skills'),
-            join(effectiveHostHome, '.config', 'opencode', 'skills'),
-          ],
-          join(ocConfigDir, 'skills'),
-          'dir',
-        );
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
-            join(effectiveHostHome, '.config', 'opencode', 'AGENTS.md'),
-          ],
-          join(ocConfigDir, 'AGENTS.md'),
-          'file',
-        );
+      if (vendor !== 'devin' && withinHostHome) {
+        const vendorConfigDir = join(configDir, vendor);
+        ensureDir0700(vendorConfigDir);
+        linkDotDirSkillsAndAgents(effectiveHostHome, vendorConfigDir, join('.config', vendor));
       }
       return;
     }
@@ -619,14 +567,12 @@ export function accountEnvFor(
 ): Record<string, string> {
   const dir = accountDirFor(home, vendor, accountId);
   ensureAccountInheritedSurfaceLinks(home, vendor, accountId, options);
-  const { effectiveHostHome, withinHostHome } = resolveHostContext(home, options);
-
   switch (vendor) {
     case 'claude':
-      if (withinHostHome) syncClaudeMcpServersFromHost(effectiveHostHome, dir);
+      stripClaudeAccountMcp(dir);
       return { CLAUDE_CONFIG_DIR: dir };
     case 'codex':
-      if (withinHostHome) syncCodexMcpTomlFromHost(effectiveHostHome, dir);
+      stripCodexAccountMcp(dir);
       return { CODEX_HOME: dir };
     case 'antigravity': {
       const store = antigravityOwnStoreDir(dir);
@@ -636,13 +582,13 @@ export function accountEnvFor(
       return { CODEBUDDY_CONFIG_DIR: dir };
     case 'doubao':
       return {};
+    case 'grok':
+      return { GROK_HOME: dir };
     default: {
       const dataDir = join(dir, 'data');
       const stateDir = join(dir, 'state');
       const configDir = join(dir, 'config');
-      if (vendor === 'opencode' && withinHostHome) {
-        syncOpenCodeMcpFromHost(effectiveHostHome, join(configDir, 'opencode'));
-      }
+      if (vendor === 'opencode') stripOpenCodeAccountMcp(join(configDir, 'opencode'));
       return {
         XDG_DATA_HOME: dataDir,
         XDG_STATE_HOME: stateDir,

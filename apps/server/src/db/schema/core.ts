@@ -1,4 +1,6 @@
 import type {
+  ArtifactNoteAnchor,
+  ArtifactNoteRoute,
   DesiredHarnessVersions,
   EvidenceStore,
   Phase,
@@ -7,6 +9,7 @@ import type {
   ProjectMergeConfig,
   ProjectModelOverrides,
   ProjectRepoKind,
+  ProjectRepository,
   RouteOverride,
   StoredSubscriptionModels,
   TaskDecision,
@@ -49,6 +52,8 @@ export const team = sqliteTable('team', {
   accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
   automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
   desiredHarnessVersions: json<DesiredHarnessVersions | null>('desiredHarnessVersions'),
+  gitBranchPrefix: text('gitBranchPrefix').notNull().default('cairn'),
+  gitAutoFixNewPrs: bool('gitAutoFixNewPrs').notNull().default(true),
 });
 
 export const project = sqliteTable('project', {
@@ -68,6 +73,7 @@ export const project = sqliteTable('project', {
   localPath: text('localPath'),
   localMachineId: text('localMachineId'),
   baseBranch: text('baseBranch'),
+  repositories: json<ProjectRepository[] | null>('repositories'),
   shipInstruction: text('shipInstruction'),
   icon: text('icon').$type<ProjectIcon>(),
   color: text('color').$type<ProjectColor>(),
@@ -227,6 +233,31 @@ export const composerDraft = sqliteTable(
     updatedAt: epochMs('updatedAt').notNull(),
   },
   (t) => [uniqueIndex('composer_draft_owner_scope_idx').on(t.teamId, t.userId, t.scope)],
+);
+
+export const artifactNote = sqliteTable(
+  'artifact_note',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    userId: text('userId')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    scopeKey: text('scopeKey').notNull(),
+    fileName: text('fileName').notNull(),
+    versionLabel: text('versionLabel'),
+    n: integer('n').notNull(),
+    anchor: json<ArtifactNoteAnchor>('anchor').notNull(),
+    body: text('body').notNull(),
+    token: text('token').notNull(),
+    attachmentKey: text('attachmentKey').notNull(),
+    route: json<ArtifactNoteRoute>('route').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+    sentAt: epochMs('sentAt'),
+  },
+  (t) => [index('artifact_note_owner_idx').on(t.teamId, t.userId)],
 );
 
 export const teamTopModels = sqliteTable('team_top_models', {

@@ -1,6 +1,6 @@
 import { AGENT_ASK_PARKED_REASON } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   assertCoordinatorStablePrefix,
   DEFAULT_COORDINATOR_REANCHOR_NOTE,

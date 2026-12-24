@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { runForeground } from '../src/cli.js';
 import type { DesktopController } from '../src/desktop/desktop-stream.js';
-import { createWarmDesktopStreamPool } from '../src/desktop/desktop-stream.js';
+import { createWarmDesktopStreamPool } from '../src/desktop/desktop-stream-transport.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import type { MachineToolService } from '../src/machine-tools/service.js';
 import { statePaths } from '../src/state.js';
@@ -114,7 +114,6 @@ test('connectOarMachineRunner.dispose() closes injected desktop controller (regr
       name: 'test-runner',
       foreground: true,
       skillsDir: join(home, 'skills'),
-      mcpConfigPath: join(home, 'mcp.json'),
       hookTimeoutMs: 5_000,
     },
     paths,

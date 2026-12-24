@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from '../external-url.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
+import { quotaRenewedSinceHold } from '../quota-renewal.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
@@ -267,9 +269,18 @@ export const runnerAutoUpdateReportSchema = z
     reason: runnerAutoUpdateReasonSchema.nullable().optional(),
     failedVersion: z.string().min(1).max(64).nullable().optional(),
     restoredVersion: z.string().min(1).max(64).nullable().optional(),
+    activeTaskCount: z.number().int().nonnegative().optional(),
+    keepTerminals: z.boolean().optional(),
   })
   .strict();
 export type RunnerAutoUpdateReport = z.infer<typeof runnerAutoUpdateReportSchema>;
+
+export const machineDiskLocationSchema = z.object({
+  volume: z.string().min(1).max(260),
+  totalMb: z.number().int().nonnegative(),
+  path: z.string().min(1).max(4096),
+});
+export type MachineDiskLocation = z.infer<typeof machineDiskLocationSchema>;
 
 export const machineWorkspaceDiskSchema = z.object({
   freeMb: z.number().int().nonnegative(),
@@ -277,8 +288,19 @@ export const machineWorkspaceDiskSchema = z.object({
   blocked: z.boolean(),
   reclaimed: z.number().int().nonnegative(),
   reclaimFailures: z.number().int().positive().optional(),
+  location: machineDiskLocationSchema.optional(),
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
+
+export const MACHINE_CLEANUP_GROUP_IDS = ['worktrees', 'caches', 'logs'] as const;
+export const machineCleanupGroupIdSchema = z.enum(MACHINE_CLEANUP_GROUP_IDS);
+export type MachineCleanupGroupId = z.infer<typeof machineCleanupGroupIdSchema>;
+
+export const machineCleanupGroupSchema = z.strictObject({
+  id: machineCleanupGroupIdSchema,
+  sizeMb: z.number().int().nonnegative().max(1_000_000_000),
+});
+export type MachineCleanupGroup = z.infer<typeof machineCleanupGroupSchema>;
 
 export const DESKTOP_UNAVAILABLE_REASONS = [
   'unsupported-platform',
@@ -360,7 +382,14 @@ export type MachineTool = z.infer<typeof machineToolSchema>;
 
 export { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema };
 
-export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'expired', 'limited', 'unknown'] as const;
+export const ACCOUNT_STATES = [
+  'signed-in',
+  'signed-out',
+  'expired',
+  'limited',
+  'suspended',
+  'unknown',
+] as const;
 export type AccountState = (typeof ACCOUNT_STATES)[number];
 export const accountStateSchema = z.enum(ACCOUNT_STATES);
 
@@ -394,6 +423,7 @@ export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
 export const quotaGroupHoldSchema = z.object({
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),
+  heldAt: z.number().int().nonnegative().optional(),
 });
 export type QuotaGroupHold = z.infer<typeof quotaGroupHoldSchema>;
 export const quotaGroupHoldsSchema = z.object({
@@ -408,19 +438,28 @@ export const machineAccountEntrySchema = z.object({
   label: z.string().min(1).max(120),
   identity: z.string().min(1).max(200).optional(),
   state: accountStateSchema,
+  appealUrl: httpsUrlSchema.optional(),
   hostLogin: z.literal(true).optional(),
   plan: z.string().min(1).max(64).optional(),
   usage: machineAccountUsageSchema.optional(),
   paused: z.boolean(),
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),
+  heldAt: z.number().int().nonnegative().optional(),
   groupHolds: quotaGroupHoldsSchema.optional(),
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
 
+export const machineDetectedLoginSchema = z.object({
+  identity: z.string().min(1).max(200).optional(),
+});
+export type MachineDetectedLogin = z.infer<typeof machineDetectedLoginSchema>;
+
 export const machineVendorAccountsSchema = z.object({
   activeAccountId: z.string().min(1).max(64).nullable(),
   accounts: z.array(machineAccountEntrySchema).max(32),
+  detected: machineDetectedLoginSchema.optional(),
+  canSignIn: z.boolean().optional(),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 
@@ -434,6 +473,46 @@ export const ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES = ['ask', 'restart', 'keep'] 
 export type AccountSwitchRunningSessionsMode =
   (typeof ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES)[number];
 export const accountSwitchRunningSessionsSchema = z.enum(ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES);
+
+export const machineSpeechModelSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
+  label: z.string().min(1).max(64),
+  sizeBytes: z.number().int().positive(),
+  languages: z.number().int().positive().max(1_000),
+  vocabulary: z.boolean(),
+  state: z.enum(['absent', 'downloading', 'ready', 'failed']),
+  progress: z.number().min(0).max(1).optional(),
+});
+export type MachineSpeechModel = z.infer<typeof machineSpeechModelSchema>;
+
+export const machineTranscribeCapabilitySchema = z.object({
+  supported: z.literal(true),
+  engine: z.string().min(1).max(64).optional(),
+  model: z.string().min(1).max(128).optional(),
+  sampleRate: z.literal(16_000).optional(),
+  languages: z.array(z.string().min(1).max(32)).max(16).optional(),
+  streaming: z.boolean().optional(),
+  available: z.boolean().optional(),
+  models: z.array(machineSpeechModelSchema).max(32).optional(),
+});
+export type MachineTranscribeCapability = z.infer<typeof machineTranscribeCapabilitySchema>;
+
+export const machineTtsModelSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
+  label: z.string().min(1).max(64),
+  sizeBytes: z.number().int().positive(),
+  state: z.enum(['absent', 'downloading', 'ready', 'failed']),
+  progress: z.number().min(0).max(1).optional(),
+});
+export type MachineTtsModel = z.infer<typeof machineTtsModelSchema>;
+
+export const machineTtsCapabilitySchema = z.object({
+  supported: z.literal(true),
+  available: z.boolean().optional(),
+  idleUnloadMs: z.number().int().positive().optional(),
+  models: z.array(machineTtsModelSchema).max(32).optional(),
+});
+export type MachineTtsCapability = z.infer<typeof machineTtsCapabilitySchema>;
 
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
@@ -490,10 +569,14 @@ export const machineCapabilitiesSchema = z.object({
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
+  cleanup: z.array(machineCleanupGroupSchema).max(8).optional(),
   harnesses: z.array(harnessCapabilityMatrixSchema).optional(),
   runtimes: z.array(oarRuntimeInventoryEntrySchema).max(64).optional(),
   accounts: machineAccountsCapabilitiesSchema.optional(),
   probeSpawnsLastHour: z.number().int().nonnegative().max(1_000_000).optional(),
+  cachedProjectIds: z.array(z.string().min(1).max(64)).max(256).optional(),
+  transcribe: machineTranscribeCapabilitySchema.optional(),
+  tts: machineTtsCapabilitySchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -533,6 +616,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const confinement = legacyConfinementReportSchema.safeParse(rec.confinement);
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
+  const cleanup = machineCapabilitiesSchema.shape.cleanup.safeParse(rec.cleanup);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
   const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
@@ -542,6 +626,11 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const probeSpawnsLastHour = machineCapabilitiesSchema.shape.probeSpawnsLastHour.safeParse(
     rec.probeSpawnsLastHour,
   );
+  const cachedProjectIds = machineCapabilitiesSchema.shape.cachedProjectIds.safeParse(
+    rec.cachedProjectIds,
+  );
+  const transcribe = machineTranscribeCapabilitySchema.safeParse(rec.transcribe);
+  const tts = machineTtsCapabilitySchema.safeParse(rec.tts);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -590,10 +679,16 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(confinement.success ? { confinement: confinement.data } : {}),
     ...(githubPush.success ? { githubPush: githubPush.data } : {}),
     ...(workspaceDisk.success ? { workspaceDisk: workspaceDisk.data } : {}),
+    ...(cleanup.success && cleanup.data !== undefined ? { cleanup: cleanup.data } : {}),
     ...(accounts.success && accounts.data !== undefined ? { accounts: accounts.data } : {}),
     ...(probeSpawnsLastHour.success && probeSpawnsLastHour.data !== undefined
       ? { probeSpawnsLastHour: probeSpawnsLastHour.data }
       : {}),
+    ...(cachedProjectIds.success && cachedProjectIds.data !== undefined
+      ? { cachedProjectIds: cachedProjectIds.data }
+      : {}),
+    ...(transcribe.success ? { transcribe: transcribe.data } : {}),
+    ...(tts.success ? { tts: tts.data } : {}),
   };
 }
 
@@ -624,23 +719,35 @@ function maxFutureHold(
   return prevFuture ?? repFuture;
 }
 
+function mergeHold(
+  previous: QuotaGroupHold | undefined,
+  reported: QuotaGroupHold | undefined,
+  usage: MachineAccountUsage | undefined,
+  group: QuotaGroup | null,
+  now: number,
+): QuotaGroupHold {
+  const limitedUntil = maxFutureHold(previous?.limitedUntil, reported?.limitedUntil, now);
+  const cooldownUntil = maxFutureHold(previous?.cooldownUntil, reported?.cooldownUntil, now);
+  if (limitedUntil === undefined && cooldownUntil === undefined) return {};
+  const heldAt = Math.max(previous?.heldAt ?? 0, reported?.heldAt ?? 0);
+  const hold: QuotaGroupHold = {
+    ...(limitedUntil !== undefined ? { limitedUntil } : {}),
+    ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    ...(heldAt > 0 ? { heldAt } : {}),
+  };
+  return quotaRenewedSinceHold(hold, usage, group, now) ? {} : hold;
+}
+
 function mergeGroupHolds(
   previous: QuotaGroupHolds | undefined,
   reported: QuotaGroupHolds | undefined,
+  usage: MachineAccountUsage | undefined,
   now: number,
 ): QuotaGroupHolds | undefined {
   const next: QuotaGroupHolds = {};
   for (const group of QUOTA_GROUPS) {
-    const prevHold = previous?.[group];
-    const repHold = reported?.[group];
-    const limitedUntil = maxFutureHold(prevHold?.limitedUntil, repHold?.limitedUntil, now);
-    const cooldownUntil = maxFutureHold(prevHold?.cooldownUntil, repHold?.cooldownUntil, now);
-    if (limitedUntil !== undefined || cooldownUntil !== undefined) {
-      next[group] = {
-        ...(limitedUntil !== undefined ? { limitedUntil } : {}),
-        ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
-      };
-    }
+    const hold = mergeHold(previous?.[group], reported?.[group], usage, group, now);
+    if (Object.keys(hold).length > 0) next[group] = hold;
   }
   return Object.keys(next).length > 0 ? next : undefined;
 }
@@ -668,19 +775,18 @@ function mergeReportedAccountEntry(
   if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) {
     return reported;
   }
-  const limitedUntil = maxFutureHold(previous.limitedUntil, reported.limitedUntil, now);
-  const cooldownUntil = maxFutureHold(previous.cooldownUntil, reported.cooldownUntil, now);
-  const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, now);
+  const hold = mergeHold(previous, reported, reported.usage, null, now);
+  const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, reported.usage, now);
   const {
     limitedUntil: _prevLimited,
     cooldownUntil: _prevCooldown,
+    heldAt: _prevHeldAt,
     groupHolds: _prevGroups,
     ...base
   } = reported;
   const merged: MachineAccountEntry = {
     ...base,
-    ...(limitedUntil !== undefined ? { limitedUntil } : {}),
-    ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    ...hold,
     ...(groupHolds !== undefined ? { groupHolds } : {}),
   };
   if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
@@ -719,6 +825,9 @@ export function mergeReportedCapabilities(
   let next = reported;
   if (next.osPlatform === undefined && previous?.osPlatform !== undefined) {
     next = { ...next, osPlatform: previous.osPlatform };
+  }
+  if (next.osDistribution === undefined && previous?.osDistribution !== undefined) {
+    next = { ...next, osDistribution: previous.osDistribution };
   }
   if (next.hardware === undefined && previous?.hardware !== undefined) {
     next = { ...next, hardware: previous.hardware };

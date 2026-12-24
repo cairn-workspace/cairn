@@ -9,6 +9,10 @@ import type { AppContext } from '../context.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import {
+  listAutoDreamSnapshots,
+  undoAutoDreamSnapshot,
+} from '../services/memory/memory-autodream.js';
+import {
   currentMemoryEdit,
   stopMemoryEdit,
   submitMemoryEdit,
@@ -30,6 +34,11 @@ import { assertProjectWritable } from '../services/projects/project-writable.js'
 import { requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';
 
 const memoriesQuerySchema = z.object({ includeInvalid: z.string().optional() });
+const autoDreamSnapshotsQuerySchema = z.object({ projectId: z.string().min(1).optional() });
+const autoDreamUndoBodySchema = z.object({
+  projectId: z.string().min(1).nullable().optional(),
+  snapshotId: z.string().min(1).optional(),
+});
 
 export function createMemoryRoutes(ctx: AppContext) {
   return new Hono()
@@ -37,6 +46,35 @@ export function createMemoryRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const memories = listProjectedMemoryFiles(ctx.db, ctx.dataDir, teamId);
       return c.json(memories);
+    })
+    .get(
+      '/api/teams/:id/memories/autodream/snapshots',
+      zodQuery(autoDreamSnapshotsQuerySchema),
+      (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const query = c.req.valid('query');
+        const snapshots = listAutoDreamSnapshots(ctx.dataDir, {
+          teamId,
+          projectId: query.projectId ?? null,
+        });
+        return c.json({ snapshots });
+      },
+    )
+    .post('/api/teams/:id/memories/autodream/undo', zodJson(autoDreamUndoBodySchema), (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = c.req.valid('json');
+      const projectId = body.projectId ?? null;
+      if (projectId !== null) {
+        assertProjectWritable(ctx.db, teamId, projectId);
+      }
+      const result = undoAutoDreamSnapshot(
+        { db: ctx.db, dataDir: ctx.dataDir },
+        {
+          scope: { teamId, projectId },
+          ...(body.snapshotId !== undefined ? { snapshotId: body.snapshotId } : {}),
+        },
+      );
+      return c.json(result);
     })
     .post('/api/teams/:id/memory-edits', zodJson(memoryEditBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));

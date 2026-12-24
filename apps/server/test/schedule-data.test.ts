@@ -58,7 +58,7 @@ describe('one schedule per todo', () => {
     expect(replacement.status).toBe(201);
     const record = scheduleRecordSchema.parse(await replacement.json());
     expect(s.db.select().from(schedule).all()).toHaveLength(1);
-    expect(record.id).not.toBe(first.id);
+    expect(record.id).toBe(first.id);
     expect(record).toMatchObject({
       kind: 'weekly',
       cron: '30 8 * * 5',

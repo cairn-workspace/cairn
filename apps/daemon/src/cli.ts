@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   closeSync,
   existsSync,
@@ -8,33 +7,13 @@ import {
   realpathSync,
   statSync,
 } from 'node:fs';
-import { createRequire as createTsxRequire } from 'node:module';
-import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import {
-  createOarHarnessRegistry,
-  defaultRuntimeProbeTimeoutMs,
-  ensureStandardCliPathsInEnv,
-  probeAllManagedRuntimes,
-} from '@cairn/oar-runtime';
-import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
-import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
-import {
-  ASK_USER_TOOL_INPUT_SCHEMA,
-  askUserQuestionSchema,
-  BRAND,
-  machineOarWorkerCredentialResponseSchema,
-  OAR_WORKER_ASK_PARKED_REASON,
-  PROVIDER_COMMAND_NOTICE,
-  type RunnerAutoUpdateReport,
-  sleep,
-} from '@cairn/shared';
+import { ensureStandardCliPathsInEnv } from '@cairn/oar-runtime';
+import { BRAND, ENV_VARS, PROVIDER_COMMAND_NOTICE, sleep } from '@cairn/shared';
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
-import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
-import { readDeviceKey } from '@cairn/shared/runner-credential';
 import {
   acquireRunnerLockWaiting,
   releaseRunnerLock,
@@ -42,15 +21,25 @@ import {
 } from '@cairn/shared/runner-lock';
 import { runTokenCommand } from '@cairn/shared/token-command';
 import { Command } from 'commander';
-import { prepareFileAttachment } from './attach-file.js';
 import { shutdownDaemonOtel } from './backend/otel.js';
+import {
+  type ForegroundRunnerOptionsInput,
+  foregroundRunnerOptions,
+} from './cli-foreground-options.js';
+import {
+  buildOarWorkerRuntime,
+  createOarHostTools,
+  HostToolRejectedError,
+  type OarWorkerRuntimeOptions,
+  type OarWorkerRuntimeWiring,
+  type WorkerConnectorToolDescriptor,
+} from './cli-worker-tools.js';
 import {
   type DaemonConfig,
   type DaemonConfigInput,
   loadDaemonConfig,
   WorkspacesDirError,
 } from './config.js';
-import { createDesktopController } from './desktop/desktop-stream.js';
 import {
   clearLocalVncPassword,
   clearMacUnlockCredentials,
@@ -59,47 +48,20 @@ import {
   saveLocalVncPassword,
   saveMacUnlockCredentials,
 } from './desktop/mac-vnc-credentials.js';
+import { startDesktopHostServer } from './desktop-host/service.js';
 import { realDoctorEnv, runDoctorCommand } from './doctor.js';
-import { createDaemonLogger, type DaemonLogger } from './log.js';
-import { RunnerAccess } from './machine-credential.js';
+import { migrateLegacyRunnerWrapper } from './legacy-wrapper.js';
+import { createDaemonLogger } from './log.js';
 import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine-enroll.js';
-import {
-  connectOarMachineRunner,
-  type OarMachineRunnerOptions,
-  type OarRunnerRelease,
-  type OarRunnerSelfUpdateControls,
-} from './machine-oar-runner.js';
-import {
-  createMachineToolService,
-  type MachineToolService,
-  type MachineToolServiceOptions,
-} from './machine-tools/service.js';
+import { connectOarMachineRunner, type OarMachineRunnerOptions } from './machine-oar-runner.js';
 import { runStdioMcpProxyCli } from './mcp-proxy-cli.js';
 import { browseLanCairnHosts } from './mdns-discovery.js';
-import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { applyServiceEnv, realServiceHost } from './runner-service.js';
-import {
-  buildHelperHostTools,
-  HelperCrewManager,
-  type HelperOptionItem,
-} from './runtime/oar/helper-crew.js';
-import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
-import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
-import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
-import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
-import {
-  createOarRuntimeClientFor,
-  type OarWorkerAdapterOptions,
-  type OarWorkerHostToolsBridgeOptions,
-  runOarWorkerSession,
-} from './runtime/oar/worker-adapter.js';
 import {
   classifyRunnerInstall,
-  createRunnerSelfUpdater,
-  type RunnerSelfUpdater,
   readRunnerReleaseVersion,
   readSelfUpdateState,
 } from './self-update.js';
@@ -130,6 +92,8 @@ import {
   startRunner,
   stopRunner,
 } from './supervisor.js';
+import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './transcribe/speech-worker.js';
+import { OUTSIDE_USAGE_COMMAND, runOutsideUsageScan } from './usage/outside-usage-process.js';
 import { DAEMON_VERSION } from './version.js';
 import {
   activateWebTools,
@@ -171,660 +135,19 @@ function passthroughArgv(opts: StartOptions): string[] {
   return argv;
 }
 
-export interface OarWorkerRuntimeOptions {
-  /** Runner home; the host-tools socket directory is created beneath it. */
-  readonly home: string;
-  /** Executable the runtime spawns for the credential-free `mcp-bridge` entry. */
-  readonly runnerCommand: string;
-  /** Arguments before the fixed `--socket <path>` pair; defaults to `["mcp-bridge"]`. */
-  readonly runnerArgs?: readonly string[];
-  /** Tools the runner hosts on the private socket; empty until worker host tools land. */
-  readonly tools?: readonly HostToolDefinition[];
-  /** Session-bound host-tool factory; preferred when a tool depends on the dispatched cwd. */
-  readonly createTools?: OarWorkerHostToolsBridgeOptions['createTools'];
-  readonly fetchCredential?: FetchOarWorkerCredential;
-  readonly resolveRuntimeEnv?: OarWorkerAdapterOptions['resolveRuntimeEnv'];
-  /** Runner-local per-vendor account manager; supplies account dir env and strips ambient claude API keys. */
-  readonly accounts?: RunnerAccountsManager;
-  /** The machine's ACP runtime (`<home>/acp.json`); defaults to the one reading this home. */
-  readonly acpRuntime?: Parameters<typeof createAcpOarClient>[0];
-}
-
-export interface OarWorkerRuntimeWiring {
-  readonly runSession: typeof runOarWorkerSession;
-  readonly adapter: Omit<OarWorkerAdapterOptions, 'append' | 'reportStatus'>;
-}
-
-/**
- * The worker wiring the foreground runner hands to `connectOarMachineRunner`: a live
- * adapter that runs `runOarWorkerSession`, opens a credential-free host-tools bridge, and
- * restores each session's durable lifecycle from the runner home. Returning the exact stream
- * options it consumes keeps the CLI from silently dropping `worker.adapter` or its lifecycle.
- */
-export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWorkerRuntimeWiring {
-  const resolveRuntimeEnv =
-    options.resolveRuntimeEnv ??
-    (options.fetchCredential !== undefined
-      ? createRuntimeEnvResolver({
-          home: options.home,
-          fetchCredential: options.fetchCredential,
-          ...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
-        })
-      : undefined);
-  const acpClient = createAcpOarClient(options.acpRuntime ?? createHomeAcpRuntime(options.home));
-  const fetchCredential = options.fetchCredential;
-  const resolveStdioMcpServers: OarWorkerAdapterOptions['resolveStdioMcpServers'] =
-    fetchCredential !== undefined
-      ? async ({ sessionId, runEpoch }) => {
-          try {
-            const cred = await fetchCredential({
-              sessionId,
-              runEpoch,
-              requestId: randomUUID(),
-            });
-            return cred.stdioMcpServers ?? [];
-          } catch {
-            return [];
-          }
-        }
-      : undefined;
-  return {
-    runSession: runOarWorkerSession,
-    adapter: {
-      createClient: (runtime) => createOarRuntimeClientFor(runtime, { acpClient }),
-      lifecycle: productionOarLifecycleOptions(options.home),
-      ...(resolveRuntimeEnv !== undefined ? { resolveRuntimeEnv } : {}),
-      ...(resolveStdioMcpServers !== undefined ? { resolveStdioMcpServers } : {}),
-      hostToolsBridge: {
-        directory: join(options.home, 'oar', 'host-tools'),
-        tools: options.tools ?? [],
-        ...(options.createTools !== undefined ? { createTools: options.createTools } : {}),
-        runnerCommand: options.runnerCommand,
-        ...(options.runnerArgs !== undefined ? { runnerArgs: options.runnerArgs } : {}),
-      },
-    },
-  };
-}
-
-function resolveTsxLoaderArgs(resolvedCli: string): string[] {
-  try {
-    return ['--import', pathToFileURL(createTsxRequire(resolvedCli).resolve('tsx')).href];
-  } catch {
-    return ['--import', 'tsx'];
-  }
-}
-
-function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] {
-  const resolvedCli = resolve(cliPath);
-  return resolvedCli.endsWith('.ts')
-    ? [...resolveTsxLoaderArgs(resolvedCli), resolvedCli, ...rest]
-    : [resolvedCli, ...rest];
-}
-
-function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {
-  const cliPath = process.argv[1];
-  if (cliPath !== undefined && cliPath !== '') {
-    return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
-  }
-  return { command: BRAND.cliCommandName, args: ['mcp-bridge'] };
-}
-
-interface WorkerToolTransport {
-  post<T>(path: string, body: unknown): Promise<T>;
-}
-
-/** A machine-authenticated host-tool request the server refused; `code` is its typed reason. */
-export class HostToolRejectedError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string | undefined,
-    detail: string,
-  ) {
-    super(
-      `host tool request failed (${status})${code !== undefined ? ` ${code}` : ''}: ${detail.slice(0, 500)}`,
-    );
-    this.name = 'HostToolRejectedError';
-  }
-}
-
-function rejectionCodeOf(detail: string): string | undefined {
-  try {
-    const parsed = JSON.parse(detail) as { code?: unknown };
-    return typeof parsed.code === 'string' && parsed.code !== '' ? parsed.code : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Machine-authenticated transport for the worker host tools. Device-key runners mint a short-lived
- * token through `RunnerAccess`; pairing-token runners keep using the stored machine token.
- */
-function workerToolTransport(
-  config: DaemonConfig,
-  paths: StatePaths,
-  fetchBase: typeof fetch = fetch,
-): WorkerToolTransport {
-  let access: RunnerAccess | undefined;
-  return {
-    async post<T>(path: string, body: unknown): Promise<T> {
-      const machine = loadMachineJson(paths);
-      if (machine === null) throw new Error('the runner is not enrolled; host tools cannot post');
-      const key = readDeviceKey(paths.home);
-      let token = machine.token ?? '';
-      let fetchImpl: typeof fetch = fetchBase;
-      if (key !== undefined) {
-        access ??= new RunnerAccess({
-          origin: config.serverUrl,
-          machineId: machine.machineId,
-          key,
-          fetchImpl: fetchBase,
-        });
-        token = access.bearerHint();
-        fetchImpl = access.fetch(fetchBase);
-      }
-      const response = await fetchImpl(new URL(path, config.serverUrl), {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(body),
-      });
-      if (!response.ok) {
-        const detail = await response.text().catch(() => '');
-        throw new HostToolRejectedError(response.status, rejectionCodeOf(detail), detail);
-      }
-      return (await response.json()) as T;
-    },
-  };
-}
-
-export interface WorkerConnectorToolDescriptor {
-  name: string;
-  description?: string;
-  inputSchema: Readonly<Record<string, unknown>>;
-  annotations?: Record<string, unknown>;
-}
-
-/** The core Worker HostTools mounted on the runner-private OAR host-tools bridge. */
-export function createOarHostTools(
-  config: DaemonConfig,
-  paths: StatePaths,
-  worker: {
-    cwd: string;
-    sessionId: string;
-    runEpoch: () => number;
-    isClosed: () => boolean;
-    onSessionClosed: () => void;
-  },
-  machineTools?: MachineToolService,
-  options?: {
-    connectorTools?: readonly WorkerConnectorToolDescriptor[];
-    helperCrew?: HelperCrewManager;
-  },
-): readonly HostToolDefinition[] {
-  const transport = workerToolTransport(config, paths);
-  const sessionBinding = () => ({ sessionId: worker.sessionId, runEpoch: worker.runEpoch() });
-  const requestIdOf = (args: Readonly<Record<string, unknown>>): string =>
-    typeof args.requestId === 'string' && args.requestId.trim() !== ''
-      ? args.requestId
-      : randomUUID();
-  const guard = (tool: HostToolDefinition): HostToolDefinition => ({
-    ...tool,
-    invoke: async (args) => {
-      if (worker.isClosed()) throw new Error('this session is closed');
-      try {
-        return await tool.invoke(args);
-      } catch (error) {
-        if (error instanceof HostToolRejectedError && isOarSessionCloseRejection(error)) {
-          worker.onSessionClosed();
-          throw new Error('this session is closed');
-        }
-        throw error;
-      }
-    },
-  });
-  const coreTools: HostToolDefinition[] = [
-    {
-      name: 'ask_user',
-      alwaysLoad: true,
-      description:
-        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
-      inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
-      invoke: async (args) => {
-        const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
-        const result = await transport.post<{
-          answer?: string;
-          cancelled?: boolean;
-          parked?: boolean;
-          reason?: string;
-        }>('/api/machine/oar/questions', {
-          ...sessionBinding(),
-          requestId: requestIdOf(args),
-          questions,
-        });
-        if (result.parked === true) {
-          return result.reason ?? OAR_WORKER_ASK_PARKED_REASON;
-        }
-        if (result.cancelled === true) return 'The owner cancelled this question.';
-        return result.answer ?? '';
-      },
-    },
-    {
-      name: 'request_approval',
-      alwaysLoad: true,
-      description: 'Ask the owner to approve a sensitive action; delivered as a Needs You card.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          text: { type: 'string', minLength: 1 },
-          type: { type: 'string', minLength: 1 },
-          requestId: { type: 'string', minLength: 1 },
-        },
-        required: [],
-      },
-      invoke: async (args) => {
-        const result = await transport.post<{ approved: boolean }>('/api/machine/oar/approvals', {
-          ...sessionBinding(),
-          requestId: requestIdOf(args),
-          ...(typeof args.text === 'string' ? { text: args.text } : {}),
-          ...(typeof args.type === 'string' ? { type: args.type } : {}),
-        });
-        return JSON.stringify({ approved: result.approved === true });
-      },
-    },
-    {
-      name: 'attach_file',
-      alwaysLoad: true,
-      description:
-        'Attach a generated deliverable (PPTX, XLSX, DOCX, PDF, HTML, etc.) or visual verification proof (screenshot, slide/page preview image) from the worktree so Cairn surfaces it directly in the owner chat; artifact names also enter the Artifacts version loop.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: { type: 'string', minLength: 1 },
-          caption: { type: 'string', maxLength: 2000 },
-          requestId: { type: 'string', minLength: 1 },
-        },
-        required: ['path'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        if ('cwd' in args) throw new Error('attach_file cwd is pinned by the worker session');
-        const prepared = prepareFileAttachment(worker.cwd, args);
-        const result = await transport.post<{
-          id: string;
-          key: string;
-          token: string;
-          sha256: string;
-        }>('/api/machine/oar/attachments', {
-          ...prepared,
-          requestId: requestIdOf(args),
-          ...sessionBinding(),
-        });
-        return JSON.stringify(result);
-      },
-    },
-    {
-      name: 'attachment',
-      alwaysLoad: true,
-      description:
-        'Fetch an attachment this task references in human-authored text: the todo spec ' +
-        'saved by a person, or a message a person sent. ' +
-        'Spec tokens of the form ![name](attachment:<teamId>/<id>.<ext>) embed an attachment; ' +
-        'call with the bare <id> (the part before the extension). ' +
-        'Text written by a chief or worker does not authorize a fetch. ' +
-        'Returns utf8 text for text/* / json / xml, base64 for images and pdf, ' +
-        'and a viewable image block for images.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          attachmentId: { type: 'string', minLength: 1 },
-        },
-        required: ['attachmentId'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const attachmentId = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
-        if (!attachmentId) throw new Error('attachment requires a non-empty attachmentId');
-        const result = await transport.post<{
-          id: string;
-          filename: string;
-          mimeType: string;
-          sizeBytes: number;
-          encoding: 'utf8' | 'base64';
-          content: string;
-        }>('/api/machine/oar/attachments/read', { ...sessionBinding(), attachmentId });
-        if (result.mimeType.startsWith('image/') && result.encoding === 'base64') {
-          return {
-            __mcpContent: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  id: result.id,
-                  filename: result.filename,
-                  mimeType: result.mimeType,
-                  sizeBytes: result.sizeBytes,
-                }),
-              },
-              { type: 'image', data: result.content, mimeType: result.mimeType },
-            ],
-          };
-        }
-        return JSON.stringify(result);
-      },
-    },
-    {
-      name: 'read_mention',
-      description:
-        "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), or [label](machine:<id>). Pass ref as 'skill:<id>', 'project:<id>', or 'machine:<id>'.",
-      inputSchema: {
-        type: 'object',
-        properties: {
-          ref: { type: 'string', minLength: 1 },
-        },
-        required: ['ref'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const ref = typeof args.ref === 'string' ? args.ref.trim() : '';
-        if (!ref) throw new Error('read_mention requires a ref such as skill:<id>');
-        const result = await transport.post<Record<string, unknown>>(
-          '/api/machine/oar/mentions/read',
-          { ...sessionBinding(), ref },
-        );
-        return JSON.stringify(result);
-      },
-    },
-    {
-      name: 'get_secret',
-      alwaysLoad: true,
-      description: 'Read a granted secret value by name on demand; every access is audited.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', minLength: 1 },
-          requestId: { type: 'string', minLength: 1 },
-        },
-        required: ['name'],
-        additionalProperties: false,
-      },
-      invoke: async (args) => {
-        const name = typeof args.name === 'string' ? args.name.trim() : '';
-        if (!name) throw new Error('get_secret requires a non-empty secret name');
-        const result = await transport.post<{ name: string; value: string }>(
-          '/api/machine/oar/secrets',
-          { ...sessionBinding(), requestId: requestIdOf(args), name },
-        );
-        return JSON.stringify(result);
-      },
-    },
-  ];
-  const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
-    name: tool.name,
-    ...(tool.description !== undefined ? { description: tool.description } : {}),
-    inputSchema: tool.inputSchema,
-    ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
-    invoke: async (args) => {
-      const result = await transport.post<{ output: string }>('/api/machine/oar/connectors/call', {
-        ...sessionBinding(),
-        requestId: requestIdOf(args),
-        toolName: tool.name,
-        arguments: args,
-      });
-      return result.output;
-    },
-  }));
-  const machineHostTools =
-    machineTools === undefined
-      ? []
-      : machineTools.hostTools({
-          scopeKey: `browser:worker-${worker.sessionId}`,
-          signal: new AbortController().signal,
-        });
-  const helperTools =
-    options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);
-  return [...coreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
-}
-
-export interface ForegroundRunnerOptionsInput {
-  readonly config: DaemonConfig;
-  readonly paths: StatePaths;
-  readonly logger: DaemonLogger;
-  readonly signal: AbortSignal;
-  readonly probeCapabilities?: OarMachineRunnerOptions['probeCapabilities'];
-  readonly fetchImpl?: typeof fetch;
-  /** The desktop app owns this runner's binary; the runner never updates itself. */
-  readonly managedByDesktop?: boolean;
-  readonly machineToolsOptions?: Partial<
-    Omit<MachineToolServiceOptions, 'serverUrl' | 'profilesRoot'>
-  >;
-}
-
-const MANAGED_BY_DESKTOP_REPORT: RunnerAutoUpdateReport = {
-  supported: false,
-  state: 'unsupported',
-  reason: 'managed-by-desktop',
+export {
+  buildOarWorkerRuntime,
+  createOarHostTools,
+  type ForegroundRunnerOptionsInput,
+  foregroundRunnerOptions,
+  HostToolRejectedError,
+  type OarWorkerRuntimeOptions,
+  type OarWorkerRuntimeWiring,
+  type WorkerConnectorToolDescriptor,
 };
 
-function runnerRelease(updater: RunnerSelfUpdater | null): OarRunnerRelease {
-  return {
-    version: readRunnerReleaseVersion(),
-    autoUpdate: () => (updater === null ? MANAGED_BY_DESKTOP_REPORT : updater.report()),
-  };
-}
-
-function optionalNonNegativeMs(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw.trim() === '') return undefined;
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
-}
-
-/** Builds the foreground machine-runner options, including the live OAR worker wiring. */
-export function foregroundRunnerOptions(
-  input: ForegroundRunnerOptionsInput,
-): OarMachineRunnerOptions {
-  const runner = hostToolsRunnerCommand();
-  let isIdleImpl = () => true;
-  let pauseClaimsImpl = () => {};
-  let resumeClaimsImpl = () => {};
-  let exitForSwapImpl = (_code: number) => {};
-  let onStateChangeImpl = () => {};
-  let onDesktopChangeImpl = () => {};
-  const desktop = createDesktopController({
-    cairnHome: input.paths.home,
-    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
-    log: (line) => input.logger.machine(line),
-    onStateChange: () => {
-      onStateChangeImpl();
-      onDesktopChangeImpl();
-    },
-  });
-  const machineTools = createMachineToolService({
-    serverUrl: input.config.serverUrl,
-    profilesRoot: join(input.paths.home, 'browser-profiles'),
-    cairnHome: input.paths.home,
-    log: (line) => input.logger.machine(line),
-    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
-    resolveDesktop: () => desktop.resolveToolDriver(),
-    mcpClient: desktop.mcpClient,
-    ...input.machineToolsOptions,
-  });
-  const managed = input.managedByDesktop === true;
-  const probationMs = optionalNonNegativeMs(process.env.CAIRN_SELF_UPDATE_PROBATION_MS);
-  const updater = managed
-    ? null
-    : createRunnerSelfUpdater({
-        cairnHome: input.paths.home,
-        currentVersion: readRunnerReleaseVersion(),
-        isIdle: () => isIdleImpl(),
-        pauseClaims: () => pauseClaimsImpl(),
-        resumeClaims: () => resumeClaimsImpl(),
-        exitForSwap: (code) => exitForSwapImpl(code),
-        onStateChange: () => onStateChangeImpl(),
-        log: (line) => input.logger.machine(line),
-        ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
-        ...(probationMs !== undefined ? { probationMs } : {}),
-      });
-  const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
-  const acpRuntime = createHomeAcpRuntime(input.paths.home);
-  const accounts = new RunnerAccountsManager({
-    home: input.paths.home,
-    log: (line) => input.logger.machine(line),
-    ...(input.probeCapabilities !== undefined ? { disableHostProbes: true } : {}),
-  });
-  return {
-    config: input.config,
-    paths: input.paths,
-    logger: input.logger,
-    signal: input.signal,
-    release: runnerRelease(updater),
-    ...(updater !== null
-      ? {
-          selfUpdate: {
-            updater,
-            wireControls(control: OarRunnerSelfUpdateControls) {
-              isIdleImpl = control.isIdle;
-              pauseClaimsImpl = control.pauseClaims;
-              resumeClaimsImpl = control.resumeClaims;
-              exitForSwapImpl = control.exitForSwap;
-              onStateChangeImpl = control.onStateChange;
-            },
-          },
-        }
-      : {}),
-    probeCapabilities:
-      input.probeCapabilities ??
-      createOarPresenceCapabilitiesCollector({
-        signal: input.signal,
-        acp: acpRuntime,
-        envForRuntime: (runtimeId) => {
-          const vendor = runtimeId === 'claude-code' ? 'claude' : runtimeId;
-          return isRunnerAccountVendor(vendor) ? accounts.resolveProbeEnv(vendor) : undefined;
-        },
-        probeRuntimes: () =>
-          probeAllManagedRuntimes({
-            timeoutMs: defaultRuntimeProbeTimeoutMs(),
-            includeModels: true,
-            envForRuntime: (runtimeId) =>
-              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
-          }),
-        onRuntimesUpdate: () => {
-          onDesktopChangeImpl();
-        },
-      }),
-    machineTools,
-    desktop,
-    bindDesktopStateChange(onChange) {
-      onDesktopChangeImpl = onChange;
-    },
-    accounts,
-    fetchCredential: async (request) =>
-      machineOarWorkerCredentialResponseSchema.parse(
-        await credentialTransport.post('/api/machine/oar/credential', request),
-      ),
-    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
-    worker: buildOarWorkerRuntime({
-      home: input.paths.home,
-      accounts,
-      acpRuntime,
-      runnerCommand: runner.command,
-      runnerArgs: runner.args,
-      fetchCredential: async (request) =>
-        machineOarWorkerCredentialResponseSchema.parse(
-          await credentialTransport.post('/api/machine/oar/credential', request),
-        ),
-      createTools: async (worker, live) => {
-        let connectorTools: WorkerConnectorToolDescriptor[] = [];
-        try {
-          const listed = await credentialTransport.post<{
-            tools?: WorkerConnectorToolDescriptor[];
-          }>('/api/machine/oar/connectors', {
-            sessionId: worker.sessionId,
-            runEpoch: live.runEpoch(),
-          });
-          connectorTools = Array.isArray(listed.tools) ? listed.tools : [];
-        } catch {
-          // Best-effort: missing/older server, not enrolled, or transient fetch failure.
-          // Core host tools must still mount.
-          connectorTools = [];
-        }
-        const helpersEnabled = worker.helperPolicy !== 'none';
-        let helperCrew: HelperCrewManager | undefined;
-        if (helpersEnabled) {
-          const runtimesRegistry = createOarHarnessRegistry();
-          helperCrew = new HelperCrewManager({
-            parentSessionId: worker.sessionId,
-            parentCwd: worker.cwd,
-            subagentsOptions: {
-              cwd: worker.cwd,
-              runtimes: runtimesRegistry,
-            },
-            envForRuntime: (runtimeId) =>
-              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
-            listOptions: async (): Promise<readonly HelperOptionItem[]> => {
-              try {
-                const probed = await probeAllManagedRuntimes({
-                  timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
-                  includeModels: true,
-                  envForRuntime: (runtimeId) =>
-                    isRunnerAccountVendor(runtimeId)
-                      ? accounts.resolveProbeEnv(runtimeId)
-                      : undefined,
-                });
-                return probed
-                  .filter((entry) => entry.installState === 'available')
-                  .map((entry) => ({
-                    runtime: entry.runtime,
-                    available: entry.authState !== 'logged_out',
-                    ...(entry.models !== undefined && entry.models.length > 0
-                      ? { models: entry.models.map((m) => m.id) }
-                      : {}),
-                  }));
-              } catch {
-                return [];
-              }
-            },
-            admitHelper: () => {
-              if (live.isClosed()) {
-                return {
-                  allowed: false,
-                  code: 'session_closed',
-                  reason: 'Parent worker session is closed.',
-                };
-              }
-              return { allowed: true };
-            },
-          });
-          live.onDispose?.(() => helperCrew?.closeAll());
-        }
-        const onSessionClosed = () => {
-          void helperCrew?.closeAll();
-          live.onSessionClosed();
-        };
-        return createOarHostTools(
-          input.config,
-          input.paths,
-          {
-            cwd: worker.cwd,
-            sessionId: worker.sessionId,
-            runEpoch: live.runEpoch,
-            isClosed: live.isClosed,
-            onSessionClosed,
-          },
-          machineTools,
-          {
-            connectorTools,
-            ...(helperCrew !== undefined ? { helperCrew } : {}),
-          },
-        );
-      },
-    }),
-  };
-}
-
 function reportStarted(started: RunnerStart): void {
-  const cli = BRAND.cliCommandName;
+  const cli = BRAND.runnerCommandName;
   if (started.kind === 'failed') {
     process.stderr.write(
       `Could not start ${started.noun} ${started.unit}: ${started.detail}\nSee ${started.logsHint}.\n`,
@@ -872,13 +195,13 @@ function reportStopped(result: Awaited<ReturnType<typeof stopRunner>>): void {
   const { service, noun } = result;
   if (service?.kind === 'removed' && !service.own) {
     process.stdout.write(
-      `Stopped and disabled your ${noun} ${service.unit}; ${BRAND.cliCommandName} left its file in place.\n`,
+      `Stopped and disabled your ${noun} ${service.unit}; ${BRAND.runnerCommandName} left its file in place.\n`,
     );
     return;
   }
   if (service?.kind === 'removed') {
     process.stdout.write(
-      `Stopped. It stays off, also after a reboot, until you run \`${BRAND.cliCommandName} start\`.\n`,
+      `Stopped. It stays off, also after a reboot, until you run \`${BRAND.runnerCommandName} start\`.\n`,
     );
     return;
   }
@@ -898,7 +221,7 @@ function serviceStatusLine(home: string): string | null {
   if (manager === null) return null;
   const status = manager.status(host, home);
   if (status.kind === 'none') {
-    return `Service: none; this Runner does not come back after a reboot until you run \`${BRAND.cliCommandName} start\``;
+    return `Service: none; this Runner does not come back after a reboot until you run \`${BRAND.runnerCommandName} start\``;
   }
   if (status.kind === 'unavailable') return `Service: ${status.unit} (service manager unreachable)`;
   if (status.active === 'failed') {
@@ -949,7 +272,7 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
     return;
   }
   try {
-    process.env.CAIRN_HOME = config.home;
+    process.env[ENV_VARS.home] = config.home;
     activateWebTools(config.home);
     const stopController = new AbortController();
     let stopSignal = () => stopController.abort();
@@ -1032,8 +355,8 @@ const RUNNER_LOCK_WAIT_MS = 45_000;
 export function buildProgram(): Command {
   const program = new Command();
   program
-    .name(BRAND.cliCommandName)
-    .description('cairn executor daemon (02 §5.1 command face)')
+    .name(BRAND.runnerCommandName)
+    .description(`${BRAND.runnerCommandName} executor daemon (02 §5.1 command face)`)
     .version(DAEMON_VERSION, '-v, --version');
 
   program
@@ -1107,6 +430,20 @@ export function buildProgram(): Command {
     .requiredOption('--socket <path>', 'runner host-tools Unix socket path')
     .action(async (opts: { socket: string }) => {
       await runStdioMcpBridge({ socketPath: opts.socket });
+    });
+
+  program
+    .command(SPEECH_WORKER_COMMAND, { hidden: true })
+    .argument('<engine>')
+    .argument('<model>')
+    .action((engine: string, model: string) => runSpeechWorker(engine, model));
+
+  program
+    .command(OUTSIDE_USAGE_COMMAND, { hidden: true })
+    .requiredOption('--since <ms>', 'count records from this time on', Number)
+    .option('--cairn-dir <path...>', 'directories whose runs Cairn already counts')
+    .action(async (opts: { since: number; cairnDir?: string[] }) => {
+      await runOutsideUsageScan({ since: opts.since, cairnDirs: opts.cairnDir ?? [] });
     });
 
   program
@@ -1212,7 +549,7 @@ export function buildProgram(): Command {
         const pending = readPendingApproval(paths);
         if (pending !== null) {
           const suffix = pending.name !== undefined ? machineNameSuffix(pending.name) : '';
-          process.stdout.write(`Approve this machine in a browser: ${pending.url}${suffix}\n`);
+          process.stdout.write(`Approve this machine in Cairn: ${pending.url}${suffix}\n`);
           if (pending.code !== undefined) {
             process.stdout.write(`Approval code: ${pending.code}\n`);
           }
@@ -1233,7 +570,7 @@ export function buildProgram(): Command {
     .option('--rotate', 'write a new token to the token file ($CAIRN_HOME/token)')
     .action((opts: { rotate?: boolean }) => {
       const code = runTokenCommand(
-        { rotate: opts.rotate === true },
+        { rotate: opts.rotate === true, command: BRAND.runnerCommandName },
         { env: process.env, writeOut: (text) => process.stdout.write(text) },
       );
       if (code !== 0) process.exitCode = code;
@@ -1246,6 +583,7 @@ export function buildProgram(): Command {
       const code = runPasswordCommand({
         env: process.env,
         writeOut: (text) => process.stdout.write(text),
+        command: BRAND.runnerCommandName,
       });
       if (code !== 0) process.exitCode = code;
     });
@@ -1328,6 +666,7 @@ export function buildProgram(): Command {
     .argument('[args...]', 'Local API subcommand and arguments')
     .action(async (args: string[]) => {
       const code = await runLocalApiCommand(args, {
+        command: BRAND.runnerCommandName,
         env: process.env,
         writeOut: (text) => process.stdout.write(text),
         writeErr: (text) => process.stderr.write(text),
@@ -1389,7 +728,7 @@ export function buildProgram(): Command {
       process.stdout.write(`Agent Reach: ${agentReachEnabled(home) ? 'enabled' : 'disabled'}\n`);
       if (opts.enable)
         process.stdout.write(
-          'Restart the Runner. Then run cairn web-tools agent-reach doctor; add only the channel you need with cairn web-tools agent-reach add <channel> and follow its setup/login instructions. No channel is logged in automatically.\n',
+          `Restart the Runner. Then run ${BRAND.runnerCommandName} web-tools agent-reach doctor; add only the channel you need with ${BRAND.runnerCommandName} web-tools agent-reach add <channel> and follow its setup/login instructions. No channel is logged in automatically.\n`,
         );
       if (opts.disable)
         process.stdout.write(
@@ -1418,6 +757,31 @@ export function buildProgram(): Command {
       for (const host of hosts) {
         const ver = host.version ? ` v${host.version}` : '';
         process.stdout.write(`${host.hostName}  ${host.url}${ver}  (${host.instanceId})\n`);
+      }
+    });
+
+  program
+    .command('desktop-host', { hidden: true })
+    .description('Start the authenticated loopback desktop host control service for native clients')
+    .option('--no-boot', 'Do not auto-boot the active host on startup')
+    .option('--local', "Run this computer's own server and runner, whichever host is active")
+    .action(async (opts: { boot?: boolean; local?: boolean }) => {
+      const handle = await startDesktopHostServer({
+        autoBoot: opts.boot !== false,
+        localOnly: opts.local === true,
+      });
+      process.stdout.write(
+        `${JSON.stringify({ event: 'ready', url: handle.url, port: handle.port, token: handle.token })}\n`,
+      );
+      const shutdown = async () => {
+        await handle.close();
+        process.exit(0);
+      };
+      process.once('SIGINT', () => void shutdown());
+      process.once('SIGTERM', () => void shutdown());
+      const parentPid = parentPidFromEnv(process.env);
+      if (parentPid !== null) {
+        watchParentProcess({ pid: parentPid, onDead: () => void shutdown() });
       }
     });
 
@@ -1468,6 +832,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     return;
   }
   assertNoTokenInArgv(argv.slice(2));
+  migrateLegacyRunnerWrapper();
   if (
     process.env[BOOTSTRAP_ENV.role] === BOOTSTRAP_SUPERVISOR_ROLE &&
     process.env.CAIRN_SELF_UPDATE_CHILD !== '1'
@@ -1542,7 +907,7 @@ async function printEnrollmentUrl(
   );
   if (pending !== null) {
     process.stdout.write(
-      `Approve this machine in a browser: ${pending.url}${machineNameSuffix(name)}\n`,
+      `Approve this machine in Cairn: ${pending.url}${machineNameSuffix(name)}\n`,
     );
     if (pending.code !== undefined) {
       process.stdout.write(`Or enter approval code ${pending.code} in Add Runner.\n`);
@@ -1551,6 +916,6 @@ async function printEnrollmentUrl(
   }
   if (loadMachineJson(paths) !== null) return;
   process.stdout.write(
-    `Waiting for enrollment link; run \`${BRAND.cliCommandName} logs\` or \`${BRAND.cliCommandName} status\` in a few seconds to view the approval link and code.\n`,
+    `Waiting for enrollment link; run \`${BRAND.runnerCommandName} logs\` or \`${BRAND.runnerCommandName} status\` in a few seconds to view the approval link and code.\n`,
   );
 }

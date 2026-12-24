@@ -1,9 +1,13 @@
 ---
+import { MONITOR, renderAgents, renderCommunity } from '../lib/agents.mjs';
+import { renderPartials, renderProduct } from '../lib/product.mjs';
+import { manual } from '../lib/manual.mjs';
 import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
-import tokens from '../../../apps/web/src/styles/shadcn.css?raw';
+import tokens from '../../../packages/shared/src/styles/tokens.css?raw';
 import homeTemplate from './home-template.html?raw';
 import { fetchDesktopPackages, renderPackagesHtml } from '../lib/desktop-releases.mjs';
+import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
 import type { Lang } from './copy';
 
 interface Props {
@@ -12,33 +16,53 @@ interface Props {
 
 const { lang } = Astro.props;
 const zh = lang === 'zh';
-const site = 'https://cairn.xmon.me';
+const site = siteConfig.siteUrl;
 const home = zh ? '/zh-cn/' : '/';
 const canonical = `${site}${home}`;
 const meta = zh
   ? {
       htmlLang: 'zh-CN',
-      title: 'Cairn · 一个助手，调度所有 AI。',
+      title: 'Cairn · 一个助手，调度所有 agents。',
       description:
-        'Cairn 是开源的个人 AI 助手，用你已有的订阅和电脑处理开发与日常任务。通过微信或 Slack 跟进进度，自己决定何时合并或发送。',
+        'Cairn 是开源的个人 AI 助手，用你已有的订阅和电脑处理开发与日常任务。改动由你看过，再决定何时合并或发送。',
     }
   : {
       htmlLang: 'en',
       title: 'Cairn — One assistant. All your agents.',
       description:
-        'Coordinate your agents with the subscriptions and computers you already have. Follow up through WeChat or Slack. Open source and self-hosted.',
+        'Coordinate your agents with the subscriptions and computers you already have. Review every change before it ships. Open source and self-hosted.',
     };
 const desktopPackages = await fetchDesktopPackages();
 const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
 if (!packagesPattern.test(homeTemplate)) {
   throw new Error('home-template.html is missing the #packages container');
 }
-const renderedHome = homeTemplate
+const partials = renderPartials();
+const slots = {
+  '<div class="product-window"></div>': renderProduct(zh),
+  ...Object.fromEntries(
+    Object.entries(partials).map(([name, html]) => [
+      `<div class="scene-slot" data-scene="${name}"></div>`,
+      html,
+    ]),
+  ),
+  '<div class="agent-directory"></div>': renderAgents(),
+  '<span class="agent-monitor"></span>': MONITOR,
+  '<span class="agent-community"></span>': renderCommunity(zh),
+};
+const filledTemplate = Object.entries(slots).reduce((page, [slot, html]) => {
+  if (!page.includes(slot)) throw new Error(`home-template.html is missing ${slot}`);
+  return page.replace(slot, () => html);
+}, homeTemplate);
+const renderedHome = filledTemplate
   .replace(packagesPattern, renderPackagesHtml(desktopPackages))
   .replace(
     /href="([^"]+)" data-cn="([^"]+)"/g,
     (_, english, chinese) => `href="${zh ? chinese : english}"`,
   );
+const [beforeDirectory, afterDirectory] = renderedHome.split('<div class="manual-directory"></div>');
+if (!afterDirectory) throw new Error('Missing the homepage documentation directory');
+const { homeGroups, index: guideIndex } = manual(lang);
 const jsonLd = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -54,7 +78,7 @@ const jsonLd = JSON.stringify({
 ---
 
 <!doctype html>
-<html lang={meta.htmlLang} class="light" data-type="d" data-art="a" data-ink="mono" data-scroll="local">
+<html lang={meta.htmlLang} class="light" data-scroll="local">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -84,8 +108,23 @@ const jsonLd = JSON.stringify({
     <script is:inline define:vars={{ lang }}>
       (() => {
         const requested = new URLSearchParams(location.search);
-        const theme = requested.get('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        const queryTheme = requested.get('theme');
+        let storedTheme = null;
+        try {
+          storedTheme = localStorage.getItem('starlight-theme');
+        } catch {}
+        const validStored = storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : null;
+        const theme =
+          queryTheme === 'light' || queryTheme === 'dark'
+            ? queryTheme
+            : (validStored ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+        if (queryTheme === 'light' || queryTheme === 'dark') {
+          try {
+            localStorage.setItem('starlight-theme', queryTheme);
+          } catch {}
+        }
         document.documentElement.classList.toggle('light', theme === 'light');
+        document.documentElement.dataset.theme = theme;
         let langPref = null;
         try {
           langPref = localStorage.getItem('cairn-lang');
@@ -101,7 +140,20 @@ const jsonLd = JSON.stringify({
     </script>
   </head>
   <body id="top">
-    <Fragment set:html={renderedHome} />
-    <script is:inline src="/js/home.js" defer></script>
+    <Fragment set:html={beforeDirectory} />
+    <div class="guideTop">
+      <h2>{zh ? '使用文档' : 'Documentation'}</h2>
+      <a href={guideIndex.href}>{guideIndex.label} <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="guides">
+      {homeGroups.map(({ label, entries }) => (
+        <section>
+          <h3>{label}</h3>
+          {entries.map((entry) => <a href={entry.href}>{entry.label}</a>)}
+        </section>
+      ))}
+    </div>
+    <Fragment set:html={afterDirectory} />
+    <script src="../home/home.js"></script>
   </body>
 </html>

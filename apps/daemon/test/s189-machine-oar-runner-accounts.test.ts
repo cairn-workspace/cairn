@@ -1,6 +1,6 @@
 import type { MachineCapabilities } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { createCachedAccountProber } from '../src/machine-oar-runner.js';
+import { createCachedAccountProber } from '../src/machine-oar-runner/capabilities.js';
 
 describe('s189 machine-oar-runner cached account prober', () => {
   test('slow accounts.snapshot() does not trigger an infinite sendPresence loop', async () => {

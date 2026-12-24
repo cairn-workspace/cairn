@@ -57,13 +57,16 @@ import {
 import { createPreviewTokenBook } from './services/conversations/preview-tokens.js';
 import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
+import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {
   setCoordinatorCacheAudit,
+  setCoordinatorPrewarm,
   setCoordinatorWake,
 } from './services/coordinator/coordinator-context.js';
 import { coordinatorMachineDeps } from './services/coordinator/coordinator-machine-deps.js';
 import { closeQuestionsOwnerWrotePast } from './services/coordinator/coordinator-question-store.js';
+import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator-quota-resume.js';
 import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
 import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
 import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
@@ -98,14 +101,17 @@ import { MachineWakeHub } from './services/machines/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines/machines.js';
 import { manualShellsOf } from './services/machines/manual-shell-gateway.js';
 import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/machines/mdns.js';
+import { createMobileBridgeService } from './services/machines/mobile-bridge-service.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './services/machines/runner-bootstrap.js';
 import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from './services/machines/server-host-accounts.js';
+import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
 import {
   AUTODREAM_BACKGROUND_TICK_MS,
-  maybeRunAutoDreamForTeam,
+  createAutoDreamBackgroundTick,
+  maybeRunAutoDreamForTeamAsync,
 } from './services/memory/memory-autodream.js';
 import { migrateRowMemoryToFiles } from './services/memory/memory-migrate-files.js';
 import {
@@ -114,6 +120,7 @@ import {
 } from './services/memory/reflexion-holdout-prune.js';
 import { registerNotificationDelivery } from './services/notifications/notification-router.js';
 import { loadOrCreateVapidKeys } from './services/notifications/push.js';
+import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
 import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
 import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
 import { killInFlightPick } from './services/projects/fs-pick.js';
@@ -132,6 +139,7 @@ import {
 } from './services/system/server-version.js';
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/system/shutdown-sequence.js';
 import { fillSystemAvatar } from './services/system/system-avatar.js';
+import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { createHttpDrain } from './shutdown-http.js';
 import { startupMessage } from './startup-log.js';
 
@@ -247,6 +255,7 @@ runDataMigrationOnce(db, 'token-usage-cost-catalog-backfill', () => backfillToke
 runDataMigrationOnce(db, 'token-usage-cost-chief-and-oar-backfill', () =>
   backfillTokenUsageCost(db),
 );
+runDataMigrationOnce(db, 'oar-input-rebase-to-uncached', () => rebaseOarInputToUncached(db));
 const originsStamped = runDataMigrationOnce(db, 'transcript-origin-backfill', () =>
   backfillTranscriptOrigins(db),
 );
@@ -286,6 +295,11 @@ const infoReportsBackfilled = runDataMigrationOnce(db, 'info-report-design-versi
 );
 if ((infoReportsBackfilled ?? 0) > 0)
   logger.info({ versions: infoReportsBackfilled }, 'legacy info report versions backfilled');
+const replyDiagramsBackfilled = runDataMigrationOnce(db, 'reply-diagram-files-backfill', () =>
+  backfillReplyDiagrams({ db, attachmentsDir }),
+);
+if ((replyDiagramsBackfilled ?? 0) > 0)
+  logger.info({ diagrams: replyDiagramsBackfilled }, 'Coordinator reply diagrams became files');
 const githubFetch = refreshingGithubFetch(
   { db, box: secretBox, oauthClient: config.githubOauth },
   globalThis.fetch,
@@ -338,6 +352,7 @@ const serverAccounts = new ServerAccountsManager({
   hub,
   onAccountsChanged: () => {
     void ctx.oarCoordinatorSupervisor?.disposeAll();
+    sweepCoordinatorQuotaRetries({ db, hub, user: ctx.user }, Date.now());
   },
 });
 registerServerAccountsForDb(db, serverAccounts);
@@ -401,7 +416,6 @@ const ctx: AppContext = {
     timer.unref();
   },
   providerCredentialStateMachine,
-  webDir: config.webDir,
   runnerPackagesDir: config.runnerPackagesDir,
   webOrigin: config.webOrigin,
   trustedProxies: new Set(config.trustedProxies),
@@ -418,7 +432,6 @@ const ctx: AppContext = {
           issuer: config.clerkAuth.issuer,
           verify: createClerkVerifier(config.clerkAuth),
         },
-  mcpConfigPath: config.mcpConfigPath,
   logger,
 };
 const runnerBootstrap = createRunnerBootstrap({
@@ -487,7 +500,6 @@ adoptGithubConnectorGrants({ db, box: secretBox });
 void hydrateMissingConnectorTools({
   db,
   box: secretBox,
-  mcpConfigPath: config.mcpConfigPath,
   fetch: publicOAuthFetch,
   oauthFetch: publicOAuthFetch,
   oauthState: mcpOAuthState,
@@ -543,7 +555,6 @@ const coordinator = startCoordinator({
     attachmentsDir,
     skillsDir: config.skillsDir,
     dataDir: config.dataDir,
-    mcpConfigPath: config.mcpConfigPath,
     mcpOAuthState,
     convHub,
     githubFetch,
@@ -562,6 +573,7 @@ const coordinator = startCoordinator({
 ctx.oarCoordinatorSupervisor = coordinator.supervisor;
 isCoordThreadActive = (threadId) => coordinator.isThreadActive(threadId);
 setCoordinatorWake((threadId) => coordinator.wake(threadId));
+setCoordinatorPrewarm((threadId) => coordinator.prewarmThread(threadId));
 setCoordinatorCacheAudit((threadId) => coordinator.cacheAuditSnapshot(threadId));
 setCoordinatorSignal((threadId, kind) =>
   kind === 'steer' ? coordinator.signalSteer(threadId) : coordinator.signalStop(threadId),
@@ -636,6 +648,17 @@ const manualShells = manualShellsOf({
 });
 browserScreens.attach(server);
 manualShells.attach(server);
+const transcribeGateway = transcribeGatewayOf({
+  db,
+  machineHub,
+  secretBox,
+  trustedProxies: new Set(config.trustedProxies),
+});
+transcribeGateway.attach(server);
+const mobileBridge = createMobileBridgeService();
+const offMobileMachineDisconnect = machineHub.onDisconnect((machineId) => {
+  mobileBridge.closeMachineSessions(machineId);
+});
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -672,16 +695,20 @@ const skillUpdateWatch = setInterval(() => {
 }, SKILL_UPDATE_BACKGROUND_TICK_MS);
 skillUpdateWatch.unref();
 
-const autoDreamWatch = setInterval(() => {
-  try {
-    maybeRunAutoDreamForTeam({
+const autoDreamTick = createAutoDreamBackgroundTick(
+  () =>
+    maybeRunAutoDreamForTeamAsync({
       db: ctx.db,
       dataDir: ctx.dataDir,
       teamId: ctx.team.id,
-    });
-  } catch (error: unknown) {
+      resolveRunner: createCoordinatorAutoDreamResolver({ db: ctx.db, box: secretBox }),
+    }),
+  (error) => {
     logger.warn({ err: error }, 'autoDream background memory consolidation failed');
-  }
+  },
+);
+const autoDreamWatch = setInterval(() => {
+  void autoDreamTick();
 }, AUTODREAM_BACKGROUND_TICK_MS);
 autoDreamWatch.unref();
 
@@ -703,6 +730,9 @@ async function shutdown(): Promise<void> {
     release: () => {
       browserScreens.close();
       manualShells.close();
+      transcribeGateway.close();
+      offMobileMachineDisconnect();
+      mobileBridge.close();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },

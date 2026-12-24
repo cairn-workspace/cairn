@@ -14,7 +14,7 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
 import { wakeFacts } from '../src/services/coordinator/service.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
@@ -86,10 +86,9 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
         'use dispatch_task instead',
       );
     }
-    expect(describeTool('suggest_replies')).toMatch(/never before answering/);
     expect(describeTool('docs')).toMatch(/grant that repository to the Cairn GitHub App/);
     expect(describeTool('show_diff')).toMatch(/not call it just to deliver a file/);
-    expect(describeTool('attachment')).toMatch(/on its own separate line/);
+    expect(describeTool('read_attachment')).toMatch(/on its own separate line/);
   });
 
   test('repo work goes to dispatch_task and the reply follows the user language without preamble', () => {
@@ -140,6 +139,14 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
     );
     expect(text).toContain('无代码分支改动，未生成提交或 PR');
     expect(text).toContain('不要声称已修改代码、已提交或已合并');
+  });
+
+  test('a finished task whose owner fixed the deliverable shape is relayed as that deliverable, with no wrapper line', () => {
+    const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
+    expect(settle).toContain('回复就只是交付物本身');
+    expect(settle).toContain('第一个字符就是他规定的第一行');
+    expect(settle).toContain('不加任务链接、前言');
+    expect(settle.indexOf('回复就只是交付物本身')).toBeLessThan(settle.indexOf('像同事口头汇报'));
   });
 
   describe('settleWakePrompt delivery fact comes from the ship record', () => {

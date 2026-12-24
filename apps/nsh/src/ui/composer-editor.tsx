@@ -1,0 +1,157 @@
+import { signal, Text, View } from "nsh";
+import {
+  createRichEditor,
+  defineExtension,
+  first,
+  liftListItem,
+  RichEditor,
+  type RichEditorPastedFiles,
+  RichEditorPlugin,
+  type RichEditorSession,
+  type RichNodeViewProps,
+  splitListItem,
+  StarterKit,
+  suggestion,
+} from "nsh/base";
+import { composerDocText, composerTextDoc } from "../lib/composer-doc";
+import type { Mention } from "../lib/mentions";
+import { Icon } from "./icons";
+
+const LINE_PX = 22;
+const MAX_TEXT_PX = 220;
+const LIST_CLASS = "my-0 mb-2 gap-1 pl-7 last:mb-0";
+
+const LISTS_ONLY = StarterKit.configure({
+  blockquote: false,
+  bold: false,
+  code: false,
+  codeBlock: false,
+  hardBreak: false,
+  heading: false,
+  highlight: false,
+  horizontalRule: false,
+  image: false,
+  italic: false,
+  link: false,
+  strike: false,
+  taskItem: false,
+  taskList: false,
+  textAlign: false,
+  textStyle: false,
+  trailingNode: false,
+  typography: false,
+  underline: false,
+});
+
+export const SUGGESTION_KEYS = ["mention", "command"] as const;
+export type SuggestionKey = (typeof SUGGESTION_KEYS)[number];
+
+const LIST_KEYS = ["ArrowUp", "ArrowDown", "Enter", "Tab"];
+export const MENTION_ICONS: Record<Mention["kind"], string> = { project: "folder", skill: "layers", machine: "monitor", agent: "sparkles" };
+
+type MentionIcon = (mention: Mention) => string;
+
+function MentionChip(props: { view: RichNodeViewProps; icon: MentionIcon }) {
+  return (
+    <View
+      testID="composer-mention"
+      style={{ borderCurve: "continuous" }}
+      class={`h-[20px] flex-row items-center gap-1 rounded-[6px] px-1.5 ${props.view.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
+    >
+      <Icon name={props.icon(props.view.node.attrs as Mention)} size={12} tone="fg" />
+      <Text class="text-[13px] leading-[18px] text-foreground">{props.view.node.attrs.label}</Text>
+    </View>
+  );
+}
+
+const mentionNode = (icon: MentionIcon) => defineExtension({
+  name: "mention",
+  node: {
+    group: "inline",
+    inline: true,
+    atom: true,
+    selectable: false,
+    attrs: { kind: { default: "skill" }, id: { default: "" }, label: { default: "" } },
+  },
+  addNodeView: () => (view) => <MentionChip view={view} icon={icon} />,
+});
+
+export interface ComposerEditorSession {
+  editor: RichEditorSession;
+  text: () => string;
+  setText: (text: string) => void;
+  sync: () => void;
+}
+
+export function createComposerEditor(
+  onSubmit: () => void,
+  onUserChange?: (text: string) => void,
+  mentionIcon: MentionIcon = (mention) => MENTION_ICONS[mention.kind],
+  onQueue?: () => void,
+): ComposerEditorSession {
+  const text = signal("");
+  const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter", "Mod-Enter"], (key) =>
+    key === "Mod-Enter" ? (onQueue ?? onSubmit)() : onSubmit(),
+  );
+  submit.capturing = true;
+  const keys = defineExtension({
+    name: "composerKeys",
+    priority: 10_000,
+    addKeyboardShortcuts: () => ({
+      "Shift-Enter": first([splitListItem("listItem"), liftListItem("listItem"), { command: "splitBlock" }]),
+    }),
+    addProseMirrorPlugins: () => [
+      suggestion({ key: "mention", char: "@", anyPrefix: true, captureKeys: LIST_KEYS }),
+      suggestion({ key: "command", char: "/", startOfLine: true, captureKeys: LIST_KEYS }),
+      submit,
+    ],
+  });
+  const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode(mentionIcon)] });
+  let settingContent = false;
+  const syncDoc = () => {
+    const next = composerDocText(editor.doc);
+    text.set(next);
+    return next;
+  };
+  return {
+    editor,
+    text,
+    sync: () => {
+      const next = syncDoc();
+      if (!settingContent) onUserChange?.(next);
+    },
+    setText: (next) => {
+      settingContent = true;
+      try {
+        editor.setContent(composerTextDoc(next));
+        syncDoc();
+      } finally {
+        settingContent = false;
+      }
+    },
+  };
+}
+
+export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; minHeight?: number; class?: string; onPasteFiles: (paste: RichEditorPastedFiles) => void }) {
+  const contentHeight = signal(LINE_PX);
+  return (
+    <RichEditor
+      testID={props.testID}
+      editor={props.session.editor}
+      placeholder={props.placeholder}
+      accessibilityLabel="消息"
+      onChange={props.session.sync}
+      onPasteFiles={(e) => props.onPasteFiles(e.paste)}
+      onContentSizeChange={(e) => contentHeight.set(Math.ceil(e.contentSize.height))}
+      style={{ height: Math.min(MAX_TEXT_PX, Math.max(props.minHeight ?? LINE_PX, contentHeight())) }}
+      class={props.class}
+      classes={{
+        content: "p-0 text-[14px] leading-[22px] text-foreground",
+        placeholder: "text-muted-foreground/70",
+        orderedMarker: "text-[14px] leading-[22px] text-muted-foreground",
+        bulletMarker: "text-[14px] leading-[22px] text-muted-foreground",
+        nodes: { paragraph: "my-0", orderedList: LIST_CLASS, bulletList: LIST_CLASS, listItem: "my-0" },
+      }}
+    />
+  );
+}

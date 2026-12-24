@@ -161,8 +161,6 @@ test('scheme C wave 1 removes dead shims, stale biome rules, and consolidates in
     'apps/server/src/lib/github-rest.ts',
     'apps/server/src/services/tool-images.ts',
     'apps/server/src/services/merge-announcement.ts',
-    'apps/web/src/board/reply-delivery.ts',
-    'apps/web/src/coordinator/chief-task-refs.test.ts',
     'scripts/fixtures/fixtures/fake-tray-helper.mjs',
   ]) {
     assert.equal(existsSync(join(root, removed)), false, `${removed} should be deleted`);
@@ -240,22 +238,10 @@ test('scheme C wave 3 organizes server domains, routes, coordinator naming, and 
   for (const retired of [
     'apps/server/src/coordinator',
     'apps/server/src/services/chief',
-    'apps/web/src/chief',
-    'apps/web/src/fixtures',
-    'apps/web/src/components/settings',
-    'apps/web/src/design',
-    'apps/web/src/board/design',
+    'apps/web',
   ]) {
     assert.equal(existsSync(join(root, retired)), false, `${retired} should be removed`);
   }
-
-  const fixtureFiles = readdirSync(join(root, 'apps/web/fixtures')).filter((name) =>
-    name.endsWith('.ts'),
-  );
-  assert.ok(fixtureFiles.length >= 30, `expected >=30 fixture files, got ${fixtureFiles.length}`);
-  assert.equal(existsSync(join(root, 'apps/web/design/gallery/main.tsx')), true);
-  assert.equal(existsSync(join(root, 'apps/web/src/types/records.ts')), true);
-  assert.equal(existsSync(join(root, 'apps/web/src/board/artifact/srcdoc.ts')), true);
 });
 
 test('scheme C wave 4 isolates shared node code, zeroes cycle baseline, unifies tla, and adds entrypoint', () => {

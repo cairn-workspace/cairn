@@ -1,40 +1,39 @@
 :root {
   --font-sans:
-    "instrumentSans", "instrumentSans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --font-serif:
-    "sourceSerif4", "sourceSerif4 Fallback", Georgia, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", serif;
+    -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --font-mono: "jetbrainsMono", "jetbrainsMono Fallback", ui-monospace, Menlo, Monaco, Consolas, monospace;
 
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-panel: 14px;
 
-  --canvas: #eae8e1;
-  --sheet: #f3f2ed;
-  --card: #faf9f5;
-  --secondary: #e0dfda;
+  --canvas: #f4f4f4;
+  --sheet: #fbfbfb;
+  --card: #ffffff;
+  --secondary: #ededed;
   --hover: rgb(0 0 0 / 0.06);
-  --line: rgb(24 24 24 / 0.1);
-  --line-strong: rgb(24 24 24 / 0.17);
+  --border: rgb(0 0 0 / 0.12);
+  --line: rgb(0 0 0 / 0.12);
+  --line-strong: rgb(0 0 0 / 0.2);
   --top-hi: inset 0 1px 0 rgb(255 255 255 / 0.8);
-  --ink: #141513;
-  --ink-2: #3a3c38;
-  --ink-3: #5c5e59;
-  --ink-4: #636560;
-  --accent: #9a6500;
-  --accent-soft: #f7ecd2;
-  --accent-ink: #6e4900;
+  --ink: #1f2328;
+  --ink-2: #44474c;
+  --ink-3: #5f6165;
+  --ink-4: #6b6d71;
+  --accent: #226c70;
+  --accent-soft: #e0efee;
+  --accent-ink: #1a5659;
   --running: #4e8a52;
   --running-ink: #2f6534;
   --danger: #9c3627;
   --danger-soft: #f5ddd6;
-  --primary: #141513;
-  --on-primary: #f3f2ed;
+  --primary: #1f2328;
+  --on-primary: #fbfbfb;
   --popover: #ffffff;
   --raised: #ffffff;
-  --band: #141513;
-  --on-band: #f3f2ed;
+  --band: #1f2328;
+  --on-band: #fbfbfb;
   --ring: var(--top-hi), 0 1px 2px rgb(24 24 24 / 0.05), 0 0 0 1px rgb(24 24 24 / 0.09);
   --tracking-display: -0.02em;
   --tracking-title: -0.012em;
@@ -43,6 +42,7 @@
 
   --sl-font: var(--font-sans);
   --sl-font-mono: var(--font-mono);
+  --sl-nav-height: 4.25rem;
   --sl-content-width: 46rem;
   --sl-line-height: 1.7;
   --sl-line-height-headings: 1.25;
@@ -63,31 +63,32 @@
 }
 
 :root[data-theme="dark"] {
-  --canvas: #171817;
-  --sheet: #111211;
-  --card: #191a18;
-  --secondary: #222322;
+  --canvas: #121212;
+  --sheet: #191919;
+  --card: #242424;
+  --secondary: #262626;
   --hover: rgb(255 255 255 / 0.075);
-  --line: rgb(255 255 255 / 0.11);
+  --border: rgb(255 255 255 / 0.1);
+  --line: rgb(255 255 255 / 0.1);
   --line-strong: rgb(255 255 255 / 0.17);
   --top-hi: inset 0 1px 0 rgb(255 255 255 / 0.07);
-  --ink: #f0efe9;
-  --ink-2: #b8b7b0;
-  --ink-3: #908f89;
-  --ink-4: #888782;
-  --accent: #ebb550;
-  --accent-soft: #2e2410;
-  --accent-ink: #f4d38c;
+  --ink: #ededec;
+  --ink-2: #c9c9c7;
+  --ink-3: #b4b4b2;
+  --ink-4: #9a9a98;
+  --accent: #89c6c2;
+  --accent-soft: #17302f;
+  --accent-ink: #a9dad6;
   --running: #7ec27e;
   --running-ink: #9ad49a;
   --danger: #f09a88;
   --danger-soft: #4a2a24;
-  --primary: #f0efe9;
-  --on-primary: #141513;
-  --popover: #2e302e;
-  --raised: #1e201d;
-  --band: #1b1d1b;
-  --on-band: #f0efe9;
+  --primary: #ededec;
+  --on-primary: #191919;
+  --popover: #2e2e2e;
+  --raised: #242424;
+  --band: #242424;
+  --on-band: #ededec;
   --ring: var(--top-hi), 0 1px 2px rgb(0 0 0 / 0.25), 0 0 0 1px rgb(255 255 255 / 0.11);
   --shadow-float: var(--top-hi), 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.13);
   --shadow-shot: 0 22px 54px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.12);

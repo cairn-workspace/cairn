@@ -97,7 +97,6 @@ export function computeCauseImpact(kind, count, options = {}) {
   const safeCount = Math.max(1, Number(count) || 1);
   if (kind === 'slo_breach') return 100 + safeCount * 10;
   if (kind === 'soak_failure') return 80 + safeCount * 10;
-  if (kind === 'eval_failure') return 60 + safeCount * 10;
   const unnamedBonus = options.unnamed ? 20 : 0;
   return safeCount * 10 + unnamedBonus;
 }
@@ -195,23 +194,6 @@ function addProdFailureGroup(groups, entry, fallbackNowMs) {
     existing.lastSeenMs = atMs;
     existing.newestExample = example;
   }
-}
-
-function findLatestEvalRun(runs) {
-  if (!Array.isArray(runs) || runs.length === 0) return null;
-  let latest = runs[0];
-  let latestMs = parseTimestampMs(latest?.at);
-  for (let i = 1; i < runs.length; i += 1) {
-    const candidate = runs[i];
-    const candidateMs = parseTimestampMs(candidate?.at);
-    if (candidateMs !== null && (latestMs === null || candidateMs >= latestMs)) {
-      latest = candidate;
-      latestMs = candidateMs;
-    } else if (candidateMs === null && latestMs === null) {
-      latest = candidate;
-    }
-  }
-  return latest;
 }
 
 export function extractFailureCauses({
@@ -319,48 +301,6 @@ export function extractFailureCauses({
     causes.push({
       ...group,
       impact: computeCauseImpact(group.kind, group.count, { unnamed: group.unnamed }),
-    });
-  }
-
-  const evalScenarios = Array.isArray(summary?.acceptanceEvals?.scenarios)
-    ? summary.acceptanceEvals.scenarios
-    : [];
-  for (const entry of evalScenarios) {
-    const scenarioName = String(entry?.scenario ?? '').trim();
-    if (scenarioName.length === 0) continue;
-    const runs = Array.isArray(entry?.last) ? entry.last : [];
-    const latest = findLatestEvalRun(runs);
-    if (latest?.verdict !== 'fail') continue;
-
-    const failedRuns = runs.filter((r) => r?.verdict === 'fail');
-    const recentFailCount = Math.max(1, failedRuns.length);
-    const normalized = normalizeFailureText(`eval:${scenarioName}`);
-    const fingerprint = computeFingerprint('eval_failure', normalized);
-    const timestamps = failedRuns.map((r) => parseTimestampMs(r?.at)).filter((t) => t !== null);
-    const lastSeenMs = parseTimestampMs(latest.at) ?? windowUntilMs;
-    const failureMessage = redactString(
-      `Acceptance eval "${scenarioName}" failed (mode=${latest.mode ?? 'unknown'}, verdict=fail)`,
-    );
-
-    causes.push({
-      kind: 'eval_failure',
-      fingerprint,
-      normalized,
-      unnamed: false,
-      summary: `Acceptance eval failed: ${scenarioName}`,
-      count: recentFailCount,
-      impact: computeCauseImpact('eval_failure', recentFailCount),
-      timestamps,
-      lastSeenMs,
-      newestExample: {
-        name: scenarioName,
-        id: null,
-        failureText: failureMessage,
-        models: Array.isArray(latest.models) ? latest.models : [],
-        worker: null,
-        at: latest.at ?? new Date(lastSeenMs).toISOString(),
-        atMs: lastSeenMs,
-      },
     });
   }
 
@@ -825,7 +765,6 @@ export function syncSoakFailureIssues({
     },
     target: report?.mode ?? 'verify-stack',
     topFailures: [],
-    acceptanceEvals: { runsRecorded: 0, scenarios: [] },
     productionSlos: { ok: true, breaches: [] },
     agentSoak: {
       runsRecorded: 1,

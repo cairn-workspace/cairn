@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './push-queue.mjs';
+import { DEFAULT_POLL_SECONDS, isTransientGitNetworkError } from './land.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../../..');
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
@@ -16,72 +16,72 @@ test('safety invariant: merge-gate-paths protects CI workflows, ops scripts, and
   assert.ok(gatePaths.humanQueue.evalConfig.includes('eval/**'));
 });
 
-test('safety invariant: ci runs on main and preflight pushes only, never reuses a verdict, and keeps its own gates', () => {
+test('safety invariant: ci runs on pull requests and the merge queue only, never reuses a verdict, and keeps its own gates', () => {
   const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /push:\s*\n\s*branches: \[main, 'preflight\/\*\*'\]/);
+  assert.doesNotMatch(ci, /^ {2}push:/m);
+  assert.match(ci, /merge_group:/);
   assert.match(ci, /cancel-in-progress:\s*\$\{\{\s*github\.event_name == 'pull_request'\s*\}\}/);
-  assert.doesNotMatch(ci, /reused-sha|ci-reuse-verified|queue\/try|enqueue\//);
+  assert.doesNotMatch(ci, /reused-sha|ci-reuse-verified|queue\/try|enqueue\/|preflight/);
   assert.match(ci, /scripts\/ops\/landing\/merge-queue-invariants\.test\.mjs/);
-  assert.match(ci, /scripts\/ops\/landing\/main-guard\.test\.mjs/);
+  assert.doesNotMatch(ci, /main-guard/);
 });
 
-test('safety invariant: push-queue lands only a green or patch-equivalent head, by fast-forward, never by force', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  assert.match(pushQueue, /resolveRebaseOnlyEvidence/);
-  assert.match(pushQueue, /isCleanRebaseOf/);
-  assert.match(pushQueue, /'push', '--no-follow-tags', 'origin', `\$\{head\}:refs\/heads\/main`/);
-  assert.doesNotMatch(pushQueue, /--force|\+\$\{head\}:refs\/heads\/main/);
-  assert.doesNotMatch(pushQueue, /enqueue\/|queue\/try|promote\.yml/);
+test('safety invariant: land opens a pull request and waits for the merge queue, never pushing main or forcing', () => {
+  const land = read('scripts/ops/landing/land.mjs');
+  assert.match(land, /'pr',\s*'merge'[\s\S]*'--auto',\s*'--squash'/);
+  assert.match(land, /landThroughMergeQueue\(\{/);
+  assert.doesNotMatch(land, /refs\/heads\/main|--force|pushToMain/);
+  assert.doesNotMatch(land, /enqueue\/|queue\/try|promote\.yml/);
+  assert.doesNotMatch(land, /preflight|checkRunsOf|resolveRebaseOnlyEvidence|markReusedGreen/);
 });
 
-test('safety invariant: push-queue refuses commits that change no files, and preflight reruns instead of pushing the same SHA', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  assert.match(pushQueue, /emptyCommitsAhead\(\)/);
+test('safety invariant: one landing is one full ci run; no script or workflow may need a preflight run', () => {
+  for (const gone of [
+    'preflight.mjs',
+    'preflight-rework.mjs',
+    'preflight-run-state.mjs',
+    'preflight-fast-gate.mjs',
+    'push-queue.mjs',
+    'rebase-equivalence.mjs',
+    'whole-repo-gates.mjs',
+    'lane-overlap.mjs',
+    'run-poll.mjs',
+  ]) {
+    assert.equal(existsSync(join(ROOT, 'scripts/ops/landing', gone)), false, gone);
+  }
+  const integrate = read('scripts/ops/landing/integrate-slice.mjs');
+  assert.doesNotMatch(integrate, /preflight|push-queue/);
+  assert.match(integrate, /land\.mjs/);
+});
+
+test('safety invariant: land refuses commits that change no files before it rebases or pushes', () => {
+  const land = read('scripts/ops/landing/land.mjs');
+  assert.ok(land.indexOf('emptyCommitsAhead()') > 0);
   assert.ok(
-    pushQueue.indexOf('emptyCommitsAhead()') <
-      pushQueue.indexOf("spawnSync('git', ['rebase', 'origin/main']"),
-  );
-  assert.match(read('scripts/ops/landing/preflight.mjs'), /rerun-failed-jobs/);
-});
-
-test('safety invariant: push-queue runs the whole-repo gates on a rebased head before marking it green by reuse', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  const gates = pushQueue.indexOf('runWholeRepoGates({');
-  assert.ok(gates > 0);
-  assert.ok(gates < pushQueue.indexOf('markReusedGreen({ repo, sha: head'));
-  assert.match(pushQueue, /OPS_LANDING_GATE/);
-  assert.doesNotMatch(read('scripts/ops/landing/preflight.mjs'), /refuseIfOpsScriptsStale/);
-  assert.doesNotMatch(pushQueue, /refuseIfOpsScriptsStale/);
-});
-
-test('safety invariant: preflight and push-queue linearize merge commits before judging or landing a head', () => {
-  const pushQueue = read('scripts/ops/landing/push-queue.mjs');
-  const preflight = read('scripts/ops/landing/preflight.mjs');
-  const loop = pushQueue.slice(pushQueue.indexOf('fetchMain();\n    if (!linearizeOntoUpstream'));
-  assert.ok(loop.indexOf('linearizeOntoUpstream') < loop.indexOf('stampUnownedCommits'));
-  assert.ok(loop.indexOf('stampUnownedCommits') < loop.indexOf('checkRunsOf(head)'));
-  assert.match(preflight, /linearizeOntoUpstream\(\{ prefix: '\[preflight\]' \}\)/);
-  assert.ok(
-    preflight.indexOf('linearizeOntoUpstream({') < preflight.indexOf('repairMigrations({ cwd'),
+    land.indexOf('emptyCommitsAhead()') <
+      land.indexOf("spawnSync('git', ['rebase', 'origin/main']"),
   );
 });
 
-test('safety invariant: main-guard reruns once, then names the owner for fix-forward and never reverts', () => {
-  const guard = read('.github/workflows/main-guard.yml');
-  assert.match(guard, /workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/);
-  assert.match(guard, /group:\s*main-guard\s*\n\s*cancel-in-progress:\s*false/);
-  const script = read('scripts/ops/landing/main-guard.mjs');
-  assert.match(script, /rerun-failed-jobs/);
-  assert.match(script, /fix-forward/);
-  assert.doesNotMatch(script, /buildRevert/);
-  assert.match(guard, /pull-requests:\s*read/);
-  assert.match(script, /passedLaterRuns/);
-  assert.match(script, /isFullE2ePass/);
-  assert.match(script, /::warning::could not look up PRs/);
-  assert.doesNotMatch(script, /fixedSince/);
-  assert.match(script, /NO OWNER COULD BE DERIVED/);
-  assert.doesNotMatch(guard, /push-queue/);
-  assert.doesNotMatch(script, /refs\/heads\/main/);
+test('safety invariant: land linearizes merge commits and stamps the owner before opening the pull request', () => {
+  const land = read('scripts/ops/landing/land.mjs');
+  const main = land.slice(land.indexOf('process.argv[1]'));
+  assert.ok(main.indexOf('linearizeOntoUpstream') < main.indexOf('stampUnownedCommits'));
+  assert.ok(main.indexOf('stampUnownedCommits') < main.indexOf('landThroughMergeQueue'));
+});
+
+test('safety invariant: the merge-queue ci run is the only tested-SHA gate; a push to main starts no ci run', () => {
+  const ci = read('.github/workflows/ci.yml');
+  assert.doesNotMatch(ci, /branches: \[main/);
+  assert.match(ci, /heavy: \$\{\{ steps\.classify\.outputs\.heavy \}\}/);
+  assert.match(ci, /EVENT_NAME" = pull_request/);
+  const evidence = read('scripts/ops/landing/github-ci-evidence.mjs');
+  assert.match(evidence, /event: 'merge_group'/);
+  assert.doesNotMatch(evidence, /event: 'push'/);
+  const gate = read('scripts/ops/release/release-gate.mjs');
+  assert.match(gate, /event=merge_group/);
+  assert.doesNotMatch(gate, /event=push/);
+  assert.equal(existsSync(join(ROOT, '.github/workflows/main-guard.yml')), false);
 });
 
 test('safety invariant: no ci job can fail while the required aggregate check stays green', () => {
@@ -144,21 +144,12 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
     /apt-get install[^\n]*(?:fish|zsh)/,
     'vitest-light does not waste runner time installing unused fish/zsh packages',
   );
-  const browserBlock = ci.split('\n  browser-tests:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(
-    browserBlock,
-    /fetch-depth:\s*\$\{\{[^}]*affected[^}]*&&\s*1\s*\|\|\s*0\s*\}\}/,
-    'browser-tests only fetches full git history for affected-e2e diffs, keeping journeys and full shards shallow',
-  );
-  assert.match(ci, /^ {2}browser-tests:$/m);
-  assert.match(ci, /entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}/);
-  assert.match(ci, /range\(1, 9\)/, 'full browser verification stays capped at eight e2e shards');
+  assert.doesNotMatch(ci, /^ {2}browser-tests:$/m);
   assert.doesNotMatch(ci, /^ {2}e2e(?:-affected)?:$/m);
-  assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
-  assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
+  assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
 });
 
-test('merge invariant: code pull requests run full eight-shard web e2e after ready_for_review, and check refuses drafts or partial e2e', () => {
+test('merge invariant: a non-draft pull request gets verify-core and vitest-light, plus native-client when it touches the native client', () => {
   const ci = read('.github/workflows/ci.yml');
   assert.match(
     ci,
@@ -166,10 +157,43 @@ test('merge invariant: code pull requests run full eight-shard web e2e after rea
   );
   assert.match(
     ci,
-    /elif \[ "\$EVENT_NAME" = "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+e2e_tier=full/,
+    /if \[ "\$EVENT_NAME" != "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+heavy=true\n\s+fi/,
   );
+  for (const job of ['ops-tests', 'vitest-integration', 'pack-smoke']) {
+    const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+    assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
+  }
   const checkBlock = ci.split('\n  check:')[1] ?? '';
-  assert.match(checkBlock, /pull_request\/true\/false\/full/);
+  assert.match(
+    checkBlock,
+    /pull_request\/true\/false \| pull_request\/false\/\* \| merge_group\/\*\/\*/,
+  );
+  assert.match(checkBlock, /pull request: verify-core \+ vitest-light \+ native-client only/);
+  assert.match(checkBlock, /\[ "\$result" = skipped \]/);
+  assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
+  const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nativeBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
+  assert.match(nativeBlock, /run: nsh check\n[\s\S]*run: nsh test /);
+  assert.match(checkBlock, /needs: \[[^\]]*native-client\]/);
+  assert.match(
+    checkBlock,
+    /case "\$NATIVE_CLIENT_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
+  const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(lightBlock, /if: needs\.changes\.outputs\.has-code != 'false'/);
+});
+
+test('efficiency invariant: native-client restores the directory nsh builds in, and only main-scoped runs save it', () => {
+  const nativeBlock =
+    read('.github/workflows/ci.yml')
+      .split('\n  native-client:')[1]
+      ?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nativeBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
+  const action = read('.github/actions/nsh-rust-cache/action.yml');
+  assert.equal(action.match(/^ {10}apps\/nsh\/target$/gm)?.length, 2);
+  const warm = read('.github/workflows/nsh-cache.yml');
+  assert.match(warm, /push:\n {4}branches: \[main\]/);
+  assert.match(warm, /save: 'true'/);
 });
 
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {
@@ -181,7 +205,10 @@ test('simplicity invariant: ci has no retry-state machine or ritual gate job', (
   const ci = read('.github/workflows/ci.yml');
   assert.doesNotMatch(ci, /failed-only|ci-failed-only/);
   assert.doesNotMatch(ci, /^ {2}gates:$/m);
-  assert.doesNotMatch(ci, /plan-gate|doc-refs-gate|feature-map|regression-inversion/);
+  assert.doesNotMatch(
+    ci,
+    /plan-gate|doc-refs-gate|generate-feature-map|feature-map-maintain|regression-inversion/,
+  );
 });
 
 test('security invariant: self-hosted or tw-dev runner routing only executes on push events, never pull_request', () => {

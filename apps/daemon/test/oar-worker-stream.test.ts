@@ -17,10 +17,10 @@ import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarWorkerRunInput, OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
 import {
   createOarWorkerStreamEventHandler,
-  normalizeOarComputerCall,
   OarWorkerSessionDispatcher,
   startOarWorkerMachineStream,
 } from '../src/runtime/oar/worker-stream.js';
+import { normalizeOarComputerCall } from '../src/runtime/oar/worker-stream-events.js';
 import { statePaths } from '../src/state.js';
 import { DAEMON_VERSION } from '../src/version.js';
 import { createWorkspaceFileService } from '../src/workspace-file-read.js';
@@ -785,7 +785,6 @@ describe('foreground machine authentication', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -812,7 +811,11 @@ describe('foreground machine authentication', () => {
       '/api/machine/credential/token',
       '/api/machine/stream',
     ]);
-    expect(calls.filter((path) => path !== '/api/machine/presence')).toEqual([
+    expect(
+      calls.filter(
+        (path) => path !== '/api/machine/presence' && path !== '/api/machine/machine-1/worktrees',
+      ),
+    ).toEqual([
       '/api/machine/credential/bind',
       '/api/machine/credential/challenge',
       '/api/machine/credential/token',
@@ -1017,7 +1020,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -1121,6 +1123,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onBrowserAction: () => {
         handled.push('browser.action');
       },
+      onBrowserFileChooserRespond: () => {
+        handled.push('browser.filechooser.respond');
+      },
       onMachineTool: () => {
         handled.push('machine.tool');
       },
@@ -1141,6 +1146,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       onAccountLoginCancel: () => {
         handled.push('machine.account.login.cancel');
+      },
+      onRunnerUpdate: () => {
+        handled.push('runner.update');
       },
       onRuntimeUpdate: () => {
         handled.push('runtime.update');
@@ -1172,8 +1180,20 @@ describe('foreground OAR machine presence heartbeat', () => {
       onPtyClose: () => {
         handled.push('machine.pty.close');
       },
+      onSpeechModel: () => {
+        handled.push('machine.speech_model');
+      },
+      onTranscribeOpen: () => {
+        handled.push('machine.transcribe.open');
+      },
       onModelCheck: () => {
         handled.push('machine.model.check');
+      },
+      onWorktreesRemove: () => {
+        handled.push('machine.worktrees.remove');
+      },
+      onDiskCleanup: () => {
+        handled.push('machine.disk.cleanup');
       },
       onAccountSetActive: () => {
         handled.push('machine.account.set_active');
@@ -1186,6 +1206,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       onAccountDelete: () => {
         handled.push('machine.account.delete');
+      },
+      onAccountsRefresh: () => {
+        handled.push('machine.accounts.refresh');
       },
       onAccountSync: (event) => {
         handled.push(event.type);
@@ -1286,6 +1309,13 @@ describe('foreground OAR machine presence heartbeat', () => {
           { type: 'browser.action' }
         >['action'],
       },
+      'browser.filechooser.respond': {
+        type: 'browser.filechooser.respond',
+        requestId: 'fc-sample-1',
+        scopeKey: 'scope-1',
+        canceled: true,
+        files: [],
+      },
       'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
       'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
       'runtime.reconcile': {
@@ -1318,6 +1348,22 @@ describe('foreground OAR machine presence heartbeat', () => {
         },
       },
       'machine.pty.close': { type: 'machine.pty.close', sessionKey: 'sess-1' },
+      'machine.speech_model': {
+        type: 'machine.speech_model',
+        modelId: 'qwen3-asr-0.6b',
+        action: 'install',
+      },
+      'machine.transcribe.open': {
+        type: 'machine.transcribe.open',
+        channel: {
+          id: 'b'.repeat(64),
+          machineId: 'm1',
+          sampleRate: 16_000,
+          channels: 1,
+          hints: ['Cairn'],
+          expiresAt: 9_000_000_000_000,
+        },
+      },
       'machine.model.check': {
         type: 'machine.model.check',
         requestId: 'req-model-check-0001',
@@ -1386,6 +1432,23 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       'machine.sync.clean_broken_symlinks': {
         type: 'machine.sync.clean_broken_symlinks',
+      },
+      'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
+      'machine.worktrees.remove': {
+        type: 'machine.worktrees.remove',
+        requestId: 'req_wt_remove_012345',
+        worktreeId: 'wt-1',
+      },
+      'runner.update': {
+        type: 'runner.update',
+        targetVersion: '0.2.0',
+        updatePolicy: 'drain',
+        keepTerminals: true,
+      },
+      'machine.disk.cleanup': {
+        type: 'machine.disk.cleanup',
+        requestId: 'req_disk_clean_012345',
+        groups: ['worktrees', 'logs'],
       },
     };
 
@@ -1507,7 +1570,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -1646,7 +1708,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,

@@ -5,7 +5,7 @@ description: Common questions, and what to check when something does not move.
 
 ## What does it cost?
 
-Today, nothing. All code is Apache-2.0 with no feature gating. There is no hosted service and no resold compute. You pay only for the model subscriptions or API keys you already use.
+Nothing. The code is Apache-2.0 and no feature is held back. You pay only for the model subscription or API key you use.
 
 ## Can my team share one Cairn?
 
@@ -13,44 +13,58 @@ No. Cairn is for one person: you run your own copy, and someone else who wants i
 
 ## Is there a hosted version?
 
-Not today. An official paid hosted service, Cairn Cloud, is planned and not available yet. Today Cairn runs locally via the Mac desktop app (or on your own servers via the advanced self-hosted path), and self-hosting stays free with full functionality. If you want a hosted service today, with nothing to install or keep running, it is not the right fit.
+Not today. A paid hosted service, Cairn Cloud, is planned. For now you run Cairn yourself, with the desktop app for macOS and Windows or on your own server. Self-hosting stays free and complete.
 
 ## Where do my code and credentials go?
 
-They stay on your machines by default. Threads run directly on your Runners, each in its own git worktree under `~/.cairn/workspaces`. Provider keys and secrets you add are encrypted on your server. Model calls go from your machines to the providers you chose. For the full breakdown of local storage and what configured integrations or optional services send, see [privacy.md](https://github.com/xiechimon/cairn/blob/main/docs/privacy.md).
+They stay on your computers. Tasks run on your Runners, each in its own copy of the repository. Keys and secrets are encrypted on your server. What a model needs to see goes from your computers to the provider you chose. [privacy.md](https://github.com/cairn-workspace/cairn/blob/main/docs/privacy.md) lists everything that leaves them, including optional services.
+
+## Can it do things without my permission?
+
+It works on its own branch and never merges until you say so. Actions that cannot be undone, such as deleting a project, show an approval card first. For connected services you decide in [Apps](/docs/apps/#approvals) what needs approval.
 
 ## Can it handle mail, calendar and job search?
 
-Not yet. That is planned as a project with no repository, where agents read, sort and draft, and sending and submitting wait for you.
+There is no ready-made helper yet. You can create a project without a repository and connect services in [Apps](/docs/apps/).
+
+## Does it need GitHub?
+
+No. A project can use a local folder, or no repository. See [Projects](/docs/projects/#create-a-project).
 
 ## The Coordinator does not answer
 
-The home page shows the next setup step that is missing. Work through them in order:
+The home page shows the setup step that is missing. Check in this order:
 
-1. In `Connect models`, complete the in-app ChatGPT subscription device login or add your own API key. A local Claude CLI login alone is not Cairn's subscription setup. See [Connect a model](/docs/models/).
-2. In `Confirm settings`, check the Coordinator model (tasks default to it), then confirm. A fresh ChatGPT-only setup selects GPT-6.1 Sol with pi tasks. Existing rules can differ; inspect `Settings → Model`.
-3. Check the Runner is online under `Settings → Runners`. Desktop starts one for you; a standalone server needs a separate Runner. See [Connect a Runner](/docs/runner/).
+1. **A model is connected and works.** Open **Settings → Model → Providers** and run **Test all**. Being signed in to a program in your terminal is not enough; add the account in Cairn. See [Connect a model](/docs/models/).
+2. **The Coordinator's model is available**, under **Routing & frequent** on the same page.
+3. **A Runner is online**, under **Settings → Runners**. See [Connect a Runner](/docs/runner/).
+
+More in [The Coordinator](/docs/coordinator/#when-it-does-not-answer).
 
 ## My Runner is online but tasks stay queued
 
-Read the reason shown next to `Queued`. Common causes are a local-folder project bound to a different offline Runner, an optional runtime (such as Claude Code) not installed on the online Runner, or a missing/expired model connection for the selected model under `Settings → Model`. Run `cairn logs -f` on the Runner to see what the daemon is doing.
+Read the reason next to **Queued**. Often the project uses a local folder on another Runner that is offline, the agent the task needs is not installed on this one, or the model's connection expired. See [Tasks](/docs/tasks/#when-a-task-waits-or-fails).
 
 ## My Runner went offline
 
-A Runner started with `cairn start` ends when you log out or reboot. Run `cairn start` again, or install the user unit so it comes back by itself. Credentials are kept in `~/.cairn/machine.json`, so it needs no new approval.
+`cairn-runner start` installs a service that returns after a restart or logout, so first check that the computer is awake and online. Then run `cairn-runner status` and `cairn-runner doctor` on it. In a container, or on a system without a service manager, it does not return by itself; run `cairn-runner start` again. No new approval is needed.
 
-## The enrollment link expired
+## The approval link for a Runner expired
 
-Nobody approved the machine within 10 minutes. Run `cairn start` again for a new link.
+It is valid for 10 minutes. Run `cairn-runner start` again for a new one.
 
 ## Can I use it from my phone?
 
-Yes. Put Tailscale Serve in front of the server, then sign the phone in with a one-time pairing code from `Remote access` in settings. The server never needs a public address. Steps are in [the Tailscale guide](https://github.com/xiechimon/cairn/blob/main/docs/deploy/tailscale-mobile.md).
+Yes, through Tailscale and without a public address. See [Remote access and notifications](/docs/remote-access/).
+
+## I forgot the sign-in password
+
+Run `cairn password` on the server's computer. It sets and prints a new one.
 
 ## How do I back up or move Cairn?
 
-Copy the whole `~/.cairn` directory, or the `/data` volume in Docker. The database and `secretbox.key` must stay together: secrets are encrypted with that key.
+Quit Cairn and copy its whole data folder. The database and `secretbox.key` must stay together. The folders are listed in [Where your data lives](/docs/install/#where-your-data-lives). With the desktop app you can also [move the data to another host](/docs/desktop-app/#use-another-cairn-host).
 
 ## Where do I get help?
 
-Ask in [GitHub Discussions](https://github.com/xiechimon/cairn/discussions) (Q&A). Report bugs in the [issue tracker](https://github.com/xiechimon/cairn/issues). Send security reports privately as described in [SECURITY.md](https://github.com/xiechimon/cairn/blob/main/SECURITY.md), not in either place.
+Ask in [GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions) and report bugs in the [issue tracker](https://github.com/cairn-workspace/cairn/issues). Report security problems privately, as described in [SECURITY.md](https://github.com/cairn-workspace/cairn/blob/main/SECURITY.md).

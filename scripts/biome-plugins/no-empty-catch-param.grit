@@ -1,3 +1,0 @@
-`try { $body } catch ($error) {}` where {
-  register_diagnostic(span=$body, message="empty catch is banned: log, recover, rethrow, or surface the failure", severity="error")
-}

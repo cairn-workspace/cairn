@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../context.js';
+import { createArtifactNoteRoutes } from './artifact-notes.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { createBootstrapRoutes } from './bootstrap.js';
 import { createBrowserRoutes } from './browser.js';
@@ -19,7 +20,9 @@ import { createResourceRoutes } from './resources.js';
 import { createRunRoutes } from './runs.js';
 import { createScheduleWebhookRoutes } from './schedule-webhook.js';
 import { createTodoRoutes } from './todos.js';
+import { createTranscriptionRoutes } from './transcriptions.js';
 import { createUploadRoutes } from './uploads.js';
+import { createVoiceRoutes } from './voice.js';
 
 export function createRoutes(ctx: AppContext) {
   const app = new Hono()
@@ -33,6 +36,7 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createMessageFileRoutes(ctx))
     .route('/', createUploadRoutes(ctx))
     .route('/', createDraftRoutes(ctx))
+    .route('/', createArtifactNoteRoutes(ctx))
     .route('/', createChiefRoutes(ctx))
     .route('/', createRunRoutes(ctx))
     .route('/', createMemoryRoutes(ctx))
@@ -41,7 +45,9 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createImRoutes(ctx))
     .route('/', createOarStreamRoutes(ctx))
     .route('/', createOarRuntimeRoutes(ctx))
-    .route('/', createScheduleWebhookRoutes(ctx));
+    .route('/', createScheduleWebhookRoutes(ctx))
+    .route('/', createTranscriptionRoutes(ctx))
+    .route('/', createVoiceRoutes(ctx));
   registerArtifactRoutes(app as unknown as Hono, ctx);
   return app;
 }

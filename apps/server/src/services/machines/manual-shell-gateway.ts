@@ -2,13 +2,15 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import {
+  CLIENT_ERROR_CODES,
   type ManualShellRequest,
   manualShellRequestSchema,
   type OpenManualShellBody,
   openManualShellBodySchema,
+  WS_SUBPROTOCOL_PREFIXES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { type RawData, type WebSocket, WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { machine as machineTable } from '../../db/schema.js';
@@ -19,6 +21,7 @@ import { claimUpgrade } from '../../lib/upgrade-claims.js';
 import { findMachineByBearer } from './machine-credential.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { deviceStreamsOf } from './paired-devices.js';
+import { normalizeRawData } from './websocket-data.js';
 
 export const MANUAL_SHELL_TOKEN_TTL_MS = 60_000;
 export const DEFAULT_MANUAL_SHELL_WARM_IDLE_MS = 180_000;
@@ -28,7 +31,7 @@ export const MANUAL_SHELL_MAX_FRAME_BYTES = 1024 * 1024;
 const PAIR_TIMEOUT_MS = 15_000;
 const MAX_CHANNELS = 64;
 const MAX_QUEUED_FRAMES = 128;
-const CAP_PROTOCOL_PREFIX = 'cairn-pty.';
+const CAP_PROTOCOL_PREFIX = WS_SUBPROTOCOL_PREFIXES.pty;
 const CAP_PURPOSE = 'cairn-manual-shell-v1';
 
 const viewerCapabilitySchema = z
@@ -108,18 +111,6 @@ function parseUpgradePath(
     };
   }
   return null;
-}
-
-function normalizeRawData(data: RawData, isBinary: boolean): Buffer | string {
-  if (!isBinary) {
-    if (typeof data === 'string') return data;
-    if (Buffer.isBuffer(data)) return data.toString('utf8');
-    if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
-    return Buffer.from(data).toString('utf8');
-  }
-  if (Buffer.isBuffer(data)) return data;
-  if (Array.isArray(data)) return Buffer.concat(data);
-  return Buffer.from(data);
 }
 
 const gateways = new WeakMap<ManualShellDependencies['machineHub'], ManualShellGateway>();
@@ -289,9 +280,15 @@ export class ManualShellGateway {
         if (channel.machine?.readyState === 1) {
           try {
             channel.machine.send(JSON.stringify({ type: 'close' }));
-          } catch {}
+          } catch (err) {
+            console.warn('[manual-shell-gateway] failed to send close frame', {
+              machineId,
+              sessionKey,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
-        this.revoke(channel, 'session_closed');
+        this.revoke(channel, CLIENT_ERROR_CODES.sessionClosed);
       }
     }
     this.deps.machineHub.sendToMachine(row.id, { type: 'machine.pty.close', sessionKey });
@@ -333,7 +330,9 @@ export class ManualShellGateway {
 
       const channel = this.channels.get(parsedPath.channelId);
       if (parsedPath.side === 'viewer') {
-        if (!isSameOriginRequest(request, this.deps.trustedProxies)) {
+        const hasOrigin =
+          typeof request.headers.origin === 'string' && request.headers.origin !== '';
+        if (hasOrigin && !isSameOriginRequest(request, this.deps.trustedProxies)) {
           socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
           return;
         }
@@ -349,6 +348,10 @@ export class ManualShellGateway {
             : caps.length === 0
               ? queryToken
               : null;
+        if (!hasOrigin && !candidateToken) {
+          socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+          return;
+        }
         const ok =
           channel !== undefined &&
           !channel.revoked &&
@@ -414,7 +417,13 @@ export class ManualShellGateway {
           if (peer && peer.readyState === 1) {
             try {
               peer.send(payload, { binary: isBinary });
-            } catch {}
+            } catch (err) {
+              console.warn('[manual-shell-gateway] failed to relay frame', {
+                channelId: channel.request.id,
+                side,
+                err: err instanceof Error ? err.message : String(err),
+              });
+            }
           } else {
             const queue = side === 'viewer' ? channel.pendingToMachine : channel.pendingToViewer;
             if (queue.length < MAX_QUEUED_FRAMES) {
@@ -445,7 +454,12 @@ export class ManualShellGateway {
         if (frame) {
           try {
             channel.viewer.send(frame.data, { binary: frame.isBinary });
-          } catch {}
+          } catch (err) {
+            console.warn('[manual-shell-gateway] failed to flush frame to viewer', {
+              channelId: channel.request.id,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
       }
     }
@@ -455,7 +469,12 @@ export class ManualShellGateway {
         if (frame) {
           try {
             channel.machine.send(frame.data, { binary: frame.isBinary });
-          } catch {}
+          } catch (err) {
+            console.warn('[manual-shell-gateway] failed to flush frame to machine', {
+              channelId: channel.request.id,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
       }
     }
@@ -486,13 +505,23 @@ export class ManualShellGateway {
       try {
         if (channel.viewer.readyState === 1) channel.viewer.close(1000, reason);
         else channel.viewer.terminate();
-      } catch {}
+      } catch (err) {
+        console.warn('[manual-shell-gateway] failed to close viewer socket', {
+          channelId: channel.request.id,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     if (channel.machine) {
       try {
         if (channel.machine.readyState === 1) channel.machine.close(4000, 'viewer_detached');
         else channel.machine.terminate();
-      } catch {}
+      } catch (err) {
+        console.warn('[manual-shell-gateway] failed to close machine socket', {
+          channelId: channel.request.id,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   }
 

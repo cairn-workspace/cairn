@@ -1,4 +1,19 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://cairn.xmon.me/sitemap-index.xml
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+Sitemap: https://cairne.org/sitemap-index.xml

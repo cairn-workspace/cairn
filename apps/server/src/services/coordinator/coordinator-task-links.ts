@@ -1,3 +1,4 @@
+import { escapeRegExp, MARKDOWN_FENCE_RE } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { todo } from '../../db/schema.js';
@@ -13,7 +14,7 @@ export interface CoordinatorTaskLinkCandidate {
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const ASCII_WORD_CHAR = /[A-Za-z0-9_]/;
 const ASCII_BOUNDARY_BLOCKER = /[A-Za-z0-9_-]/;
-const FENCE_OPEN = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE_OPEN = MARKDOWN_FENCE_RE;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 const HTML_TAG_AT =
   /<(?:https?:\/\/[^\s<>]+|\/[A-Za-z][A-Za-z0-9-]*\s*|[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s"'=<>`\n]+))?)*\s*\/?)>/y;
@@ -39,10 +40,6 @@ const DELIMITER_PAIRS: ReadonlyArray<readonly [string, string]> = [
 
 function cleanTitle(raw: string): string {
   return raw.replace(/[\r\n]+/g, ' ').trim();
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function isDistinctiveBareTitle(title: string): boolean {

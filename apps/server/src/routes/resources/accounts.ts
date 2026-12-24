@@ -1,0 +1,296 @@
+import {
+  patchAccountSyncBodySchema,
+  retryAccountSyncBodySchema,
+  startAccountLoginBodySchema,
+  startAccountSyncBodySchema,
+  submitAccountLoginCodeBodySchema,
+  submitAccountSyncCodeBodySchema,
+} from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import type { AppContext } from '../../context.js';
+import { machine } from '../../db/schema.js';
+import { conditionalGet } from '../../lib/conditional-get.js';
+import { HttpError, notFound, parseWith } from '../../lib/errors.js';
+import {
+  cancelMachineAccountLogin,
+  getMachineAccountLogin,
+  startMachineAccountLogin,
+  submitMachineAccountLoginCode,
+} from '../../services/machines/machine-account-login.js';
+import {
+  deleteMachineVendorAccount,
+  getMachineAccountsSnapshot,
+  moveMachineVendorSessions,
+  parseAccountVendor,
+  patchMachineVendorAccount,
+  refreshRunnerLogins,
+  reorderMachineVendorAccounts,
+  setMachineVendorActiveAccount,
+} from '../../services/machines/machine-accounts.js';
+import {
+  cancelAccountSyncAuthorization,
+  listAccountSyncs,
+  patchAccountSync,
+  retryAccountSync,
+  startAccountSync,
+  submitAccountSyncCode,
+} from '../../services/providers/account-sync.js';
+import { getSubscriptionQuota } from '../../services/providers/subscription-quota.js';
+import { jsonBody, requireTeam } from '../helpers.js';
+
+export function createAccountResourceRoutes(ctx: AppContext) {
+  const keysvc = { db: ctx.db, box: ctx.secretBox };
+
+  return new Hono()
+    .get('/api/teams/:id/machines/:mid/accounts', conditionalGet(), async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json({
+        accounts: await getMachineAccountsSnapshot(ctx, teamId, c.req.param('mid')),
+      });
+    })
+
+    .post('/api/teams/:id/account-logins/refresh', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(refreshRunnerLogins(ctx, teamId), 202);
+    })
+
+    .get('/api/teams/:id/account-syncs', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json({ syncs: listAccountSyncs(ctx, teamId) });
+    })
+
+    .post('/api/teams/:id/account-syncs', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(startAccountSyncBodySchema, await jsonBody(c), 'body');
+      return c.json(startAccountSync(ctx, teamId, body), 202);
+    })
+
+    .patch('/api/teams/:id/account-syncs/:syncId', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(patchAccountSyncBodySchema, await jsonBody(c), 'body');
+      return c.json(patchAccountSync(ctx, teamId, c.req.param('syncId'), body));
+    })
+
+    .post('/api/teams/:id/account-syncs/:syncId/retry', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(retryAccountSyncBodySchema, await jsonBody(c), 'body');
+      return c.json(retryAccountSync(ctx, teamId, c.req.param('syncId'), body.machineIds), 202);
+    })
+
+    .post('/api/teams/:id/account-syncs/:syncId/code', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(submitAccountSyncCodeBodySchema, await jsonBody(c), 'body');
+      return c.json(submitAccountSyncCode(ctx, teamId, c.req.param('syncId'), body.code));
+    })
+
+    .post('/api/teams/:id/account-syncs/:syncId/cancel', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(cancelAccountSyncAuthorization(ctx, teamId, c.req.param('syncId')));
+    })
+
+    .post('/api/teams/:id/machines/:mid/clean-broken-symlinks', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const machineId = c.req.param('mid');
+      const target = ctx.db
+        .select({ id: machine.id, retiredAt: machine.retiredAt })
+        .from(machine)
+        .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId)))
+        .get();
+      if (!target || target.retiredAt !== null) {
+        throw notFound(`machine ${machineId}`);
+      }
+      if (!ctx.machineHub.pushCleanBrokenSymlinks(target.id)) {
+        throw new HttpError(409, `machine ${target.id} is offline`);
+      }
+      return c.json({ ok: true as const });
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/login', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const raw = await jsonBody(c);
+      const body = parseWith(startAccountLoginBodySchema, raw ?? {}, 'body');
+      const result = startMachineAccountLogin(
+        {
+          db: ctx.db,
+          machineHub: ctx.machineHub,
+          hub: ctx.hub,
+          ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+        },
+        {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          ...(body.label !== undefined ? { label: body.label } : {}),
+          ...(body.accountId !== undefined ? { accountId: body.accountId } : {}),
+          ...(body.mode !== undefined ? { mode: body.mode } : {}),
+        },
+      );
+      return c.json(result, 202);
+    })
+
+    .get('/api/teams/:id/machines/:mid/accounts/logins/:loginId', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(
+        getMachineAccountLogin(
+          {
+            db: ctx.db,
+            machineHub: ctx.machineHub,
+            ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+          },
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+          },
+        ),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/code', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = parseWith(submitAccountLoginCodeBodySchema, await jsonBody(c), 'body');
+      return c.json(
+        submitMachineAccountLoginCode(
+          {
+            db: ctx.db,
+            machineHub: ctx.machineHub,
+            ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+          },
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+            code: body.code,
+          },
+        ),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/logins/:loginId/cancel', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(
+        cancelMachineAccountLogin(
+          {
+            db: ctx.db,
+            machineHub: ctx.machineHub,
+            hub: ctx.hub,
+            ...(ctx.serverAccounts !== undefined ? { serverAccounts: ctx.serverAccounts } : {}),
+          },
+          {
+            teamId,
+            machineId: c.req.param('mid'),
+            loginId: c.req.param('loginId'),
+          },
+        ),
+      );
+    })
+
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/active', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { accountId?: unknown } | undefined;
+      if (typeof body?.accountId !== 'string' || body.accountId.trim() === '') {
+        throw new HttpError(400, 'accountId is required');
+      }
+      return c.json(
+        await setMachineVendorActiveAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: body.accountId.trim(),
+        }),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/move-sessions', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { sessionIds?: unknown } | undefined;
+      if (
+        !Array.isArray(body?.sessionIds) ||
+        !body.sessionIds.every((s) => typeof s === 'string')
+      ) {
+        throw new HttpError(400, 'sessionIds must be an array of strings');
+      }
+      return c.json(
+        await moveMachineVendorSessions(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          sessionIds: body.sessionIds,
+        }),
+      );
+    })
+
+    .put('/api/teams/:id/machines/:mid/accounts/:vendor/order', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { accountIds?: unknown } | undefined;
+      if (
+        !Array.isArray(body?.accountIds) ||
+        !body.accountIds.every((s) => typeof s === 'string')
+      ) {
+        throw new HttpError(400, 'accountIds must be an array of strings');
+      }
+      return c.json(
+        await reorderMachineVendorAccounts(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountIds: body.accountIds,
+        }),
+      );
+    })
+
+    .patch('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const body = (await jsonBody(c)) as { label?: unknown; paused?: unknown } | undefined;
+      if (body?.label !== undefined && typeof body.label !== 'string') {
+        throw new HttpError(400, 'label must be a string');
+      }
+      if (body?.paused !== undefined && typeof body.paused !== 'boolean') {
+        throw new HttpError(400, 'paused must be a boolean');
+      }
+      return c.json(
+        await patchMachineVendorAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
+          ...(typeof body?.label === 'string' ? { label: body.label } : {}),
+          ...(typeof body?.paused === 'boolean' ? { paused: body.paused } : {}),
+        }),
+      );
+    })
+
+    .delete('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      return c.json(
+        await deleteMachineVendorAccount(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
+          everywhere: c.req.query('everywhere') === '1',
+        }),
+      );
+    })
+
+    .get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        await getSubscriptionQuota(
+          { ...keysvc, fetch: ctx.oauthFetch ?? globalThis.fetch },
+          teamId,
+          c.req.param('kind'),
+          c.req.param('accountId'),
+          c.req.raw.signal,
+        ),
+      );
+    });
+}

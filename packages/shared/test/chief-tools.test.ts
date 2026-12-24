@@ -194,4 +194,21 @@ describe('settings-gear canon + id seam (r5 §2/§3.6, AC3 backend half)', () =>
     expect(isChiefConversationId(chiefIdFormat('u1', 't1'))).toBe(true);
     expect(isChiefConversationId('01a0b86f-04f9-72a8-bba4-75c5cfd6598f')).toBe(false);
   });
+
+  it('open_thread and task-management tool descriptions reflect *_tasks and read_attachment renames', () => {
+    const openThread = CHIEF_ROUTER_TOOLS.find((t) => t.name === 'open_thread');
+    expect(openThread?.description).toContain('start: false');
+    expect(openThread?.description).toContain('unarchive_tasks');
+    expect(openThread?.description).not.toContain('unarchive_todos');
+
+    const remoteNames = new Set(CHIEF_REMOTE_TOOLS.map((t) => t.name));
+    expect(remoteNames.has('read_attachment')).toBe(true);
+    expect(remoteNames.has('delete_tasks')).toBe(true);
+    expect(remoteNames.has('archive_tasks')).toBe(true);
+    expect(remoteNames.has('unarchive_tasks')).toBe(true);
+    expect(remoteNames.has('attachment')).toBe(false);
+    expect(remoteNames.has('delete_todos')).toBe(false);
+    expect(remoteNames.has('archive_todos')).toBe(false);
+    expect(remoteNames.has('unarchive_todos')).toBe(false);
+  });
 });

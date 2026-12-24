@@ -20,8 +20,8 @@ export interface OarLifecycleStore {
 
 const LEGACY_SPOOL_SUFFIX = '.unacked.json';
 const SPOOL_SUFFIX = '.unacked.jsonl';
-const ORPHAN_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const COMPACT_SLACK_LINES = 64;
+export const ORPHAN_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const COMPACT_SLACK_LINES = 64;
 
 function snapshotPath(directory: string, sessionId: string): string {
   return join(directory, `worker-${encodeURIComponent(sessionId)}.json`);

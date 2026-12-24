@@ -68,19 +68,19 @@ function joinImportMetaPath(name) {
 
 const TARGET_PATHS = {
   'tw-dev': {
-    installDir: '/home/xmon/cairn-runner',
-    cairnHome: '/home/xmon/.cairn',
+    installDir: '/home/alice/cairn-runner',
+    cairnHome: '/home/alice/.cairn',
     machineName: 'tw-dev',
   },
   macmini: {
-    installDir: '/Users/ian/.cairn-runner',
-    cairnHome: '/Users/ian/.cairn',
-    machineName: 'Ians-Mac-mini.local',
+    installDir: '/Users/alice/.cairn-runner',
+    cairnHome: '/Users/alice/.cairn',
+    machineName: 'macmini.local',
   },
   macbook: {
-    installDir: '/Users/xmon/.cairn-runner',
-    cairnHome: '/Users/xmon/.cairn',
-    machineName: 'xmonsMac-3574.local',
+    installDir: '/Users/alice/.cairn-runner',
+    cairnHome: '/Users/alice/.cairn',
+    machineName: 'macbook.local',
   },
 };
 
@@ -742,9 +742,9 @@ test('macbook is a first-class target and every target name comes from TARGETS',
     assert.equal(parseArgs(['--target', name]).target, name);
   }
   assert.deepEqual(TARGETS.macbook, {
-    installDir: '/Users/xmon/.cairn-runner',
-    cairnHome: '/Users/xmon/.cairn',
-    machineName: 'xmonsMac-3574.local',
+    installDir: '/Users/alice/.cairn-runner',
+    cairnHome: '/Users/alice/.cairn',
+    machineName: 'macbook.local',
     platform: 'darwin',
     arch: 'arm64',
     sshHost: 'macbook',
@@ -916,7 +916,7 @@ test('dry-run prints a complete plan while performing no mutating effect', async
   assert.equal(result.dryRun, true);
   assert.equal(result.sha, SHA);
   assert.equal(result.version, STAMP);
-  assert.equal(result.installDir, '/home/xmon/cairn-runner');
+  assert.equal(result.installDir, '/home/alice/cairn-runner');
   assert.deepEqual(result.restartCommand, ['systemctl', '--user', 'restart', 'cairn-daemon']);
   assert.equal(result.readiness.machineName, 'tw-dev');
   assert.equal(result.readiness.restartedAt, '<captured immediately after restart returns>');
@@ -960,16 +960,16 @@ test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer 
     await api.close();
   }
 
-  const snapshotDir = `/home/xmon/.cairn/hot-update/snapshots/${SNAPSHOT}`;
+  const snapshotDir = `/home/alice/.cairn/hot-update/snapshots/${SNAPSHOT}`;
   assert.deepEqual(mutationEffects(harness), [
     `fs:mkdir:${snapshotDir}`,
     `fs:copyFile:${snapshotDir}/state.json`,
     `fs:writeFile:${snapshotDir}/meta.json`,
-    `fs:rm:/home/xmon/cairn-runner.hot-new`,
-    'exec:cp:/tmp/cairn-hot-test/runner-staged->/home/xmon/cairn-runner.hot-new',
+    `fs:rm:/home/alice/cairn-runner.hot-new`,
+    'exec:cp:/tmp/cairn-hot-test/runner-staged->/home/alice/cairn-runner.hot-new',
     `fs:rename:${snapshotDir}/runner`,
-    'fs:writeFile:/home/xmon/.cairn/hot-update/last-snapshot',
-    'fs:rename:/home/xmon/cairn-runner',
+    'fs:writeFile:/home/alice/.cairn/hot-update/last-snapshot',
+    'fs:rename:/home/alice/cairn-runner',
     'exec:systemctl:--user restart cairn-daemon',
   ]);
   const meta = JSON.parse(harness.fs.readFileSync(`${snapshotDir}/meta.json`, 'utf8'));
@@ -979,12 +979,34 @@ test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer 
   assert.equal(api.requests[0].authorization, `Bearer ${TOKEN}`);
 });
 
+for (const target of ['tw-dev', 'macmini']) {
+  test(`${target} install keeps only the snapshot it just made and leaves unrelated entries`, async () => {
+    const harness = makeHarness({ target });
+    const snapshotsDir = posix.join(TARGET_PATHS[target].cairnHome, 'hot-update', 'snapshots');
+    for (const day of ['01', '02', '03', '04']) {
+      seedSnapshot(harness, target, `202612${day}T000000000Z`, { pointer: false });
+    }
+    harness.fs.mkdirSync(posix.join(snapshotsDir, 'notes'), { recursive: true });
+    const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+    try {
+      const result = await runHotUpdate(baseOpts(target, api.url), hotDeps(harness));
+      assert.equal(result.ok, true);
+    } finally {
+      await api.close();
+    }
+    assert.deepEqual(harness.fs.readdirSync(snapshotsDir).sort(), [SNAPSHOT, 'notes']);
+  });
+}
+
 test('cross-staging refuses a stage-runner that ignores PLATFORM before install or target mutation', async () => {
   const harness = makeHarness({
     target: 'macmini',
     stageRunnerScript: 'const platform = process.platform;\n',
   });
-  const originalContents = harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8');
+  const originalContents = harness.fs.readFileSync(
+    '/Users/alice/.cairn-runner/dist/cli.mjs',
+    'utf8',
+  );
 
   await assert.rejects(
     runHotUpdate(baseOpts('macmini', 'http://127.0.0.1:9'), hotDeps(harness)),
@@ -997,9 +1019,9 @@ test('cross-staging refuses a stage-runner that ignores PLATFORM before install 
     0,
   );
   assert.deepEqual(mutationEffects(harness), []);
-  assert.equal(harness.fs.existsSync('/Users/ian/.cairn-runner.hot-new'), false);
+  assert.equal(harness.fs.existsSync('/Users/alice/.cairn-runner.hot-new'), false);
   assert.equal(
-    harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/Users/alice/.cairn-runner/dist/cli.mjs', 'utf8'),
     originalContents,
   );
 });
@@ -1021,7 +1043,7 @@ test('same-platform builds skip the cross-staging PLATFORM script check', async 
 test('macmini install uses the real install dir, an rsync seeded from the live install, and launchctl kickstart in order', async () => {
   const harness = makeHarness({ target: 'macmini' });
   const api = await startApiStub({
-    machineName: 'Ians-Mac-mini.local',
+    machineName: 'macmini.local',
     machineForPoll: machineForHarness(harness),
   });
   try {
@@ -1035,18 +1057,18 @@ test('macmini install uses the real install dir, an rsync seeded from the live i
     assert.equal(stageEffect?.env?.PLATFORM, 'darwin');
     assert.equal(stageEffect?.env?.ARCH, 'arm64');
     assert.ok(rsyncEffect?.args.includes('--delete'), rsyncEffect?.args.join(' '));
-    assert.equal(rsyncEffect?.args.at(-1), 'macmini:/Users/ian/.cairn-runner.hot-new/');
+    assert.equal(rsyncEffect?.args.at(-1), 'macmini:/Users/alice/.cairn-runner.hot-new/');
   } finally {
     await api.close();
   }
 
-  const snapshotDir = `/Users/ian/.cairn/hot-update/snapshots/${SNAPSHOT}`;
+  const snapshotDir = `/Users/alice/.cairn/hot-update/snapshots/${SNAPSHOT}`;
   assert.deepEqual(mutationEffects(harness), [
     `ssh:mkdir:${snapshotDir}`,
-    `ssh:cp:/Users/ian/.cairn/self-update/state.json->${snapshotDir}/state.json`,
+    `ssh:cp:/Users/alice/.cairn/self-update/state.json->${snapshotDir}/state.json`,
     `ssh:write:${snapshotDir}/meta.json`,
-    'ssh:rm:/Users/ian/.cairn-runner.hot-new',
-    'ssh:seed:/Users/ian/.cairn-runner->/Users/ian/.cairn-runner.hot-new',
+    'ssh:rm:/Users/alice/.cairn-runner.hot-new',
+    'ssh:seed:/Users/alice/.cairn-runner->/Users/alice/.cairn-runner.hot-new',
     'exec:rsync',
     'ssh:atomic-swap',
     'ssh:probe-runner-lock',
@@ -1061,10 +1083,10 @@ test('macmini install uses the real install dir, an rsync seeded from the live i
   );
   assert.equal(swapEffects.length, 1);
   const swapScript = sshRemoteScript(swapEffects[0].args);
-  const backupMove = `mv '/Users/ian/.cairn-runner' '${snapshotDir}/runner'`;
-  const pointerWrite = `printf '%s\\n' '${SNAPSHOT}' > '/Users/ian/.cairn/hot-update/last-snapshot'`;
-  const activateMove = `mv '/Users/ian/.cairn-runner.hot-new' '/Users/ian/.cairn-runner'`;
-  const restoreMove = `if mv '${snapshotDir}/runner' '/Users/ian/.cairn-runner'; then exit 42; else exit 1; fi`;
+  const backupMove = `mv '/Users/alice/.cairn-runner' '${snapshotDir}/runner'`;
+  const pointerWrite = `printf '%s\\n' '${SNAPSHOT}' > '/Users/alice/.cairn/hot-update/last-snapshot'`;
+  const activateMove = `mv '/Users/alice/.cairn-runner.hot-new' '/Users/alice/.cairn-runner'`;
+  const restoreMove = `if mv '${snapshotDir}/runner' '/Users/alice/.cairn-runner'; then exit 42; else exit 1; fi`;
   assert.ok(
     swapScript.includes(
       `${backupMove}; ${pointerWrite} || { ${restoreMove}; }; ${activateMove} || { ${restoreMove}; }`,
@@ -1200,17 +1222,20 @@ test('macmini handoff does not kickstart again after the bounded wait expires', 
 
 test('macmini swap activation failure self-restores through the single remote command', async () => {
   const harness = makeHarness({ target: 'macmini', skipLocalCopy: true });
-  const originalContents = harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8');
+  const originalContents = harness.fs.readFileSync(
+    '/Users/alice/.cairn-runner/dist/cli.mjs',
+    'utf8',
+  );
 
   const result = await runHotUpdate(baseOpts('macmini', 'http://127.0.0.1:9'), hotDeps(harness));
   assert.equal(result.ok, false);
   assert.equal(result.rolledBack, true);
   assert.equal(result.exitCode, 1);
   assert.equal(
-    harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/Users/alice/.cairn-runner/dist/cli.mjs', 'utf8'),
     originalContents,
   );
-  assert.equal(harness.fs.existsSync(`/Users/ian/.cairn-runner.hot-failed-${SNAPSHOT}`), false);
+  assert.equal(harness.fs.existsSync(`/Users/alice/.cairn-runner.hot-failed-${SNAPSHOT}`), false);
   const swapEffects = harness.effects.filter(
     (effect) =>
       effect.type === 'exec' &&
@@ -1222,9 +1247,12 @@ test('macmini swap activation failure self-restores through the single remote co
 
 test('macmini backup-move failure does not overwrite the snapshot pointer', async () => {
   const harness = makeHarness({ target: 'macmini' });
-  const originalContents = harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8');
-  const pointerPath = '/Users/ian/.cairn/hot-update/last-snapshot';
-  harness.fs.mkdirSync('/Users/ian/.cairn/hot-update', { recursive: true });
+  const originalContents = harness.fs.readFileSync(
+    '/Users/alice/.cairn-runner/dist/cli.mjs',
+    'utf8',
+  );
+  const pointerPath = '/Users/alice/.cairn/hot-update/last-snapshot';
+  harness.fs.mkdirSync('/Users/alice/.cairn/hot-update', { recursive: true });
   harness.fs.writeFileSync(pointerPath, 'sentinel-snapshot\n');
   harness.effects.length = 0;
   const renameSync = harness.fs.renameSync.bind(harness.fs);
@@ -1247,7 +1275,7 @@ test('macmini backup-move failure does not overwrite the snapshot pointer', asyn
   assert.equal(result.rolledBack, false);
   assert.equal(result.exitCode, 1);
   assert.equal(
-    harness.fs.readFileSync('/Users/ian/.cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/Users/alice/.cairn-runner/dist/cli.mjs', 'utf8'),
     originalContents,
   );
   assert.equal(harness.fs.readFileSync(pointerPath, 'utf8'), 'sentinel-snapshot\n');
@@ -1280,21 +1308,21 @@ test('tw-dev rollback moves the hot install aside, restores snapshot runner and 
     await api.close();
   }
 
-  const failedDir = `/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`;
+  const failedDir = `/home/alice/cairn-runner.hot-failed-${SNAPSHOT}`;
   assert.deepEqual(mutationEffects(harness), [
     `fs:rename:${failedDir}`,
-    'fs:rename:/home/xmon/cairn-runner',
-    'fs:copyFile:/home/xmon/.cairn/self-update/state.json',
+    'fs:rename:/home/alice/cairn-runner',
+    'fs:copyFile:/home/alice/.cairn/self-update/state.json',
     'exec:systemctl:--user restart cairn-daemon',
-    'fs:rm:/home/xmon/.cairn/hot-update/last-snapshot',
+    'fs:rm:/home/alice/.cairn/hot-update/last-snapshot',
   ]);
   const restore = harness.effects.find(
     (effect) => effect.op === 'rename' && effect.source === `${snapshotDir}/runner`,
   );
-  assert.equal(restore?.path, '/home/xmon/cairn-runner');
+  assert.equal(restore?.path, '/home/alice/cairn-runner');
   assert.equal(harness.fs.existsSync(posix.join(snapshotDir, 'runner')), false);
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     runnerCliFixture({ protocolVersion: CURRENT_PROTOCOL_WINDOW.min }),
   );
 });
@@ -1303,7 +1331,7 @@ test('macmini rollback uses ssh moves, restores state, and restarts through laun
   const harness = makeHarness({ target: 'macmini' });
   seedSnapshot(harness, 'macmini');
   const api = await startApiStub({
-    machineName: 'Ians-Mac-mini.local',
+    machineName: 'macmini.local',
     machineForPoll: machineForHarness(harness),
   });
   try {
@@ -1316,15 +1344,15 @@ test('macmini rollback uses ssh moves, restores state, and restarts through laun
     await api.close();
   }
 
-  const failedDir = `/Users/ian/.cairn-runner.hot-failed-${SNAPSHOT}`;
+  const failedDir = `/Users/alice/.cairn-runner.hot-failed-${SNAPSHOT}`;
   assert.deepEqual(mutationEffects(harness), [
-    `ssh:mv:/Users/ian/.cairn-runner->${failedDir}`,
-    'ssh:mv:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/runner->/Users/ian/.cairn-runner',
-    'ssh:cp:/Users/ian/.cairn/hot-update/snapshots/20261210T123456789Z/state.json->/Users/ian/.cairn/self-update/state.json',
+    `ssh:mv:/Users/alice/.cairn-runner->${failedDir}`,
+    'ssh:mv:/Users/alice/.cairn/hot-update/snapshots/20261210T123456789Z/runner->/Users/alice/.cairn-runner',
+    'ssh:cp:/Users/alice/.cairn/hot-update/snapshots/20261210T123456789Z/state.json->/Users/alice/.cairn/self-update/state.json',
     'ssh:probe-runner-lock',
     'ssh:launchctl kickstart -k gui/$(id -u)/com.xiechimon.cairn-daemon',
     'ssh:probe-runner-lock',
-    'ssh:rm:/Users/ian/.cairn/hot-update/last-snapshot',
+    'ssh:rm:/Users/alice/.cairn/hot-update/last-snapshot',
   ]);
 });
 
@@ -1360,7 +1388,7 @@ test('rollback refuses a snapshot whose runner backup is missing before touching
   const snapshotDir = seedSnapshot(harness, 'tw-dev');
   harness.fs.rmSync(posix.join(snapshotDir, 'runner'), { recursive: true, force: true });
   harness.effects.length = 0;
-  const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
+  const originalContents = harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8');
 
   const expectedMessage = `Hot-update snapshot runner is missing at ${posix.join(snapshotDir, 'runner')}`;
   await assert.rejects(
@@ -1374,9 +1402,9 @@ test('rollback refuses a snapshot whose runner backup is missing before touching
     },
   );
   assert.deepEqual(mutationEffects(harness), []);
-  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner'), true);
+  assert.equal(harness.fs.existsSync('/home/alice/cairn-runner'), true);
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     originalContents,
   );
 });
@@ -1386,7 +1414,7 @@ test('rollback refuses a snapshot whose state backup is missing before any mutat
   const snapshotDir = seedSnapshot(harness, 'tw-dev');
   harness.fs.rmSync(posix.join(snapshotDir, 'state.json'), { recursive: true, force: true });
   harness.effects.length = 0;
-  const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
+  const originalContents = harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8');
 
   await assert.rejects(
     runHotUpdate(
@@ -1396,10 +1424,10 @@ test('rollback refuses a snapshot whose state backup is missing before any mutat
     /state\.json/,
   );
   assert.deepEqual(mutationEffects(harness), []);
-  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), false);
+  assert.equal(harness.fs.existsSync(`/home/alice/cairn-runner.hot-failed-${SNAPSHOT}`), false);
   assert.equal(harness.fs.existsSync(posix.join(snapshotDir, 'runner')), true);
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     originalContents,
   );
 });
@@ -1416,7 +1444,7 @@ test('a successful rollback removes the snapshot pointer so a repeated rollback 
       hotDeps(harness),
     );
     assert.equal(first.ok, true);
-    assert.equal(harness.fs.existsSync('/home/xmon/.cairn/hot-update/last-snapshot'), false);
+    assert.equal(harness.fs.existsSync('/home/alice/.cairn/hot-update/last-snapshot'), false);
 
     harness.effects.length = 0;
     await assert.rejects(
@@ -1434,9 +1462,9 @@ test('a successful rollback removes the snapshot pointer so a repeated rollback 
 
 test('failure moving the old install aside does not move it through an automatic rollback', async () => {
   const harness = makeHarness({ target: 'tw-dev' });
-  const originalContents = harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8');
-  const pointerPath = '/home/xmon/.cairn/hot-update/last-snapshot';
-  harness.fs.mkdirSync('/home/xmon/.cairn/hot-update', { recursive: true });
+  const originalContents = harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8');
+  const pointerPath = '/home/alice/.cairn/hot-update/last-snapshot';
+  harness.fs.mkdirSync('/home/alice/.cairn/hot-update', { recursive: true });
   harness.fs.writeFileSync(pointerPath, 'sentinel-snapshot\n');
   harness.effects.length = 0;
   const renameSync = harness.fs.renameSync.bind(harness.fs);
@@ -1459,10 +1487,10 @@ test('failure moving the old install aside does not move it through an automatic
   assert.equal(result.rolledBack, false);
   assert.equal(result.exitCode, 1);
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     originalContents,
   );
-  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), false);
+  assert.equal(harness.fs.existsSync(`/home/alice/cairn-runner.hot-failed-${SNAPSHOT}`), false);
   assert.equal(harness.fs.readFileSync(pointerPath, 'utf8'), 'sentinel-snapshot\n');
 });
 
@@ -1489,8 +1517,8 @@ test('rollback of a snapshot without a previous install moves the hot install as
   } finally {
     await api.close();
   }
-  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner'), false);
-  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), true);
+  assert.equal(harness.fs.existsSync('/home/alice/cairn-runner'), false);
+  assert.equal(harness.fs.existsSync(`/home/alice/cairn-runner.hot-failed-${SNAPSHOT}`), true);
   assert.equal(
     harness.effects.some(
       (effect) =>
@@ -1568,8 +1596,8 @@ test('manual rollback refuses before mutation when no snapshot runner is inside 
     },
   );
   assert.deepEqual(mutationEffects(harness), []);
-  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner'), true);
-  assert.equal(harness.fs.existsSync(`/home/xmon/cairn-runner.hot-failed-${SNAPSHOT}`), false);
+  assert.equal(harness.fs.existsSync('/home/alice/cairn-runner'), true);
+  assert.equal(harness.fs.existsSync(`/home/alice/cairn-runner.hot-failed-${SNAPSHOT}`), false);
 });
 
 test('rollback dry-run produces a plan and performs no mutating effect', async () => {
@@ -1585,7 +1613,7 @@ test('rollback dry-run produces a plan and performs no mutating effect', async (
   assert.equal(result.ok, true);
   assert.equal(result.dryRun, true);
   assert.equal(result.rollback, true);
-  assert.equal(result.installDir, '/Users/ian/.cairn-runner');
+  assert.equal(result.installDir, '/Users/alice/.cairn-runner');
   assert.deepEqual(result.restartCommand, [
     'ssh',
     'macmini',
@@ -1628,7 +1656,7 @@ test('explicit rollback restores files but returns exit code 1 when presence sta
   assert.equal(result.exitCode, 1);
   assert.match(result.error, /Timed out waiting/);
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     runnerCliFixture({ protocolVersion: CURRENT_PROTOCOL_WINDOW.min }),
   );
 });
@@ -1804,7 +1832,7 @@ test('install readiness rejects a fresh online machine missing runnerReleaseVers
     new RegExp(`window=\\[${CURRENT_PROTOCOL_WINDOW.min},${CURRENT_PROTOCOL_WINDOW.max}\\]`),
   );
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
   );
 });
@@ -2121,7 +2149,7 @@ test('install rolls back when the machine is online with a lastSeenAt older than
   const labels = mutationEffects(harness);
   const failedMove = labels.findIndex((label) => label.includes('.hot-failed-'));
   const restoreMove = labels.findIndex(
-    (label, index) => index > failedMove && label === 'fs:rename:/home/xmon/cairn-runner',
+    (label, index) => index > failedMove && label === 'fs:rename:/home/alice/cairn-runner',
   );
   const rollbackRestart = labels.lastIndexOf('exec:systemctl:--user restart cairn-daemon');
   assert.ok(failedMove > 0, labels.join('\n'));
@@ -2145,7 +2173,7 @@ test('a swap failure after the old install is moved aside automatically restores
   assert.equal(result.rolledBack, true);
   assert.equal(result.exitCode, 1);
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
   );
   const runnerBackup = posix.join(
@@ -2220,9 +2248,9 @@ test('build failure still removes the temporary worktree and does not touch the 
         effect.args[1] === 'remove',
     ),
   );
-  assert.equal(harness.fs.existsSync('/home/xmon/cairn-runner.hot-new'), false);
+  assert.equal(harness.fs.existsSync('/home/alice/cairn-runner.hot-new'), false);
   assert.equal(
-    harness.fs.readFileSync('/home/xmon/cairn-runner/dist/cli.mjs', 'utf8'),
+    harness.fs.readFileSync('/home/alice/cairn-runner/dist/cli.mjs', 'utf8'),
     'var DAEMON_BUILD_RELEASE_VERSION = "0.1.1271";\n',
   );
 });

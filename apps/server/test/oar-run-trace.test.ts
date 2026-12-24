@@ -17,6 +17,7 @@ import {
 import { seed } from '../src/db/seed.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { oarFailureReasonOf } from '../src/services/oar/oar-stream-tail-cache.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import { resolveRunTarget } from '../src/services/oar/run-target.js';
 import { listRuns, readRunTrace } from '../src/services/oar/run-trace.js';
@@ -290,7 +291,7 @@ describe('readRunTrace on an OAR worker session', () => {
     expect(trace.finishedAt).toBeGreaterThanOrEqual(1_000);
     expect(trace.models).toContain('claude-sonnet-4');
     expect(trace.usage).toEqual({
-      input: 100,
+      input: 40,
       output: 20,
       cacheRead: 50,
       cacheWrite: 10,
@@ -538,6 +539,81 @@ describe('owner-stopped worker sessions', () => {
 
     const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
     expect(trace.status).toBe('failed');
+  });
+});
+
+describe('stalled worker sessions', () => {
+  test('surfaces session_stalled instead of generic runtime_exited when no error record was written', async () => {
+    const w = world();
+    const stream = await workerSession(w, 7_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Fix stalled worker' } },
+      {
+        kind: 'lifecycle',
+        payload: {
+          event: 'session_stalled',
+          sinceSeq: 1,
+          silentForMs: 120_000,
+          lastRecordKind: 'thinking',
+        },
+      },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.status).toBe('failed');
+    expect(trace.failure?.text).toBe(
+      'session_stalled: session stalled after 120s of silence (last record: thinking)',
+    );
+    expect(trace.items).toContainEqual(
+      expect.objectContaining({
+        kind: 'error',
+        text: 'session_stalled: session stalled after 120s of silence (last record: thinking)',
+      }),
+    );
+
+    const tailReason = oarFailureReasonOf(w.store.readAll(stream));
+    expect(tailReason).toBe('session stalled after 120s of silence (last record: thinking)');
+  });
+
+  test('keeps an explicit error record ahead of an earlier session_stalled event', async () => {
+    const w = world();
+    const stream = await workerSession(w, 8_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Run with error after stall' } },
+      {
+        kind: 'lifecycle',
+        payload: { event: 'session_stalled', sinceSeq: 1, silentForMs: 120_000 },
+      },
+      {
+        kind: 'error',
+        payload: { failure: 'provider', reason: 'upstream 502 bad gateway' },
+      },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.failure?.text).toBe('provider: upstream 502 bad gateway');
+    expect(oarFailureReasonOf(w.store.readAll(stream))).toBe('upstream 502 bad gateway');
+  });
+
+  test('clears a recovered stall once the turn completes so a later unattributed failure is not mislabelled', async () => {
+    const w = world();
+    const stream = await workerSession(w, 9_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Turn 1' } },
+      {
+        kind: 'lifecycle',
+        payload: { event: 'session_stalled', sinceSeq: 1, silentForMs: 120_000 },
+      },
+      { kind: 'lifecycle', payload: { event: 'turn_ended', outcome: 'completed' } },
+      { kind: 'user', payload: { control: 'prompt', input: 'Turn 2' } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.failure?.text).toBe('runtime_exited: session failed');
+    expect(oarFailureReasonOf(w.store.readAll(stream))).toBeNull();
   });
 });
 

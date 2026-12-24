@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type {
+  AccountLoginMode,
   AccountVendor,
   AcpAgentSpec,
   ComputerCall,
@@ -99,7 +100,12 @@ export class MachineWakeHub {
     for (const send of this.streams.get(teamId) ?? []) {
       try {
         send({ type: 'wake' });
-      } catch {}
+      } catch (err) {
+        console.warn('[machine-wake-hub] failed to send wake event', {
+          teamId,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     for (const fn of [...(this.waiters.get(teamId) ?? [])]) fn();
   }
@@ -180,7 +186,12 @@ export class MachineWakeHub {
       this.releaseMachine(machineId);
       try {
         entry.close();
-      } catch {}
+      } catch (err) {
+        console.warn('[machine-wake-hub] failed to close replaced stream', {
+          machineId,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     this.cancelGrace(machineId);
     return true;
@@ -223,15 +234,31 @@ export class MachineWakeHub {
     entry.release();
     try {
       entry.send({ type: 'shutdown' });
-    } catch {}
+    } catch (err) {
+      console.warn('[machine-wake-hub] failed to send shutdown event', {
+        machineId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     try {
       entry.close();
-    } catch {}
+    } catch (err) {
+      console.warn('[machine-wake-hub] failed to close stream on shutdown', {
+        machineId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   pushAccountLoginStart(
     machineId: string,
-    params: { loginId: string; vendor: AccountVendor; label?: string; accountId?: string },
+    params: {
+      loginId: string;
+      vendor: AccountVendor;
+      label?: string;
+      accountId?: string;
+      mode?: AccountLoginMode;
+    },
   ): boolean {
     return this.sendToMachine(machineId, {
       type: 'machine.account.login.start',
@@ -239,6 +266,7 @@ export class MachineWakeHub {
       vendor: params.vendor,
       ...(params.label !== undefined ? { label: params.label } : {}),
       ...(params.accountId !== undefined ? { accountId: params.accountId } : {}),
+      ...(params.mode !== undefined ? { mode: params.mode } : {}),
     });
   }
 

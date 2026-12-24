@@ -1,9 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { DESKTOP_BUNDLE_PATHS, extractPublishedSha } from './desktop-preview-decide.mjs';
+import { extractPublishedSha } from './desktop-preview-decide.mjs';
+import { extractReleasePublishedSha, NSH_BUNDLE_PATHS } from './nsh-preview-decide.mjs';
 
-export const DESKTOP_PLATFORMS = ['darwin-aarch64', 'windows-x86_64'];
+export const DESKTOP_PLATFORMS = ['macos-aarch64', 'windows-x86_64'];
 export const DESKTOP_RELEASE_LAG_LIMIT_MS = 24 * 60 * 60 * 1000;
-const MANIFEST_BASE = 'https://github.com/xiechimon/cairn/releases/download/desktop-preview';
+const MANIFEST_URL =
+  'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json';
+const RELEASE_API_URL =
+  'https://api.github.com/repos/cairn-workspace/cairn/releases/tags/nsh-preview';
 
 export function evaluateDesktopReleaseLag({
   platform,
@@ -29,7 +33,7 @@ export function evaluateDesktopReleaseLag({
   return {
     id,
     ok: lagMs <= limitMs,
-    detail: `published ${published.slice(0, 9)} is missing app bundle changes that landed ${hours}h ago (limit ${limitMs / 3_600_000}h); check the tauri-${platform.startsWith('darwin') ? 'mac' : 'win'}-build runs`,
+    detail: `published ${published.slice(0, 9)} is missing app bundle changes that landed ${hours}h ago (limit ${limitMs / 3_600_000}h); check the nsh-build runs`,
   };
 }
 
@@ -40,7 +44,7 @@ export function firstUnpublishedBundleCommitMs({ publishedSha, git }) {
     '--reverse',
     `${publishedSha}..origin/main`,
     '--',
-    ...DESKTOP_BUNDLE_PATHS,
+    ...NSH_BUNDLE_PATHS,
   ]);
   const first = out.split('\n').find((line) => line.trim() !== '');
   return first === undefined ? null : Number(first) * 1000;
@@ -53,16 +57,37 @@ export async function probeDesktopReleaseLag({
   now = Date.now(),
 }) {
   const checks = [];
-  for (const platform of DESKTOP_PLATFORMS) {
-    let manifest = null;
+  let manifest = null;
+  try {
+    const res = await fetchImpl(MANIFEST_URL, { signal: AbortSignal.timeout(10_000) });
+    if (res.ok) manifest = await res.json();
+  } catch {
+    manifest = null;
+  }
+  const needsReleaseSha =
+    manifest !== null &&
+    DESKTOP_PLATFORMS.some(
+      (platform) =>
+        Boolean(manifest.platforms?.[platform]) && extractPublishedSha(manifest, platform) === null,
+    );
+  if (needsReleaseSha) {
     try {
-      const res = await fetchImpl(`${MANIFEST_BASE}/latest-${platform}.json`, {
+      const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
+      const headers = { Accept: 'application/vnd.github+json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetchImpl(RELEASE_API_URL, {
+        headers,
         signal: AbortSignal.timeout(10_000),
       });
-      if (res.ok) manifest = await res.json();
-    } catch {
-      manifest = null;
-    }
+      if (res.ok) {
+        const releaseSha = extractReleasePublishedSha(await res.json());
+        if (releaseSha !== null) {
+          manifest = { ...manifest, cairn_sha: releaseSha };
+        }
+      }
+    } catch {}
+  }
+  for (const platform of DESKTOP_PLATFORMS) {
     const published = extractPublishedSha(manifest, platform);
     let unpublishedMs = null;
     if (published !== null) {

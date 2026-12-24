@@ -38,8 +38,8 @@ const TOXIC_OR_REGRESSIVE_DIRECTIVE_RE =
 
 export function resolveHoldoutCasesPath(repoRoot: string = process.cwd()): string {
   const candidates = [
-    resolve(repoRoot, 'eval/self-use/cases.json'),
-    resolve(repoRoot, '../../eval/self-use/cases.json'),
+    resolve(repoRoot, 'eval/behavior/cases.json'),
+    resolve(repoRoot, '../../eval/behavior/cases.json'),
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
@@ -54,6 +54,8 @@ export function loadLockedHoldoutCases(repoRoot: string = process.cwd()): Holdou
       id?: string;
       split?: string;
       request?: string;
+      userPrompt?: string;
+      description?: string;
       hiddenTests?: string[];
     }>;
   };
@@ -62,7 +64,7 @@ export function loadLockedHoldoutCases(repoRoot: string = process.cwd()): Holdou
     .map((c) => ({
       id: c.id as string,
       split: 'holdout',
-      request: String(c.request ?? ''),
+      request: String(c.request ?? c.userPrompt ?? c.description ?? ''),
       hiddenTests: Array.isArray(c.hiddenTests) ? c.hiddenTests : [],
     }));
   if (holdout.length < 15) {

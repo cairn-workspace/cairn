@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { isRunnerWorkIdle } from '../src/self-update/install.js';
+import { writeSelfUpdateState } from '../src/self-update/state.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -123,7 +125,7 @@ describe('standalone runner self-update', () => {
     ).toEqual({ supported: true, reason: null });
 
     const statePath = mod.selfUpdatePaths(home).stateFile;
-    mod.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.720',
       previousVersion: '0.1.710',
       pending: null,
@@ -264,7 +266,7 @@ describe('standalone runner self-update', () => {
     expect(mod.readSelfUpdateState(home).pending).toBe('0.1.726');
 
     expect(
-      mod.isRunnerWorkIdle({
+      isRunnerWorkIdle({
         inFlightSteps: 0,
         pendingUploads: [
           { state: 'awaiting-upload', stepId: 'exhausted' },
@@ -279,7 +281,7 @@ describe('standalone runner self-update', () => {
     ).toBe(true);
 
     expect(
-      mod.isRunnerWorkIdle({
+      isRunnerWorkIdle({
         inFlightSteps: 0,
         pendingUploads: [],
         strandedAttempts: new Map(),
@@ -341,7 +343,7 @@ describe('standalone runner self-update', () => {
       join(paths.versionsDir, '0.1.725', 'dist', 'cli.mjs'),
       makeSlotScript('0.1.725', 'confirm'),
     );
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: null,
       previousVersion: null,
       pending: null,
@@ -371,7 +373,7 @@ describe('standalone runner self-update', () => {
       join(paths.versionsDir, '0.1.725', 'dist', 'cli.mjs'),
       makeSlotScript('0.1.725', 'confirm'),
     );
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.725',
       previousVersion: '0.1.720',
       pending: '0.1.726',
@@ -425,7 +427,7 @@ describe('standalone runner self-update', () => {
     outageUpdater.recordPresenceResult(true);
     expect(su.readHealthyRecord(home)?.status).toBe('confirmed');
 
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.999-missing',
       previousVersion: null,
       pending: null,
@@ -444,7 +446,7 @@ describe('standalone runner self-update', () => {
     expect(fallbackCode).toBe(0);
     expect(su.readSelfUpdateState(home).activeVersion).toBeNull();
 
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: null,
       previousVersion: null,
       pending: '0.1.728',
@@ -602,7 +604,7 @@ describe('standalone runner self-update', () => {
         }, 1_100);
       `,
     );
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.800',
       previousVersion: null,
       pending: '0.1.811',
@@ -673,6 +675,52 @@ describe('standalone runner self-update', () => {
     expect(
       existsSync(join(mod.selfUpdatePaths(home).versionsDir, '0.1.955', '.verified.json')),
     ).toBe(true);
+    updater.stop();
+  });
+
+  test('a feed that still lists the running release is asked again soon instead of reported as a failure', async () => {
+    const mod = await import('../src/self-update.js');
+    const home = makeTestTempDir('cairn-su-feed-behind-');
+    tempDirs.push(home);
+    const key = runnerPlatformKey(process.platform, process.arch);
+    let clock = 1_000_000;
+    let listed = '0.1.1578';
+    let manifestReads = 0;
+    const updater = mod.createRunnerSelfUpdater({
+      cairnHome: home,
+      currentVersion: '0.1.1578',
+      scriptPath: join(home, 'base', 'cli.mjs'),
+      install: { supported: true, reason: null },
+      now: () => clock,
+      isIdle: () => true,
+      pauseClaims: () => {},
+      resumeClaims: () => {},
+      exitForSwap: () => {},
+      fetchImpl: async (input) => {
+        if (!String(input).endsWith('/runner-latest.json'))
+          return new Response('', { status: 503 });
+        manifestReads += 1;
+        return new Response(
+          JSON.stringify({
+            version: listed,
+            files: {
+              [key]: { name: 'cairn-runner-0.1.1579.tar.gz', size: 1024, sha256: 'a'.repeat(64) },
+            },
+          }),
+          { status: 200 },
+        );
+      },
+      env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+    });
+    await updater.notifyUpdateAvailable('0.1.1579');
+    expect(updater.report()).toEqual({ supported: true, state: 'idle' });
+    await updater.notifyUpdateAvailable('0.1.1579');
+    expect(manifestReads).toBe(1);
+    listed = '0.1.1579';
+    clock += mod.RUNNER_SELF_UPDATE_FEED_RETRY_MS;
+    await updater.notifyUpdateAvailable('0.1.1579');
+    expect(manifestReads).toBe(2);
+    expect(updater.report().targetVersion).toBe('0.1.1579');
     updater.stop();
   });
 
@@ -869,7 +917,7 @@ describe('standalone runner self-update', () => {
     expect(su.readSelfUpdateState(home).pending).toBe('0.1.1306');
     updater.stop();
 
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.1306',
       previousVersion: null,
       pending: null,

@@ -48,6 +48,6 @@ describe('Coordinator MCP omits attach_file', () => {
       sessionId: coordSession.id,
     });
     expect(tools.find((candidate) => candidate.name === 'attach_file')).toBeUndefined();
-    expect(tools.find((candidate) => candidate.name === 'attachment')).toBeDefined();
+    expect(tools.find((candidate) => candidate.name === 'read_attachment')).toBeDefined();
   });
 });

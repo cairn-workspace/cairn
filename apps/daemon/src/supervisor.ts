@@ -21,8 +21,32 @@ import {
 } from './runner-service.js';
 import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
 
-function nextBackoffMs(currentMs: number): number {
-  return Math.min(currentMs * 2, 30_000);
+const INITIAL_BACKOFF_MS = 1_000;
+const MAX_BACKOFF_MS = 30_000;
+const HEALTHY_RUN_RESET_MS = 30_000;
+
+export function nextBackoffMs(
+  currentMs: number,
+  runDurationMs = 0,
+  healthyRunResetMs = HEALTHY_RUN_RESET_MS,
+): number {
+  if (runDurationMs >= healthyRunResetMs) return INITIAL_BACKOFF_MS;
+  return Math.min(currentMs * 2, MAX_BACKOFF_MS);
+}
+
+function interruptibleSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 function resolveTsxLoaderArgs(resolvedCli: string): string[] {
@@ -170,8 +194,11 @@ export async function waitForOtherRunnerToExit(
   home: string,
   isStopping: () => boolean,
   pollMs = 1_000,
+  signal?: AbortSignal,
 ): Promise<void> {
-  while (!isStopping() && runnerLockHeldByOther(home) !== null) await sleep(pollMs);
+  while (!isStopping() && !signal?.aborted && runnerLockHeldByOther(home) !== null) {
+    await interruptibleSleep(pollMs, signal);
+  }
 }
 
 export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
@@ -181,43 +208,63 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
   const cliPath = opts.cliPath ?? process.argv[1] ?? '';
   let stopping = false;
   let runner: ReturnType<typeof spawn> | null = null;
+  const stopController = new AbortController();
 
   writeDaemonJson(paths, { pid: process.pid, startedAt: Date.now(), runner: 'cli' });
 
   const onSignal = () => {
     if (stopping) return;
     stopping = true;
+    stopController.abort();
     runner?.kill('SIGTERM');
   };
   process.on('SIGTERM', onSignal);
   process.on('SIGINT', onSignal);
 
-  let backoff = 1_000;
-  while (!stopping) {
-    const exitCode = await new Promise<number | null>((resolve) => {
-      runner = spawn(nodeExecPath(), nodeCliArgv(cliPath, opts.runnerArgv), {
-        stdio: 'inherit',
-        env: process.env,
+  let backoff = INITIAL_BACKOFF_MS;
+  try {
+    while (!stopping) {
+      const startedAt = Date.now();
+      const exitCode = await new Promise<number | null>((resolve) => {
+        const child = spawn(nodeExecPath(), nodeCliArgv(cliPath, opts.runnerArgv), {
+          stdio: 'inherit',
+          env: process.env,
+        });
+        runner = child;
+        child.on('exit', (code) => {
+          if (runner === child) runner = null;
+          resolve(code);
+        });
+        child.on('error', () => {
+          if (runner === child) runner = null;
+          resolve(null);
+        });
       });
-      runner.on('exit', (code) => resolve(code));
-      runner.on('error', () => resolve(null));
-    });
-    if (stopping) break;
-    const servingPid = runnerLockHeldByOther(opts.home);
-    if (servingPid !== null) {
+      if (stopping) break;
+      const runDurationMs = Date.now() - startedAt;
+      const servingPid = runnerLockHeldByOther(opts.home);
+      if (servingPid !== null) {
+        logger.supervisor(
+          `another runner (pid ${servingPid}) serves this computer — waiting for it to exit`,
+        );
+        await waitForOtherRunnerToExit(opts.home, () => stopping, 1_000, stopController.signal);
+        backoff = INITIAL_BACKOFF_MS;
+        continue;
+      }
+      if (runDurationMs >= HEALTHY_RUN_RESET_MS) backoff = INITIAL_BACKOFF_MS;
       logger.supervisor(
-        `another runner (pid ${servingPid}) serves this computer — waiting for it to exit`,
+        `runner exited (code ${exitCode ?? 'signal'}) — restarting in ${backoff}ms`,
       );
-      await waitForOtherRunnerToExit(opts.home, () => stopping);
-      backoff = 1_000;
-      continue;
+      await interruptibleSleep(backoff, stopController.signal);
+      if (stopping) break;
+      backoff = nextBackoffMs(backoff);
     }
-    logger.supervisor(`runner exited (code ${exitCode ?? 'signal'}) — restarting in ${backoff}ms`);
-    await sleep(backoff);
-    backoff = nextBackoffMs(backoff);
+  } finally {
+    process.off('SIGTERM', onSignal);
+    process.off('SIGINT', onSignal);
+    clearDaemonJson(paths);
+    logger.supervisor('stopped');
   }
-  clearDaemonJson(paths);
-  logger.supervisor('stopped');
 }
 
 export async function stopSupervisor(home: string, timeoutMs = 8_000): Promise<boolean> {

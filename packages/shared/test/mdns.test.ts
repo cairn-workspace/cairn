@@ -36,7 +36,7 @@ describe('isMdnsGhostAddress', () => {
     '198.17.255.255',
     '198.20.0.1',
     '1.0.0.1',
-    '100.83.149.60',
+    '100.64.0.20',
     'fe80::2',
     'fd7a:115c:a1e0::3b3a:953f',
     '::ffff:192.168.1.42',
@@ -171,5 +171,67 @@ describe('parseDiscoveredLanHost', () => {
         txt: { instanceId: 'ghost-1', hostName: 'tw-dev', version: '0.1.0' },
       }),
     ).toBeNull();
+  });
+});
+
+describe('LAN discovery query & host normalization (#6064)', () => {
+  test('serializes /host/discover-lan query parameters cleanly', async () => {
+    const mdns = await import('../src/mdns.js');
+    expect(mdns.buildDiscoverLanPath()).toBe('/host/discover-lan');
+    expect(
+      mdns.buildDiscoverLanPath({
+        timeoutMs: 2500,
+        refresh: true,
+        excludeInstanceIds: ['self-1', '  ', 'self-2'],
+      }),
+    ).toBe(
+      '/host/discover-lan?timeoutMs=2500&refresh=1&excludeInstanceId=self-1&excludeInstanceId=self-2',
+    );
+  });
+
+  test('normalizes trailing slashes, filters malformed entries, and deduplicates LAN hosts', async () => {
+    const mdns = await import('../src/mdns.js');
+    const normalized = mdns.normalizeDiscoveredLanHosts([
+      {
+        instanceId: 'inst-1',
+        hostName: 'Mac Studio',
+        address: '192.168.1.20',
+        port: 8787,
+        url: 'http://192.168.1.20:8787/',
+        version: '0.1.9160',
+        source: 'lan',
+      },
+      {
+        instanceId: 'inst-1-dup',
+        hostName: 'Mac Studio Dup',
+        address: '192.168.1.20',
+        port: 8787,
+        url: 'http://192.168.1.20:8787',
+        version: '0.1.9160',
+        source: 'lan',
+      },
+      {
+        instanceId: '',
+        hostName: 'Malformed',
+        address: '192.168.1.21',
+        port: 8787,
+        url: '',
+        version: null,
+        source: 'lan',
+      },
+      {
+        instanceId: 'inst-2',
+        hostName: 'Mac mini',
+        address: '192.168.1.25',
+        port: 8787,
+        url: 'http://192.168.1.25:8787',
+        version: null,
+        source: 'lan',
+      },
+    ]);
+    expect(normalized.map((h) => [h.instanceId, h.url])).toEqual([
+      ['inst-1', 'http://192.168.1.20:8787'],
+      ['inst-2', 'http://192.168.1.25:8787'],
+    ]);
   });
 });

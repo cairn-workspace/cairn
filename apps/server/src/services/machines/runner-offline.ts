@@ -1,8 +1,11 @@
 import {
   RUNNER_OFFLINE_KIND,
+  RUNNER_OFFLINE_NOTICE_PREFIX,
   type RunnerOfflineContent,
   runnerOfflineContentSchema,
   type StepKind,
+  WAITING_FOR_RUNNER_OAR_STATUSES,
+  WAITING_HOLD_OAR_STATUSES,
 } from '@cairn/shared';
 import { and, eq, inArray, like } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -15,7 +18,7 @@ import { machineRowDisplayName } from './machine-display.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
 
-const NOTICE_PREFIX = 'runner-offline-';
+const NOTICE_PREFIX = RUNNER_OFFLINE_NOTICE_PREFIX;
 
 type MachineRow = typeof machine.$inferSelect;
 interface PendingRow {
@@ -52,17 +55,6 @@ function canonicalNotice(group: NoticeRow[], machineId: string): NoticeRow {
   });
 }
 
-const OAR_WAITING_STATUSES = [
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-  'rate_limited',
-  'parked_offline',
-] as const;
-
 function syntheticStep(): PendingRow['stepRow'] {
   return { kind: 'session', prompt: null, fallback: null };
 }
@@ -74,7 +66,12 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
     .select({ sessionRow: session, todoRow: todo })
     .from(session)
     .innerJoin(todo, eq(todo.latestBuildId, session.id))
-    .where(and(eq(session.kind, 'worker'), inArray(session.status, [...OAR_WAITING_STATUSES])))
+    .where(
+      and(
+        eq(session.kind, 'worker'),
+        inArray(session.status, [...WAITING_FOR_RUNNER_OAR_STATUSES]),
+      ),
+    )
     .all();
   for (const row of rows) {
     if (row.sessionRow.machineId === null || row.todoRow.archivedAt !== null) continue;
@@ -90,8 +87,6 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
   }
   return waiting;
 }
-
-const OAR_WAITING_HOLD_STATUSES = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
 export function publishLinkedTodo(deps: TodoDeps, sessionId: string): void {
   const linked = deps.db
@@ -136,7 +131,7 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
       continue;
     // Keep waiting/rate_limited truthful; they are not "running" and must not be
     // flipped to active with a synthetic resume input on reconnect.
-    if (OAR_WAITING_HOLD_STATUSES.has(sessionRow.status)) continue;
+    if ((WAITING_HOLD_OAR_STATUSES as readonly string[]).includes(sessionRow.status)) continue;
     if (!machineRow.online && sessionRow.status !== 'parked_offline') {
       const parked = deps.db
         .update(session)
@@ -175,7 +170,10 @@ function todoState(
   if (linked === undefined) return { state: 'gone', oarStatus: null };
   if (linked.machineId === runner.id && linked.status === 'parked_offline')
     return { state: 'waiting', oarStatus };
-  if (linked.machineId === runner.id && OAR_WAITING_STATUSES.includes(linked.status as never))
+  if (
+    linked.machineId === runner.id &&
+    WAITING_FOR_RUNNER_OAR_STATUSES.includes(linked.status as never)
+  )
     return { state: 'started', oarStatus };
   return { state: linked.machineId === runner.id ? 'gone' : 'moved', oarStatus };
 }
@@ -243,7 +241,12 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
     let stored: unknown = null;
     try {
       stored = JSON.parse(String(row.content));
-    } catch {}
+    } catch (err) {
+      console.warn('[runner-offline] failed to parse stored offline notice JSON', {
+        messageId: row.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     const parsed = runnerOfflineContentSchema.safeParse(stored);
     if (!parsed.success) continue;
     const group = byMachine.get(parsed.data.machineId) ?? [];
@@ -322,7 +325,12 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
     let stored: unknown = null;
     try {
       stored = JSON.parse(String(row.content));
-    } catch {}
+    } catch (err) {
+      console.warn('[runner-offline] failed to parse open offline notice JSON', {
+        messageId: row.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     const parsed = runnerOfflineContentSchema.safeParse(stored);
     if (!parsed.success || parsed.data.recoveredAt !== null) continue;
     const runner = machines.get(parsed.data.machineId);

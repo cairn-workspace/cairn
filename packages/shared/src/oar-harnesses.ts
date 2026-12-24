@@ -335,6 +335,24 @@ export const OAR_MANAGED_HARNESSES: readonly OarHarnessDescriptor[] = Object.fre
   OAR_HARNESS_CATALOG.oi,
 ]);
 
+export const MANAGED_CLI_RUNTIMES = ['doubao'] as const;
+export type ManagedCliRuntime = (typeof MANAGED_CLI_RUNTIMES)[number];
+export type ManagedInstallRuntime = OarManagedHarnessRuntime | ManagedCliRuntime;
+
+export interface ManagedCliDescriptor {
+  readonly id: ManagedCliRuntime;
+  readonly label: string;
+  readonly cliCommand: string;
+}
+
+export const MANAGED_CLI_DESCRIPTORS: readonly ManagedCliDescriptor[] = Object.freeze([
+  Object.freeze({ id: 'doubao', label: '豆包', cliCommand: 'doubao' }),
+]);
+
+export function isManagedCliRuntime(value: string | null | undefined): value is ManagedCliRuntime {
+  return (MANAGED_CLI_RUNTIMES as readonly string[]).includes(value ?? '');
+}
+
 export const oarRuntimeInstallStateSchema = z.enum([
   'available',
   'not_found',
@@ -357,11 +375,12 @@ export const oarRuntimeModelSchema = z.object({
   name: z.string().min(1).max(256),
   thinkingLevels: z.array(thinkingLevelSchema).max(12).optional(),
   thinkingUnknown: z.literal(true).optional(),
+  supportsFastMode: z.literal(true).optional(),
 });
 export type OarRuntimeModel = z.infer<typeof oarRuntimeModelSchema>;
 
 export const oarRuntimeInventoryEntrySchema = z.object({
-  runtime: harnessRuntimeSchema,
+  runtime: z.union([harnessRuntimeSchema, z.enum(MANAGED_CLI_RUNTIMES)]),
   installState: oarRuntimeInstallStateSchema,
   version: z.string().min(1).max(64).optional(),
   verifiedVersion: z.string().min(1).max(64).optional(),
@@ -436,7 +455,7 @@ export interface AcpPublicRegistryPreset {
 }
 
 export function acpPlatformKey(
-  platform: NodeJS.Platform = typeof process !== 'undefined' ? process.platform : 'linux',
+  platform: string = typeof process !== 'undefined' ? process.platform : 'linux',
   arch: string = typeof process !== 'undefined' ? process.arch : '',
 ): string {
   const osPart = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'windows' : 'linux';
@@ -446,7 +465,7 @@ export function acpPlatformKey(
 
 export function resolveAcpDistribution(
   distribution: AcpRegistryDistribution | undefined,
-  opts?: { readonly platform?: NodeJS.Platform; readonly arch?: string },
+  opts?: { readonly platform?: string; readonly arch?: string },
 ): {
   readonly command: string;
   readonly args: readonly string[];
@@ -484,6 +503,7 @@ export function resolveAcpDistribution(
 }
 
 export const DOUBAO_ACP_AGENT_ID = 'doubao';
+export const KIRO_ACP_AGENT_ID = 'kiro';
 export {
   ACP_PROVIDER_PREFIX,
   acpAgentIdFromProvider,
@@ -501,12 +521,23 @@ const DOUBAO_ACP_PRESET: AcpPublicRegistryPreset = Object.freeze({
   args: ['acp', 'serve'],
 });
 
+const KIRO_ACP_PRESET: AcpPublicRegistryPreset = Object.freeze({
+  id: KIRO_ACP_AGENT_ID,
+  name: 'Kiro CLI',
+  description: 'Amazon Kiro coding agent in native ACP mode',
+  repository: 'https://github.com/kirodotdev/Kiro',
+  website: 'https://kiro.dev/docs/cli/acp/',
+  icon: 'https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg',
+  command: 'kiro-cli',
+  args: ['acp'],
+});
+
 export const ACP_AUTO_DETECT_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
   DOUBAO_ACP_PRESET,
+  KIRO_ACP_PRESET,
 ]);
 
 export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
-  DOUBAO_ACP_PRESET,
   Object.freeze({
     id: 'claude-agent-acp',
     name: 'Claude Agent (ACP)',
@@ -549,6 +580,7 @@ export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = O
     command: 'dima',
     args: ['acp'],
   }),
+  KIRO_ACP_PRESET,
 ]);
 
 export function isHarnessRuntime(value: string | null | undefined): value is HarnessRuntime {
@@ -558,6 +590,11 @@ export function isHarnessRuntime(value: string | null | undefined): value is Har
 export const OAR_MANAGED_HARNESS_IDS: readonly OarManagedHarnessRuntime[] = Object.freeze(
   OAR_MANAGED_HARNESSES.map((descriptor) => descriptor.id as OarManagedHarnessRuntime),
 );
+
+export const MANAGED_INSTALL_RUNTIME_IDS: readonly ManagedInstallRuntime[] = Object.freeze([
+  ...OAR_MANAGED_HARNESS_IDS,
+  ...MANAGED_CLI_RUNTIMES,
+]);
 
 export const OAR_RUNNER_ONLY_ACCOUNT_VENDORS = [
   'doubao',
@@ -596,6 +633,17 @@ export function toHarnessRuntime(value: string | null | undefined): HarnessRunti
   if (norm === 'claude-code' || norm === 'claude code') return 'claude';
   if (norm === 'cairn') return 'pi';
   if (norm === 'opencode-go') return 'opencode';
+  if (norm === 'kimi-coding') return 'kimi';
+  if (
+    norm === 'qwen-token-plan' ||
+    norm === 'qwen-token-plan-cn' ||
+    norm === 'qwen-token-plan-individual'
+  ) {
+    return 'qwen';
+  }
+  if (norm === 'mcode') return 'minimax-code';
+  if (norm === 'qodercli') return 'qoder';
+  if (norm === 'droid') return 'factory';
   if (isAcpProviderId(norm)) return 'acp';
   return isHarnessRuntime(norm) ? norm : null;
 }

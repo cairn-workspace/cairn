@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { httpsUrlSchema } from './external-url.js';
+import { CAIRN_HEADERS } from './protocol/headers.js';
 import { epochMs, recordId } from './records/common.js';
 
 export const REMOTE_DESCRIPTOR_VERSION = 1;
@@ -17,7 +18,7 @@ export const PAIR_FRAGMENT_SIGNAL_KEY = 'signal';
 export const PAIR_FRAGMENT_SIGNAL_TOKEN_KEY = 'sig';
 export const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
 export const DEVICE_TOKEN_PATH = '/api/auth/device-token';
-export const BROWSER_AUTH_HEADER = 'x-cairn-browser-auth';
+export const BROWSER_AUTH_HEADER = CAIRN_HEADERS.browserAuth;
 export const BROWSER_SESSION_PATH = '/api/auth/session';
 export const LOCAL_PROOF_PATH = '/api/remote/local-proof';
 export const LOCAL_PROOF_PREFIX = 'cairn-local-owner:';
@@ -56,7 +57,10 @@ export const clerkAuthConfigResponseSchema = z.object({
 export type ClerkAuthConfigResponse = z.infer<typeof clerkAuthConfigResponseSchema>;
 
 export const ownerPasswordSignInBodySchema = z
-  .object({ password: z.string().min(1).max(OWNER_PASSWORD_MAX_CHARS) })
+  .object({
+    password: z.string().min(1).max(OWNER_PASSWORD_MAX_CHARS),
+    deviceName: z.string().trim().min(1).max(DEVICE_NAME_MAX_CHARS).optional(),
+  })
   .strict();
 export type OwnerPasswordSignInBody = z.infer<typeof ownerPasswordSignInBodySchema>;
 

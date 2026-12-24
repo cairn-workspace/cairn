@@ -24,7 +24,9 @@ export {
   contextWindowOf,
   coordinatorCacheAuditSnapshot,
   DEFAULT_CONTEXT_WINDOW,
+  prewarmCoordinator,
   setCoordinatorCacheAudit,
+  setCoordinatorPrewarm,
   setCoordinatorWake,
   wakeCoordinator,
 } from './coordinator-mode.js';
@@ -327,9 +329,22 @@ export function channelUsageSummary(
   }
   if (threadIds.length === 0) return null;
   const rows = db
-    .select()
+    .select({
+      buildId: tokenUsage.buildId,
+      model: tokenUsage.model,
+      input: sql<number>`sum(${tokenUsage.input})`,
+      output: sql<number>`sum(${tokenUsage.output})`,
+      cacheRead: sql<number>`sum(${tokenUsage.cacheRead})`,
+      cacheWrite: sql<number>`sum(${tokenUsage.cacheWrite})`,
+      costInput: sql<number | null>`sum(${tokenUsage.costInput})`,
+      costOutput: sql<number | null>`sum(${tokenUsage.costOutput})`,
+      costCacheRead: sql<number | null>`sum(${tokenUsage.costCacheRead})`,
+      costCacheWrite: sql<number | null>`sum(${tokenUsage.costCacheWrite})`,
+      costTotal: sql<number | null>`sum(${tokenUsage.costTotal})`,
+    })
     .from(tokenUsage)
     .where(inArray(tokenUsage.buildId, threadIds))
+    .groupBy(tokenUsage.buildId, tokenUsage.model)
     .orderBy(asc(tokenUsage.buildId), asc(tokenUsage.model))
     .all()
     .map((row) => tokenUsageSchema.parse(row));

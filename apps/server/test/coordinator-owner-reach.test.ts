@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, notification } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
 import { wakeFacts } from '../src/services/coordinator/service.js';
 import { RECURRENCE_NEXT } from '../src/services/memory/memory-corrections.js';
@@ -20,7 +20,7 @@ afterEach(() => {
 const SNAKE_TOKEN = /\b[a-z]+(?:_[a-z]+)+\b/g;
 const RETIRED_COORDINATOR_TOOLS = new Set([
   'answer_question',
-  'archive_todos',
+  'archive_tasks',
   'ask_user',
   'attach_file',
   'browser_act',
@@ -34,7 +34,7 @@ const RETIRED_COORDINATOR_TOOLS = new Set([
   'create_skill',
   'delete_memory',
   'delete_secrets',
-  'delete_todos',
+  'delete_tasks',
   'dispatch_task',
   'inspect_run',
   'mcp_servers',
@@ -46,7 +46,10 @@ const RETIRED_COORDINATOR_TOOLS = new Set([
   'needs_you',
   'notify_user',
   'pull_requests',
+  'find_thread',
+  'read_attachment',
   'read_history',
+  'read_thread',
   'read_result',
   'request_secret',
   'save_memory',
@@ -54,8 +57,7 @@ const RETIRED_COORDINATOR_TOOLS = new Set([
   'set_secret',
   'show_chart',
   'show_diff',
-  'suggest_replies',
-  'unarchive_todos',
+  'unarchive_tasks',
   'unwatch_todos',
   'update_memory',
   'update_project',

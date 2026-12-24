@@ -1,0 +1,133 @@
+---
+title: Command line
+description: Every cairn-runner command and option, with what it does and what to expect.
+---
+
+The `cairn-runner` command runs and checks the Runner on a computer. [Connect a Runner](/docs/runner/) shows how to install it. The desktop app manages its own Runner, so you do not need these commands for it.
+
+`cairn-runner --help` lists the commands, and `cairn-runner <command> --help` shows the options of one. `cairn-runner --version` prints the version.
+
+## Run the Runner
+
+### `cairn-runner start`
+
+Starts the Runner in the background and installs it as a service, so it returns after a restart or logout. On first use it prints a link to approve this computer. If the Runner is already running, nothing changes.
+
+| Option | Meaning |
+|---|---|
+| `--server <url>` | Address of your Cairn. Default: `http://127.0.0.1:8787`, or the one this computer joined before. |
+| `--name <name>` | Name shown in Cairn. Default: the computer's host name. |
+| `--workspaces-dir <dir>` | Keep task copies in another folder. The folder above it must exist. |
+| `-f`, `--foreground` | Stay in this terminal and install no service. Use it in containers or under your own process manager. |
+| `--team <id>` | Team to join when approving without a browser. |
+| `--keep-awake-file <path>` | Used by the desktop app. |
+| `--managed-by-desktop` | Used by the desktop app. |
+
+### `cairn-runner stop`
+
+Stops the Runner and keeps it off, also after a restart, until the next `cairn-runner start`.
+
+### `cairn-runner restart`
+
+Restarts the Runner. Without options it keeps the ones it was started with; with options, it replaces them. It accepts `--server <url>`, `--name <name>`, `--workspaces-dir <dir>` and `--team <id>`.
+
+### `cairn-runner status`
+
+Shows whether this computer has joined a Cairn, whether the Runner is running, and the state of its service. While approval is pending, it shows the link and the code.
+
+### `cairn-runner logs`
+
+Prints the Runner's log. `-f` or `--follow` keeps printing new lines.
+
+### `cairn-runner logout`
+
+Stops the Runner and forgets the sign-in on this computer. The Runner stays in Cairn's list, and joining again reuses it.
+
+### `cairn-runner doctor`
+
+Checks whether this computer is ready: system, Node.js 22.19 or later, Git 2.31 or later, not running as root, and at least 10 GiB free. Each failed check comes with a fix. `--json` prints the result for scripts. It exits with an error if a check fails.
+
+### `cairn-runner version`
+
+Prints the version, like `--version`.
+
+## Find a server
+
+### `cairn-runner discover`
+
+Lists Cairn servers on the local network.
+
+| Option | Meaning |
+|---|---|
+| `--timeout <ms>` | How long to look, in milliseconds. Default: 1500. |
+| `--json` | Print the list as JSON. |
+
+## Sign-in on the server's computer
+
+### `cairn-runner token`
+
+Prints the server's access token and where it is stored. Anyone with it has full access. `--rotate` writes a new one; restart the server to use it.
+
+### `cairn-runner password`
+
+Sets a new random sign-in password for the server on this computer and prints it.
+
+## Mac screen access
+
+### `cairn-runner macos-unlock`
+
+Lets Cairn unlock this Mac when it is locked. The login password is saved in this Mac's Keychain. See [Browser and computers](/docs/computers/#a-locked-mac).
+
+- `cairn-runner macos-unlock status` shows whether it is on.
+- `cairn-runner macos-unlock set` saves the password. Put it in `CAIRN_MAC_UNLOCK_PASSWORD` rather than on the command line, where it stays in the shell history.
+- `cairn-runner macos-unlock clear` removes it.
+
+`--username <username>` chooses another macOS account.
+
+### `cairn-runner vnc-password`
+
+Saves a separate VNC password for macOS Screen Sharing, encrypted on this Mac. It takes the same `status`, `set` and `clear`. `set` also reads `CAIRN_VNC_PASSWORD`.
+
+## Web tools
+
+### `cairn-runner web-tools install`
+
+Installs or repairs Scrapling, which lets tasks read web pages without a browser.
+
+### `cairn-runner web-tools agent-reach`
+
+Adds Agent Reach, which reads specific sites. It is off until you use `--enable`, and `--disable` turns it off without removing anything. Restart the Runner after either. Other words are passed on to Agent Reach, for example `cairn-runner web-tools agent-reach doctor`. See [the web tools guide](/guides/enable-scrapling-and-agent-reach-web-tools/).
+
+## Use Cairn from scripts
+
+### `cairn-runner local-api`
+
+Talks to the Cairn server on the same computer. No token is needed: it reads one the server leaves in its data folder.
+
+| Command | What it does |
+|---|---|
+| `status` | Check the connection. |
+| `projects` | List projects. |
+| `schedules` | List schedules. |
+| `send <text>` | Send a message to the Coordinator. Use `-` to read it from standard input. |
+| `schedule-run <scheduleId>` | Run a schedule now. |
+| `pending` | List questions and approvals waiting for you. |
+| `answer <questionId> <answer>` | Answer a question. |
+| `respond <requestId> <accept\|decline>` | Accept or decline an approval. |
+
+Every command takes `--json`. `send` also takes:
+
+| Option | Meaning |
+|---|---|
+| `--project <id>` | Send it to a project. |
+| `--thread <id>` | Send it to one conversation. |
+| `--id <key>` | Your own key for this message, so a retry does not send it twice. |
+| `--tz <tz>` | Your time zone, such as `Asia/Shanghai`. |
+
+Exit codes: `0` worked, `1` failed, `2` wrong usage, `5` the server could not be reached.
+
+## Notice
+
+### `cairn-runner provider`
+
+Only prints that providers are managed in the web app, under **Settings → Model**.

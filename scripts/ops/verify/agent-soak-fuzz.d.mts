@@ -1,4 +1,3 @@
-export declare const DEFAULT_TAURI_IDLE_RSS_LIMIT_MB: number;
 export declare const DEFAULT_MEMORY_GROWTH_RATIO_LIMIT: number;
 export declare const DEFAULT_DURATION_MS: number;
 export declare const FAULT_KINDS: readonly [
@@ -15,7 +14,6 @@ export interface FeatureModelEntry {
   id: string;
   name: string;
   category: string;
-  webRoutes: string[];
   apiRoutes: string[];
   reach: string[];
   fakeDeps: string[];
@@ -41,13 +39,10 @@ export interface SoakStepContext {
 
 export interface SoakStepOutcome {
   ok: boolean;
-  blankScreen: boolean;
   unhandledError: { source: string; message: string } | null;
   stuckTask: { taskId: string; waitMs: number; reason: string | null } | null;
-  splitPaneAnomaly?: { route?: string; detail?: string } | null;
   messageAnomaly: { kind: string; clientMessageId?: string } | null;
   orphanProcesses?: Array<{ pid: number; source?: string; command?: string }>;
-  tauriIdleRssMb: number | null;
   serverRssMb?: number | null;
   serverHeapMb: number;
   detail?: string | null;
@@ -73,15 +68,12 @@ export interface SoakReport {
   featuresTotal: number;
   faultsInjected: number;
   faultKindsCovered: SoakFaultKind[];
-  maxTauriIdleRssMb: number | null;
   maxServerRssMb?: number | null;
   serverRssBaselineMb?: number | null;
   serverRssEndingMb?: number | null;
   serverRssGrowthRatio?: number | null;
   orphanCount?: number;
-  blankScreenCount?: number;
   stuckTaskCount?: number;
-  splitPaneAnomalyCount?: number;
   crashCount?: number;
   verdict: 'pass' | 'fail';
   findings: SoakFinding[];
@@ -94,7 +86,6 @@ export interface RunSoakOptions {
   maxSteps?: number;
   faultEverySteps?: number;
   targetUrl?: string | null;
-  webUrl?: string | null;
   homeDir?: string | null;
   serverPid?: number | null;
   verifyStack?: boolean;

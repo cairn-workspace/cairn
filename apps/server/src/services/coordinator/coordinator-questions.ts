@@ -9,6 +9,7 @@ import {
   askUserAnswerBodySchema,
   isChiefConversationId,
   isImageAttachmentExt,
+  type MergeConfirmation,
   parseAttachmentTokenLines,
   sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
@@ -36,6 +37,7 @@ import {
   questionNoticeText,
   questionsAnsweredBy,
   readQuestion,
+  replaceMergeCards,
   writeQuestion,
 } from './coordinator-question-store.js';
 
@@ -58,6 +60,8 @@ export function createOrGetQuestion(
     provenance?: string;
     askedFor: string[];
     projectId?: string | null;
+    merge?: MergeConfirmation;
+    parked?: boolean;
   },
 ): { content: AskUserQuestionContent; created: boolean } {
   if (!isChiefConversationId(input.threadId)) {
@@ -65,7 +69,10 @@ export function createOrGetQuestion(
   }
   const existing = readQuestion(deps.db, input.threadId, input.requestId);
   if (existing !== null) return { content: existing, created: false };
-  const questions = sanitizeAskUserQuestions(stripUnsafeRecommendations(input.questions));
+  const questions =
+    input.merge !== undefined
+      ? input.questions
+      : sanitizeAskUserQuestions(stripUnsafeRecommendations(input.questions));
   const content: AskUserQuestionContent = {
     kind: ASK_USER_QUESTION_KIND,
     requestId: input.requestId,
@@ -74,7 +81,12 @@ export function createOrGetQuestion(
     answers: null,
     ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     askedFor: input.askedFor,
+    ...(input.merge !== undefined ? { merge: input.merge } : {}),
+    ...(input.parked === true ? { parkedAt: nowMs() } : {}),
   };
+  if (input.merge !== undefined) {
+    replaceMergeCards(deps, input.threadId, input.merge.sessionId);
+  }
   deps.db.transaction(() => {
     writeQuestion(deps.db, input.threadId, input.requestId, content, nowMs(), input.projectId);
     notifyQuestion(deps, input.threadId, questions, input.requestId);
@@ -89,6 +101,15 @@ function notifyQuestion(
   questions: readonly AskUserQuestion[],
   requestId?: string,
 ): void {
+  notifyCard(deps, threadId, questionNoticeText(questions, deps.user?.locale ?? 'zh'), requestId);
+}
+
+export function notifyCard(
+  deps: ChiefQuestionDeps,
+  threadId: string,
+  message: string,
+  requestId?: string,
+): void {
   if (deps.hub === undefined || deps.user === undefined) return;
   const threadRow = deps.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   const chiefRow =
@@ -100,7 +121,7 @@ function notifyQuestion(
     { ...deps, hub: deps.hub, user: deps.user },
     {
       threadId,
-      message: questionNoticeText(questions, deps.user.locale ?? 'zh'),
+      message,
       ...(agentRow
         ? { agent: { name: agentRow.displayName, avatarUrl: null } }
         : { agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl } }),
@@ -236,6 +257,7 @@ export function answerQuestion(
     threadId: string;
     requestId: string;
     answers: AskUserAnswer[];
+    merge?: MergeConfirmation;
   },
 ): AskUserQuestionContent {
   const content = readQuestion(deps.db, input.threadId, input.requestId);
@@ -260,6 +282,7 @@ export function answerQuestion(
     status: 'answered',
     answers: validated,
     answeredAt,
+    ...(input.merge !== undefined ? { merge: input.merge } : {}),
   };
   writeQuestion(deps.db, input.threadId, input.requestId, next, answeredAt);
   publishQuestion(deps, input.threadId, input.requestId);

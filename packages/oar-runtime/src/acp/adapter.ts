@@ -1,16 +1,6 @@
-import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, extname } from 'node:path';
-import { promisify } from 'node:util';
 import type { InputImage, McpServer } from '@botiverse/oar';
-import {
-  type AcpAgentSource,
-  type AcpAuthState,
-  DOUBAO_ACP_AGENT_ID,
-  THINKING_LEVELS,
-  type ThinkingLevel,
-} from '@cairn/shared';
+import { isAcpHistoryOnlySessionError } from '@cairn/shared';
 import { SessionNotFoundError, UnsupportedOptionError } from '../runtimes.js';
 import {
   type AcpAgentCapabilitiesSummary,
@@ -18,98 +8,53 @@ import {
   type AcpAgentCatalogEntry,
   type AcpAgentInfo,
   type AcpCatalogConfigOption,
-  type AcpCatalogModel,
-  type AcpCatalogModeState,
   type AcpCatalogSnapshot,
 } from './catalog.js';
-import type { AcpAgentConfig, ResolvedAcpAgentConfig } from './config.js';
-import { resolveAcpSpawnCommand } from './platform.js';
 import {
-  ACP_RPC_ERROR_CODE,
-  type AcpIncomingRequest,
-  AcpProcess,
-  AcpRequestRejectError,
-  acpChildEnv,
-} from './process.js';
+  classifyAcpAuthState,
+  doubaoCatalog,
+  entryFromHandshake,
+  findModelConfigOption,
+  findThoughtLevelConfigOption,
+  normalizeConfigOptions,
+  parseAgentInfo,
+  parseCapabilitiesSummary,
+  resolveRequestedEffortValue,
+} from './catalog-normalize.js';
+import type { AcpAgentConfig, ResolvedAcpAgentConfig } from './config.js';
+import { ACP_RPC_ERROR_CODE, AcpProcess, AcpRequestRejectError } from './process.js';
 import {
   type AcpPermissionPolicy,
   type AcpStreamRecordPart,
-  acpPermissionRequestView,
   isLooseRecord,
   type LooseRecord,
-  looseAt,
   mapAcpAbortRequested,
   mapAcpAgentExited,
   mapAcpAgentNotification,
   mapAcpDisposed,
-  mapAcpPermissionAnswer,
-  mapAcpQuestion,
+  mapAcpPromptUsage,
   mapAcpSessionOpened,
   mapAcpTurnEnded,
-  mapAcpUnsupportedClientMethod,
-  selectAcpPermissionOption,
   stringAt,
 } from './translate.js';
+import {
+  ACP_CLIENT_CAPABILITIES,
+  ACP_CLIENT_INFO,
+  ACP_METHOD,
+  AcpOpenError,
+  type AcpPromptImageInput,
+  acpClientRequestHandler,
+  isSessionMissingRpcError,
+  mergeAgentEnv,
+  messageOf,
+  serializeAcpMcpServers,
+  sourceOf,
+  toPromptContentBlocks,
+} from './wire-helpers.js';
 
 export const ACP_RUNTIME_ID = 'acp';
 export const ACP_PROTOCOL_VERSION = 1;
 export const ACP_PROBE_TIMEOUT_MS = 15_000;
-
-const ACP_METHOD = {
-  initialize: 'initialize',
-  sessionNew: 'session/new',
-  sessionLoad: 'session/load',
-  sessionPrompt: 'session/prompt',
-  sessionCancel: 'session/cancel',
-  sessionSetModel: 'session/set_model',
-  sessionSetConfigOption: 'session/set_config_option',
-  requestPermission: 'session/request_permission',
-} as const;
-
-const ACP_CLIENT_CAPABILITIES = {
-  fs: { readTextFile: false, writeTextFile: false },
-  terminal: false,
-} as const;
-
-const ACP_CLIENT_INFO = {
-  name: 'cairn',
-  version: '0.1.0',
-} as const;
-
-const ACP_UNSUPPORTED_CLIENT_METHODS = new Set<string>([
-  'fs/read_text_file',
-  'fs/write_text_file',
-  'terminal/create',
-  'terminal/output',
-  'terminal/release',
-  'terminal/wait_for_exit',
-  'terminal/kill',
-  'elicitation/create',
-  'elicitation/complete',
-]);
-
-const ACP_ASK_USER_METHODS = new Set<string>(['ask_user']);
-const RESERVED_MCP_NAMES = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
-  'toString',
-  'valueOf',
-]);
-const THOUGHT_LEVEL_OPTION_IDS = new Set([
-  'thought_level',
-  'reasoning_effort',
-  'thinking_level',
-  'thinking',
-]);
-const THINKING_LEVEL_SET: ReadonlySet<string> = new Set(THINKING_LEVELS);
-const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-};
 
 export interface SessionRuntime<CatalogSnapshot, Session, OpenOptions> {
   readonly runtimeId: string;
@@ -139,11 +84,7 @@ export interface AcpSessionOpenOptions {
   readonly events: AcpSessionEvents;
 }
 
-export interface AcpPromptImageInput {
-  readonly path: string;
-  readonly mediaType?: string;
-  readonly data?: string;
-}
+export type { AcpPromptImageInput };
 
 export type AcpControlResult =
   | { readonly ok: true }
@@ -161,15 +102,7 @@ export interface AcpRuntimeSession {
   dispose(): Promise<void>;
 }
 
-export class AcpOpenError extends Error {
-  constructor(
-    message: string,
-    readonly stderrTail: string,
-  ) {
-    super(message);
-    this.name = 'AcpOpenError';
-  }
-}
+export { AcpOpenError };
 
 export class AcpSessionDisposedError extends Error {
   constructor() {
@@ -197,143 +130,11 @@ export class AcpAgentUnknownError extends Error {
   }
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
-}
-
-function sourceOf(agent: AcpAgentConfig | ResolvedAcpAgentConfig): AcpAgentSource | undefined {
-  return 'source' in agent ? agent.source : undefined;
-}
-
-function mergeAgentEnv(
-  agentEnv: Readonly<Record<string, string>> | undefined,
-  sessionEnv: Readonly<Record<string, string | null>> | undefined,
-): Readonly<Record<string, string | null>> | undefined {
-  if (agentEnv === undefined && sessionEnv === undefined) return undefined;
-  return { ...(agentEnv ?? {}), ...(sessionEnv ?? {}) };
-}
-
-function isHttpServer(server: McpServer): server is Extract<McpServer, { readonly type: 'http' }> {
-  return 'type' in server && server.type === 'http';
-}
-
-function envPairs(values: Readonly<Record<string, string>> | undefined) {
-  return Object.entries(values ?? {}).map(([name, value]) => ({ name, value }));
-}
-
-function serializeAcpMcpServers(
-  servers: readonly McpServer[] | undefined,
-  httpSupported: boolean,
-): Record<string, unknown>[] {
-  if (servers === undefined || servers.length === 0) return [];
-  const seen = new Set<string>();
-  const out: Record<string, unknown>[] = [];
-  for (const server of servers) {
-    const name = server.name.trim();
-    if (name === '' || RESERVED_MCP_NAMES.has(name)) {
-      throw new UnsupportedOptionError(
-        'mcpServers',
-        `invalid MCP server name ${JSON.stringify(server.name)}`,
-      );
-    }
-    if (seen.has(name)) {
-      throw new UnsupportedOptionError(
-        'mcpServers',
-        `duplicate MCP server name ${JSON.stringify(name)}`,
-      );
-    }
-    seen.add(name);
-    if (isHttpServer(server)) {
-      if (!httpSupported) {
-        throw new UnsupportedOptionError(
-          'mcpServers',
-          `the ACP agent initialize declares no mcpCapabilities.http (${JSON.stringify(name)})`,
-        );
-      }
-      out.push({
-        type: 'http',
-        name,
-        url: server.url,
-        headers: envPairs(server.headers),
-      });
-    } else {
-      out.push({
-        name,
-        command: server.command,
-        args: [...(server.args ?? [])],
-        env: envPairs(server.env),
-      });
-    }
-  }
-  return out;
-}
-
-function acpClientRequestHandler(args: {
-  readonly agentId: string;
-  readonly policy: AcpPermissionPolicy;
-  readonly runtimeSessionId: () => string | undefined;
-  readonly onRecord: (part: AcpStreamRecordPart) => void;
-}): (request: AcpIncomingRequest) => Promise<unknown> | unknown {
-  return (request) => {
-    const { method, params } = request;
-    const runtimeSessionId = args.runtimeSessionId() ?? 'unopened';
-    if (method === ACP_METHOD.requestPermission) {
-      const choice = selectAcpPermissionOption(
-        acpPermissionRequestView(params).options,
-        args.policy,
-      );
-      args.onRecord(
-        mapAcpPermissionAnswer({
-          params,
-          choice,
-          policy: args.policy,
-          agentId: args.agentId,
-          runtimeSessionId,
-        }),
-      );
-      if (choice === undefined) return { outcome: { outcome: 'cancelled' } };
-      return { outcome: { outcome: 'selected', optionId: choice.optionId } };
-    }
-    if (ACP_ASK_USER_METHODS.has(method)) {
-      args.onRecord(
-        mapAcpQuestion({
-          method,
-          params,
-          agentId: args.agentId,
-          runtimeSessionId,
-        }),
-      );
-      throw new AcpRequestRejectError({
-        code: ACP_RPC_ERROR_CODE.unanswerable,
-        message:
-          'ask_user requires a human answer; the cairn thin ACP runtime adapter does not auto-answer questions',
-        data: { method },
-      });
-    }
-    const message = ACP_UNSUPPORTED_CLIENT_METHODS.has(method)
-      ? `${method} is not implemented by the cairn thin ACP runtime adapter`
-      : `method not found: ${method}`;
-    args.onRecord(
-      mapAcpUnsupportedClientMethod({
-        method,
-        code: ACP_RPC_ERROR_CODE.methodNotFound,
-        message,
-        agentId: args.agentId,
-        runtimeSessionId,
-      }),
-    );
-    throw new AcpRequestRejectError({
-      code: ACP_RPC_ERROR_CODE.methodNotFound,
-      message,
-      data: { method },
-    });
-  };
-}
-
 interface SharedSessionState {
   sessionId: string | undefined;
   turnInFlight: boolean;
   disposed: boolean;
+  sawTurnUsageTokens: boolean;
 }
 
 function connectAcpAgent(args: {
@@ -361,14 +162,21 @@ function connectAcpAgent(args: {
         onRecord: args.onRecord,
       }),
       onNotification: (notification) => {
-        args.onRecord(
-          mapAcpAgentNotification({
-            method: notification.method,
-            params: notification.params,
-            agentId: args.agent.id,
-            runtimeSessionId: runtimeSessionId() ?? 'unopened',
-          }),
-        );
+        const record = mapAcpAgentNotification({
+          method: notification.method,
+          params: notification.params,
+          agentId: args.agent.id,
+          runtimeSessionId: runtimeSessionId() ?? 'unopened',
+        });
+        if (
+          args.shared.turnInFlight &&
+          record.kind === 'usage' &&
+          isLooseRecord(record.payload) &&
+          isLooseRecord(record.payload.tokens)
+        ) {
+          args.shared.sawTurnUsageTokens = true;
+        }
+        args.onRecord(record);
       },
       onUnparseableLine: (line) => {
         args.onRecord({
@@ -397,271 +205,6 @@ function connectAcpAgent(args: {
       },
     },
   );
-}
-
-function normalizeModes(raw: LooseRecord | undefined): AcpCatalogModeState | null {
-  if (raw === undefined) return null;
-  const currentModeId = stringAt(raw, 'currentModeId');
-  const availableModes = Array.isArray(raw.availableModes) ? raw.availableModes : [];
-  if (currentModeId === undefined) return null;
-  const modes = availableModes
-    .filter(isLooseRecord)
-    .map((mode) => ({
-      id: stringAt(mode, 'id') ?? '',
-      name: stringAt(mode, 'name') ?? '',
-    }))
-    .filter((mode) => mode.id !== '' && mode.name !== '');
-  return { currentModeId, availableModes: modes };
-}
-
-function normalizeConfigOption(raw: LooseRecord): AcpCatalogConfigOption | null {
-  const id = stringAt(raw, 'id');
-  const name = stringAt(raw, 'name');
-  if (id === undefined || name === undefined) return null;
-  const type = stringAt(raw, 'type') ?? 'unknown';
-  const choices: { id: string; name: string }[] = [];
-  if (type === 'select') {
-    const rawOptions = Array.isArray(raw.options) ? raw.options : [];
-    for (const entry of rawOptions.filter(isLooseRecord)) {
-      const group = Array.isArray(entry.options) ? entry.options.filter(isLooseRecord) : null;
-      for (const choice of group ?? [entry]) {
-        const choiceId = stringAt(choice, 'value') ?? stringAt(choice, 'id');
-        if (choiceId !== undefined && choiceId !== '') {
-          const choiceName = stringAt(choice, 'name') ?? choiceId;
-          choices.push({ id: choiceId, name: choiceName });
-        }
-      }
-    }
-  }
-  return {
-    id,
-    name,
-    type,
-    category: stringAt(raw, 'category') ?? null,
-    currentValue: stringAt(raw, 'currentValue') ?? null,
-    choices,
-  };
-}
-
-function normalizeConfigOptions(rawList: unknown): AcpCatalogConfigOption[] {
-  if (!Array.isArray(rawList)) return [];
-  return rawList
-    .filter(isLooseRecord)
-    .map(normalizeConfigOption)
-    .filter((option): option is AcpCatalogConfigOption => option !== null);
-}
-
-function normalizeThinkingLevelToken(raw: string | null | undefined): ThinkingLevel | null {
-  if (!raw) return null;
-  const lower = raw.trim().toLowerCase();
-  const normalized = lower === 'none' ? 'off' : lower;
-  return THINKING_LEVEL_SET.has(normalized) ? (normalized as ThinkingLevel) : null;
-}
-
-function findModelConfigOption(
-  configOptions: readonly AcpCatalogConfigOption[],
-): AcpCatalogConfigOption | undefined {
-  return (
-    configOptions.find((candidate) => candidate.category === 'model') ??
-    configOptions.find((candidate) => candidate.id === 'model')
-  );
-}
-
-function findThoughtLevelConfigOption(
-  configOptions: readonly AcpCatalogConfigOption[],
-): AcpCatalogConfigOption | undefined {
-  return (
-    configOptions.find((candidate) => candidate.category === 'thought_level') ??
-    configOptions.find((candidate) => THOUGHT_LEVEL_OPTION_IDS.has(candidate.id))
-  );
-}
-
-function thinkingSupport(choices: readonly unknown[], current: string | null | undefined) {
-  const levels = new Set<ThinkingLevel>();
-  for (const choice of choices) {
-    if (typeof choice !== 'string') continue;
-    const level = normalizeThinkingLevelToken(choice);
-    if (level !== null) levels.add(level);
-  }
-  const thinkingDefault = normalizeThinkingLevelToken(current);
-  return {
-    ...(levels.size > 0 ? { thinkingLevels: [...levels] } : {}),
-    ...(thinkingDefault !== null && (levels.size === 0 || levels.has(thinkingDefault))
-      ? { thinkingDefault }
-      : {}),
-  };
-}
-
-async function doubaoCatalog(
-  agent: AcpAgentConfig,
-  cwd: string,
-  timeout: number,
-): Promise<AcpCatalogModel[]> {
-  if (
-    agent.id !== DOUBAO_ACP_AGENT_ID ||
-    !/^doubao(?:\.exe|\.cmd)?$/i.test(basename(agent.command)) ||
-    agent.args?.length !== 2 ||
-    agent.args[0] !== 'acp' ||
-    agent.args[1] !== 'serve'
-  )
-    return [];
-  const env = acpChildEnv(agent.env);
-  const command = resolveAcpSpawnCommand(agent.command, ['model', 'list', '--json'], { env });
-  if (!command || command.shell) return [];
-  try {
-    const { stdout } = await promisify(execFile)(command.command, command.args, {
-      cwd,
-      env,
-      timeout,
-      windowsHide: true,
-      encoding: 'utf8',
-    });
-    const output: unknown = JSON.parse(stdout);
-    const result = isLooseRecord(output) ? looseAt(output, 'result') : undefined;
-    if (result?.type !== 'model_list' || !Array.isArray(result.models)) return [];
-    return result.models.filter(isLooseRecord).flatMap((row) => {
-      const id = stringAt(row, 'id')?.trim();
-      if (!id) return [];
-      return [
-        {
-          id,
-          name: stringAt(row, 'name') ?? id,
-          ...thinkingSupport(
-            Array.isArray(row.efforts) ? row.efforts : [],
-            stringAt(row, 'default_effort'),
-          ),
-        },
-      ];
-    });
-  } catch {
-    return [];
-  }
-}
-
-function extractCatalogModels(
-  sessionRecord: LooseRecord,
-  configOptions: readonly AcpCatalogConfigOption[],
-  accountModels: readonly AcpCatalogModel[],
-): AcpCatalogModel[] {
-  const effort = findThoughtLevelConfigOption(configOptions);
-  const thinking = thinkingSupport(
-    effort?.choices.map((choice) => choice.id) ?? [],
-    effort?.currentValue,
-  );
-  const byId = new Map<string, AcpCatalogModel>();
-  const add = (
-    idRaw: string | undefined,
-    nameRaw: string | undefined,
-    support: Pick<AcpCatalogModel, 'thinkingLevels' | 'thinkingDefault'> = thinking,
-  ) => {
-    const id = idRaw?.trim().slice(0, 256) ?? '';
-    if (id === '' || byId.has(id)) return;
-    const name = (nameRaw?.trim() || id).slice(0, 256);
-    byId.set(id, { ...support, id, name });
-  };
-  for (const model of accountModels) add(model.id, model.name, model);
-  const modelOption = findModelConfigOption(configOptions);
-  for (const choice of modelOption?.choices ?? []) {
-    add(choice.id, choice.name);
-  }
-  const modelsBlock = looseAt(sessionRecord, 'models');
-  const availableModels = Array.isArray(modelsBlock?.availableModels)
-    ? modelsBlock.availableModels
-    : [];
-  for (const entry of availableModels.filter(isLooseRecord)) {
-    add(stringAt(entry, 'modelId') ?? stringAt(entry, 'id'), stringAt(entry, 'name'));
-  }
-  return [...byId.values()].slice(0, 500);
-}
-
-function parseCapabilitiesSummary(init: LooseRecord): AcpAgentCapabilitiesSummary {
-  const caps = looseAt(init, 'agentCapabilities');
-  const mcpCaps = looseAt(caps, 'mcpCapabilities');
-  const promptCaps = looseAt(caps, 'promptCapabilities');
-  return {
-    loadSession: caps?.loadSession === true,
-    httpMcp: mcpCaps?.http === true,
-    imagePrompt: promptCaps?.image === true,
-  };
-}
-
-function parseAgentInfo(init: LooseRecord): AcpAgentInfo | null {
-  const agentInfoRaw = looseAt(init, 'agentInfo');
-  if (agentInfoRaw === undefined) return null;
-  const name = stringAt(agentInfoRaw, 'name');
-  const version = stringAt(agentInfoRaw, 'version');
-  if (name === undefined || version === undefined) return null;
-  return { name, version };
-}
-
-function entryFromHandshake(args: {
-  readonly agent: AcpAgentConfig | ResolvedAcpAgentConfig;
-  readonly initialize: unknown;
-  readonly newSession: unknown;
-  readonly accountModels: readonly AcpCatalogModel[];
-  readonly probedAt: number;
-}): AcpAgentCatalogEntry {
-  const init = isLooseRecord(args.initialize) ? args.initialize : {};
-  const newSession = isLooseRecord(args.newSession) ? args.newSession : {};
-  const protocolVersion = typeof init.protocolVersion === 'number' ? init.protocolVersion : null;
-  if (protocolVersion === null) {
-    throw new AcpOpenError('the ACP agent did not return a numeric protocolVersion', '');
-  }
-  const sessionId = stringAt(newSession, 'sessionId');
-  if (sessionId === undefined) {
-    throw new AcpOpenError('the ACP agent did not return a sessionId from session/new', '');
-  }
-  const agentInfo = parseAgentInfo(init);
-  const authMethodsRaw = Array.isArray(init.authMethods) ? init.authMethods : [];
-  const authMethods = authMethodsRaw
-    .filter(isLooseRecord)
-    .map((method) => stringAt(method, 'id') ?? '')
-    .filter((id) => id !== '');
-  const configOptions = normalizeConfigOptions(newSession.configOptions);
-  const models = extractCatalogModels(newSession, configOptions, args.accountModels);
-  const source = sourceOf(args.agent);
-  return {
-    status: 'available',
-    agentId: args.agent.id,
-    name: args.agent.name,
-    ...(source !== undefined ? { source } : {}),
-    protocolVersion,
-    agentInfo,
-    capabilities: parseCapabilitiesSummary(init),
-    authMethods,
-    modes: normalizeModes(looseAt(newSession, 'modes')),
-    configOptions,
-    ...(models.length > 0 ? { models } : {}),
-    probedAt: args.probedAt,
-  };
-}
-
-function classifyAcpAuthState(args: {
-  readonly error: unknown;
-  readonly stderrTail: string;
-  readonly sawInitialize: boolean;
-  readonly authMethodsCount: number;
-}): AcpAuthState | undefined {
-  const rpcCode = args.error instanceof AcpRequestRejectError ? args.error.rpc.code : undefined;
-  const combined = `${messageOf(args.error)}\n${args.stderrTail}`;
-  if (/(?:keychain|seckeychain|user interaction is not allowed|钥匙串)/iu.test(combined)) {
-    return 'keychain_locked';
-  }
-  if (
-    /(?:not[\s_-]*logged[\s_-]*in|login[\s_-]*required|unauthenticated|unauthorized|auth_required|\b401\b|doubao\s+login|请先登录|未登录|需要登录)/iu.test(
-      combined,
-    ) ||
-    rpcCode === ACP_RPC_ERROR_CODE.unanswerable
-  ) {
-    return 'not_logged_in';
-  }
-  if (/\b(?:enoent|not found|cannot find)\b/iu.test(combined)) {
-    return undefined;
-  }
-  if (args.sawInitialize && args.authMethodsCount > 0) {
-    return 'unknown';
-  }
-  return undefined;
 }
 
 async function initializeAcpProcess(
@@ -712,7 +255,12 @@ export async function probeAcpAgent(
       agent,
       cwd,
       policy: 'allow_once',
-      shared: { sessionId: undefined, turnInFlight: false, disposed: false },
+      shared: {
+        sessionId: undefined,
+        turnInFlight: false,
+        disposed: false,
+        sawTurnUsageTokens: false,
+      },
       onRecord: () => {},
     });
     initInfo = await initializeAcpProcess(proc, timeoutMs);
@@ -755,52 +303,6 @@ export async function probeAcpAgent(
   } finally {
     await proc?.dispose();
   }
-}
-
-function isSessionMissingRpcError(error: unknown): boolean {
-  if (error instanceof AcpRequestRejectError) {
-    if (error.rpc.code === ACP_RPC_ERROR_CODE.methodNotFound || error.rpc.code === -32002) {
-      return true;
-    }
-  }
-  return /session.*not found|unknown session|does not exist|no such session/i.test(
-    messageOf(error),
-  );
-}
-
-function inferImageMimeType(path: string): string | null {
-  return IMAGE_MIME_BY_EXT[extname(path).toLowerCase()] ?? null;
-}
-
-function toPromptContentBlocks(
-  input: string,
-  images: readonly AcpPromptImageInput[] | undefined,
-): Array<
-  | { readonly type: 'text'; readonly text: string }
-  | { readonly type: 'image'; readonly data: string; readonly mimeType: string }
-> {
-  const blocks: Array<
-    | { readonly type: 'text'; readonly text: string }
-    | { readonly type: 'image'; readonly data: string; readonly mimeType: string }
-  > = [{ type: 'text', text: input }];
-  for (const image of images ?? []) {
-    const mimeType = image.mediaType ?? inferImageMimeType(image.path);
-    if (mimeType === null) {
-      throw new Error(`unsupported image extension: ${image.path}`);
-    }
-    const data = image.data ?? readFileSync(image.path).toString('base64');
-    blocks.push({ type: 'image', data, mimeType });
-  }
-  return blocks;
-}
-
-function resolveRequestedEffortValue(option: AcpCatalogConfigOption, requested: string): string {
-  const trimmed = requested.trim();
-  const choiceIds = new Set(option.choices.map((c) => c.id));
-  if (trimmed === 'off' && !choiceIds.has('off') && choiceIds.has('none')) {
-    return 'none';
-  }
-  return trimmed;
 }
 
 async function applyAcpModelChange(args: {
@@ -927,6 +429,7 @@ class AcpLiveSession implements AcpRuntimeSession {
       };
     }
     this.shared.turnInFlight = true;
+    this.shared.sawTurnUsageTokens = false;
     try {
       const prompt = toPromptContentBlocks(input, images);
       const result = await this.proc.sendRequest(ACP_METHOD.sessionPrompt, {
@@ -940,6 +443,13 @@ class AcpLiveSession implements AcpRuntimeSession {
           this.proc.stderrTailForDiagnostics(),
         );
       }
+      if (!this.shared.sawTurnUsageTokens) {
+        const usageRecord = mapAcpPromptUsage(result);
+        if (usageRecord !== undefined) {
+          this.shared.sawTurnUsageTokens = true;
+          this.onRecord(usageRecord);
+        }
+      }
       const turn: AcpTurnResult =
         stopReason === 'cancelled'
           ? { status: 'aborted', stopReason }
@@ -947,8 +457,12 @@ class AcpLiveSession implements AcpRuntimeSession {
       this.onRecord(this.turnEnded(turn));
       return turn;
     } catch (error) {
-      const turn: AcpTurnResult = { status: 'failed', error: messageOf(error) };
+      const message = messageOf(error);
+      const turn: AcpTurnResult = { status: 'failed', error: message };
       this.onRecord(this.turnEnded(turn));
+      if (isAcpHistoryOnlySessionError(message)) {
+        await this.dispose().catch(() => {});
+      }
       return turn;
     } finally {
       this.shared.turnInFlight = false;
@@ -1032,7 +546,12 @@ async function openAcpLiveSession(args: {
   readonly policy: AcpPermissionPolicy;
   readonly onRecord: (part: AcpStreamRecordPart) => void;
 }): Promise<AcpLiveSession> {
-  const shared: SharedSessionState = { sessionId: undefined, turnInFlight: false, disposed: false };
+  const shared: SharedSessionState = {
+    sessionId: undefined,
+    turnInFlight: false,
+    disposed: false,
+    sawTurnUsageTokens: false,
+  };
   const proc = connectAcpAgent({
     agent: args.agent,
     ...(args.env !== undefined ? { env: args.env } : {}),
@@ -1147,8 +666,17 @@ async function openAcpLiveSession(args: {
     ) {
       throw error;
     }
-    throw new AcpOpenError(messageOf(error), proc.stderrTailForDiagnostics());
+    throw new AcpOpenError(openFailureOf(error), proc.stderrTailForDiagnostics());
   }
+}
+
+const OPEN_FAILURE_DATA_CHARS = 300;
+
+function openFailureOf(error: unknown): string {
+  const message = messageOf(error);
+  if (!(error instanceof AcpRequestRejectError) || error.rpc.data === undefined) return message;
+  const data = JSON.stringify(error.rpc.data);
+  return `${message} ${data.length > OPEN_FAILURE_DATA_CHARS ? `${data.slice(0, OPEN_FAILURE_DATA_CHARS)}…` : data}`;
 }
 
 export interface AcpSessionRuntimeOptions {

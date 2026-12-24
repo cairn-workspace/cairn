@@ -2,33 +2,12 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from '
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, gitPrim, runGit } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { WorkspaceManager } from '../src/workspace.js';
+import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
-
-function fakeLogger(): DaemonLogger & { lines: string[] } {
-  const lines: string[] = [];
-  const push = (msg: string) => lines.push(msg);
-  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
-  return {
-    lines,
-    raw: push,
-    prefixed,
-    supervisor: (m) => prefixed('supervisor', m),
-    machine: (m) => prefixed('machine', m),
-    step: (m) => prefixed('step', m),
-    workspace: (m) => prefixed('workspace', m),
-    recover: (m) => prefixed('recover', m),
-    wake: (m) => prefixed('wake', m),
-    mcp: (m) => prefixed('mcp', m),
-    skills: (m) => prefixed('skills', m),
-    gate: (m) => prefixed('gate', m),
-    trust: (m) => prefixed('trust', m),
-  };
-}
 
 let root: string;
 let originDir: string;
@@ -374,4 +353,46 @@ describe('a finished task gives its workspace back', () => {
     expect(removed).toEqual([]);
     expect(existsSync(join(root, PROJECT_ID_21, 'repo'))).toBe(true);
   });
+
+  test('a finished dirty worktree stays inside dirtyGraceTtlMs and is archived with a patch then removed once expired', async () => {
+    const dirty = await ws.prepare(prepareInput(CONV_A));
+    mkdirSync(join(dirty.cwd, 'src'), { recursive: true });
+    writeFileSync(join(dirty.cwd, 'README.md'), '# seed\n# dirty edit\n');
+    writeFileSync(join(dirty.cwd, 'src', 'wip.ts'), 'export const wip = true;\n');
+    const now = Date.now() + 2 * 24 * 60 * 60 * 1000;
+
+    const kept = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      now: Date.now() + 60_000,
+      dirtyGraceTtlMs: 24 * 60 * 60 * 1000,
+    });
+    expect(kept).toEqual([]);
+    expect(existsSync(dirty.cwd)).toBe(true);
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      now,
+      dirtyGraceTtlMs: 24 * 60 * 60 * 1000,
+    });
+    expect(removed).toEqual([CONV_A]);
+    expect(existsSync(dirty.cwd)).toBe(false);
+    expect(await gitPrim.hasLocalBranch(dirty.baseRepoDir, dirty.branch)).toBe(true);
+
+    const patchPath = join(root, '.archived', `${CONV_A}.patch`);
+    expect(existsSync(patchPath)).toBe(true);
+    const patch = readFileSync(patchPath, 'utf8');
+    expect(patch).toContain('dirty edit');
+    expect(patch).toContain('src/wip.ts');
+
+    const metaPath = join(root, '.archived', `${CONV_A}.json`);
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as {
+      metadata?: { savedDirtyPatch?: boolean; dirtyFileCount?: number };
+    };
+    expect(meta.metadata?.savedDirtyPatch).toBe(true);
+    expect(meta.metadata?.dirtyFileCount).toBe(2);
+  }, 30_000);
 });

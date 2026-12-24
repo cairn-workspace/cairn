@@ -1,9 +1,11 @@
 import {
+  type AskUserAnswer,
   buildSteerBodySchema,
   type ChiefMemoryUsageResponse,
   type ChiefSendMessageBody,
   canonicalHarnessWireModel,
   chiefChannelOpenBodySchema,
+  chiefHandoffBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
   conversationModelBodySchema,
@@ -27,9 +29,11 @@ import {
   dispatchActionWakes,
   proposalCardId,
 } from '../services/actions/action-proposals.js';
+import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
 import { readCompactionSummary } from '../services/conversations/compaction-summary.js';
 import { setThreadModel } from '../services/conversations/conversation-model.js';
+import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
 import { buildCoordinatorDiagnostics } from '../services/coordinator/coordinator-diagnostics.js';
 import { chiefThreadEnvelope } from '../services/coordinator/coordinator-envelope.js';
 import {
@@ -60,6 +64,7 @@ import {
   ensureChief,
   existingProjectChannelThread,
   getChiefThread,
+  handoffChiefThread,
   listChiefThreads,
   openProjectChannel,
   requireUnarchivedProject,
@@ -108,10 +113,18 @@ function sendFromComposer(
   return sendChiefMessageFromComposer(deps, teamId, body, { turnOrigin: 'typed' });
 }
 
+function chiefSendBody(raw: unknown, threadId: string | null): ChiefSendMessageBody {
+  return parseWith(chiefSendMessageBodySchema, { ...(raw as object | null), threadId }, 'body');
+}
+
 const chiefThreadQuerySchema = z.object({ threadId: z.string().optional() });
 
 export function createChiefRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
+  const markNotesSent = (teamId: string, texts: readonly string[]) =>
+    markArtifactNotesSent(ctx.db, { teamId, userId: ctx.user.id }, texts);
+  const answerTexts = (answers: readonly AskUserAnswer[]) =>
+    answers.flatMap((answer) => answer.attachments ?? []);
 
   const answerCard = (
     teamId: string,
@@ -160,39 +173,42 @@ export function createChiefRoutes(ctx: AppContext) {
       zodQuery(chiefThreadQuerySchema),
       (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
-        return c.json(chiefThreadEnvelope(svc, teamId, c.req.valid('query').threadId));
+        const requestedThreadId = c.req.valid('query').threadId?.trim();
+        const envelope = chiefThreadEnvelope(svc, teamId, requestedThreadId);
+        if (requestedThreadId !== undefined && requestedThreadId !== '') {
+          prewarmCoordinator(requestedThreadId);
+        }
+        return c.json(envelope);
       },
     )
     .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;
-      const base = buildCoordinatorDiagnostics(
-        {
-          db: ctx.db,
-          machineHub: ctx.machineHub,
-          user: ctx.user,
-          deployRecordPath: ctx.deployRecordPath,
-          harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
-        },
-        teamId,
-        threadId,
-      );
-      if (base.threadId !== null && ctx.oarCoordinatorSupervisor) {
-        const lastModelRequest = await ctx.oarCoordinatorSupervisor.lastModelRequest(base.threadId);
+      const supervisor = ctx.oarCoordinatorSupervisor;
+      const diagDeps = {
+        db: ctx.db,
+        machineHub: ctx.machineHub,
+        user: ctx.user,
+        deployRecordPath: ctx.deployRecordPath,
+        harnessReport: (tid: string) => supervisor?.harnessReport(tid) ?? null,
+        ...(supervisor
+          ? {
+              shadowCompaction: (tid: string) => supervisor.shadowCompactionState(tid),
+              ttftMetrics: (tid: string | null) => ({
+                live: supervisor.getTtftMetrics(),
+                persisted: supervisor.getPersistedTtftMetrics(
+                  tid !== null ? { threadId: tid } : undefined,
+                ),
+              }),
+            }
+          : {}),
+      };
+      const base = buildCoordinatorDiagnostics(diagDeps, teamId, threadId);
+      if (base.threadId !== null && supervisor) {
+        const lastModelRequest = await supervisor.lastModelRequest(base.threadId);
         if (lastModelRequest !== null) {
           return c.json(
-            buildCoordinatorDiagnostics(
-              {
-                db: ctx.db,
-                machineHub: ctx.machineHub,
-                user: ctx.user,
-                deployRecordPath: ctx.deployRecordPath,
-                harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
-                lastModelRequest,
-              },
-              teamId,
-              threadId,
-            ),
+            buildCoordinatorDiagnostics({ ...diagDeps, lastModelRequest }, teamId, threadId),
           );
         }
       }
@@ -210,6 +226,7 @@ export function createChiefRoutes(ctx: AppContext) {
       const chiefRow = chiefRowOf(svc, teamId);
       if (chiefRow === undefined || row.chiefId !== chiefRow.id)
         throw notFound(`chief thread ${row.id}`);
+      prewarmCoordinator(row.id);
       return c.json(chiefThreadView(svc, teamId, row));
     })
     .get('/api/teams/:id/chief/threads/:tid/model-choices', conditionalGet(), (c) => {
@@ -292,23 +309,7 @@ export function createChiefRoutes(ctx: AppContext) {
     })
     .post('/api/teams/:id/chief/threads', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const raw = (await jsonBody(c)) as {
-        content?: unknown;
-        projectId?: unknown;
-        clientMessageId?: unknown;
-        tz?: unknown;
-      };
-      const body = parseWith(
-        chiefSendMessageBodySchema,
-        {
-          threadId: null,
-          content: raw?.content,
-          projectId: raw?.projectId,
-          clientMessageId: raw?.clientMessageId,
-          tz: raw?.tz,
-        },
-        'body',
-      );
+      const body = chiefSendBody(await jsonBody(c), null);
       const chiefRow = ensureChief(svc, teamId);
       const globalThread = existingCoordinatorThread(svc, chiefRow);
       const replayInMain =
@@ -323,6 +324,7 @@ export function createChiefRoutes(ctx: AppContext) {
           ? body
           : { ...body, threadId: channel.id };
       const { result, replayed } = sendFromComposer(svc, teamId, target);
+      markNotesSent(teamId, [body.content]);
       if (!replayed)
         ctx.convHub?.publishMessage(
           result.thread.id,
@@ -341,6 +343,7 @@ export function createChiefRoutes(ctx: AppContext) {
         c.req.param('projectId'),
         body.tz,
       );
+      prewarmCoordinator(thread.id);
       return c.json(thread, created ? 201 : 200);
     })
     .get('/api/teams/:id/chief/threads/:tid/compactions/:cid', async (c) => {
@@ -358,6 +361,25 @@ export function createChiefRoutes(ctx: AppContext) {
         ),
       );
     })
+    .post('/api/teams/:id/chief/threads/:tid/handoff', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const tid = c.req.param('tid');
+      const body = parseWith(chiefHandoffBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      const result = handoffChiefThread(svc, teamId, {
+        threadId: tid,
+        focus: body.focus,
+        projectId: body.projectId,
+        clientMessageId: body.clientMessageId,
+        tz: body.tz,
+      });
+      ctx.convHub?.publishMessage(
+        result.thread.id,
+        { ...result.message },
+        undefined,
+        body.clientMessageId,
+      );
+      return c.json(result, 201);
+    })
     .post('/api/teams/:id/chief/threads/:tid/retry', (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       return c.json(retryFailedChiefTurns(svc, teamId, c.req.param('tid')));
@@ -372,7 +394,7 @@ export function createChiefRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
-      return c.json(steerChiefMessage(svc, teamId, threadId, messageId));
+      return c.json(steerChiefMessage(svc, teamId, threadId, messageId, 'interrupt'));
     })
     .post('/api/teams/:id/chief/threads/:tid/stop', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -459,6 +481,7 @@ export function createChiefRoutes(ctx: AppContext) {
             grantAttachmentTexts: ownerAnswerTexts,
           });
           const answered = answerQuestion(svc, { threadId, requestId, answers: validated });
+          markNotesSent(teamId, answerTexts(validated));
           return c.json(answered);
         }
         const answered = answerQuestion(svc, { threadId, requestId, answers });
@@ -469,7 +492,12 @@ export function createChiefRoutes(ctx: AppContext) {
               texts: ownerAnswerTexts,
               verify: true,
             });
-          } catch {}
+          } catch (err) {
+            ctx.logger?.warn(
+              { workerSessionId: workerRow.id, threadId, err },
+              'failed to grant worker attachments from owner answer',
+            );
+          }
         }
         const resumed = ctx.db
           .update(session)
@@ -479,10 +507,13 @@ export function createChiefRoutes(ctx: AppContext) {
         if (resumed.changes > 0) {
           reopenTodoForFollowup(oarWorkerDispatchOf(ctx), workerRow.id);
         }
+        markNotesSent(teamId, answerTexts(answers));
         return c.json(answered);
       }
       if (card?.forwardedFrom !== undefined) {
-        return c.json(await answerForwardedCard(svc, teamId, { threadId, requestId, answers }));
+        const forwarded = await answerForwardedCard(svc, teamId, { threadId, requestId, answers });
+        markNotesSent(teamId, answerTexts(answers));
+        return c.json(forwarded);
       }
       if (card !== null && proposalId !== null) {
         if (answers.some((a) => (a.attachments?.length ?? 0) > 0)) {
@@ -502,13 +533,9 @@ export function createChiefRoutes(ctx: AppContext) {
           .get();
         return c.json(askQuestionContentOf(settled?.content));
       }
-      return c.json(
-        answerChiefQuestion(svc, teamId, {
-          threadId,
-          requestId,
-          answers,
-        }),
-      );
+      const answered = answerChiefQuestion(svc, teamId, { threadId, requestId, answers });
+      markNotesSent(teamId, answerTexts(answers));
+      return c.json(answered);
     })
     .post('/api/teams/:id/chief/threads/:tid/questions/:requestId/cancel', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -622,27 +649,13 @@ export function createChiefRoutes(ctx: AppContext) {
                   body.clientMessageId,
                 )
               : await sendBuildSteer(svc, conversationId, body, { human: true });
+        if (body.cancelQueued !== true) markNotesSent(ctx.team.id, [body.content]);
         return c.json(result, 201);
       }
-      const raw = (await jsonBody(c)) as {
-        content?: unknown;
-        projectId?: unknown;
-        clientMessageId?: unknown;
-        tz?: unknown;
-      };
+      const raw = await jsonBody(c);
       const thread = getChiefThread(svc, conversationId);
       if (!thread) throw notFound(`conversation ${conversationId}`);
-      const body = parseWith(
-        chiefSendMessageBodySchema,
-        {
-          threadId: conversationId,
-          content: raw?.content,
-          projectId: raw?.projectId,
-          clientMessageId: raw?.clientMessageId,
-          tz: raw?.tz,
-        },
-        'body',
-      );
+      const body = chiefSendBody(raw, conversationId);
       const chiefRow = ensureChief(svc, thread.teamId);
       const globalThread = existingCoordinatorThread(svc, chiefRow);
       const redirectsToChannel =
@@ -656,6 +669,7 @@ export function createChiefRoutes(ctx: AppContext) {
           : conversationId;
       const target = { ...body, threadId: targetThreadId };
       const { result, replayed } = sendFromComposer(svc, thread.teamId, target);
+      markNotesSent(thread.teamId, [body.content]);
       if (!replayed)
         ctx.convHub?.publishMessage(
           result.thread.id,

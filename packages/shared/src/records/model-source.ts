@@ -2,47 +2,27 @@ import { z } from 'zod';
 
 export * from './model-source-version.js';
 
-import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '../oar-harnesses.js';
+import {
+  type ManagedInstallRuntime,
+  OAR_MANAGED_HARNESSES,
+  type OarManagedHarnessRuntime,
+} from '../oar-harnesses.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
+import { HARNESS_MANAGED_RUNTIMES } from './stream.js';
 
-export const MANAGED_UPDATE_RUNTIMES = [
-  'claude-code',
-  'claude',
-  'codex',
-  'antigravity',
-  'devin',
-  'opencode',
-  'pi',
-  'cursor',
-  'kimi',
-  'grok',
-  'qwen',
-  'qoder',
-  'codebuddy',
-  'factory',
-  'bottega',
-  'dsh',
-  'muse',
-  'morph',
-  'cybion',
-  'dim',
-  'bub',
-  'minimax-code',
-  'fx',
-  'vibe',
-  'oi',
-] as const;
+const HARNESS_UPDATE_RUNTIMES = ['claude-code', ...HARNESS_MANAGED_RUNTIMES] as const;
+export const MANAGED_UPDATE_RUNTIMES = [...HARNESS_UPDATE_RUNTIMES, 'doubao'] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
 
-export const MODEL_SOURCE_RUNTIMES = [...MANAGED_UPDATE_RUNTIMES, 'acp'] as const;
+export const MODEL_SOURCE_RUNTIMES = [...HARNESS_UPDATE_RUNTIMES, 'acp'] as const;
 export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
 export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
 export function normalizeManagedUpdateRuntime(
   runtime: ManagedUpdateRuntime,
-): OarManagedHarnessRuntime {
+): ManagedInstallRuntime {
   return runtime === 'claude-code' ? 'claude' : runtime;
 }
 
@@ -176,6 +156,7 @@ export const reportedModelSchema = z.object({
   thinkingUnknown: z.literal(true).optional(),
   inServerThinkingLevels: z.array(thinkingLevelSchema).optional(),
   inServerThinkingDefault: thinkingLevelSchema.optional(),
+  supportsFastMode: z.literal(true).optional(),
 });
 
 export const modelSourceModelSchema = reportedModelSchema.extend({
