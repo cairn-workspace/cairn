@@ -97,16 +97,34 @@ function isSafeSkillRelPath(relPath: string): boolean {
   return !relPath.split('/').some((seg) => seg === '' || seg === '.' || seg === '..');
 }
 
+function warnSkillsSyncFsError(
+  action: string,
+  targetPath: string,
+  err: unknown,
+  ignoreMissing = true,
+): void {
+  const code =
+    err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined;
+  if (ignoreMissing && (code === 'ENOENT' || code === 'ENOTDIR')) return;
+  const detail = err instanceof Error ? err.message : String(err);
+  console.warn(`[skills-sync] ${action} (${targetPath}): ${detail}`);
+}
+
 function skillDirUpdatedAtMs(skillDir: string, relPaths: readonly string[]): number {
   let maxMtime = 0;
   try {
     maxMtime = Math.max(maxMtime, statSync(skillDir).mtimeMs);
-  } catch {}
+  } catch (err) {
+    warnSkillsSyncFsError('stat skill dir failed', skillDir, err);
+  }
   for (const relPath of relPaths) {
+    const filePath = join(skillDir, relPath);
     try {
-      const mtime = statSync(join(skillDir, relPath)).mtimeMs;
+      const mtime = statSync(filePath).mtimeMs;
       if (mtime > maxMtime) maxMtime = mtime;
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('stat skill file failed', filePath, err);
+    }
   }
   return Math.max(0, Math.floor(maxMtime));
 }
@@ -184,18 +202,24 @@ function writeSafeSkillFile(
     try {
       const st = lstatSync(cur);
       if (st.isSymbolicLink() || !st.isDirectory()) return null;
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('lstat parent dir failed', cur, err);
+    }
   }
   try {
     const st = lstatSync(target);
     if (st.isSymbolicLink() || !st.isFile()) return null;
-  } catch {}
+  } catch (err) {
+    warnSkillsSyncFsError('lstat target file failed', target, err);
+  }
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, content, 'utf8');
   if (process.platform !== 'win32') {
     try {
       chmodSync(target, executable ? 0o755 : 0o644);
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('chmod skill file failed', target, err, false);
+    }
   }
   return target;
 }
@@ -212,7 +236,9 @@ function applySkillTimestamp(
     if (!target.startsWith(resolve(skillDir) + sep)) continue;
     try {
       utimesSync(target, ts, ts);
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('utimes skill file failed', target, err);
+    }
     let parent = dirname(target);
     while (parent.startsWith(resolve(skillDir) + sep)) {
       dirs.add(parent);
@@ -222,7 +248,9 @@ function applySkillTimestamp(
   for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
     try {
       utimesSync(dir, ts, ts);
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('utimes skill dir failed', dir, err);
+    }
   }
 }
 
@@ -234,7 +262,9 @@ function pruneStaleSkillFiles(skillDir: string, keepPaths: ReadonlySet<string>):
     if (!target.startsWith(resolve(skillDir) + sep)) continue;
     try {
       rmSync(target, { force: true });
-    } catch {}
+    } catch (err) {
+      warnSkillsSyncFsError('remove stale skill file failed', target, err);
+    }
   }
   const removeEmptyDirs = (dir: string): void => {
     let entries: string[];
@@ -251,7 +281,9 @@ function pruneStaleSkillFiles(skillDir: string, keepPaths: ReadonlySet<string>):
           removeEmptyDirs(full);
           if (readdirSync(full).length === 0) rmSync(full, { recursive: true, force: true });
         }
-      } catch {}
+      } catch (err) {
+        warnSkillsSyncFsError('prune empty skill dir failed', full, err);
+      }
     }
   };
   removeEmptyDirs(skillDir);

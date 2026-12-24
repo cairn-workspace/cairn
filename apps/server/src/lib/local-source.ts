@@ -63,6 +63,14 @@ function caseVariantIsSameFile(path: string, variant: string): boolean | null {
   return original.dev === other.dev && original.ino === other.ino;
 }
 
+function warnLocalSourceReaddirError(targetPath: string, err: unknown): void {
+  const code =
+    err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return;
+  const detail = err instanceof Error ? err.message : String(err);
+  console.warn(`[local-source] readdir probe failed (${targetPath}): ${detail}`);
+}
+
 function probeVolumeFoldsCase(path: string): boolean {
   for (let probe = path; ; probe = dirname(probe)) {
     const base = basename(probe);
@@ -74,7 +82,9 @@ function probeVolumeFoldsCase(path: string): boolean {
     let entries: string[] = [];
     try {
       entries = readdirSync(probe);
-    } catch {}
+    } catch (err) {
+      warnLocalSourceReaddirError(probe, err);
+    }
     for (const name of entries) {
       const variant = flipCase(name);
       if (variant === name) continue;
