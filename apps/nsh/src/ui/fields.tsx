@@ -6,14 +6,15 @@ import { FILL } from "./surface-tokens";
 export const FIELD_SHELL = "h-[34px] rounded-[13px] border border-foreground/20 bg-field";
 export const FIELD_FOCUS = "focus:border-foreground/40 focus:ring-1 focus:ring-foreground/40";
 const FIELD_FOCUS_WITHIN = "focus-within:border-foreground/40 focus-within:ring-1 focus-within:ring-foreground/40";
+const FIELD_WRONG = "border-status-error ring-1 ring-status-error";
 export const SHEET_INPUT = `${FIELD_SHELL} ${FIELD_FOCUS} px-3 text-[13px] text-foreground`;
 export const SHEET_TEXTAREA = `rounded-[13px] border border-foreground/20 bg-field ${FIELD_FOCUS} px-3 py-2.5 text-[13px] leading-[19px] text-foreground`;
 
-export function FieldFrame(props: { icon?: string; width?: number; class?: string; children?: JSX.Element }) {
+export function FieldFrame(props: { icon?: string; width?: number; wrong?: boolean; class?: string; children?: JSX.Element }) {
   return (
     <View
       style={{ borderCurve: "continuous", ...(props.width ? { width: props.width } : {}) }}
-      class={`shrink-0 flex-row items-center gap-2 pl-3 ${FIELD_SHELL} ${FIELD_FOCUS_WITHIN} ${props.class ?? "pr-2"}`}
+      class={`shrink-0 flex-row items-center gap-2 pl-3 ${FIELD_SHELL} ${props.wrong ? FIELD_WRONG : FIELD_FOCUS_WITHIN} ${props.class ?? "pr-2"}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} tone="fg" />}</If>
       {props.children}

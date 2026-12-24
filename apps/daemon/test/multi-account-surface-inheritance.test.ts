@@ -100,6 +100,19 @@ function resolveEffectiveSurface(
         instructionPaths: [join(base, 'AGENTS.md')],
       };
     }
+    case 'cursor':
+    case 'qwen':
+    case 'kimi':
+    case 'minimax-code':
+    case 'qoder':
+    case 'factory': {
+      const configRoot = env.XDG_CONFIG_HOME ?? join(fakeHostHome, '.config');
+      const base = join(configRoot, vendor);
+      return {
+        skillDirs: [join(base, 'skills')],
+        instructionPaths: [join(base, 'AGENTS.md')],
+      };
+    }
   }
 }
 
@@ -202,6 +215,22 @@ function seedAccountCredentialAndSettings(
         },
       };
     }
+    case 'cursor':
+    case 'qwen':
+    case 'kimi':
+    case 'minimax-code':
+    case 'qoder':
+    case 'factory': {
+      const credPath = join(acctDir, 'data', vendor, 'auth.json');
+      mkdirSync(dirname(credPath), { recursive: true });
+      writeFileSync(credPath, JSON.stringify({ accessToken: secretMarker }));
+      return {
+        filePath: credPath,
+        verifyPreserved: () => {
+          expect(readFileSync(credPath, 'utf8')).toContain(secretMarker);
+        },
+      };
+    }
   }
 }
 
@@ -232,6 +261,15 @@ function readIsolatedAccountCredentialTarget(
     }
     case 'devin': {
       const p = join(acctDir, 'data', 'devin', 'credentials.toml');
+      return existsSync(p) ? readFileSync(p, 'utf8') : null;
+    }
+    case 'cursor':
+    case 'qwen':
+    case 'kimi':
+    case 'minimax-code':
+    case 'qoder':
+    case 'factory': {
+      const p = join(acctDir, 'data', vendor, 'auth.json');
       return existsSync(p) ? readFileSync(p, 'utf8') : null;
     }
   }
@@ -269,6 +307,15 @@ function readHostCredentialTarget(
     }
     case 'devin': {
       const p = join(fakeHostHome, '.local', 'share', 'devin', 'credentials.toml');
+      return existsSync(p) ? readFileSync(p, 'utf8') : null;
+    }
+    case 'cursor':
+    case 'qwen':
+    case 'kimi':
+    case 'minimax-code':
+    case 'qoder':
+    case 'factory': {
+      const p = join(fakeHostHome, '.local', 'share', vendor, 'auth.json');
       return existsSync(p) ? readFileSync(p, 'utf8') : null;
     }
   }
@@ -522,4 +569,29 @@ describe('multi-account surface inheritance across all runner account vendors', 
     expect(mgr.resolveLaunchEnv('doubao', 'acct_1')?.env).toEqual({});
     expect(existsSync(join(accountDirFor(runnerHome, 'doubao', 'acct_1'), 'data'))).toBe(false);
   });
+});
+
+test('baseVendorProbeEnv strips ambient API keys for P1 Coding Plan and subscription vendors (#6490)', async () => {
+  const { baseVendorProbeEnv } = await import('../src/runtime/oar/runner-accounts/storage.js');
+  const ambient = {
+    PATH: '/usr/bin',
+    CURSOR_API_KEY: 'cur_secret',
+    DASHSCOPE_API_KEY: 'ds_secret',
+    QWEN_API_KEY: 'qw_secret',
+    OPENAI_API_KEY: 'oa_secret',
+    KIMI_API_KEY: 'km_secret',
+    MOONSHOT_API_KEY: 'ms_secret',
+    MINIMAX_API_KEY: 'mm_secret',
+    QODER_API_KEY: 'qd_secret',
+    FACTORY_API_KEY: 'fc_secret',
+  };
+  expect(baseVendorProbeEnv('cursor', ambient).CURSOR_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('qwen', ambient).DASHSCOPE_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('qwen', ambient).QWEN_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('kimi', ambient).KIMI_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('kimi', ambient).MOONSHOT_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('minimax-code', ambient).MINIMAX_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('qoder', ambient).QODER_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('factory', ambient).FACTORY_API_KEY).toBe('');
+  expect(baseVendorProbeEnv('kimi', ambient).PATH).toBe('/usr/bin');
 });

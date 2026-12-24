@@ -30,6 +30,8 @@ import { animateLayout } from "../lib/animate-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
+import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
+import { takeoverCardOf } from "../lib/takeover-card";
 import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -38,7 +40,8 @@ import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
-import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
+import type { MessageArrival } from "../api/types";
+import { endInView, endOffset, footUnderDock, keepsHold, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -90,8 +93,12 @@ import {
   showToast,
   sidebarLaidWidth,
   sidebarOpen,
+  sendQueuedChiefMessage,
+  sendQueuedOarInput,
   stopActiveRun,
   submitMessage,
+  withdrawQueuedChiefMessage,
+  withdrawQueuedOarInput,
   uploadDroppedUris,
   uploadPastedFiles,
   viewKeyOf,
@@ -107,6 +114,8 @@ import { ContextRing } from "../ui/primitives";
 import { Arriving, REVEAL_MS, Reveal } from "../ui/reveal";
 import { NoticeCard } from "../ui/notice-card";
 import { openTask } from "../ui/task-menu";
+import { Icon } from "../ui/icons";
+import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 import { TopBarScroll } from "../ui/top-bar";
 import {
   ComposerQuoteChip,
@@ -144,6 +153,8 @@ import {
   QuestionPanel,
   type QuestionSession,
 } from "./QuestionPanel";
+import { handKeyToCard, SecretCard } from "./SecretCard";
+import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { preparingLabel } from "../lib/task-standing";
@@ -158,6 +169,8 @@ import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../lib/message-attachments";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
+
+const SECRET_BUTTONS_PX = 44;
 
 let readLines: (() => ThreadLine[]) | undefined;
 
@@ -187,10 +200,15 @@ export function ConversationPane() {
   const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(() => {
-    if (untracked(voice.active)) voice.finish();
-    else void sendDraft();
-  });
+  const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(
+    () => {
+      if (untracked(voice.active)) voice.finish();
+      else void sendDraft();
+    },
+    () => {
+      if (!untracked(voice.active)) void sendDraft("queue");
+    },
+  );
   const voice = createVoiceInput({
     editor: composer.editor,
     host: () => hostConfig(),
@@ -269,6 +287,17 @@ export function ConversationPane() {
     phaseTone(currentTodo()?.phase) === "running";
   const unechoedInputs = () =>
     pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
+  const queuedOarInputs = () => {
+    const sid = currentTodo()?.oarSessionId;
+    const session = currentOarSession();
+    return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
+  };
+  const queuedChiefIds = () => {
+    const convId = currentConversationId();
+    if (!convId) return new Set<string>();
+    const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
+    return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
+  };
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
 
@@ -301,6 +330,7 @@ export function ConversationPane() {
   };
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
+    if (secretWanted()) void placeSecret();
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
     if (atEnd === null) return;
@@ -369,9 +399,10 @@ export function ConversationPane() {
   const startedTasks = computed(() =>
     placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
-  const startsTasks = (id: string) => {
+  const leadsOn = (id: string) => {
     const shown = visibleMessages();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    if (next && (secretCardOf(next.content) || questionCardOf(next.content))) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };
   const runningTaskSessions = computed(
@@ -415,7 +446,7 @@ export function ConversationPane() {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
-      return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+      return questionCardOf(m.content) || secretCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
 
@@ -431,7 +462,7 @@ export function ConversationPane() {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
-          return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
+          return questionCardOf(m.content) || secretCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
   const taskRequest = () => (currentTodo()?.spec ?? "").trim();
@@ -460,6 +491,51 @@ export function ConversationPane() {
     const card = pendingCard();
     return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
   });
+  const secretWanted = computed(() => (isOarView() ? null : waitingSecret(messages())), {
+    equals: (a, b) => a?.requestId === b?.requestId,
+  });
+  const secretViews = new Map<string, ViewRef>();
+  const secretAbove = signal(false);
+  const secretBox = async () => {
+    const card = untracked(secretWanted);
+    const [box, page] = await Promise.all([card ? secretViews.get(card.requestId)?.measure() : null, scrollRef?.measure()]);
+    return box && page ? { top: box.pagePosition.y - page.pagePosition.y, height: box.bounds.size.height } : null;
+  };
+  const placeSecret = async () => {
+    const box = await secretBox();
+    secretAbove.set(box !== null && box.top + box.height < TOP_BAR_HEIGHT + SECRET_BUTTONS_PX);
+  };
+  const showSecret = async () => {
+    const box = await secretBox();
+    if (!box) return;
+    pinned = false;
+    settling = false;
+    scrollRef?.scrollTo({ y: Math.max(0, lastScroll.y + box.top - TOP_BAR_HEIGHT - 24), animated: true });
+  };
+  effect(() => {
+    void secretWanted();
+    void messages().length;
+    setTimeout(() => void placeSecret(), 0);
+  });
+  const keptFromSending = (): boolean => {
+    const card = untracked(secretWanted);
+    const typed = untracked(draft);
+    const key = card ? keyIn(typed) : null;
+    if (!card || !key) return false;
+    handKeyToCard(card.requestId, key);
+    const words = typed.replace(key, "").replace(/ {2,}/g, " ").trim();
+    composer.setText(words);
+    if (!words) void draftManager.clear(untracked(currentDraftScope));
+    void showSecret();
+    return true;
+  };
+  let draftLength = 0;
+  effect(() => {
+    const { length } = draft();
+    const pasted = length - draftLength > 1;
+    draftLength = length;
+    if (pasted) queueMicrotask(keptFromSending);
+  });
   const thinkingAloud = () => liveStreamThinking() && !asked();
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
   const cardShown = signal<QuestionSession | null>(null);
@@ -467,18 +543,18 @@ export function ConversationPane() {
     !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
   const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
   const follow = createMotion({ initial: { translateY: 0 } });
+  const endAt = (top: number) => endOffset({ top, dock: composerHeight(), viewport: paneHeight() });
   let glide = { from: 0, at: 0 };
   const easePage = (moved: number) => {
-    if (reduceMotion()) return;
+    if (moved === 0 || reduceMotion()) return;
     const left = Math.max(0, 1 - (Date.now() - glide.at) / REVEAL_MS);
     glide = { from: moved + glide.from * left * left, at: Date.now() };
     void follow.play({ keyframes: { translateY: [glide.from, 0] }, duration: REVEAL_MS, easing: "easeOut" });
   };
   const followDock = (height: number) => {
-    const moved = height - composerHeight();
+    const before = endAt(lastSpacerTop);
     composerHeight.set(height);
-    if (!cardShown() || !pinned || moved === 0) return;
-    easePage(moved);
+    if (cardShown() && pinned) easePage(endAt(lastSpacerTop) - before);
   };
   effect(() => {
     const session = question();
@@ -491,22 +567,23 @@ export function ConversationPane() {
     }
   };
 
-  const sendDraft = async () => {
+  const sendDraft = async (mode?: MessageArrival) => {
     const waiting = asked();
     if (waiting && (!waiting.quick || canSend())) {
       answerWithDraft(waiting.session);
       return;
     }
-    if (!canSend() || sendingMessage()) return;
+    if (!canSend() || sendingMessage() || keptFromSending()) return;
     const quote = quotedSnippet();
     const words = draft();
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? "interrupt") : undefined;
     pinned = true;
     held = false;
     if (starting()) animateLayout("dock");
-    if (await sendAndEmpty(() => submitMessage(body))) quotedSnippet.set(null);
+    if (await sendAndEmpty(() => submitMessage(body, arrival))) quotedSnippet.set(null);
   };
 
   return (
@@ -606,6 +683,26 @@ export function ConversationPane() {
                   </View>
                 )}
               </Each>
+              <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
+                {(q) => (
+                  <View class="items-end">
+                    <UserBubble
+                      text={q().text}
+                      at={q().at}
+                      queued
+                      queuedId={q().clientMessageId}
+                      onSendNow={() => {
+                        const sid = currentTodo()?.oarSessionId;
+                        if (sid) void sendQueuedOarInput(sid, q());
+                      }}
+                      onWithdraw={() => {
+                        const sid = currentTodo()?.oarSessionId;
+                        if (sid) void withdrawQueuedOarInput(sid, q().clientMessageId);
+                      }}
+                    />
+                  </View>
+                )}
+              </Each>
               <If when={oarReconnecting()}>
                 <TraceReconnecting />
               </If>
@@ -694,6 +791,7 @@ export function ConversationPane() {
                   const card = questionCardOf(msg().content);
                   return card && settledCard(card, settledQuestions().get(card.requestId));
                 };
+                const takeoverCard = () => (isUser() ? null : takeoverCardOf(msg().content, msg().id));
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
                 const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
                 const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
@@ -722,7 +820,15 @@ export function ConversationPane() {
                         {(notice) => <RunnerOfflineNoticeCard notice={notice()} />}
                       </If>
                       <If when={isUser()}>
-                        <UserBubble text={text()} at={msg().createdAt} findKey={msg().id} />
+                        <UserBubble
+                          text={text()}
+                          at={msg().createdAt}
+                          findKey={msg().id}
+                          queued={queuedChiefIds().has(msg().id)}
+                          queuedId={msg().id}
+                          onSendNow={() => void sendQueuedChiefMessage(msg().id)}
+                          onWithdraw={() => void withdrawQueuedChiefMessage(msg().id)}
+                        />
                       </If>
                       <If when={!isUser() && workSteps().length > 0}>
                         <WorkTraceDisclosure
@@ -741,7 +847,22 @@ export function ConversationPane() {
                           />
                         )}
                       </If>
-                      <If when={!isUser() && !qBlock() && text().length > 0}>
+                      <If when={isUser() ? null : secretCardOf(msg().content)}>
+                        {(card) => (
+                          <SecretCard
+                            card={card()}
+                            onView={(view) => {
+                              if (view) secretViews.set(card().requestId, view);
+                              else secretViews.delete(card().requestId);
+                              void placeSecret();
+                            }}
+                          />
+                        )}
+                      </If>
+                      <If when={takeoverCard()}>
+                        {(card) => <TakeoverCard card={card()} />}
+                      </If>
+                      <If when={!isUser() && !qBlock() && !secretCardOf(msg().content) && !takeoverCard() && text().length > 0}>
                         <View
                           class="w-full"
                           onContextMenu={(e) =>
@@ -767,7 +888,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
                         </View>
                       </If>
                       </View>
@@ -826,18 +947,19 @@ export function ConversationPane() {
             lastComposerHeight = ch;
             lastSpacerWidth = sw;
             const moved = e.bounds.origin.y - lastSpacerTop;
+            const scrolled = endAt(e.bounds.origin.y) - endAt(lastSpacerTop);
             lastSpacerTop = e.bounds.origin.y;
             const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
             if (pinned && inSight && !composerResized && !widthResized && (answerSettling || isRunningNow())) {
               scrollRef?.scrollToEnd({ animated: false });
-              easePage(moved);
+              easePage(scrolled);
               return;
             }
             if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
               scrollRef?.scrollToEnd({ animated: false });
             }
           }}
-          style={{ height: Math.max(0, composerHeight() - 12) }}
+          style={{ height: footUnderDock(composerHeight()) }}
         />
       </TopBarScroll>
       <ConnectionNotice />
@@ -873,7 +995,23 @@ export function ConversationPane() {
             held = false;
             scrollRef?.scrollToEnd({ animated: true });
           }}
-        />
+        >
+          <If when={secretAbove() ? secretWanted() : null}>
+            {(card) => (
+              <FloatingSurface preset="capsule">
+                <Button
+                  testID="secret-jump"
+                  onPress={() => void showSecret()}
+                  class="h-[34px] flex-row items-center gap-2 rounded-full pl-3 pr-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                >
+                  <Icon name="key" size={16} tone="fg" />
+                  <Text class="text-[13px] text-foreground">{`还缺 ${secretTitle(card())}`}</Text>
+                  <Icon name="arrow-up" size={12} tone="muted" />
+                </Button>
+              </FloatingSurface>
+            )}
+          </If>
+        </LatestButton>
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
           style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, pointerEvents: "box-none" }}

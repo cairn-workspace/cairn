@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { serviceTierSchema } from '../fast-mode.js';
 import { epochMs, messageArrivalSchema, nonBlankText, recordId } from './common.js';
 import { oarSessionAccountSchema } from './runner-accounts.js';
 
@@ -523,7 +524,7 @@ export function isNonEndedOarSessionStatus(status: string): boolean {
   return NON_ENDED_OAR_SESSION_STATUS_SET.has(status);
 }
 
-export const harnessRuntimeSchema = z.enum([
+export const HARNESS_MANAGED_RUNTIMES = [
   'claude',
   'codex',
   'antigravity',
@@ -548,8 +549,9 @@ export const harnessRuntimeSchema = z.enum([
   'fx',
   'vibe',
   'oi',
-  'acp',
-]);
+] as const;
+
+export const harnessRuntimeSchema = z.enum([...HARNESS_MANAGED_RUNTIMES, 'acp']);
 export type HarnessRuntime = z.infer<typeof harnessRuntimeSchema>;
 
 export const oarSessionSchema = z.object({
@@ -579,6 +581,8 @@ export const oarSessionSchema = z.object({
   updatedAt: epochMs,
   closedAt: epochMs.nullable(),
   ship: taskShipSchema.nullable().optional(),
+  serviceTier: serviceTierSchema.optional(),
+  fastMode: z.boolean().optional(),
 });
 export type OarSession = z.infer<typeof oarSessionSchema>;
 
@@ -625,6 +629,7 @@ export const oarWorkerDispatchRequestSchema = z.object({
   prompt: nonBlankText.max(100_000),
   clientMessageId: nonBlankText.max(200).optional(),
   helperPolicy: helperPolicySchema.optional(),
+  serviceTier: serviceTierSchema.optional(),
 });
 export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSchema>;
 

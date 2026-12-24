@@ -1,6 +1,6 @@
-# Installing Cairn Native macOS App (Ad-Hoc Signed)
+# Installing Cairn Native macOS App (Self-Signed)
 
-The native macOS client (`apps/nsh`) is distributed as a `.dmg` installer signed with an ad-hoc signature (`nsh package --sign -`). It is not notarized with an Apple Developer ID certificate. Installed apps update themselves from the release's signed updater manifest.
+The native macOS client (`apps/nsh`) is distributed as a `.dmg` installer signed with Cairn's own certificate ([Mac app signing certificate](desktop-signing.md)), so the permissions macOS was given survive updates. It is not notarized with an Apple Developer ID certificate. Installed apps update themselves from the release's signed updater manifest.
 
 ## 1. Install
 
@@ -9,7 +9,7 @@ The native macOS client (`apps/nsh`) is distributed as a `.dmg` installer signed
 
 ## 2. First Launch (macOS Gatekeeper Bypass)
 
-Because the app uses an ad-hoc signature without Apple notarization, macOS Gatekeeper will block the first launch with an "unidentified developer" or "cannot be verified" prompt.
+Because the app is signed without Apple notarization, macOS Gatekeeper will block the first launch with an "unidentified developer" or "cannot be verified" prompt.
 
 Allow it using either option:
 

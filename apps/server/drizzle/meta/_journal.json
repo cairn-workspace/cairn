@@ -2500,6 +2500,13 @@
       "when": 1798042456531,
       "tag": "0364_worker_usage_minute",
       "breakpoints": true
+    },
+    {
+      "idx": 365,
+      "version": "6",
+      "when": 1798082777109,
+      "tag": "0365_automation_delivery_log",
+      "breakpoints": true
     }
   ]
 }

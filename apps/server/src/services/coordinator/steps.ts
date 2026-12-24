@@ -11,6 +11,7 @@ import {
   isChiefSideThreadId,
   isChiefStepReplyId,
   isSilentWakePrompt,
+  REQUEST_SECRET_TOOL,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -230,7 +231,9 @@ export function promoteSilentResultReply(
   const spoke = rows.some((row) => {
     if (row.role !== 'system' && row.role !== 'assistant') return false;
     const kind = jsonKindOf(row.content);
-    return kind === CHIEF_NOTICE_KIND || kind === ASK_USER_QUESTION_KIND;
+    return (
+      kind === CHIEF_NOTICE_KIND || kind === ASK_USER_QUESTION_KIND || kind === REQUEST_SECRET_TOOL
+    );
   });
   if (spoke) return;
   const hasSilentWakeEcho = rows.some(

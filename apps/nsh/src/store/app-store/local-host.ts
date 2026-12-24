@@ -3,6 +3,9 @@ import {
   canUseThisComputer,
   clearMacosUnlock,
   type DesktopPresenceState,
+  type DiscoveredLanHost,
+  type DiscoverLanQueryOptions,
+  discoverLanHosts,
   fetchHostAwake,
   fetchHostTrayState,
   fetchMacosUnlockStatus,
@@ -17,6 +20,7 @@ import {
   subscribeHostEvents,
   updateHostPresenceWindow,
 } from "../../api/this-computer";
+import { t } from "../../i18n";
 import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
 import { showToast } from "../../lib/toast";
 import {
@@ -36,6 +40,10 @@ export const localRunnerError = signal<string | null>(null);
 export const unlockStatus = signal<MacosUnlockStatus | null>(null);
 export const unlockBusy = signal(false);
 export const unlockError = signal<string | null>(null);
+
+export const discoveredLanHosts = signal<DiscoveredLanHost[]>([]);
+export const discoveringLanHosts = signal(false);
+export const lanDiscoveryError = signal<string | null>(null);
 
 export const desktopPresence = signal<DesktopPresenceState>({
   mainWindowOpen: true,
@@ -60,28 +68,28 @@ export const localRunnerManaged = computed(() => localHostBridgeActive() && host
 export function runnerStateLabel(state: LocalRunnerState | undefined): string {
   switch (state) {
     case "on":
-      return "运行中";
+      return t("localHost.runner.on");
     case "starting":
-      return "启动中";
+      return t("localHost.runner.starting");
     case "served":
-      return "托管中";
+      return t("localHost.runner.served");
     case "failed":
-      return "启动失败";
+      return t("localHost.runner.failed");
     case "off":
-      return "已关闭";
+      return t("localHost.runner.off");
     default:
-      return "未连接";
+      return t("localHost.runner.disconnected");
   }
 }
 
 export function awakeModeLabel(mode: LocalAwakeMode): string {
   switch (mode) {
     case "always":
-      return "始终开启";
+      return t("localHost.awake.always");
     case "when_runner_active":
-      return "执行机运行时";
+      return t("localHost.awake.whenRunnerActive");
     case "off":
-      return "关闭";
+      return t("localHost.awake.off");
   }
 }
 
@@ -130,7 +138,7 @@ export async function toggleLocalRunner(enabled?: boolean): Promise<boolean> {
     hostTrayState.set(prev);
     const msg = errorText(err);
     localRunnerError.set(msg);
-    showToast(`切换本机执行机失败：${msg}`, { tone: "error" });
+    showToast(t("localHost.toast.toggleRunnerFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {
     togglingLocalRunner.set(false);
@@ -160,12 +168,12 @@ export async function saveUnlockCredentials(input: { username?: string; password
       password: input.password,
     });
     unlockStatus.set(next);
-    showToast("已保存到 macOS 钥匙串", { tone: "ok" });
+    showToast(t("localHost.toast.unlockSaved"), { tone: "ok" });
     return true;
   } catch (err) {
     const msg = errorText(err);
     unlockError.set(msg);
-    showToast(`保存解锁凭据失败：${msg}`, { tone: "error" });
+    showToast(t("localHost.toast.unlockSaveFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {
     unlockBusy.set(false);
@@ -179,12 +187,12 @@ export async function clearUnlockCredentials(): Promise<boolean> {
   try {
     const next = await clearMacosUnlock();
     unlockStatus.set(next);
-    showToast("已清除解锁凭据", { tone: "ok" });
+    showToast(t("localHost.toast.unlockCleared"), { tone: "ok" });
     return true;
   } catch (err) {
     const msg = errorText(err);
     unlockError.set(msg);
-    showToast(`清除解锁凭据失败：${msg}`, { tone: "error" });
+    showToast(t("localHost.toast.unlockClearFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {
     unlockBusy.set(false);
@@ -267,9 +275,28 @@ export function startHostEventStream() {
     });
 }
 
+export async function scanLanHosts(options?: DiscoverLanQueryOptions): Promise<DiscoveredLanHost[]> {
+  if (!canUseThisComputer() || discoveringLanHosts()) return discoveredLanHosts();
+  discoveringLanHosts.set(true);
+  lanDiscoveryError.set(null);
+  try {
+    const hosts = await discoverLanHosts(options);
+    discoveredLanHosts.set(hosts);
+    return hosts;
+  } catch (err) {
+    lanDiscoveryError.set(errorText(err));
+    return discoveredLanHosts();
+  } finally {
+    discoveringLanHosts.set(false);
+  }
+}
+
 export function resetLocalHostState() {
   stopHostEventStream();
   hostTrayState.set(null);
   localRunnerError.set(null);
   togglingLocalRunner.set(false);
+  discoveredLanHosts.set([]);
+  lanDiscoveryError.set(null);
+  discoveringLanHosts.set(false);
 }

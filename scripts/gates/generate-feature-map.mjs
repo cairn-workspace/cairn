@@ -514,9 +514,30 @@ export function scanRuntimes(cwd) {
           '[',
           ']',
         );
-        for (const lit of extractStringLiterals(block)) {
-          if (/^[a-z][a-z0-9_-]{1,32}$/i.test(lit)) found.set(lit, streamRel);
-        }
+        const visited = new Set();
+        const collectFromBlock = (arrBlock) => {
+          for (const lit of extractStringLiterals(arrBlock)) {
+            if (/^[a-z][a-z0-9_-]{1,32}$/i.test(lit)) found.set(lit, streamRel);
+          }
+          for (const spread of arrBlock.matchAll(/\.\.\.\s*([A-Za-z_][A-Za-z0-9_]*)/g)) {
+            const name = spread[1];
+            if (visited.has(name)) continue;
+            visited.add(name);
+            const defMatch = new RegExp(`\\b(?:export\\s+)?const\\s+${name}\\b[^=]*=\\s*\\[`).exec(
+              source,
+            );
+            if (defMatch) {
+              const refBlock = extractBalancedBlock(
+                source,
+                defMatch.index + defMatch[0].length - 1,
+                '[',
+                ']',
+              );
+              collectFromBlock(refBlock);
+            }
+          }
+        };
+        collectFromBlock(block);
       }
     }
   }
@@ -547,7 +568,7 @@ function loadCoverageSources(cwd) {
     path.join(cwd, '.claude/skills/verify-cairn/vp-registry.json'),
   );
   const evalFiles = walkFiles(path.join(cwd, 'eval'), cwd, (rel) =>
-    /^eval\/(?:self-use\/.+\.ts|behavior\/cases\.json)$/.test(rel),
+    /^eval\/behavior\/cases\.json$/.test(rel),
   ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
   const unitTestFiles = [
     ...walkFiles(path.join(cwd, 'apps/server/test'), cwd, (rel) => rel.endsWith('.test.ts')),
@@ -732,6 +753,14 @@ export function generateFeatureMap(cwd) {
       'apps/server/test/oar-artifacts.test.ts',
       'apps/server/test/artifact-list.test.ts',
     ],
+    'agent-computer': [
+      'packages/shared/test/computer-protocol.test.ts',
+      'packages/shared/test/own-computer.test.ts',
+    ],
+    'coordinator-chat': [
+      'apps/server/test/chief-thread.test.ts',
+      'apps/server/test/chief-threads-list-cost.test.ts',
+    ],
     'git-hosting': [
       'apps/server/test/github-connection.test.ts',
       'apps/server/test/github-oauth.test.ts',
@@ -745,6 +774,7 @@ export function generateFeatureMap(cwd) {
       'apps/server/test/machine-enrollment-requests.test.ts',
       'apps/server/test/enroll-browser.test.ts',
     ],
+    'mail-connector': ['apps/server/test/oar-coordinator-mail-turn-tools.test.ts'],
     'push-notifications': [
       'apps/server/test/push.test.ts',
       'apps/server/test/push-outcomes.test.ts',
@@ -760,7 +790,19 @@ export function generateFeatureMap(cwd) {
       'apps/server/test/info-report-artifact.test.ts',
       'apps/server/test/thread-report-line.test.ts',
     ],
+    'run-log': [
+      'apps/server/test/oar-run-trace.test.ts',
+      'apps/server/test/run-trace-items.test.ts',
+    ],
     'server-status': ['apps/server/test/app.test.ts', 'apps/server/test/provider-health.test.ts'],
+    'steer-queue-stop': [
+      'apps/server/test/coordinator-cold-open-and-interrupt-steer.test.ts',
+      'apps/server/test/coordinator-turns-queued-stop.test.ts',
+    ],
+    'step-claim': [
+      'packages/shared/test/claim-payload.test.ts',
+      'apps/server/test/oar-routing-noop-reclaim.test.ts',
+    ],
     'tailnet-login': [
       'apps/server/test/cloudflare-access.test.ts',
       'apps/server/test/clerk-auth.test.ts',
@@ -777,25 +819,6 @@ export function generateFeatureMap(cwd) {
     for (const relTest of testFiles) {
       if (fs.existsSync(path.join(cwd, relTest))) {
         row.checks.unit.add(relTest);
-      }
-    }
-  }
-
-  // Explicit scenario-to-feature mapping from eval/self-use/feature-map.ts (s170)
-  const evalMapSrc = readTextIfExists(path.join(cwd, 'eval/self-use/feature-map.ts'));
-  if (evalMapSrc) {
-    const mapBlock = evalMapSrc.match(/EVAL_SCENARIO_FEATURE_MAP[^=]*=\s*\{([\s\S]*?)\};/);
-    if (mapBlock) {
-      const entryRe = /['"]?([a-z0-9-]+)['"]?\s*:\s*\[([^\]]*)\]/g;
-      let em = entryRe.exec(mapBlock[1]);
-      while (em !== null) {
-        const scenario = em[1];
-        const fids = [...em[2].matchAll(/['"]([a-z0-9-]+)['"]/g)].map((m) => m[1]);
-        for (const fid of fids) {
-          const row = featureMap.get(fid);
-          if (row) row.checks.eval.add(`eval/self-use:${scenario}`);
-        }
-        em = entryRe.exec(mapBlock[1]);
       }
     }
   }

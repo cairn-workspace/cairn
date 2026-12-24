@@ -1,11 +1,11 @@
 ---
 name: verify-cairn
-description: Spin up an isolated scratch server stack (free port in ports.json, fresh CAIRN_HOME) to prove server and runner behavior with API and SQLite evidence. For screens, use the native client's own feature map.
+description: Spin up an isolated scratch server stack (free port in ports.json, fresh CAIRN_HOME) to prove server, runner, and native apps/nsh behavior with real API, SQLite, and AppKit screenshot evidence.
 ---
 
 # verify-cairn
 
-Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner) and writes evidence under the main checkout `.claude/verify-evidence/`. For screens in `apps/nsh`, use `node scripts/testing/nsh-feature-map.mjs list`.
+Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner) and writes evidence under the main checkout `.claude/verify-evidence/`. UI probes and screenshots target the real native `apps/nsh` client (`vp.mjs drive nsh-native live` against the isolated stack, or `node scripts/testing/nsh-feature-map.mjs list` for catalog walks) — never deprecated `apps/web` or Vite.
 
 - Feature entry points and states live in `features/` recipes and `vp-registry.json`.
 
@@ -25,17 +25,20 @@ Run `node .claude/skills/verify-cairn/scripts/vp.mjs --help` for full option det
 node .claude/skills/verify-cairn/scripts/launch.mjs                       # start isolated stack (fresh DB; run in background)
 node .claude/skills/verify-cairn/scripts/doctor.mjs                       # read-only health check (/api/user/me, /api/teams, /api/projects)
 node .claude/skills/verify-cairn/scripts/vp.mjs list [feature]            # list registered cases and preconditions
+node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live     # drive native apps/nsh against isolated stack (Light-mode AppKit shots on macOS)
 node .claude/skills/verify-cairn/scripts/vp.mjs drive <feature> [case]    # run registered case (adds --force / --dry-run / -- <args>)
 node .claude/skills/verify-cairn/scripts/cleanup.mjs                      # stop owned stack & residual daemons, keep evidence
 ```
 
+Native `apps/nsh` live probes run `nsh test --target macos` without `--foreground` (so verification windows never steal focus) using `testID` selectors and default to Light-mode AppKit screenshots.
 Real-daemon + stub-LLM cases pass `--server http://127.0.0.1:<serverPort>` explicitly so `cleanup.mjs` can reclaim residual daemons safely; never kill processes by generic name (`cli.ts start`, `tsx`).
 Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/github-emulator.md`) run via `vp.mjs drive`.
 
 ## Evidence limits & mechanism artifacts
 
 - Never commit evidence (`main` has no `docs/verify/`). Keep artifacts in `.claude/verify-evidence/`.
-- State command, tested commit, provider mode (`stub` vs `real`), artifact paths, and limits. Stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification .
+- Require real native runtime artifacts only: capture real macOS AppKit Light-mode screenshots from `apps/nsh` (never deprecated `apps/web`, and never synthetic HTML or JSON summary cards rendered as fake UI screenshots).
+- State command, tested commit, provider mode (`stub` vs `real`), artifact paths, and limits. Stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification.
 - **Mechanism claims** require compiled or runtime artifacts, never source reads alone:
   - Zero consumers: grep current tree including dynamic concatenations.
   - Wire/disk format: run both unit (`apps/daemon/test/`) and integration (`VITEST_PROJECT_SET=integration pnpm test`).
@@ -48,4 +51,4 @@ Production (`tw-dev`) is read-only: confirm deployed SHA via `node scripts/ops/v
 
 ## Helpers
 
-`scripts/vp.mjs` (CLI entry) | `scripts/launch.mjs` | `scripts/doctor.mjs` | `scripts/drive-agent-passages.mjs` | `scripts/cleanup.mjs`.
+`scripts/vp.mjs` (CLI entry) | `scripts/launch.mjs` | `scripts/doctor.mjs` | `scripts/drive-nsh-live.mjs` | `scripts/drive-agent-passages.mjs` | `scripts/cleanup.mjs`.

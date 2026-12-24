@@ -276,7 +276,7 @@ export function openComputerScreen(
   host: HostConfig,
   teamId: string,
   computerId: string,
-  kind: "view" | "control" = "view",
+  kind: ComputerScreenResponse["kind"],
   leaseId?: string,
 ): Promise<ComputerScreenResponse> {
   return cairnFetch<ComputerScreenResponse>(
@@ -295,6 +295,19 @@ export function acquireComputerControl(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/control`,
     { method: "POST", body: {} },
+  );
+}
+
+export function renewComputerControl(
+  host: HostConfig,
+  teamId: string,
+  computerId: string,
+  leaseId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/computers/${encodeURIComponent(computerId)}/control`,
+    { method: "PATCH", body: { leaseId } },
   );
 }
 

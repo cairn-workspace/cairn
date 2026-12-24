@@ -52,7 +52,7 @@ const start = (extraNetwork: Record<string, Route> = {}) =>
     width: 1280,
     height: 820,
     colorScheme: "light",
-    storage: { "cairn.onboarded.v1": "1", "cairn.appearance": "light" },
+    storage: { "cairn.nsh.onboarding.done": "1", "cairn.appearance": "light" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

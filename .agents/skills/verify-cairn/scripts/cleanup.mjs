@@ -46,7 +46,7 @@ async function killStackPid(pid, label) {
     return;
   }
   const cmd = commandOf(pid);
-  if (cmd !== '' && !/tsx|vite|pnpm/.test(cmd)) {
+  if (cmd !== '' && !/tsx|pnpm/.test(cmd)) {
     console.warn(`${label}:pid ${pid} 命令行不像我们的栈(${cmd}),跳过`);
     return;
   }

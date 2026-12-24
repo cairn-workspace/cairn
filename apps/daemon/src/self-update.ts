@@ -25,13 +25,18 @@ import {
   syncBaseBinaryOverride,
 } from './self-update/install.js';
 import {
+  type CreateRunnerSelfUpdaterOptions,
+  idleRunnerAutoUpdateReport,
+  type RunnerSelfUpdater,
+  type RunnerUpdateNotifyOptions,
+} from './self-update/report.js';
+import {
   clearHealthyRecord,
   clearSettledFailures,
   isVersionSuppressed,
   RUNNER_PREBOOT_DEADLINE_MS,
   RUNNER_PROBATION_SUSTAINED_MS,
   RUNNER_SELF_UPDATE_BACKOFF_MS,
-  type RunnerInstallClassification,
   readHealthyRecord,
   readSelfUpdateState,
   recordVersionFailure,
@@ -47,12 +52,16 @@ export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
 export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
 export {
+  type CreateRunnerSelfUpdaterOptions,
   classifyRunnerInstall,
   clearHealthyRecord,
   clearSettledFailures,
+  idleRunnerAutoUpdateReport,
   pruneOldVersionSlots,
   RUNNER_PREBOOT_DEADLINE_MS,
   RUNNER_PROBATION_SUSTAINED_MS,
+  type RunnerSelfUpdater,
+  type RunnerUpdateNotifyOptions,
   readHealthyRecord,
   readRunnerReleaseVersion,
   readSelfUpdateState,
@@ -64,59 +73,7 @@ export {
   updateSelfUpdateState,
 };
 
-/**
- * What a runner reports while no update is in flight: whether this install can update
- * itself, and the rollback notice the bootstrap left on disk after a failed swap.
- */
-export function idleRunnerAutoUpdateReport(
-  cairnHome: string,
-  install: RunnerInstallClassification,
-  at: number = Date.now(),
-): RunnerAutoUpdateReport {
-  if (!install.supported) {
-    return { supported: false, state: 'unsupported', reason: install.reason };
-  }
-  const disk = readSelfUpdateState(cairnHome);
-  const { notice } = disk;
-  if (notice !== null && isVersionSuppressed(disk, notice.failedVersion, at)) {
-    return {
-      supported: true,
-      state: 'rolled-back',
-      reason: 'blocked',
-      failedVersion: notice.failedVersion,
-      restoredVersion: notice.restoredVersion,
-    };
-  }
-  return { supported: true, state: 'idle' };
-}
-
-export interface RunnerSelfUpdater {
-  report(): RunnerAutoUpdateReport;
-  notifyUpdateAvailable(targetVersion: string): Promise<void>;
-  tickDrain(): Promise<void>;
-  markBooted(): void;
-  recordPresenceResult(ok: boolean): void;
-  stop(): void;
-}
-
-export function createRunnerSelfUpdater(opts: {
-  cairnHome: string;
-  currentVersion: string | null;
-  scriptPath?: string;
-  install?: RunnerInstallClassification;
-  attemptId?: string | null;
-  env?: NodeJS.ProcessEnv;
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-  isIdle: () => boolean;
-  pauseClaims: () => void;
-  resumeClaims: () => void;
-  exitForSwap: (code: number) => void;
-  drainCapMs?: number;
-  probationMs?: number;
-  onStateChange?: () => void;
-  log?: (line: string) => void;
-}): RunnerSelfUpdater {
+export function createRunnerSelfUpdater(opts: CreateRunnerSelfUpdaterOptions): RunnerSelfUpdater {
   const env = opts.env ?? process.env;
   const fetchFn = opts.fetchImpl ?? globalThis.fetch;
   const now = opts.now ?? Date.now;
@@ -134,6 +91,8 @@ export function createRunnerSelfUpdater(opts: {
   let drainTimer: ReturnType<typeof setInterval> | null = null;
   let stagingTask: Promise<void> | null = null;
   let stopped = false;
+  let keepTerminals = false;
+  let lastReportedActiveTasks: number | null = null;
   const backoffUntil = new Map<string, number>();
 
   const attemptId = opts.attemptId ?? env.CAIRN_SELF_UPDATE_ATTEMPT ?? null;
@@ -278,6 +237,9 @@ export function createRunnerSelfUpdater(opts: {
     targetVersion = stagedVersion;
     reason = null;
     drainStartedAt ??= now();
+    lastReportedActiveTasks = opts.activeTaskCount
+      ? Math.max(0, Math.floor(opts.activeTaskCount()))
+      : null;
     opts.pauseClaims();
     opts.onStateChange?.();
     if (drainTimer === null) {
@@ -296,6 +258,8 @@ export function createRunnerSelfUpdater(opts: {
     const deferredVersion = stagedVersion;
     stagedVersion = null;
     drainStartedAt = null;
+    lastReportedActiveTasks = null;
+    keepTerminals = false;
     state = 'idle';
     targetVersion = null;
     reason = null;
@@ -311,7 +275,16 @@ export function createRunnerSelfUpdater(opts: {
     if (stopped || stagedVersion === null || state !== 'waiting-idle') return;
     const elapsed = drainStartedAt === null ? 0 : now() - drainStartedAt;
     if (!opts.isIdle()) {
-      if (elapsed < drainCapMs) return;
+      if (elapsed < drainCapMs) {
+        if (opts.activeTaskCount !== undefined) {
+          const currentTasks = Math.max(0, Math.floor(opts.activeTaskCount()));
+          if (currentTasks !== lastReportedActiveTasks) {
+            lastReportedActiveTasks = currentTasks;
+            opts.onStateChange?.();
+          }
+        }
+        return;
+      }
       deferStaged('work remained active after drain cap');
       return;
     }
@@ -339,18 +312,34 @@ export function createRunnerSelfUpdater(opts: {
       if (!install.supported || state === 'idle') {
         return idleRunnerAutoUpdateReport(opts.cairnHome, install, now());
       }
+      const activeTasks =
+        state === 'waiting-idle' && opts.activeTaskCount !== undefined
+          ? Math.max(0, Math.floor(opts.activeTaskCount()))
+          : undefined;
       return {
         supported: true,
         state,
         ...(targetVersion !== null ? { targetVersion } : {}),
         ...(reason !== null ? { reason } : {}),
+        ...(activeTasks !== undefined ? { activeTaskCount: activeTasks } : {}),
+        ...(keepTerminals ? { keepTerminals: true } : {}),
       };
     },
-    async notifyUpdateAvailable(nextVersion: string): Promise<void> {
+    shouldKeepTerminals(): boolean {
+      return keepTerminals;
+    },
+    async notifyUpdateAvailable(
+      nextVersion: string,
+      notifyOpts?: RunnerUpdateNotifyOptions,
+    ): Promise<void> {
       if (!install.supported || stopped) return;
       if (!isValidSemverVersion(nextVersion)) return;
+      if (notifyOpts?.keepTerminals === true) keepTerminals = true;
       if (state === 'waiting-idle' || state === 'swapping') return;
       if (isVersionSuppressed(readSelfUpdateState(opts.cairnHome), nextVersion, now())) return;
+      if (notifyOpts?.forceRetry === true || notifyOpts?.updatePolicy === 'drain') {
+        backoffUntil.delete(nextVersion);
+      }
       const backoff = backoffUntil.get(nextVersion);
       if (backoff !== undefined && now() < backoff) return;
       if (opts.currentVersion !== null && !isServerVersionNewer(nextVersion, opts.currentVersion)) {

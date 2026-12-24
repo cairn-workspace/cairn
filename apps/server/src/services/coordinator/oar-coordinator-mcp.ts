@@ -8,7 +8,7 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { ASK_USER_TOOL_INPUT_SCHEMA, TOOL_NAMES } from '@cairn/shared';
+import { ASK_USER_TOOL_INPUT_SCHEMA, REQUEST_SECRET_TOOL_DEF, TOOL_NAMES } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -28,6 +28,7 @@ import {
 } from './oar-coordinator-mcp-dispatch.js';
 import {
   buildCoordinatorSkillResources,
+  cairnDocsSearchTool,
   coordinatorActionTools,
   createCoordinatorQueryRuntime,
   findThreadTool,
@@ -40,6 +41,7 @@ import {
   handleListTasks,
   handleMemorySearch,
   handleMemoryWrite,
+  handleRequestSecret,
   handleUnarchiveTodos,
   handleUpdateProject,
   readThreadTool,
@@ -83,6 +85,7 @@ export function resolveCairnOarMcpBridgeScript(): string {
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.askUser,
+  TOOL_NAMES.requestSecret,
   TOOL_NAMES.dispatchTask,
   TOOL_NAMES.steerTask,
   TOOL_NAMES.shipTask,
@@ -114,6 +117,7 @@ const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
 
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
+  'request_secret',
   'dispatch_task',
   'steer_task',
   'ship_task',
@@ -513,6 +517,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       inputSchema: COORDINATOR_ASK_USER_INPUT_SCHEMA,
       invoke: (args) => handleAskUser(deps, queryRuntime, args),
     },
+    {
+      name: TOOL_NAMES.requestSecret,
+      description: REQUEST_SECRET_TOOL_DEF.description,
+      inputSchema: REQUEST_SECRET_TOOL_DEF.parameters,
+      invoke: (args) => handleRequestSecret(deps, args),
+    },
   ];
 
   const connectorTools: HostToolDefinition[] = [];
@@ -576,6 +586,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...tieredCore,
     ...coordinatorActionTools(deps),
     searchHistoryTool(deps),
+    cairnDocsSearchTool(),
     findThreadTool(deps),
     readThreadTool(deps),
     ...connectorTools,

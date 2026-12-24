@@ -17,6 +17,7 @@ Each feature file uses an H1 title, a user-perspective summary, and four H2 sect
 
 ## Features
 
+- [Native client (apps/nsh)](./nsh-native.md): live-stack `nsh test --target macos` verification with `testID` selectors and real AppKit Light-mode screenshots.
 - [GitHub emulator](./github-emulator.md): PR-watch poller, checks, review feedback and merge over loopback HTTP.
 - [GitHub auth emulator](./github-auth-emulator.md): device sign-in, profile adoption, refresh and revocation over loopback HTTP.
 - [API evidence card](./api-evidence-card.md): live-stack driver for backend proof cards.

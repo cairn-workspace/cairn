@@ -574,7 +574,15 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string }) {
+export function UserBubble(props: {
+  text: string;
+  at?: string | number | null;
+  findKey?: string;
+  queued?: boolean;
+  queuedId?: string;
+  onSendNow?: () => void;
+  onWithdraw?: () => void;
+}) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -595,14 +603,43 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
         <AttachmentStack items={parts().attachments} />
       </If>
       <If when={parts().text.length > 0 || parts().attachments.length === 0}>
-        <View testID="user-bubble" class="gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5" style={{ borderCurve: "continuous" }}>
+        <View
+          testID="user-bubble"
+          class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-55" : ""}`}
+          style={{ borderCurve: "continuous" }}
+        >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
             <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
           </If>
         </View>
       </If>
-      <If when={parts().text.length > 0}>
+      <If when={props.queued}>
+        <View testID={props.queuedId ? `queued-actions-${props.queuedId}` : "queued-actions"} class="flex-row items-center gap-2 pr-1">
+          <Text class="text-[12px] text-muted-foreground">排队中</Text>
+          <If when={props.onSendNow}>
+            <Button
+              testID={props.queuedId ? `queued-send-now-${props.queuedId}` : "queued-send-now"}
+              accessibilityLabel="立即发送"
+              onPress={props.onSendNow}
+              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
+            >
+              <Text class="text-[12px] font-medium text-foreground">立即发送</Text>
+            </Button>
+          </If>
+          <If when={props.onWithdraw}>
+            <Button
+              testID={props.queuedId ? `queued-withdraw-${props.queuedId}` : "queued-withdraw"}
+              accessibilityLabel="撤回"
+              onPress={props.onWithdraw}
+              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
+            >
+              <Text class="text-[12px] text-muted-foreground">撤回</Text>
+            </Button>
+          </If>
+        </View>
+      </If>
+      <If when={!props.queued && parts().text.length > 0}>
         <MessageActions
           testID="copy-message"
           text={() => parts().text}
@@ -690,7 +727,7 @@ export function MediaViewer(props: { width: number; height: number }) {
       }}
       class={`h-11 w-11 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
     >
-      <Icon name={side === "left" ? "back" : "forward"} size={20} color="#FFFFFF" />
+      <Icon name={side === "left" ? "back" : "forward"} size={20} tone="viewer" />
     </Button>
   );
   return (
@@ -748,7 +785,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               style={VIEWER_CONTROL.style}
               class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
-              <Icon name="external-link" size={15} color="#FFFFFF" />
+              <Icon name="external-link" size={15} tone="viewer" />
               <Text class="text-[13.5px] font-medium text-white">用默认应用打开</Text>
             </Button>
             <Button
@@ -758,7 +795,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               style={VIEWER_CONTROL.style}
               class={`h-9 w-9 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
             >
-              <Icon name="close" size={18} color="#FFFFFF" />
+              <Icon name="close" size={18} tone="viewer" />
             </Button>
           </View>
         </View>

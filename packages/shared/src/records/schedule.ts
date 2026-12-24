@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { automationFilterSchema, automationWaitSpecSchema } from '../automations.js';
+import {
+  EXTERNAL_EVENT_TOPICS,
+  eventTriggerFilterRulesSchema,
+  eventTriggerSourceSchema,
+} from '../event-triggers.js';
 import { dateRangeEpochMs, epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 
 export const scheduleKindSchema = z.enum([
@@ -13,19 +18,27 @@ export const scheduleKindSchema = z.enum([
 ]);
 export type ScheduleKind = z.infer<typeof scheduleKindSchema>;
 
-export const scheduleEventTopicSchema = z.enum(['todo.build.completed']);
+export const scheduleEventTopicSchema = z.enum(['todo.build.completed', ...EXTERNAL_EVENT_TOPICS]);
 export type ScheduleEventTopic = z.infer<typeof scheduleEventTopicSchema>;
 
 export const scheduleTriggerSpecSchema = z
   .strictObject({
     topic: scheduleEventTopicSchema.optional(),
+    source: eventTriggerSourceSchema.optional(),
+    rules: eventTriggerFilterRulesSchema.optional(),
     filter: automationFilterSchema.optional(),
     wait: automationWaitSpecSchema.optional(),
+    codeKey: z.string().trim().min(1).max(200).optional(),
   })
   .refine(
-    (spec) => spec.topic !== undefined || spec.filter !== undefined || spec.wait !== undefined,
+    (spec) =>
+      spec.topic !== undefined ||
+      spec.source !== undefined ||
+      spec.rules !== undefined ||
+      spec.filter !== undefined ||
+      spec.wait !== undefined,
     {
-      message: 'triggerSpec requires topic, filter or wait',
+      message: 'triggerSpec requires topic, source, rules, filter or wait',
     },
   );
 export type ScheduleTriggerSpec = z.infer<typeof scheduleTriggerSpecSchema>;
@@ -93,7 +106,7 @@ export const createScheduleBodySchema = z
         message: 'schedule requires exactly one of todoId or chiefThreadId',
       });
     }
-    if (hasThread && val.kind === 'event') {
+    if (hasThread && val.kind === 'event' && val.triggerSpec.topic === 'todo.build.completed') {
       ctx.addIssue({
         code: 'custom',
         message: 'Coordinator-thread schedule cannot use event trigger',
@@ -150,7 +163,11 @@ export const updateScheduleBodySchema = z
         message: 'schedule cannot specify both todoId and chiefThreadId',
       });
     }
-    if (val.chiefThreadId !== undefined && val.kind === 'event') {
+    if (
+      val.chiefThreadId !== undefined &&
+      val.kind === 'event' &&
+      val.triggerSpec.topic === 'todo.build.completed'
+    ) {
       ctx.addIssue({
         code: 'custom',
         message: 'Coordinator-thread schedule cannot use event trigger',

@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import { type BoundGitCredentials, conversationBranch } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, gitPrim, runGit } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { WorkspaceManager } from '../src/workspace.js';
+import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const NO_PUBLICATION = { base: null, identity: null };
@@ -27,27 +27,6 @@ const PROBE_CRED: BoundGitCredentials = {
   password: PROBE_TOKEN,
   url: 'https://github.com/o/r.git',
 };
-
-function fakeLogger(): DaemonLogger & { lines: string[] } {
-  const lines: string[] = [];
-  const push = (msg: string) => lines.push(msg);
-  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
-  return {
-    lines,
-    raw: push,
-    prefixed,
-    supervisor: (m) => prefixed('supervisor', m),
-    machine: (m) => prefixed('machine', m),
-    step: (m) => prefixed('step', m),
-    workspace: (m) => prefixed('workspace', m),
-    recover: (m) => prefixed('recover', m),
-    wake: (m) => prefixed('wake', m),
-    skills: (m) => prefixed('skills', m),
-    gate: (m) => prefixed('gate', m),
-    trust: (m) => prefixed('trust', m),
-    mcp: (m) => prefixed('mcp', m),
-  };
-}
 
 let userRepo: string;
 let root: string;

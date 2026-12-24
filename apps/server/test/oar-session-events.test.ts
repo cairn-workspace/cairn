@@ -3,15 +3,19 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   chiefThread as chiefThreadTable,
-  machine as machineTable,
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { createPairedDevice } from '../src/services/machines/paired-devices.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-session-events';
 const disposables: Array<() => void> = [];
@@ -23,20 +27,6 @@ type SseEvent = { data: Record<string, unknown>; id?: string };
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}` };
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function createWorkerSession(s: TestServer, machineId: string, token: string) {

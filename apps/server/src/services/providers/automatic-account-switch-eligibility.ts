@@ -48,6 +48,13 @@ const NON_SUBSCRIPTION_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readon
   xai: ['XAI_API_KEY'],
   copilot: ['GITHUB_TOKEN', 'GH_TOKEN', 'COPILOT_GITHUB_TOKEN'],
   doubao: [],
+  cursor: ['CURSOR_API_KEY'],
+  qwen: ['DASHSCOPE_API_KEY', 'QWEN_API_KEY', 'OPENAI_API_KEY'],
+  kimi: ['KIMI_API_KEY', 'MOONSHOT_API_KEY'],
+  'minimax-code': ['MINIMAX_API_KEY'],
+  qoder: ['QODER_API_KEY'],
+  'z-ai': ['ZAI_API_KEY', 'ZHIPU_API_KEY'],
+  factory: ['FACTORY_API_KEY'],
 };
 
 const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readonly string[]>> = {
@@ -60,6 +67,13 @@ const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, reado
   xai: [],
   copilot: [],
   doubao: [],
+  cursor: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
+  qwen: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
+  kimi: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
+  'minimax-code': ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
+  qoder: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
+  'z-ai': [],
+  factory: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
 };
 
 const NON_SUBSCRIPTION_PLAN_RE = /^(?:api[_-]?key|metered|payg)$/i;

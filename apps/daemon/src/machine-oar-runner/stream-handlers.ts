@@ -18,6 +18,7 @@ import { clearBaseBranchGuard } from '../base-branch-guard.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from '../browser/agent-browser.js';
 import { connectAgentBrowserScreen } from '../browser/agent-browser-stream.js';
 import { defaultBrowserFileChooserBridge } from '../browser/filechooser-bridge.js';
+import { connectDesktopActs } from '../desktop/desktop-acts.js';
 import { type DesktopController, writeSystemClipboard } from '../desktop/desktop-stream.js';
 import type { DaemonLogger } from '../log.js';
 import type { MachineClient } from '../machine-client.js';
@@ -45,7 +46,12 @@ import { createWorkspaceFileService, type WorkspaceFileService } from '../worksp
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import { testMergeWorkspace } from '../workspace-test-merge.js';
 import type { PresenceController } from './presence.js';
-import { type CachedAccountProber, messageOf, type OarMachineRunnerOptions } from './types.js';
+import {
+  type CachedAccountProber,
+  messageOf,
+  type OarMachineRunnerOptions,
+  type OarRunnerSelfUpdateWiring,
+} from './types.js';
 
 export interface RunnerStreamHandlers {
   readonly ptySessions: PtySessionManager;
@@ -68,6 +74,7 @@ export interface RunnerStreamHandlers {
     | 'onAccountLoginCode'
     | 'onAccountLoginCancel'
     | 'onRuntimeUpdate'
+    | 'onRunnerUpdate'
     | 'onRuntimeCheckUpdates'
     | 'onRuntimeReconcile'
     | 'onCleanBrokenSymlinks'
@@ -107,6 +114,7 @@ export function createRunnerStreamHandlers(options: {
   readonly accountProber: CachedAccountProber;
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly presence: PresenceController;
+  readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   readonly transcribeService?: LocalTranscribeService;
   readonly speechLibrary?: SpeechLibrary;
   readonly activeSessionIds?: ReadonlySet<string>;
@@ -234,16 +242,18 @@ export function createRunnerStreamHandlers(options: {
           });
         }
         conn =
-          channel.surface === 'desktop'
-            ? await options.desktop.connectScreen({ kind: channel.kind, signal: options.signal })
-            : await connectAgentBrowserScreen(
-                {
-                  scopeKey: channel.scopeKey,
-                  kind: channel.kind,
-                  signal: options.signal,
-                },
-                { fileChooserBridge: defaultBrowserFileChooserBridge },
-              );
+          channel.kind === 'acts'
+            ? connectDesktopActs(options.signal)
+            : channel.surface === 'desktop'
+              ? await options.desktop.connectScreen({ kind: channel.kind, signal: options.signal })
+              : await connectAgentBrowserScreen(
+                  {
+                    scopeKey: channel.scopeKey,
+                    kind: channel.kind,
+                    signal: options.signal,
+                  },
+                  { fileChooserBridge: defaultBrowserFileChooserBridge },
+                );
         const liveConn = conn;
         const ws = new WebSocket(wsUrl, {
           protocols: ['binary'],
@@ -438,6 +448,21 @@ export function createRunnerStreamHandlers(options: {
     },
     onAccountLoginCancel: async (event) => {
       options.accounts.cancelLogin(event.loginId);
+    },
+    onRunnerUpdate: async (event) => {
+      const updater = options.selfUpdate?.updater;
+      if (updater === undefined) return;
+      try {
+        await updater.notifyUpdateAvailable(event.targetVersion, {
+          updatePolicy: event.updatePolicy ?? 'drain',
+          forceRetry: true,
+          keepTerminals: event.keepTerminals ?? true,
+        });
+      } catch (err) {
+        options.logger.machine(`runner self-update request failed: ${messageOf(err)}`);
+      } finally {
+        options.presence.triggerPresenceIfConnected();
+      }
     },
     onRuntimeUpdate: async (event) => {
       const target = normalizeManagedUpdateRuntime(event.runtime);

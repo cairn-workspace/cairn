@@ -16,6 +16,9 @@ import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
   'GET /api/instance',
+  'GET /api/teams/{id}/voice/status',
+  'POST /api/teams/{id}/voice/speak',
+  'POST /api/teams/{id}/voice/spoken-summary',
   'POST /api/teams',
   'POST /api/teams/{id}/skills/prune',
   'POST /api/teams/{id}/skills/reflexion',
@@ -285,6 +288,10 @@ const INFERRED_ROUTES = [
   'POST /api/hc/report',
   'GET /api/machines/{id}/workspaces/reclaimable',
   'GET /api/schedules/{id}/runs',
+  'GET /api/schedules/activity',
+  'GET /api/schedules/deliveries',
+  'POST /api/projects/{id}/triggers/sync',
+  'POST /api/webhook/events/{source}',
   'POST /api/oar/sessions/{id}/handoff',
   'POST /api/teams/{id}/mcp-servers/parse-paste',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',

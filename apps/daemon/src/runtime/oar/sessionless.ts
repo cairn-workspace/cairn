@@ -99,6 +99,7 @@ export interface ModelSummary {
   readonly disabledReason?: string;
   readonly effortLevels?: readonly string[];
   readonly effortUnavailableReason?: string;
+  readonly serviceTiers?: readonly string[];
   readonly provider?: string;
 }
 
@@ -342,6 +343,7 @@ function summarizeModel(model: ModelEntry): ModelSummary {
     ...(model.effortUnavailableReason !== undefined
       ? { effortUnavailableReason: scrub(model.effortUnavailableReason) }
       : {}),
+    ...(model.serviceTiers !== undefined ? { serviceTiers: [...model.serviceTiers] } : {}),
     ...(model.provider !== undefined
       ? { provider: scrub(model.provider.displayName ?? model.provider.id) }
       : {}),

@@ -32,6 +32,8 @@ export const BRAND_SLOTS = {
   },
 } as const;
 
+export const MACOS_APP_BUNDLE_ID = 'dev.cairn.nsh';
+
 export const BRAND = {
   cliCommandName: 'cairn',
   runnerCommandName: 'cairn-runner',
@@ -54,6 +56,7 @@ export const ENV_VARS = {
   team: 'CAIRN_TEAM',
   workspacesDir: 'CAIRN_WORKSPACES_DIR',
   home: 'CAIRN_HOME',
+  host: 'CAIRN_HOST',
   githubOauthClientId: 'CAIRN_GITHUB_OAUTH_CLIENT_ID',
   githubOauthClientSecret: 'CAIRN_GITHUB_OAUTH_CLIENT_SECRET',
   token: 'CAIRN_TOKEN',

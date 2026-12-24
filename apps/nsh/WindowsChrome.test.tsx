@@ -16,7 +16,7 @@ test("windows sign-in form defaults device name to Cairn Windows", async () => {
     platform: "windows",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarding.done.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     modules: { os: { homedir: () => "/nobody" } },
     network: {
       "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } },
@@ -32,7 +32,7 @@ test("windows sidebar toggle sits at the left edge without macOS traffic-light p
     width: 1280,
     height: 820,
     storage: {
-      "cairn.onboarding.done.v1": "1",
+      "cairn.nsh.onboarding.done": "1",
       "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }),
     },
     network: {

@@ -17,3 +17,8 @@ export function staysPinned(pinned: boolean, atEnd: boolean, before: Place, now:
   const readerMovedUp = now.y < before.y - 1 && now.height === before.height;
   return pinned && !readerMovedUp;
 }
+
+const PAGE_FOOT = 20;
+export const footUnderDock = (dock: number): number => Math.max(0, dock - 12);
+export const endOffset = (page: { top: number; dock: number; viewport: number }): number =>
+  Math.max(0, page.top + footUnderDock(page.dock) + PAGE_FOOT - page.viewport);

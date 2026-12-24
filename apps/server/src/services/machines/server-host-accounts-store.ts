@@ -17,6 +17,14 @@ import type {
 } from './server-host-accounts-types.js';
 import { SERVER_VENDOR_CATALOG } from './server-host-accounts-types.js';
 
+function warnHostAccountReadError(filePath: string, err: unknown): void {
+  const code =
+    err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined;
+  if (code === 'ENOENT') return;
+  const detail = err instanceof Error ? err.message : String(err);
+  console.warn(`[server-host-accounts-store] read JSON (${filePath}) failed: ${detail}`);
+}
+
 export function ensureDir0700(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true, mode: 0o700 });
   chmodSync(dirPath, 0o700);
@@ -47,7 +55,9 @@ export function readJsonRecord(filePath: string): Record<string, unknown> {
     if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed as Record<string, unknown>;
     }
-  } catch {}
+  } catch (err) {
+    warnHostAccountReadError(filePath, err);
+  }
   return {};
 }
 

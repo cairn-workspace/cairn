@@ -24,7 +24,7 @@ import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
 
 function machineToken(s: TestServer, machineId: string): string {
   const token = `machine-token-${machineId}`;
@@ -34,10 +34,6 @@ function machineToken(s: TestServer, machineId: string): string {
     .where(eq(machine.id, machineId))
     .run();
   return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function createProject(s: TestServer, name: string): string {

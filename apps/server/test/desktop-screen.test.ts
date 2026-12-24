@@ -118,6 +118,13 @@ describe('remote desktop stream', () => {
     expect(desktopRow()).toBeUndefined();
   });
 
+  test('what the agent does on a desktop travels beside the picture, without a lease or a direct route', () => {
+    const requests = boot({ ready: true });
+    gateway.open(s.team.id, s.user.id, desktopRow()?.id ?? '', { kind: 'acts' });
+    expect(requests[0]).toMatchObject({ kind: 'acts', surface: 'desktop', controlLeaseId: null });
+    expect(requests[0]?.directToken).toBeUndefined();
+  });
+
   test('takeover is released when its viewer disconnects', async () => {
     const requests = boot({ ready: true });
     const base = await listen();

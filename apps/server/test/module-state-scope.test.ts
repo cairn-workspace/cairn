@@ -12,6 +12,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/skill-import/update-checks.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
   'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
+  'apps/daemon/src/live-acts.ts:viewers':
+    'live views watching each browser session of this runner process; entries leave when the view closes',
   'apps/daemon/src/browser/agent-browser.ts:ACT_KINDS': 'constant lookup table',
   'apps/daemon/src/browser/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
   'apps/daemon/src/browser/agent-browser.ts:turns':
@@ -37,6 +39,8 @@ const ALLOWED: Record<string, string> = {
     'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/machines/browser-vault.ts:callRedactionValues':
     'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
+  'apps/server/src/services/coordinator/cairn-docs-search.ts:indexCache':
+    'read-only filesystem docs index cache keyed on resolved rootDir; shared across instances',
   'apps/server/src/services/coordinator/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',

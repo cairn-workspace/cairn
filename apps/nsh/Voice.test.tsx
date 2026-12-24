@@ -28,7 +28,7 @@ async function openApp(network: Network = {}, microphone = true) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     modules: { "cairn/native": { "Microphone.present": microphone, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(), "Microphone.level": 0.5, "Microphone.rest": null } },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },

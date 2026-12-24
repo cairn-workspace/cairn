@@ -7,11 +7,11 @@ import {
 import { Hono } from 'hono';
 import type { AppContext } from '../../context.js';
 import { notFound } from '../../lib/errors.js';
+import { answerSecretCard } from '../../services/coordinator/secret-cards.js';
 import {
   invalidateComposioToolkitCache,
   readComposioKey,
 } from '../../services/integrations/composio.js';
-import { answerSecretRequest } from '../../services/integrations/secret-requests.js';
 import {
   createSecret,
   deleteSecret,
@@ -19,7 +19,7 @@ import {
   listSecretsWithEnvValues,
   updateSecret,
 } from '../../services/integrations/secrets.js';
-import { patchSecretBodySchema, requireTeam, zodJson } from '../helpers.js';
+import { patchSecretBodySchema, requireTeam, svcOf, zodJson } from '../helpers.js';
 import { composioDepsOf } from './deps.js';
 
 export function createSecretResourceRoutes(ctx: AppContext) {
@@ -85,10 +85,22 @@ export function createSecretResourceRoutes(ctx: AppContext) {
       return c.body(null, 204);
     })
 
-    .post('/api/teams/:id/secret-requests', zodJson(secretRequestAnswerSchema), (c) => {
+    .post('/api/teams/:id/secret-requests', zodJson(secretRequestAnswerSchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       c.header('Cache-Control', 'no-store');
-      return c.json(answerSecretRequest(keysvc, teamId, body));
+      const answered = await answerSecretCard(
+        {
+          ...svcOf(ctx),
+          ...keysvc,
+          ...(ctx.webSearchFetch !== undefined ? { fetchImpl: ctx.webSearchFetch } : {}),
+        },
+        teamId,
+        body,
+      );
+      if (answered.outcome === 'settled' && isComposioSecretName(answered.card.name)) {
+        invalidateComposioToolkitCache(ctx.db, teamId);
+      }
+      return c.json(answered);
     });
 }

@@ -4,7 +4,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bundle, installIcon } from './nsh-bundle-local-host.mjs';
+import {
+  bundle,
+  installIcon,
+  installLanguages,
+  signingArguments,
+} from './nsh-bundle-local-host.mjs';
 
 test('the Windows folder and its update archive both carry the server and runner', () => {
   const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-bundle-'));
@@ -64,4 +69,36 @@ test('the packaged Mac app names the icon compiled by Icon Composer', {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('the permission prompts speak the language of the system', {
+  skip: process.platform !== 'darwin',
+}, () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-languages-'));
+  try {
+    const app = join(root, 'Cairn.app');
+    mkdirSync(join(app, 'Contents', 'Resources'), { recursive: true });
+    const plist = join(app, 'Contents', 'Info.plist');
+    execFileSync('plutil', ['-create', 'xml1', plist]);
+    installLanguages(app);
+    const read = (key, file) =>
+      execFileSync('plutil', ['-extract', key, 'raw', file], { encoding: 'utf8' }).trim();
+    const strings = (language) =>
+      join(app, 'Contents', 'Resources', `${language}.lproj`, 'InfoPlist.strings');
+    for (const key of ['NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription']) {
+      assert.doesNotMatch(read(key, strings('en')), /\p{Script=Han}/u);
+      assert.match(read(key, strings('zh-Hans')), /\p{Script=Han}/u);
+    }
+    assert.equal(read('CFBundleLocalizations.1', plist), 'zh-Hans');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a release is signed with the certificate CI imported, a local build ad hoc', () => {
+  assert.deepEqual(signingArguments({}), ['--sign', '-']);
+  assert.deepEqual(
+    signingArguments({ CAIRN_MAC_SIGN_IDENTITY: 'ABC', CAIRN_MAC_SIGN_KEYCHAIN: '/k' }),
+    ['--sign', 'ABC', '--keychain', '/k'],
+  );
 });

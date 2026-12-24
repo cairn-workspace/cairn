@@ -32,6 +32,12 @@ const SUBSCRIPTION_RUNTIME_TO_VENDOR: Readonly<Record<string, AccountVendor>> = 
   codex: 'codex',
   devin: 'devin',
   opencode: 'opencode',
+  cursor: 'cursor',
+  qwen: 'qwen',
+  kimi: 'kimi',
+  'minimax-code': 'minimax-code',
+  qoder: 'qoder',
+  factory: 'factory',
 };
 
 function providerRow(deps: { db: Db }, teamId: string, kind: string, id: string) {

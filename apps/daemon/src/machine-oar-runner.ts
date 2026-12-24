@@ -175,6 +175,7 @@ export async function connectOarMachineRunner(
     accountProber,
     probeCapabilities: options.probeCapabilities,
     presence,
+    ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
     ...speech,
     activeSessionIds,
     portAllocator,

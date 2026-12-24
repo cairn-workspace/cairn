@@ -186,3 +186,16 @@ test('nsh release workflows prune old rolling release assets after upload', () =
     assert.match(workflow, /--keep 5/, path);
   }
 });
+
+test('every Mac release keeps one signing identity, so macOS keeps the permissions it was given', () => {
+  for (const name of ['nsh-build', 'nsh-canary']) {
+    const workflow = read(`.github/workflows/${name}.yml`);
+    const imported = workflow.indexOf('import-signing-identity.sh');
+    assert.ok(
+      imported > 0 && imported < workflow.indexOf('nsh package apps/nsh --target macos'),
+      name,
+    );
+    assert.match(workflow, /codesign -d -r- "\$APP_BUNDLE"/, name);
+    assert.match(workflow, /delete-keychain/, name);
+  }
+});

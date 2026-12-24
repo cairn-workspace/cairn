@@ -332,7 +332,7 @@ export function createSchedule(
     if (!threadRow || threadRow.teamId !== input.teamId || isChiefSideThreadId(threadRow.id)) {
       throw new HttpError(404, `chief thread ${input.chiefThreadId} not found`);
     }
-    if (input.kind === 'event') {
+    if (input.kind === 'event' && input.triggerSpec?.topic === 'todo.build.completed') {
       throw new HttpError(400, 'Coordinator-thread schedule cannot use event trigger');
     }
     if ((input.prompt?.trim() ?? '') === '') {
@@ -461,7 +461,11 @@ export function updateSchedule(
   }
   assertScheduleTargetActive(deps.db, input.teamId, existing);
   const nextPrompt = input.prompt ?? existing.prompt;
-  if (existing.chiefThreadId !== null && input.kind === 'event') {
+  if (
+    existing.chiefThreadId !== null &&
+    input.kind === 'event' &&
+    input.triggerSpec?.topic === 'todo.build.completed'
+  ) {
     throw new HttpError(400, 'Coordinator-thread schedule cannot use event trigger');
   }
   if (existing.chiefThreadId !== null && nextPrompt.trim() === '') {

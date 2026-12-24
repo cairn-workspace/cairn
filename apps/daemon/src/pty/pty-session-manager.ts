@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import xtermHeadless from '@xterm/headless';
 import type { IDisposable, IPty } from 'node-pty';
@@ -151,7 +152,7 @@ export class PtySessionManager {
 
   private resolveCwd(requested: string | undefined, sessionKey: string): string {
     if (requested !== undefined && requested.trim() !== '') {
-      const candidate = resolve(requested.trim());
+      const candidate = requested.trim() === '~' ? homedir() : resolve(requested.trim());
       if (existsSync(candidate)) return candidate;
     }
     const safeKey = sessionKey.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 96) || 'default';
@@ -409,6 +410,20 @@ export class PtySessionManager {
     })();
     await session.closing;
     return true;
+  }
+
+  async detachAll(): Promise<void> {
+    this.disposed = true;
+    await Promise.all([...this.pendingAttaches.values()]);
+    for (const session of this.sessions.values()) {
+      clearIdleTimer(session);
+      const ws = session.attachedSocket;
+      session.attachedSocket = null;
+      if (ws?.readyState === 1) safely(() => ws.close(1000, 'runner_swapping'));
+      for (const d of session.disposables) safely(() => d.dispose());
+      safely(() => session.headless.dispose());
+    }
+    this.sessions.clear();
   }
 
   async disposeAll(): Promise<void> {

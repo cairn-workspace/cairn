@@ -23,6 +23,7 @@ import type { MachineWakeHub } from './services/machines/machine-wake-hub.js';
 import type { ManualShellGateway } from './services/machines/manual-shell-gateway.js';
 import type { DiscoveredLanHost } from './services/machines/mdns.js';
 import type { RunnerBootstrap } from './services/machines/runner-bootstrap.js';
+import type { RunnerUpdateOrchestrator } from './services/machines/runner-update-orchestrator.js';
 import type { ServerAccountsManager } from './services/machines/server-host-accounts.js';
 import type { VapidKeys } from './services/notifications/push.js';
 import type { OarHandoffSummarize } from './services/oar/oar-session-handoff.js';
@@ -68,6 +69,7 @@ export interface AppContext {
   db: Db;
   hub: TeamStreamHub;
   machineHub: MachineWakeHub;
+  runnerUpdateOrchestrator?: RunnerUpdateOrchestrator;
   convHub?: ConversationStreamHub;
   secretBox: KeySecretBox;
   vapidKeys?: VapidKeys | null;

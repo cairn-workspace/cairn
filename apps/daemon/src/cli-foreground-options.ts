@@ -90,6 +90,7 @@ export function foregroundRunnerOptions(
 ): OarMachineRunnerOptions {
   const runner = hostToolsRunnerCommand();
   let isIdleImpl = () => true;
+  let activeTaskCountImpl = () => 0;
   let pauseClaimsImpl = () => {};
   let resumeClaimsImpl = () => {};
   let exitForSwapImpl = (_code: number) => {};
@@ -122,6 +123,7 @@ export function foregroundRunnerOptions(
         cairnHome: input.paths.home,
         currentVersion: readRunnerReleaseVersion(),
         isIdle: () => isIdleImpl(),
+        activeTaskCount: () => activeTaskCountImpl(),
         pauseClaims: () => pauseClaimsImpl(),
         resumeClaims: () => resumeClaimsImpl(),
         exitForSwap: (code) => exitForSwapImpl(code),
@@ -159,6 +161,8 @@ export function foregroundRunnerOptions(
             updater,
             wireControls(control: OarRunnerSelfUpdateControls) {
               isIdleImpl = control.isIdle;
+              if (control.activeTaskCount !== undefined)
+                activeTaskCountImpl = control.activeTaskCount;
               pauseClaimsImpl = control.pauseClaims;
               resumeClaimsImpl = control.resumeClaims;
               exitForSwapImpl = control.exitForSwap;

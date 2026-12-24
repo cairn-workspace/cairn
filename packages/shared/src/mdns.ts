@@ -1,4 +1,9 @@
 import { isLoopbackHost } from './loopback.js';
+import { stripTrailingSlashes } from './text.js';
+
+export const CAIRN_MDNS_TYPE = 'cairn';
+export const CAIRN_MDNS_PROTOCOL = 'tcp' as const;
+export const CAIRN_MDNS_FQDN_TYPE = '_cairn._tcp.local.';
 
 export interface DiscoveredLanHost {
   instanceId: string;
@@ -134,4 +139,85 @@ export function parseDiscoveredLanHost(service: MdnsServiceLike): DiscoveredLanH
     version,
     source: 'lan',
   };
+}
+
+export function deduplicateLanHosts(
+  hosts: readonly DiscoveredLanHost[],
+  options?: {
+    selfInstanceId?: string | null;
+    excludeInstanceIds?: Iterable<string>;
+  },
+): DiscoveredLanHost[] {
+  const excluded = new Set<string>(options?.excludeInstanceIds ?? []);
+  if (options?.selfInstanceId) excluded.add(options.selfInstanceId);
+
+  const byId = new Map<string, DiscoveredLanHost>();
+  for (const host of hosts) {
+    if (!host.instanceId || excluded.has(host.instanceId)) continue;
+    const existing = byId.get(host.instanceId);
+    if (!existing) {
+      byId.set(host.instanceId, host);
+      continue;
+    }
+    const existingIsV4 = parseIpv4(existing.address) !== null;
+    const candidateIsV4 = parseIpv4(host.address) !== null;
+    if (!existingIsV4 && candidateIsV4) {
+      byId.set(host.instanceId, host);
+    }
+  }
+  return Array.from(byId.values());
+}
+
+export interface DiscoverLanQueryOptions {
+  readonly timeoutMs?: number;
+  readonly refresh?: boolean;
+  readonly excludeInstanceIds?: readonly string[];
+}
+
+export function buildDiscoverLanPath(options?: DiscoverLanQueryOptions): string {
+  const params = new URLSearchParams();
+  if (
+    options?.timeoutMs !== undefined &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+  ) {
+    params.set('timeoutMs', String(Math.floor(options.timeoutMs)));
+  }
+  if (options?.refresh === true) {
+    params.set('refresh', '1');
+  }
+  if (options?.excludeInstanceIds) {
+    for (const rawId of options.excludeInstanceIds) {
+      const id = rawId.trim();
+      if (id !== '') params.append('excludeInstanceId', id);
+    }
+  }
+  const qs = params.toString();
+  return qs === '' ? '/host/discover-lan' : `/host/discover-lan?${qs}`;
+}
+
+export function normalizeDiscoveredLanHosts(
+  hosts: readonly DiscoveredLanHost[],
+  options?: {
+    selfInstanceId?: string | null;
+    excludeInstanceIds?: Iterable<string>;
+  },
+): DiscoveredLanHost[] {
+  const cleaned: DiscoveredLanHost[] = [];
+  const seenUrls = new Set<string>();
+  for (const host of hosts) {
+    const instanceId = host.instanceId.trim();
+    const normalizedUrl = stripTrailingSlashes(host.url.trim());
+    if (instanceId === '' || normalizedUrl === '') continue;
+    if (seenUrls.has(normalizedUrl)) continue;
+    seenUrls.add(normalizedUrl);
+    cleaned.push({
+      ...host,
+      instanceId,
+      hostName: host.hostName.trim() || host.address.trim() || normalizedUrl,
+      url: normalizedUrl,
+      source: 'lan',
+    });
+  }
+  return deduplicateLanHosts(cleaned, options);
 }

@@ -1,6 +1,8 @@
 import {
   type ArtifactNoteCreate,
+  type ArtifactNoteListQuery,
   type ArtifactNoteRecord,
+  type ArtifactNoteUpdate,
   isImageAttachmentExt,
   parseAttachmentTokenLines,
 } from '@cairn/shared';
@@ -73,17 +75,31 @@ function recordOf(row: NoteRow, deliveredAt: number | undefined): ArtifactNoteRe
   };
 }
 
-export function listArtifactNotes(db: Db, owner: NoteOwner): ArtifactNoteRecord[] {
+export function listArtifactNotes(
+  db: Db,
+  owner: NoteOwner,
+  filter?: ArtifactNoteListQuery,
+): ArtifactNoteRecord[] {
+  const predicates = [ownerWhere(owner)];
+  if (filter?.scopeKey !== undefined) {
+    predicates.push(eq(artifactNote.scopeKey, filter.scopeKey));
+  }
+  if (filter?.fileName !== undefined) {
+    predicates.push(eq(artifactNote.fileName, filter.fileName));
+  }
   const rows = db
     .select()
     .from(artifactNote)
-    .where(ownerWhere(owner))
+    .where(and(...predicates))
     .orderBy(asc(artifactNote.createdAt))
     .all();
   const delivered = latestDeliveries(db, owner.teamId, [
     ...new Set(rows.filter((row) => row.sentAt !== null).map((row) => row.scopeKey)),
   ]);
-  return rows.map((row) => recordOf(row, delivered.get(row.scopeKey)));
+  const records = rows.map((row) => recordOf(row, delivered.get(row.scopeKey)));
+  return filter?.status !== undefined
+    ? records.filter((record) => record.status === filter.status)
+    : records;
 }
 
 export function createArtifactNote(
@@ -114,6 +130,26 @@ export function createArtifactNote(
     sentAt: null,
   };
   db.insert(artifactNote).values(row).run();
+  return recordOf(row, undefined);
+}
+
+export function updateArtifactNote(
+  db: Db,
+  owner: NoteOwner,
+  noteId: string,
+  patch: ArtifactNoteUpdate,
+): ArtifactNoteRecord {
+  const updates: Partial<Pick<NoteRow, 'body' | 'anchor'>> = {};
+  if (patch.body !== undefined) updates.body = patch.body;
+  if (patch.anchor !== undefined) updates.anchor = patch.anchor;
+  const updated = db
+    .update(artifactNote)
+    .set(updates)
+    .where(and(ownerWhere(owner), eq(artifactNote.id, noteId), isNull(artifactNote.sentAt)))
+    .returning()
+    .all();
+  const row = updated[0];
+  if (row === undefined) throw new HttpError(404, `unsent note ${noteId}`);
   return recordOf(row, undefined);
 }
 

@@ -16,7 +16,7 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
 import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, machineHeaders, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-followup-resume';
 const unsubscribers: Array<() => void> = [];
@@ -26,10 +26,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function registerMachine(s: TestServer, machineId: string): string {

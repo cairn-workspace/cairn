@@ -7,7 +7,11 @@ import type {
   RuntimeEventBody,
 } from '@botiverse/oar';
 import { appRequestKind, appRequestText, userQuestionOf } from '@botiverse/oar/observe';
-import type { StreamRecordInput, StreamRecordKind } from '@cairn/shared';
+import {
+  isFastModeServiceTier,
+  type StreamRecordInput,
+  type StreamRecordKind,
+} from '@cairn/shared';
 
 const CONCRETE_FAILURE_CLASSES: ReadonlySet<FailureClass> = new Set([
   'auth',
@@ -207,6 +211,13 @@ function mapRuntimeEvent(record: Frame, event: RuntimeEventBody): OarStreamRecor
         ...outcomeDetails,
       });
     }
+    case 'service_tier':
+      return part(record, 'lifecycle', {
+        event: event.kind,
+        frameType,
+        ...detailsOf(event),
+        fastMode: isFastModeServiceTier(event.serviceTier),
+      });
     case 'input_dropped':
       return part(record, 'error', { event: event.kind, frameType, ...detailsOf(event) });
     default:

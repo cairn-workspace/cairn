@@ -101,6 +101,15 @@ function notifyQuestion(
   questions: readonly AskUserQuestion[],
   requestId?: string,
 ): void {
+  notifyCard(deps, threadId, questionNoticeText(questions, deps.user?.locale ?? 'zh'), requestId);
+}
+
+export function notifyCard(
+  deps: ChiefQuestionDeps,
+  threadId: string,
+  message: string,
+  requestId?: string,
+): void {
   if (deps.hub === undefined || deps.user === undefined) return;
   const threadRow = deps.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   const chiefRow =
@@ -112,7 +121,7 @@ function notifyQuestion(
     { ...deps, hub: deps.hub, user: deps.user },
     {
       threadId,
-      message: questionNoticeText(questions, deps.user.locale ?? 'zh'),
+      message,
       ...(agentRow
         ? { agent: { name: agentRow.displayName, avatarUrl: null } }
         : { agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl } }),

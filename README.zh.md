@@ -1,29 +1,24 @@
 <div align="center">
-  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
-  <h1>Cairn</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
+  </picture>
 
-  <p><b>一个桌面工作台，调度你自己的电脑和订阅里的所有编程 Agent。</b></p>
-  <p>Apache-2.0 开源 · 复利记忆 · 独立 git worktree · 不可逆操作必问你拍板</p>
+  <p>开源的个人编程 Agent 工作台。</p>
 
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>下载</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases"><b>更新日志</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
-    <a href="https://github.com/cairn-workspace/cairn/discussions">讨论区</a> ·
     <a href="./README.md">English</a> | <b>简体中文</b>
   </p>
 
-  <p>
-    <a href="https://github.com/cairn-workspace/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cairn-workspace/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
-    <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square"></a>
-    <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-self--hosted-173a2f?style=flat-square">
-  </p>
+  <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-zh-dark.webp">
-    <img alt="Cairn macOS 桌面应用界面：Coordinator 对话、并行任务与右侧详情抽屉" src="docs/assets/readme/hero-zh-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
+    <img alt="Cairn 原生 macOS 桌面端：Coordinator 对话、并行任务与右侧面板" src="docs/assets/readme/hero-light.webp" width="100%">
   </picture>
 </div>
 
@@ -156,6 +151,10 @@ flowchart TB
 2. **确认执行机：** 打开 **设置 → 执行机**，确认主机在线。
 3. **选本地仓库并派单：** 点 **新建项目 → 选择仓库 → 本地文件夹**，交代一个小目标。详见[第一个任务指南](https://cairne.org/zh-cn/docs/first-task/)。
 
+## 「等等，你们卖什么？」
+
+目前什么都不卖。全部代码 **Apache-2.0** 开源，无付费功能阉割，无算力加价。目前没有托管云服务；以后可能会推出省心的托管版 **Cairn Cloud**，但桌面版与自托管永远免费、功能完整。
+
 ## 适合谁
 
 **适合你，如果你：**
@@ -200,7 +199,6 @@ flowchart TB
 
 ## 社区
 
-- 提问与展示：[GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions)
 - 缺陷反馈与需求：[GitHub Issues](https://github.com/cairn-workspace/cairn/issues)
 - 安全漏洞：请遵循 [SECURITY.md](./SECURITY.md)
 

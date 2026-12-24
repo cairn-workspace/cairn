@@ -2,8 +2,8 @@ import { expect, open, test } from "nsh/test";
 import { HOME_IN_USE } from "../../packages/shared/src/protocol/local-host";
 
 const BRIDGE = "http://127.0.0.1:4100";
-const SAVED = { "cairn.host.v1": JSON.stringify({ source: "this-computer" }), "cairn.onboarding.done.v1": "1" };
-const DONE = { "cairn.onboarding.done.v1": "1" };
+const SAVED = { "cairn.host.v1": JSON.stringify({ source: "this-computer" }), "cairn.nsh.onboarding.done": "1" };
+const DONE = { "cairn.nsh.onboarding.done": "1" };
 const BOOTSTRAP = {
   teamId: "t",
   githubLogin: "octocat",

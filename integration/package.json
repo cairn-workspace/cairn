@@ -20,7 +20,7 @@
     "@xiechimon/cairn": "workspace:*",
     "@xiechimon/cairn-cli": "workspace:*",
     "drizzle-orm": "0.45.2",
-    "hono": "4.13.19",
+    "hono": "5.0.3",
     "tsx": "4.23.15",
     "typescript": "catalog:",
     "vitest": "catalog:",

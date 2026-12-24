@@ -119,6 +119,7 @@ const zh: typeof en = {
     "Search the Web": "搜索网页",
     "Attach File": "上传附件",
     "Ask a Question": "向你提问",
+    "Request a Key": "向你要密钥",
     "Request Approval": "请求批准",
     "Inspect Task": "查看任务",
     "Search Memory": "搜索记忆",

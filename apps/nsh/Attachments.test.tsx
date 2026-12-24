@@ -26,7 +26,7 @@ const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[]
     "GET *conversations/chief-1/messages*": () => ({ status: 200, body: { messages, records } }),
     ...extra,
   };
-  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.onboarded.v1": "1" }, network });
+  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.nsh.onboarding.done": "1" }, network });
 };
 
 const uploads = (fail: () => boolean = () => false): Network => {

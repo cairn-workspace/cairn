@@ -4,7 +4,7 @@ const BRIDGE = "http://127.0.0.1:4199";
 const LOCAL_URL = "http://127.0.0.1:5101";
 const REMOTE_A = "https://studio.cairn.test";
 const REMOTE_B = "https://staging.cairn.test";
-const DONE = { "cairn.onboarding.done.v1": "1" };
+const DONE = { "cairn.nsh.onboarding.done": "1" };
 
 const BOOTSTRAP_A = {
   teamId: "team-a",

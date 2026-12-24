@@ -18,7 +18,9 @@ export type Situation =
   | "speech-model-unavailable"
   | "system-speech"
   | "nothing-connected"
-  | "desktop-app";
+  | "desktop-app"
+  | "agent-asks-for-a-key"
+  | "agent-asks-for-takeover";
 
 export interface Feature {
   id: string;
@@ -77,6 +79,16 @@ export const FEATURES: readonly Feature[] = [
     id: "composer-mention", title: "@ 和 / 列表", after: "coordinator", enter: [{ type: "/", into: "composer-input" }], shows: "composer-suggestions",
     use: "`/` lists skills, `@` lists projects, tasks and computers. ↑↓ moves, ↩ inserts, Esc closes.",
     code: ["src/components/ComposerSuggestions.tsx", "src/lib/mentions.ts"],
+  },
+  {
+    id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
+    use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
+    code: ["src/components/SecretCard.tsx", "src/lib/secret-card.ts"],
+  },
+  {
+    id: "takeover-card", title: "接管电脑", given: "agent-asks-for-takeover", after: "coordinator", enter: [], shows: "takeover-card-tk-1", also: ["takeover-open"],
+    use: "Press `takeover-open` to open the computer screen and take control directly.",
+    code: ["src/components/TakeoverCard.tsx", "src/lib/takeover-card.ts"],
   },
   {
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",
@@ -174,7 +186,11 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "updated", title: "已更新到新版本", given: "just-updated", enter: [], shows: "updated-notice",
-    use: "The first start of a new version. `updated-notice-open` opens its release page.", code: ["src/components/UpdatedNotice.tsx"],
+    use: "The first start of a new version. `updated-notice-open` opens `changelog-sheet`.", code: ["src/components/UpdatedNotice.tsx"],
+  },
+  {
+    id: "changelog", title: "更新内容", given: "just-updated", enter: [{ press: "updated-notice-open" }], shows: "changelog-sheet",
+    use: "In-app release notes sheet with the update channel badge, notes list, and a dynamic GitHub Releases link.", code: ["src/components/UpdatedNotice.tsx", "src/lib/app-update.ts"],
   },
   {
     id: "machine-asks-to-join", title: "有电脑请求加入", given: "another-computer-asks-to-join", enter: [], shows: "machine-enrollment-sheet",
@@ -201,6 +217,11 @@ export const FEATURES: readonly Feature[] = [
     use: "Live desktops and browsers of each computer; opening one shows its screen in a tab.", code: ["src/components/RightPanel.tsx", "src/lib/machine-surfaces.ts"],
   },
   {
+    id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"],
+    use: "The picture is live and shows where Cairn acts. The switch at the foot, or pressing the picture, hands the mouse and keyboard to the user and back.",
+    code: ["src/components/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
+  },
+  {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",
     use: "A shell in this conversation's folder on the computer that runs it.", code: ["src/components/RightPanel.tsx"],
   },
@@ -225,6 +246,10 @@ export const FEATURES: readonly Feature[] = [
     use: "A window of its own. `settings-global-search` filters the pages.", code: ["src/components/SettingsWindow.tsx", "src/ui/settings-parts.tsx"],
   },
   settings("general", "通用", "check-update-btn", "Server and account, run tasks on this computer, updates, appearance, notifications, keep awake.", ["src/components/SettingsWindow.tsx"], ["awake-mode-picker"]),
+  {
+    id: "settings-update", title: "应用更新", after: "settings-general", window: "settings", enter: [{ press: "check-update-btn" }], shows: "settings-update-popover",
+    use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/components/SettingsWindow.tsx", "src/lib/app-update.ts"],
+  },
   {
     id: "switch-server", title: "切换服务器", after: "settings-general", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/components/SettingsWindow.tsx", "src/components/SignInForm.tsx"],

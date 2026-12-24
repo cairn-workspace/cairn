@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Publish the canary GitHub Release with ad-hoc signed macOS arm64 DMG, Windows zip and signed updater manifest
+        description: Publish the canary GitHub Release with self-signed macOS arm64 DMG, Windows zip and signed updater manifest
         required: false
         default: true
         type: boolean
@@ -59,7 +59,7 @@ jobs:
           tip=$(gh api "repos/$GATE_REPO/branches/main" --jq .commit.sha)
           echo "sha=$tip" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -91,14 +91,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -112,7 +112,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust build artifacts
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             apps/nsh/target
@@ -143,6 +143,20 @@ jobs:
           pnpm --filter @xiechimon/cairn-cli build
           node scripts/release/stage-local-host.mjs --platform darwin --arch ${{ matrix.node_arch }} --out dist/nsh-local-host
 
+      - name: Import the release signing certificate
+        if: github.ref == 'refs/heads/main'
+        env:
+          P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/signing.password"' EXIT
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          printf '%s' "$P12_PASSWORD" > "$RUNNER_TEMP/signing.password"
+          scripts/release/signing/import-signing-identity.sh "$RUNNER_TEMP/signing.p12" \
+            "$RUNNER_TEMP/signing.password" scripts/release/signing/cairn-mac-self-signed.crt
+
       - name: Package Cairn.app with its update archive and build the DMG
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
@@ -160,6 +174,9 @@ jobs:
           ACTUAL_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_BUNDLE/Contents/Info.plist")
           test "$ACTUAL_VERSION" = "$BUILD_VERSION"
           codesign --verify --deep --strict "$APP_BUNDLE"
+          if [ -n "${CAIRN_MAC_SIGN_IDENTITY:-}" ]; then
+            codesign -d -r- "$APP_BUNDLE" 2>&1 | grep -qi "H\"$CAIRN_MAC_SIGN_IDENTITY\""
+          fi
           UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-macos-*.tar.gz" | head -n 1)
           test -n "$UPDATE_ARCHIVE"
           cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
@@ -172,8 +189,16 @@ jobs:
           rm -rf "$DMG_STAGE"
           (cd dist/nsh-release && shasum -a 256 "$(basename "$DMG_FILE")" "$(basename "$UPDATE_ARCHIVE")" > "SHA256SUMS-${NSH_PLATFORM}.txt")
 
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/cairn-signing.keychain-db"
+          if [ -e "$keychain" ]; then
+            security delete-keychain "$keychain"
+          fi
+
       - name: Upload workflow artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cairn-nsh-canary-${{ matrix.platform }}
           path: |
@@ -190,14 +215,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -212,7 +237,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust build artifacts
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             apps/nsh/target
@@ -261,7 +286,7 @@ jobs:
           (cd dist/nsh-release && sha256sum "$(basename "$UPDATE_ARCHIVE")" > "SHA256SUMS-windows-x86_64.txt")
 
       - name: Upload workflow artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cairn-nsh-canary-windows-x86_64
           path: |
@@ -277,14 +302,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -298,7 +323,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust screenshot build artifacts
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             apps/nsh/target
@@ -320,7 +345,7 @@ jobs:
           test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
 
       - name: Upload macOS screenshots artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cairn-screenshots-canary-darwin-arm64
           path: apps/nsh/dist/nsh-screenshots/*.png
@@ -334,14 +359,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -356,7 +381,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache nsh Rust screenshot build artifacts
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             apps/nsh/target
@@ -379,7 +404,7 @@ jobs:
           test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
 
       - name: Upload Windows screenshots artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cairn-screenshots-canary-windows-x86_64
           path: apps/nsh/dist/nsh-screenshots/*.png
@@ -392,12 +417,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -406,7 +431,7 @@ jobs:
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
 
       - name: Download every platform artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: cairn-nsh-canary-*
           merge-multiple: true
@@ -438,6 +463,7 @@ jobs:
           NSH_CHANNEL: canary
           RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
           CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_DIR: dist/nsh-previous
         run: |
           set -euo pipefail
@@ -453,7 +479,13 @@ jobs:
           trap 'rm -f "$KEY_FILE" "$NOTES_FILE"' EXIT
           printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
-          printf 'Cairn nsh %s build %s from main commit %s.\n' "$NSH_CHANNEL" "$BUILD_VERSION" "$BUILD_SHA" > "$NOTES_FILE"
+          node scripts/ops/release/generate-release-notes.mjs \
+            --channel "$NSH_CHANNEL" \
+            --version "$BUILD_VERSION" \
+            --sha "$BUILD_SHA" \
+            --repo "${{ github.repository }}" \
+            --no-ai \
+            --in-app-out "$NOTES_FILE" > /dev/null
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "2"
           for archive in "$PREVIOUS_DIR"/*; do
@@ -470,7 +502,7 @@ jobs:
           test -s dist/nsh-manifest/latest.json.sig
 
       - name: Upload updater manifest artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cairn-nsh-canary-manifest
           path: |
@@ -491,25 +523,15 @@ jobs:
           TITLE="Cairn Native ${NSH_CHANNEL} (${BUILD_VERSION})"
           NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
           trap 'rm -f "$NOTES_FILE"' EXIT
-          cat > "$NOTES_FILE" <<EOF
-          Native ${NSH_CHANNEL} build (${BUILD_VERSION}, commit ${BUILD_SHA}): ad-hoc signed macOS arm64 app and unsigned Windows x64 app.
-
-          Installed canary apps update themselves from this release's signed manifest: the app checks it in the background, downloads what changed, and installs it when you quit.
-
-          ## First Launch (macOS Gatekeeper)
-          1. Open the \`.dmg\` for Apple silicon (\`darwin-arm64\`) and drag **Cairn.app** into **Applications**.
-          2. Because the build is ad-hoc signed and not notarized, macOS will block the first launch. Either allow it in **System Settings > Privacy & Security > Open Anyway**, or run:
-          \`\`\`bash
-          xattr -dr com.apple.quarantine /Applications/Cairn.app
-          open /Applications/Cairn.app
-          \`\`\`
-          See \`docs/ops/nsh-macos-install.md\` for full installation notes.
-
-          ## First Launch (Windows SmartScreen)
-          1. Extract \`Cairn-<version>-windows-x86_64.zip\` into a directory you can write to and open \`Cairn.exe\`.
-          2. Because the build is unsigned, SmartScreen shows "Windows protected your PC": choose **More info > Run anyway**.
-          See \`docs/ops/nsh-windows-install.md\` for full installation notes.
-          EOF
+          RELEASE_NOTES_API_KEY="${{ secrets.RELEASE_NOTES_API_KEY }}" \
+          RELEASE_NOTES_AI_URL="${{ vars.RELEASE_NOTES_AI_URL }}" \
+          RELEASE_NOTES_AI_MODEL="${{ vars.RELEASE_NOTES_AI_MODEL }}" \
+          node scripts/ops/release/generate-release-notes.mjs \
+            --channel "$NSH_CHANNEL" \
+            --version "$BUILD_VERSION" \
+            --sha "$BUILD_SHA" \
+            --repo "${{ github.repository }}" \
+            --out "$NOTES_FILE"
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \

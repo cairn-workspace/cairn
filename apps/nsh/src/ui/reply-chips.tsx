@@ -1,7 +1,7 @@
 import { cleanup, keymap, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { withLatinSpaces } from "../lib/task-standing";
-import { KeyCap } from "./key-cap";
+import { KeyCaps } from "./key-cap";
 import { CONTROL_FILL } from "./primitives";
 
 function FirstReplyKey(props: { onPick: () => void }) {
@@ -31,14 +31,11 @@ export function ReplyChips(props: {
             disabled={props.disabled}
             onPress={() => props.onPick(index())}
             style={{ borderCurve: "continuous" }}
-            class={`min-h-7 max-w-full flex-row items-center gap-1.5 rounded-[8px] px-2 py-1 ${CONTROL_FILL}`}
+            class={`min-h-7 max-w-full flex-row items-center gap-1.5 rounded-[8px] py-1 pl-2 ${index() === 0 ? "pr-1" : "pr-2"} ${CONTROL_FILL}`}
           >
             <Text class="shrink text-[13px] text-foreground">{withLatinSpaces(reply())}</Text>
             <If when={index() === 0}>
-              <View class="-mr-0.5 flex-row gap-0.5">
-                <KeyCap label="⌘" />
-                <KeyCap label="↵" />
-              </View>
+              <KeyCaps keys={["⌘", "↵"]} />
             </If>
           </Button>
         )}

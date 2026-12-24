@@ -92,7 +92,12 @@ export function markPresence(
     if (merged !== undefined) syncDesktopComputer(db, row.teamId, machineId, merged);
     return {
       retiredIds: retired,
-      computerChanged: syncAgentBrowserComputers(db, machineId, capabilities?.openBrowsers),
+      computerChanged: syncAgentBrowserComputers(
+        db,
+        row.teamId,
+        machineId,
+        capabilities?.openBrowsers,
+      ),
     };
   });
   notifyRetiredMachines(deps, row.teamId, retiredIds);

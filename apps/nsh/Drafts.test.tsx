@@ -49,7 +49,7 @@ const openDraftApp = (options: { storage?: Record<string, string>; network?: Net
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1", ...options.storage },
+    storage: { "cairn.nsh.onboarding.done": "1", ...options.storage },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },

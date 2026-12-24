@@ -7,6 +7,7 @@ import {
   askUserQuestionSchema,
   isChiefConversationId,
   latestGitReceipt,
+  SECRET_REQUEST_POSTED,
   SLICE1_ACTIONS,
   TOOL_NAMES,
   type UserRecord,
@@ -31,6 +32,7 @@ import { TeamStreamHub } from '../system/events.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
+import { searchCairnDocs } from './cairn-docs-search.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { ASK_PARKED_REASON } from './coordinator-question-store.js';
 import {
@@ -66,6 +68,7 @@ import {
   sessionOrTodo,
   str,
 } from './oar-coordinator-mcp-validation.js';
+import { postSecretCard } from './secret-cards.js';
 import { safeTaskLink } from './service.js';
 import { findThread, readThread } from './thread-search-index.js';
 
@@ -841,6 +844,33 @@ export async function handleAskUser(
   };
 }
 
+export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const { threadId } = deps;
+  if (!threadId || !isChiefConversationId(threadId)) {
+    throw new HttpError(400, 'request_secret requires a Coordinator thread');
+  }
+  const ownerIds = [...(deps.turnOwnerMessageIds?.() ?? [])];
+  const turnId = deps.turnId?.() ?? null;
+  const turnProjectId = deps.turnProjectId?.();
+  const card = postSecretCard(
+    {
+      db: deps.db,
+      ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+      ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      ...(deps.user !== undefined ? { user: deps.user } : {}),
+      ...(deps.vapidKeys !== undefined ? { vapidKeys: deps.vapidKeys } : {}),
+    },
+    {
+      teamId: deps.teamId,
+      threadId,
+      projectId: turnProjectId !== undefined ? turnProjectId : (deps.projectId ?? null),
+      askedFor: ownerIds.length > 0 ? ownerIds : turnId !== null ? [turnId] : [],
+      params: args,
+    },
+  );
+  return { requestId: card.requestId, status: card.status, note: SECRET_REQUEST_POSTED };
+}
+
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
   const onlineOnly = bool(args, 'onlineOnly');
   const tag = str(args, 'tag');
@@ -865,4 +895,39 @@ export async function handleUpdateProject(deps: CoordinatorMcpDeps, args: Record
     },
     args,
   );
+}
+
+export function cairnDocsSearchTool(): HostToolDefinition {
+  return {
+    name: TOOL_NAMES.cairnDocsSearch,
+    alwaysLoad: false,
+    description:
+      'Search Cairn documentation (docs/, site/src/content/docs/, and site/public/llms.txt) for installation, configuration, mobile setup, and architecture details. Returns ranked sections with file paths and public https://cairne.org/ URLs.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'Keywords or question in English or Chinese.',
+        },
+        lang: {
+          type: 'string',
+          enum: ['en', 'zh'],
+          description: 'Optional preferred language (en or zh).',
+        },
+        limit: {
+          type: 'number',
+          description: 'Maximum results to return, 1 to 20. Default 5.',
+        },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    invoke: async (args) =>
+      searchCairnDocs({
+        query: str(args, 'query') ?? '',
+        ...(str(args, 'lang') !== undefined ? { lang: str(args, 'lang') } : {}),
+        ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+      }),
+  };
 }

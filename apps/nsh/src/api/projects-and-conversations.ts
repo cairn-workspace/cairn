@@ -1,3 +1,4 @@
+import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
 import type { QuestionAnswer } from "../lib/pending-question";
 import { type ComposerDraftSnapshot, parseComposerDraftSnapshot } from "../lib/composer-drafts";
 import type {
@@ -10,6 +11,7 @@ import type {
   PatchProjectInput,
   DailyUsageResponse,
   HostConfig,
+  MessageArrival,
   ProjectBranchesResponse,
 } from "./types";
 import { requestError } from "../lib/request-error";
@@ -42,6 +44,7 @@ interface OutgoingMessage {
   content: string;
   clientMessageId: string;
   projectId?: string | null;
+  arrival?: MessageArrival;
 }
 
 function postMessage(host: HostConfig, path: string, message: OutgoingMessage): Promise<unknown> {
@@ -52,9 +55,36 @@ function postMessage(host: HostConfig, path: string, message: OutgoingMessage): 
       content: message.content,
       clientMessageId: message.clientMessageId,
       ...(message.projectId ? { projectId: message.projectId } : {}),
+      ...(message.arrival ? { arrival: message.arrival } : {}),
       ...(tz ? { tz } : {}),
     },
   });
+}
+
+export function steerChiefMessage(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  messageId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/steer`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function withdrawChiefMessage(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  messageId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function sendConversationMessage(
@@ -117,6 +147,10 @@ export function cancelChiefQuestion(host: HostConfig, teamId: string, threadId: 
     `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/cancel`,
     { method: "POST", body: {} },
   );
+}
+
+export function answerSecretRequest(host: HostConfig, teamId: string, answer: SecretRequestAnswer): Promise<SecretRequestAnswered> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secret-requests`, { method: "POST", body: answer });
 }
 
 export function createProject(

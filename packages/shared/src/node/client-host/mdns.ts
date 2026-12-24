@@ -1,5 +1,10 @@
 import { spawn } from 'node:child_process';
-import { type DiscoveredLanHost, isMdnsGhostAddress, parseDiscoveredLanHost } from '../../mdns.js';
+import {
+  type DiscoveredLanHost,
+  deduplicateLanHosts,
+  isMdnsGhostAddress,
+  parseDiscoveredLanHost,
+} from '../../mdns.js';
 import { isMdnsEnabled } from '../mdns-enabled.js';
 
 export const CAIRN_MDNS_SERVICE_TYPE = '_cairn._tcp';
@@ -14,6 +19,11 @@ export interface MdnsCommandRunner {
   run(command: string, args: readonly string[], timeoutMs: number): Promise<string>;
 }
 
+export interface MdnsDiscoverOptions {
+  refresh?: boolean;
+  excludeInstanceIds?: Iterable<string>;
+}
+
 export interface MdnsDiscoveryCacheOptions {
   ttlMs?: number;
   now?: () => number;
@@ -21,6 +31,8 @@ export interface MdnsDiscoveryCacheOptions {
   runner?: MdnsCommandRunner;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
+  bonjourBrowse?: (timeoutMs: number) => Promise<readonly DiscoveredLanHost[]>;
+  probeReachable?: ((host: DiscoveredLanHost) => Promise<boolean>) | null;
 }
 
 export interface MdnsDiscoveryCache {
@@ -28,7 +40,7 @@ export interface MdnsDiscoveryCache {
   list(): DiscoveredLanHost[];
   prune(): number;
   clear(): void;
-  discover(timeoutMs?: number): Promise<DiscoveredLanHost[]>;
+  discover(timeoutMs?: number, options?: MdnsDiscoverOptions): Promise<DiscoveredLanHost[]>;
 }
 
 export { isMdnsEnabled };
@@ -230,14 +242,10 @@ export function createMdnsDiscoveryCache(
     return list();
   };
 
-  const discover = async (
-    timeoutMs = DEFAULT_DISCOVERY_TIMEOUT_MS,
-  ): Promise<DiscoveredLanHost[]> => {
-    if (!isMdnsEnabled(env)) return [];
-    const clamped = Math.min(
-      MAX_DISCOVERY_TIMEOUT_MS,
-      Math.max(MIN_DISCOVERY_TIMEOUT_MS, Math.floor(timeoutMs)),
-    );
+  const bonjourBrowse = options.bonjourBrowse;
+  const probeReachable = options.probeReachable ?? null;
+
+  const discoverCli = async (clamped: number): Promise<DiscoveredLanHost[]> => {
     if (platform === 'darwin') {
       const browseBudget = Math.max(MIN_DISCOVERY_TIMEOUT_MS, Math.floor(clamped / 2));
       const browseOut = await runner.run(
@@ -255,13 +263,49 @@ export function createMdnsDiscoveryCache(
         );
         discovered.push(...parseDnsSdLookupOutput(lookupOut));
       }
-      return record(discovered);
+      return discovered;
     }
     if (platform === 'linux') {
       const out = await runner.run('avahi-browse', ['-rtpk', CAIRN_MDNS_SERVICE_TYPE], clamped);
-      return record(parseAvahiBrowseOutput(out));
+      return parseAvahiBrowseOutput(out);
     }
-    return list();
+    return [];
+  };
+
+  const discover = async (
+    timeoutMs = DEFAULT_DISCOVERY_TIMEOUT_MS,
+    discoverOptions?: MdnsDiscoverOptions,
+  ): Promise<DiscoveredLanHost[]> => {
+    if (!isMdnsEnabled(env)) return [];
+    if (discoverOptions?.refresh === true) entries.clear();
+    const clamped = Math.min(
+      MAX_DISCOVERY_TIMEOUT_MS,
+      Math.max(MIN_DISCOVERY_TIMEOUT_MS, Math.floor(timeoutMs)),
+    );
+    const [cliHosts, bonjourHosts] = await Promise.all([
+      discoverCli(clamped).catch(() => [] as DiscoveredLanHost[]),
+      bonjourBrowse
+        ? bonjourBrowse(clamped).catch(() => [] as DiscoveredLanHost[])
+        : Promise.resolve([]),
+    ]);
+    const combined = deduplicateLanHosts([...cliHosts, ...bonjourHosts], {
+      excludeInstanceIds: exclude,
+    });
+    let verified = combined;
+    if (probeReachable && combined.length > 0) {
+      const checks = await Promise.all(
+        combined.map(async (host) => ({
+          host,
+          ok: await probeReachable(host).catch(() => false),
+        })),
+      );
+      verified = checks.filter((item) => item.ok).map((item) => item.host);
+    }
+    const stored = record(verified);
+    if (discoverOptions?.excludeInstanceIds === undefined) return stored;
+    return deduplicateLanHosts(stored, {
+      excludeInstanceIds: discoverOptions.excludeInstanceIds,
+    });
   };
 
   return {

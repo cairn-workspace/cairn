@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { KeyCap } from "../ui/key-cap";
+import { KeyCaps } from "../ui/key-cap";
 import { FormSheet, SheetButton, SheetCard } from "../ui/settings-parts";
 
 interface ShortcutItem {
@@ -34,6 +34,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "对话与模型",
     items: [
+      { label: "发送消息（回复中立即打断）", keys: ["↵"] },
+      { label: "排队等待当前回复结束", keys: ["⌘", "↵"] },
       { label: "复制最新回复", keys: ["⇧", "⌘", "C"] },
       { label: "添加文件", keys: ["⇧", "⌘", "K"] },
       { label: "语音输入", keys: ["⇧", "⌘", "D"] },
@@ -89,11 +91,7 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
                 {(item) => (
                   <View class="h-9 flex-row items-center justify-between border-b-[0.5px] border-hairline last:border-b-0">
                     <Text class="text-[13px] text-foreground">{item().label}</Text>
-                    <View class="flex-row items-center gap-1">
-                      <Each of={item().keys} key={(k, i) => `${item().label}:${i}:${k}`}>
-                        {(k) => <KeyCap label={k()} />}
-                      </Each>
-                    </View>
+                    <KeyCaps keys={item().keys} />
                   </View>
                 )}
               </Each>

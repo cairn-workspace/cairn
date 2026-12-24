@@ -7,7 +7,18 @@ import { CAIRN_POINTER_THEME_BASE64, CAIRN_POINTER_THEME_ID } from './cairn-poin
 
 const INSTALL_TIMEOUT_MS = 10_000;
 const THEME_TOOL = 'set_agent_cursor_theme';
-const MOTION_TOOL = 'set_agent_cursor_motion';
+const LOOK: ReadonlyArray<readonly [tool: string, settings: Record<string, unknown>]> = [
+  [
+    'set_agent_cursor_motion',
+    {
+      effects: { ripple: 'on', squish: 'on' },
+      timing: 'fixed',
+      glide_duration_ms: 240,
+      dwell_after_click_ms: 0,
+    },
+  ],
+  ['set_agent_cursor_badge', { show_session_label: false }],
+];
 
 interface PointerDriver {
   readonly binary: string;
@@ -56,11 +67,11 @@ export class CairnPointer {
       () => false,
     );
     if (!(await this.installed)) return;
-    const effects = { ripple: 'on', squish: 'on' };
     await this.driver
       .call(THEME_TOOL, { session, theme_id: CAIRN_POINTER_THEME_ID })
       .catch(() => {});
-    if (this.driver.hasTool(MOTION_TOOL))
-      await this.driver.call(MOTION_TOOL, { session, effects }).catch(() => {});
+    for (const [tool, settings] of LOOK)
+      if (this.driver.hasTool(tool))
+        await this.driver.call(tool, { session, ...settings }).catch(() => {});
   }
 }

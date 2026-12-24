@@ -280,7 +280,13 @@ export class ManualShellGateway {
         if (channel.machine?.readyState === 1) {
           try {
             channel.machine.send(JSON.stringify({ type: 'close' }));
-          } catch {}
+          } catch (err) {
+            console.warn('[manual-shell-gateway] failed to send close frame', {
+              machineId,
+              sessionKey,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
         this.revoke(channel, CLIENT_ERROR_CODES.sessionClosed);
       }
@@ -411,7 +417,13 @@ export class ManualShellGateway {
           if (peer && peer.readyState === 1) {
             try {
               peer.send(payload, { binary: isBinary });
-            } catch {}
+            } catch (err) {
+              console.warn('[manual-shell-gateway] failed to relay frame', {
+                channelId: channel.request.id,
+                side,
+                err: err instanceof Error ? err.message : String(err),
+              });
+            }
           } else {
             const queue = side === 'viewer' ? channel.pendingToMachine : channel.pendingToViewer;
             if (queue.length < MAX_QUEUED_FRAMES) {
@@ -442,7 +454,12 @@ export class ManualShellGateway {
         if (frame) {
           try {
             channel.viewer.send(frame.data, { binary: frame.isBinary });
-          } catch {}
+          } catch (err) {
+            console.warn('[manual-shell-gateway] failed to flush frame to viewer', {
+              channelId: channel.request.id,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
       }
     }
@@ -452,7 +469,12 @@ export class ManualShellGateway {
         if (frame) {
           try {
             channel.machine.send(frame.data, { binary: frame.isBinary });
-          } catch {}
+          } catch (err) {
+            console.warn('[manual-shell-gateway] failed to flush frame to machine', {
+              channelId: channel.request.id,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
       }
     }
@@ -483,13 +505,23 @@ export class ManualShellGateway {
       try {
         if (channel.viewer.readyState === 1) channel.viewer.close(1000, reason);
         else channel.viewer.terminate();
-      } catch {}
+      } catch (err) {
+        console.warn('[manual-shell-gateway] failed to close viewer socket', {
+          channelId: channel.request.id,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     if (channel.machine) {
       try {
         if (channel.machine.readyState === 1) channel.machine.close(4000, 'viewer_detached');
         else channel.machine.terminate();
-      } catch {}
+      } catch (err) {
+        console.warn('[manual-shell-gateway] failed to close machine socket', {
+          channelId: channel.request.id,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   }
 

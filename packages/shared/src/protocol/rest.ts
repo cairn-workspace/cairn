@@ -11,6 +11,21 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'GET', path: '/api/teams/{id}/members', note: 'Agent 列表实际走此端点（r5 §1）' },
   { method: 'GET', path: '/api/teams/{id}/machines' },
   {
+    method: 'GET',
+    path: '/api/teams/{team}/machines/runner-update-all',
+    note: 'multi-runner Update All batch status',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{team}/machines/runner-update-all',
+    note: 'trigger multi-runner Update All with graceful drain',
+  },
+  {
+    method: 'POST',
+    path: '/api/machines/{id}/runner-update',
+    note: 'trigger single-runner update with graceful drain',
+  },
+  {
     method: 'POST',
     path: '/api/teams/{id}/machines/{mid}/accounts/{vendor}/login',
     note: 'owner-only unified runner account login relay start (returns 202 { loginId })',
@@ -341,6 +356,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'POST',
     path: '/api/teams/{id}/artifact-notes',
     note: 'body {scopeKey, fileName, versionLabel, n, anchor, body, token, route}; token is one image attachment',
+  },
+  {
+    method: 'PATCH',
+    path: '/api/teams/{id}/artifact-notes/{noteId}',
+    note: 'update body or anchor on unsent draft notes only',
   },
   {
     method: 'DELETE',

@@ -1147,6 +1147,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountLoginCancel: () => {
         handled.push('machine.account.login.cancel');
       },
+      onRunnerUpdate: () => {
+        handled.push('runner.update');
+      },
       onRuntimeUpdate: () => {
         handled.push('runtime.update');
       },
@@ -1435,6 +1438,12 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.worktrees.remove',
         requestId: 'req_wt_remove_012345',
         worktreeId: 'wt-1',
+      },
+      'runner.update': {
+        type: 'runner.update',
+        targetVersion: '0.2.0',
+        updatePolicy: 'drain',
+        keepTerminals: true,
       },
       'machine.disk.cleanup': {
         type: 'machine.disk.cleanup',
