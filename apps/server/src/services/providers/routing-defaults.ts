@@ -16,6 +16,7 @@ import {
 } from '../machines/server-host-accounts.js';
 import { isKeylessEndpoint } from '../projects/source-tiers.js';
 import {
+  acpAgentAccountReady,
   antigravityUsable,
   claudeCodeUsable,
   devinUsable,
@@ -351,6 +352,7 @@ export function defaultCoordinatorChoice(
   for (const row of acpMachines) {
     for (const agent of row.capabilities?.acp?.agents ?? []) {
       if (agent.status !== 'available') continue;
+      if (!acpAgentAccountReady(row, agent.id)) continue;
       const providerKey = acpProviderId(agent.id);
       const modelId = agent.models?.[0]?.id ?? 'default';
       if (eligible(providerKey, modelId)) {

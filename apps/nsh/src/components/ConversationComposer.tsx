@@ -25,7 +25,6 @@ import {
   currentModelMeta,
   hostConfig,
   openSettings,
-  pickableModelGroups,
   quotedSnippet,
   selectedModelChoice,
   selectedModelLabel,
@@ -37,8 +36,6 @@ import {
 import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon, SendArrow } from "../ui/icons";
-import { NativeTooltip } from "../ui/native-tooltip";
-import { NativePressButton } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
 import { mentionIcon } from "./ComposerSuggestions";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -136,7 +133,8 @@ export function ModelPickerPopover() {
       onOpenChange={(open) => modelPickerOpen.set(open)}
       selectedProvider={selectedModelChoice()?.provider}
       selectedModelId={selectedModelChoice()?.modelId}
-      selectedLabel={selectedModelLabel()}
+      selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : "选择模型")}
+      unset={!selectedModelChoice()}
       selectedEffort={activeEffort()}
       thinkingLevels={currentModelMeta()?.thinkingLevels}
       placement="top"
