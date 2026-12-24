@@ -320,4 +320,83 @@ describe('artifact notes live on the server and follow the owner reply', () => {
     expect(kept.status).toBe(404);
     expect(await statuses(s)).toEqual({ 2: 'sent' });
   });
+
+  test('supports native region/line-range anchors, query filters, and draft editing', async () => {
+    const s = bootServer({ authToken: 'owner-tok' });
+    const { todoId } = seedTask(s);
+    deliver(s, todoId, 'hero.png', 'hero-v1', nowMs() - 60_000);
+    deliver(s, todoId, 'spec.md', 'spec-v1', nowMs() - 50_000);
+
+    const k1 = seedImage(s, 'native-region-1', 'note-1.png');
+    const t1 = `![Note 1](attachment:${k1})`;
+    const r1 = await pinNote(s, {
+      scopeKey: todoId,
+      fileName: 'hero.png',
+      versionLabel: 'v1',
+      n: 1,
+      anchor: { kind: 'region', x: 0.1, y: 0.2, width: 0.4, height: 0.3 },
+      body: 'Initial region feedback',
+      token: t1,
+      route: { kind: 'composer' },
+    });
+    expect(r1.status).toBe(201);
+    const note1 = (await r1.json()) as { id: string; anchor: { kind: string } };
+    expect(note1.anchor.kind).toBe('region');
+
+    const k2 = seedImage(s, 'native-line-2', 'note-2.png');
+    const t2 = `![Note 2](attachment:${k2})`;
+    const r2 = await pinNote(s, {
+      scopeKey: todoId,
+      fileName: 'spec.md',
+      versionLabel: null,
+      n: 2,
+      anchor: { kind: 'line-range', startLine: 4, endLine: 9, excerpt: 'timeout: 30' },
+      body: 'Clarify units',
+      token: t2,
+      route: { kind: 'composer' },
+    });
+    expect(r2.status).toBe(201);
+    const note2 = (await r2.json()) as { id: string };
+
+    const patched = await s.app.request(`/api/teams/${s.team.id}/artifact-notes/${note1.id}`, {
+      method: 'PATCH',
+      headers: OWNER,
+      body: JSON.stringify({
+        body: 'Updated region feedback',
+        anchor: { kind: 'region', x: 0.15, y: 0.25, width: 0.5, height: 0.35 },
+      }),
+    });
+    expect(patched.status).toBe(200);
+    const updated = (await patched.json()) as { body: string; anchor: { x?: number } };
+    expect(updated.body).toBe('Updated region feedback');
+    expect(updated.anchor.x).toBe(0.15);
+
+    const byFile = await s.app.request(
+      `/api/teams/${s.team.id}/artifact-notes?scopeKey=${encodeURIComponent(todoId)}&fileName=spec.md`,
+      { headers: OWNER },
+    );
+    expect(byFile.status).toBe(200);
+    const specRows = (await byFile.json()) as Array<{ id: string }>;
+    expect(specRows.map((row) => row.id)).toEqual([note2.id]);
+
+    await s.app.request(`/api/teams/${s.team.id}/chief/threads`, {
+      method: 'POST',
+      headers: OWNER,
+      body: JSON.stringify({ content: t1, clientMessageId: 'note-native-send-1' }),
+    });
+
+    const draftsOnly = await s.app.request(`/api/teams/${s.team.id}/artifact-notes?status=draft`, {
+      headers: OWNER,
+    });
+    expect(draftsOnly.status).toBe(200);
+    const draftRows = (await draftsOnly.json()) as Array<{ id: string }>;
+    expect(draftRows.map((row) => row.id)).toEqual([note2.id]);
+
+    const patchSent = await s.app.request(`/api/teams/${s.team.id}/artifact-notes/${note1.id}`, {
+      method: 'PATCH',
+      headers: OWNER,
+      body: JSON.stringify({ body: 'Cannot edit sent' }),
+    });
+    expect(patchSent.status).toBe(404);
+  });
 });

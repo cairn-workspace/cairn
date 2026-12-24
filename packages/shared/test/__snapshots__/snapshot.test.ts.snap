@@ -15944,6 +15944,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/artifact-notes",
   },
   {
+    "method": "PATCH",
+    "note": "update body or anchor on unsent draft notes only",
+    "path": "/api/teams/{id}/artifact-notes/{noteId}",
+  },
+  {
     "method": "DELETE",
     "note": "unsent notes only",
     "path": "/api/teams/{id}/artifact-notes/{noteId}",
