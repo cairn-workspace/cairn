@@ -48,11 +48,11 @@ const STEPS = ["models", "tools", "permissions", "preview"] as const;
 
 function StepHero(props: { title: string; detail: string; children?: JSX.Element }) {
   return (
-    <View class="items-center gap-4">
-      <View class="h-14 flex-row items-center justify-center gap-2.5">{props.children}</View>
+    <View class="items-center gap-5">
+      <View class="h-[72px] flex-row items-center justify-center gap-3">{props.children}</View>
       <View class="items-center gap-1.5">
-        <Text class="text-[30px] font-semibold text-foreground">{props.title}</Text>
-        <Text class="text-[14.5px] text-muted-foreground text-center">{props.detail}</Text>
+        <Text class="text-[38px] font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-[16.5px] text-muted-foreground text-center">{props.detail}</Text>
       </View>
     </View>
   );
@@ -61,7 +61,7 @@ function StepHero(props: { title: string; detail: string; children?: JSX.Element
 function HeroTile(props: { children?: JSX.Element }) {
   return (
     <View
-      class="h-14 w-14 items-center justify-center rounded-[14px] border-[0.5px] border-hairline bg-card"
+      class="h-[72px] w-[72px] items-center justify-center rounded-[18px] border-[0.5px] border-hairline bg-card"
       style={{ borderCurve: "continuous" }}
     >
       {props.children}
@@ -74,12 +74,12 @@ const HERO_TOOLS = ["github", "slack", "notion", "linear"] as const;
 
 function ModelsStep() {
   return (
-    <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-6 py-4 px-2">
+    <AppScroll class="w-full max-h-full max-w-[720px]" contentClass="items-center gap-6 py-4 px-2">
       <StepHero title="接入你的模型" detail="订阅账号、API Key 或本机 Ollama，任选一种。">
         <Each of={HERO_MODELS} key={(id) => id}>
           {(id) => (
             <HeroTile>
-              <SourceMark provider={id()} size={30} />
+              <SourceMark provider={id()} size={40} />
             </HeroTile>
           )}
         </Each>
@@ -133,7 +133,7 @@ function ToolsStep() {
   };
 
   return (
-    <View testID="onboarding-tools-step" class="w-full max-w-[820px] items-center gap-4 px-2">
+    <AppScroll testID="onboarding-tools-step" class="w-full max-h-full max-w-[960px]" contentClass="items-center gap-4 py-4 px-2">
       <StepHero
         title="接入常用工具"
         detail="连接后，Cairn 可以在这些应用里查找和操作。以后也能在设置里添加。"
@@ -141,13 +141,13 @@ function ToolsStep() {
         <Each of={HERO_TOOLS} key={(id) => id}>
           {(id) => (
             <HeroTile>
-              <BrandMark vendor={id()} size={30} />
+              <BrandMark vendor={id()} size={40} />
             </HeroTile>
           )}
         </Each>
       </StepHero>
 
-      <View class="w-full max-w-[420px]">
+      <View class="w-full max-w-[480px]">
         <SearchField
           testID="onboard-tools-search"
           value={query()}
@@ -159,7 +159,7 @@ function ToolsStep() {
       <View class="w-full" style={{ position: "relative" }}>
         <AppScroll
           class="w-full"
-          style={showAll() || query().trim().length > 0 ? { maxHeight: 336 } : undefined}
+          style={showAll() || query().trim().length > 0 ? { maxHeight: 340 } : undefined}
           contentClass={showAll() ? "gap-0 pb-10" : "gap-0"}
         >
           <If when={visibleItems().length === 0}>
@@ -169,19 +169,19 @@ function ToolsStep() {
           </If>
           <Each of={rowStarts()} key={(i) => String(i)}>
             {(start) => (
-              <View class="flex-row gap-5 border-b border-onboard-divider py-3">
+              <View class="flex-row gap-7 border-b border-onboard-divider py-3.5">
                 <Each of={visibleItems().slice(start(), start() + 3)} key={(t) => `${t.source}:${t.id}`}>
                   {(tool) => {
                     const isAdded = () => connectedIds().has(tool().id) || connectedIds().has(tool().name.toLowerCase());
                     const busy = () => connectingAppId() === tool().id;
                     return (
                       <View class="flex-1 flex-row items-center gap-2.5 min-w-0">
-                        <AppBrandTile slug={tool().id} name={tool().name} logoUrl={tool().logoUrl} size={32} />
+                        <AppBrandTile slug={tool().id} name={tool().name} logoUrl={tool().logoUrl} size={38} />
                         <View class="flex-1 min-w-0">
-                          <Text class="text-[14px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-[15.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {tool().name}
                           </Text>
-                          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                             {tool().description || tool().categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
                           </Text>
                         </View>
@@ -236,7 +236,7 @@ function ToolsStep() {
 
       <ComposioKeySheet />
       <GithubCodeSheet />
-    </View>
+    </AppScroll>
   );
 }
 
@@ -248,18 +248,21 @@ function PermissionsStep() {
     });
   });
 
+  const asking = signal(false);
   const askForNotifications = async () => {
-    if (notificationPermission() === "default") await setBackgroundNotifications(true);
-    else {
+    if (notificationPermission() === "default" && !asking()) {
+      asking.set(true);
+      await setBackgroundNotifications(true).finally(() => asking.set(false));
+    } else {
       const opened = await openMacPermissionPane("notifications");
-      if (!opened) showToast("请手动在系统设置 → 隐私与安全性中开启「通知」");
+      if (!opened) showToast("请手动在系统设置 → 通知 → Cairn 中开启");
     }
   };
 
   return (
-    <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
+    <AppScroll class="w-full max-h-full max-w-[720px]" contentClass="items-center gap-5 py-4 px-2">
       <StepHero title="允许 Cairn 操作本机" detail="点击、输入和读屏由 CuaDriver 执行，权限授予它即可，也可稍后开启。">
-        <SystemIcon name="privacy" size={64} fallback="shield" />
+        <SystemIcon name="privacy" size={76} fallback="shield" />
       </StepHero>
 
       <CuaDriverPermissionsCard
@@ -271,13 +274,13 @@ function PermissionsStep() {
             last
             icon={<SystemIcon name="notifications" size={36} fallback="bell" />}
             title="通知"
-            detail="任务做完，或需要你决定时提醒你"
+            detail={asking() ? "请在屏幕右上角的系统提示里选「允许」" : "任务做完，或需要你决定时提醒你"}
           >
             <If when={notificationPermission() === "granted"}>
               <StatusBadge label="已授权" tone="running" />
             </If>
             <If when={notificationPermission() !== "granted"}>
-              <MacButton testID="onboard-grant-notifications" onPress={() => void askForNotifications()} label="前往授权" />
+              <MacButton testID="onboard-grant-notifications" onPress={() => void askForNotifications()} label={notificationPermission() === "default" && !asking() ? "允许通知" : "打开系统设置"} />
             </If>
           </PermissionCardRow>
         }
@@ -288,10 +291,10 @@ function PermissionsStep() {
 
 function PreviewStep() {
   return (
-    <AppScroll class="w-full max-w-[760px]" contentClass="items-center gap-6 pt-4 pb-10 px-10">
+    <AppScroll class="w-full max-h-full max-w-[900px]" contentClass="items-center gap-6 pt-4 pb-10 px-10">
       <View class="items-center gap-1.5">
-        <Text class="text-[30px] font-semibold text-foreground">可以开始了</Text>
-        <Text class="text-[14.5px] text-muted-foreground text-center">
+        <Text class="text-[38px] font-semibold text-foreground">可以开始了</Text>
+        <Text class="text-[16.5px] text-muted-foreground text-center">
           把事情告诉 Coordinator。它会直接回答，或者派一个任务去做，做完再来找你。
         </Text>
       </View>
@@ -300,7 +303,7 @@ function PreviewStep() {
           testID="onboard-preview"
           accessibilityLabel="Cairn 主窗口"
           src={colorScheme() === "dark" ? previewDark : previewLight}
-          style={{ width: 680, height: 436, objectFit: "cover" }}
+          style={{ width: 780, height: 500, objectFit: "cover" }}
         />
       </View>
     </AppScroll>
@@ -388,10 +391,10 @@ export function OnboardingFlow() {
               testID="onboard-back-btn"
               accessibilityLabel="上一步"
               onPress={goBack}
-              style={{ ...glassCapsuleStyle, width: 42, height: 42 }}
+              style={{ ...glassCapsuleStyle, width: 44, height: 44 }}
               class={`${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
             >
-              <Icon name="chevron-left" size={16} tone="fg" />
+              <Icon name="arrow-left" size={20} tone="fg" />
             </Button>
           </If>
         </View>
@@ -419,10 +422,10 @@ export function OnboardingFlow() {
             testID="onboard-next-btn"
             onPress={goNext}
             style={glassCapsuleStyle}
-            class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
+            class={`h-11 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
           >
-            <Text class="text-[14px] font-medium text-foreground">{isLast() ? "进入 Cairn" : "继续"}</Text>
-            <Icon name="return" size={16} tone="muted" />
+            <Text class="text-[15px] font-medium text-foreground">{isLast() ? "进入 Cairn" : "继续"}</Text>
+            <Icon name="return" size={18} tone="muted" />
           </Button>
         </View>
       </View>

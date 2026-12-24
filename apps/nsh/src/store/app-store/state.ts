@@ -203,6 +203,7 @@ export const settingsCache = signal<Record<string, { loading: boolean; data?: un
 );
 
 export const onboardingOpen = signal(false);
+export const onboardingDue = signal<boolean | null>(null);
 
 export const onboardingStep = signal(0);
 

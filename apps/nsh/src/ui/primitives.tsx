@@ -50,6 +50,7 @@ export function MacButton(props: {
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
+  labelClass?: string;
   onPress?: () => void;
   menu?: () => MenuItems;
 }) {
@@ -76,7 +77,7 @@ export function MacButton(props: {
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
-      <Text class={`text-[13px] ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
+      <Text class={`${props.labelClass ?? "text-[13px]"} ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
         {props.label}
       </Text>
       <If when={props.busy}>

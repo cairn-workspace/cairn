@@ -16,14 +16,14 @@ import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveT
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, OarQueuedInput, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
-import { ensureOnboardingIfPending, openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
+import { openOnboarding, readOnboardingDue, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
@@ -379,7 +379,7 @@ function bindNativeNotifications() {
   if (!isAvailable || notifListenerBound) return;
   notifListenerBound = true;
   Notifications.on("press", (press) => openNotification(press.id));
-  if (backgroundNotifications() && notificationPermission() === "default") void setBackgroundNotifications(true);
+  if (!onboardingOpen() && backgroundNotifications() && notificationPermission() === "default") void setBackgroundNotifications(true);
 }
 
 export function stopLiveStream() {
@@ -701,7 +701,6 @@ async function connectWith(request: () => Promise<HostConfig | null>): Promise<b
     const toStore = cfg.source === "this-computer" ? savedThisComputer : cfg;
     await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
-    needsPairing.set(false);
     if (cfg.source !== "this-computer" && !cfg.runsTasksHere) {
       resetLocalHostState();
       void stopThisComputer().catch(() => {});
@@ -928,7 +927,9 @@ async function hydrateCachedWorkspace(found: HostConfig) {
 }
 
 async function connect(chosen?: HostConfig) {
+  let reached = false;
   try {
+    const firstRun = await readOnboardingDue();
     const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (found?.source === "this-computer") hostConfig.set(found);
     if (found) await hydrateCachedWorkspace(found);
@@ -940,7 +941,8 @@ async function connect(chosen?: HostConfig) {
       });
       return;
     }
-    needsPairing.set(false);
+    reached = true;
+    if (!firstRun) needsPairing.set(false);
     if (hostConfig()?.url !== cfg.url) {
       serverAccounts.set(null);
       settingsCache.set({});
@@ -970,6 +972,8 @@ async function connect(chosen?: HostConfig) {
       const nextView = reconcileActiveView(activeView(), data);
       if (!sameView(activeView(), nextView)) activeView.set(nextView);
       setWorkspaceData(data, { syncConversation: false });
+      if (firstRun && !onboardingOpen()) openOnboarding();
+      needsPairing.set(false);
       connectionState.set("connected");
       connectionError.set(null);
       if (!selectedMachineId()) {
@@ -985,7 +989,6 @@ async function connect(chosen?: HostConfig) {
       }
     });
     await loadCurrentMessages();
-    void ensureOnboardingIfPending();
     ensureLiveStream(cfg, data.teamId);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
@@ -995,6 +998,7 @@ async function connect(chosen?: HostConfig) {
     }
   } catch (err) {
     batch(() => {
+      if (reached) needsPairing.set(false);
       connectionState.set("error");
       const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
       connectionError.set(stoppedHere ? "本机服务没有运行" : errorText(err));
