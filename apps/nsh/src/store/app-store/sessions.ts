@@ -12,18 +12,18 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage, withdrawOarInput } from "../../api/cairn-client";
-import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, OarQueuedInput, PendingAttachment } from "../../api/types";
+import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
+import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
-import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
+import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
-import { ensureOnboardingIfPending, openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
+import { openOnboarding, readOnboardingDue, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
@@ -380,7 +380,7 @@ function bindNativeNotifications() {
   if (!isAvailable || notifListenerBound) return;
   notifListenerBound = true;
   Notifications.on("press", (press) => openNotification(press.id));
-  if (backgroundNotifications() && notificationPermission() === "default") void setBackgroundNotifications(true);
+  if (!onboardingOpen() && backgroundNotifications() && notificationPermission() === "default") void setBackgroundNotifications(true);
 }
 
 export function stopLiveStream() {
@@ -702,7 +702,6 @@ async function connectWith(request: () => Promise<HostConfig | null>): Promise<b
     const toStore = cfg.source === "this-computer" ? savedThisComputer : cfg;
     await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
-    needsPairing.set(false);
     if (cfg.source !== "this-computer" && !cfg.runsTasksHere) {
       resetLocalHostState();
       void stopThisComputer().catch(() => {});
@@ -935,7 +934,9 @@ async function hydrateCachedWorkspace(found: HostConfig) {
 }
 
 async function connect(chosen?: HostConfig) {
+  let reached = false;
   try {
+    const firstRun = await readOnboardingDue();
     const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (found?.source === "this-computer") hostConfig.set(found);
     if (found) await hydrateCachedWorkspace(found);
@@ -947,7 +948,8 @@ async function connect(chosen?: HostConfig) {
       });
       return;
     }
-    needsPairing.set(false);
+    reached = true;
+    if (!firstRun) needsPairing.set(false);
     if (hostConfig()?.url !== cfg.url) {
       serverAccounts.set(null);
       settingsCache.set({});
@@ -970,6 +972,8 @@ async function connect(chosen?: HostConfig) {
       const nextView = reconcileActiveView(activeView(), data);
       if (!sameView(activeView(), nextView)) activeView.set(nextView);
       setWorkspaceData(data, { syncConversation: false });
+      if (firstRun && !onboardingOpen()) openOnboarding();
+      needsPairing.set(false);
       connectionState.set("connected");
       connectionError.set(null);
       if (!selectedMachineId()) {
@@ -985,7 +989,6 @@ async function connect(chosen?: HostConfig) {
       }
     });
     await loadCurrentMessages();
-    void ensureOnboardingIfPending();
     ensureLiveStream(cfg, data.teamId);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
@@ -995,6 +998,7 @@ async function connect(chosen?: HostConfig) {
     }
   } catch (err) {
     batch(() => {
+      if (reached) needsPairing.set(false);
       connectionState.set("error");
       const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
       connectionError.set(stoppedHere ? "本机服务没有运行" : errorText(err));
@@ -1233,13 +1237,6 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
   });
 }
 
-function patchCurrentOarQueued(sessionId: string, updater: (items: OarQueuedInput[]) => OarQueuedInput[]) {
-  currentOarSession.update((cur) => {
-    if (!cur || cur.id !== sessionId) return cur;
-    return { ...cur, queuedInputs: updater(cur.queuedInputs ?? []) };
-  });
-}
-
 export async function submitMessage(raw: string, arrival?: MessageArrival): Promise<boolean> {
   const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
   const attTokens = readyAtts.map((a) => a.token!).join("\n");
@@ -1379,34 +1376,6 @@ export async function withdrawQueuedChiefMessage(messageId: string): Promise<voi
     await refreshBootstrapQuiet();
     await loadCurrentMessages();
   }
-}
-
-export async function sendQueuedOarInput(sessionId: string, item: Pick<OarQueuedInput, "clientMessageId" | "text">): Promise<void> {
-  const host = hostConfig();
-  if (!host) return;
-  patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== item.clientMessageId));
-  pendingInputs.update((prev) =>
-    prev.some((p) => p.id === item.clientMessageId) ? prev : [...prev, { sessionId, id: item.clientMessageId, text: item.text }],
-  );
-  try {
-    await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
-  } catch (err) {
-    pendingInputs.update((prev) => prev.filter((p) => p.id !== item.clientMessageId));
-    showToast(`发送失败：${errorText(err)}`);
-  }
-  refreshCurrentOarSession(host);
-}
-
-export async function withdrawQueuedOarInput(sessionId: string, clientMessageId: string): Promise<void> {
-  const host = hostConfig();
-  if (!host) return;
-  patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== clientMessageId));
-  try {
-    await withdrawOarInput(host, sessionId, clientMessageId);
-  } catch (err) {
-    showToast(`撤回失败：${errorText(err)}`);
-  }
-  refreshCurrentOarSession(host);
 }
 
 export function startCoordinatorDraft(text: string) {

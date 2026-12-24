@@ -50,6 +50,7 @@ export function MacButton(props: {
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
+  labelClass?: string;
   onPress?: () => void;
   menu?: () => MenuItems;
 }) {
@@ -60,10 +61,7 @@ export function MacButton(props: {
     if (primary()) return props.busy ? "bg-primary" : `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
     return off() ? "bg-foreground/[0.05]" : CONTROL_FILL;
   };
-  const tone = () => {
-    if (primary()) return "text-primary-foreground";
-    return props.disabled ? "text-muted-foreground" : "text-foreground";
-  };
+  const tone = () => (primary() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground");
   return (
     <Button
       testID={props.testID}
@@ -76,7 +74,7 @@ export function MacButton(props: {
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
-      <Text class={`text-[13px] ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
+      <Text class={`${props.labelClass ?? "text-[13px]"} ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
         {props.label}
       </Text>
       <If when={props.busy}>
