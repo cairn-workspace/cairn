@@ -403,6 +403,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       gitCredProtocol,
       gitCredUsername,
       helperDepth,
+      host,
       localRunnerEntry,
       localServerEntry,
       mdns,
@@ -438,6 +439,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(githubOauthClientSecret).toBe('CAIRN_GITHUB_OAUTH_CLIENT_SECRET');
     expect(token).toBe('CAIRN_TOKEN');
     expect(password).toBe('CAIRN_PASSWORD');
+    expect(host).toBe('CAIRN_HOST');
     expect(requireToken).toBe('CAIRN_REQUIRE_TOKEN');
     expect(auth).toBe('CAIRN_AUTH');
     expect(skillsDir).toBe('CAIRN_SKILLS_DIR');

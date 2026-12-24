@@ -4,12 +4,12 @@ import { currentWindow, Window } from "nsh/desktop";
 import { EscapeDismiss, FloatingSurface } from "./floating-primitives";
 import { type MarkGate, MarksShown } from "./icons";
 import { hasNativeControls, NativeSheet } from "./native-controls";
-import { FLOATING_SHADOW } from "./surface-tokens";
+import { APP_SHEET_SHADOW } from "./surface-tokens";
 
 const DRAWN_FRAME = {
   borderRadius: 22,
   borderCurve: "continuous",
-  boxShadow: `0 0 0 0.5px #0000001f, ${FLOATING_SHADOW}`,
+  boxShadow: APP_SHEET_SHADOW,
 } as const;
 
 function markGate(onSettled: () => void): MarkGate & { settle: () => void } {

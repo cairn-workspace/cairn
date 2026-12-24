@@ -93,9 +93,8 @@ describe('one team stream carries the conversations a tab follows', () => {
     const { stream, connectionId } = await connect(s);
     await subscribe(s, connectionId, ['conv-a', 'conv-b']);
     stream.close();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(s.convHub.subscriberCount('conv-a')).toBe(0);
-    expect(s.convHub.subscriberCount('conv-b')).toBe(0);
+    await expect.poll(() => s.convHub.subscriberCount('conv-a')).toBe(0);
+    await expect.poll(() => s.convHub.subscriberCount('conv-b')).toBe(0);
     expect((await subscribe(s, connectionId, ['conv-a'])).status).toBe(404);
   });
 

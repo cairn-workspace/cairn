@@ -108,8 +108,7 @@ describe('the SSE team stream (the r5 §7.2 document event shape)', () => {
     await stream.next((ev) => ev.type === 'ping');
     expect(s.hub.subscriberCount(s.team.id)).toBe(1);
     stream.close();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(s.hub.subscriberCount(s.team.id)).toBe(0);
+    await expect.poll(() => s.hub.subscriberCount(s.team.id)).toBe(0);
   });
 
   test('an unknown team 404 {error} (the team stays one seeded row)', async () => {

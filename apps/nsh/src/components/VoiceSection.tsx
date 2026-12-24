@@ -23,7 +23,7 @@ import { activeProjects, bootstrapData, hostConfig, showToast } from "../store/a
 import { SHEET_INPUT } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
-import { KeyCap } from "../ui/key-cap";
+import { KeyCaps } from "../ui/key-cap";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 
@@ -223,9 +223,7 @@ export function VoiceSection() {
           description="按住说话，松开结束；或点一下开始，再点一下停止"
         >
           <View class="flex-row items-center gap-2">
-            <View class="flex-row items-center gap-1">
-              <Each of={["⇧", "⌘", "D"]}>{(key) => <KeyCap label={key()} />}</Each>
-            </View>
+            <KeyCaps keys={["⇧", "⌘", "D"]} />
             <PopUpButton
               testID="voice-trigger-select"
               accessibilityLabel="触发方式"

@@ -105,8 +105,6 @@ const DETERMINISTIC_TEST_FILES = [
   'eval/memory/memory.test.ts',
   'eval/proactivity/proactivity.test.ts',
   'eval/suggest-replies/suggest-replies.test.ts',
-  'eval/self-use/run.test.ts',
-  'eval/orchestration-bench/cairn_bridge.test.ts',
   'eval/cli/cli.test.ts',
   'eval/harness/cli-model.test.ts',
 ];
@@ -160,20 +158,10 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
     join(evalRoot, 'proactivity/cases.json'),
     {},
   );
-  const selfUse = safeReadJson<{ cases?: Array<{ split?: string }> }>(
-    join(evalRoot, 'self-use/cases.json'),
-    {},
-  );
   const suggestReplies = safeReadJson<{ cases?: unknown[] }>(
     join(evalRoot, 'suggest-replies/cases.json'),
     {},
   );
-  const selfUseCases = Array.isArray(selfUse.cases) ? selfUse.cases : [];
-  const selfUseSplits = selfUseCases.reduce<Record<string, number>>((acc, c) => {
-    const k = c.split || 'unspecified';
-    acc[k] = (acc[k] ?? 0) + 1;
-    return acc;
-  }, {});
 
   const behaviorCases = Array.isArray(behavior.cases) ? behavior.cases : [];
   const behaviorSplits = behaviorCases.reduce<Record<string, number>>((acc, c) => {
@@ -207,11 +195,6 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
         status: (proactivity.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
         count: proactivity.cases?.length ?? 0,
       },
-      selfUse: {
-        status: existsSync(join(evalRoot, 'self-use/run.ts')) ? 'Implemented' : 'Missing',
-        codeExamCases: selfUseCases.length,
-        splits: selfUseSplits,
-      },
       suggestReplies: {
         status: (suggestReplies.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
         count: suggestReplies.cases?.length ?? 0,
@@ -238,9 +221,6 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
   const proactivityCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'proactivity/cases.json'), {}).cases
       ?.length ?? 0;
-  const selfUseCount =
-    safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'self-use/cases.json'), {}).cases?.length ??
-    0;
   const suggestRepliesCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'suggest-replies/cases.json'), {}).cases
       ?.length ?? 0;
@@ -280,12 +260,6 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
       mode: 'live',
       description: '4-quadrant proactivity & restraint benchmark',
       caseCount: proactivityCount,
-    },
-    {
-      name: 'self-use',
-      mode: 'live',
-      description: 'Real repo bugfix & code-exam suite (dev + holdout)',
-      caseCount: selfUseCount,
     },
     {
       name: 'suggest-replies',
@@ -804,7 +778,6 @@ const CASE_DATASET_FILES: Record<string, string> = {
   behavior: 'behavior/cases.json',
   memory: 'memory/cases.json',
   proactivity: 'proactivity/cases.json',
-  'self-use': 'self-use/cases.json',
   'suggest-replies': 'suggest-replies/cases.json',
 };
 

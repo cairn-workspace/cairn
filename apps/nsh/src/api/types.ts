@@ -1,9 +1,37 @@
+import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/git-settings";
+import type { MachineWorktree } from "../../../../packages/shared/src/protocol/worktrees-wire";
 import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
 export type { MessageArrival } from "../../../../packages/shared/src/records/common";
+import type {
+  ConversationUsage,
+  ConversationUsageEntry,
+  ConversationUsageModel,
+} from "../../../../packages/shared/src/records/conversation-usage";
+import type {
+  DailyUsage,
+  DailyUsageDay as SharedDailyUsageDay,
+  DailyUsageModel,
+} from "../../../../packages/shared/src/records/daily-usage";
+import type {
+  MachineCleanupGroup,
+  MachineSpeechModel,
+} from "../../../../packages/shared/src/records/machine-capabilities";
+import type {
+  ProjectBranchesResponse,
+  ProjectRepository,
+} from "../../../../packages/shared/src/records/project";
 import type { ArchivedSkill, SkillRecord } from "../../../../packages/shared/src/records/skill";
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
-import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
+import type {
+  OarPreparing,
+  StreamRecord,
+  StreamRecordKind,
+  TaskMergeConflict,
+  TaskShip,
+} from "../../../../packages/shared/src/records/stream";
+import type { PrPanelRow } from "../../../../packages/shared/src/records/thread-pr";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
+import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
 export interface HostConfig {
   id: string;
   name: string;
@@ -24,30 +52,10 @@ export interface CairnUser {
   avatarUrl?: string | null;
 }
 
-export interface ProjectRepository {
-  repoKind: "github" | "local";
-  githubRepo?: string | null;
-  localPath?: string | null;
-  localMachineId?: string | null;
-  baseBranch?: string | null;
-}
+export type { MachineWorktree, ProjectBranchesResponse, ProjectRepository };
 
-export interface GitSettings {
-  branchPrefix: string;
-  autoFixNewPrs: boolean;
+export interface GitSettings extends SharedGitSettings {
   autoArchiveMerged?: boolean;
-}
-
-export interface MachineWorktree {
-  id: string;
-  machineId: string;
-  projectId?: string | null;
-  branch: string;
-  todoId?: string | null;
-  lastUsedAt?: number | null;
-  sizeBytes?: number | null;
-  running?: boolean;
-  onlyHere?: boolean;
 }
 
 export interface CairnProject {
@@ -74,15 +82,7 @@ export interface CairnProject {
   } | null;
 }
 
-export interface ProjectBranchEntry {
-  name: string;
-  isDefault: boolean;
-}
-
-export interface ProjectBranchesResponse {
-  defaultBranch: string | null;
-  branches: ProjectBranchEntry[];
-}
+export type ProjectBranchEntry = ProjectBranchesResponse["branches"][number];
 
 export interface PatchProjectInput {
   repositories?: ProjectRepository[];
@@ -102,38 +102,7 @@ export interface PatchProjectInput {
   } | null;
 }
 
-export interface CairnThreadPr {
-  buildId: string;
-  threadId: string;
-  projectId: string | null;
-  repo: string;
-  number: number;
-  title: string;
-  url: string;
-  state: "open" | "draft" | "merged" | "closed";
-  mergeState: "clean" | "behind" | "dirty" | "blocked" | "unstable" | "unknown";
-  additions: number;
-  deletions: number;
-  branch: string;
-  base: string;
-  checks: {
-    passed: number;
-    failed: number;
-    running: number;
-    total: number;
-    failedNames: string[];
-  };
-  head: string;
-  checksReadFor: string;
-  verdict: { result: "pass" | "block"; judgedHead: string } | null;
-  autoFix: boolean;
-  mergeWhenReady: boolean;
-  autoArchive: boolean;
-  dismissed: boolean;
-  blockedSince: number | null;
-  wakeRounds: number;
-  lastReadAt: number;
-}
+export type CairnThreadPr = PrPanelRow;
 
 export interface CairnTodoExecution {
   runtime?: string | null;
@@ -193,10 +162,7 @@ export interface MachineVendorAccounts {
   canSignIn?: boolean;
 }
 
-export interface CleanupGroup {
-  id: "worktrees" | "caches" | "logs";
-  sizeMb: number;
-}
+export type CleanupGroup = MachineCleanupGroup;
 
 export interface CairnMachine {
   id: string;
@@ -244,15 +210,7 @@ export interface CairnMachine {
   } | null;
 }
 
-export interface SpeechModelState {
-  id: string;
-  label: string;
-  sizeBytes: number;
-  languages: number;
-  vocabulary: boolean;
-  state: "absent" | "downloading" | "ready" | "failed";
-  progress?: number;
-}
+export type SpeechModelState = MachineSpeechModel;
 
 export interface CairnChiefThread {
   id: string;
@@ -414,7 +372,7 @@ export interface CairnMessage {
   projectId?: string | null;
   origin?: string | null;
   clientMessageId?: string | null;
-  tokenUsage?: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } | null;
+  tokenUsage?: MessageTokenUsage | null;
 }
 
 export interface CairnMemory {
@@ -437,84 +395,26 @@ export interface CairnArtifact {
   seq: number;
 }
 
-export type OarStreamRecordKind =
-  | "lifecycle"
-  | "user"
-  | "assistant"
-  | "thinking"
-  | "tool"
-  | "question"
-  | "approval"
-  | "usage"
-  | "error"
-  | "checkpoint"
-  | "raw";
+export type OarStreamRecordKind = StreamRecordKind;
 
-export interface OarStreamRecord {
-  sessionId: string;
-  runEpoch: number;
-  oarSeq: number;
-  globalSeq: number;
-  at: number;
-  kind: OarStreamRecordKind;
+export type OarStreamRecord = Omit<StreamRecord, "payload"> & {
   payload?: Record<string, unknown> | null;
-}
+};
 
-export interface DailyUsageDay {
-  date: string;
-  coordinator: number;
-  tasks: number;
-  outside: number;
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  models?: Record<string, number>;
-  projects?: Record<string, number>;
-  machines: Record<string, number>;
-  todos?: string[];
-  cost?: number | null;
-}
+export type DailyUsageDay = Omit<SharedDailyUsageDay, "models" | "projects" | "todos" | "cost"> &
+  Partial<Pick<SharedDailyUsageDay, "models" | "projects" | "todos" | "cost">>;
 
-export interface DailyUsageModel {
-  key: string;
-  name: string;
-  provider: string;
-}
+export type { ConversationUsageEntry, ConversationUsageModel, DailyUsageModel };
 
-export interface DailyUsageProject {
-  id: string;
-  name: string;
-}
+export type DailyUsageProject = DailyUsage["projects"][number];
 
-export interface DailyUsageResponse {
+export type DailyUsageResponse = Omit<DailyUsage, "days" | "models" | "projects"> & {
   days: DailyUsageDay[];
   models?: DailyUsageModel[];
   projects?: DailyUsageProject[];
-  machines: { id: string; name: string }[];
-}
+};
 
-export interface ConversationUsageModel {
-  key: string;
-  name: string;
-  provider: string | null;
-  tokens: number;
-  cost: number | null;
-}
-
-export interface ConversationUsageEntry {
-  id: string;
-  kind: "coordinator" | "task";
-  title: string;
-  lastActivityAt: number;
-  tokens: number;
-  cost: number | null;
-  models: ConversationUsageModel[];
-}
-
-export interface ConversationUsageResponse {
-  conversations: ConversationUsageEntry[];
-}
+export type ConversationUsageResponse = ConversationUsage;
 
 export interface ComputerRecord {
   id: string;

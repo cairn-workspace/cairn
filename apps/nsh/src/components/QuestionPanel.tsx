@@ -5,7 +5,7 @@ import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
-import { KeyCap } from "../ui/key-cap";
+import { KeyCaps } from "../ui/key-cap";
 import { CONTROL_FILL } from "../ui/primitives";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
@@ -194,7 +194,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         class={`h-8 flex-row items-center gap-2 rounded-full pl-3 pr-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
       >
         <Text class="text-[13px] text-foreground">不回答</Text>
-        <KeyCap label="Esc" />
+        <KeyCaps keys={["Esc"]} />
       </Button>
       <Button
         testID="question-answer"
@@ -207,7 +207,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
           <Spinner size={14} />
         </If>
         <If when={!props.session.busy()}>
-          <KeyCap label="↵" />
+          <KeyCaps keys={["↵"]} />
         </If>
       </Button>
     </View>

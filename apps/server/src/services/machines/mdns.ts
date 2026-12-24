@@ -1,14 +1,26 @@
 import { createConnection, isIP } from 'node:net';
 import { hostname as osHostname } from 'node:os';
-import { type DiscoveredLanHost, isMdnsGhostAddress, parseDiscoveredLanHost } from '@cairn/shared';
+import {
+  CAIRN_MDNS_FQDN_TYPE,
+  CAIRN_MDNS_PROTOCOL,
+  CAIRN_MDNS_TYPE,
+  type DiscoveredLanHost,
+  deduplicateLanHosts,
+  isMdnsGhostAddress,
+  parseDiscoveredLanHost,
+} from '@cairn/shared';
 import { isMdnsEnabled } from '@cairn/shared/mdns-enabled';
 import { Bonjour, type Browser, type Service, type ServiceConfig } from 'bonjour-service';
 
 export type { DiscoveredLanHost };
-export { parseDiscoveredLanHost };
-export const CAIRN_MDNS_TYPE = 'cairn';
-export const CAIRN_MDNS_PROTOCOL = 'tcp' as const;
-export const CAIRN_MDNS_FQDN_TYPE = '_cairn._tcp.local.';
+export {
+  CAIRN_MDNS_FQDN_TYPE,
+  CAIRN_MDNS_PROTOCOL,
+  CAIRN_MDNS_TYPE,
+  deduplicateLanHosts,
+  parseDiscoveredLanHost,
+};
+
 const MDNS_STOP_WAIT_MS = 300;
 
 export interface MdnsTxtRecord {
@@ -226,28 +238,6 @@ export function startMdnsAdvertiser(options: {
       }
     },
   };
-}
-
-export function deduplicateLanHosts(
-  hosts: readonly DiscoveredLanHost[],
-  options?: {
-    selfInstanceId?: string | null;
-    excludeInstanceIds?: Iterable<string>;
-  },
-): DiscoveredLanHost[] {
-  const excluded = new Set<string>(options?.excludeInstanceIds ?? []);
-  if (options?.selfInstanceId) excluded.add(options.selfInstanceId);
-
-  const seen = new Set<string>();
-  const result: DiscoveredLanHost[] = [];
-  for (const host of hosts) {
-    if (!host.instanceId || excluded.has(host.instanceId) || seen.has(host.instanceId)) {
-      continue;
-    }
-    seen.add(host.instanceId);
-    result.push(host);
-  }
-  return result;
 }
 
 export function probeLanHostReachable(

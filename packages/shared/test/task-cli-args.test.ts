@@ -1,0 +1,86 @@
+import { describe, expect, test } from 'vitest';
+import {
+  flagBool,
+  flagStr,
+  isTaskCliInvocation,
+  parsePositiveInt,
+  parseTaskCliArgs,
+  taskCliUsage,
+} from '../src/node/task-cli/args.js';
+import { TASK_CLI_EXIT, TaskCliError } from '../src/node/task-cli/errors.js';
+
+describe('isTaskCliInvocation', () => {
+  test('recognizes task subcommands and leading global target flags', () => {
+    expect(isTaskCliInvocation(['run', 'hello'])).toBe(true);
+    expect(isTaskCliInvocation(['--host', '127.0.0.1:8787', 'ls'])).toBe(true);
+    expect(isTaskCliInvocation(['--home', '/tmp/cairn', 'status'])).toBe(true);
+    expect(isTaskCliInvocation(['--host=127.0.0.1:8787', 'wait', 't1'])).toBe(true);
+    expect(isTaskCliInvocation(['--home=/tmp/cairn', 'logs', 't1'])).toBe(true);
+  });
+
+  test('rejects empty args, double-dash stop, unknown flags, and non-task commands', () => {
+    expect(isTaskCliInvocation([])).toBe(false);
+    expect(isTaskCliInvocation(['--', 'run', 'hello'])).toBe(false);
+    expect(isTaskCliInvocation(['--unknown', 'run'])).toBe(false);
+    expect(isTaskCliInvocation(['token'])).toBe(false);
+    expect(isTaskCliInvocation(['--host', '127.0.0.1:8787'])).toBe(false);
+  });
+});
+
+describe('parseTaskCliArgs', () => {
+  test('parses subcommand, valued flags, equals syntax, boolean flags, dash positional, and double-dash passthrough', () => {
+    const parsed = parseTaskCliArgs([
+      '--host=127.0.0.1:8787',
+      '--workspace',
+      'proj_1',
+      'run',
+      '--json',
+      '-f',
+      '-',
+      '--',
+      '--not-a-flag',
+      'tail',
+    ]);
+    expect(parsed.subcommand).toBe('run');
+    expect(flagStr(parsed.flags, '--host')).toBe('127.0.0.1:8787');
+    expect(flagStr(parsed.flags, '--workspace')).toBe('proj_1');
+    expect(flagStr(parsed.flags, '--json')).toBeUndefined();
+    expect(flagBool(parsed.flags, '--json')).toBe(true);
+    expect(flagBool(parsed.flags, '-f', '--follow')).toBe(true);
+    expect(flagBool(parsed.flags, '--no-wait')).toBe(false);
+    expect(parsed.positional).toEqual(['-', '--not-a-flag', 'tail']);
+  });
+
+  test('keeps subsequent command-like tokens as positional arguments', () => {
+    const parsed = parseTaskCliArgs(['run', 'status', 'logs']);
+    expect(parsed.subcommand).toBe('run');
+    expect(parsed.positional).toEqual(['status', 'logs']);
+  });
+
+  test('throws usage error on unknown options and missing valued flag values', () => {
+    expect(() => parseTaskCliArgs(['run', '--bogus=1'])).toThrow(TaskCliError);
+    expect(() => parseTaskCliArgs(['run', '--bogus'])).toThrow(TaskCliError);
+    try {
+      parseTaskCliArgs(['run', '--workspace']);
+      expect.unreachable('expected missing value error');
+    } catch (err) {
+      expect(err).toBeInstanceOf(TaskCliError);
+      expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
+      expect((err as TaskCliError).code).toBe('MISSING_VALUE');
+    }
+  });
+});
+
+describe('parsePositiveInt and taskCliUsage', () => {
+  test('validates positive integers and rejects zero or non-digits', () => {
+    expect(parsePositiveInt(undefined, '--limit')).toBeUndefined();
+    expect(parsePositiveInt(' 42 ', '--limit')).toBe(42);
+    expect(() => parsePositiveInt('0', '--limit')).toThrow(TaskCliError);
+    expect(() => parsePositiveInt('-5', '--limit')).toThrow(TaskCliError);
+    expect(() => parsePositiveInt('abc', '--limit')).toThrow(TaskCliError);
+  });
+
+  test('formats usage with command name', () => {
+    expect(taskCliUsage('cairn')).toContain('cairn [--home <path> | --host <target>] run');
+  });
+});

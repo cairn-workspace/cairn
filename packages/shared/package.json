@@ -65,7 +65,8 @@
     "./icons/lobehub-mono": "./src/icons/lobehub-mono.ts",
     "./icons/lobehub-brand-colors": "./src/icons/lobehub-brand-colors.ts",
     "./sha256-text": "./src/node/sha256-text.ts",
-    "./mdns-enabled": "./src/node/mdns-enabled.ts"
+    "./mdns-enabled": "./src/node/mdns-enabled.ts",
+    "./task-cli": "./src/node/task-cli/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

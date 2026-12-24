@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildProgram, main } from '../src/cli.js';
@@ -138,13 +137,5 @@ describe('s197 runner never accepts or spawns tokens in argv', () => {
     const unitText = readFileSync(unitFile(runnerUnitName(home, host.userHome)), 'utf8');
     expect(unitText).not.toContain('--api-key');
     expect(unitText).not.toContain(FAKE_TOKEN);
-  });
-
-  it('eval/self-use/computer.ts passes CAIRN_API_KEY via env rather than --api-key in argv', () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const evalFile = resolve(here, '../../../eval/self-use/computer.ts');
-    const source = readFileSync(evalFile, 'utf8');
-    expect(source).not.toContain('--api-key');
-    expect(source).toContain('CAIRN_API_KEY');
   });
 });

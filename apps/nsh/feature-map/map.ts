@@ -232,7 +232,11 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "updated", title: "已更新到新版本", given: "just-updated", enter: [], shows: "updated-notice",
-    use: "The first start of a new version. `updated-notice-open` opens its release page.", code: ["src/components/UpdatedNotice.tsx"],
+    use: "The first start of a new version. `updated-notice-open` opens `changelog-sheet`.", code: ["src/components/UpdatedNotice.tsx"],
+  },
+  {
+    id: "changelog", title: "更新内容", given: "just-updated", enter: [{ press: "updated-notice-open" }], shows: "changelog-sheet",
+    use: "In-app release notes sheet with the update channel badge, notes list, and a dynamic GitHub Releases link.", code: ["src/components/UpdatedNotice.tsx", "src/lib/app-update.ts"],
   },
   {
     id: "machine-asks-to-join", title: "有电脑请求加入", given: "another-computer-asks-to-join", enter: [], shows: "machine-enrollment-sheet",
@@ -283,6 +287,10 @@ export const FEATURES: readonly Feature[] = [
     use: "A window of its own. `settings-global-search` filters the pages.", code: ["src/components/SettingsWindow.tsx", "src/ui/settings-parts.tsx"],
   },
   settings("general", "通用", "check-update-btn", "Server and account, run tasks on this computer, updates, appearance, notifications, keep awake.", ["src/components/SettingsWindow.tsx"], ["awake-mode-picker"]),
+  {
+    id: "settings-update", title: "应用更新", after: "settings-general", window: "settings", enter: [{ press: "check-update-btn" }], shows: "settings-update-popover",
+    use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/components/SettingsWindow.tsx", "src/lib/app-update.ts"],
+  },
   {
     id: "switch-server", title: "切换服务器", after: "settings-general", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/components/SettingsWindow.tsx", "src/components/SignInForm.tsx"],

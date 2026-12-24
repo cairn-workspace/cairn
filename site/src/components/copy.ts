@@ -145,9 +145,9 @@ export const copy = {
       ],
       steps: [
         {
-          title: '下载桌面应用',
-          body: '从 GitHub Releases 下载桌面端安装包（支持 macOS Apple Silicon / Intel、Windows、Linux），打开即自动启动并完成登录。',
-          code: null,
+          title: '让 Agent 一键安装（或一行命令）',
+          body: '把 https://cairne.org/install.sh 交给 Claude Code / Codex / Cursor，或自己在 macOS 终端运行下面命令（自动校验 SHA-256、清除隔离标记，免「无法验证开发者」弹窗）；也可直接下载 DMG / Windows ZIP：',
+          code: 'curl -fsSL https://cairne.org/install.sh | sh',
         },
         {
           title: '连接你现有的模型订阅',
@@ -319,9 +319,9 @@ export const copy = {
       ],
       steps: [
         {
-          title: 'Download the desktop app',
-          body: 'Grab the native installer from GitHub Releases (macOS Apple Silicon / Intel, Windows, Linux) — opening the app starts the server and runner automatically.',
-          code: null,
+          title: 'Let your agent install it (or run one command)',
+          body: 'Hand https://cairne.org/install.sh to Claude Code / Codex / Cursor, or run the command below on macOS (verifies SHA-256 and clears quarantine to avoid the Gatekeeper popup). Direct DMG and Windows ZIP downloads are also available:',
+          code: 'curl -fsSL https://cairne.org/install.sh | sh',
         },
         {
           title: 'Connect your subscriptions',

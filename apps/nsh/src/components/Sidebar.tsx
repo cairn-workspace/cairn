@@ -829,9 +829,9 @@ function UpdateButton() {
               onPress={() => void relaunchIntoUpdate()}
               class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
             >
-              <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-[#0a6cff]">
+              <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-update-accent">
                 <View style={{ transform: [{ rotate: "180deg" }] }}>
-                  <Icon name="arrow-up" size={12} color="#ffffff" />
+                  <Icon name="arrow-up" size={12} tone="viewer" />
                 </View>
               </View>
             </NativePressButton>

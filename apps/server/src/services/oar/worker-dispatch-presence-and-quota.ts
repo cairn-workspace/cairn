@@ -386,6 +386,7 @@ export function reconcileOarWorkerPresence(
             ...(meta.model !== undefined ? { model: meta.model } : {}),
             ...(meta.accountId !== undefined ? { accountId: meta.accountId } : {}),
             ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
+            resumesTurn: true,
           });
           return { restartFollowup, restartPlan, continuationPrompt: meta.prompt };
         },

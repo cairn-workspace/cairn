@@ -60,6 +60,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onRuntimeUpdate?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.update' }>,
   ) => void | Promise<void>;
+  readonly onRunnerUpdate?: (
+    event: Extract<MachineStreamEvent, { type: 'runner.update' }>,
+  ) => void | Promise<void>;
   readonly onRuntimeCheckUpdates?: (
     event: Extract<MachineStreamEvent, { type: 'runtime.check-updates' }>,
   ) => void | Promise<void>;
@@ -203,6 +206,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'runtime.update':
         runAsync(() => options.onRuntimeUpdate?.(event));
+        return;
+      case 'runner.update':
+        runAsync(() => options.onRunnerUpdate?.(event));
         return;
       case 'runtime.check-updates':
         runAsync(() => options.onRuntimeCheckUpdates?.(event));

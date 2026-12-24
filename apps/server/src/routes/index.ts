@@ -22,6 +22,7 @@ import { createScheduleWebhookRoutes } from './schedule-webhook.js';
 import { createTodoRoutes } from './todos.js';
 import { createTranscriptionRoutes } from './transcriptions.js';
 import { createUploadRoutes } from './uploads.js';
+import { createVoiceRoutes } from './voice.js';
 
 export function createRoutes(ctx: AppContext) {
   const app = new Hono()
@@ -45,7 +46,8 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createOarStreamRoutes(ctx))
     .route('/', createOarRuntimeRoutes(ctx))
     .route('/', createScheduleWebhookRoutes(ctx))
-    .route('/', createTranscriptionRoutes(ctx));
+    .route('/', createTranscriptionRoutes(ctx))
+    .route('/', createVoiceRoutes(ctx));
   registerArtifactRoutes(app as unknown as Hono, ctx);
   return app;
 }

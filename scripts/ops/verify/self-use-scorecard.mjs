@@ -15,13 +15,6 @@ import {
 } from '../quality/coverage-fuzz-sim.mjs';
 import { redactString } from './agent-passage.mjs';
 import {
-  DEFAULT_CODE_EXAM_HISTORY,
-  DEFAULT_EVAL_HISTORY,
-  evalSection,
-  formatEvalSection,
-  readEvalHistory,
-} from './self-use-eval-section.mjs';
-import {
   DEFAULT_CLOSE_AFTER_DAYS,
   DEFAULT_MAX_OPEN_ISSUES,
   DEFAULT_REPO,
@@ -52,7 +45,7 @@ const DEFAULT_TEAM = 'eKKX4acGL6e4fAmOb-42E';
 const DAY_MS = 86_400_000;
 const CONCURRENCY = 6;
 const USAGE =
-  'usage: node scripts/ops/verify/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--evals <history file>] [--json] [--sync-issues] [--repo <owner/name>] [--dry-run] [--max-open-issues <n>] [--close-after-days <n>]\n' +
+  'usage: node scripts/ops/verify/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--json] [--sync-issues] [--repo <owner/name>] [--dry-run] [--max-open-issues <n>] [--close-after-days <n>]\n' +
   'Dates without an offset are read in local time; pass e.g. 2026-11-30T00:00+08:00 to pin one.';
 
 function parseCli(argv) {
@@ -62,9 +55,6 @@ function parseCli(argv) {
     json: false,
     since: null,
     until: null,
-    evals: DEFAULT_EVAL_HISTORY,
-    codeExamHistory: DEFAULT_CODE_EXAM_HISTORY,
-    codeExamCases: undefined,
     soak: DEFAULT_SOAK_HISTORY,
     probe: DEFAULT_PROBE_HISTORY,
     syncIssues: false,
@@ -85,17 +75,7 @@ function parseCli(argv) {
         throw new Error(`${flag} needs a positive integer\n${USAGE}`);
       if (flag === '--max-open-issues') opts.maxOpenIssues = parsed;
       else opts.closeAfterDays = parsed;
-    } else if (flag === '--code-exam-history') {
-      const value = argv[++i];
-      if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
-      opts.codeExamHistory = value;
-    } else if (flag === '--code-exam-cases') {
-      const value = argv[++i];
-      if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
-      opts.codeExamCases = value;
-    } else if (
-      ['--since', '--until', '--target', '--team', '--evals', '--soak', '--repo'].includes(flag)
-    ) {
+    } else if (['--since', '--until', '--target', '--team', '--soak', '--repo'].includes(flag)) {
       const value = argv[++i];
       if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
       opts[flag.slice(2)] = value;
@@ -503,7 +483,6 @@ export function printHuman(s) {
   );
   console.log('6 top failures:');
   for (const f of s.topFailures) console.log(`   ${f.count}x "${f.text}" model ${f.model}`);
-  for (const line of formatEvalSection(s.acceptanceEvals)) console.log(line);
   for (const line of formatSoakSection(s.agentSoak)) console.log(line);
   if (s.productionSlos) {
     for (const line of formatProductionSloSection(s.productionSlos)) console.log(line);
@@ -544,10 +523,6 @@ async function main() {
     const baseSummary = {
       ...coreSummary,
       machineProbeSpawns,
-      acceptanceEvals: evalSection(readEvalHistory(opts.evals), undefined, {
-        casesPath: opts.codeExamCases,
-        harvestHistoryPath: opts.codeExamHistory,
-      }),
       agentSoak: soakSection(readSoakHistory(opts.soak)),
       mainPathProbe: summarizeProbeProgress(
         readProbeHistory(opts.probe).runs,

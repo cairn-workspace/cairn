@@ -131,6 +131,7 @@ describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES',
       );
     }
     expect(accountVendorOfHarnessRuntime('claude-code')).toBe('claude');
-    expect(accountVendorOfHarnessRuntime('kimi')).toBeNull();
+    expect(accountVendorOfHarnessRuntime('kimi')).toBe('kimi');
+    expect(accountVendorOfHarnessRuntime('vibe')).toBeNull();
   });
 });
