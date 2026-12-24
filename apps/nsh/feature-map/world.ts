@@ -1,6 +1,6 @@
 import type { OpenOptions, StubResponse } from "nsh/test";
 import type { Situation } from "./map";
-import { STORAGE_KEYS } from "../src/lib/storage-keys";
+import { STORAGE_KEYS } from "../src/lib/storage-keys.ts";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
