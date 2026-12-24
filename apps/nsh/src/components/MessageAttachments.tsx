@@ -622,7 +622,7 @@ export function UserBubble(props: {
               testID={props.queuedId ? `queued-send-now-${props.queuedId}` : "queued-send-now"}
               accessibilityLabel="立即发送"
               onPress={props.onSendNow}
-              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.12]"
+              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
             >
               <Text class="text-[12px] font-medium text-foreground">立即发送</Text>
             </Button>
@@ -632,7 +632,7 @@ export function UserBubble(props: {
               testID={props.queuedId ? `queued-withdraw-${props.queuedId}` : "queued-withdraw"}
               accessibilityLabel="撤回"
               onPress={props.onWithdraw}
-              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.12]"
+              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
             >
               <Text class="text-[12px] text-muted-foreground">撤回</Text>
             </Button>
