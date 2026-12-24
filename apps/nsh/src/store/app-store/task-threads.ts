@@ -11,13 +11,16 @@ import {
   sendOarInput,
   sendTodoMessage,
   stopOarSession,
+  withdrawOarInput,
 } from "../../api/cairn-client";
 import type {
   CairnArtifact,
   CairnMessage,
   CairnOarSession,
   HostConfig,
+  MessageArrival,
   OarHandoffTarget,
+  OarQueuedInput,
   OarStreamRecord,
 } from "../../api/types";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
@@ -195,8 +198,13 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
     const nextPending = prev.pendingInputs.some((p) => echoed.has(p.id))
       ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
       : prev.pendingInputs;
+    const nextSession =
+      prev.session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))
+        ? { ...prev.session, queuedInputs: prev.session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)) }
+        : prev.session;
     return {
       ...prev,
+      session: nextSession,
       records: mergeRecords(prev.records, records),
       nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
       pendingInputs: nextPending,
@@ -497,7 +505,24 @@ export async function runTaskThreadMachineHandoff(
   }
 }
 
-export async function sendTaskThreadMessage(todoId: string, raw: string): Promise<boolean> {
+function patchThreadQueued(todoId: string, sessionId: string, updater: (items: OarQueuedInput[]) => OarQueuedInput[]) {
+  patchThread(todoId, (prev) => {
+    if (!prev.session || prev.session.id !== sessionId) return prev;
+    return { ...prev, session: { ...prev.session, queuedInputs: updater(prev.session.queuedInputs ?? []) } };
+  });
+}
+
+function refreshTaskThreadSession(host: HostConfig, todoId: string, sessionId: string) {
+  void fetchOarSession(host, sessionId)
+    .then((session) => {
+      if (session && taskThreads()[todoId]?.sessionId === sessionId) {
+        patchThread(todoId, (prev) => ({ ...prev, session }));
+      }
+    })
+    .catch(() => {});
+}
+
+export async function sendTaskThreadMessage(todoId: string, raw: string, arrival?: MessageArrival): Promise<boolean> {
   const content = raw.trim();
   const host = hostConfig();
   if (!content || !host) return false;
@@ -508,12 +533,25 @@ export async function sendTaskThreadMessage(todoId: string, raw: string): Promis
     if (todo?.oarSessionId) {
       const cid = newClientMessageId();
       const sessionId = todo.oarSessionId;
+      if (arrival === "queue") {
+        patchThreadQueued(todoId, sessionId, (prev) =>
+          prev.some((q) => q.clientMessageId === cid) ? prev : [...prev, { clientMessageId: cid, text: content, at: Date.now() }],
+        );
+        try {
+          await sendOarInput(host, sessionId, content, cid, arrival);
+        } catch (err) {
+          patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
+          throw err;
+        }
+        refreshTaskThreadSession(host, todoId, sessionId);
+        return true;
+      }
       patchThread(todoId, (prev) => ({
         ...prev,
         pendingInputs: [...prev.pendingInputs, { sessionId, id: cid, text: content }],
       }));
       try {
-        await sendOarInput(host, sessionId, content, cid);
+        await sendOarInput(host, sessionId, content, cid, arrival);
       } catch (err) {
         patchThread(todoId, (prev) => ({
           ...prev,
@@ -584,10 +622,51 @@ export function reloadErroredTaskThreads(todoIds: readonly string[]): void {
   }
 }
 
+export async function sendQueuedTaskThreadInput(
+  todoId: string,
+  item: Pick<OarQueuedInput, "clientMessageId" | "text">,
+): Promise<void> {
+  const host = hostConfig();
+  const sessionId = activeTodos().find((t) => t.id === todoId)?.oarSessionId;
+  if (!host || !sessionId) return;
+  patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== item.clientMessageId));
+  patchThread(todoId, (prev) => ({
+    ...prev,
+    pendingInputs: prev.pendingInputs.some((p) => p.id === item.clientMessageId)
+      ? prev.pendingInputs
+      : [...prev.pendingInputs, { sessionId, id: item.clientMessageId, text: item.text }],
+  }));
+  try {
+    await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
+  } catch (err) {
+    patchThread(todoId, (prev) => ({
+      ...prev,
+      pendingInputs: prev.pendingInputs.filter((p) => p.id !== item.clientMessageId),
+    }));
+    showToast(`发送失败：${errorText(err)}`);
+  }
+  refreshTaskThreadSession(host, todoId, sessionId);
+}
+
+export async function withdrawQueuedTaskThreadInput(todoId: string, clientMessageId: string): Promise<void> {
+  const host = hostConfig();
+  const sessionId = activeTodos().find((t) => t.id === todoId)?.oarSessionId;
+  if (!host || !sessionId) return;
+  patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== clientMessageId));
+  try {
+    await withdrawOarInput(host, sessionId, clientMessageId);
+  } catch (err) {
+    showToast(`撤回失败：${errorText(err)}`);
+  }
+  refreshTaskThreadSession(host, todoId, sessionId);
+}
+
 export function refreshOpenTaskThreadChildren(host: HostConfig, todoIds: readonly string[]): void {
   for (const todoId of todoIds) {
-    if (taskThreads()[todoId]?.sessionId) {
+    const sid = taskThreads()[todoId]?.sessionId;
+    if (sid) {
       scheduleThreadChildrenRefresh(host, todoId);
+      refreshTaskThreadSession(host, todoId, sid);
     }
   }
 }

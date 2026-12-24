@@ -39,6 +39,7 @@ import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
+import type { MessageArrival } from "../api/types";
 import { endInView, endOffset, footUnderDock, keepsHold, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
@@ -91,8 +92,12 @@ import {
   showToast,
   sidebarLaidWidth,
   sidebarOpen,
+  sendQueuedChiefMessage,
+  sendQueuedOarInput,
   stopActiveRun,
   submitMessage,
+  withdrawQueuedChiefMessage,
+  withdrawQueuedOarInput,
   uploadDroppedUris,
   uploadPastedFiles,
   viewKeyOf,
@@ -193,10 +198,15 @@ export function ConversationPane() {
   const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(() => {
-    if (untracked(voice.active)) voice.finish();
-    else void sendDraft();
-  });
+  const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(
+    () => {
+      if (untracked(voice.active)) voice.finish();
+      else void sendDraft();
+    },
+    () => {
+      if (!untracked(voice.active)) void sendDraft("queue");
+    },
+  );
   const voice = createVoiceInput({
     editor: composer.editor,
     host: () => hostConfig(),
@@ -275,6 +285,17 @@ export function ConversationPane() {
     phaseTone(currentTodo()?.phase) === "running";
   const unechoedInputs = () =>
     pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
+  const queuedOarInputs = () => {
+    const sid = currentTodo()?.oarSessionId;
+    const session = currentOarSession();
+    return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
+  };
+  const queuedChiefIds = () => {
+    const convId = currentConversationId();
+    if (!convId) return new Set<string>();
+    const thread = bootstrapData()?.chiefThreads.find((t) => t.id === convId);
+    return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
+  };
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
 
@@ -544,7 +565,7 @@ export function ConversationPane() {
     }
   };
 
-  const sendDraft = async () => {
+  const sendDraft = async (mode?: MessageArrival) => {
     const waiting = asked();
     if (waiting && (!waiting.quick || canSend())) {
       answerWithDraft(waiting.session);
@@ -556,10 +577,11 @@ export function ConversationPane() {
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? "interrupt") : undefined;
     pinned = true;
     held = false;
     if (starting()) animateLayout("dock");
-    if (await sendAndEmpty(() => submitMessage(body))) quotedSnippet.set(null);
+    if (await sendAndEmpty(() => submitMessage(body, arrival))) quotedSnippet.set(null);
   };
 
   return (
@@ -656,6 +678,26 @@ export function ConversationPane() {
                 {(p) => (
                   <View class="items-end">
                     <UserBubble text={p().text} />
+                  </View>
+                )}
+              </Each>
+              <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
+                {(q) => (
+                  <View class="items-end">
+                    <UserBubble
+                      text={q().text}
+                      at={q().at}
+                      queued
+                      queuedId={q().clientMessageId}
+                      onSendNow={() => {
+                        const sid = currentTodo()?.oarSessionId;
+                        if (sid) void sendQueuedOarInput(sid, q());
+                      }}
+                      onWithdraw={() => {
+                        const sid = currentTodo()?.oarSessionId;
+                        if (sid) void withdrawQueuedOarInput(sid, q().clientMessageId);
+                      }}
+                    />
                   </View>
                 )}
               </Each>
@@ -775,7 +817,15 @@ export function ConversationPane() {
                         {(notice) => <RunnerOfflineNoticeCard notice={notice()} />}
                       </If>
                       <If when={isUser()}>
-                        <UserBubble text={text()} at={msg().createdAt} findKey={msg().id} />
+                        <UserBubble
+                          text={text()}
+                          at={msg().createdAt}
+                          findKey={msg().id}
+                          queued={queuedChiefIds().has(msg().id)}
+                          queuedId={msg().id}
+                          onSendNow={() => void sendQueuedChiefMessage(msg().id)}
+                          onWithdraw={() => void withdrawQueuedChiefMessage(msg().id)}
+                        />
                       </If>
                       <If when={!isUser() && workSteps().length > 0}>
                         <WorkTraceDisclosure

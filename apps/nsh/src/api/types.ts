@@ -34,7 +34,15 @@ import type {
 } from "../../../../packages/shared/src/records/stream";
 import type { PrPanelRow } from "../../../../packages/shared/src/records/thread-pr";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
+import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
+import type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
+export type { ChiefPendingMessage, MessageArrival };
+export interface OarQueuedInput {
+  clientMessageId: string;
+  text: string;
+  at: number;
+}
 export interface HostConfig {
   id: string;
   name: string;
@@ -213,6 +221,7 @@ export interface CairnChiefThread {
   projectId?: string | null;
   title?: string | null;
   activeRun?: unknown;
+  pending?: ChiefPendingMessage[];
 }
 
 export interface CairnModelChoice {
@@ -585,6 +594,7 @@ export interface CairnOarSession {
   machineId?: string | null;
   account?: CairnOarSessionAccount | null;
   runEpoch?: number;
+  queuedInputs?: OarQueuedInput[];
 }
 
 export interface AccountLoginStatus {

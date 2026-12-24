@@ -99,6 +99,23 @@ function dropEchoedInputs(records: OarStreamRecord[]) {
   const echoed = new Set(records.map((r) => r.payload?.clientMessageId));
   if (pendingInputs().some((p) => echoed.has(p.id)))
     pendingInputs.update((prev) => prev.filter((p) => !echoed.has(p.id)));
+  const session = currentOarSession();
+  if (session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))) {
+    currentOarSession.set({
+      ...session,
+      queuedInputs: session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)),
+    });
+  }
+}
+
+export function refreshCurrentOarSession(host: HostConfig) {
+  const activeSid = currentTodo()?.oarSessionId;
+  if (!activeSid || activeView().kind !== "worker") return;
+  void fetchOarSession(host, activeSid)
+    .then((session) => {
+      if (session && currentTodo()?.oarSessionId === activeSid) currentOarSession.set(session);
+    })
+    .catch(() => {});
 }
 
 function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {

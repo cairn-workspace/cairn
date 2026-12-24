@@ -329,6 +329,8 @@ export {
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
   sendTaskThreadMessage,
+  sendQueuedTaskThreadInput,
+  withdrawQueuedTaskThreadInput,
   stopTaskThreadRun,
   type TaskThreadState,
   type TaskThreadHelperView,
@@ -374,6 +376,10 @@ export {
   pickAndUploadImages,
   retryLastTurn,
   submitMessage,
+  sendQueuedChiefMessage,
+  withdrawQueuedChiefMessage,
+  sendQueuedOarInput,
+  withdrawQueuedOarInput,
   startCoordinatorDraft,
 } from "./app-store/sessions";
 export {

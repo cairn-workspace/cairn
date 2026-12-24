@@ -14,7 +14,7 @@ import {
 import { Button } from "nsh/base";
 import { HelperTrace } from "./ConversationMenus";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
-import type { CairnTodo } from "../api/types";
+import type { CairnTodo, MessageArrival } from "../api/types";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { deviceName, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { findOfflineWorkerMachine } from "../lib/machine-handoff";
@@ -42,9 +42,11 @@ import {
   reloadTaskThread,
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
+  sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
   stopTaskThreadRun,
+  withdrawQueuedTaskThreadInput,
   taskThreadOf,
 } from "../store/app-store";
 import { createComposerEditor, ComposerEditor } from "../ui/composer-editor";
@@ -200,6 +202,11 @@ export function TaskThreadTab(props: { todoId: string }) {
   const groupedOar = () => groupOarRecords(thread().records, running());
   const unechoedInputs = () =>
     thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
+  const queuedOarInputs = () => {
+    const sid = todo()?.oarSessionId;
+    const session = thread().session;
+    return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
+  };
   const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
   const visibleMessages = () => thread().messages.filter((m) => !isPureSystemNoise(m));
   const taskLivePageId = computed(() =>
@@ -267,14 +274,15 @@ export function TaskThreadTab(props: { todoId: string }) {
   });
   cleanup(() => draftManager.dispose());
 
-  const sendDraft = async () => {
+  const sendDraft = async (mode?: MessageArrival) => {
     const words = untracked(composer.text);
     if (!words.trim() || untracked(thread).sending) return;
+    const arrival: MessageArrival | undefined = running() ? (mode ?? "interrupt") : undefined;
     pinned = true;
     held = false;
     sendingWords = words;
     composer.setText("");
-    const ok = await sendTaskThreadMessage(props.todoId, words);
+    const ok = await sendTaskThreadMessage(props.todoId, words, arrival);
     sendingWords = null;
     if (ok && !untracked(composer.text)) {
       void draftManager.clear(scope);
@@ -291,6 +299,7 @@ export function TaskThreadTab(props: { todoId: string }) {
       draftManager.edit(scope, next);
     },
     mentionIcon,
+    () => void sendDraft("queue"),
   );
 
   effect(() => {
@@ -405,6 +414,20 @@ export function TaskThreadTab(props: { todoId: string }) {
                   {(p) => (
                     <View class="items-end">
                       <UserBubble text={p().text} />
+                    </View>
+                  )}
+                </Each>
+                <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
+                  {(q) => (
+                    <View class="items-end">
+                      <UserBubble
+                        text={q().text}
+                        at={q().at}
+                        queued
+                        queuedId={q().clientMessageId}
+                        onSendNow={() => void sendQueuedTaskThreadInput(props.todoId, q())}
+                        onWithdraw={() => void withdrawQueuedTaskThreadInput(props.todoId, q().clientMessageId)}
+                      />
                     </View>
                   )}
                 </Each>
