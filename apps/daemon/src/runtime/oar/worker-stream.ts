@@ -165,111 +165,56 @@ async function runReconnectingStream(options: {
 export function startOarWorkerMachineStream(
   options: OarWorkerMachineStreamOptions,
 ): OarWorkerMachineStreamHandle {
+  const {
+    client,
+    signal: outerSignal,
+    runSession,
+    adapter,
+    onError,
+    onConnected: _onConnected,
+    onDisconnected: _onDisconnected,
+    computer: customComputer,
+    log: _log,
+    sleep: _sleep,
+    initialBackoffMs: _initialBackoffMs,
+    maxBackoffMs: _maxBackoffMs,
+    onShutdown,
+    ...streamCallbacks
+  } = options;
   const dispatcher = new OarWorkerSessionDispatcher({
-    append: (input) => options.client.appendOarSessionRecords(input.sessionId, input),
-    reportStatus: (input) => options.client.reportOarSessionStatus(input.sessionId, input),
-    ...(options.client.reportOarWorkerControlResult !== undefined
+    append: (input) => client.appendOarSessionRecords(input.sessionId, input),
+    reportStatus: (input) => client.reportOarSessionStatus(input.sessionId, input),
+    ...(client.reportOarWorkerControlResult !== undefined
       ? {
           reportControlResult: (sessionId, body) =>
-            options.client.reportOarWorkerControlResult?.(sessionId, body) ?? Promise.resolve(),
+            client.reportOarWorkerControlResult?.(sessionId, body) ?? Promise.resolve(),
         }
       : {}),
-    ...(options.runSession !== undefined ? { runSession: options.runSession } : {}),
-    ...(options.adapter !== undefined ? { adapter: options.adapter } : {}),
-    ...(options.onError !== undefined ? { onError: options.onError } : {}),
+    ...(runSession !== undefined ? { runSession } : {}),
+    ...(adapter !== undefined ? { adapter } : {}),
+    ...(onError !== undefined ? { onError } : {}),
   });
   const shutdown = new AbortController();
-  const signal = AbortSignal.any([options.signal, shutdown.signal]);
-  const computerFrames = options.client.computerFrames;
+  const signal = AbortSignal.any([outerSignal, shutdown.signal]);
+  const computerFrames = client.computerFrames;
   const computer =
-    options.computer ??
+    customComputer ??
     (computerFrames === undefined
       ? undefined
       : {
           dispatch: (call: ComputerCall) =>
             rejectComputerCall({ computerFrames }, call).catch((error: unknown) => {
-              options.onError?.(error, call.stepId);
+              onError?.(error, call.stepId);
             }),
         });
   const onEvent = createOarWorkerStreamEventHandler({
+    ...streamCallbacks,
     dispatcher,
     ...(computer !== undefined ? { computer } : {}),
-    onError: (error) => options.onError?.(error, ''),
-    ...(options.onHello !== undefined ? { onHello: options.onHello } : {}),
-    ...(options.onComputerScreen !== undefined
-      ? { onComputerScreen: options.onComputerScreen }
-      : {}),
-    ...(options.onComputerClipboard !== undefined
-      ? { onComputerClipboard: options.onComputerClipboard }
-      : {}),
-    ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
-    ...(options.onBrowserFileChooserRespond !== undefined
-      ? { onBrowserFileChooserRespond: options.onBrowserFileChooserRespond }
-      : {}),
-    ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),
-    ...(options.onWorkspaceFileRead !== undefined
-      ? { onWorkspaceFileRead: options.onWorkspaceFileRead }
-      : {}),
-    ...(options.onWorkspaceFileRaw !== undefined
-      ? { onWorkspaceFileRaw: options.onWorkspaceFileRaw }
-      : {}),
-    ...(options.onWorkspaceTestMerge !== undefined
-      ? { onWorkspaceTestMerge: options.onWorkspaceTestMerge }
-      : {}),
-    ...(options.onWorkerInput !== undefined ? { onWorkerInput: options.onWorkerInput } : {}),
-    ...(options.onAccountLoginStart !== undefined
-      ? { onAccountLoginStart: options.onAccountLoginStart }
-      : {}),
-    ...(options.onAccountLoginCode !== undefined
-      ? { onAccountLoginCode: options.onAccountLoginCode }
-      : {}),
-    ...(options.onAccountLoginCancel !== undefined
-      ? { onAccountLoginCancel: options.onAccountLoginCancel }
-      : {}),
-    ...(options.onRuntimeUpdate !== undefined ? { onRuntimeUpdate: options.onRuntimeUpdate } : {}),
-    ...(options.onRuntimeCheckUpdates !== undefined
-      ? { onRuntimeCheckUpdates: options.onRuntimeCheckUpdates }
-      : {}),
-    ...(options.onRuntimeReconcile !== undefined
-      ? { onRuntimeReconcile: options.onRuntimeReconcile }
-      : {}),
-    ...(options.onCleanBrokenSymlinks !== undefined
-      ? { onCleanBrokenSymlinks: options.onCleanBrokenSymlinks }
-      : {}),
-    ...(options.onAcpAgentAdd !== undefined ? { onAcpAgentAdd: options.onAcpAgentAdd } : {}),
-    ...(options.onAcpAgentRemove !== undefined
-      ? { onAcpAgentRemove: options.onAcpAgentRemove }
-      : {}),
-    ...(options.onDesktopInstall !== undefined
-      ? { onDesktopInstall: options.onDesktopInstall }
-      : {}),
-    ...(options.onDesktopPermissionSettings !== undefined
-      ? { onDesktopPermissionSettings: options.onDesktopPermissionSettings }
-      : {}),
-    ...(options.onDesktopStartDriver !== undefined
-      ? { onDesktopStartDriver: options.onDesktopStartDriver }
-      : {}),
-    ...(options.onPtyOpen !== undefined ? { onPtyOpen: options.onPtyOpen } : {}),
-    ...(options.onPtyClose !== undefined ? { onPtyClose: options.onPtyClose } : {}),
-    ...(options.onSpeechModel !== undefined ? { onSpeechModel: options.onSpeechModel } : {}),
-    ...(options.onTranscribeOpen !== undefined
-      ? { onTranscribeOpen: options.onTranscribeOpen }
-      : {}),
-    ...(options.onModelCheck !== undefined ? { onModelCheck: options.onModelCheck } : {}),
-    ...(options.onAccountSetActive !== undefined
-      ? { onAccountSetActive: options.onAccountSetActive }
-      : {}),
-    ...(options.onAccountPatch !== undefined ? { onAccountPatch: options.onAccountPatch } : {}),
-    ...(options.onAccountOrder !== undefined ? { onAccountOrder: options.onAccountOrder } : {}),
-    ...(options.onAccountsRefresh !== undefined
-      ? { onAccountsRefresh: options.onAccountsRefresh }
-      : {}),
-    ...(options.onAccountDelete !== undefined ? { onAccountDelete: options.onAccountDelete } : {}),
-    ...(options.onAccountSync !== undefined ? { onAccountSync: options.onAccountSync } : {}),
-    ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
+    onError: (error) => onError?.(error, ''),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));
-      options.onShutdown?.();
+      onShutdown?.();
     },
   });
   const streamDone = runReconnectingStream({

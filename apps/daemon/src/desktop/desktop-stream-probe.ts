@@ -14,6 +14,7 @@ import {
   CUA_BINARY_NAME,
   CUA_DRIVER_INSTALL_COMMAND,
   CUA_DRIVER_MIN_SELF_CHECK_VERSION,
+  CUA_WINDOWS_INSTALL_COMMAND,
   createAbortError,
   cuaReleaseFor,
   DEFAULT_MAC_GRANT_TARGET,
@@ -31,6 +32,7 @@ import {
 } from './desktop-stream-types.js';
 import { probeLinuxDesktop } from './linux-desktop-install.js';
 import { MAC_SCREEN_SHARING_HOST, MAC_SCREEN_SHARING_PORT } from './mac-vnc-stream.js';
+import { resolveWindowsCuaDriverBinary } from './windows-screen-capture.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -83,6 +85,15 @@ export function resolveCuaDriverBinary(options: {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const home = options.home ?? (options.env !== undefined ? options.env.HOME : homedir());
+  if (platform === 'win32') {
+    return resolveWindowsCuaDriverBinary({
+      env,
+      ...(home !== undefined ? { home } : {}),
+      ...(options.cairnHome !== undefined ? { cairnHome: options.cairnHome } : {}),
+      ...(options.hasBinary !== undefined ? { hasBinary: options.hasBinary } : {}),
+    });
+  }
+
   const explicit = env.CUA_DRIVER_BINARY ?? env.CUA_DRIVER_PATH;
   if (explicit !== undefined && explicit !== '') {
     return isExecutable(explicit) ? explicit : null;
@@ -447,7 +458,7 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
   const platform = deps.platform ?? process.platform;
   const arch = deps.arch ?? process.arch;
   const env = deps.env ?? process.env;
-  if (platform !== 'linux' && platform !== 'darwin') {
+  if (platform !== 'linux' && platform !== 'darwin' && platform !== 'win32') {
     return { ready: false, reason: 'unsupported-platform' };
   }
 
@@ -463,6 +474,19 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
           ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
           ...(deps.darwinAppDirs !== undefined ? { darwinAppDirs: deps.darwinAppDirs } : {}),
         });
+
+  if (platform === 'win32') {
+    if (cuaBin === null) {
+      return {
+        ready: false,
+        reason: 'not-installed',
+        detail: 'cua-driver.exe is not installed on this Windows computer',
+        nextStep: 'install',
+        install: { auto: autoSupported, command: CUA_WINDOWS_INSTALL_COMMAND },
+      };
+    }
+    return { ready: true, nextStep: null };
+  }
 
   if (platform === 'darwin') {
     const lockFields =

@@ -28,18 +28,22 @@ export type ScreenStreamFallbackReason =
   | 'platform_unsupported'
   | 'screencapturekit_unavailable'
   | 'screen_recording_permission_missing'
-  | 'viewer_webcodecs_unavailable';
+  | 'viewer_webcodecs_unavailable'
+  | 'windows_capture_unavailable';
 
 export interface ScreenStreamCapabilities {
   platform: string;
   screencapturekitAvailable: boolean;
   screenRecordingGranted: boolean;
   viewerSupportsWebCodecs: boolean;
+  dxgiAvailable?: boolean;
+  wgcAvailable?: boolean;
+  cuaDriverAvailable?: boolean;
 }
 
 export interface ScreenStreamModeSelection {
-  pictureBackend: 'screencapturekit' | 'vnc';
-  inputBackend: 'vnc';
+  pictureBackend: 'screencapturekit' | 'dxgi' | 'wgc' | 'vnc';
+  inputBackend: 'vnc' | 'cua-driver' | 'send-input';
   codec: 'h264' | 'rfb';
   fallbackReason?: ScreenStreamFallbackReason;
 }
@@ -140,6 +144,29 @@ export function decodeScreenVideoFrame(bytes: Uint8Array): DecodedScreenVideoFra
 }
 
 export function selectScreenStreamMode(caps: ScreenStreamCapabilities): ScreenStreamModeSelection {
+  if (caps.platform === 'win32') {
+    const inputBackend = caps.cuaDriverAvailable === false ? 'send-input' : 'cua-driver';
+    if (!caps.viewerSupportsWebCodecs) {
+      return {
+        pictureBackend: 'vnc',
+        inputBackend,
+        codec: 'rfb',
+        fallbackReason: 'viewer_webcodecs_unavailable',
+      };
+    }
+    if (caps.dxgiAvailable === true) {
+      return { pictureBackend: 'dxgi', inputBackend, codec: 'h264' };
+    }
+    if (caps.wgcAvailable === true) {
+      return { pictureBackend: 'wgc', inputBackend, codec: 'h264' };
+    }
+    return {
+      pictureBackend: 'vnc',
+      inputBackend,
+      codec: 'rfb',
+      fallbackReason: 'windows_capture_unavailable',
+    };
+  }
   if (caps.platform !== 'darwin') {
     return {
       pictureBackend: 'vnc',

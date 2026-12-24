@@ -19,7 +19,7 @@ import { extractMessageText } from "../../lib/format";
 import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
-import { loadConversationModel } from "./models";
+import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
@@ -206,6 +206,7 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
   bootstrapData.set(data);
+  if (!data || activeView().kind === "coordinator") syncModelChoiceFromBootstrap(data, activeView());
   if (!data) selfMachineId.set(null);
   else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
   if (data) syncOpenTaskThreads(openTaskTabIds());
@@ -891,39 +892,45 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
   await connect(chosen);
 }
 
+async function loadCachedSnapshot(key: string, url: string) {
+  const [cached, savedView] = await Promise.all([readCachedBootstrap(key, url), readSavedActiveView(key)]);
+  if (!cached || bootstrapData()) return null;
+  return { cached, nextView: activeViewTouched ? activeView() : reconcileActiveView(savedView, cached) };
+}
+
+function applyCachedSnapshot(cached: NonNullable<ReturnType<typeof bootstrapData>>, nextView: ReturnType<typeof activeView>) {
+  if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
+  setWorkspaceData(cached, { syncConversation: false });
+  syncModelChoiceFromBootstrap(cached, nextView);
+}
+
 async function hydrateCachedWorkspace(found: HostConfig) {
   if (bootstrapData()) return;
-  const key = hostCacheKey(found);
-  const [cached, savedView] = await Promise.all([
-    readCachedBootstrap(key, found.url),
-    readSavedActiveView(key),
-  ]);
-  if (!cached || bootstrapData()) return;
-  const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
+  const snap = await loadCachedSnapshot(hostCacheKey(found), found.url);
+  if (!snap) return;
+  const { cached, nextView } = snap;
   batch(() => {
-    if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
-    setWorkspaceData(cached, { syncConversation: false });
-    if (!selectedMachineId()) {
-      const firstOnline = cached.machines.find((m) => m.online) ?? cached.machines[0];
-      if (firstOnline) selectedMachineId.set(firstOnline.id);
-    }
+    applyCachedSnapshot(cached, nextView);
+    const firstMachine = !selectedMachineId() ? (cached.machines.find((m) => m.online) ?? cached.machines[0]) : null;
+    if (firstMachine) selectedMachineId.set(firstMachine.id);
     if (Object.keys(foldedProjects()).length === 0) {
-      const initial: Record<string, boolean> = {};
-      cached.projects.forEach((p, idx) => {
-        if (idx > 0) initial[p.id] = true;
-      });
-      foldedProjects.set(initial);
+      foldedProjects.set(Object.fromEntries(cached.projects.slice(1).map((p) => [p.id, true])));
     }
   });
+  if (nextView.kind === "worker") return;
   const convId = currentConversationId();
-  if (convId && nextView.kind !== "worker") {
-    const cachedMsgs = await readCachedMessages(convId);
-    if (cachedMsgs && sameView(activeView(), nextView) && !shownConversation) {
-      messages.set(cachedMsgs);
-      messagesLoading.set(false);
-      shownConversation = convId;
-    }
+  if (!convId) {
+    messages.set([]);
+    messagesLoading.set(false);
+    return;
   }
+  const cachedMsgs = await readCachedMessages(convId);
+  if (!sameView(activeView(), nextView) || shownConversation) return;
+  if (cachedMsgs) {
+    messages.set(cachedMsgs);
+    shownConversation = convId;
+  }
+  messagesLoading.set(!cachedMsgs);
 }
 
 async function connect(chosen?: HostConfig) {
@@ -951,16 +958,9 @@ async function connect(chosen?: HostConfig) {
     const host = cfg;
     const cacheKey = hostCacheKey(host);
     if (!bootstrapData()) {
-      const [cached, savedView] = await Promise.all([
-        readCachedBootstrap(cacheKey, host.url),
-        readSavedActiveView(cacheKey),
-      ]);
-      if (cached && !bootstrapData()) {
-        const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
-        batch(() => {
-          if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
-          setWorkspaceData(cached, { syncConversation: false });
-        });
+      const snap = await loadCachedSnapshot(cacheKey, host.url);
+      if (snap) {
+        batch(() => applyCachedSnapshot(snap.cached, snap.nextView));
         void loadCurrentMessages();
       }
     }

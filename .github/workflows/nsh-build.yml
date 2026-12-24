@@ -531,6 +531,16 @@ jobs:
           grep -q '"macos-x86_64"' dist/nsh-manifest/latest.json
           grep -q '"windows-x86_64"' dist/nsh-manifest/latest.json
           test -s dist/nsh-manifest/latest.json.sig
+          MIRROR_BASE_URL="${NSH_UPDATE_MIRROR_BASE_URL:-https://dl.cairne.org}"
+          MIRROR_BASE_URL="${MIRROR_BASE_URL%/}"
+          nsh update-manifest "$@" \
+            --entry apps/nsh \
+            --key "$KEY_FILE" \
+            --notes "$NOTES_FILE" \
+            --base-url "${MIRROR_BASE_URL}/${RELEASE_TAG}" \
+            --out dist/nsh-manifest-r2
+          test -s dist/nsh-manifest-r2/latest.json
+          test -s dist/nsh-manifest-r2/latest.json.sig
 
       - name: Upload updater manifest artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -591,3 +601,25 @@ jobs:
             --manifest dist/nsh-manifest/latest.json \
             --pin "$BUILD_VERSION" \
             --keep 2
+
+      - name: Mirror signed release assets to Cloudflare R2
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish_release != false }}
+        env:
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_BUCKET:-}" ] || [ -z "${R2_ENDPOINT:-}" ] || [ -z "${AWS_ACCESS_KEY_ID:-}" ] || [ -z "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+            echo "Cloudflare R2 mirror secrets not configured; skipping R2 mirror upload."
+            exit 0
+          fi
+          node scripts/ops/release/mirror-nsh-r2.mjs \
+            --bucket "$R2_BUCKET" \
+            --endpoint "$R2_ENDPOINT" \
+            --tag "$RELEASE_TAG" \
+            --release-dir dist/nsh-release \
+            --manifest-dir dist/nsh-manifest-r2

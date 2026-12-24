@@ -25,6 +25,7 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
+import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
@@ -504,7 +505,7 @@ function App() {
         defaultSize={{ width: 1280, height: 820 }}
         minSize={{ width: 920, height: 600 }}
         backdrop={isMac ? "sidebar" : "none"}
-        titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
+        titleBar={desktopWindowTitleBar(platform.os)}
       >
         <Workspace />
       </Window>

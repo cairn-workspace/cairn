@@ -41,7 +41,7 @@ function serviceOf(overrides: Partial<Parameters<typeof createMachineToolService
 }
 
 describe('machine tool service (agent-browser + cua-driver unified tools)', () => {
-  test('lists browser tools alongside cua-driver desktop tools and never exposes bring_to_front or move_cursor', () => {
+  test('lists browser tools alongside cua-driver desktop tools, exposes bring_to_front, and never exposes move_cursor', () => {
     const ready = serviceOf().service.list();
     const names = ready.map((tool) => tool.name);
     expect(names).toEqual(
@@ -68,7 +68,7 @@ describe('machine tool service (agent-browser + cua-driver unified tools)', () =
         'stop_recording',
       ]),
     );
-    expect(names).not.toContain('bring_to_front');
+    expect(names).toContain('bring_to_front');
     expect(names).not.toContain('move_cursor');
     expect(ready.every((tool) => tool.ready)).toBe(true);
 

@@ -1,3 +1,4 @@
+export { desktopWindowTitleBar } from "./window-title-bar";
 import { type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { Icon } from "./icons";

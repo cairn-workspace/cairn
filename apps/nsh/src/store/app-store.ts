@@ -180,6 +180,7 @@ export {
   recentModels,
   loadRecentModels,
   pickableModelGroups,
+  syncModelChoiceFromBootstrap,
   modelSwitchMarks,
   chooseConversationModel,
   chooseThinkingLevel,
