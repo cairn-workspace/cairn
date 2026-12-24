@@ -1,7 +1,7 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const CHANNEL_CONFIG = {
@@ -165,7 +165,8 @@ export function renderFallbackNotes({ channel, version, sha, repo, prs }) {
     parts.push('- Maintenance rebuild with no user-facing changes.');
   } else {
     if (g.new.length) parts.push('', '### New', formatBulletList(g.new, cfg.maxPerCategory));
-    if (g.improved.length) parts.push('', '### Improved', formatBulletList(g.improved, cfg.maxPerCategory));
+    if (g.improved.length)
+      parts.push('', '### Improved', formatBulletList(g.improved, cfg.maxPerCategory));
     if (g.fixed.length) parts.push('', '### Fixed', formatBulletList(g.fixed, cfg.maxPerCategory));
   }
 
@@ -174,7 +175,8 @@ export function renderFallbackNotes({ channel, version, sha, repo, prs }) {
     parts.push('- 例行维护构建，无面向用户的行为变更。');
   } else {
     if (g.new.length) parts.push('', '### 新增', formatBulletList(g.new, cfg.maxPerCategory));
-    if (g.improved.length) parts.push('', '### 优化', formatBulletList(g.improved, cfg.maxPerCategory));
+    if (g.improved.length)
+      parts.push('', '### 优化', formatBulletList(g.improved, cfg.maxPerCategory));
     if (g.fixed.length) parts.push('', '### 修复', formatBulletList(g.fixed, cfg.maxPerCategory));
   }
 
@@ -190,13 +192,23 @@ export function renderFallbackNotes({ channel, version, sha, repo, prs }) {
   return { markdown: `${parts.join('\n').trim()}\n`, summary };
 }
 
-export async function generateWithAi({ channel, version, sha, repo, prs, fetchImpl = fetch, token, model }) {
+export async function generateWithAi({
+  channel,
+  version,
+  sha,
+  repo,
+  prs,
+  fetchImpl = fetch,
+  token,
+  model,
+}) {
   const cfg = CHANNEL_CONFIG[channel];
   const g = groupPrs(prs);
   const userPrs = [...g.new, ...g.improved, ...g.fixed];
   if (!token || userPrs.length === 0) return null;
 
-  const endpoint = process.env.RELEASE_NOTES_AI_URL || 'https://models.github.ai/inference/chat/completions';
+  const endpoint =
+    process.env.RELEASE_NOTES_AI_URL || 'https://models.github.ai/inference/chat/completions';
   const modelId = model || process.env.RELEASE_NOTES_AI_MODEL || 'openai/gpt-4.1-mini';
   const systemPrompt = [
     'You write Raycast-style bilingual (English and Simplified Chinese) GitHub Release Notes for Cairn, a native desktop workspace for coding agents.',
@@ -242,7 +254,7 @@ export async function generateWithAi({ channel, version, sha, repo, prs, fetchIm
   }
   const data = await res.json();
   const content = data?.choices?.[0]?.message?.content?.trim();
-  if (!content || !content.includes('## English') || !content.includes('## 中文')) {
+  if (!content?.includes('## English') || !content.includes('## 中文')) {
     throw new Error('AI release notes response missing required bilingual sections');
   }
 
@@ -270,7 +282,18 @@ function loadPrsFromGitHub({ repo, limit = 25 }) {
   try {
     const raw = execFileSync(
       'gh',
-      ['pr', 'list', '--repo', repo, '--state', 'merged', '--limit', String(limit), '--json', 'number,title,mergedAt,labels'],
+      [
+        'pr',
+        'list',
+        '--repo',
+        repo,
+        '--state',
+        'merged',
+        '--limit',
+        String(limit),
+        '--json',
+        'number,title,mergedAt,labels',
+      ],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     );
     return JSON.parse(raw);
@@ -281,13 +304,29 @@ function loadPrsFromGitHub({ repo, limit = 25 }) {
 
 export async function generateReleaseNotes(options) {
   const { channel, version, sha, repo, prs = [], noAi = false, fetchImpl = fetch, token } = options;
-  const aiToken = noAi ? '' : token ?? process.env.RELEASE_NOTES_API_KEY ?? process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? '';
+  const aiToken = noAi
+    ? ''
+    : (token ??
+      process.env.RELEASE_NOTES_API_KEY ??
+      process.env.GH_TOKEN ??
+      process.env.GITHUB_TOKEN ??
+      '');
   if (aiToken) {
     try {
-      const aiResult = await generateWithAi({ channel, version, sha, repo, prs, fetchImpl, token: aiToken });
+      const aiResult = await generateWithAi({
+        channel,
+        version,
+        sha,
+        repo,
+        prs,
+        fetchImpl,
+        token: aiToken,
+      });
       if (aiResult) return { ...aiResult, mode: 'ai' };
     } catch (err) {
-      console.warn(`[generate-release-notes] AI unavailable, using deterministic fallback: ${err.message}`);
+      console.warn(
+        `[generate-release-notes] AI unavailable, using deterministic fallback: ${err.message}`,
+      );
     }
   }
   return { ...renderFallbackNotes({ channel, version, sha, repo, prs }), mode: 'fallback' };
@@ -309,7 +348,9 @@ async function main() {
     fs.mkdirSync(path.dirname(path.resolve(args.summaryOut)), { recursive: true });
     fs.writeFileSync(path.resolve(args.summaryOut), `${result.summary}\n`);
   }
-  console.error(`[generate-release-notes] channel=${args.channel} mode=${result.mode} prs=${prs.length}`);
+  console.error(
+    `[generate-release-notes] channel=${args.channel} mode=${result.mode} prs=${prs.length}`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

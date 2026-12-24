@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { classifyPr, generateReleaseNotes, renderFallbackNotes } from './generate-release-notes.mjs';
+import {
+  classifyPr,
+  generateReleaseNotes,
+  renderFallbackNotes,
+} from './generate-release-notes.mjs';
 
 const SAMPLE_PRS = [
   { number: 6581, title: 'feat(install): ship cairne.org/install.sh and Homebrew Cask template' },
-  { number: 6577, title: 'fix(conversation): interrupt and queue reach the server from an open conversation' },
+  {
+    number: 6577,
+    title: 'fix(conversation): interrupt and queue reach the server from an open conversation',
+  },
   { number: 6572, title: 'feat(nsh): add smooth update progress, entrance motion, and retry UX' },
   { number: 6568, title: 'chore(verify): verification scripts run without the web app (#6047)' },
   { number: 6564, title: 'chore(release): prune rolling nsh release assets (#6064)' },
@@ -31,14 +38,29 @@ describe('generate-release-notes', () => {
     assert.match(out.markdown, /## 中文说明/);
     assert.match(out.markdown, /### New/);
     assert.match(out.markdown, /### Fixed/);
-    assert.match(out.markdown, /<details>\n<summary>Internal & Maintenance \/ 内部与维护 \(3\)<\/summary>/);
+    assert.match(
+      out.markdown,
+      /<details>\n<summary>Internal & Maintenance \/ 内部与维护 \(3\)<\/summary>/,
+    );
     assert.match(out.markdown, /Recommended \/ 推荐/);
     assert.doesNotMatch(out.markdown, /Fastest|最快/);
   });
 
   it('distinguishes canary, preview, and stable channel intros', () => {
-    const canary = renderFallbackNotes({ channel: 'canary', version: '0.1.1', sha: 'abcdef1', repo: 'cairn-workspace/cairn', prs: SAMPLE_PRS });
-    const stable = renderFallbackNotes({ channel: 'stable', version: '1.0.0', sha: 'abcdef1', repo: 'cairn-workspace/cairn', prs: SAMPLE_PRS });
+    const canary = renderFallbackNotes({
+      channel: 'canary',
+      version: '0.1.1',
+      sha: 'abcdef1',
+      repo: 'cairn-workspace/cairn',
+      prs: SAMPLE_PRS,
+    });
+    const stable = renderFallbackNotes({
+      channel: 'stable',
+      version: '1.0.0',
+      sha: 'abcdef1',
+      repo: 'cairn-workspace/cairn',
+      prs: SAMPLE_PRS,
+    });
     assert.match(canary.markdown, /Cairn Canary 0\.1\.1/);
     assert.match(stable.markdown, /Cairn Stable 1\.0\.0/);
     assert.match(stable.markdown, /正式版汇总/);
@@ -54,7 +76,8 @@ describe('generate-release-notes', () => {
           choices: [
             {
               message: {
-                content: '## English\n### New\n- One-line install via `cairne.org/install.sh` (#6581)\n\n## 中文说明\n### 新增\n- 支持通过 `cairne.org/install.sh` 一行安装 (#6581)',
+                content:
+                  '## English\n### New\n- One-line install via `cairne.org/install.sh` (#6581)\n\n## 中文说明\n### 新增\n- 支持通过 `cairne.org/install.sh` 一行安装 (#6581)',
               },
             },
           ],
