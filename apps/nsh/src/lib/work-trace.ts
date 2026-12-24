@@ -1,5 +1,5 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
-import { GIT_RECEIPT_STREAM_TYPE, gitReceiptOfStreamPayload } from "../../../../packages/shared/src/records/stream";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
@@ -13,6 +13,8 @@ import { questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
+import { describeTool, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
+export { describeTool, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
@@ -29,7 +31,7 @@ export interface WorkStep {
   startedAt?: number;
   durationMs?: number;
   underway?: boolean;
-  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe" | "sparkles";
+  icon: WorkStepIcon;
 }
 export interface StepTokenUsage {
   input: number;
@@ -161,83 +163,6 @@ function askedInput(a: Data): string | undefined {
     .join("\n\n");
 }
 
-export function describeTool(name: string): [string, WorkStep["icon"]] {
-  switch (name.toLowerCase()) {
-    case "bash":
-    case "shell":
-    case "run_command":
-    case "exec_command":
-      return ["Run Command", "terminal"];
-    case "grep":
-    case "rg":
-    case "search":
-    case "grep_search":
-    case "codebase_search":
-      return ["Search", "search"];
-    case "glob":
-    case "find":
-    case "find_by_name":
-    case "list_dir":
-    case "ls":
-      return ["Find Files", "search"];
-    case "read":
-    case "read_file":
-    case "view_file":
-    case "read_repo_file":
-      return ["Read", "file"];
-    case "write":
-    case "write_file":
-    case "write_to_file":
-    case "create_file":
-      return ["Write", "file"];
-    case "edit":
-    case "apply_patch":
-    case "edit_file":
-    case "multiedit":
-    case "multi_edit":
-    case "replace_file_content":
-    case "multi_replace_file_content":
-      return ["Edit", "file"];
-    case "webfetch":
-    case "web_fetch":
-    case "read_url_content":
-      return ["Open Web Page", "globe"];
-    case "websearch":
-    case "web_search":
-    case "search_web":
-      return ["Search the Web", "globe"];
-    case "ask_user":
-    case "askuserquestion":
-      return ["Ask a Question", "message"];
-    case "request_secret":
-      return ["Request a Key", "message"];
-    case "request_approval":
-      return ["Request Approval", "message"];
-    case "inspect_task":
-      return ["Inspect Task", "git-branch"];
-    case "list_tasks":
-    case "list_todos":
-      return ["List Tasks", "git-branch"];
-    case "toolsearch":
-    case "tool_search":
-    case "mcp_search_tools":
-      return ["Find Tools", "search"];
-    case "archive_tasks":
-      return ["Archive Tasks", "git-branch"];
-    case "memory_search":
-      return ["Search Memory", "search"];
-    case "attach_file":
-      return ["Attach File", "file"];
-    case "dispatch_task":
-      return ["Dispatch Worker", "git-branch"];
-    case "call_helper":
-      return ["Call Helper", "git-branch"];
-    case "wait_helpers":
-      return ["Wait for Helpers", "git-branch"];
-    default:
-      return [name || "Tool", name.startsWith("git") ? "git-branch" : "plug"];
-  }
-}
 const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
 
 function tool(
@@ -783,14 +708,4 @@ export type ChildSession = {
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
-}
-
-export function taskCheckoutBranch(records: OarStreamRecord[]): string | null {
-  for (const rec of records) {
-    if (rec.kind !== "tool") continue;
-    const receipt = gitReceiptOfStreamPayload(rec.payload);
-    const branch = receipt?.branch?.trim();
-    if (branch) return branch;
-  }
-  return null;
 }
