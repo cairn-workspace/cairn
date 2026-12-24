@@ -314,7 +314,7 @@ export function ModelPickerControl(props: {
         </If>
         <View class="flex-row" style={{ height: listHeight() }}>
           <View class="border-r-[0.5px] border-line shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
-            <AppScroll fadeEdges class="flex-1" contentClass="p-2">
+            <AppScroll class="flex-1" contentClass="p-2">
               <If when={favorites().length > 0}>
                 <OptionRow
                   testID="provider-tab-favorites"
@@ -358,7 +358,7 @@ export function ModelPickerControl(props: {
               </Each>
             </AppScroll>
           </View>
-          <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
+          <AppScroll class="flex-1 min-w-0" contentClass="p-2 pt-1">
             <OptionHeading label={rightTitle()} />
             <If when={rightModels().length === 0}>
               <Text class="px-3 py-8 text-center text-body text-muted-foreground">没有匹配的模型</Text>

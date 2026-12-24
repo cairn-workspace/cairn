@@ -294,6 +294,7 @@ export function ConversationPane() {
       const text = last?.role === "assistant" ? extractMessageText(visibleReply(last.content)).trim() : "";
       return last && text ? { id: last.id, text } : null;
     },
+    writing: liveStreamText,
     question,
     keepBack: secret.keepBack,
     roomy: starting,

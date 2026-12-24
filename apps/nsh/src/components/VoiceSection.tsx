@@ -217,7 +217,7 @@ export function VoiceSection() {
         </EngineRow>
       </SettingsGroup>
 
-      <SettingsGroup title="快捷键">
+      <SettingsGroup title="听写">
         <SettingsRow
           label="触发方式"
           description="按住说话，松开结束；或点一下开始，再点一下停止"
@@ -237,6 +237,14 @@ export function VoiceSection() {
               }
             />
           </View>
+        </SettingsRow>
+        <SettingsRow label="提示音" description="开始和结束听写、语音对话时各响一声">
+          <ToggleSwitch
+            testID="voice-sounds-toggle"
+            accessibilityLabel="提示音"
+            checked={prefs().sounds}
+            onChange={(sounds) => updateVoicePrefs({ sounds })}
+          />
         </SettingsRow>
       </SettingsGroup>
 

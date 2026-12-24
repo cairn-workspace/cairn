@@ -7,7 +7,6 @@ import { KeyCaps } from "./key-cap";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
-import { footMask } from "./scroll-edge";
 import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
@@ -242,18 +241,14 @@ const SHEET_INSET = 20;
 const ACTIONS_HEIGHT = 30 + SHEET_INSET;
 
 function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
-  const content = signal(0);
-  const offset = signal(0);
-  const below = () => Math.max(0, content() - props.height - offset());
   return (
     <View style={{ height: props.height, marginBottom: -SHEET_INSET }}>
       <AppScroll
         testID={`${props.testID}-list`}
         class="flex-1"
-        style={{ maskImage: footMask(below(), ACTIONS_HEIGHT) }}
-        onScroll={(e) => offset.set(e.offset.y)}
+        foot={ACTIONS_HEIGHT}
       >
-        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }} onLayout={(e) => content.set(e.bounds.size.height)}>
+        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }}>
           {props.children}
         </View>
       </AppScroll>

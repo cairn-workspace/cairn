@@ -561,7 +561,7 @@ export function UsageSection() {
             {breakdown() === "conversations" ? "只含 Cairn 里的会话，过去一年" : breakdown() === "machines" ? `只含 Cairn 之外，${shownRange().title}` : shownRange().title}
           </Text>
         </View>
-        <AppScroll fadeEdges style={{ height: 300 }}>
+        <AppScroll style={{ height: 300 }}>
           <If when={firstLoad()}>
             <SkeletonRows label="正在读取用量" />
           </If>

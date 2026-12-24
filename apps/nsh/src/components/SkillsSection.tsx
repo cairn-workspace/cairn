@@ -208,7 +208,7 @@ export function SkillsSection() {
         onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}
         onClose={() => reading.set(null)}
       >
-        <AppScroll fadeEdges class="h-[360px] rounded-card bg-card" contentClass="p-3.5">
+        <AppScroll class="h-[360px] rounded-card bg-card" contentClass="p-3.5">
           <Text class="font-mono text-note leading-[18px] text-foreground" style={{ userSelect: "text" }}>
             {reading()?.text ?? ""}
           </Text>

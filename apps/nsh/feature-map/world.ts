@@ -571,7 +571,7 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
     modules: MICROPHONE,
     network: { "POST *api/teams/team-demo/transcriptions/session": { status: 503, body: { error: "No online runner supports voice transcription", code: "no_capable_runner", fallback: "system-speech" } } },
   },
-  "system-speech": { modules: MICROPHONE, storage: { "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }) } },
+  "system-speech": { modules: MICROPHONE, storage: { "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both" }) } },
   "nothing-connected": {
     network: {
       "GET *api/teams/team-demo/mcp-connectors/composio": ok({ configured: false }),

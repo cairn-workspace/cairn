@@ -1,104 +1,81 @@
 import { cleanup, computed, createMotion, effect, type JSX, keymap, reduceMotion, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
 import { voicePrefs } from "../lib/voice-prefs";
 import { BAR_MS, type HeardLevel, type VoiceFallbackPrompt, voiceEngineItems, type VoiceInput } from "../lib/voice-input";
 import type { VoiceConversation } from "../lib/voice-conversation";
 import { bootstrapData, openNativeMenu, openSettings } from "../store/app-store";
-import { ComposerMark, Icon } from "../ui/icons";
-import { Spinner } from "../ui/loading";
-import { NativeTooltip } from "../ui/native-tooltip";
+import { Icon } from "../ui/icons";
 import { CARD_ROW } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
-import { FILL } from "../ui/surface-tokens";
+import { type RoundAction, RoundButton } from "../ui/round-button";
+import { TALK_GLOW } from "../ui/surface-tokens";
 import { traceText } from "./WorkTrace";
 
 const HOLD_THRESHOLD_MS = 300;
 const BAR_MAX_HEIGHT = 20;
 
-export function VoiceButton(props: { testID: string; voice: VoiceInput }) {
+export function DictateButton(props: { testID: string; voice: VoiceInput }) {
   let pressDownAt = 0;
-  let holdStarted = false;
+  let held = false;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
-
   const clearHold = () => {
-    if (holdTimer !== undefined) {
-      clearTimeout(holdTimer);
-      holdTimer = undefined;
-    }
+    clearTimeout(holdTimer);
+    holdTimer = undefined;
   };
-
   cleanup(clearHold);
 
-  const openEngineMenu = () => {
-    openNativeMenu([
-      ...voiceEngineItems(bootstrapData()?.machines ?? []),
-      null,
-      { label: "语音输入设置…", onSelect: () => openSettings("voice") },
-    ]);
-  };
-
-  const handleMouseDown = () => {
-    const mode = untracked(voicePrefs).triggerMode;
-    if (mode === "click") return;
+  const holds = () => untracked(voicePrefs).triggerMode !== "click";
+  const pressDown = () => {
+    held = false;
+    if (!holds() || untracked(props.voice.active)) return;
     pressDownAt = Date.now();
-    holdStarted = false;
     clearHold();
     holdTimer = setTimeout(() => {
       holdTimer = undefined;
-      if (!untracked(props.voice.active)) {
-        holdStarted = true;
-        props.voice.start();
-      }
+      props.voice.start();
     }, HOLD_THRESHOLD_MS);
   };
-
-  const handleMouseUp = () => {
-    const mode = untracked(voicePrefs).triggerMode;
-    if (mode === "click") return;
-    const heldMs = pressDownAt > 0 ? Date.now() - pressDownAt : 0;
+  const pressUp = () => {
+    if (pressDownAt === 0) return;
+    held = Date.now() - pressDownAt >= HOLD_THRESHOLD_MS;
     pressDownAt = 0;
     clearHold();
-    if (holdStarted || heldMs >= HOLD_THRESHOLD_MS) {
-      holdStarted = false;
-      if (untracked(props.voice.active)) props.voice.finish();
-    }
+    if (held && untracked(props.voice.active)) props.voice.finish();
   };
-
-  const handlePress = () => {
-    const mode = untracked(voicePrefs).triggerMode;
-    if (mode === "hold") return;
-    if (holdStarted) {
-      holdStarted = false;
+  const press = () => {
+    if (held) {
+      held = false;
       return;
     }
-    props.voice.start();
+    if (untracked(props.voice.active)) props.voice.finish();
+    else if (untracked(voicePrefs).triggerMode !== "hold") props.voice.start();
+  };
+  const action = (): RoundAction => {
+    if (!props.voice.active()) return { id: props.testID, label: "语音输入", mark: "dictate", onPress: press };
+    const finishing = props.voice.phase() === "finishing";
+    return {
+      id: "voice-done",
+      label: finishing ? "正在整理" : "停止并保留文字",
+      mark: finishing ? "busy" : "stop",
+      disabled: finishing,
+      keys: ["↩"],
+      onPress: press,
+    };
   };
 
   return (
-    <NativeTooltip
-      content={
-        <View class="gap-0.5 py-0.5">
-          <Text class="text-note font-medium leading-[17px] text-popover-foreground">
-            点击听写，或按住说话
-          </Text>
-          <Text class="text-note leading-[16px] text-muted-foreground">
-            右键切换识别引擎
-          </Text>
-        </View>
+    <RoundButton
+      action={action()}
+      tooltip={props.voice.active() ? undefined : "点击听写，按住说话，右键换引擎"}
+      onPressDown={pressDown}
+      onPressUp={pressUp}
+      onContextMenu={() =>
+        openNativeMenu([
+          ...voiceEngineItems(bootstrapData()?.machines ?? []),
+          null,
+          { label: "语音输入设置…", onSelect: () => openSettings("voice") },
+        ])
       }
-    >
-      <Button
-        testID={props.testID}
-        accessibilityLabel="语音输入"
-        onPressDown={handleMouseDown}
-        onPressUp={handleMouseUp}
-        onPress={handlePress}
-        onContextMenu={openEngineMenu}
-        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
-      >
-        <ComposerMark name="dictate" tone="muted" />
-      </Button>
-    </NativeTooltip>
+    />
   );
 }
 
@@ -178,143 +155,140 @@ function Waveform(props: { heard: readonly HeardLevel[]; moving: boolean }) {
   );
 }
 
-function VoiceRow(props: { testID: string; open: boolean; onClosed: () => void; children?: JSX.Element }) {
-  const fade = createMotion({ initial: { opacity: 0 } });
-  effect(() => {
-    const open = props.open;
-    void fade
-      .play({ keyframes: { opacity: [open ? 1 : 0] }, duration: open ? 200 : 140, easing: "easeOut" })
-      .then(({ finished }) => {
-        if (finished && !open) props.onClosed();
-      });
-  });
+const TALK_BARS = [0.3, 0.6, 1, 0.6, 0.3] as const;
+
+function TalkBars(props: { speaking: boolean }) {
   return (
-    <View
-      testID={props.open ? props.testID : `${props.testID}-leaving`}
-      style={{ opacity: fade.opacity, pointerEvents: props.open ? "auto" : "none" }}
-      class="absolute inset-0 flex-row items-center gap-2"
-    >
-      {props.children}
+    <View testID="talk-bars" accessibilityElementsHidden class="h-5 shrink-0 flex-row items-center gap-[2px]">
+      <Each of={TALK_BARS} key={(_, index) => index}>
+        {(size, index) => <TalkBar height={size() * BAR_MAX_HEIGHT} delay={index() * 110} speaking={props.speaking} />}
+      </Each>
     </View>
   );
 }
 
-function LeaveVoice(props: { testID: string; label: string; onPress: () => void }) {
-  return (
-    <NativeTooltip text={props.label} keys={["Esc"]}>
-      <Button
-        testID={props.testID}
-        accessibilityLabel={props.label}
-        onPress={props.onPress}
-        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
-      >
-        <Icon name="close" size={18} />
-      </Button>
-    </NativeTooltip>
-  );
-}
-
-function FilledAction(props: { testID: string; label: string; disabled?: boolean; onPress: () => void; children?: JSX.Element }) {
-  return (
-    <NativeTooltip text={props.label}>
-      <Button
-        testID={props.testID}
-        accessibilityLabel={props.label}
-        disabled={props.disabled}
-        onPress={props.onPress}
-        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary active:bg-primary/75 ${props.disabled ? "opacity-40" : ""}`}
-      >
-        {props.children}
-      </Button>
-    </NativeTooltip>
-  );
-}
-
-export function TalkButton(props: { testID: string; onPress: () => void }) {
-  return (
-    <FilledAction testID={props.testID} label={traceText().voiceStart} onPress={props.onPress}>
-      <ComposerMark name="talk" tone="primary-fg" />
-    </FilledAction>
-  );
-}
-
-export function TalkControls(props: { talk: VoiceConversation; voice: VoiceInput; heardWords: boolean; onClosed: () => void }) {
-  const phase = () => props.talk.phase();
+function TalkBar(props: { height: number; delay: number; speaking: boolean }) {
+  const swing = createMotion({ initial: { scaleY: 0.3 } });
   effect(() => {
-    if (!props.talk.active()) return;
-    cleanup(
-      keymap.bind({ escape: props.talk.end, enter: props.talk.saidIt }, { when: "always", overFocused: true }),
-    );
+    const speaking = props.speaking;
+    if (reduceMotion()) return;
+    void swing.play({
+      keyframes: { scaleY: speaking ? [0.35, 1, 0.5, 0.85, 0.35] : [0.25, 0.5, 0.25] },
+      duration: speaking ? 900 : 1400,
+      delay: props.delay,
+      easing: "easeInOut",
+      iterations: "infinite",
+    });
+    cleanup(() => swing.stop());
   });
-  const line = () => (phase() === "thinking" ? traceText().thinking : props.talk.caption());
+  return <View class="rounded-full bg-foreground" style={{ width: BAR_WIDTH, height: props.height, transform: swing.transform }} />;
+}
+
+export function VoiceStrip(props: { voice: VoiceInput; talk: VoiceConversation }) {
+  const shown = signal<"voice" | "talk" | null>(null);
+  effect(() => {
+    if (props.talk.active()) shown.set("talk");
+    else if (props.voice.active()) shown.set("voice");
+  });
+  effect(() => {
+    if (props.talk.active()) {
+      cleanup(keymap.bind({ escape: props.talk.end, enter: props.talk.saidIt }, { when: "always", overFocused: true }));
+    } else if (props.voice.active()) {
+      cleanup(keymap.bind({ escape: props.voice.cancel, enter: props.voice.finish }, { when: "always", overFocused: true }));
+    }
+  });
   return (
-    <VoiceRow testID="talk-controls" open={props.talk.active()} onClosed={props.onClosed}>
-      <LeaveVoice testID="talk-end" label={traceText().voiceEnd} onPress={props.talk.end} />
-      <If
-        when={phase() === "listening"}
-        else={
-          <Text testID="talk-line" class="min-w-0 flex-1 text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
-            {line()}
-          </Text>
-        }
-      >
-        <Waveform heard={props.voice.heard()} moving={props.voice.phase() === "listening"} />
-      </If>
-      <If
-        when={phase() === "listening"}
-        else={
-          <FilledAction testID="talk-break-in" label={traceText().voiceBreakIn} onPress={props.talk.breakIn}>
-            <View class="h-2.5 w-2.5 rounded-[2px] bg-primary-foreground" />
-          </FilledAction>
-        }
-      >
-        <FilledAction
-          testID="talk-say"
-          label={traceText().voiceSay}
-          disabled={!props.heardWords || props.voice.phase() === "finishing"}
-          onPress={props.talk.saidIt}
-        >
-          <ComposerMark name="send" tone="primary-fg" />
-        </FilledAction>
-      </If>
-    </VoiceRow>
+    <If when={shown()}>
+      {(use) => <StripLine use={use()} voice={props.voice} talk={props.talk} onClosed={() => shown.set(null)} />}
+    </If>
   );
 }
 
-export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; onClosed: () => void }) {
+function StripLine(props: { use: "voice" | "talk"; voice: VoiceInput; talk: VoiceConversation; onClosed: () => void }) {
+  const open = () => props.voice.active() || props.talk.active();
+  const motion = createMotion({ initial: { opacity: 0, translateX: reduceMotion() ? 0 : 16 } });
   effect(() => {
-    if (!props.voice.active()) return;
-    cleanup(
-      keymap.bind({ escape: props.voice.cancel, enter: props.voice.finish }, { when: "always", overFocused: true }),
-    );
+    const on = open();
+    void motion
+      .play({ keyframes: on ? { opacity: [1], translateX: [0] } : { opacity: [0] }, duration: on ? 260 : 140, easing: "easeOut" })
+      .then(({ finished }) => {
+        if (finished && !on) props.onClosed();
+      });
   });
-  const listening = () => props.voice.phase() === "listening";
-  const finishing = () => props.voice.phase() === "finishing";
-
+  const waiting = () => props.use === "talk" && (props.talk.phase() === "thinking" || props.talk.phase() === "speaking");
+  const speaking = () => props.talk.phase() === "speaking";
   return (
-    <VoiceRow testID="voice-controls" open={props.voice.active()} onClosed={props.onClosed}>
-      <LeaveVoice testID="voice-cancel" label="取消听写" onPress={props.voice.cancel} />
-      <Waveform heard={props.voice.heard()} moving={listening()} />
-      <NativeTooltip text="停止并保留文字" keys={["↩"]}>
-        <Button
-          testID="voice-done"
-          accessibilityLabel={finishing() ? "正在整理" : "停止并保留文字"}
-          disabled={finishing()}
-          onPress={props.voice.finish}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
-        >
-          <If when={finishing()}>
-            <Spinner size={14} />
-          </If>
-          <If when={!finishing()}>
-            <View style={{ width: 12, height: 12, borderRadius: 3 }} class="bg-foreground" />
-          </If>
-        </Button>
-      </NativeTooltip>
-      <FilledAction testID="voice-send" label="停止并发送" disabled={finishing()} onPress={props.onSend}>
-        <ComposerMark name="send" tone="primary-fg" />
-      </FilledAction>
-    </VoiceRow>
+    <View
+      testID={`${props.use}-controls${open() ? "" : "-leaving"}`}
+      style={{ opacity: motion.opacity, transform: motion.transform, pointerEvents: "none" }}
+      class="absolute inset-0 flex-row items-center gap-2.5 pl-2 pr-1.5"
+    >
+      <If when={waiting()} else={<Waveform heard={props.voice.heard()} moving={props.voice.phase() === "listening"} />}>
+        <TalkBars speaking={speaking()} />
+        <Text testID="talk-line" class="min-w-0 flex-1 text-lead text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {speaking() ? props.talk.caption() : traceText().thinking}
+        </Text>
+      </If>
+    </View>
+  );
+}
+
+const GLOW_HEIGHT = 300;
+const BUTTON_CENTER = 18;
+
+export function TalkGlow(props: { talk: VoiceConversation; voice: VoiceInput; width: number }) {
+  const alive = signal(false);
+  effect(() => {
+    if (props.talk.active()) alive.set(true);
+  });
+  return (
+    <If when={alive()}>
+      <GlowLight talk={props.talk} voice={props.voice} width={props.width} onClosed={() => alive.set(false)} />
+    </If>
+  );
+}
+
+function GlowLight(props: { talk: VoiceConversation; voice: VoiceInput; width: number; onClosed: () => void }) {
+  const spread = createMotion({ initial: { opacity: 0, scale: reduceMotion() ? 1 : 0.08 } });
+  const breath = createMotion({ initial: { opacity: 1 } });
+  effect(() => {
+    const on = props.talk.active();
+    void spread
+      .play({ keyframes: on ? { opacity: [1], scale: [1] } : { opacity: [0] }, duration: on ? 620 : 220, easing: "easeOut" })
+      .then(({ finished }) => {
+        if (finished && !on) props.onClosed();
+      });
+  });
+  const waiting = () => props.talk.phase() === "thinking" || props.talk.phase() === "speaking";
+  effect(() => {
+    if (!waiting() || reduceMotion()) return;
+    const speaking = props.talk.phase() === "speaking";
+    void breath.play({
+      keyframes: { opacity: speaking ? [0.6, 1, 0.6] : [0.3, 0.6, 0.3] },
+      duration: speaking ? 1100 : 2200,
+      easing: "easeInOut",
+      iterations: "infinite",
+    });
+    cleanup(() => {
+      breath.stop();
+      void breath.play({ keyframes: { opacity: [1] }, duration: 160, easing: "easeOut" });
+    });
+  });
+  const loudness = () => {
+    if (props.talk.phase() !== "listening") return 1;
+    return 0.45 + 0.55 * Math.min(1, props.voice.heard().at(-1)?.level ?? 0);
+  };
+  return (
+    <View testID="talk-glow" accessibilityElementsHidden class="absolute inset-0 overflow-hidden rounded-[18px]" style={{ pointerEvents: "none", borderCurve: "continuous" }}>
+      <View
+        class="absolute transition-opacity duration-150"
+        style={{ width: props.width * 2, height: GLOW_HEIGHT, right: BUTTON_CENTER - props.width, bottom: BUTTON_CENTER - GLOW_HEIGHT / 2, opacity: loudness() }}
+      >
+        <View class="absolute inset-0" style={{ opacity: breath.opacity }}>
+          <View class="absolute inset-0" style={{ ...TALK_GLOW, opacity: spread.opacity, transform: spread.transform }} />
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -335,7 +309,7 @@ export function UnderVoice(props: { covered: boolean; children?: JSX.Element }) 
   return (
     <View
       style={{ opacity: fade.opacity, pointerEvents: props.covered ? "none" : "box-none" }}
-      class="h-7 flex-row items-center gap-0.5"
+      class="h-7 min-w-0 flex-row items-center justify-end"
     >
       <If when={!covered()}>{props.children}</If>
     </View>

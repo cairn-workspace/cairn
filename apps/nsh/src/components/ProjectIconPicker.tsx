@@ -106,7 +106,7 @@ export function ProjectIconPicker(props: {
             )}
           </Each>
         </View>
-        <AppScroll fadeEdges class="flex-1" contentClass="gap-2 pb-1">
+        <AppScroll class="flex-1" contentClass="gap-2 pb-1">
           <If when={query().trim().length === 0}>
             <Text class="text-note text-muted-foreground">推荐</Text>
             <IconGrid icons={SUGGESTED} selected={props.icon} tint={tint()} onPick={props.onIcon} />

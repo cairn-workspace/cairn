@@ -148,7 +148,7 @@ test("Claude Duet voice bar shows waveform and voice-send finishes and sends", a
     height: 820,
     storage: {
       "cairn.onboarded.v1": "1",
-      "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }),
+      "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both" }),
     },
     modules: MICROPHONE,
     network: {
