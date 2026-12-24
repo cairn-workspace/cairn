@@ -1,9 +1,25 @@
 import type { OpenOptions, StubResponse } from "nsh/test";
+import type { VoiceCloudTtsProvider, VoiceStatusResponse } from "../../../packages/shared/src/protocol/voice-wire";
 import type { Situation } from "./map";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
 const FROM_GITHUB = { kind: "github", repo: "acme/skills", updateAvailable: false, modified: false, localChangesUnknown: false };
+
+export const voiceStatus = (configured: readonly VoiceCloudTtsProvider[] = []): VoiceStatusResponse => ({
+  sttAvailable: false,
+  sttMachineId: null,
+  cloudProviders: (
+    [
+      ["openai", "gpt-4o-mini-tts", "TTS_OPENAI_API_KEY"],
+      ["minimax", "speech-2.8-turbo", "TTS_MINIMAX_API_KEY"],
+      ["doubao", "seed-tts-2.0", "TTS_DOUBAO_API_KEY"],
+      ["fish-audio", "s2-pro", "TTS_FISH_AUDIO_API_KEY"],
+    ] as const
+  ).map(([provider, defaultModel, envKey]) => ({ provider, defaultModel, envKey, configured: configured.includes(provider) })),
+  localModels: [],
+  localRunners: [],
+});
 
 const NOW = Date.now();
 const MIN = 60_000;
@@ -425,6 +441,7 @@ export const NETWORK: Network = {
     ],
   }),
   "GET *api/projects/*/branches": ok({ defaultBranch: "main", branches: ["main", "release", "next"].map((name) => ({ name, isDefault: name === "main" })) }),
+  "GET *api/teams/team-demo/voice/status": ok(voiceStatus()),
   "GET *api/teams/team-demo/web-search": ok({
     primaryProvider: null,
     fallbackOrder: SEARCH_ENGINES.map(([provider]) => provider),
@@ -480,7 +497,22 @@ Object.assign(NETWORK, {
 });
 
 const changed = (over: Record<string, unknown>): Network => ({ "GET *api/bootstrap": ok({ ...BOOTSTRAP, ...over }) });
-const MICROPHONE = { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(3200), "Microphone.level": 0.5, "Microphone.rest": null } };
+export const microphone = (level = 0.5, over: Record<string, {} | null> = {}) => ({
+  "cairn/native": {
+    "Microphone.present": true,
+    "Microphone.allowed": true,
+    "Microphone.listen": true,
+    "Microphone.take": new Uint8Array(3200),
+    "Microphone.keep": null,
+    "Microphone.mute": null,
+    "Microphone.level": level,
+    "Microphone.rest": null,
+    "SystemVoice.voices": [{ id: "zh.tingting", name: "Tingting", language: "zh-CN", quality: 1 }],
+    "SystemVoice.record": true,
+    ...over,
+  } as Record<string, {} | null>,
+});
+const MICROPHONE = microphone();
 const BRIDGE = "http://127.0.0.1:4199";
 const TRAY = { runner: "on", keepAwake: "system", lidClosedAvailable: true, activeHostId: "local", activeOrigin: "https://cairn.test" };
 const RECAP = {

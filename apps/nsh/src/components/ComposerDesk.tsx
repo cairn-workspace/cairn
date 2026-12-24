@@ -10,7 +10,7 @@ import { createVoiceInput } from "../lib/voice-input";
 import { createVoiceConversation, type SpokenReply } from "../lib/voice-conversation";
 import { createVoiceSounds } from "../lib/voice-sounds";
 import { learnCorrections } from "../lib/voice-vocab";
-import { attachAgain, attachmentsOf, bootstrapData, hasReadyAttachment, hostConfig, showToast } from "../store/app-store";
+import { attachAgain, attachmentsOf, bootstrapData, hasReadyAttachment, hostConfig, openSettings, showToast } from "../store/app-store";
 import { createComposerEditor, EDITOR_LINE_PX } from "../ui/composer-editor";
 import { mentionIcon } from "../ui/mention-icon";
 import { traceText } from "./WorkTrace";
@@ -44,7 +44,11 @@ let typing: ComposerDesk | undefined;
 const mainDesk = () => [...desks].find((desk) => desk.prefix === "");
 export const composerInUse = () => typing ?? mainDesk();
 export const focusComposer = () => mainDesk()?.focus();
-export const toggleVoiceInput = () => composerInUse()?.voice.toggle();
+export const toggleVoiceInput = () => {
+  const desk = composerInUse();
+  if (desk && untracked(desk.talk.active)) desk.talk.toggleMute();
+  else desk?.voice.toggle();
+};
 export const openModelPicker = () => composerInUse()?.pickingModel.set(true);
 export const toggleModelPicker = () => composerInUse()?.pickingModel.update((open) => !open);
 
@@ -91,7 +95,7 @@ export function createComposerDesk(input: DeskInput) {
 
   const editor = createComposerEditor({
     onSubmit: (arrival) => {
-      if (untracked(talk.active) && untracked(voice.active)) talk.saidIt();
+      if (untracked(talk.active)) talk.saidIt();
       else if (untracked(voice.active)) voice.finish();
       else void sendDraft(arrival);
     },
@@ -145,7 +149,11 @@ export function createComposerDesk(input: DeskInput) {
       const teamId = untracked(bootstrapData)?.teamId;
       return host && teamId ? { host, teamId } : null;
     },
-    onUnspoken: () => showToast(traceText().voiceUnspoken, { tone: "warn" }),
+    onUnspoken: (why) =>
+      showToast(why === "failed" ? traceText().voiceFailed : traceText().voiceUnspoken, {
+        tone: "warn",
+        action: why === "failed" ? { label: "打开设置", testID: "voice-open-speaker", onPress: () => openSettings("voice") } : undefined,
+      }),
   });
   createVoiceSounds({ talking: talk.active, hearing: () => voice.phase() === "listening" });
   effect(() => {

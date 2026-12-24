@@ -1,4 +1,5 @@
 import { expect, type StubRequest, type StubResponse, test } from "nsh/test";
+import { microphone } from "./feature-map/world";
 import { open } from "./test/open-app";
 
 const say = (id: string, role: string, content: unknown, at: number, clientMessageId?: string) => ({ id, role, content, createdAt: at, clientMessageId });
@@ -26,7 +27,7 @@ async function start(size: { width?: number; running?: boolean; reply?: string; 
     width: size.width ?? 1280,
     height: 820,
     storage: { "cairn.onboarded.v1": "1" },
-    modules: { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(3200), "Microphone.level": 0.5, "Microphone.rest": null } },
+    modules: microphone(),
     network: {
       "GET *api/bootstrap": () => ({
         status: 200,

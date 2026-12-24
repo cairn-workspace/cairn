@@ -5,6 +5,8 @@ import type { SpeechModelState } from "../api/types";
 import { deviceName, formatBytes } from "../lib/format";
 import { speechMachines, speechModelInUse, SYSTEM_ENGINE_LABEL } from "../lib/voice-input";
 import {
+  TALK_MODE_LABELS,
+  TALK_MODE_ORDER,
   updateVoicePrefs,
   VOICE_LANGUAGE_LABELS,
   VOICE_LANGUAGE_ORDER,
@@ -24,6 +26,7 @@ import { SHEET_INPUT } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { KeyCaps } from "../ui/key-cap";
+import { SpeakerSettings } from "./SpeakerSettings";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 
@@ -215,6 +218,28 @@ export function VoiceSection() {
             }
           />
         </EngineRow>
+      </SettingsGroup>
+
+      <SpeakerSettings />
+
+      <SettingsGroup title="语音对话">
+        <SettingsRow
+          label="说话方式"
+          description={prefs().talkMode === "hold" ? "按住麦克风说话，松开就发送，适合嘈杂的地方" : "停下来就发送，话没说完会多等一会儿"}
+        >
+          <PopUpButton
+            testID="voice-talk-mode"
+            accessibilityLabel="说话方式"
+            value={TALK_MODE_LABELS[prefs().talkMode]}
+            items={() =>
+              TALK_MODE_ORDER.map((id) => ({
+                label: TALK_MODE_LABELS[id],
+                checked: prefs().talkMode === id,
+                onSelect: () => updateVoicePrefs({ talkMode: id }),
+              }))
+            }
+          />
+        </SettingsRow>
       </SettingsGroup>
 
       <SettingsGroup title="听写">

@@ -161,8 +161,13 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "talk", title: "语音对话", given: "system-speech", after: "coordinator", enter: [{ press: "composer-talk-btn" }], shows: "talk-controls",
-    use: "Two-way voice. An empty message box shows `composer-talk-btn` where the send arrow is while there are words. A pause (or `talk-say`, ↩) sends what was said, the answer is read out, then it listens again. `talk-break-in` cuts the answer short, `talk-end` or Esc ends it. Without a voice provider on the server the answer is only on screen.",
-    code: ["src/lib/voice-conversation.ts", "src/lib/reply-speaker.ts", "src/components/VoiceControls.tsx"],
+    use: "Two-way voice. An empty message box shows `composer-talk-btn` where the send arrow is while there are words. A finished question goes after 0.6 s of quiet, an unfinished sentence waits 4 s; `talk-say` or ↩ sends at once. The answer is read out, by the system's own voice when the server has none, then it listens again. Speaking over the answer stops it on macOS, `talk-break-in` everywhere. `talk-mic` mutes without ending; while muted, holding it talks and letting go sends. `talk-end` or Esc ends it.",
+    code: ["src/lib/voice-conversation.ts", "src/lib/turn-end.ts", "src/lib/reply-speaker.ts", "src/lib/system-voice.ts", "src/components/VoiceControls.tsx"],
+  },
+  {
+    id: "talk-muted", title: "语音对话静音", given: "system-speech", after: "talk", enter: [{ press: "talk-mic" }], shows: "talk-muted",
+    use: "The conversation goes on and hears nothing. Click `talk-mic` (or ⇧⌘D) to listen again, or hold it to say one message. 设置 → 语音 → 说话方式 → 按住说话 starts every conversation this way.",
+    code: ["src/lib/voice-conversation.ts", "src/components/VoiceControls.tsx"],
   },
   {
     id: "voice-fallback", title: "语音模型没连上", given: "speech-model-unavailable", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-fallback-notice",
@@ -392,7 +397,12 @@ export const FEATURES: readonly Feature[] = [
     id: "search-engine", title: "设置搜索引擎", after: "settings-web-search", window: "settings", enter: [{ press: "web-search-config-tavily" }], shows: "web-search-sheet",
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/components/WebSearchSection.tsx"],
   },
-  settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
+  settings("voice", "语音", "voice-settings-section", "Who reads answers out (the system voice, or a service with its own key), how a conversation ends a turn, then engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/SpeakerSettings.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
+  {
+    id: "speaker", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-openai" }], shows: "speaker-sheet",
+    use: "The key and the voice of one service. Saving the first key makes that service the one in use; `speaker-remove` deletes the key.",
+    code: ["src/components/SpeakerSettings.tsx"],
+  },
   settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/data/automation-templates.ts"]),
   {
     id: "new-automation", title: "新建自动化", after: "settings-automations", window: "settings", enter: [{ press: "automation-new" }, { choose: "手动创建" }], shows: "automation-sheet",

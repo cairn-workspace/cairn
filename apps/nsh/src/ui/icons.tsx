@@ -239,6 +239,7 @@ export function UpdateProgressRing(props: { progress: number; size?: number; col
 const COMPOSER_MARKS = {
   send: { box: 16, path: "M3.4 5.7 8 1l4.6 4.7M8 1v14" },
   dictate: { box: 14.3, path: GLYPHS.microphone!.match(/ d="([^"]+)"/)![1]! },
+  muted: { box: 14.3, path: GLYPHS["microphone-off"]!.match(/ d="([^"]+)"/)![1]! },
   talk: { box: 16, path: "M1.75 6.6v2.8M4.875 4v8M8 1v14M11.125 4v8M14.25 6.6v2.8" },
 } as const;
 

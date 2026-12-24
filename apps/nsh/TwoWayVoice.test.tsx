@@ -1,4 +1,5 @@
 import { expect, type StubRequest, type StubResponse, test } from "nsh/test";
+import { microphone } from "./feature-map/world";
 import { open } from "./test/open-app";
 
 const say = (id: string, role: string, content: string, at: number) => ({ id, role, content, createdAt: at });
@@ -10,7 +11,7 @@ const SPOKEN = events([
 ]);
 const NO_VOICE = events([{ type: "error", code: "no_tts_backend", message: "none", fallback: "configure-cloud-byok" } as { type: string }]);
 
-async function start(speech: string, level = 0.9) {
+async function start(speech: string | StubResponse, level = 0.9, more: { prefs?: Record<string, unknown>; native?: Record<string, {} | null> } = {}) {
   let talk = [say("u1", "user", "先看看付款页", 1), say("a1", "assistant", "看完了。", 2)];
   const sent: string[] = [];
   const spoken: string[] = [];
@@ -18,8 +19,8 @@ async function start(speech: string, level = 0.9) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
-    modules: { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(3200), "Microphone.level": level, "Microphone.rest": null } },
+    storage: { "cairn.onboarded.v1": "1", ...(more.prefs ? { "cairn.voice.prefs.v1": JSON.stringify(more.prefs) } : {}) },
+    modules: microphone(level, more.native),
     network: {
       "GET *api/bootstrap": () => ({
         status: 200,
@@ -39,7 +40,7 @@ async function start(speech: string, level = 0.9) {
       },
       "POST *voice/speak": (req: StubRequest) => {
         spoken.push((JSON.parse(req.body || "{}") as { text: string }).text);
-        return { status: 200, headers: { "content-type": "text/event-stream" }, body: speech } as StubResponse;
+        return typeof speech === "string" ? { status: 200, headers: { "content-type": "text/event-stream" }, body: speech } : speech;
       },
     },
   });
@@ -92,15 +93,133 @@ test("cutting in stops the voice and listens", async () => {
   expect(app.audio().some((call) => call.command === "close")).toBe(true);
 });
 
-test("without a voice the answer stays on screen, it says so once, and the conversation goes on", async () => {
-  const { app, sent } = await start(NO_VOICE);
+const playedFiles = (app: Awaited<ReturnType<typeof start>>["app"], command: string) =>
+  app.audio().flatMap((call) => (call.command === command && !call.src.includes("sounds/") ? [call.src.split(".").at(-1)] : []));
+
+test("without a voice on the server the system reads the answer, sentence by sentence", async () => {
+  const recorded: string[][] = [];
+  const { app, sent } = await start(NO_VOICE, 0.1, {
+    native: { "SystemVoice.record": async (text: string, voice: string, path: string) => {
+        recorded.push([text, voice, path]);
+        return true;
+      } },
+  });
   await app.press("composer-talk-btn");
   await app.waitFor("talk-say");
   await hear(app, "什么时候能好");
-  await app.press("talk-say");
-  await app.waitUntil(() => sent.length === 1 && app.texts().some((t) => t.includes("还没有配置朗读语音")));
+  await app.waitUntil(() => sent.length === 1 && playedFiles(app, "open").length === 1);
+  expect(playedFiles(app, "open")).toEqual(["wav"]);
+  expect(recorded.map(([text, voice]) => [text, voice])).toEqual([["周五之前能好，我先改付款页。", "zh.tingting"]]);
+  await app.endAudio();
   await app.waitFor("talk-say");
-  expect(app.audio().some((call) => call.command === "open")).toBe(false);
+});
+
+test("a sentence is read to its end while the next ones are still coming", async () => {
+  const audio = (chunkIndex: number, sentence: string) =>
+    ({ type: "audio", chunkIndex, totalChunks: 2, sentence, mimeType: "audio/mpeg", audioBase64: "AAAA", backend: "cloud", provider: "openai" }) as { type: string };
+  const { app } = await start({ status: 200, headers: { "content-type": "text/event-stream" }, body: events([audio(0, "周五之前能好。")]), parts: [{ delay: 800, body: events([audio(1, "我先改付款页。")]) }] }, 0.1);
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await hear(app, "什么时候能好");
+  await app.waitFor("text:周五之前能好。");
+  await app.wait(1500);
+  expect(app.shows("text:周五之前能好。")).toBe(true);
+  expect(playedFiles(app, "open").length).toBe(1);
+  await app.endAudio();
+  await app.waitFor("text:我先改付款页。");
+});
+
+test("a computer with no voice at all keeps the answer on screen, says so once, and the conversation goes on", async () => {
+  const { app, sent } = await start(NO_VOICE, 0.1, { native: { "SystemVoice.voices": [] } });
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await hear(app, "什么时候能好");
+  await app.waitUntil(() => sent.length === 1 && app.texts().some((t) => t.includes("没有朗读语音")));
+  await app.waitFor("talk-say");
+  expect(playedFiles(app, "open")).toEqual([]);
+});
+
+const hearAgain = async (app: Awaited<ReturnType<typeof start>>["app"], times: number) => {
+  for (let tries = 0; tries < 60; tries += 1) {
+    if (((await app.fake("nsh-extra/speech", "requests")) as unknown[]).length >= times) return;
+    await app.wait(50);
+  }
+  throw new Error(`it did not listen ${times} times`);
+};
+
+const ask = async (app: Awaited<ReturnType<typeof start>>["app"], words: string) => {
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await hear(app, words);
+  await app.press("talk-say");
+};
+
+test("speaking over the answer stops it, and what was said is the next message", async () => {
+  const { app, sent } = await start(SPOKEN);
+  await ask(app, "什么时候能好");
+  await app.waitUntil(() => playedFiles(app, "open").length === 1);
+  await hearAgain(app, 2);
+  await hear(app, "等一下，先改登录页");
+  await app.waitFor("talk-say");
+  await app.waitUntil(() => playedFiles(app, "close").length === 1);
+  await app.press("talk-say");
+  await app.waitUntil(() => sent.length === 2);
+  expect(sent[1]).toBe("等一下，先改登录页");
+});
+
+test("a noise that is no word only holds the answer for a moment", async () => {
+  const { app, sent } = await start(SPOKEN);
+  await ask(app, "什么时候能好");
+  await app.waitUntil(() => playedFiles(app, "resume").length === 1);
+  const held = app.audio().filter((call) => call.command === "pause").length;
+  await app.wait(1000);
+  expect(app.audio().filter((call) => call.command === "pause").length).toBe(held);
+  expect(app.shows("talk-break-in")).toBe(true);
+  expect(sent.length).toBe(1);
+});
+
+test("silence never ends the conversation", async () => {
+  const { app } = await start(SPOKEN, 0.1);
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await app.fake("nsh-extra/speech", "end", ["no-speech"]);
+  await hearAgain(app, 2);
+  expect(app.shows("talk-say")).toBe(true);
+  await hear(app, "还在吗");
+});
+
+test("muted, the conversation stays and hears nothing; the same button brings it back", async () => {
+  const { app, sent } = await start(SPOKEN, 0.1);
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await app.press("talk-mic");
+  await app.waitFor("talk-muted");
+  let deaf = false;
+  await hear(app, "这句不该听到").catch(() => {
+    deaf = true;
+  });
+  expect(deaf).toBe(true);
+  expect(app.shows("talk-end")).toBe(true);
+  await app.keyboard.press("mod+shift+d");
+  await app.waitUntil(() => !app.shows("talk-muted"));
+  await hear(app, "什么时候能好？");
+  await app.waitUntil(() => sent.length === 1);
+});
+
+test("held, the microphone listens and sends on release without waiting for a pause", async () => {
+  const { app, sent } = await start(SPOKEN, 0.9, { prefs: { talkMode: "hold" } });
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-muted");
+  await app.dragAndHold("talk-mic", { x: 0, y: 0 });
+  await app.waitUntil(() => !app.shows("talk-muted"));
+  await hear(app, "因为");
+  await app.wait(400);
+  await app.drop();
+  await app.waitUntil(() => sent.length === 1);
+  expect(sent[0]).toBe("因为");
+  await app.waitUntil(() => playedFiles(app, "open").length === 1);
+  await app.endAudio();
+  await app.waitFor("talk-muted");
 });
 
 test("Escape ends the conversation and drops the half sentence", async () => {

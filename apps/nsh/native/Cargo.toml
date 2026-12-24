@@ -15,6 +15,33 @@ serde_json = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "=0.10.0", default-features = false }
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+tokio = { version = "1", default-features = false, features = ["sync"] }
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "objc2-core-audio-types",
+  "AVAudioBuffer",
+  "AVAudioEngine",
+  "AVAudioFile",
+  "AVAudioFormat",
+  "AVAudioIONode",
+  "AVAudioNode",
+  "AVAudioTime",
+  "AVAudioTypes",
+  "AVSpeechSynthesis",
+] }
+objc2-speech = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "objc2-avf-audio",
+  "SFSpeechRecognitionRequest",
+  "SFSpeechRecognitionResult",
+  "SFSpeechRecognitionTask",
+  "SFSpeechRecognizer",
+  "SFTranscription",
+] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "std",
   "objc2-core-foundation",
@@ -42,7 +69,10 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSViewController",
   "NSWindow",
 ] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSDateFormatter", "NSCalendar", "NSTimeZone", "NSNotification", "NSString", "NSLocale", "NSGeometry"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSDateFormatter", "NSCalendar", "NSTimeZone", "NSNotification", "NSString", "NSLocale", "NSGeometry", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSOperation", "NSURL"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media_SpeechSynthesis", "Media_Core", "Media", "Storage_Streams", "Win32_System_WinRT"] }
 
 [target.'cfg(any())'.dependencies]
 nsh-dev = "=0.10.0"

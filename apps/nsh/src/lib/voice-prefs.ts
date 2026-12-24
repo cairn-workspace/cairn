@@ -1,16 +1,22 @@
 import { signal, Storage } from "nsh";
+import { VOICE_CLOUD_TTS_PROVIDERS, type VoiceCloudTtsProvider } from "../../../../packages/shared/src/protocol/voice-wire";
 
 export const VOICE_PREFS_STORE = "cairn.voice.prefs.v1";
 
 export type VoiceEnginePref = "auto" | "system" | (string & {});
 export type VoiceLanguagePref = "zh-CN" | "en-US";
 export type VoiceTriggerMode = "both" | "click" | "hold";
+export type SpeakerPref = "auto" | "system" | VoiceCloudTtsProvider;
+export type TalkMode = "open" | "hold";
 
 export interface VoicePrefs {
   engine: VoiceEnginePref;
   language: VoiceLanguagePref;
   triggerMode: VoiceTriggerMode;
   sounds: boolean;
+  talkMode: TalkMode;
+  speaker: SpeakerPref;
+  voices: Partial<Record<SpeakerPref, string>>;
 }
 
 export const DEFAULT_VOICE_PREFS: VoicePrefs = {
@@ -18,6 +24,9 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   language: "zh-CN",
   triggerMode: "both",
   sounds: true,
+  talkMode: "open",
+  speaker: "auto",
+  voices: {},
 };
 
 export const VOICE_LANGUAGE_LABELS: Record<VoiceLanguagePref, string> = {
@@ -34,6 +43,20 @@ export const VOICE_TRIGGER_LABELS: Record<VoiceTriggerMode, string> = {
 };
 
 export const VOICE_TRIGGER_ORDER: readonly VoiceTriggerMode[] = ["both", "click", "hold"];
+
+export const TALK_MODE_LABELS: Record<TalkMode, string> = {
+  open: "说完自动发送",
+  hold: "按住说话",
+};
+
+export const TALK_MODE_ORDER: readonly TalkMode[] = ["open", "hold"];
+
+const SPEAKERS: readonly string[] = ["auto", "system", ...VOICE_CLOUD_TTS_PROVIDERS];
+
+function parseVoices(raw: unknown): VoicePrefs["voices"] {
+  if (!raw || typeof raw !== "object") return {};
+  return Object.fromEntries(Object.entries(raw).filter(([speaker, voice]) => SPEAKERS.includes(speaker) && typeof voice === "string" && voice));
+}
 
 export function parseVoicePrefs(raw: string | null): VoicePrefs {
   if (!raw) return { ...DEFAULT_VOICE_PREFS };
@@ -53,7 +76,9 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
         ? (data.triggerMode as VoiceTriggerMode)
         : DEFAULT_VOICE_PREFS.triggerMode;
     const sounds = typeof data.sounds === "boolean" ? data.sounds : DEFAULT_VOICE_PREFS.sounds;
-    return { engine, language, triggerMode, sounds };
+    const talkMode = data.talkMode === "hold" ? "hold" : DEFAULT_VOICE_PREFS.talkMode;
+    const speaker = typeof data.speaker === "string" && SPEAKERS.includes(data.speaker) ? (data.speaker as SpeakerPref) : DEFAULT_VOICE_PREFS.speaker;
+    return { engine, language, triggerMode, sounds, talkMode, speaker, voices: parseVoices(data.voices) };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };
   }

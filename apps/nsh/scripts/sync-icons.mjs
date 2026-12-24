@@ -125,6 +125,7 @@ const RAYCAST_MAP = {
   "film": "FilmStrip",
   "headphones": "Headphones",
   "microphone": "Microphone",
+  "microphone-off": "MicrophoneDisabled",
   "clock": "Clock",
   "list-filter": "Filter",
   "filter": "Filter",

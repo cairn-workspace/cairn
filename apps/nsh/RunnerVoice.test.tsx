@@ -1,4 +1,5 @@
 import { type App, expect, type OpenOptions, test } from "nsh/test";
+import { microphone } from "./feature-map/world";
 import { open } from "./test/open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
@@ -32,7 +33,7 @@ const BOOTSTRAP_WITH_RUNNER = {
 };
 
 const SPEECH = "nsh-extra/speech";
-const MICROPHONE = { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(3200), "Microphone.level": 0.5, "Microphone.rest": null } };
+const MICROPHONE = microphone();
 
 async function openApp(network: Network = {}) {
   const drafts = new Map<string, string>();

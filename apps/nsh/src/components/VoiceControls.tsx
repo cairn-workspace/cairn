@@ -79,6 +79,34 @@ export function DictateButton(props: { testID: string; voice: VoiceInput }) {
   );
 }
 
+export function TalkMicButton(props: { talk: VoiceConversation }) {
+  let pressedAt = 0;
+  let holding = false;
+  const pressDown = () => {
+    if (!untracked(props.talk.muted)) return;
+    pressedAt = Date.now();
+    holding = true;
+    props.talk.hold();
+  };
+  const pressUp = () => {
+    if (!holding) return;
+    if (Date.now() - pressedAt < HOLD_THRESHOLD_MS) props.talk.keepOpen();
+    else props.talk.release();
+  };
+  const press = () => {
+    if (!holding) props.talk.toggleMute();
+    holding = false;
+  };
+  const off = () => props.talk.muted() && !props.talk.holding();
+  return (
+    <RoundButton
+      action={{ id: "talk-mic", label: off() ? traceText().voiceUnmute : traceText().voiceMute, mark: off() ? "muted" : "dictate", keys: ["⇧", "⌘", "D"], onPress: press }}
+      onPressDown={pressDown}
+      onPressUp={pressUp}
+    />
+  );
+}
+
 export function VoiceFallbackNotice(props: {
   fallback: VoiceFallbackPrompt;
   onUseSystem: () => void;
@@ -217,13 +245,22 @@ function StripLine(props: { use: "voice" | "talk"; voice: VoiceInput; talk: Voic
   });
   const waiting = () => props.use === "talk" && (props.talk.phase() === "thinking" || props.talk.phase() === "speaking");
   const speaking = () => props.talk.phase() === "speaking";
+  const muted = () => props.use === "talk" && !waiting() && props.talk.muted();
   return (
     <View
       testID={`${props.use}-controls${open() ? "" : "-leaving"}`}
       style={{ opacity: motion.opacity, transform: motion.transform, pointerEvents: "none" }}
       class="absolute inset-0 flex-row items-center gap-2.5 pl-2 pr-1.5"
     >
-      <If when={waiting()} else={<Waveform heard={props.voice.heard()} moving={props.voice.phase() === "listening"} />}>
+      <If when={muted()}>
+        <Text testID="talk-muted" class="min-w-0 flex-1 text-lead text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {traceText().voiceMuted}
+        </Text>
+      </If>
+      <If when={!waiting() && !muted()}>
+        <Waveform heard={props.voice.heard()} moving={props.voice.phase() === "listening"} />
+      </If>
+      <If when={waiting()}>
         <TalkBars speaking={speaking()} />
         <Text testID="talk-line" class="min-w-0 flex-1 text-lead text-muted-foreground" style={{ numberOfLines: 1 }}>
           {speaking() ? props.talk.caption() : traceText().thinking}
@@ -276,6 +313,7 @@ function GlowLight(props: { talk: VoiceConversation; voice: VoiceInput; width: n
   });
   const loudness = () => {
     if (props.talk.phase() !== "listening") return 1;
+    if (props.talk.muted()) return 0.25;
     return 0.45 + 0.55 * Math.min(1, props.voice.heard().at(-1)?.level ?? 0);
   };
   return (

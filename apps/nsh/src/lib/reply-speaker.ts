@@ -1,56 +1,122 @@
-import { AudioPlayer } from "nsh";
+import { AudioPlayer, untracked } from "nsh";
 import { mkdir, unlink, writeFile } from "fs/promises";
+import { extractSpokenSummary } from "../../../../packages/shared/src/voice-summary";
 import { speakReply } from "../api/http";
-import { appCacheFolder } from "./app-identity";
 import type { HostConfig } from "../api/types";
+import { appCacheFolder } from "./app-identity";
+import { recordSystemVoice, systemVoiceFor } from "./system-voice";
+import { type SpeakerPref, voicePrefs } from "./voice-prefs";
 
 const FOLDER = `${appCacheFolder()}/voice`;
 const EXTENSIONS: Record<string, string> = { "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/aac": "aac", "audio/mp4": "m4a" };
+const NO_SERVER_VOICE = new Set(["no_tts_backend", "local_model_not_installed"]);
 
-export type Spoken = "spoken" | "unspoken" | "stopped";
+export type Spoken = "spoken" | "unspoken" | "failed" | "stopped";
 
 interface Piece {
   sentence: string;
-  path: Promise<string>;
+  path: Promise<string | null>;
+}
+
+let files = 0;
+const newFile = (extension: string) => `${FOLDER}/${(files += 1)}.${extension}`;
+
+const store = async (audio: string, mimeType: string) => {
+  const path = newFile(EXTENSIONS[mimeType] ?? "mp3");
+  await mkdir(FOLDER, { recursive: true });
+  await writeFile(path, Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)));
+  return path;
+};
+
+async function readByServer(
+  at: { host: HostConfig; teamId: string },
+  text: string,
+  speaker: SpeakerPref,
+  signal: AbortSignal,
+  onPiece: (piece: Piece) => void,
+): Promise<"read" | "no-voice" | "failed"> {
+  let outcome: "read" | "no-voice" | "failed" = "read";
+  const { voices } = untracked(voicePrefs);
+  const choice = speaker === "auto" || speaker === "system" ? {} : { provider: speaker, ...(voices[speaker] ? { voice: voices[speaker] } : {}) };
+  await speakReply(
+    at.host,
+    at.teamId,
+    { text, ...choice },
+    (event) => {
+      if (event.type === "audio") onPiece({ sentence: event.sentence, path: store(event.audioBase64, event.mimeType) });
+      else if (event.type === "error") outcome = NO_SERVER_VOICE.has(event.code) ? "no-voice" : "failed";
+    },
+    signal,
+  ).catch(() => {
+    outcome = "failed";
+  });
+  return outcome;
+}
+
+async function readBySystem(text: string, signal: AbortSignal, onPiece: (piece: Piece) => void): Promise<void> {
+  const chosen = untracked(voicePrefs).voices.system;
+  await mkdir(FOLDER, { recursive: true }).catch(() => {});
+  for (const sentence of extractSpokenSummary(text).chunks) {
+    const voice = systemVoiceFor(sentence, chosen);
+    if (!voice || signal.aborted) return;
+    const path = newFile("wav");
+    const recorded = recordSystemVoice(sentence, voice, path).then((ok) => (ok ? path : null));
+    onPiece({ sentence, path: recorded });
+    await recorded;
+  }
 }
 
 export function createReplySpeaker(input: { onSentence: (sentence: string) => void }) {
-  let stopCurrent: (() => void) | null = null;
-  let files = 0;
+  let current: { stop: () => void; pause: () => void; resume: () => void } | null = null;
 
-  const store = async (audio: string, mimeType: string) => {
-    files += 1;
-    const path = `${FOLDER}/${files}.${EXTENSIONS[mimeType] ?? "mp3"}`;
-    await mkdir(FOLDER, { recursive: true });
-    await writeFile(path, Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)));
-    return path;
-  };
-
-  const say = async (host: HostConfig, teamId: string, text: string): Promise<Spoken> => {
-    stopCurrent?.();
+  const say = async (
+    at: { host: HostConfig; teamId: string } | null,
+    text: string,
+    speaker: SpeakerPref = untracked(voicePrefs).speaker,
+  ): Promise<Spoken> => {
+    current?.stop();
     const control = new AbortController();
     const pieces: Piece[] = [];
     let finished = false;
+    let failed = false;
+    let paused = false;
     let wake = () => {};
+    let endPiece = () => {};
     let player: AudioPlayer | null = null;
-    const stop = () => {
-      control.abort();
-      player?.pause();
-      wake();
-    };
-    stopCurrent = stop;
-
-    const reading = speakReply(
-      host,
-      teamId,
-      text,
-      (event) => {
-        if (event.type === "audio") pieces.push({ sentence: event.sentence, path: store(event.audioBase64, event.mimeType) });
+    const mine = {
+      stop: () => {
+        control.abort();
+        player?.pause();
+        endPiece();
         wake();
       },
-      control.signal,
-    )
-      .catch(() => {})
+      pause: () => {
+        paused = true;
+        player?.pause();
+      },
+      resume: () => {
+        paused = false;
+        void player?.play().catch(() => endPiece());
+      },
+    };
+    current = mine;
+
+    const onPiece = (piece: Piece) => {
+      pieces.push(piece);
+      wake();
+    };
+    const read = async () => {
+      if (speaker !== "system" && at) {
+        const outcome = await readByServer(at, text, speaker, control.signal, onPiece);
+        failed = outcome === "failed";
+        if (outcome !== "no-voice") return;
+      }
+      if (!control.signal.aborted) await readBySystem(text, control.signal, onPiece);
+    };
+    const reading = read()
+      .catch(() => {
+        failed = true;
+      })
       .finally(() => {
         finished = true;
         wake();
@@ -61,34 +127,41 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
       player = playing;
       try {
         await new Promise<void>((done) => {
-          wake = done;
+          endPiece = done;
           playing.on("end", done);
           playing.on("error", () => done());
-          void playing.play().catch(() => done());
+          if (!paused) void playing.play().catch(() => done());
           if (control.signal.aborted) done();
         });
       } finally {
         player = null;
         playing.dispose();
-        void unlink(path).catch(() => {});
       }
     };
 
     let said = 0;
+    let next = 0;
     while (!control.signal.aborted) {
-      const next = pieces[said];
-      if (next) {
-        said += 1;
-        input.onSentence(next.sentence);
-        await next.path.then(play).catch(() => {});
+      const piece = pieces[next];
+      if (piece) {
+        next += 1;
+        const path = await piece.path.catch(() => null);
+        if (path && !control.signal.aborted) {
+          said += 1;
+          input.onSentence(piece.sentence);
+          await play(path).catch(() => {});
+        }
+        if (path) void unlink(path).catch(() => {});
       } else if (finished) break;
       else await new Promise<void>((resolve) => (wake = resolve));
     }
     await reading;
-    if (stopCurrent === stop) stopCurrent = null;
+    for (const left of pieces.slice(next)) void left.path.then((path) => (path ? unlink(path) : undefined)).catch(() => {});
+    if (current === mine) current = null;
     if (control.signal.aborted) return "stopped";
+    if (failed) return "failed";
     return said > 0 ? "spoken" : "unspoken";
   };
 
-  return { say, stop: () => stopCurrent?.() };
+  return { say, stop: () => current?.stop(), pause: () => current?.pause(), resume: () => current?.resume() };
 }

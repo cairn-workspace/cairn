@@ -8,7 +8,7 @@ import { FILL } from "./surface-tokens";
 export interface RoundAction {
   id: string;
   label: string;
-  mark: "send" | "dictate" | "talk" | "stop" | "busy";
+  mark: "send" | "dictate" | "muted" | "talk" | "stop" | "busy";
   filled?: boolean;
   disabled?: boolean;
   keys?: readonly string[];

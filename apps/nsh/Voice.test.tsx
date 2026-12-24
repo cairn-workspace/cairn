@@ -1,4 +1,5 @@
 import { type App, expect, type OpenOptions, test } from "nsh/test";
+import { microphone } from "./feature-map/world";
 import { open } from "./test/open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
@@ -20,7 +21,7 @@ const SPEECH = "nsh-extra/speech";
 const hear = (app: App, text: string) => app.fake(SPEECH, "hear", [text]);
 const end = (app: App, error?: string) => app.fake(SPEECH, "end", error ? [error] : []);
 
-async function openApp(network: Network = {}, microphone = true) {
+async function openApp(network: Network = {}, hasMicrophone = true) {
   const drafts = new Map<string, string>();
   const sent: string[] = [];
   const scopeOf = (url: string) => url.split("/drafts/")[1]?.split("?")[0] ?? "";
@@ -29,7 +30,7 @@ async function openApp(network: Network = {}, microphone = true) {
     width: 1280,
     height: 820,
     storage: { "cairn.onboarded.v1": "1" },
-    modules: { "cairn/native": { "Microphone.present": microphone, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(), "Microphone.level": 0.5, "Microphone.rest": null } },
+    modules: microphone(0.5, { "Microphone.present": hasMicrophone }),
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },

@@ -41,7 +41,8 @@
 
 ## Composer, Attachments & Right Panel
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends and interrupts, ⌘Enter queues, Shift+Enter continues.
-- Voice input is `createVoiceInput` (`src/lib/voice-input.ts`), the only user of `nsh-extra` `Speech`.
+- Voice input is `createVoiceInput` (`src/lib/voice-input.ts`), the only user of `nsh-extra` `Speech`. The microphone, echo cancellation and the system voice are `cairn/native` (`native/src/{microphone,echo,dictation,system_voice}.rs`).
+- Two-way voice is `createVoiceConversation` (`src/lib/voice-conversation.ts`): only `src/lib/turn-end.ts` decides when a turn is over, and only `createReplySpeaker` (`src/lib/reply-speaker.ts`) reads aloud. A service the person chose that fails says so; the system voice takes over only where no service is set up.
 - The Coordinator and a task are one `ConversationView` with one `Composer`, each on its own `ComposerDesk`; add behaviour there, never to one of them. `composerShape` alone picks its one-line or box shape.
 - Pictures, videos, quotes and files render only through `src/components/MessageAttachments.tsx`, in messages and waiting in the composer; opening one goes through `openAttachment`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
 - A file is one `FileTile` in the composer and in messages: grey paper with its letters, name, type, never a colour per type. A waiting file's round × shows on hover and focus, always on a failed one; pressing that tile uploads again.

@@ -16,7 +16,7 @@ import { ComposerPlusMenu } from "./ConversationMenus";
 import { PendingAttachments } from "./MessageAttachments";
 import { QuestionActions, QuestionPanel } from "./QuestionPanel";
 import { traceText } from "./WorkTrace";
-import { DictateButton, TalkGlow, UnderVoice, VoiceFallbackNotice, VoiceStrip } from "./VoiceControls";
+import { DictateButton, TalkGlow, TalkMicButton, UnderVoice, VoiceFallbackNotice, VoiceStrip } from "./VoiceControls";
 
 const EDGE = { left: 6, right: 4 };
 const PLUS_PX = 34;
@@ -168,8 +168,8 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
     };
   };
   const placeholder = () => {
+    if (desk.talk.active()) return desk.talk.phase() === "listening" && desk.voice.active() ? "请说话…" : "";
     if (desk.voice.active()) return "请说话…";
-    if (desk.talk.active()) return "";
     const session = desk.question();
     if (!session) return props.placeholder;
     return session.card.questions[session.step()]!.options.length > 0 ? "输入你的回答，或选上面一项…" : "输入你的回答…";
@@ -235,6 +235,9 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
           <>
             <If when={desk.voice.available() && !desk.talk.active()}>
               <DictateButton testID={id("mic-btn")} voice={desk.voice} />
+            </If>
+            <If when={desk.talk.active()}>
+              <TalkMicButton talk={desk.talk} />
             </If>
             <If when={inVoice() ? null : desk.question()} else={<RoundButton action={mainAction()} />}>
               {(session) => <QuestionActions session={session()} onAnswer={() => desk.answer(session())} />}
