@@ -7,39 +7,35 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Start with the native desktop app if you can. It contains the client, the Coordinator, the database, and a Runner. Run the server yourself when it should live on a Linux machine or stay on without a desktop.
 
-## Let your agent install Cairn (fastest)
+## Let your agent install Cairn (Recommended)
 
 Paste this into Claude Code, Codex, Cursor, or Antigravity:
 
 ```text
-Install Cairn for me on this computer:
-- On macOS: run https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
-- On Windows (PowerShell): run https://cairne.org/install.ps1 (inspect the script first if you want), then launch Cairn.exe from the Start Menu and confirm it opens.
+Install Cairn on this computer:
+- macOS: run https://cairne.org/install.sh, then open Cairn.app.
+- Windows: run https://cairne.org/install.ps1, then launch Cairn.exe.
 ```
 
-## One-line install
+## Terminal install
 
-**macOS (no Gatekeeper popup):**
+**macOS**
 
 ```sh
 curl -fsSL https://cairne.org/install.sh | sh
 ```
 
-The script fetches `latest.json` from `nsh-preview`, verifies SHA-256, extracts `Cairn.app` to `/Applications`, clears the quarantine flag (`xattr -cr`), and applies a local ad-hoc signature when needed.
-
-**macOS (Homebrew Tap, auto-syncs every 6h with `nsh-preview`):**
+**Homebrew**
 
 ```sh
 brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
 ```
 
-**Windows (PowerShell 5.1+ / 7+):**
+**Windows**
 
 ```powershell
 irm https://cairne.org/install.ps1 | iex
 ```
-
-The script fetches `latest.json` from `nsh-preview`, verifies SHA-256 for `windows-x86_64`, extracts Cairn to `%LOCALAPPDATA%\Cairn`, creates a Start Menu shortcut (pass `-CreateDesktopShortcut` for a Desktop shortcut), and prints launch instructions.
 
 ## Desktop app (direct download)
 

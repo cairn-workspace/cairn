@@ -222,6 +222,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
   },
   {
+    id: "mobile-live", title: "手机与模拟器实时画面", after: "panel-computers", enter: [{ press: "mobile-device-row-m-ios-sim" }], shows: "mobile-live-view", also: ["mobile-bezel-canvas", "mobile-live-switch", "mobile-live-takeover-overlay"],
+    use: "Ultra-thin 2D phone bezel viewport for iOS and Android devices with quiet Back/Home/Screenshot actions and Cairn's shared Cairn/你 takeover switch below the frame.",
+    code: ["src/components/MobileLiveView.tsx", "src/lib/mobile-bezel.ts", "src/lib/mobile-device.ts", "src/ui/takeover-seat.tsx"],
+  },
+  {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",
     use: "A shell in this conversation's folder on the computer that runs it.", code: ["src/components/RightPanel.tsx"],
   },
@@ -287,7 +292,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Asks once before it is on. A task then moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
   },
   {
-    id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-antigravity" }, { press: "account-add" }, { choose: "Cairn 服务器" }], shows: "account-login-sheet",
+    id: "account-login", title: "登录账号", after: "add-provider", window: "settings", enter: [{ press: "provider-choice-subscription" }, { press: "provider-vendor-antigravity" }, { choose: "Cairn 服务器" }], shows: "account-login-sheet",
     use: "Opens the vendor's page and waits; a code from that page goes into `account-login-code`.", code: ["src/components/AccountLoginSheet.tsx"],
   },
   {

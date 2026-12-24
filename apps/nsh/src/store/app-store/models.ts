@@ -1,9 +1,12 @@
+import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
 import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
+import { accountVendorOf } from "../../lib/accounts";
 import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
+import { sortByProviderOrder } from "../../lib/provider-order";
 import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal, Storage } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
@@ -47,7 +50,13 @@ export async function testModelConnection(input: {
 }
 
 export async function reorderProviders(nextOrder: readonly string[]) {
-  const prev = providerOrderOverride() ?? bootstrapData()?.providerOrder ?? bootstrapData()?.providers?.providerOrder ?? null;
+  if (nextOrder.length <= 1) return;
+  const prev =
+    providerOrderOverride() ??
+    bootstrapData()?.providerOrder ??
+    bootstrapData()?.providers?.providerOrder ??
+    bootstrapData()?.providers?.order ??
+    null;
   providerOrderOverride.set([...nextOrder]);
   const ok = await withHost("服务商排序未保存", async (host, teamId) => {
     await saveProviderOrder(host, teamId, nextOrder);
@@ -56,7 +65,9 @@ export async function reorderProviders(nextOrder: readonly string[]) {
         ? {
             ...boot,
             providerOrder: [...nextOrder],
-            providers: boot.providers ? { ...boot.providers, providerOrder: [...nextOrder] } : boot.providers,
+            providers: boot.providers
+              ? { ...boot.providers, providerOrder: [...nextOrder], order: [...nextOrder] }
+              : boot.providers,
           }
         : boot,
     );
@@ -329,16 +340,28 @@ export function modelCatalog(): ProviderModelGroup[] {
     providerOrderOverride() ??
     boot?.providerOrder ??
     boot?.providers?.providerOrder ??
+    boot?.providers?.order ??
     [];
   if (savedOrder.length > 0) {
-    const rank = new Map(savedOrder.map((k, idx) => [k, idx]));
-    groups.sort((a, b) => {
-      if (a.key === "favorites") return -1;
-      if (b.key === "favorites") return 1;
-      const ra = rank.get(a.key) ?? Number.MAX_SAFE_INTEGER;
-      const rb = rank.get(b.key) ?? Number.MAX_SAFE_INTEGER;
-      return ra - rb;
-    });
+    const favorites = groups.filter((g) => g.key === "favorites");
+    const rest = groups.filter((g) => g.key !== "favorites");
+    const configuredProviders = boot?.providers?.providers ?? [];
+    return [
+      ...favorites,
+      ...sortByProviderOrder(
+        rest,
+        (g) => {
+          const soldBy = PROVIDER_SOLD_BY[g.key] ?? g.key;
+          return {
+            key: g.key,
+            vendor: accountVendorOf(soldBy),
+            offers: soldBy === g.key ? undefined : [{ key: soldBy }],
+          };
+        },
+        savedOrder,
+        configuredProviders,
+      ),
+    ];
   }
 
   return groups;
