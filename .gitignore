@@ -107,3 +107,8 @@ playwright-report/
 # OAR probe local artifacts
 .cairn-probe-results/
 packages/oar-probes/.ui-probe-dist/
+
+# the development app of scripts/dev/nsh-dev.mjs
+/apps/nsh.json
+/apps/nsh.lock
+/apps/.nsh/

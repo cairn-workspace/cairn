@@ -2,6 +2,7 @@ import type { VoiceTtsStreamEvent } from "../../../../packages/shared/src/protoc
 import { readServerEvents } from "./server-events";
 import { readFile } from "fs/promises";
 import { homedir } from "os";
+import { isDevApp } from "../lib/app-identity";
 import { requestError, unreachableError } from "../lib/request-error";
 import type { CairnBootstrap, HostConfig, TranscribeSessionResponse } from "./types";
 
@@ -15,6 +16,7 @@ interface RawHostFile {
 }
 
 export async function loadLocalHostConfig(): Promise<HostConfig | null> {
+  if (isDevApp()) return null;
   try {
     const home = homedir();
     const cfgPath = `${home}/Library/Application Support/com.xiechimon.cairn/cairn-host.json`;

@@ -3,10 +3,10 @@ import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
-import { homedir } from "os";
 import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
+import { appCacheFolder } from "../../lib/app-identity";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, messages, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
@@ -304,7 +304,7 @@ type StoredFile = { attachmentId: string; label: string; ext: string };
 const localFiles = new Map<string, Promise<string>>();
 
 async function downloadAttachment(host: HostConfig, file: StoredFile): Promise<string> {
-  const folder = `${homedir()}/Library/Caches/dev.cairn.nsh/files/${file.attachmentId.replace(/[^\w-]/g, "_")}`;
+  const folder = `${appCacheFolder()}/files/${file.attachmentId.replace(/[^\w-]/g, "_")}`;
   const stem = file.label.replace(/\.[^.]*$/, "").replace(/[^\p{L}\p{N} ._-]/gu, "_").replace(/^\.+/, "").slice(0, 80) || "file";
   const path = `${folder}/${stem}.${file.ext}`;
   await mkdir(folder, { recursive: true });

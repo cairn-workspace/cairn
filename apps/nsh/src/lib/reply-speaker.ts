@@ -1,10 +1,10 @@
 import { AudioPlayer } from "nsh";
 import { mkdir, unlink, writeFile } from "fs/promises";
-import { homedir } from "os";
 import { speakReply } from "../api/http";
+import { appCacheFolder } from "./app-identity";
 import type { HostConfig } from "../api/types";
 
-const FOLDER = `${homedir()}/Library/Caches/dev.cairn.nsh/voice`;
+const FOLDER = `${appCacheFolder()}/voice`;
 const EXTENSIONS: Record<string, string> = { "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/aac": "aac", "audio/mp4": "m4a" };
 
 export type Spoken = "spoken" | "unspoken" | "stopped";

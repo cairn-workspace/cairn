@@ -17,6 +17,7 @@ This tree is intentionally small. It documents the current system for users and 
 - `ops/production-checks.md` — production verification after landing
 - `ops/database-backup.md` — backup and restore
 - `ops/desktop-signing.md` — desktop signing key recovery
+- `ops/nsh-dev.md` — Cairn Dev, the hot-reloading client and server with data of their own
 - `ops/nsh-macos-install.md` — native macOS app installation (ad-hoc signed)
 - `ops/nsh-windows-install.md` — native Windows app installation (unsigned / SmartScreen)
 - `security/agent-isolation.md` — agent isolation and prompt-injection threat model
