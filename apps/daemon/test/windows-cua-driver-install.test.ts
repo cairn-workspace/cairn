@@ -116,6 +116,7 @@ describe('Windows cua-driver release pins, discovery, and zip install (#6714)', 
 
     expect(probeDesktop({ platform: 'win32', arch: 'x64', cairnHome: root, env: {} })).toEqual({
       ready: true,
+      nextStep: null,
     });
   });
 
@@ -169,6 +170,10 @@ describe('Windows cua-driver release pins, discovery, and zip install (#6714)', 
   test('createDesktopController on win32 auto-attempts pinned release and install() wires tool driver', async () => {
     const autoHome = makeTempDir('cairn-win-auto-');
     const fetchedUrls: string[] = [];
+    let resolveFetched: (() => void) | undefined;
+    const fetched = new Promise<void>((resolve) => {
+      resolveFetched = resolve;
+    });
     const autoController = createDesktopController({
       cairnHome: autoHome,
       platform: 'win32',
@@ -177,14 +182,21 @@ describe('Windows cua-driver release pins, discovery, and zip install (#6714)', 
       autoInstall: true,
       fetchImpl: (async (url) => {
         fetchedUrls.push(String(url));
+        resolveFetched?.();
         return new Response('offline', { status: 503 });
       }) as typeof fetch,
     });
     try {
-      const deadline = Date.now() + 2_000;
-      while (fetchedUrls.length === 0 && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 15));
-      }
+      await Promise.race([
+        fetched,
+        new Promise<never>((_, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error('timed out waiting for auto-install fetch')),
+            2_000,
+          );
+          timer.unref?.();
+        }),
+      ]);
       expect(fetchedUrls).toEqual([CUA_DRIVER_RELEASES['win32-x64']?.url]);
     } finally {
       await autoController.close();
@@ -225,7 +237,7 @@ describe('Windows cua-driver release pins, discovery, and zip install (#6714)', 
 
     try {
       const state = await controller.install();
-      expect(state).toEqual({ ready: true });
+      expect(state).toEqual({ ready: true, nextStep: null });
       const resolved = controller.resolveToolDriver();
       expect(resolved.unavailableReason).toBeNull();
       expect(resolved.binary).toBe(

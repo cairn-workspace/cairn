@@ -15,6 +15,7 @@ import { ensurePrivateDir } from '../private-fs.js';
 import type { CuaDriverMcpClient } from './cua-driver-mcp.js';
 import { type LinuxDesktopDeps, resolveLinuxDisplay } from './linux-desktop-install.js';
 import type { MacLockscreenState } from './mac-lockscreen.js';
+import type { FrameH264AccessUnitInput } from './mac-screen-capture.js';
 
 export function toolInstallRoot(cairnHome: string, name: string): string {
   return join(cairnHome, 'tools', name);
@@ -50,6 +51,7 @@ export function win32CuaCandidates(input: {
       : []),
   ];
 }
+export const CUA_WINDOWS_INSTALL_COMMAND = 'irm https://cua.ai/driver/install.ps1 | iex';
 export const READY_TIMEOUT_MS = 5_000;
 export const READY_POLL_MS = 100;
 export const MAC_PERMISSIONS_GRANTED_TTL_MS = 30_000;
@@ -248,6 +250,7 @@ export interface DesktopStreamDeps {
   };
   warmIdleTtlMs?: number;
   warmPool?: WarmDesktopStreamPool;
+  windowsCaptureSource?: () => Promise<FrameH264AccessUnitInput | null>;
 }
 
 export const DEFAULT_WARM_VNC_IDLE_TTL_MS = 180_000;
@@ -433,4 +436,28 @@ export function shouldAutoInstallLinuxCuaDriver(input: {
 
 export function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function resolveWin32CuaDriverBinary(options: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly home?: string | undefined;
+  readonly cairnHome?: string | undefined;
+  readonly hasBinary?: ((name: string) => boolean) | undefined;
+}): string | null {
+  for (const candidate of win32CuaCandidates({
+    cairnHome: options.cairnHome,
+    home: options.home,
+    localAppData: options.env.LOCALAPPDATA,
+  })) {
+    if (isExecutable(candidate, 'win32')) return candidate;
+  }
+  const onPathExe = findOnPath(CUA_WINDOWS_BINARY_NAME, options.env, 'win32');
+  if (onPathExe !== null) return onPathExe;
+  if (
+    options.hasBinary?.(CUA_WINDOWS_BINARY_NAME) === true ||
+    options.hasBinary?.(CUA_BINARY_NAME) === true
+  ) {
+    return CUA_WINDOWS_BINARY_NAME;
+  }
+  return null;
 }

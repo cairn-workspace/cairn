@@ -14,7 +14,7 @@ import {
   CUA_BINARY_NAME,
   CUA_DRIVER_INSTALL_COMMAND,
   CUA_DRIVER_MIN_SELF_CHECK_VERSION,
-  CUA_WINDOWS_BINARY_NAME,
+  CUA_WINDOWS_INSTALL_COMMAND,
   createAbortError,
   cuaReleaseFor,
   DEFAULT_MAC_GRANT_TARGET,
@@ -25,11 +25,11 @@ import {
   MAC_PERMISSION_PROBE_TIMEOUT_MS,
   type MacDesktopPermissions,
   type MacScreenSharingStatus,
+  resolveWin32CuaDriverBinary,
   runningUnderVitest,
   sleepMs,
   toolInstallRoot,
   UNPROBED_MAC_PERMISSIONS,
-  win32CuaCandidates,
 } from './desktop-stream-types.js';
 import { probeLinuxDesktop } from './linux-desktop-install.js';
 import { MAC_SCREEN_SHARING_HOST, MAC_SCREEN_SHARING_PORT } from './mac-vnc-stream.js';
@@ -126,22 +126,12 @@ export function resolveCuaDriverBinary(options: {
   }
 
   if (platform === 'win32') {
-    for (const candidate of win32CuaCandidates({
-      cairnHome: options.cairnHome,
+    return resolveWin32CuaDriverBinary({
+      env,
       home,
-      localAppData: env.LOCALAPPDATA,
-    })) {
-      if (isExecutable(candidate, 'win32')) return candidate;
-    }
-    const onPathExe = findOnPath(CUA_WINDOWS_BINARY_NAME, env, 'win32');
-    if (onPathExe !== null) return onPathExe;
-    if (
-      options.hasBinary?.(CUA_WINDOWS_BINARY_NAME) === true ||
-      options.hasBinary?.(CUA_BINARY_NAME) === true
-    ) {
-      return CUA_WINDOWS_BINARY_NAME;
-    }
-    return null;
+      cairnHome: options.cairnHome,
+      hasBinary: options.hasBinary,
+    });
   }
 
   return null;
@@ -486,6 +476,19 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
           ...(deps.hasBinary !== undefined ? { hasBinary: deps.hasBinary } : {}),
           ...(deps.darwinAppDirs !== undefined ? { darwinAppDirs: deps.darwinAppDirs } : {}),
         });
+
+  if (platform === 'win32') {
+    if (cuaBin === null) {
+      return {
+        ready: false,
+        reason: 'not-installed',
+        detail: 'cua-driver.exe is not installed on this Windows computer',
+        nextStep: 'install',
+        install: { auto: autoSupported, command: CUA_WINDOWS_INSTALL_COMMAND },
+      };
+    }
+    return { ready: true, nextStep: null };
+  }
 
   if (platform === 'darwin') {
     const lockFields =

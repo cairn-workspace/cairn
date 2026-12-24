@@ -400,36 +400,146 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
   return { state: () => state, check, relaunch, cancel };
 }
 
+export interface UpdaterSourceSpec {
+  readonly id: string;
+  readonly channel?: string;
+  readonly label: string;
+  readonly url: string;
+}
+
+export interface UpdaterConfigLike {
+  readonly url?: string | null;
+  readonly channels?: Readonly<Record<string, string>> | null;
+}
+
+export const DEFAULT_UPDATE_CHECK_TIMEOUT_MS = 8_000;
+
+const SIGNATURE_ERROR_RE =
+  /\b(?:ed25519|signature|public\s*key|sha-?256|checksum|digest|tamper(?:ed)?|untrusted|invalid\s+manifest|verification\s+failed)\b/i;
+
+function labelForUpdaterUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.toLowerCase() === "github.com") return "GitHub Releases";
+    return parsed.hostname;
+  } catch {
+    return url;
+  }
+}
+
+export function resolveOrderedUpdaterSources(config?: UpdaterConfigLike | null): UpdaterSourceSpec[] {
+  const sources: UpdaterSourceSpec[] = [];
+  const mirrorUrl = typeof config?.channels?.mirror === "string" ? config.channels.mirror.trim() : "";
+  if (mirrorUrl) {
+    sources.push({
+      id: "mirror",
+      channel: "mirror",
+      label: labelForUpdaterUrl(mirrorUrl),
+      url: mirrorUrl,
+    });
+  }
+  const primaryUrl = typeof config?.url === "string" ? config.url.trim() : "";
+  if (primaryUrl) {
+    sources.push({
+      id: "github",
+      label: labelForUpdaterUrl(primaryUrl),
+      url: primaryUrl,
+    });
+  }
+  return sources;
+}
+
+export function isSignatureVerificationError(err: unknown): boolean {
+  const msg = errorText(err);
+  return SIGNATURE_ERROR_RE.test(msg);
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Update check timed out for ${label} after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export async function checkUpdateWithFallback(
+  checkSource: (options?: { channel?: string }) => Promise<AppUpdateFound | null>,
+  options: {
+    sources: readonly UpdaterSourceSpec[];
+    timeoutMs?: number;
+  },
+): Promise<{ update: AppUpdateFound | null; source: UpdaterSourceSpec }> {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_UPDATE_CHECK_TIMEOUT_MS;
+  const sources = options.sources;
+  if (sources.length === 0) {
+    const update = await withTimeout(checkSource(), timeoutMs, "default");
+    return { update, source: { id: "default", label: "default", url: "" } };
+  }
+  let lastError: unknown;
+  for (const source of sources) {
+    try {
+      const call = source.channel ? checkSource({ channel: source.channel }) : checkSource();
+      const update = await withTimeout(call, timeoutMs, source.label);
+      return { update, source };
+    } catch (err) {
+      if (isAbort(err) || isSignatureVerificationError(err)) {
+        throw err;
+      }
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(errorText(lastError));
+}
+
 const GH_LATEST_JSON_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/latest\.json$/i;
 
 export async function fetchReleaseNotesForVersion(
-  manifestUrl: string | null | undefined,
+  manifestUrls: string | readonly string[] | null | undefined,
   version: string,
   fetcher: typeof fetch = fetch,
 ): Promise<string | null> {
-  if (!manifestUrl || !version) return null;
-  try {
-    const manifestRes = await fetcher(manifestUrl);
-    if (manifestRes.ok) {
-      const data = (await manifestRes.json()) as { version?: unknown; notes?: unknown };
-      if (typeof data.version === "string" && data.version && data.version !== version) return null;
-      if (typeof data.notes === "string" && parseStructuredReleaseNotes(data.notes).length > 0) {
-        return data.notes;
+  if (!manifestUrls || !version) return null;
+  const urls = (Array.isArray(manifestUrls) ? manifestUrls : [manifestUrls])
+    .map((u) => (typeof u === "string" ? u.trim() : ""))
+    .filter((u) => u.length > 0);
+  if (urls.length === 0) return null;
+
+  for (const manifestUrl of urls) {
+    try {
+      const manifestRes = await fetcher(manifestUrl);
+      if (manifestRes.ok) {
+        const data = (await manifestRes.json()) as { version?: unknown; notes?: unknown };
+        if (typeof data.version === "string" && data.version && data.version !== version) continue;
+        if (typeof data.notes === "string" && parseStructuredReleaseNotes(data.notes).length > 0) {
+          return data.notes;
+        }
       }
+    } catch {
     }
-  } catch {
   }
-  const match = GH_LATEST_JSON_RE.exec(manifestUrl.trim());
-  if (!match) return null;
-  const [, owner, repo, tag] = match;
-  try {
-    const releaseRes = await fetcher(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`);
-    if (!releaseRes.ok) return null;
-    const data = (await releaseRes.json()) as { body?: unknown };
-    if (typeof data.body === "string" && parseStructuredReleaseNotes(data.body).length > 0) {
-      return data.body;
+
+  for (const manifestUrl of urls) {
+    const match = GH_LATEST_JSON_RE.exec(manifestUrl);
+    if (!match) continue;
+    const [, owner, repo, tag] = match;
+    try {
+      const releaseRes = await fetcher(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`);
+      if (!releaseRes.ok) continue;
+      const data = (await releaseRes.json()) as { body?: unknown };
+      if (typeof data.body === "string" && parseStructuredReleaseNotes(data.body).length > 0) {
+        return data.body;
+      }
+    } catch {
     }
-  } catch {
   }
   return null;
 }
