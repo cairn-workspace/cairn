@@ -7,7 +7,7 @@ import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
-import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
+import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
@@ -38,7 +38,7 @@ export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
   tasks: "任务",
   outputs: "成果",
   browser: "浏览器",
-  computers: "电脑",
+  computers: "设备",
   terminal: "终端",
   memory: "记忆",
 };
@@ -74,7 +74,7 @@ export function activateRightTab(tabId: string) {
     if (hit.todoId) void ensureTaskThreadLoaded(hit.todoId);
     return;
   }
-  if (hit.kind !== "output-preview" && hit.kind !== "computer-live" && hit.kind !== "new-tab") {
+  if (hit.kind !== "output-preview" && hit.kind !== "computer-live" && hit.kind !== "mobile-live" && hit.kind !== "new-tab") {
     hydrateRightTabData(hit.kind);
   }
 }
@@ -205,7 +205,16 @@ export function restoreRightTab() {
     void openArtifact(last.artifact, last.index);
     return;
   }
-  const kind = last.kind === "computer-live" ? "computers" : last.kind === "output-preview" ? "outputs" : last.kind;
+  if (last.kind === "mobile-live" && last.mobileDevice) {
+    openMobileLiveTab(last.mobileDevice, { index: last.index });
+    return;
+  }
+  const kind =
+    last.kind === "computer-live" || last.kind === "mobile-live"
+      ? "computers"
+      : last.kind === "output-preview"
+        ? "outputs"
+        : last.kind;
   const title = kind === last.kind ? last.title : RIGHT_TAB_LABELS[kind as RightTabId];
   insertRightTab({ id: nextRightTabId(kind), kind, title, machineId: last.machineId }, last.index);
   hydrateRightTabData(kind);
@@ -225,6 +234,7 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
       artifact: closing.outputItem?.artifact,
       todoId: closing.todoId,
       projectId: closing.projectId,
+      mobileDevice: closing.mobileDevice,
     });
   }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
@@ -261,7 +271,6 @@ export function toggleRightPanel() {
 }
 
 export function toggleRightExpanded() {
-  animateLayout();
   rightExpanded.update((x) => !x);
 }
 
@@ -462,6 +471,46 @@ export function launchComputerScreen(computerId: string, title: string, control 
   batch(() => {
     rightTabs.update((prev) => [...prev, { id, kind: "computer-live", title, computerId, initialControl: control }]);
     activeRightTabId.set(id);
+    rightOpen.set(true);
+  });
+}
+
+export function openMobileLiveTab(
+  device: RightPanelMobileDevice,
+  opts?: { initialControl?: "human" | "agent"; index?: number },
+) {
+  const tabs = rightTabs();
+  const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
+  const existing = tabs.find((t) => t.kind === "mobile-live" && t.mobileDevice?.id === device.id);
+  if (existing) {
+    if (rightOpen()) animateLayout();
+    batch(() => {
+      rightTabs.set(
+        tabs
+          .filter((t) => !chooser || t.id !== chooser.id)
+          .map((t) => (t.id === existing.id ? { ...t, title: device.name, mobileDevice: device } : t)),
+      );
+      activeRightTabId.set(existing.id);
+      rightOpen.set(true);
+    });
+    return;
+  }
+  const next: RightPanelTab = {
+    id: nextRightTabId("mobile"),
+    kind: "mobile-live",
+    title: device.name,
+    mobileDevice: device,
+    mobileInitialControl: opts?.initialControl,
+  };
+  if (rightOpen()) animateLayout();
+  batch(() => {
+    if (chooser && opts?.index === undefined) {
+      rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
+    } else {
+      const at = opts?.index === undefined ? tabs.length : Math.max(0, Math.min(opts.index, tabs.length));
+      rightTabs.set([...tabs.slice(0, at), next, ...tabs.slice(at)]);
+    }
+    activeRightTabId.set(next.id);
     rightOpen.set(true);
   });
 }

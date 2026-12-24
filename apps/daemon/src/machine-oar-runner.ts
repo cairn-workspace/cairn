@@ -39,6 +39,7 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
+import { createMobileBridge } from './mobile/mobile-bridge.js';
 import {
   formatOarGithubPrepareError,
   type OarSessionGitCredential,
@@ -118,6 +119,7 @@ export async function connectOarMachineRunner(
       log: (line) => options.logger.machine(line),
       onStateChange: () => triggerPresenceIfConnected(),
     });
+  const mobileBridge = options.mobileBridge ?? createMobileBridge({ adapters: {} });
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
 
   const accounts =
@@ -584,6 +586,7 @@ export async function connectOarMachineRunner(
     keepAwakeStop: () => keepAwake.stop(),
     ptySessions: handlers.ptySessions,
     desktop,
+    mobileBridge,
     machineTools: options.machineTools,
     ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
     isRelaysIdle: handlers.isRelaysIdle,

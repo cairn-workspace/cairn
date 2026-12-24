@@ -249,6 +249,7 @@ export {
   removeAutomation,
   runAutomation,
   addApp,
+  connectLocalMcp,
   submitComposioKey,
   loginApp,
   removeApp,
@@ -320,6 +321,7 @@ export {
   connectComputer,
   disconnectComputer,
   launchComputerScreen,
+  openMobileLiveTab,
 } from "./app-store/panels";
 export {
   taskThreads,

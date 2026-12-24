@@ -24,7 +24,7 @@ A server started with `CAIRN_REQUIRE_TOKEN`, as in Docker, asks every browser to
 1. Install Tailscale on the server's computer and on the phone, and sign both in to the same account.
 2. On the server's computer, run `tailscale serve --bg http://127.0.0.1:8787`. With the desktop app, use the address shown under **Access addresses** instead of port 8787.
 3. In Cairn, open **Settings → Remote access** and scan the code under **Pair a new device** with the phone's camera. **Copy link** works too.
-4. On an iPhone, open the page in Safari and use **Add to Home Screen**. Push notifications need this.
+4. On iPhone, install the native Cairn app via [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) (`iloader` over USB once, enable **Developer Mode** and reboot, then refresh on Wi-Fi with `LocalDevVPN`). Use [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) or the RoutineHub `@dlshad` **SideStore refresh** shortcut for hands-free 7-day refreshes. Free Apple IDs do not support APNs push notifications — use Slack or WeChat for instant approval alerts.
 
 </Steps>
 

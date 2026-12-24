@@ -35,32 +35,44 @@ afterEach(() => {
 describe('file-lines-ratchet', () => {
   it('fails with exit 1 when a hotspot grows by one line, and names the file and the growth', () => {
     const repo = tempRepo(
-      { 'apps/web/src/api/mappers.ts': lines(11) },
-      { 'apps/web/src/api/mappers.ts': 10 },
+      { 'apps/server/src/big.ts': lines(11) },
+      { 'apps/server/src/big.ts': 10 },
     );
     const res = run(['--root', repo]);
     assert.equal(res.status, 1);
-    assert.match(res.stderr, /apps\/web\/src\/api\/mappers\.ts: 11 lines > ceiling 10 \(\+1\)/);
+    assert.match(res.stderr, /apps\/server\/src\/big\.ts: 11 lines > ceiling 10 \(\+1\)/);
+  });
+
+  it('warns without failing for files between 601 and 800 lines', () => {
+    const repo = tempRepo({ 'apps/server/src/mid.ts': lines(650) }, {});
+    const res = run(['--root', repo]);
+    assert.equal(res.status, 0);
+    assert.match(res.stdout, /WARN: 1 file\(s\) between 601-800 lines/);
+    assert.match(res.stdout, /apps\/server\/src\/mid\.ts: 650 lines/);
+  });
+
+  it('fails with exit 1 when a brand-new unbaselined production file exceeds 800 lines', () => {
+    const repo = tempRepo({ 'apps/server/src/huge.ts': lines(801) }, {});
+    const res = run(['--root', repo]);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /apps\/server\/src\/huge\.ts: 801 lines > ceiling 800 \(\+1\)/);
   });
 
   it('passes at the ceiling and when the file shrinks, and --update-baseline lowers the ceiling', () => {
     const repo = tempRepo(
-      { 'apps/web/src/api/mappers.ts': lines(10) },
-      { 'apps/web/src/api/mappers.ts': 10 },
+      { 'apps/server/src/big.ts': lines(805) },
+      { 'apps/server/src/big.ts': 810 },
     );
-    assert.equal(run(['--root', repo]).status, 0);
-
-    writeFileSync(join(repo, 'apps/web/src/api/mappers.ts'), lines(7), 'utf8');
     const shrunk = run(['--root', repo]);
     assert.equal(shrunk.status, 0);
-    assert.match(shrunk.stdout, /shrank; run with --update-baseline/);
+    assert.match(shrunk.stdout, /shrank \(805\/810\)/);
 
     assert.equal(run(['--root', repo, '--update-baseline']).status, 0);
     const baseline = JSON.parse(
       readFileSync(join(repo, 'scripts/gates/file-lines-baseline.json'), 'utf8'),
     );
-    assert.deepEqual(baseline, { 'apps/web/src/api/mappers.ts': 7 });
-    writeFileSync(join(repo, 'apps/web/src/api/mappers.ts'), lines(8), 'utf8');
+    assert.deepEqual(baseline, { 'apps/server/src/big.ts': 805 });
+    writeFileSync(join(repo, 'apps/server/src/big.ts'), lines(806), 'utf8');
     assert.equal(run(['--root', repo]).status, 1);
   });
 

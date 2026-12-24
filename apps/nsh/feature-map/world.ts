@@ -96,6 +96,7 @@ const MACHINES = [
     },
   ),
   machine("m3", "Linux 服务器", { online: false, lastSeenAt: ago(3 * DAY) }, { osPlatform: "linux", arch: "x64" }),
+  machine("m-ios-sim", "iPhone 16 Pro", { kind: "simulator", online: true }, { osPlatform: "ios", osDistribution: "iOS 18.4" }),
 ];
 
 const task = (id: string, title: string, projectId: string, section: string, phase: string, seqNum: number, over: Record<string, unknown> = {}) => ({

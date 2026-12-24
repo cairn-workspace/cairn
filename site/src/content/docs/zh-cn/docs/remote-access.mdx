@@ -24,7 +24,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 1. 在服务端那台电脑和手机上都装好 Tailscale，登录同一个账号。
 2. 在服务端那台电脑上运行 `tailscale serve --bg http://127.0.0.1:8787`。用桌面应用的话，端口不是 8787，请换成 **访问地址** 里显示的那个。
 3. 在 Cairn 里打开 **设置 → 远程访问**，用手机相机扫 **配对新设备** 下面的二维码，也可以 **复制链接**。
-4. iPhone 上用 Safari 打开后，选“添加到主屏幕”。推送通知需要这一步。
+4. iPhone 上通过 [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) 安装原生 Cairn 客户端（首次在 Mac / Windows / Linux 用 `iloader` 插线安装并开启 **开发者模式** 重启一次，后续每 7 天在 Wi-Fi 下用 `LocalDevVPN` 无线续签）。自动续签可直接用 [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) 或 RoutineHub `@dlshad` 的 **SideStore refresh** 快捷指令。免费 Apple ID 不支持 APNs 推送通知，实时审批提醒建议走微信或 Slack。
 
 </Steps>
 
