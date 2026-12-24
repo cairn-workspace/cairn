@@ -9,7 +9,7 @@ import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
-import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
+import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
@@ -503,12 +503,17 @@ export function goForward() {
   showView(target);
 }
 
+let activeViewTouched = false;
+
 export function selectView(view: ActiveView) {
+  activeViewTouched = true;
   if (sameView(activeView(), view)) return;
   batch(() => {
     viewBackStack.update((b) => [...b.slice(-49), activeView()]);
     viewForwardStack.set([]);
   });
+  const host = hostConfig();
+  if (host) writeSavedActiveView(hostCacheKey(host), view);
   showView(view);
 }
 
@@ -792,6 +797,7 @@ export async function signOutHost() {
   const activeHost = hostConfig();
   stopLiveStream();
   resetLocalHostState();
+  activeViewTouched = false;
   if (activeHost?.source === "this-computer") {
     await stopThisComputer().catch(() => {});
   } else if (activeHost?.token) {
@@ -869,10 +875,46 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
   await connect(chosen);
 }
 
+async function hydrateCachedWorkspace(found: HostConfig) {
+  if (bootstrapData()) return;
+  const key = hostCacheKey(found);
+  const [cached, savedView] = await Promise.all([
+    readCachedBootstrap(key, found.url),
+    readSavedActiveView(key),
+  ]);
+  if (!cached || bootstrapData()) return;
+  const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
+  batch(() => {
+    if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
+    setWorkspaceData(cached, { syncConversation: false });
+    if (!selectedMachineId()) {
+      const firstOnline = cached.machines.find((m) => m.online) ?? cached.machines[0];
+      if (firstOnline) selectedMachineId.set(firstOnline.id);
+    }
+    if (Object.keys(foldedProjects()).length === 0) {
+      const initial: Record<string, boolean> = {};
+      cached.projects.forEach((p, idx) => {
+        if (idx > 0) initial[p.id] = true;
+      });
+      foldedProjects.set(initial);
+    }
+  });
+  const convId = currentConversationId();
+  if (convId && nextView.kind !== "worker") {
+    const cachedMsgs = await readCachedMessages(convId);
+    if (cachedMsgs && sameView(activeView(), nextView) && !shownConversation) {
+      messages.set(cachedMsgs);
+      messagesLoading.set(false);
+      shownConversation = convId;
+    }
+  }
+}
+
 async function connect(chosen?: HostConfig) {
   try {
     const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (found?.source === "this-computer") hostConfig.set(found);
+    if (found) await hydrateCachedWorkspace(found);
     const cfg = found?.source === "this-computer" ? await startThisComputer() : found;
     if (!cfg) {
       batch(() => {
@@ -888,18 +930,28 @@ async function connect(chosen?: HostConfig) {
     }
     hostConfig.set(cfg);
     const host = cfg;
+    const cacheKey = hostCacheKey(host);
     if (!bootstrapData()) {
-      const cached = await readCachedBootstrap(host.url);
+      const [cached, savedView] = await Promise.all([
+        readCachedBootstrap(cacheKey, host.url),
+        readSavedActiveView(cacheKey),
+      ]);
       if (cached && !bootstrapData()) {
-        setWorkspaceData(cached, { syncConversation: false });
+        const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
+        batch(() => {
+          if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
+          setWorkspaceData(cached, { syncConversation: false });
+        });
         void loadCurrentMessages();
       }
     }
     const data = await fetchBootstrap(host);
     stopRetrying();
     if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
-    writeCachedBootstrap(host.url, data);
+    writeCachedBootstrap(cacheKey, data);
     batch(() => {
+      const nextView = reconcileActiveView(activeView(), data);
+      if (!sameView(activeView(), nextView)) activeView.set(nextView);
       setWorkspaceData(data, { syncConversation: false });
       connectionState.set("connected");
       connectionError.set(null);

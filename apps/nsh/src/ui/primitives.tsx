@@ -1,5 +1,5 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, LayoutAnimationAnimation, ViewStyle } from "nsh";
-import { effect, Image, platform, reduceMotion, signal, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, reduceMotion, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
@@ -591,16 +591,29 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
 
   const nearCompaction = () => pct() >= 75 || (compactAt() > 0 && tokens() >= compactAt() * 0.9);
 
-  const ringSvgUri = () => {
+  const drawRing = (cx: CanvasRenderingContext2D, size: { width: number; height: number }) => {
     const track = token("muted-foreground");
     const arc = nearCompaction() ? token("status-waiting") : token("foreground");
-    const filled =
-      pct() > 0
-        ? `<circle cx="9" cy="9" r="7" stroke="${arc}" pathLength="100" stroke-dasharray="${pct()} 100" stroke-linecap="round" transform="rotate(-90 9 9)"/>`
-        : "";
-    return `data:image/svg+xml,${encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke-width="2"><circle cx="9" cy="9" r="7" stroke="${track}" opacity="0.3"/>${filled}</svg>`,
-    )}`;
+    const value = pct();
+    cx.save();
+    cx.scale(size.width / 18, size.height / 18);
+    cx.beginPath();
+    cx.arc(9, 9, 7, 0, Math.PI * 2);
+    cx.strokeStyle = track;
+    cx.globalAlpha = 0.3;
+    cx.lineWidth = 2;
+    cx.stroke();
+    cx.globalAlpha = 1;
+    if (value > 0) {
+      const start = -Math.PI / 2;
+      cx.beginPath();
+      cx.arc(9, 9, 7, start, value >= 100 ? start + Math.PI * 2 : start + Math.PI * 2 * (value / 100));
+      cx.strokeStyle = arc;
+      cx.lineWidth = 2;
+      cx.lineCap = "round";
+      cx.stroke();
+    }
+    cx.restore();
   };
 
   const open = signal(false);
@@ -628,7 +641,7 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
           class="h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full"
         >
           {measure}
-          <Image src={ringSvgUri()} style={{ width: 18, height: 18 }} />
+          <Canvas style={{ width: 18, height: 18 }} draw={drawRing} />
         </NativePressButton>
       )}
     >

@@ -49,6 +49,7 @@ import {
   toMachineRecord,
 } from '../services/machines/machines.js';
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
+import { runnerUpdateOrchestratorOf } from '../services/machines/runner-update-orchestrator.js';
 import {
   drainQueuedOarFollowupsForMachine,
   reconcileOarWorkerPresence,
@@ -226,6 +227,14 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
             }
           }
           const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
+          if (admission !== 'ignore') {
+            runnerUpdateOrchestratorOf(ctx).onMachinePresence(
+              ctx,
+              row.id,
+              row.teamId,
+              body.capabilities,
+            );
+          }
           const update = presenceUpdateFor(ctx, row, body.capabilities);
           const reconcile =
             body.bootId !== undefined || body.held !== undefined

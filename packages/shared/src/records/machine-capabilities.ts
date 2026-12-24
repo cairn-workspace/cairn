@@ -269,6 +269,8 @@ export const runnerAutoUpdateReportSchema = z
     reason: runnerAutoUpdateReasonSchema.nullable().optional(),
     failedVersion: z.string().min(1).max(64).nullable().optional(),
     restoredVersion: z.string().min(1).max(64).nullable().optional(),
+    activeTaskCount: z.number().int().nonnegative().optional(),
+    keepTerminals: z.boolean().optional(),
   })
   .strict();
 export type RunnerAutoUpdateReport = z.infer<typeof runnerAutoUpdateReportSchema>;

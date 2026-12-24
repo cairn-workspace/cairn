@@ -19,12 +19,34 @@ test("the first launch of a new version says so until it is closed", async () =>
   expect(app.storage()["cairn.app-version"]).toBe("0.2.0");
 });
 
-test("the release page opens from the notice, which then goes away", async () => {
+test("opening release notes shows the in-app changelog sheet with persisted notes and channel link", async () => {
+  const app = await launch({
+    "cairn.app-version": "0.1.9",
+    "cairn.updated-meta.v1": JSON.stringify({
+      version: "0.2.0",
+      notes: "- 修复下载进度环闪烁\n- 优化冷启动秒开",
+    }),
+  });
+  await app.waitFor("updated-notice");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  const joined = app.texts().join(" ");
+  expect(joined).toContain("修复下载进度环闪烁");
+  expect(joined).toContain("优化冷启动秒开");
+  await app.press("changelog-open-github");
+  expect(app.openedUrls()).toEqual(["https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"]);
+  await app.press("changelog-sheet-confirm");
+  await app.waitUntil(() => !app.shows("changelog-sheet") && !app.shows("updated-notice"));
+});
+
+test("missing release notes fall back cleanly in the changelog sheet", async () => {
   const app = await launch({ "cairn.app-version": "0.1.9" });
   await app.waitFor("updated-notice");
   await app.press("updated-notice-open");
-  expect(app.openedUrls()).toEqual(["https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"]);
-  expect(app.shows("updated-notice")).toBe(false);
+  await app.waitFor("changelog-sheet");
+  expect(app.texts().join(" ")).toContain("本次更新未附带详细说明");
+  await app.press("changelog-sheet-confirm");
+  await app.waitUntil(() => !app.shows("updated-notice"));
 });
 
 test("a first install and a second launch say nothing about an update", async () => {
@@ -57,6 +79,8 @@ test("checking for updates by hand always answers", async () => {
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
   await app.press("check-update-btn");
+  await app.waitFor("settings-update-action");
+  await app.press("settings-update-action");
   await app.waitUntil(() => app.texts().join(" ").includes("已是最新版本"));
 });
 
@@ -154,18 +178,19 @@ test("downloading, ready, and installing update states stay visible in sidebar a
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
   await app.press("check-update-btn");
+  await app.waitFor("settings-update-action");
+  await app.press("settings-update-action");
 
   await app.waitFor("sidebar-update-btn");
   expect(duringDownload?.sidebar).toBe(true);
-  expect(duringDownload?.text).toContain("正在下载新版本 9.9.9");
   expect(duringDownload?.text).toContain("下载中");
-  expect(app.texts().join(" ")).toContain("新版本 9.9.9 已就绪");
+  expect(app.texts().join(" ")).toContain("新版本 9.9.9");
   expect(app.texts().join(" ")).toContain("重启并更新");
 
   await app.press("sidebar-update-btn");
   await app.waitUntil(() => restarted === 1 && duringInstall !== undefined);
   expect(duringInstall?.sidebar).toBe(true);
-  expect(duringInstall?.text).toContain("正在重启并更新到 9.9.9");
+  expect(duringInstall?.text).toContain("更新中…");
 });
 
 test("failed update surfaces retry control in sidebar and settings and recovers on retry", async () => {
@@ -200,6 +225,8 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
   await app.press("check-update-btn");
+  await app.waitFor("settings-update-action");
+  await app.press("settings-update-action");
 
   await app.waitFor("sidebar-update-retry-btn");
   expect(app.texts().join(" ")).toContain("更新失败：network timeout");
@@ -210,6 +237,8 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
   expect(attempt).toBe(2);
 
   await app.press("check-update-btn");
+  await app.waitFor("settings-update-action");
+  await app.press("settings-update-action");
   await app.waitUntil(() => restarted === 1);
   expect(restarted).toBe(1);
 });

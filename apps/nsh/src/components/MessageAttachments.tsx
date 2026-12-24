@@ -690,7 +690,7 @@ export function MediaViewer(props: { width: number; height: number }) {
       }}
       class={`h-11 w-11 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
     >
-      <Icon name={side === "left" ? "back" : "forward"} size={20} color="#FFFFFF" />
+      <Icon name={side === "left" ? "back" : "forward"} size={20} tone="viewer" />
     </Button>
   );
   return (
@@ -748,7 +748,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               style={VIEWER_CONTROL.style}
               class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
-              <Icon name="external-link" size={15} color="#FFFFFF" />
+              <Icon name="external-link" size={15} tone="viewer" />
               <Text class="text-[13.5px] font-medium text-white">用默认应用打开</Text>
             </Button>
             <Button
@@ -758,7 +758,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               style={VIEWER_CONTROL.style}
               class={`h-9 w-9 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
             >
-              <Icon name="close" size={18} color="#FFFFFF" />
+              <Icon name="close" size={18} tone="viewer" />
             </Button>
           </View>
         </View>
