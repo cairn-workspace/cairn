@@ -1,5 +1,5 @@
-import type { AnimatedValue, ContextMenuEvent, JSX, LayoutAnimationAnimation, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, reduceMotion, signal, Text, token, View } from "nsh";
+import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
@@ -16,11 +16,11 @@ import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
-import { SegmentButton } from "./option-row";
+import { SegmentedControl } from "./option-row";
 import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
-export { NativePressButton };
+export { NativePressButton, SegmentedControl };
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
@@ -435,66 +435,6 @@ export function SettingsRow(props: {
       </View>
     </View>
   );
-}
-
-const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300, bezier: [0.16, 1, 0.3, 1] };
-
-export function SegmentedControl(props: {
-  value: string;
-  options: readonly { id: string; label: string; icon?: string }[];
-  testIDPrefix?: string;
-  fullWidth?: boolean;
-  onChange: (id: string) => void;
-}) {
-  const spans = signal<Record<string, { left: number; width: number }>>({});
-  const chosen = () => spans()[props.value];
-  let fill: ViewRef | undefined;
-  const choose = (id: string) => {
-    if (id === props.value) return;
-    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
-    props.onChange(id);
-  };
-  const track = () => (
-    <View class={`relative h-8 flex-row items-center gap-0.5 ${props.fullWidth ? "w-full" : ""}`}>
-      <If when={chosen()}>
-        {(span) => (
-          <View
-            ref={(ref) => {
-              fill = ref ?? undefined;
-            }}
-            testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
-            style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
-            class={`h-8 rounded-[10px] ${FILL.selected}`}
-          />
-        )}
-      </If>
-      <Each of={props.options} key={(o) => o.id}>
-        {(opt) => (
-          <SegmentButton
-            testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
-            label={opt().label}
-            icon={opt().icon}
-            selected={props.value === opt().id}
-            sharedFill
-            fullWidth={props.fullWidth}
-            onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
-            onPressDown={() => choose(opt().id)}
-          />
-        )}
-      </Each>
-    </View>
-  );
-  if (props.fullWidth) {
-    return (
-      <View
-        class="w-full rounded-[12px] bg-foreground/[0.045] p-[3px]"
-        style={{ borderCurve: "continuous" }}
-      >
-        {track()}
-      </View>
-    );
-  }
-  return track();
 }
 
 export function SectionCard(props: { title?: string; children?: JSX.Element; class?: string }) {
