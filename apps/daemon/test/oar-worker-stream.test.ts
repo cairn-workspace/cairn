@@ -406,6 +406,32 @@ describe('OAR worker computer events', () => {
   });
 });
 
+describe('machine stream callbacks', () => {
+  test('a request to read a sentence aloud reaches the voice of this computer', async () => {
+    const request = {
+      type: 'machine.voice.speak',
+      requestId: 'req_voice_speak_012345',
+      modelId: 'matcha-zh-en',
+      text: '你好',
+    } as const;
+    const onVoiceSpeak = vi.fn();
+    const handle = startOarWorkerMachineStream({
+      client: {
+        stream: async (signal, onEvent) => {
+          onEvent(request);
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        },
+        appendOarSessionRecords: vi.fn(),
+        reportOarSessionStatus: vi.fn(),
+      },
+      signal: new AbortController().signal,
+      onVoiceSpeak,
+    });
+    await vi.waitFor(() => expect(onVoiceSpeak).toHaveBeenCalledWith(request));
+    await handle.dispose();
+  });
+});
+
 describe('OAR worker stream dispatcher', () => {
   test('calls the worker runner for oar.worker with append and reportStatus wired to the machine client boundary', async () => {
     const append = vi.fn(async (input: StreamAppendRequest) => ({
@@ -1186,6 +1212,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onTranscribeOpen: () => {
         handled.push('machine.transcribe.open');
       },
+      onVoiceSpeak: () => {
+        handled.push('machine.voice.speak');
+      },
       onModelCheck: () => {
         handled.push('machine.model.check');
       },
@@ -1449,6 +1478,12 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.disk.cleanup',
         requestId: 'req_disk_clean_012345',
         groups: ['worktrees', 'logs'],
+      },
+      'machine.voice.speak': {
+        type: 'machine.voice.speak',
+        requestId: 'req_voice_speak_012345',
+        modelId: 'matcha-zh-en',
+        text: '你好',
       },
     };
 

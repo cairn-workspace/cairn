@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module';
+import { createRequire as nodeCreateRequire } from 'node:module';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { serveEngine } from '../transcribe/engine-worker.js';
@@ -68,7 +68,7 @@ export async function runVoiceWorker(
   modelDir: string,
 ): Promise<void> {
   await serveEngine(requestSchema, async () => {
-    const load = createRequire(join(engineDir, 'index.js'));
+    const load = nodeCreateRequire(join(engineDir, 'index.js'));
     const engine: VoiceEngineModule = load('sherpa-onnx-node');
     const voice = new engine.OfflineTts(voiceConfig(kind, modelDir));
     return async ({ text, sid, speed }) => {

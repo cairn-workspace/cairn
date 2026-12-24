@@ -255,6 +255,7 @@ export function startOarWorkerMachineStream(
     ...(options.onTranscribeOpen !== undefined
       ? { onTranscribeOpen: options.onTranscribeOpen }
       : {}),
+    ...(options.onVoiceSpeak !== undefined ? { onVoiceSpeak: options.onVoiceSpeak } : {}),
     ...(options.onModelCheck !== undefined ? { onModelCheck: options.onModelCheck } : {}),
     ...(options.onAccountSetActive !== undefined
       ? { onAccountSetActive: options.onAccountSetActive }

@@ -5576,6 +5576,45 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "modelId": {
+          "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+          "type": "string",
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "speed": {
+          "maximum": 2,
+          "minimum": 0.5,
+          "type": "number",
+        },
+        "text": {
+          "maxLength": 1200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.voice.speak",
+          "type": "string",
+        },
+        "voice": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "modelId",
+        "text",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "accountId": {
           "maxLength": 64,
           "minLength": 1,
@@ -23190,6 +23229,30 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "failed",
                         ],
                         "type": "string",
+                      },
+                      "voices": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "label": {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "id",
+                            "label",
+                          ],
+                          "type": "object",
+                        },
+                        "maxItems": 32,
+                        "type": "array",
                       },
                     },
                     "required": [
