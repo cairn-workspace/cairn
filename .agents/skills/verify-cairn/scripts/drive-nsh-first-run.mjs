@@ -90,12 +90,13 @@ async function main() {
   let status = 1;
   try {
     status = await new Promise((done, fail) => {
-      const child = spawn(resolveNshBinary(), nshArgs, { cwd: appDir, stdio: ['ignore', 'pipe', 'inherit'] });
-      createInterface({ input: child.stdout }).on('line', (text) => {
-        console.log(text);
-        const asked = /^first-run line (down|up)$/.exec(text.trim());
-        if (asked) line[asked[1]]().catch(fail);
-      });
+      const child = spawn(resolveNshBinary(), nshArgs, { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'] });
+      for (const input of [child.stdout, child.stderr])
+        createInterface({ input }).on('line', (text) => {
+          console.log(text);
+          const asked = /first-run line (down|up)/.exec(text);
+          if (asked) line[asked[1]]().catch(fail);
+        });
       child.once('error', fail);
       child.once('close', (code) => done(code ?? 1));
     });

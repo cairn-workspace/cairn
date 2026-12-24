@@ -239,6 +239,7 @@ export async function refreshBootstrapQuiet() {
   try {
     const data = await fetchBootstrap(host);
     setWorkspaceData(data);
+    writeCachedBootstrap(hostCacheKey(host), data);
   } catch {
   }
 }

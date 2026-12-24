@@ -25,6 +25,7 @@ test("sending without a model asks for one over the conversation, and Escape goe
   expect(app.shows("composer-bar")).toBe(true);
   expect(app.shows("toast-banner")).toBe(false);
   expect(app.count("text:先接入一个模型，再发送这条消息")).toBe(1);
+  expect(app.texts().filter((text) => text.startsWith("没有在线的设备"))).toHaveLength(1);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("provider-sheet"));
   expect(app.value("composer-input")).toBe(TEXT);
@@ -50,6 +51,7 @@ test("a project created from the sidebar opens, and one created in Settings leav
   await app.type("project-name", "付款页");
   await app.press("create-project-sheet-confirm");
   await app.waitFor("text:准备处理付款页");
+  await app.waitUntil(() => (app.storage()[STORAGE_KEYS.CACHE_BOOTSTRAP] ?? "").includes("付款页"));
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
   await app.press("settings-nav-projects");
