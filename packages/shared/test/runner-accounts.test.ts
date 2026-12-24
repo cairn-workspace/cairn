@@ -314,17 +314,20 @@ describe('machine capabilities account slots', () => {
 
 describe('P1 Coding Plan and subscription account vendors (#6490)', () => {
   it('registers all 7 P1 vendors with explicit login-only quota semantics and harness/server classification', async () => {
-    const {
-      ACCOUNT_COPY_MODE,
-      ACCOUNT_VENDOR_NAMES,
-      PROVIDER_SOLD_BY,
-      accountVendorReportsQuota,
-    } = await import('../src/records/runner-accounts.js');
+    const { ACCOUNT_COPY_MODE, ACCOUNT_VENDOR_NAMES, PROVIDER_SOLD_BY, accountVendorReportsQuota } =
+      await import('../src/records/runner-accounts.js');
     const { OAR_HARNESS_ACCOUNT_VENDORS, accountVendorOfHarnessRuntime } = await import(
       '../src/oar-harnesses.js'
     );
 
-    const p1HarnessVendors = ['cursor', 'qwen', 'kimi', 'minimax-code', 'qoder', 'factory'] as const;
+    const p1HarnessVendors = [
+      'cursor',
+      'qwen',
+      'kimi',
+      'minimax-code',
+      'qoder',
+      'factory',
+    ] as const;
     for (const vendor of p1HarnessVendors) {
       expect(isAccountVendor(vendor)).toBe(true);
       expect(ACCOUNT_VENDOR_NAMES[vendor as keyof typeof ACCOUNT_VENDOR_NAMES]).toBeTruthy();

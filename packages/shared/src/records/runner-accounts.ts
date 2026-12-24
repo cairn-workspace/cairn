@@ -11,6 +11,13 @@ export const ACCOUNT_VENDORS = [
   'xai',
   'copilot',
   'doubao',
+  'cursor',
+  'qwen',
+  'kimi',
+  'minimax-code',
+  'qoder',
+  'z-ai',
+  'factory',
 ] as const;
 export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
 export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
@@ -23,6 +30,13 @@ export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
   'devin',
   'opencode',
   'doubao',
+  'cursor',
+  'qwen',
+  'kimi',
+  'minimax-code',
+  'qoder',
+  'z-ai',
+  'factory',
 ];
 
 export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
@@ -40,6 +54,11 @@ export function accountVendorSignsInOncePerRunner(vendor: string): boolean {
 
 export const PROVIDER_SOLD_BY: Readonly<Record<string, string>> = {
   'opencode-go': 'opencode',
+  'kimi-coding': 'kimi',
+  'qwen-token-plan': 'qwen',
+  'qwen-token-plan-cn': 'qwen',
+  'qwen-token-plan-individual': 'qwen',
+  'z-ai-coding-cn': 'z-ai',
 };
 
 export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
@@ -83,6 +102,13 @@ export const ACCOUNT_COPY_MODE: Record<AccountVendor, AccountCopyMode> = {
   xai: 'sign-in',
   copilot: 'sign-in',
   doubao: 'sign-in',
+  cursor: 'sign-in',
+  qwen: 'sign-in',
+  kimi: 'sign-in',
+  'minimax-code': 'sign-in',
+  qoder: 'sign-in',
+  'z-ai': 'sign-in',
+  factory: 'sign-in',
 };
 
 export const ACCOUNT_COPY_TARGET_STATES = ['waiting', 'copying', 'completed', 'failed'] as const;
@@ -153,6 +179,13 @@ export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
   xai: 'xAI',
   copilot: 'GitHub Copilot',
   doubao: '豆包',
+  cursor: 'Cursor',
+  qwen: 'Qwen',
+  kimi: 'Kimi',
+  'minimax-code': 'MiniMax Code',
+  qoder: 'Qoder',
+  'z-ai': 'Z.AI',
+  factory: 'Factory',
 };
 
 /** The account an OAR session runs on (`OarSession.account`); a resumed session keeps or updates it on switch. */

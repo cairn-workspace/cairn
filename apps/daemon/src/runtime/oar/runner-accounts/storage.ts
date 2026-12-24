@@ -270,6 +270,15 @@ export function stripEnvKeys(
   return out;
 }
 
+const VENDOR_API_KEY_ENV_STRIPS: Partial<Record<RunnerAccountVendor, readonly string[]>> = {
+  cursor: ['CURSOR_API_KEY'],
+  qwen: ['DASHSCOPE_API_KEY', 'QWEN_API_KEY', 'OPENAI_API_KEY'],
+  kimi: ['KIMI_API_KEY', 'MOONSHOT_API_KEY'],
+  'minimax-code': ['MINIMAX_API_KEY'],
+  qoder: ['QODER_API_KEY'],
+  factory: ['FACTORY_API_KEY'],
+};
+
 export function baseVendorProbeEnv(
   vendor: RunnerAccountVendor,
   env: Readonly<Record<string, string | undefined>>,
@@ -277,6 +286,8 @@ export function baseVendorProbeEnv(
 ): Record<string, string> {
   if (vendor === 'claude') return stripEnvKeys(env, CLAUDE_STRIPPED_ENV_KEYS, platform);
   if (vendor === 'codebuddy') return stripEnvKeys(env, CODEBUDDY_STRIPPED_ENV_KEYS, platform);
+  const extraStrip = VENDOR_API_KEY_ENV_STRIPS[vendor];
+  if (extraStrip !== undefined) return stripEnvKeys(env, extraStrip, platform);
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) {
     if (value !== undefined) out[key] = value;
