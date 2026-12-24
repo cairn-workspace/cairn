@@ -245,9 +245,9 @@ function ProjectRow(props: {
           <Button
             testID={`project-open-${props.projectId}`}
             onPressDown={() => selectView({ kind: "project", projectId: props.projectId })}
-            onPress={(e) => {
+            onPress={() => {
               const now = Date.now();
-              if (isDoubleClickPress(e.clickCount, now, lastPressAt)) {
+              if (isDoubleClickPress(1, now, lastPressAt)) {
                 lastPressAt = 0;
                 startEditingProject(props.projectId);
                 return;
