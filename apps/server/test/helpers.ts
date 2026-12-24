@@ -341,11 +341,7 @@ export function bootServer(
       init?: RequestInit,
       ...rest: unknown[]
     ) => {
-      const target =
-        new Headers(init?.headers).get('x-cairn-raw-send') === '1' || typeof input !== 'string'
-          ? input
-          : stampMachineClaimPath(db, input);
-      const forward = (next: RequestInit | undefined) => rawRequest(target, next, ...(rest as []));
+      const forward = (next: RequestInit | undefined) => rawRequest(input, next, ...(rest as []));
       if (init?.method !== 'POST' || typeof init.body !== 'string' || typeof input !== 'string') {
         return forward(init);
       }
