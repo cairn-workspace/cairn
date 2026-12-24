@@ -333,6 +333,7 @@ export function buildOarWorkerEventPlan(
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
+    resumesTurn?: boolean | undefined;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const row = deps.db
@@ -428,6 +429,7 @@ export function buildOarWorkerEventPlan(
     ...(env !== undefined ? { env } : {}),
     secretNames: workerDispatchSecretNames(deps.db, row.teamId, projectId),
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
+    ...(input.resumesTurn === true ? { resumesTurn: true } : {}),
     ...(resolved.effort !== undefined ? { effort: resolved.effort } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
     commitIdentity: resolveCommitIdentity(deps, row.teamId),

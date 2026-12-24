@@ -30,6 +30,7 @@ export function createRunnerLifecycle(options: {
   if (options.selfUpdate !== undefined) {
     options.selfUpdate.wireControls({
       isIdle: () => options.stream.dispatcher.inFlightCount === 0 && options.isRelaysIdle(),
+      activeTaskCount: () => options.stream.dispatcher.inFlightCount,
       pauseClaims: () => options.stream.dispatcher.holdNewWork(),
       resumeClaims: () => options.stream.dispatcher.releaseHeldWork(),
       exitForSwap: (code) => {
@@ -76,7 +77,11 @@ export function createRunnerLifecycle(options: {
         await options.stream.dispose();
         options.portAllocator.releaseAll();
         options.keepAwakeStop();
-        await options.ptySessions.disposeAll().catch(() => {});
+        if (selfUpdateExitCode !== null && options.selfUpdate?.updater.shouldKeepTerminals()) {
+          await options.ptySessions.detachAll().catch(() => {});
+        } else {
+          await options.ptySessions.disposeAll().catch(() => {});
+        }
         await options.presence.closeLanDirect();
         await options.desktop.close().catch(() => {});
         await options.machineTools.close?.().catch(() => {});

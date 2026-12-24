@@ -3475,6 +3475,13 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "minLength": 1,
           "type": "string",
         },
+        "updatePolicy": {
+          "enum": [
+            "drain",
+            "background",
+          ],
+          "type": "string",
+        },
       },
       "required": [
         "targetVersion",
@@ -3790,6 +3797,9 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "kind",
           ],
           "type": "object",
+        },
+        "resumesTurn": {
+          "type": "boolean",
         },
         "runEpoch": {
           "exclusiveMinimum": 0,
@@ -4997,6 +5007,40 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       "required": [
         "type",
         "runtime",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "batchId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "keepTerminals": {
+          "type": "boolean",
+        },
+        "targetVersion": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "runner.update",
+          "type": "string",
+        },
+        "updatePolicy": {
+          "enum": [
+            "drain",
+            "background",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "targetVersion",
       ],
       "type": "object",
     },
@@ -15265,6 +15309,21 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/machines",
   },
   {
+    "method": "GET",
+    "note": "multi-runner Update All batch status",
+    "path": "/api/teams/{team}/machines/runner-update-all",
+  },
+  {
+    "method": "POST",
+    "note": "trigger multi-runner Update All with graceful drain",
+    "path": "/api/teams/{team}/machines/runner-update-all",
+  },
+  {
+    "method": "POST",
+    "note": "trigger single-runner update with graceful drain",
+    "path": "/api/machines/{id}/runner-update",
+  },
+  {
     "method": "POST",
     "note": "owner-only unified runner account login relay start (returns 202 { loginId })",
     "path": "/api/teams/{id}/machines/{mid}/accounts/{vendor}/login",
@@ -20504,6 +20563,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
             "runnerAutoUpdate": {
               "additionalProperties": false,
               "properties": {
+                "activeTaskCount": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
                 "failedVersion": {
                   "anyOf": [
                     {
@@ -20515,6 +20579,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                       "type": "null",
                     },
                   ],
+                },
+                "keepTerminals": {
+                  "type": "boolean",
                 },
                 "reason": {
                   "anyOf": [

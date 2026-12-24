@@ -45,7 +45,12 @@ import { createWorkspaceFileService, type WorkspaceFileService } from '../worksp
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import { testMergeWorkspace } from '../workspace-test-merge.js';
 import type { PresenceController } from './presence.js';
-import { type CachedAccountProber, messageOf, type OarMachineRunnerOptions } from './types.js';
+import {
+  type CachedAccountProber,
+  messageOf,
+  type OarMachineRunnerOptions,
+  type OarRunnerSelfUpdateWiring,
+} from './types.js';
 
 export interface RunnerStreamHandlers {
   readonly ptySessions: PtySessionManager;
@@ -68,6 +73,7 @@ export interface RunnerStreamHandlers {
     | 'onAccountLoginCode'
     | 'onAccountLoginCancel'
     | 'onRuntimeUpdate'
+    | 'onRunnerUpdate'
     | 'onRuntimeCheckUpdates'
     | 'onRuntimeReconcile'
     | 'onCleanBrokenSymlinks'
@@ -107,6 +113,7 @@ export function createRunnerStreamHandlers(options: {
   readonly accountProber: CachedAccountProber;
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly presence: PresenceController;
+  readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   readonly transcribeService?: LocalTranscribeService;
   readonly speechLibrary?: SpeechLibrary;
   readonly activeSessionIds?: ReadonlySet<string>;
@@ -438,6 +445,21 @@ export function createRunnerStreamHandlers(options: {
     },
     onAccountLoginCancel: async (event) => {
       options.accounts.cancelLogin(event.loginId);
+    },
+    onRunnerUpdate: async (event) => {
+      const updater = options.selfUpdate?.updater;
+      if (updater === undefined) return;
+      try {
+        await updater.notifyUpdateAvailable(event.targetVersion, {
+          updatePolicy: event.updatePolicy ?? 'drain',
+          forceRetry: true,
+          keepTerminals: event.keepTerminals ?? true,
+        });
+      } catch (err) {
+        options.logger.machine(`runner self-update request failed: ${messageOf(err)}`);
+      } finally {
+        options.presence.triggerPresenceIfConnected();
+      }
     },
     onRuntimeUpdate: async (event) => {
       const target = normalizeManagedUpdateRuntime(event.runtime);

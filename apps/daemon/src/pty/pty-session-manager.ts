@@ -411,6 +411,20 @@ export class PtySessionManager {
     return true;
   }
 
+  async detachAll(): Promise<void> {
+    this.disposed = true;
+    await Promise.all([...this.pendingAttaches.values()]);
+    for (const session of this.sessions.values()) {
+      clearIdleTimer(session);
+      const ws = session.attachedSocket;
+      session.attachedSocket = null;
+      if (ws?.readyState === 1) safely(() => ws.close(1000, 'runner_swapping'));
+      for (const d of session.disposables) safely(() => d.dispose());
+      safely(() => session.headless.dispose());
+    }
+    this.sessions.clear();
+  }
+
   async disposeAll(): Promise<void> {
     this.disposed = true;
     await Promise.all([...this.pendingAttaches.values()]);
