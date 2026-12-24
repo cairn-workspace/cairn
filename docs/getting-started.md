@@ -2,9 +2,23 @@
 
 Cairn is one server you connect to from the desktop app, plus a daemon on every machine that runs builds. The server alone is enough to look around; a daemon is what lets agents work on your own machines.
 
+## Let your Agent install Cairn
+
+Paste this into Claude Code, Codex, Cursor, or Antigravity:
+
+```text
+Install Cairn for me on this Mac by running https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+```
+
 ## Cairn for Mac
 
-On a Mac with Apple silicon and macOS 13 or later, the desktop app is the whole install. Download `Cairn-<version>-darwin-arm64.dmg` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview), drag Cairn to Applications and open it from there. The app is not notarized yet, so macOS may block the first launch: open System Settings, then Privacy & Security, and click **Open Anyway** next to Cairn; on macOS 14 and earlier, right-click Cairn in Applications and choose Open instead. There is no build for Intel Macs; run the server from source there.
+Fastest terminal install (verifies SHA-256, clears quarantine with `xattr -cr`, and avoids the Gatekeeper popup):
+
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
+
+Or download `Cairn-<version>-darwin-arm64.dmg` (or `-darwin-x64.dmg`) from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and drag Cairn to Applications. Because the app is not notarized yet, macOS Sequoia and later may block the first launch: run `xattr -cr /Applications/Cairn.app` in Terminal, or open **System Settings → Privacy & Security** and click **Open Anyway** next to Cairn (never disable Gatekeeper globally with `spctl --master-disable`).
 
 The app runs the server and a Runner on this Mac, approves that Runner and signs you in as the owner. The Runner includes pi: connect your ChatGPT subscription inside Cairn or add a provider API key; neither the Codex CLI nor Claude Code is required for this route. Follow [Connect a model](https://cairne.org/docs/models/). Claude Code is optional; its subscription setup is below.
 
