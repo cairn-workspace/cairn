@@ -2,7 +2,7 @@ import { open as openEntry } from "nsh/test";
 import { STORAGE_KEYS } from "../src/lib/storage-keys";
 
 type OpenOptions = NonNullable<Parameters<typeof openEntry>[1]>;
-type NetworkMap = Exclude<NonNullable<OpenOptions["network"]>, (...args: never[]) => unknown>;
+type NetworkMap = Record<string, { status: number; body?: unknown; headers?: Record<string, string> }>;
 
 export const DEFAULT_JOURNEY_HOST = {
   url: "https://cairn.test",
