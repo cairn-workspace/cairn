@@ -11,7 +11,6 @@ import {
 } from '../../packages/shared/src/records/stream.js';
 import {
   computeLeakSlopeMbPerCycle,
-  DEFAULT_SLO_THRESHOLDS,
   dedupStreamFrames,
   evaluateCoverageGate,
   evaluateProductionSlos,
@@ -209,12 +208,11 @@ describe('s168-coverage-fuzz-sim (1)-(6)', () => {
     expect(rising.slopeMbPerCycle).toBeGreaterThan(2.0);
   });
 
-  it('(6) production SLO evaluator flags low task success rate, unnamed failures, and Tauri RSS >= 120 MB', () => {
-    expect(DEFAULT_SLO_THRESHOLDS.tauriIdleRssMaxMb).toBe(120);
+  it('(6) production SLO evaluator flags low task success rate, unnamed failures, and soak server RSS growth', () => {
     const bad = evaluateProductionSlos({
       taskRuns: { successRateExcludingStops: 0.667, total: 15, failed: 5 },
       topFailures: [{ text: 'session failed', model: 'unknown', count: 4 }],
-      agentSoak: { recent: [{ maxTauriIdleRssMb: 124.5 }] },
+      agentSoak: { recent: [{ serverRssGrowthRatio: 1.72 }] },
     });
     expect(bad.ok).toBe(false);
     expect(bad.breaches.length).toBe(3);
@@ -227,7 +225,7 @@ describe('s168-coverage-fuzz-sim (1)-(6)', () => {
       topFailures: [
         { text: 'rate_limited: quota exhausted', model: 'claude-sonnet-5-5', count: 1 },
       ],
-      agentSoak: { recent: [{ maxTauriIdleRssMb: 92.0 }] },
+      agentSoak: { recent: [{ serverRssGrowthRatio: 1.1 }] },
     });
     expect(good.ok).toBe(true);
     expect(good.breaches.length).toBe(0);

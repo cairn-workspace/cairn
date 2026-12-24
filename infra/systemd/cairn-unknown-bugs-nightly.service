@@ -1,5 +1,5 @@
 [Unit]
-Description=Cairn unknown-bug discovery nightly run (5 sources)
+Description=Cairn unknown-bug discovery nightly run
 After=network-online.target
 
 [Service]

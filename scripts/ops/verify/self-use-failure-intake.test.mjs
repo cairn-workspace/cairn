@@ -396,9 +396,9 @@ describe('s174 failure intake upsert, auto-close, cap, and dry-run', () => {
       verdict: 'fail',
       findings: [
         {
-          invariant: 'blank_screen',
+          invariant: 'unhandled_error',
           step: 3,
-          detail: 'Blank screen on route /app/schedules at http://127.0.0.1:51111',
+          detail: 'server: HTTP 500 on /api/schedules at http://127.0.0.1:51111',
           reproCommand:
             'node scripts/ops/verify/agent-soak-fuzz.mjs --verify-stack --seed 21301 --max-steps 3',
         },
@@ -418,9 +418,9 @@ describe('s174 failure intake upsert, auto-close, cap, and dry-run', () => {
       seed: 21302,
       findings: [
         {
-          invariant: 'blank_screen',
+          invariant: 'unhandled_error',
           step: 9,
-          detail: 'Blank screen on route /app/schedules at http://127.0.0.1:62222',
+          detail: 'server: HTTP 500 on /api/schedules at http://127.0.0.1:62222',
           reproCommand:
             'node scripts/ops/verify/agent-soak-fuzz.mjs --verify-stack --seed 21302 --max-steps 9',
         },

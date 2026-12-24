@@ -8,7 +8,6 @@ import { DEFAULT_REPO, syncSoakFailureIssues } from './self-use-failure-intake.m
 import { appendSoakHistory, DEFAULT_SOAK_HISTORY } from './self-use-soak-section.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-export const DEFAULT_TAURI_IDLE_RSS_LIMIT_MB = 120;
 export const DEFAULT_MEMORY_GROWTH_RATIO_LIMIT = 1.5;
 export const DEFAULT_DURATION_MS = 8 * 3_600_000;
 export const FAULT_KINDS = Object.freeze([
@@ -43,7 +42,6 @@ export function loadFeatureMapModel(raw = generateFeatureMap(REPO_ROOT)) {
     id: f.id,
     name: f.name ?? f.id,
     category: f.category ?? 'general',
-    webRoutes: Array.isArray(f.routes?.web) ? f.routes.web : [],
     apiRoutes: Array.isArray(f.routes?.api) ? f.routes.api : [],
     reach: Array.isArray(f.reach) ? f.reach : [],
     fakeDeps: Array.isArray(f.fakeDeps) ? f.fakeDeps : [],
@@ -99,34 +97,22 @@ export function generateFuzzPayload(rng) {
   }
 }
 
-/** Evaluate all 7 s168 soak invariants and attach minimal repro commands to every finding. */
+/** Evaluate the s168 soak invariants and attach minimal repro commands to every finding. */
 export function checkSoakInvariants({
-  blankScreens = [],
   unhandledErrors = [],
   stuckTasks = [],
-  splitPaneAnomalies = [],
   messageAnomalies = [],
   orphanProcesses = [],
-  tauriIdleRssSamplesMb = [],
   serverRssSamplesMb = [],
   serverHeapSamplesMb = [],
   featureFailures = [],
   seed = 1,
-  tauriIdleRssLimitMb = DEFAULT_TAURI_IDLE_RSS_LIMIT_MB,
   memoryGrowthRatioLimit = DEFAULT_MEMORY_GROWTH_RATIO_LIMIT,
 }) {
   const findings = [];
   const repro = (step) =>
     `node scripts/ops/verify/agent-soak-fuzz.mjs --verify-stack --seed ${seed} --max-steps ${Math.max(1, step ?? 1)}`;
 
-  for (const b of blankScreens) {
-    findings.push({
-      invariant: 'blank_screen',
-      step: b.step,
-      detail: `Blank screen on route ${b.route}`,
-      reproCommand: repro(b.step),
-    });
-  }
   for (const e of unhandledErrors) {
     findings.push({
       invariant: e.source === 'crash' ? 'server_crash' : 'unhandled_error',
@@ -145,14 +131,6 @@ export function checkSoakInvariants({
       });
     }
   }
-  for (const s of splitPaneAnomalies) {
-    findings.push({
-      invariant: 'split_pane_anomaly',
-      step: s.step,
-      detail: `Split pane anomaly on ${s.route ?? 'unknown'}: ${s.detail ?? 'layout broken'}`,
-      reproCommand: repro(s.step),
-    });
-  }
   for (const m of messageAnomalies) {
     findings.push({
       invariant: 'lost_or_duplicated_message',
@@ -167,15 +145,6 @@ export function checkSoakInvariants({
       step: o.step ?? 1,
       detail: `Orphan process pid=${o.pid} (${o.source ?? 'ps'}): ${o.command ?? 'unknown'}`,
       reproCommand: repro(o.step ?? 1),
-    });
-  }
-  const maxRss = tauriIdleRssSamplesMb.length > 0 ? Math.max(...tauriIdleRssSamplesMb) : null;
-  if (maxRss !== null && maxRss >= tauriIdleRssLimitMb) {
-    findings.push({
-      invariant: 'tauri_idle_rss_exceeded',
-      step: tauriIdleRssSamplesMb.length,
-      detail: `Tauri idle RSS ${maxRss.toFixed(1)} MB >= ${tauriIdleRssLimitMb} MB limit`,
-      reproCommand: repro(tauriIdleRssSamplesMb.length),
     });
   }
   if (serverRssSamplesMb.length >= 2) {
@@ -221,27 +190,23 @@ async function defaultHttpExecuteStep({ targetUrl, authToken, feature, fault }) 
   const start = Date.now();
   try {
     const res = await fetch(probeUrl, { headers, signal: AbortSignal.timeout(10_000) });
-    const text = await res.text();
+    await res.arrayBuffer();
     const heapMb = process.memoryUsage().heapUsed / (1024 * 1024);
     if (res.status >= 500) {
       return {
         ok: false,
-        blankScreen: false,
         unhandledError: { source: 'server', message: `HTTP ${res.status} on ${probeUrl}` },
         stuckTask: null,
         messageAnomaly: null,
-        tauriIdleRssMb: null,
         serverHeapMb: heapMb,
         detail: `HTTP ${res.status}`,
       };
     }
     return {
       ok: true,
-      blankScreen: text.trim().length === 0,
       unhandledError: null,
       stuckTask: null,
       messageAnomaly: null,
-      tauriIdleRssMb: null,
       serverHeapMb: heapMb,
       latencyMs: Date.now() - start,
       featureId: feature.id,
@@ -250,14 +215,12 @@ async function defaultHttpExecuteStep({ targetUrl, authToken, feature, fault }) 
   } catch (err) {
     return {
       ok: fault === 'network_drop' || fault === 'server_restart',
-      blankScreen: false,
       unhandledError:
         fault === 'network_drop' || fault === 'server_restart'
           ? null
           : { source: 'network', message: err?.message ?? String(err) },
       stuckTask: null,
       messageAnomaly: null,
-      tauriIdleRssMb: null,
       serverHeapMb: process.memoryUsage().heapUsed / (1024 * 1024),
       detail: err?.message ?? String(err),
     };
@@ -272,14 +235,13 @@ export async function runSoakSession({
   maxSteps = Number.POSITIVE_INFINITY,
   faultEverySteps = 25,
   targetUrl = process.env.CAIRN_VERIFY_URL ?? null,
-  webUrl = process.env.CAIRN_VERIFY_WEB_URL ?? null,
   homeDir = process.env.CAIRN_VERIFY_HOME_DIR ?? null,
   serverPid = null,
   verifyStack = false,
   repoRoot = REPO_ROOT,
   artifactDir = null,
   authToken = process.env.CAIRN_VERIFY_TOKEN ?? null,
-  runners = ['tw-dev-linux', 'macmini-tauri', 'temp-home-client'],
+  runners = ['tw-dev-linux', 'macmini', 'temp-home-client'],
   executeStep = null,
   recordHistory = true,
   syncIssues = false,
@@ -287,11 +249,10 @@ export async function runSoakSession({
   repo = DEFAULT_REPO,
   issueClient = null,
 } = {}) {
-  if ((verifyStack || (targetUrl && webUrl)) && !executeStep) {
+  if (verifyStack && !executeStep) {
     const liveReport = await runVerifyStackSoakSession({
       repoRoot,
       targetUrl,
-      webUrl,
       homeDir,
       serverPid,
       artifactDir,
@@ -326,13 +287,10 @@ export async function runSoakSession({
   const startedAtMs = Date.now();
   const startedAt = new Date(startedAtMs).toISOString();
 
-  const blankScreens = [];
   const unhandledErrors = [];
   const stuckTasks = [];
-  const splitPaneAnomalies = [];
   const messageAnomalies = [];
   const orphanProcesses = [];
-  const tauriIdleRssSamplesMb = [];
   const serverRssSamplesMb = [];
   const serverHeapSamplesMb = [];
   const featureFailures = [];
@@ -372,37 +330,25 @@ export async function runSoakSession({
         ? await defaultHttpExecuteStep({ targetUrl, authToken, feature, fault })
         : {
             ok: true,
-            blankScreen: false,
             unhandledError: null,
             stuckTask: null,
-            splitPaneAnomaly: null,
             messageAnomaly: null,
-            tauriIdleRssMb: 92.0,
             serverRssMb: null,
             serverHeapMb: process.memoryUsage().heapUsed / (1024 * 1024),
           };
 
     coveredFeatures.add(feature.id);
-    if (outcome.blankScreen) {
-      blankScreens.push({ step, route: feature.webRoutes[0] ?? feature.id });
-    }
     if (outcome.unhandledError) {
       unhandledErrors.push({ step, ...outcome.unhandledError });
     }
     if (outcome.stuckTask) {
       stuckTasks.push({ step, ...outcome.stuckTask });
     }
-    if (outcome.splitPaneAnomaly) {
-      splitPaneAnomalies.push({ step, ...outcome.splitPaneAnomaly });
-    }
     if (outcome.messageAnomaly) {
       messageAnomalies.push({ step, ...outcome.messageAnomaly });
     }
     if (Array.isArray(outcome.orphanProcesses)) {
       for (const o of outcome.orphanProcesses) orphanProcesses.push({ step, ...o });
-    }
-    if (typeof outcome.tauriIdleRssMb === 'number') {
-      tauriIdleRssSamplesMb.push(outcome.tauriIdleRssMb);
     }
     if (typeof outcome.serverRssMb === 'number') {
       serverRssSamplesMb.push(outcome.serverRssMb);
@@ -420,13 +366,10 @@ export async function runSoakSession({
   }
 
   const findings = checkSoakInvariants({
-    blankScreens,
     unhandledErrors,
     stuckTasks,
-    splitPaneAnomalies,
     messageAnomalies,
     orphanProcesses,
-    tauriIdleRssSamplesMb,
     serverRssSamplesMb,
     serverHeapSamplesMb,
     featureFailures,
@@ -447,7 +390,6 @@ export async function runSoakSession({
     featuresTotal: model.total,
     faultsInjected: faultsInjected.length,
     faultKindsCovered: [...new Set(faultsInjected.map((f) => f.kind))],
-    maxTauriIdleRssMb: tauriIdleRssSamplesMb.length > 0 ? Math.max(...tauriIdleRssSamplesMb) : null,
     maxServerRssMb: serverRssSamplesMb.length > 0 ? Math.max(...serverRssSamplesMb) : null,
     orphanCount: orphanProcesses.length,
     verdict: findings.length === 0 ? 'pass' : 'fail',
@@ -477,7 +419,6 @@ function parseCli(argv) {
     faultEverySteps: 10,
     resultsPath: DEFAULT_SOAK_HISTORY,
     targetUrl: process.env.CAIRN_VERIFY_URL ?? null,
-    webUrl: process.env.CAIRN_VERIFY_WEB_URL ?? null,
     homeDir: process.env.CAIRN_VERIFY_HOME_DIR ?? null,
     serverPid: null,
     verifyStack: true,
@@ -519,8 +460,6 @@ function parseCli(argv) {
       opts.resultsPath = argv[++i];
     } else if (flag === '--target-url') {
       opts.targetUrl = argv[++i];
-    } else if (flag === '--web-url') {
-      opts.webUrl = argv[++i];
     } else if (flag === '--home-dir') {
       opts.homeDir = argv[++i];
     } else if (flag === '--server-pid') {

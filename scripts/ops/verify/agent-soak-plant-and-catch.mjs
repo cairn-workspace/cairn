@@ -81,7 +81,6 @@ async function startHttpFaultProxy(upstreamOrigin, interceptFn) {
       server.closeAllConnections?.();
       return new Promise((resolveClose) => {
         const timer = setTimeout(resolveClose, 2000);
-        timer.unref?.();
         server.close(() => {
           clearTimeout(timer);
           resolveClose();
@@ -170,7 +169,6 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
   const startedAt = new Date().toISOString();
   const stack = await startIsolatedSoakStack({
     repoRoot,
-    withWeb: true,
     withDaemon: false,
   });
 
@@ -178,46 +176,6 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
   const allCapturedFindings = [];
 
   try {
-    const blankWebProxy = await startHttpFaultProxy(stack.webOrigin, (req) => {
-      if ((req.url ?? '').startsWith('/app')) {
-        return {
-          status: 200,
-          headers: { 'content-type': 'text/html; charset=utf-8' },
-          body: '<!doctype html><html><body></body></html>',
-        };
-      }
-      return null;
-    });
-    try {
-      const res = await runUnmodifiedSoakCli([
-        '--target-url',
-        stack.apiBase,
-        '--web-url',
-        blankWebProxy.origin,
-        '--max-steps',
-        '1',
-        '--fault-every',
-        '0',
-        '--seed',
-        '21301',
-        '--no-record',
-        '--json',
-      ]);
-      const invariants = (res.report?.findings ?? []).map((f) => f.invariant);
-      const caught = res.exitCode !== 0 && invariants.includes('blank_screen');
-      allCapturedFindings.push(...(res.report?.findings ?? []));
-      cases.push({
-        name: 'planted_blank_screen',
-        planted: 'HTTP proxy blanks HTML body on real verify-cairn /app route',
-        caught,
-        exitCode: res.exitCode,
-        invariants,
-        ...(res.report ? {} : { stderr: res.stderr, stdout: res.stdout }),
-      });
-    } finally {
-      await blankWebProxy.close();
-    }
-
     const errorApiProxy = await startHttpFaultProxy(stack.apiBase, (req) => {
       if ((req.url ?? '').startsWith('/api/schedules')) {
         return {
@@ -232,8 +190,6 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
       const res = await runUnmodifiedSoakCli([
         '--target-url',
         errorApiProxy.origin,
-        '--web-url',
-        stack.webOrigin,
         '--max-steps',
         '5',
         '--fault-every',
@@ -292,8 +248,6 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
       const res = await runUnmodifiedSoakCli([
         '--target-url',
         stack.apiBase,
-        '--web-url',
-        stack.webOrigin,
         '--max-steps',
         '2',
         '--fault-every',
@@ -335,8 +289,6 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
       const res = await runUnmodifiedSoakCli([
         '--target-url',
         stack.apiBase,
-        '--web-url',
-        stack.webOrigin,
         '--home-dir',
         stack.homeDir,
         '--server-pid',
@@ -380,8 +332,6 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
       const res = await runUnmodifiedSoakCli([
         '--target-url',
         stack.apiBase,
-        '--web-url',
-        stack.webOrigin,
         '--server-pid',
         String(leakerProc.pid),
         '--max-steps',
@@ -441,7 +391,7 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
       planted:
         'Synced all captured real plant-and-catch findings twice through auto:failure intake',
       caught:
-        firstSync.created.length >= 4 &&
+        firstSync.created.length >= 3 &&
         secondSync.created.length === 0 &&
         secondSync.updated.length === firstSync.created.length,
       firstCreated: firstSync.created.length,
