@@ -22,7 +22,7 @@ function lastSegment(raw: string): string {
   return raw.trim().replace(/\.git$/i, "").replace(/\/+$/, "").split("/").at(-1) ?? "";
 }
 
-export function CreateProjectSheet() {
+export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => void }) {
   const name = signal("");
   const autoNamed = signal("");
   const icon = signal<ProjectIcon>("folder");
@@ -54,7 +54,8 @@ export function CreateProjectSheet() {
     color.set(null);
     source.set("none");
     machineId.set(null);
-    createProjectOpen.set(false);
+    if (props?.onClose) props.onClose();
+    else createProjectOpen.set(false);
   };
 
   const ready = () =>
@@ -92,7 +93,7 @@ export function CreateProjectSheet() {
   return (
     <FormSheet
       testID="create-project-sheet"
-      open={createProjectOpen()}
+      open={props?.open ?? createProjectOpen()}
       icon={<SettingsIconBadge icon="folder" size={24} />}
       title="新建项目"
       confirm={saving() ? "创建中…" : "创建项目"}

@@ -285,7 +285,8 @@ test("the account shows the GitHub name, picture and login once GitHub is connec
   expect(app.shows("Ada Lovelace")).toBe(true);
   expect(app.shows("account-picture")).toBe(true);
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-account-detail");
+  await app.press("settings-nav-general");
+  await app.waitFor("account-name");
   expect(app.shows("GitHub · octocat")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Cairn 账号");
 });
