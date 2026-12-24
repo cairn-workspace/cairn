@@ -18,7 +18,7 @@ test("cold launch hydrates cached workspace and remembers last selected task bef
     width: 1280,
     height: 820,
     storage: {
-      "cairn.onboarding.done.v1": "1",
+      "cairn.nsh.onboarding.done": "1",
       "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }),
       "cairn.cache.bootstrap": JSON.stringify({
         cacheKey: "https://cairn.test",

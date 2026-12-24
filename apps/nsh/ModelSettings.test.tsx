@@ -83,7 +83,7 @@ async function openModelSettings(
     platform: "macos",
     width: 1200,
     height: 800,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },

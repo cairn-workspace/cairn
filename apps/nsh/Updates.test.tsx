@@ -8,7 +8,8 @@ import {
 } from "./src/lib/app-update";
 import { open as openApp } from "./test/open-app";
 
-const launch = (storage: Record<string, string> = {}) => open("./test/updated-notice-entry.tsx", { platform: "macos", storage });
+const launch = (storage: Record<string, string> = {}, network?: Record<string, { status: number; body: unknown }>) =>
+  open("./test/updated-notice-entry.tsx", { platform: "macos", storage, ...(network ? { network } : {}) });
 
 test("the first launch of a new version says so until it is closed", async () => {
   const app = await launch({ "cairn.app-version": "0.1.9" });
@@ -49,6 +50,51 @@ test("missing release notes fall back cleanly in the changelog sheet", async () 
   await app.waitUntil(() => !app.shows("updated-notice"));
 });
 
+test("missing local release notes fetch structured notes from latest.json", async () => {
+  const app = await launch(
+    { "cairn.app-version": "0.1.9" },
+    {
+      "GET *latest.json": {
+        status: 200,
+        body: {
+          version: "0.2.0",
+          notes: "## 中文说明\n\n### 修复\n- 补拉在线更新说明",
+        },
+      },
+    },
+  );
+  await app.waitFor("updated-notice");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  await app.waitUntil(() => app.texts().join(" ").includes("补拉在线更新说明"), { timeout: 5000 });
+  expect(app.storage()["cairn.updated-meta.v1"]).toContain("补拉在线更新说明");
+});
+
+test("placeholder latest.json notes fall back to GitHub Release body", async () => {
+  const app = await launch(
+    { "cairn.app-version": "0.1.9" },
+    {
+      "GET *latest.json": {
+        status: 200,
+        body: {
+          version: "0.2.0",
+          notes: "Cairn Preview (预览版) 0.2.0: 0 user-facing update(s), 0 internal change(s).\n",
+        },
+      },
+      "GET *api.github.com/repos/*/releases/tags/*": {
+        status: 200,
+        body: {
+          body: "## 中文说明\n\n### 修复\n- 回退读取 GitHub Release 说明",
+        },
+      },
+    },
+  );
+  await app.waitFor("updated-notice");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  await app.waitUntil(() => app.texts().join(" ").includes("回退读取 GitHub Release 说明"), { timeout: 5000 });
+});
+
 test("a first install and a second launch say nothing about an update", async () => {
   const launches: Record<string, string>[] = [{}, { "cairn.app-version": "0.2.0" }];
   for (const storage of launches) {
@@ -63,7 +109,7 @@ test("checking for updates by hand always answers", async () => {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -93,7 +139,7 @@ for (const platform of ["macos", "windows"] as const) {
       width: 1280,
       height: 820,
       clock: {},
-      storage: { "cairn.onboarding.done.v1": "1", "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }) },
+      storage: { "cairn.nsh.onboarding.done": "1", "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }) },
       modules: {
         os: { homedir: () => "/nobody" },
         "nsh/updater": {

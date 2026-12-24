@@ -399,3 +399,37 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
 
   return { state: () => state, check, relaunch, cancel };
 }
+
+const GH_LATEST_JSON_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/latest\.json$/i;
+
+export async function fetchReleaseNotesForVersion(
+  manifestUrl: string | null | undefined,
+  version: string,
+  fetcher: typeof fetch = fetch,
+): Promise<string | null> {
+  if (!manifestUrl || !version) return null;
+  try {
+    const manifestRes = await fetcher(manifestUrl);
+    if (manifestRes.ok) {
+      const data = (await manifestRes.json()) as { version?: unknown; notes?: unknown };
+      if (typeof data.version === "string" && data.version && data.version !== version) return null;
+      if (typeof data.notes === "string" && parseStructuredReleaseNotes(data.notes).length > 0) {
+        return data.notes;
+      }
+    }
+  } catch {
+  }
+  const match = GH_LATEST_JSON_RE.exec(manifestUrl.trim());
+  if (!match) return null;
+  const [, owner, repo, tag] = match;
+  try {
+    const releaseRes = await fetcher(`https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`);
+    if (!releaseRes.ok) return null;
+    const data = (await releaseRes.json()) as { body?: unknown };
+    if (typeof data.body === "string" && parseStructuredReleaseNotes(data.body).length > 0) {
+      return data.body;
+    }
+  } catch {
+  }
+  return null;
+}

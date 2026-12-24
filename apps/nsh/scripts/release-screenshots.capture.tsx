@@ -24,8 +24,8 @@ const launch = (colorScheme: "light" | "dark", paired: boolean) =>
     height: 820,
     colorScheme,
     storage: paired
-      ? { "cairn.onboarding.done.v1": "1", "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }) }
-      : { "cairn.onboarding.done.v1": "1" },
+      ? { "cairn.nsh.onboarding.done": "1", "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }) }
+      : { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": paired ? { status: 200, body: BOOTSTRAP } : { status: 401, body: { error: "Unauthorized" } },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },

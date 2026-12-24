@@ -8,7 +8,7 @@ async function openStart(options: { height?: number; coordinator?: boolean; todo
     platform: "macos",
     width: 1106,
     height: options.height ?? HEIGHT,
-    storage: { "cairn.onboarding.done.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

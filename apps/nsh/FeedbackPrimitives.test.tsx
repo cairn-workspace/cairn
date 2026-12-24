@@ -24,7 +24,7 @@ test("Sidebar and ModelsSection render EmptyLine for compact empty states", asyn
     platform: "macos",
     width: 1180,
     height: 760,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: emptyBootstrap() },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
@@ -44,7 +44,7 @@ test("SettingsWindow renders InlineError with retry on section fetch failure", a
     platform: "macos",
     width: 1180,
     height: 760,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: emptyBootstrap() },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },

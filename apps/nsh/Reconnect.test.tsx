@@ -18,7 +18,7 @@ async function openAgainst(answer: () => { status: number; body: unknown }) {
     width: 1106,
     height: 728,
     clock: {},
-    storage: { "cairn.onboarding.done.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": () => {
         asked.count += 1;
@@ -55,7 +55,7 @@ test("messages that did not load can be asked for again", async () => {
     platform: "macos",
     width: 1106,
     height: 728,
-    storage: { "cairn.onboarding.done.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": () =>
@@ -101,7 +101,7 @@ test("the notice about a lost server moves nothing in the conversation", async (
     "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
   };
   const window = { platform: "macos", width: 1106, height: 728 } as const;
-  const first = await open("./App.tsx", { ...window, storage: { "cairn.onboarding.done.v1": "1" }, network });
+  const first = await open("./App.tsx", { ...window, storage: { "cairn.nsh.onboarding.done": "1" }, network });
   await first.waitFor("text:改好了");
   up = false;
   const app = await open("./App.tsx", { ...window, storage: first.storage(), network });
