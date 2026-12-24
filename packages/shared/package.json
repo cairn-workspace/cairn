@@ -12,6 +12,7 @@
     ".": "./src/index.ts",
     "./brand": "./src/brand.ts",
     "./sidebar-project-order": "./src/sidebar-project-order.ts",
+    "./sidebar-groups": "./src/sidebar-groups.ts",
     "./site-config": "./src/site-config.ts",
     "./desktop-shell": "./src/desktop-shell.ts",
     "./client-host/sidecar": "./src/node/client-host/sidecar.ts",
