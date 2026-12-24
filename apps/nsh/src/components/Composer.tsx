@@ -177,7 +177,7 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
             </View>
           </UnderVoice>
           <If when={voiceBar() === "talk"}>
-            <TalkControls talk={desk.talk} voice={desk.voice} onClosed={() => voiceBar.set(null)} />
+            <TalkControls talk={desk.talk} voice={desk.voice} heardWords={desk.text().trim().length > 0} onClosed={() => voiceBar.set(null)} />
           </If>
           <If when={voiceBar() === "dictation"}>
             <VoiceControls

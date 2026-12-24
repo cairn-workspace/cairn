@@ -222,7 +222,7 @@ function FilledAction(props: { testID: string; label: string; disabled?: boolean
         accessibilityLabel={props.label}
         disabled={props.disabled}
         onPress={props.onPress}
-        class="h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary active:bg-primary/75"
+        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary active:bg-primary/75 ${props.disabled ? "opacity-40" : ""}`}
       >
         {props.children}
       </Button>
@@ -238,7 +238,7 @@ export function TalkButton(props: { testID: string; onPress: () => void }) {
   );
 }
 
-export function TalkControls(props: { talk: VoiceConversation; voice: VoiceInput; onClosed: () => void }) {
+export function TalkControls(props: { talk: VoiceConversation; voice: VoiceInput; heardWords: boolean; onClosed: () => void }) {
   const phase = () => props.talk.phase();
   effect(() => {
     if (!props.talk.active()) return;
@@ -271,7 +271,7 @@ export function TalkControls(props: { talk: VoiceConversation; voice: VoiceInput
         <FilledAction
           testID="talk-say"
           label={traceText().voiceSay}
-          disabled={props.voice.phase() === "finishing"}
+          disabled={!props.heardWords || props.voice.phase() === "finishing"}
           onPress={props.talk.saidIt}
         >
           <ComposerMark name="send" tone="primary-fg" />
