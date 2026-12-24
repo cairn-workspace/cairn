@@ -27,7 +27,7 @@ describe('generate-release-notes', () => {
     assert.equal(classifyPr(SAMPLE_PRS[5]), 'internal');
   });
 
-  it('produces bilingual Raycast-style fallback notes with collapsed internal PRs', () => {
+  it('produces English-only Raycast-style fallback notes with collapsed internal PRs', () => {
     const out = renderFallbackNotes({
       channel: 'preview',
       version: '0.1.9268',
@@ -35,21 +35,18 @@ describe('generate-release-notes', () => {
       repo: 'cairn-workspace/cairn',
       prs: SAMPLE_PRS,
     });
-    assert.match(out.markdown, /## English/);
-    assert.match(out.markdown, /## 中文说明/);
+    assert.match(out.markdown, /## What's New/);
     assert.match(out.markdown, /### New/);
     assert.match(out.markdown, /### Fixed/);
-    assert.match(
-      out.markdown,
-      /<details>\n<summary>Internal & Maintenance \/ 内部与维护 \(3\)<\/summary>/,
-    );
+    assert.match(out.markdown, /<details>\n<summary>Internal & Maintenance \(3\)<\/summary>/);
     assert.match(out.markdown, /\*\*macOS\*\*/);
     assert.match(out.markdown, /\*\*Homebrew\*\*/);
     assert.match(out.markdown, /\*\*Windows\*\*/);
-    assert.doesNotMatch(out.markdown, /Fastest|最快|Gatekeeper|auto-sync/i);
+    assert.doesNotMatch(out.markdown, /[\u4e00-\u9fff]/);
+    assert.doesNotMatch(out.markdown, /Fastest|Gatekeeper|auto-sync/i);
   });
 
-  it('extracts clean bilingual in-app notes without internal details or install blocks', () => {
+  it('extracts clean in-app notes without internal details or install blocks', () => {
     const out = renderFallbackNotes({
       channel: 'canary',
       version: '0.1.9295',
@@ -58,8 +55,7 @@ describe('generate-release-notes', () => {
       prs: SAMPLE_PRS,
     });
     const inApp = extractInAppNotes(out.markdown);
-    assert.match(inApp, /## English/);
-    assert.match(inApp, /## 中文说明/);
+    assert.match(inApp, /## What's New/);
     assert.match(inApp, /### New/);
     assert.match(inApp, /### Fixed/);
     assert.doesNotMatch(inApp, /<details>/);
@@ -84,10 +80,10 @@ describe('generate-release-notes', () => {
     });
     assert.match(canary.markdown, /Cairn Canary 0\.1\.1/);
     assert.match(stable.markdown, /Cairn Stable 1\.0\.0/);
-    assert.match(stable.markdown, /正式版汇总/);
+    assert.match(stable.markdown, /brings together verified improvements/);
   });
 
-  it('uses AI-generated bilingual notes when API succeeds and collapses internal PRs', async () => {
+  it('uses AI-generated English notes when API succeeds and collapses internal PRs', async () => {
     let called = false;
     const fakeFetch = async () => {
       called = true;
@@ -98,7 +94,7 @@ describe('generate-release-notes', () => {
             {
               message: {
                 content:
-                  '## English\n### New\n- One-line install via `cairne.org/install.sh` (#6581)\n\n## 中文说明\n### 新增\n- 支持通过 `cairne.org/install.sh` 一行安装 (#6581)',
+                  "## What's New\n### New\n- One-line install via `cairne.org/install.sh` (#6581)",
               },
             },
           ],
@@ -117,7 +113,8 @@ describe('generate-release-notes', () => {
     assert.equal(called, true);
     assert.equal(res.mode, 'ai');
     assert.match(res.markdown, /One-line install via/);
-    assert.match(res.markdown, /Internal & Maintenance \/ 内部与维护 \(3\)/);
+    assert.match(res.markdown, /Internal & Maintenance \(3\)/);
+    assert.doesNotMatch(res.markdown, /[\u4e00-\u9fff]/);
   });
 
   it('falls back cleanly when AI API fails or returns invalid output', async () => {
@@ -132,7 +129,7 @@ describe('generate-release-notes', () => {
       fetchImpl: failingFetch,
     });
     assert.equal(res.mode, 'fallback');
-    assert.match(res.markdown, /## English/);
-    assert.match(res.markdown, /## 中文说明/);
+    assert.match(res.markdown, /## What's New/);
+    assert.doesNotMatch(res.markdown, /[\u4e00-\u9fff]/);
   });
 });
