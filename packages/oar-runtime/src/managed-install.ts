@@ -37,8 +37,8 @@ import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
 const execFileAsync = promisify(execFile);
-const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
-const DEFAULT_WIN32_PROBE_TIMEOUT_MS = 20_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 25_000;
+const DEFAULT_WIN32_PROBE_TIMEOUT_MS = 25_000;
 const XATTR_TIMEOUT_MS = 5_000;
 const NO_QUARANTINE_FLAG = '--no-quarantine';
 

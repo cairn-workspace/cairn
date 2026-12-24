@@ -25,6 +25,7 @@ const VENDOR_LOGIN_DOMAINS: Partial<Record<AccountVendor, readonly string[]>> = 
   claude: ['claude.ai', 'claude.com'],
   codex: ['openai.com', 'chatgpt.com'],
   xai: ['x.ai'],
+  grok: ['x.ai', 'grok.com'],
   antigravity: ['google.com', 'antigravity.google'],
   copilot: ['github.com'],
 };

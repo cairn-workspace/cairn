@@ -32,7 +32,7 @@ export interface ScanLoginInteraction extends ProviderLoginInteraction {
 const NO_UPDATE_CHECK_ENV = 'DOUBAO_CLI_NO_UPDATE_CHECK';
 const VERSION_TIMEOUT_MS = 20_000;
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
-const AUTH_STATUS_TIMEOUT_MS = 20_000;
+const AUTH_STATUS_TIMEOUT_MS = 25_000;
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 const LOGOUT_TIMEOUT_MS = 30_000;
 const OUTPUT_CAP_BYTES = 64 * 1024;
@@ -196,13 +196,15 @@ function readQrPng(filePath: string): string | null {
   }
 }
 
-async function authStatus(
+async function runAuthStatusArgs(
   inst: AvailableInstallation,
-  options?: AuthStatusOptions,
-): Promise<AuthStatus> {
-  const run = startCli(inst, ['auth', 'status', '--verify'], cliEnv(options?.env));
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<AuthStatus | null> {
+  const run = startCli(inst, args, env);
   if (run === null) return { kind: 'unknown', detail: '豆包命令无法启动' };
-  const outcome = await awaitCli(run, options?.timeoutMs ?? AUTH_STATUS_TIMEOUT_MS, undefined);
+  const outcome = await awaitCli(run, timeoutMs, undefined);
   if (outcome.kind === 'exited' && outcome.code === 0) {
     const userId = userIdOf(outcome.output);
     return {
@@ -215,13 +217,27 @@ async function authStatus(
     outcome.kind === 'exited' &&
     (outcome.code === LOGIN_REQUIRED_EXIT_CODE || errorCodeOf(outcome.output) === 'login_required')
   ) {
-    return { kind: 'logged_out', source: 'doubao-cli' };
+    return null;
   }
   return {
     kind: 'unknown',
     source: 'doubao-cli',
     detail: failureDetail('豆包登录状态查询', outcome),
   };
+}
+
+async function authStatus(
+  inst: AvailableInstallation,
+  options?: AuthStatusOptions,
+): Promise<AuthStatus> {
+  const env = cliEnv(options?.env);
+  const totalBudgetMs = options?.timeoutMs ?? AUTH_STATUS_TIMEOUT_MS;
+  const startedAt = Date.now();
+  const fast = await runAuthStatusArgs(inst, ['auth', 'status'], env, totalBudgetMs);
+  if (fast !== null) return fast;
+  const remainingMs = Math.max(5_000, totalBudgetMs - (Date.now() - startedAt));
+  const verified = await runAuthStatusArgs(inst, ['auth', 'status', '--verify'], env, remainingMs);
+  return verified ?? { kind: 'logged_out', source: 'doubao-cli' };
 }
 
 async function login(
