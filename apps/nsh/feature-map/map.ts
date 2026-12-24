@@ -397,7 +397,7 @@ export const FEATURES: readonly Feature[] = [
     id: "search-engine", title: "设置搜索引擎", after: "settings-web-search", window: "settings", enter: [{ press: "web-search-config-tavily" }], shows: "web-search-sheet",
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/components/WebSearchSection.tsx"],
   },
-  settings("voice", "语音", "voice-settings-section", "Who reads answers out (the system voice, a voice downloaded onto a computer, or a free service with its own key), how a conversation ends a turn, then engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/SpeakerSettings.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
+  settings("voice", "语音", "voice-settings-section", "Who reads answers out (the system voice, a voice downloaded onto a computer, or a free service with its own key), how a conversation ends a turn, then engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/SpeakerSettings.tsx", "src/components/ModelDownload.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
   {
     id: "speaker", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-fish-audio" }], shows: "speaker-sheet",
     use: "The key and the voice of one service. Saving the first key makes that service the one in use; `speaker-remove` deletes the key.",
