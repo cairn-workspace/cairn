@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { computePhoneStage } from "./src/lib/mobile-bezel";
 import { detectMobileOs, isMobileDevice, toMobileDeviceTarget } from "./src/lib/mobile-device";
+import { computeComputerStage } from "./src/lib/takeover-motion";
 
 const DESKTOP_MAC = {
   id: "m-mac",
@@ -106,7 +107,9 @@ test("computes ultra-thin iPhone 16 Pro and Android 2D bezel geometry with takeo
   expect(iosNarrow.frame.w).toBeLessThanOrEqual(276);
   expect(iosNarrow.screen.w).toBe(Math.round(iosNarrow.frame.w - iosNarrow.bezel * 2));
   expect(iosNarrow.island.h).toBeLessThanOrEqual(17);
-  expect(iosNarrow.seat.y).toBeGreaterThan(iosNarrow.frame.y + iosNarrow.frame.h);
+  expect(iosNarrow.seat.y).toBe(iosNarrow.frame.y + iosNarrow.frame.h + 8);
+  expect(iosNarrow.takeover.narrow).toBe(true);
+  expect(iosNarrow.takeover.corner).toBe(iosNarrow.frame.r + 1.5);
   expect(iosNarrow.hintTop).toBeGreaterThan(iosNarrow.seat.y + iosNarrow.seat.h);
 
   const androidWide = computePhoneStage(680, 740, "android");
@@ -122,6 +125,8 @@ test("clicking an iOS simulator row opens a dedicated MobileLiveView tab with Dy
   await app.keyboard.press("alt+shift+mod+c");
   await app.waitFor("computers-mobile-section");
   await app.waitFor("mobile-device-row-m-ios-sim");
+  expect(app.shows("device-mark-iphone")).toBe(true);
+  expect(app.shows("device-mark-android")).toBe(true);
 
   await app.press("mobile-device-row-m-ios-sim");
   await app.waitFor("mobile-live-view");
@@ -211,4 +216,33 @@ test("renders live frame image inside the phone screen viewport when frameUri is
   await app.waitFor("mobile-live-frame");
   expect(app.shows("mobile-standby-screen")).toBe(false);
   expect(app.shows("mobile-cutout-dynamic-island")).toBe(true);
+});
+
+test("computes synchronized takeover geometry across narrow and wide sizes and keeps takeover aligned on panel expand/restore", async () => {
+  const narrowDesktop = computeComputerStage(336, 700, 1.6);
+  const wideDesktop = computeComputerStage(1016, 768, 1.6);
+  expect(narrowDesktop.narrow).toBe(true);
+  expect(wideDesktop.narrow).toBe(false);
+  expect(wideDesktop.screen.w).toBeGreaterThan(narrowDesktop.screen.w);
+  expect(wideDesktop.seat.y).toBe(wideDesktop.screen.y + wideDesktop.screen.h + 8);
+  expect(narrowDesktop.seat.y).toBe(narrowDesktop.screen.y + narrowDesktop.screen.h + 8);
+
+  const app = await openWithMobileDevices();
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("mobile-device-row-m-ios-sim");
+  await app.press("mobile-device-row-m-ios-sim");
+  await app.waitFor("mobile-live-takeover-overlay");
+
+  await app.press("mobile-live-takeover-overlay");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  expect(app.shows("mobile-live-backdrop")).toBe(true);
+
+  await app.press("right-expand-btn");
+  await app.waitFor("mobile-bezel-canvas");
+  expect(app.shows("mobile-takeover-canvas")).toBe(true);
+  expect(app.shows("mobile-live-backdrop")).toBe(true);
+
+  await app.press("right-expand-btn");
+  await app.waitFor("mobile-bezel-canvas");
+  expect(app.shows("mobile-live-backdrop")).toBe(true);
 });

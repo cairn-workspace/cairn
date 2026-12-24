@@ -17,7 +17,15 @@ import { Button } from "nsh/base";
 import { actLasts, flightLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../lib/cairn-pointer";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { clamp, mix } from "../lib/curves";
-import { paintTakeover, pointerHome, SEAT, type Stage, TAKEOVER_MS } from "../lib/takeover-motion";
+import {
+  COMPUTER_SAY_GAP,
+  computeComputerStage,
+  paintTakeover,
+  pointerHome,
+  SEAT,
+  type Stage,
+  TAKEOVER_MS,
+} from "../lib/takeover-motion";
 import { errorText, hostConfig } from "../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../store/app-store";
 import { EmptyState } from "../ui/search-field";
@@ -25,11 +33,7 @@ import { Spinner } from "../ui/loading";
 import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, TAKEOVER_COLORS } from "../ui/surface-tokens";
 import { TakeoverHint, TakeoverSwitch } from "../ui/takeover-seat";
 
-const WIDE_FROM = 500;
 const SCREEN_RATIO = 1.6;
-const SEAT_GAP = 8;
-const SAY_GAP = 12;
-const FOOT = SEAT_GAP + SEAT.height + SAY_GAP + 18;
 const FULL_POINTER_FROM = 820;
 const SMALLEST_POINTER = 0.7;
 
@@ -57,20 +61,9 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   const mounted = untracked(() => props.computerId);
   cleanup(() => disconnectComputer(mounted));
   const pane = signal({ width: 420, height: 680 });
-  const isWide = () => pane().width >= WIDE_FROM;
-  const stage = computed<Stage>(() => {
-    const { width, height } = pane();
-    const side = isWide() ? 32 : 18;
-    const w = Math.min(Math.max(SEAT.width, width - side * 2), Math.round(Math.max(150, height - FOOT - 40) * ratio()), 920);
-    const h = Math.round(w / ratio());
-    const x = Math.round((width - w) / 2);
-    const y = Math.max(12, Math.round((height - h - FOOT) / 2));
-    return {
-      screen: { x, y, w, h },
-      seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + SEAT_GAP, w: SEAT.width, h: SEAT.height },
-      narrow: !isWide(),
-    };
-  });
+  const stage = computed<Stage>(() => computeComputerStage(pane().width, pane().height, ratio()));
+  const stageForRoom = (room: { width: number; height: number }): Stage =>
+    room.width > 0 && room.height > 0 ? computeComputerStage(room.width, room.height, ratio()) : stage();
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
   const computer = () => computers().find((c) => c.id === props.computerId);
@@ -163,11 +156,11 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     flight.set({ from: { x: from.x, y: from.y }, to: target, at: now, lasts, act });
     wake();
   };
-  const paintHand = (cx: CanvasRenderingContext2D) => {
+  const paintHand = (cx: CanvasRenderingContext2D, room: { width: number; height: number }) => {
     const path = flight();
     if (!path) return;
     const now = clock();
-    const { screen, seat } = stage();
+    const { screen, seat } = stageForRoom(room);
     const spot = flown(path, now);
     const home = pointerHome(moved());
     const since = now - path.at - (LANDS_FIRST.has(path.act) ? path.lasts : 0);
@@ -223,7 +216,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
           testID={stage().narrow ? "computer-live-frame-narrow" : "computer-live-frame-wide"}
           class="absolute inset-0"
           style={{ pointerEvents: "none" }}
-          draw={(cx) => paintTakeover(cx, stage(), moved(), palette())}
+          draw={(cx, room) => paintTakeover(cx, stageForRoom(room), moved(), palette())}
         />
         <View
           style={{
@@ -270,7 +263,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
         />
         <TakeoverHint
           testID="computer-live-say"
-          top={stage().seat.y + SEAT.height + SAY_GAP}
+          top={stage().seat.y + SEAT.height + COMPUTER_SAY_GAP}
           controlling={controlling()}
         />
         <Canvas testID="computer-live-pointer" class="absolute inset-0" style={{ pointerEvents: "none" }} draw={paintHand} />

@@ -513,12 +513,7 @@ function ComputersTab() {
                   style={{ borderCurve: "continuous" }}
                   class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${target().online ? FILL.idle : "opacity-60"}`}
                 >
-                  <View
-                    style={{ borderCurve: "continuous" }}
-                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
-                  >
-                    <Icon name="smartphone" size={15} tone="fg" />
-                  </View>
+                  <MachineMark machine={m()} size={22} />
                   <View class="min-w-0 flex-1 gap-0.5">
                     <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                       {target().name}

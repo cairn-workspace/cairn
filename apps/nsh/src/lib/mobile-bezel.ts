@@ -12,8 +12,8 @@ const FRAME_MIN_W = 176;
 const FRAME_MAX_W = 276;
 const FRAME_MIN_H = 368;
 const FRAME_MAX_H = 578;
-const SEAT_GAP = 12;
-const SAY_GAP = 10;
+const SEAT_GAP = 8;
+const SAY_GAP = 12;
 const FOOT = SEAT_GAP + SEAT.height + SAY_GAP + 18;
 
 export interface Rect {
@@ -98,9 +98,8 @@ export function computePhoneStage(paneWidth: number, paneHeight: number, os: Mob
   const takeover: Stage = {
     screen: { x: frameX, y: frameY, w: frameW, h: frameH },
     seat,
-    narrow: paneWidth < 500,
+    narrow: true,
     corner: outerR + 1.5,
-    dock: "pill",
   };
 
   return {

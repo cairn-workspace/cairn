@@ -15,7 +15,7 @@ import {
   type MobileToolbarAction,
   mobileDeviceMetaLine,
 } from "../lib/mobile-device";
-import { paintTakeover, pillLift, TAKEOVER_MS } from "../lib/takeover-motion";
+import { paintTakeover, TAKEOVER_MS } from "../lib/takeover-motion";
 import { showToast } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
@@ -44,6 +44,8 @@ export function MobileLiveView(props: MobileLiveViewProps) {
   const controlling = signal<boolean>(props.initialControl === "human");
   const stageBox = signal({ width: 336, height: 700 });
   const stage = computed(() => computePhoneStage(stageBox().width, stageBox().height, props.device.os));
+  const stageForRoom = (room: { width: number; height: number }) =>
+    room.width > 0 && room.height > 0 ? computePhoneStage(room.width, room.height, props.device.os) : stage();
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
   const moved = signal(untracked(controlling) ? TAKEOVER_MS : 0);
@@ -173,7 +175,7 @@ export function MobileLiveView(props: MobileLiveViewProps) {
           testID="mobile-takeover-canvas"
           class="absolute inset-0"
           style={{ pointerEvents: "none" }}
-          draw={(cx) => paintTakeover(cx, stage().takeover, moved(), palette())}
+          draw={(cx, room) => paintTakeover(cx, stageForRoom(room).takeover, moved(), palette())}
         />
 
         <View
@@ -409,7 +411,6 @@ export function MobileLiveView(props: MobileLiveViewProps) {
         <TakeoverSwitch
           testIDPrefix="mobile-live"
           seat={stage().seat}
-          lift={pillLift(moved())}
           moved={moved()}
           controlling={controlling()}
           palette={palette()}

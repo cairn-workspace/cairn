@@ -271,7 +271,6 @@ export function toggleRightPanel() {
 }
 
 export function toggleRightExpanded() {
-  animateLayout();
   rightExpanded.update((x) => !x);
 }
 

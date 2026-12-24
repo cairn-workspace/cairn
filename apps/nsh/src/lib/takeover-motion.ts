@@ -6,6 +6,10 @@ const STROKE = 3;
 const CORNER = 13;
 const HALF = 21;
 export const SEAT = { width: 240, height: 42, inset: 4, thumb: 116 } as const;
+export const COMPUTER_WIDE_FROM = 500;
+export const COMPUTER_SEAT_GAP = 8;
+export const COMPUTER_SAY_GAP = 12;
+export const COMPUTER_FOOT = COMPUTER_SEAT_GAP + SEAT.height + COMPUTER_SAY_GAP + 18;
 
 export interface Frame {
   x: number;
@@ -18,7 +22,24 @@ export interface Stage {
   seat: Frame;
   narrow: boolean;
   corner?: number;
-  dock?: "fused" | "pill";
+}
+
+export function computeComputerStage(width: number, height: number, ratio: number): Stage {
+  const isWide = width >= COMPUTER_WIDE_FROM;
+  const side = isWide ? 32 : 18;
+  const w = Math.min(
+    Math.max(SEAT.width, width - side * 2),
+    Math.round(Math.max(150, height - COMPUTER_FOOT - 40) * ratio),
+    920,
+  );
+  const h = Math.round(w / ratio);
+  const x = Math.round((width - w) / 2);
+  const y = Math.max(12, Math.round((height - h - COMPUTER_FOOT) / 2));
+  return {
+    screen: { x, y, w, h },
+    seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + COMPUTER_SEAT_GAP, w: SEAT.width, h: SEAT.height },
+    narrow: !isWide,
+  };
 }
 type Rgb = readonly [number, number, number];
 export interface TakeoverPalette {
@@ -37,7 +58,6 @@ export const css = (color: Rgb) => `rgb(${color.join(",")})`;
 
 export const pointerHome = (t: number) => gentle(span(t, 0, 240));
 export const thumbAt = (t: number) => gentle(span(t, 30, 300));
-export const pillLift = (t: number) => mix(0, 4, gentle(span(t, 40, 150)));
 const inverted = (t: number) => span(t, 35, 80);
 
 export function seatInk(t: number, seat: "cairn" | "owner", palette: TakeoverPalette): string {
@@ -47,35 +67,19 @@ export function seatInk(t: number, seat: "cairn" | "owner", palette: TakeoverPal
   return css(shade(idle, shade(palette.paper, palette.ink, g), clamp(chosen * 1.6 - 0.3)));
 }
 
-function base({ screen, seat, narrow, dock }: Stage, m: number) {
-  if (dock === "pill") {
-    const lift = mix(0, 4, m);
-    const x0 = seat.x;
-    const x1 = seat.x + seat.w;
-    const y0 = seat.y - lift;
-    const y1 = seat.y + seat.h - lift;
-    const path = new Path2D();
-    path.moveTo(x0 + HALF, y0);
-    path.quadraticCurveTo(x0, y0, x0, y0 + HALF);
-    path.lineTo(x0, y1 - HALF);
-    path.quadraticCurveTo(x0, y1, x0 + HALF, y1);
-    path.lineTo(x1 - HALF, y1);
-    path.quadraticCurveTo(x1, y1, x1, y1 - HALF);
-    path.lineTo(x1, y0 + HALF);
-    path.quadraticCurveTo(x1, y0, x1 - HALF, y0);
-    path.closePath();
-    return { path, x0, x1, y0, y1 };
-  }
+function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number) {
+  const corner = customCorner ?? CORNER;
   const left = screen.x - STROKE;
   const right = screen.x + screen.w + STROKE;
   const bottom = screen.y + screen.h;
   const x0 = mix(seat.x, narrow ? left : seat.x - 6, m);
   const x1 = mix(seat.x + seat.w, narrow ? right : seat.x + seat.w + 6, m);
-  const y0 = mix(seat.y, narrow ? bottom - 14 : bottom, m);
+  const y0 = mix(seat.y, narrow ? bottom - Math.max(14, corner) : bottom, m);
   const y1 = mix(seat.y + seat.h, seat.y + seat.h + 2, m);
   const top = HALF * (1 - span(m, 0, 0.55));
   const ear = narrow ? 0 : 20 * span(m, 0.5, 1);
-  const low = mix(HALF, narrow ? 14 : 20, m);
+  const narrowLow = customCorner ? Math.max(14, Math.min(24, Math.round(corner * 0.62))) : 14;
+  const low = mix(HALF, narrow ? narrowLow : 20, m);
   const path = new Path2D();
   if (ear > 0) {
     path.moveTo(x0 - ear, y0);
@@ -158,11 +162,10 @@ export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: num
     }
   }
   const slid = thumbAt(t);
-  const lift = stage.dock === "pill" ? pillLift(t) : 0;
   const squeeze = SEAT.thumb * (1 - 0.06 * Math.sin(Math.PI * slid));
   const x = seat.x + SEAT.inset + SEAT.thumb * slid + (SEAT.thumb - squeeze) / 2;
   const r = HALF - SEAT.inset;
-  const y = seat.y + SEAT.inset - lift;
+  const y = seat.y + SEAT.inset;
   cx.fillStyle = css(shade(palette.ink, palette.paper, inverted(t)));
   cx.beginPath();
   cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);

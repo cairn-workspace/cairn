@@ -53,7 +53,6 @@ export function TakeoverSeatButton(props: {
 export function TakeoverSwitch(props: {
   testIDPrefix: string;
   seat: Frame;
-  lift?: number;
   moved: number;
   controlling: boolean;
   palette: TakeoverPalette;
@@ -68,7 +67,7 @@ export function TakeoverSwitch(props: {
       style={{
         position: "absolute",
         left: props.seat.x,
-        top: props.seat.y - (props.lift ?? 0),
+        top: props.seat.y,
         width: SEAT.width,
         height: SEAT.height,
       }}
