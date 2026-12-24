@@ -11,7 +11,7 @@
 - Desktop releases (`nsh-preview`): https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview
 - Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 24)
 - Source: https://github.com/cairn-workspace/cairn
-- Planned mobile install guide (Cairn-assisted iPhone sideload workflow for Mac and Windows): tracked in https://github.com/cairn-workspace/cairn/issues/6586
+- Mobile install guide (agent-readable iPhone SideStore + iloader + LocalDevVPN guide for macOS and Windows): https://cairne.org/docs/install-mobile.md
 
 The native desktop app (`apps/nsh`) bundles the control-plane server, Coordinator, SQLite database, and local pi Runner. Extra machines join as Runners installed from the GitHub release archive. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
 
@@ -19,6 +19,7 @@ The native desktop app (`apps/nsh`) bundles the control-plane server, Coordinato
 
 - [Overview](https://cairne.org/docs/intro/): What Cairn is, its three pieces, and who it is for.
 - [Install](https://cairne.org/docs/install/): Native desktop app install via `install.sh`, `install.ps1`, or Homebrew Tap, plus the advanced self-hosted server path.
+- [Install mobile (iPhone)](https://cairne.org/docs/install-mobile.md): Agent-readable SideStore + iloader + LocalDevVPN sideload guide for macOS and Windows, VPN coexistence notes, and copyable agent prompt.
 - [Connect a model](https://cairne.org/docs/models/): Subscriptions, API keys, and compatible endpoints.
 - [Connect a Runner](https://cairne.org/docs/runner/): Machine enrollment and keeping extra Runners online.
 - [Your first task](https://cairne.org/docs/first-task/): Create a project and follow a task to a result.
