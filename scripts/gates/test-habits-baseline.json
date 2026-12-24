@@ -417,18 +417,6 @@
   "packages/oar-runtime/test/stdio-mcp-proxy.test.ts": {
     "fixedWait": 1
   },
-  "packages/shared/test/devin-local.test.ts": {
-    "sourceText": 1
-  },
-  "packages/shared/test/host-switch.test.ts": {
-    "fixedWait": 1
-  },
-  "packages/shared/test/parent-watch.test.ts": {
-    "fixedWait": 3
-  },
-  "packages/shared/test/pi-unify.test.ts": {
-    "fixedWait": 1
-  },
   "scripts/geo/quality-gate.test.mjs": {
     "sourceText": 1
   },

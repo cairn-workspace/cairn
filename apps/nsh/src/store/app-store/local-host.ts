@@ -3,6 +3,9 @@ import {
   canUseThisComputer,
   clearMacosUnlock,
   type DesktopPresenceState,
+  type DiscoveredLanHost,
+  type DiscoverLanQueryOptions,
+  discoverLanHosts,
   fetchHostAwake,
   fetchHostTrayState,
   fetchMacosUnlockStatus,
@@ -37,6 +40,10 @@ export const localRunnerError = signal<string | null>(null);
 export const unlockStatus = signal<MacosUnlockStatus | null>(null);
 export const unlockBusy = signal(false);
 export const unlockError = signal<string | null>(null);
+
+export const discoveredLanHosts = signal<DiscoveredLanHost[]>([]);
+export const discoveringLanHosts = signal(false);
+export const lanDiscoveryError = signal<string | null>(null);
 
 export const desktopPresence = signal<DesktopPresenceState>({
   mainWindowOpen: true,
@@ -273,9 +280,28 @@ export function startHostEventStream() {
     });
 }
 
+export async function scanLanHosts(options?: DiscoverLanQueryOptions): Promise<DiscoveredLanHost[]> {
+  if (!canUseThisComputer() || discoveringLanHosts()) return discoveredLanHosts();
+  discoveringLanHosts.set(true);
+  lanDiscoveryError.set(null);
+  try {
+    const hosts = await discoverLanHosts(options);
+    discoveredLanHosts.set(hosts);
+    return hosts;
+  } catch (err) {
+    lanDiscoveryError.set(errorText(err));
+    return discoveredLanHosts();
+  } finally {
+    discoveringLanHosts.set(false);
+  }
+}
+
 export function resetLocalHostState() {
   stopHostEventStream();
   hostTrayState.set(null);
   localRunnerError.set(null);
   togglingLocalRunner.set(false);
+  discoveredLanHosts.set([]);
+  lanDiscoveryError.set(null);
+  discoveringLanHosts.set(false);
 }
