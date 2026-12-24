@@ -381,9 +381,10 @@ export async function connectDesktopScreen(
     const streamMode = negotiateWindowsScreenCapture({
       platform,
       dxgiAvailable: true,
+      wgcAvailable: true,
       viewerSupportsWebCodecs: true,
     });
-    if (streamMode.pictureBackend !== 'none') {
+    if (streamMode.pictureBackend === 'dxgi' || streamMode.pictureBackend === 'wgc') {
       return await createWindowsDesktopStream({
         signal: request.signal,
         ...(deps.windowsCaptureSource !== undefined
