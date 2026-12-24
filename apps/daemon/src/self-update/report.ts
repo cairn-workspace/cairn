@@ -18,10 +18,6 @@ export interface RunnerSelfUpdater {
   stop(): void;
 }
 
-/**
- * What a runner reports while no update is in flight: whether this install can update
- * itself, and the rollback notice the bootstrap left on disk after a failed swap.
- */
 export function idleRunnerAutoUpdateReport(
   cairnHome: string,
   install: RunnerInstallClassification,
