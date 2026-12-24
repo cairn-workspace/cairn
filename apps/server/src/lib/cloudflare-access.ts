@@ -1,9 +1,5 @@
-import {
-  AUTH_JWKS_KEY_CACHE_MS,
-  AUTH_JWKS_KEY_FETCH_TIMEOUT_MS,
-  AUTH_JWKS_KEY_REFETCH_COOLDOWN_MS,
-} from '@cairn/shared';
-import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from 'jose';
+import { type JWTVerifyGetKey, jwtVerify } from 'jose';
+import { createAuthJwks, isJwksUnavailableError, normalizedEmail } from './jwks-verifier.js';
 
 export interface CloudflareAccessConfig {
   teamDomain: string;
@@ -19,21 +15,9 @@ export type AccessVerdict =
 
 export type AccessVerifier = (assertion: string | undefined) => Promise<AccessVerdict>;
 
-function normalizedEmail(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function keysFor(teamDomain: string): JWTVerifyGetKey {
-  return createRemoteJWKSet(new URL(`https://${teamDomain}/cdn-cgi/access/certs`), {
-    timeoutDuration: AUTH_JWKS_KEY_FETCH_TIMEOUT_MS,
-    cacheMaxAge: AUTH_JWKS_KEY_CACHE_MS,
-    cooldownDuration: AUTH_JWKS_KEY_REFETCH_COOLDOWN_MS,
-  });
-}
-
 export function createAccessVerifier(
   config: CloudflareAccessConfig,
-  keys: JWTVerifyGetKey = keysFor(config.teamDomain),
+  keys: JWTVerifyGetKey = createAuthJwks(`https://${config.teamDomain}/cdn-cgi/access/certs`),
 ): AccessVerifier {
   const owners = new Set(config.ownerEmails.map(normalizedEmail));
   return async (assertion) => {
@@ -49,7 +33,7 @@ export function createAccessVerifier(
       if (!owners.has(email)) return { kind: 'not-allowed' };
       return { kind: 'owner', email, expiresAt: (payload.exp ?? 0) * 1000 };
     } catch (error) {
-      if (error instanceof errors.JWKSTimeout || !(error instanceof errors.JOSEError)) {
+      if (isJwksUnavailableError(error)) {
         return { kind: 'unavailable' };
       }
       return { kind: 'invalid' };

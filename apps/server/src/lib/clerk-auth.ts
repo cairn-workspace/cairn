@@ -1,9 +1,5 @@
-import {
-  AUTH_JWKS_KEY_CACHE_MS,
-  AUTH_JWKS_KEY_FETCH_TIMEOUT_MS,
-  AUTH_JWKS_KEY_REFETCH_COOLDOWN_MS,
-} from '@cairn/shared';
-import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from 'jose';
+import { type JWTVerifyGetKey, jwtVerify } from 'jose';
+import { createAuthJwks, isJwksUnavailableError, normalizedEmail } from './jwks-verifier.js';
 
 export interface ClerkAuthConfig {
   publishableKey: string;
@@ -22,21 +18,9 @@ export type ClerkVerdict =
 
 export type ClerkVerifier = (token: string | undefined) => Promise<ClerkVerdict>;
 
-function normalizedEmail(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function keysFor(jwksUrl: string): JWTVerifyGetKey {
-  return createRemoteJWKSet(new URL(jwksUrl), {
-    timeoutDuration: AUTH_JWKS_KEY_FETCH_TIMEOUT_MS,
-    cacheMaxAge: AUTH_JWKS_KEY_CACHE_MS,
-    cooldownDuration: AUTH_JWKS_KEY_REFETCH_COOLDOWN_MS,
-  });
-}
-
 export function createClerkVerifier(
   config: ClerkAuthConfig,
-  keys: JWTVerifyGetKey = keysFor(config.jwksUrl),
+  keys: JWTVerifyGetKey = createAuthJwks(config.jwksUrl),
 ): ClerkVerifier {
   const subs = new Set(config.ownerSubs.map((sub) => sub.trim()).filter((sub) => sub !== ''));
   const emails = new Set(config.ownerEmails.map(normalizedEmail).filter((email) => email !== ''));
@@ -71,11 +55,7 @@ export function createClerkVerifier(
       if (!subAllowed && !emailAllowed) return { kind: 'not-allowed' };
       return { kind: 'owner', sub, email: verifiedEmail };
     } catch (error) {
-      if (
-        error instanceof errors.JWKSTimeout ||
-        !(error instanceof errors.JOSEError) ||
-        (error.code === 'ERR_JOSE_GENERIC' && error.message.includes('JSON Web Key Set'))
-      ) {
+      if (isJwksUnavailableError(error)) {
         return { kind: 'unavailable' };
       }
       return { kind: 'invalid' };

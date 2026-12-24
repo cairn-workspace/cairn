@@ -523,7 +523,7 @@ export function isNonEndedOarSessionStatus(status: string): boolean {
   return NON_ENDED_OAR_SESSION_STATUS_SET.has(status);
 }
 
-export const harnessRuntimeSchema = z.enum([
+export const MANAGED_HARNESS_RUNTIMES = [
   'claude',
   'codex',
   'antigravity',
@@ -548,8 +548,10 @@ export const harnessRuntimeSchema = z.enum([
   'fx',
   'vibe',
   'oi',
-  'acp',
-]);
+] as const;
+
+export const HARNESS_RUNTIMES = [...MANAGED_HARNESS_RUNTIMES, 'acp'] as const;
+export const harnessRuntimeSchema = z.enum(HARNESS_RUNTIMES);
 export type HarnessRuntime = z.infer<typeof harnessRuntimeSchema>;
 
 export const oarSessionSchema = z.object({

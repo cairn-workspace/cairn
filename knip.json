@@ -70,12 +70,6 @@
     "apps/daemon/src/git.ts": [
       "exports"
     ],
-    "apps/daemon/src/local-merge.ts": [
-      "files"
-    ],
-    "apps/daemon/src/merge-decision.ts": [
-      "files"
-    ],
     "apps/daemon/src/github-probe.ts": [
       "files"
     ],
@@ -88,19 +82,7 @@
     "apps/daemon/src/process-tree.ts": [
       "files"
     ],
-    "apps/daemon/src/runtime/oar/worker-adapter.ts": [
-      "exports"
-    ],
     "apps/daemon/src/state.ts": [
-      "exports"
-    ],
-    "apps/daemon/src/task-sleep-prevention.ts": [
-      "files"
-    ],
-    "apps/daemon/src/workspace-file-read.ts": [
-      "files"
-    ],
-    "apps/server/src/services/coordinator/credentials.ts": [
       "exports"
     ],
     "apps/server/src/db/client.ts": [
@@ -154,9 +136,6 @@
     "apps/server/src/services/tasks/active-records.ts": [
       "exports"
     ],
-    "apps/server/src/services/machines/agent-browser-computer.ts": [
-      "exports"
-    ],
     "apps/server/src/services/oar/agent-turn-kernel.ts": [
       "exports"
     ],
@@ -164,9 +143,6 @@
       "exports"
     ],
     "apps/server/src/services/tasks/blockers.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/machines/browser-vault.ts": [
       "exports"
     ],
     "apps/server/src/services/tasks/build-delivery.ts": [
@@ -190,16 +166,10 @@
     "apps/server/src/services/coordinator/service.ts": [
       "exports"
     ],
-    "apps/server/src/services/coordinator/prompts.ts": [
-      "exports"
-    ],
     "apps/server/src/services/coordinator/steps.ts": [
       "exports"
     ],
     "apps/server/src/services/coordinator/wakes.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/conversations/compaction-state.ts": [
       "exports"
     ],
     "apps/server/src/services/integrations/connector-broker.ts": [
@@ -223,9 +193,6 @@
     "apps/server/src/services/coordinator/coordinator-workspace.ts": [
       "exports"
     ],
-    "apps/server/src/services/providers/credentials.ts": [
-      "exports"
-    ],
     "apps/server/src/services/tasks/dispatch-timeouts.ts": [
       "exports"
     ],
@@ -236,9 +203,6 @@
       "exports"
     ],
     "apps/server/src/services/machines/machine-deps.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/machines/machine-routing.ts": [
       "exports"
     ],
     "apps/server/src/services/machines/machines.ts": [
@@ -268,9 +232,6 @@
     "apps/server/src/services/providers/providers.ts": [
       "exports"
     ],
-    "apps/server/src/services/tasks/queued-send.ts": [
-      "exports"
-    ],
     "apps/server/src/services/providers/quota-wait.ts": [
       "exports"
     ],
@@ -278,9 +239,6 @@
       "exports"
     ],
     "apps/server/src/services/tasks/retry-policy.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/machines/runner-offline.ts": [
       "exports"
     ],
     "apps/server/src/services/schedules/schedules.ts": [
