@@ -162,10 +162,10 @@ export function PhoneShell() {
   const taskMoreMenu = computed(() =>
     buildPhoneTaskMoreMenu({
       accounts: [{ id: "default", label: "默认账号", selected: true }],
-      onSwitchAccount: () => {},
-      onRename: () => {},
-      onCopyLink: () => {},
-      onDelete: () => {},
+      helpersCount: 0,
+      onSelectAccount: () => {},
+      onOpenHelpers: () => {},
+      onArchiveTask: () => {},
     }),
   );
   const iosMenuPreview = computed(() =>
