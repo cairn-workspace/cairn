@@ -438,6 +438,7 @@ jobs:
           NSH_CHANNEL: canary
           RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
           CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_DIR: dist/nsh-previous
         run: |
           set -euo pipefail
@@ -459,7 +460,7 @@ jobs:
             --sha "$BUILD_SHA" \
             --repo "${{ github.repository }}" \
             --no-ai \
-            --summary-out "$NOTES_FILE" > /dev/null
+            --in-app-out "$NOTES_FILE" > /dev/null
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "2"
           for archive in "$PREVIOUS_DIR"/*; do

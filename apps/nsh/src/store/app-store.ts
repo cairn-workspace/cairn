@@ -151,6 +151,10 @@ export {
   isDevelopmentBuild,
   noteAppVersion,
   updatedTo,
+  updatedMeta,
+  clearUpdatedNotice,
+  appReleaseChannel,
+  appReleasePageUrl,
   appUpdateSnapshot,
   appUpdatePhase,
   appUpdateVersion,
@@ -159,6 +163,7 @@ export {
   appUpdateSidebarFailed,
   checkAppUpdate,
   relaunchIntoUpdate,
+  cancelAppUpdate,
   startAppUpdateChecks,
 } from "./app-store/ui-state";
 export {

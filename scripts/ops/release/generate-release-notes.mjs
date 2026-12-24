@@ -41,6 +41,7 @@ function parseArgs(argv) {
     prsJson: '',
     out: '',
     summaryOut: '',
+    inAppOut: '',
     noAi: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -59,6 +60,7 @@ function parseArgs(argv) {
     else if (k === '--prs-json') args.prsJson = v;
     else if (k === '--out') args.out = v;
     else if (k === '--summary-out') args.summaryOut = v;
+    else if (k === '--in-app-out') args.inAppOut = v;
     else continue;
     i++;
   }
@@ -300,6 +302,15 @@ function loadPrsFromGitHub({ repo, limit = 25 }) {
   }
 }
 
+export function extractInAppNotes(markdown) {
+  return String(markdown || '')
+    .replace(/<details[\s\S]*?<\/details>/gi, '')
+    .replace(/^\s*##\s*(?:Install|First Launch)[\s\S]*$/gim, '')
+    .replace(/^\s*Full history:.*$/gim, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export async function generateReleaseNotes(options) {
   const { channel, version, sha, repo, prs = [], noAi = false, fetchImpl = fetch, token } = options;
   const aiToken = noAi ? '' : (token ?? process.env.RELEASE_NOTES_API_KEY ?? '');
@@ -314,14 +325,17 @@ export async function generateReleaseNotes(options) {
         fetchImpl,
         token: aiToken,
       });
-      if (aiResult) return { ...aiResult, mode: 'ai' };
+      if (aiResult) {
+        return { ...aiResult, inApp: extractInAppNotes(aiResult.markdown), mode: 'ai' };
+      }
     } catch (err) {
       console.warn(
         `[generate-release-notes] AI unavailable, using deterministic fallback: ${err.message}`,
       );
     }
   }
-  return { ...renderFallbackNotes({ channel, version, sha, repo, prs }), mode: 'fallback' };
+  const fallback = renderFallbackNotes({ channel, version, sha, repo, prs });
+  return { ...fallback, inApp: extractInAppNotes(fallback.markdown), mode: 'fallback' };
 }
 
 async function main() {
@@ -339,6 +353,10 @@ async function main() {
   if (args.summaryOut) {
     fs.mkdirSync(path.dirname(path.resolve(args.summaryOut)), { recursive: true });
     fs.writeFileSync(path.resolve(args.summaryOut), `${result.summary}\n`);
+  }
+  if (args.inAppOut) {
+    fs.mkdirSync(path.dirname(path.resolve(args.inAppOut)), { recursive: true });
+    fs.writeFileSync(path.resolve(args.inAppOut), `${result.inApp}\n`);
   }
   console.error(
     `[generate-release-notes] channel=${args.channel} mode=${result.mode} prs=${prs.length}`,
