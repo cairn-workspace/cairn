@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { reportedBackHeading, type ThreadReportItem, type ThreadReportPhase } from "../lib/reported-tasks";
+import { type ThreadReportItem, type ThreadReportPhase } from "../lib/reported-tasks";
+import { reportFallbackLine, reportedBackHeading } from "../lib/trace-text";
 import { withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData, openTaskTab, selectView, traceLocale } from "../store/app-store";
 import { type BrandToneKey, Icon } from "../ui/icons";
@@ -17,19 +18,6 @@ function reportSign(phase: ThreadReportPhase): { state: SignState; tone: BrandTo
   if (phase === "needs-you") return { state: "help", tone: "waiting" };
   if (phase === "review") return { state: "check-circle", tone: "waiting" };
   return { state: "check-circle", tone: "muted" };
-}
-
-function reportFallbackLine(phase: ThreadReportPhase, locale: "zh" | "en"): string {
-  if (locale === "en") {
-    if (phase === "failed") return "Task failed";
-    if (phase === "needs-you") return "Needs your input";
-    if (phase === "review") return "Ready for review";
-    return "Completed";
-  }
-  if (phase === "failed") return "任务失败";
-  if (phase === "needs-you") return "需要你处理";
-  if (phase === "review") return "等待确认";
-  return "已完成";
 }
 
 function openReportedTask(report: ThreadReportItem) {
@@ -50,7 +38,7 @@ function ReportedTaskRow(props: { report: ThreadReportItem }) {
     <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
       <Button
         testID={`reported-task-${r().todoId}`}
-        accessibilityLabel={`${r().title}，${detail()}`}
+        accessibilityLabel={`${r().title}, ${detail()}`}
         onPress={() => openReportedTask(r())}
         style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
         class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}

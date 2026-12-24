@@ -1,6 +1,6 @@
 import { parseOrchestrationSourceRef } from "../../../../packages/shared/src/records/todo";
 import type { ActiveView, CairnBootstrap, CairnTodo } from "../api/types";
-import type { TraceLocale } from "./trace-text";
+import { coordinatorFallbackTitle, type TraceLocale } from "./trace-text";
 
 export interface TaskOrigin {
   threadId: string;
@@ -19,7 +19,7 @@ export function taskOriginConversation(
   const thread = boot?.chiefThreads.find((item) => item.id === parsed.threadId);
   const projectId = thread?.projectId ?? null;
   const project = projectId ? boot?.projects.find((item) => item.id === projectId) : undefined;
-  const fallback = locale === "en" ? "Coordinator" : "协调者";
+  const fallback = coordinatorFallbackTitle(locale);
   const title = thread?.title?.trim() || project?.name?.trim() || fallback;
   const view: ActiveView = projectId ? { kind: "project", projectId } : { kind: "coordinator" };
   return { threadId: parsed.threadId, title, view };

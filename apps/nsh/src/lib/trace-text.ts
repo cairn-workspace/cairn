@@ -272,3 +272,25 @@ export function activityLabel(raw: unknown, locale: TraceLocale) {
   if (phase === "retrying") return text.retrying(String(p.attempt ?? 1));
   return ["preparing", "starting", "awaiting_model", "compacting"].includes(phase) ? text.activity[phase] : "";
 }
+
+export function reportedBackHeading(count: number, locale: TraceLocale): string {
+  if (locale === "en") return count === 1 ? "1 task reported back" : `${count} tasks reported back`;
+  return `${count} 个任务已回报`;
+}
+
+export function reportFallbackLine(phase: "done" | "review" | "needs-you" | "failed", locale: TraceLocale): string {
+  if (locale === "en") {
+    if (phase === "failed") return "Task failed";
+    if (phase === "needs-you") return "Needs your input";
+    if (phase === "review") return "Ready for review";
+    return "Completed";
+  }
+  if (phase === "failed") return "任务失败";
+  if (phase === "needs-you") return "需要你处理";
+  if (phase === "review") return "等待确认";
+  return "已完成";
+}
+
+export function coordinatorFallbackTitle(locale: TraceLocale): string {
+  return locale === "en" ? "Coordinator" : "协调者";
+}
