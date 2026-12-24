@@ -3,7 +3,7 @@ import { Button, TitleBar } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL } from "./surface-tokens";
 import { AppScroll } from "./app-scroll";
-import { bottomScrim, footEdge, SCRIM, SCRIM_INACTIVE, TOP_BAR_HEIGHT, topMask, topScrim } from "./scroll-edge";
+import { bottomScrim, footEdge, SCRIM, SCRIM_INACTIVE, TOP_BAR_HEIGHT, topMask, topScrim, underTabs } from "./scroll-edge";
 
 export function TopBar(props: { class?: string; children?: JSX.Element }) {
   return (
@@ -28,6 +28,10 @@ export function TopBarScroll(props: {
 }) {
   const scrolled = signal(0);
   const below = signal(0);
+  const topEdge = () => {
+    const edge = lifecycle() === "active" ? SCRIM : SCRIM_INACTIVE;
+    return props.surface === "panel" ? underTabs(edge) : edge;
+  };
   const surface = () => (props.surface === "translucent" ? null : props.surface);
   return (
     <View class="min-h-0 flex-1" style={{ marginTop: -TOP_BAR_HEIGHT }}>
@@ -55,7 +59,7 @@ export function TopBarScroll(props: {
             style={{
               height: SCRIM.height,
               pointerEvents: "none",
-              backgroundImage: topScrim(token(name()), scrolled(), lifecycle() === "active" ? SCRIM : SCRIM_INACTIVE),
+              backgroundImage: topScrim(token(name()), scrolled(), topEdge()),
             }}
           />
         )}
