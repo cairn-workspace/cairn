@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  formatWorkspaceCheckoutLine,
   harnessCapabilityMatrixSchema,
   OAR_STREAM_HTTP_ROUTES,
   streamAppendRequestSchema,
@@ -10,10 +9,13 @@ import {
   streamViewCheckpointSchema,
   streamWriteCheckpointRequestSchema,
   streamWsClientMessageSchema,
+} from '../src/records/stream.js';
+import {
+  formatWorkspaceCheckoutLine,
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
   workspaceCheckoutStreamPayload,
-} from '../src/records/stream.js';
+} from '../src/records/stream-workspace-checkout.js';
 
 describe('OAR stream contracts', () => {
   test('wire contracts cover session creation, checkpoint writes, HTTP routes, and WS client messages', () => {
