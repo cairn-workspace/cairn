@@ -62,6 +62,7 @@ import {
   appZoom,
   artifacts,
   bootstrapData,
+  traceLocale,
   connectionState,
   conversationContext,
   coordinatorRecords,
