@@ -7,15 +7,11 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { AppContext } from '../context.js';
 import { HttpError } from '../lib/errors.js';
-import {
-  getVoiceStatus,
-  type LocalTtsSynthesizer,
-  streamSpokenSummaryTts,
-} from '../services/voice/tts-adapters.js';
+import { runnerSynthesizer } from '../services/voice/local-tts.js';
+import { getVoiceStatus, streamSpokenSummaryTts } from '../services/voice/tts-adapters.js';
 
 export type VoiceRouteContext = Pick<AppContext, 'db' | 'team' | 'machineHub' | 'secretBox'> & {
   readonly ttsFetch?: typeof fetch;
-  readonly localTtsSynthesize?: LocalTtsSynthesizer;
   readonly env?: Readonly<Record<string, string | undefined>>;
 };
 
@@ -72,9 +68,7 @@ export function createVoiceRoutes(ctx: VoiceRouteContext) {
               secretBox: ctx.secretBox,
               ...(ctx.env !== undefined ? { env: ctx.env } : {}),
               ...(ctx.ttsFetch !== undefined ? { fetchFn: ctx.ttsFetch } : {}),
-              ...(ctx.localTtsSynthesize !== undefined
-                ? { localSynthesize: ctx.localTtsSynthesize }
-                : {}),
+              localSynthesize: runnerSynthesizer(ctx.machineHub),
             },
             parsed.data,
             controller.signal,

@@ -501,6 +501,10 @@ export const machineTtsModelSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
   label: z.string().min(1).max(64),
   sizeBytes: z.number().int().positive(),
+  voices: z
+    .array(z.object({ id: z.string().min(1).max(128), label: z.string().min(1).max(64) }))
+    .max(32)
+    .optional(),
   state: z.enum(['absent', 'downloading', 'ready', 'failed']),
   progress: z.number().min(0).max(1).optional(),
 });

@@ -18,7 +18,7 @@
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
 - Glass on macOS casts the system's own faint shadow: only the `composer` and `palette` presets add a `boxShadow`. Toolbar controls are `capsule` shells. The right tabs sit in the `track` preset.
 - A page under the 52 pt window bar is `TopBar` followed by `TopBarScroll` (`src/ui/top-bar.tsx`): the content scrolls beneath the bar and fades out there. Back links are `BackButton` and icon rows in a popover are `MenuActionRow`, from the same file.
-- Form controls come from `src/ui/fields.tsx`: text fields take `SHEET_INPUT`, a field with an icon or a neighbour is `FieldFrame`, a number is `NumberField` with its unit outside in `FieldNote`, an on/off choice in a row is `ToggleChip`, and a fact beside a sheet's buttons is `FooterFact`. In a form of fields a dropdown is `PopUpButton look="field"`.
+- Form controls come from `src/ui/fields.tsx`: text fields take `SHEET_INPUT`, a field with an icon or a neighbour is `FieldFrame`, a number `NumberField` with its unit in `FieldNote`, an on/off choice in a row `ToggleChip`, a fact beside a sheet's buttons `FooterFact`, a dropdown among fields `PopUpButton look="field"`.
 - A page that has not heard from the server shows `SkeletonRows`, never an empty or disconnected state.
 - The sidebar and the right panel open and close only through `src/ui/panel-slide.ts` (200 ms, Raycast Agents' two curves). The conversation takes its final layout at once, and whatever sits on the panel's edge (title, toolbar buttons, tabs) moves as its `rider`. Never call `animateLayout()` when a panel opens or closes.
 - Buttons inside a toolbar capsule are `TOOLBAR_BUTTON` (28 pt in a 36 pt capsule): 4 pt on every side, no gap.
@@ -31,18 +31,17 @@
 - Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`); the gate lists every allowed hover.
 
 ## Native Controls, Forms & References
-- On macOS a control is the system's own whenever AppKit has one that looks at least as good, whatever packaging or CI costs. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the version drawn for other platforms. A sheet appears only when every `Mark` in it is drawn (`MarksShown` in `src/ui/app-sheet.tsx`).
-- The crate pins every NSH crate to the version of the `nsh` CLI in `scripts/testing/install-nsh.mjs`; raise both together.
+- On macOS a control is the system's own whenever AppKit has one that looks at least as good, whatever packaging or CI costs. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the version drawn for other platforms.
+- The crate pins every NSH crate to the `nsh` CLI version in `scripts/testing/install-nsh.mjs`; raise both together.
 - Tests drive a native control with `app.nativeEvent(testID, "change", …)`.
-- Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`, following Raycast Agents' New Automation and Create Project sheets. ⌘↩ confirms. Clear its state right at close.
+- Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`. ⌘↩ confirms. Clear its state right at close.
 - A Coordinator question (`ask_user_question` message, `src/lib/pending-question.ts`) is answered in `QuestionPanel` above the composer; while one waits, the composer is its answer field.
 - A key the Coordinator asks for (`request_secret` message, `src/lib/secret-card.ts`) is given in its `SecretCard` in the conversation and never blocks the composer; a key pasted into the composer goes to that card, not into a message.
 - Before changing a feature, form or card, use the same thing in a reference product by hand and put its picture beside ours in the report. Compare both active and enlarged: macOS greys glass in inactive windows.
 
 ## Composer, Attachments & Right Panel
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends and interrupts, ⌘Enter queues, Shift+Enter continues.
-- Voice input is `createVoiceInput` (`src/lib/voice-input.ts`), the only user of `nsh-extra` `Speech`. The microphone, echo cancellation and the system voice are `cairn/native` (`native/src/{microphone,echo,dictation,system_voice}.rs`).
-- Two-way voice is `createVoiceConversation` (`src/lib/voice-conversation.ts`): only `src/lib/turn-end.ts` decides when a turn is over, and only `createReplySpeaker` (`src/lib/reply-speaker.ts`) reads aloud. A service the person chose that fails says so; the system voice takes over only where no service is set up.
+- Voice input is `createVoiceInput` (`src/lib/voice-input.ts`), two-way voice `createVoiceConversation` (`src/lib/voice-conversation.ts`); only `turn-end.ts` ends a turn and only `reply-speaker.ts` reads aloud. A chosen service that fails says so, never another voice in silence.
 - The Coordinator and a task are one `ConversationView` with one `Composer`, each on its own `ComposerDesk`; add behaviour there, never to one of them. `composerShape` alone picks its one-line or box shape.
 - Pictures, videos, quotes and files render only through `src/components/MessageAttachments.tsx`, in messages and waiting in the composer; opening one goes through `openAttachment`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
 - A file is one `FileTile` in the composer and in messages: grey paper with its letters, name, type, never a colour per type. A waiting file's round × shows on hover and focus, always on a failed one; pressing that tile uploads again.
@@ -54,8 +53,8 @@
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 
 ## Icons
-- Source of truth: `apps/nsh/scripts/sync-icons.mjs` generates `src/ui/glyph-registry.ts` (Raycast's own set, npm `@raycast/icons`; `lucide-react` redrawn at the same stroke weight only where Raycast has no such icon) and `src/ui/brand-registry.ts` (brand vectors from `simple-icons` plus official 4-color Slack).
-- Draw UI icons through `Icon`: 16 by default, 18 in toolbars, 12 for a mark inside something small. The stroke weight belongs to the set, so `IconSize` lists the sizes and there is no weight to pass.
+- Source of truth: `apps/nsh/scripts/sync-icons.mjs` generates `src/ui/glyph-registry.ts` (`@raycast/icons`; `lucide-react` redrawn only where Raycast has no such icon) and `src/ui/brand-registry.ts`.
+- Draw UI icons through `Icon`: 16 by default, 18 in toolbars, 12 for a mark inside something small.
 - Coloured settings tiles are `SettingsIconBadge`; `src/ui/badge-glyphs.ts` draws each tile whole. A tile picks one of its seven skins (never a new colour), pictures a concrete object, and tints the picture with the skin's ink.
 - App/connector tiles use `AppBrandTile` with strict 3-tier fallback: `BRAND_REGISTRY` vector → remote/Composio `logoUrl` `<Image>` with `failedLogoUrls` cache → neutral 2-letter monogram.
 - Work trace icon discipline (`WorkTraceDisclosure`): icons mark human-in-the-loop boundaries (`?` question receipts, secret/approval cards) and abnormal states (failure `×`), never routine thinking or tool steps whose verb already names the action. Keep `Find Tools` / deferred tool discovery observable inside expanded `WorkTrace` (coalescing consecutive calls into one row); hide only transport-layer duplicate ACP wrappers unless failed.
@@ -63,20 +62,19 @@
 ## Shared Domain Reuse
 - Usage analytics (`src/lib/usage-model.ts`) mirrors `packages/shared/src/records/daily-usage.ts`.
 - Usage outside Cairn comes from the server's daily usage (`outside`, `machines`); never read local agent logs.
-- Connector catalog (`src/lib/mcp-directory.ts`) joins native + `packages/shared` remote MCP + Composio toolkits (`${host.url}/data/composio/toolkits.json` with bundled fallback), deduplicated and paginated (`PAGE_SIZE = 40`).
+- Connector catalog (`src/lib/mcp-directory.ts`) joins native + `packages/shared` remote MCP + Composio toolkits, deduplicated and paginated.
 
 ## This Computer
 - `src/api/this-computer.ts` alone starts and stops what runs here: its own server, or its Runner for a remote server (`runsTasksHere` in the saved host). Quit and sign-out stop it.
 
 ## App Updates
-- The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
+- The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine, wired in `src/store/app-store.ts`.
 - Checks and downloads run in the background, and an update installs at quit; only the user restarts early.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
 
 ## Gates
-- No new source comments (`comment-source-gate.mjs`).
-- Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
-- CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`, which also builds the Rust crate) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
+- No new source comments (`comment-source-gate.mjs`). Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
+- CI (job `native-client`) runs the same headless on Linux and builds the Rust crate, with the nsh version pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
 - Composer mentions are `[label](kind:id)` in text (`src/lib/mentions.ts`); show owner text through `mentionsAsText`.
 - Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
 - UI acceptance and its HTML report: `ui-acceptance-report` skill.

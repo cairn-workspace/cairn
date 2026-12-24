@@ -18,14 +18,27 @@ import {
 const run = promisify(execFile);
 const PROGRESS_STEP = 0.02;
 
-export interface SpeechLibrary {
-  models(): MachineSpeechModel[];
-  pick(wanted?: string): SpeechModel | null;
-  modelPath(model: SpeechModel): string;
+export interface LibraryModel {
+  readonly id: string;
+  readonly sizeBytes: number;
+  readonly file: string;
+  readonly download: PinnedDownload;
+  readonly unpackWith?: readonly { readonly file: string; readonly download: PinnedDownload }[];
+}
+
+type ModelState = Pick<MachineSpeechModel, 'state' | 'progress'>;
+
+export interface ModelLibrary<Model extends LibraryModel, Facts> {
+  has(modelId: string): boolean;
+  models(): (Facts & ModelState)[];
+  pick(wanted?: string): Model | null;
+  modelPath(model: Model): string;
   engineDir(): string;
   install(modelId: string): Promise<void>;
   remove(modelId: string): void;
 }
+
+export type SpeechLibrary = ModelLibrary<SpeechModel, Omit<MachineSpeechModel, keyof ModelState>>;
 
 async function download(
   fetchImpl: typeof fetch,
@@ -58,28 +71,30 @@ async function download(
   if (hash.digest(encoding) !== source.hash.digest) throw new Error('download checksum mismatch');
 }
 
-export function createSpeechLibrary(options: {
+export function createModelLibrary<Model extends LibraryModel, Facts>(options: {
   readonly root: string;
-  readonly catalog?: readonly SpeechModel[];
-  readonly packages?: readonly SpeechEnginePackage[] | null;
+  readonly catalog: readonly Model[];
+  readonly factsOf: (model: Model) => Facts;
+  readonly engineVersion: string;
+  readonly packages: readonly SpeechEnginePackage[] | null;
   readonly fetchImpl?: typeof fetch;
   readonly log?: (line: string) => void;
   readonly onChange?: () => void;
-}): SpeechLibrary {
-  const catalog = options.catalog ?? SPEECH_MODELS;
-  const packages = options.packages === undefined ? speechEnginePackages() : options.packages;
+}): ModelLibrary<Model, Facts> {
+  const { catalog, packages, engineVersion } = options;
   const fetchImpl = options.fetchImpl ?? fetch;
   const modelsDir = join(options.root, 'models');
-  const engineDir = join(options.root, 'engine', SPEECH_ENGINE_VERSION);
+  const engineDir = join(options.root, 'engine', engineVersion);
   const running = new Map<string, { readonly stop: AbortController; progress: number }>();
   const failed = new Set<string>();
   let engineReady: Promise<void> | null = null;
 
-  const modelPath = (model: SpeechModel) => join(modelsDir, model.file);
-  const isReady = (model: SpeechModel) => {
+  const modelPath = (model: Model) => join(modelsDir, model.file);
+  const isReady = (model: Model) => {
     if (running.has(model.id) || !existsSync(engineDir)) return false;
     try {
-      return statSync(modelPath(model)).size === model.sizeBytes;
+      const found = statSync(modelPath(model));
+      return model.unpackWith ? found.isDirectory() : found.size === model.sizeBytes;
     } catch {
       return false;
     }
@@ -111,6 +126,7 @@ export function createSpeechLibrary(options: {
   };
 
   return {
+    has: (modelId) => catalog.some((model) => model.id === modelId),
     models: () =>
       packages === null
         ? []
@@ -124,11 +140,7 @@ export function createSpeechLibrary(options: {
                   ? 'failed'
                   : 'absent';
             return {
-              id: model.id,
-              label: model.label,
-              sizeBytes: model.sizeBytes,
-              languages: model.languages,
-              vocabulary: model.vocabulary,
+              ...options.factsOf(model),
               state,
               ...(active ? { progress: active.progress } : {}),
             };
@@ -146,6 +158,7 @@ export function createSpeechLibrary(options: {
       failed.delete(modelId);
       changed();
       const partial = `${modelPath(model)}.partial`;
+      const unpacked = `${modelPath(model)}.unpacked`;
       try {
         mkdirSync(modelsDir, { recursive: true, mode: 0o700 });
         await ensureEngine();
@@ -159,13 +172,25 @@ export function createSpeechLibrary(options: {
           changed();
         };
         await download(fetchImpl, model.download, partial, count, job.stop.signal);
-        renameSync(partial, modelPath(model));
+        if (model.unpackWith) {
+          rmSync(unpacked, { recursive: true, force: true });
+          mkdirSync(unpacked);
+          await run('tar', ['-xjf', partial, '-C', unpacked, '--strip-components=1']);
+          rmSync(partial);
+          for (const part of model.unpackWith) {
+            const target = join(unpacked, part.file);
+            await download(fetchImpl, part.download, target, count, job.stop.signal);
+          }
+          job.stop.signal.throwIfAborted();
+          renameSync(unpacked, modelPath(model));
+        } else renameSync(partial, modelPath(model));
       } catch (error) {
         rmSync(partial, { force: true });
+        rmSync(unpacked, { recursive: true, force: true });
         if (!job.stop.signal.aborted) {
           failed.add(modelId);
           options.log?.(
-            `speech model ${modelId} download failed: ${error instanceof Error ? error.message : String(error)}`,
+            `voice model ${modelId} download failed: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
       } finally {
@@ -178,8 +203,31 @@ export function createSpeechLibrary(options: {
       if (model === undefined) return;
       running.get(modelId)?.stop.abort();
       failed.delete(modelId);
-      rmSync(modelPath(model), { force: true });
+      rmSync(modelPath(model), { recursive: true, force: true });
       changed();
     },
   };
+}
+
+export function createSpeechLibrary(options: {
+  readonly root: string;
+  readonly catalog?: readonly SpeechModel[];
+  readonly packages?: readonly SpeechEnginePackage[] | null;
+  readonly fetchImpl?: typeof fetch;
+  readonly log?: (line: string) => void;
+  readonly onChange?: () => void;
+}): SpeechLibrary {
+  return createModelLibrary({
+    ...options,
+    catalog: options.catalog ?? SPEECH_MODELS,
+    packages: options.packages === undefined ? speechEnginePackages() : options.packages,
+    engineVersion: SPEECH_ENGINE_VERSION,
+    factsOf: ({ id, label, sizeBytes, languages, vocabulary }) => ({
+      id,
+      label,
+      sizeBytes,
+      languages,
+      vocabulary,
+    }),
+  });
 }

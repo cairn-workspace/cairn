@@ -5,7 +5,7 @@ import { speakReply } from "../api/http";
 import type { HostConfig } from "../api/types";
 import { appCacheFolder } from "./app-identity";
 import { recordSystemVoice, systemVoiceFor } from "./system-voice";
-import { type SpeakerPref, voicePrefs } from "./voice-prefs";
+import { localModelOf, type SpeakerPref, voicePrefs } from "./voice-prefs";
 
 const FOLDER = `${appCacheFolder()}/voice`;
 const EXTENSIONS: Record<string, string> = { "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/aac": "aac", "audio/mp4": "m4a" };
@@ -37,7 +37,9 @@ async function readByServer(
 ): Promise<"read" | "no-voice" | "failed"> {
   let outcome: "read" | "no-voice" | "failed" = "read";
   const { voices } = untracked(voicePrefs);
-  const choice = speaker === "auto" || speaker === "system" ? {} : { provider: speaker, ...(voices[speaker] ? { voice: voices[speaker] } : {}) };
+  const model = localModelOf(speaker);
+  const chosen = model ? { localModelId: model } : { provider: speaker, allowLocalFallback: false };
+  const choice = speaker === "auto" ? {} : { ...chosen, ...(voices[speaker] ? { voice: voices[speaker] } : {}) };
   await speakReply(
     at.host,
     at.teamId,

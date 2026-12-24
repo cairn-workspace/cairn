@@ -149,6 +149,7 @@ export function buildOarRunnerPresenceCapabilities(
     readonly accounts?: MachineCapabilities['accounts'];
     readonly cachedProjectIds?: MachineCapabilities['cachedProjectIds'];
     readonly transcribe?: MachineCapabilities['transcribe'];
+    readonly tts?: MachineCapabilities['tts'];
   },
   env: {
     readonly platform?: string;
@@ -188,5 +189,6 @@ export function buildOarRunnerPresenceCapabilities(
     ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
     ...(input.cachedProjectIds !== undefined ? { cachedProjectIds: input.cachedProjectIds } : {}),
     ...(input.transcribe !== undefined ? { transcribe: input.transcribe } : {}),
+    ...(input.tts !== undefined ? { tts: input.tts } : {}),
   };
 }

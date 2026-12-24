@@ -1,48 +1,47 @@
 import type { VoiceCloudTtsProvider, VoiceTtsErrorCode } from '@cairn/shared';
+import { z } from 'zod';
 
 export interface CloudTtsProviderSpec {
   readonly provider: VoiceCloudTtsProvider;
   readonly envKey: string;
-  readonly fallbackEnvKeys: readonly string[];
   readonly defaultModel: string;
   readonly defaultVoice: string;
   readonly endpoint: string;
 }
 
 export const CLOUD_TTS_PROVIDER_SPECS: Record<VoiceCloudTtsProvider, CloudTtsProviderSpec> = {
-  openai: {
-    provider: 'openai',
-    envKey: 'TTS_OPENAI_API_KEY',
-    fallbackEnvKeys: ['OPENAI_API_KEY'],
-    defaultModel: 'gpt-4o-mini-tts',
-    defaultVoice: 'coral',
-    endpoint: 'https://api.openai.com/v1/audio/speech',
-  },
-  minimax: {
-    provider: 'minimax',
-    envKey: 'TTS_MINIMAX_API_KEY',
-    fallbackEnvKeys: ['MINIMAX_API_KEY'],
-    defaultModel: 'speech-02-turbo',
-    defaultVoice: 'female-shaonv',
-    endpoint: 'https://api.minimax.chat/v1/t2a_v2',
-  },
-  doubao: {
-    provider: 'doubao',
-    envKey: 'TTS_DOUBAO_API_KEY',
-    fallbackEnvKeys: ['DOUBAO_TTS_API_KEY'],
-    defaultModel: 'doubao-tts',
-    defaultVoice: 'zh_female_shuangkuaisisi_moon_bigtts',
-    endpoint: 'https://openspeech.bytedance.com/api/v1/tts',
-  },
   'fish-audio': {
     provider: 'fish-audio',
     envKey: 'TTS_FISH_AUDIO_API_KEY',
-    fallbackEnvKeys: ['FISH_AUDIO_API_KEY'],
-    defaultModel: 'speech-1.6',
-    defaultVoice: 'default',
+    defaultModel: 's3-pro-free',
+    defaultVoice: '933563129e564b19a115bedd57b7406a',
     endpoint: 'https://api.fish.audio/v1/tts',
   },
+  gemini: {
+    provider: 'gemini',
+    envKey: 'TTS_GEMINI_API_KEY',
+    defaultModel: 'gemini-3.8-flash-lite-tts',
+    defaultVoice: 'Kore',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+  },
 };
+
+const geminiReplySchema = z.object({
+  steps: z.array(
+    z.object({
+      type: z.string(),
+      content: z
+        .array(
+          z.object({
+            type: z.string(),
+            data: z.string().optional(),
+            mime_type: z.string().optional(),
+          }),
+        )
+        .optional(),
+    }),
+  ),
+});
 
 export interface SynthesizedAudioChunk {
   readonly audio: Buffer;
@@ -102,47 +101,15 @@ export async function synthesizeCloudChunk(input: {
 
   try {
     let response: Response;
-    if (input.provider === 'openai') {
+    if (input.provider === 'gemini') {
       response = await input.fetchFn(spec.endpoint, {
         method: 'POST',
-        headers: {
-          authorization: `Bearer ${input.apiKey}`,
-          'content-type': 'application/json',
-        },
+        headers: { 'x-goog-api-key': input.apiKey, 'content-type': 'application/json' },
         body: JSON.stringify({
           model,
-          voice,
           input: input.text,
-          response_format: 'mp3',
-          ...(input.speed !== undefined ? { speed: input.speed } : {}),
-        }),
-        signal,
-      });
-    } else if (input.provider === 'minimax') {
-      response = await input.fetchFn(spec.endpoint, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${input.apiKey}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model,
-          text: input.text,
-          voice_setting: { voice_id: voice, speed: input.speed ?? 1 },
-          audio_setting: { format: 'mp3' },
-        }),
-        signal,
-      });
-    } else if (input.provider === 'doubao') {
-      response = await input.fetchFn(spec.endpoint, {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer;${input.apiKey}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          audio: { voice_type: voice, encoding: 'mp3', speed_ratio: input.speed ?? 1 },
-          request: { text: input.text, operation: 'query' },
+          response_format: { type: 'audio', mime_type: 'audio/wav' },
+          generation_config: { speech_config: [{ voice }] },
         }),
         signal,
       });
@@ -157,13 +124,15 @@ export async function synthesizeCloudChunk(input: {
         body: JSON.stringify({
           text: input.text,
           format: 'mp3',
-          ...(voice !== 'default' ? { reference_id: voice } : {}),
+          reference_id: voice,
+          ...(input.speed !== undefined ? { prosody: { speed: input.speed } } : {}),
         }),
         signal,
       });
     }
 
-    if (response.status === 401 || response.status === 403) {
+    const refusal = response.ok ? '' : await response.text();
+    if ([401, 403].includes(response.status) || refusal.includes('API_KEY_INVALID')) {
       throw new VoiceTtsError(
         'cloud_auth_failed',
         `${input.provider} TTS authentication failed (${response.status})`,
@@ -180,12 +149,16 @@ export async function synthesizeCloudChunk(input: {
 
     const contentType = response.headers.get('content-type') ?? 'audio/mpeg';
     if (contentType.includes('application/json')) {
-      const payload = (await response.json()) as { data?: { audio?: string } | string };
-      if (typeof payload.data === 'string' && payload.data.length > 0) {
-        return { audio: Buffer.from(payload.data, 'base64'), mimeType: 'audio/mpeg' };
-      }
-      if (typeof payload.data === 'object' && typeof payload.data?.audio === 'string') {
-        return { audio: Buffer.from(payload.data.audio, 'hex'), mimeType: 'audio/mpeg' };
+      const reply = geminiReplySchema.safeParse(await response.json());
+      const audio = reply.data?.steps
+        .filter((step) => step.type === 'model_output')
+        .flatMap((step) => step.content ?? [])
+        .findLast((part) => part.type === 'audio');
+      if (audio?.data) {
+        return {
+          audio: Buffer.from(audio.data, 'base64'),
+          mimeType: audio.mime_type?.split(';')[0] || 'audio/wav',
+        };
       }
       throw new VoiceTtsError(
         'provider_error',

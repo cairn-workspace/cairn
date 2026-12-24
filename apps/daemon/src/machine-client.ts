@@ -28,6 +28,7 @@ import {
   type MachineSyncPayload,
   type MachineSyncResponse,
   type MachineToolResultBody,
+  type MachineVoiceSpeakReply,
   type MachineWorkspaceFileRawError,
   type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
@@ -674,6 +675,17 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', `/api/machine/worktrees/remove/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async voiceSpeakReply(
+    requestId: string,
+    body: MachineVoiceSpeakReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/voice-speak/${encodeURIComponent(requestId)}`, {
       body,
       ...(signal ? { signal } : {}),
     });

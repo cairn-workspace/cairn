@@ -38,6 +38,7 @@ import {
   type OarMachineRunnerOptions,
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
+import { startRunnerVoice } from './machine-oar-runner/voice.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
 import {
   formatOarGithubPrepareError,
@@ -134,6 +135,7 @@ export async function connectOarMachineRunner(
   });
 
   const speech = startRunnerTranscribe(options, () => triggerPresenceIfConnected());
+  const voice = startRunnerVoice(options, () => triggerPresenceIfConnected());
 
   const presence = createPresenceController({
     paths: options.paths,
@@ -151,6 +153,7 @@ export async function connectOarMachineRunner(
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
     getTranscribeCapability: () => speech.transcribeService.capability(),
+    getVoiceCapability: () => voice.voiceService.capability(),
     workspaces,
     activeSessionIds,
     skillsSyncHomeDir: options.skillsSyncHomeDir,
@@ -177,6 +180,7 @@ export async function connectOarMachineRunner(
     presence,
     ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
     ...speech,
+    ...voice,
     activeSessionIds,
     portAllocator,
     workspaces,

@@ -39,6 +39,7 @@ import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream
 import type { StatePaths } from '../state.js';
 import type { SpeechLibrary } from '../transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
+import type { LocalVoiceService, VoiceLibrary } from '../voice/voice-service.js';
 import { runDiskCleanup } from '../workspace/disk-cleanup.js';
 import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
 import type { WorkspaceManager } from '../workspace.js';
@@ -87,6 +88,7 @@ export interface RunnerStreamHandlers {
     | 'onPtyClose'
     | 'onTranscribeOpen'
     | 'onSpeechModel'
+    | 'onVoiceSpeak'
     | 'onAccountSetActive'
     | 'onAccountPatch'
     | 'onModelCheck'
@@ -117,6 +119,8 @@ export function createRunnerStreamHandlers(options: {
   readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   readonly transcribeService?: LocalTranscribeService;
   readonly speechLibrary?: SpeechLibrary;
+  readonly voiceService?: LocalVoiceService;
+  readonly voiceLibrary?: VoiceLibrary;
   readonly activeSessionIds?: ReadonlySet<string>;
   readonly portAllocator?: WorkspacePortAllocator;
   readonly workspaces?: WorkspaceManager;
@@ -528,8 +532,21 @@ export function createRunnerStreamHandlers(options: {
       await options.desktop.startDriver();
     },
     onSpeechModel: async (event) => {
-      if (event.action === 'install') await options.speechLibrary?.install(event.modelId);
-      else options.speechLibrary?.remove(event.modelId);
+      const library = options.voiceLibrary?.has(event.modelId)
+        ? options.voiceLibrary
+        : options.speechLibrary;
+      if (event.action === 'install') await library?.install(event.modelId);
+      else library?.remove(event.modelId);
+    },
+    onVoiceSpeak: async (event) => {
+      const result = await options.voiceService?.speak(event);
+      const connectionId = options.presence.getActiveConnectionId();
+      if (result === undefined || connectionId === undefined) return;
+      await options.client
+        .voiceSpeakReply(event.requestId, { connectionId, result }, options.signal)
+        .catch((error: unknown) => {
+          options.logger.machine(`voice reply failed: ${messageOf(error)}`);
+        });
     },
     onTranscribeOpen: async (event) => {
       const channel = event.channel;

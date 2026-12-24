@@ -95,6 +95,7 @@ import {
 import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './transcribe/speech-worker.js';
 import { OUTSIDE_USAGE_COMMAND, runOutsideUsageScan } from './usage/outside-usage-process.js';
 import { DAEMON_VERSION } from './version.js';
+import { runVoiceWorker, VOICE_WORKER_COMMAND } from './voice/voice-worker.js';
 import {
   activateWebTools,
   agentReachEnabled,
@@ -437,6 +438,13 @@ export function buildProgram(): Command {
     .argument('<engine>')
     .argument('<model>')
     .action((engine: string, model: string) => runSpeechWorker(engine, model));
+
+  program
+    .command(VOICE_WORKER_COMMAND, { hidden: true })
+    .argument('<engine>')
+    .argument('<kind>')
+    .argument('<model>')
+    .action((engine: string, kind: string, model: string) => runVoiceWorker(engine, kind, model));
 
   program
     .command(OUTSIDE_USAGE_COMMAND, { hidden: true })

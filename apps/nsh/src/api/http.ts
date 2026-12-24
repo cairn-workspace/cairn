@@ -95,7 +95,7 @@ export function fetchVoiceStatus(host: HostConfig, teamId: string): Promise<Voic
 export async function speakReply(
   host: HostConfig,
   teamId: string,
-  body: { text: string; provider?: string; voice?: string },
+  body: { text: string; provider?: string; localModelId?: string; voice?: string; allowLocalFallback?: boolean },
   onEvent: (event: VoiceTtsStreamEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {

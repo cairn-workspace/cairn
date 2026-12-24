@@ -6,7 +6,10 @@ export const VOICE_PREFS_STORE = "cairn.voice.prefs.v1";
 export type VoiceEnginePref = "auto" | "system" | (string & {});
 export type VoiceLanguagePref = "zh-CN" | "en-US";
 export type VoiceTriggerMode = "both" | "click" | "hold";
-export type SpeakerPref = "auto" | "system" | VoiceCloudTtsProvider;
+export type LocalSpeaker = `local:${string}`;
+export type SpeakerPref = "auto" | "system" | VoiceCloudTtsProvider | LocalSpeaker;
+
+export const localModelOf = (speaker: string) => (speaker.startsWith("local:") ? speaker.slice("local:".length) || null : null);
 export type TalkMode = "open" | "hold";
 
 export interface VoicePrefs {
@@ -51,11 +54,12 @@ export const TALK_MODE_LABELS: Record<TalkMode, string> = {
 
 export const TALK_MODE_ORDER: readonly TalkMode[] = ["open", "hold"];
 
-const SPEAKERS: readonly string[] = ["auto", "system", ...VOICE_CLOUD_TTS_PROVIDERS];
+const NAMED: readonly string[] = ["auto", "system", ...VOICE_CLOUD_TTS_PROVIDERS];
+const isSpeaker = (value: unknown): value is SpeakerPref => typeof value === "string" && (NAMED.includes(value) || localModelOf(value) !== null);
 
 function parseVoices(raw: unknown): VoicePrefs["voices"] {
   if (!raw || typeof raw !== "object") return {};
-  return Object.fromEntries(Object.entries(raw).filter(([speaker, voice]) => SPEAKERS.includes(speaker) && typeof voice === "string" && voice));
+  return Object.fromEntries(Object.entries(raw).filter(([speaker, voice]) => isSpeaker(speaker) && typeof voice === "string" && voice));
 }
 
 export function parseVoicePrefs(raw: string | null): VoicePrefs {
@@ -77,7 +81,7 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
         : DEFAULT_VOICE_PREFS.triggerMode;
     const sounds = typeof data.sounds === "boolean" ? data.sounds : DEFAULT_VOICE_PREFS.sounds;
     const talkMode = data.talkMode === "hold" ? "hold" : DEFAULT_VOICE_PREFS.talkMode;
-    const speaker = typeof data.speaker === "string" && SPEAKERS.includes(data.speaker) ? (data.speaker as SpeakerPref) : DEFAULT_VOICE_PREFS.speaker;
+    const speaker = isSpeaker(data.speaker) ? data.speaker : DEFAULT_VOICE_PREFS.speaker;
     return { engine, language, triggerMode, sounds, talkMode, speaker, voices: parseVoices(data.voices) };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };

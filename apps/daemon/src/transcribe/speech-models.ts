@@ -71,7 +71,7 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
 export const SPEECH_ENGINE_VERSION = '0.6.0';
 const KOFFI_VERSION = '3.5.1';
 
-function npmPackage(name: string, version: string, sha512: string): SpeechEnginePackage {
+export function npmPackage(name: string, version: string, sha512: string): SpeechEnginePackage {
   return {
     name,
     download: {

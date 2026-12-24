@@ -71,6 +71,7 @@ import {
   machineSpeechModelEventSchema,
   machineTranscribeOpenEventSchema,
 } from './transcribe-wire.js';
+import { machineVoiceSpeakEventSchema } from './voice-wire.js';
 import {
   workspaceFileInstanceSchema,
   workspaceFileRawReadEventSchema,
@@ -647,6 +648,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineModelCheckEventSchema,
   machineWorktreesRemoveEventSchema,
   machineDiskCleanupEventSchema,
+  machineVoiceSpeakEventSchema,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,

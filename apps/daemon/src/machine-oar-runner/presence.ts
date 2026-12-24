@@ -83,6 +83,7 @@ export function createPresenceController(options: {
   readonly reclaimOnHeartbeat: () => Promise<number>;
   readonly listCachedProjectIds: () => string[];
   readonly getTranscribeCapability?: () => MachineCapabilities['transcribe'];
+  readonly getVoiceCapability?: () => MachineCapabilities['tts'];
   readonly workspaces?: WorkspaceManager;
   readonly activeSessionIds?: ReadonlySet<string>;
   readonly skillsSyncHomeDir?: string | undefined;
@@ -325,7 +326,11 @@ export function createPresenceController(options: {
             cachedProjectIds: options.listCachedProjectIds(),
             ...(() => {
               const transcribe = options.getTranscribeCapability?.();
-              return transcribe !== undefined ? { transcribe } : {};
+              const tts = options.getVoiceCapability?.();
+              return {
+                ...(transcribe !== undefined ? { transcribe } : {}),
+                ...(tts !== undefined ? { tts } : {}),
+              };
             })(),
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),

@@ -248,6 +248,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/voice-speak/{requestId}',
+    reason: '[design] #6636 correlated runner reply carrying one sentence read by a local voice',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/worktrees/remove/{requestId}',
     reason: '[design] #6370 correlated runner reply after removing a requested worktree',
   },

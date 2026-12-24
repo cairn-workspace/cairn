@@ -11,13 +11,10 @@ export const voiceStatus = (configured: readonly VoiceCloudTtsProvider[] = []): 
   sttMachineId: null,
   cloudProviders: (
     [
-      ["openai", "gpt-4o-mini-tts", "TTS_OPENAI_API_KEY"],
-      ["minimax", "speech-2.8-turbo", "TTS_MINIMAX_API_KEY"],
-      ["doubao", "seed-tts-2.0", "TTS_DOUBAO_API_KEY"],
-      ["fish-audio", "s2-pro", "TTS_FISH_AUDIO_API_KEY"],
+      ["fish-audio", "s3-pro-free", "TTS_FISH_AUDIO_API_KEY"],
+      ["gemini", "gemini-3.8-flash-lite-tts", "TTS_GEMINI_API_KEY"],
     ] as const
   ).map(([provider, defaultModel, envKey]) => ({ provider, defaultModel, envKey, configured: configured.includes(provider) })),
-  localModels: [],
   localRunners: [],
 });
 
@@ -61,6 +58,21 @@ const ACCOUNTS = {
   antigravity: { accounts: [], detected: { identity: "alex@example.com" }, canSignIn: true },
 };
 
+export const localVoices = (matcha: "absent" | "downloading" | "ready" = "absent") => ({
+  supported: true,
+  available: matcha === "ready",
+  models: [
+    { id: "matcha-zh-en", label: "Matcha", sizeBytes: 132_916_686, state: matcha, voices: [{ id: "0", label: "温柔女声" }] },
+    {
+      id: "kokoro-zh-en",
+      label: "Kokoro",
+      sizeBytes: 364_855_331,
+      state: matcha,
+      voices: [{ id: "3", label: "女声 1" }, { id: "58", label: "男声 1" }],
+    },
+  ],
+});
+
 const machine = (id: string, name: string, over: Record<string, unknown> = {}, capabilities: Record<string, unknown> = {}) => ({
   id,
   name,
@@ -92,6 +104,7 @@ const machine = (id: string, name: string, over: Record<string, unknown> = {}, c
         { id: "sense-voice-small", label: "SenseVoice", sizeBytes: 252_684_608, languages: 5, vocabulary: false, state: "absent" },
       ],
     },
+    tts: localVoices(),
     ...capabilities,
   },
   ...over,

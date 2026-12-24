@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  extractSpokenSummary,
-  VOICE_CLOUD_TTS_PROVIDERS,
-  VOICE_LOCAL_TTS_MODELS,
-  voiceSynthesisRequestSchema,
-} from '../src/index.js';
+import { extractSpokenSummary, voiceSynthesisRequestSchema } from '../src/index.js';
 
 describe('extractSpokenSummary', () => {
   it('extracts 2-3 concise spoken sentences while preserving fullContentCard and stripping markdown, code blocks, and file paths', () => {
@@ -59,18 +54,14 @@ describe('extractSpokenSummary', () => {
     expect(result.chunks.length).toBe(1);
   });
 
-  it('defines cloud BYOK providers and opt-in local fallback TTS models', () => {
-    expect(VOICE_CLOUD_TTS_PROVIDERS).toEqual(['openai', 'minimax', 'doubao', 'fish-audio']);
-    expect(VOICE_LOCAL_TTS_MODELS.map((m) => m.id)).toEqual(['cosyvoice-2', 'fish-speech']);
-    for (const model of VOICE_LOCAL_TTS_MODELS) {
-      expect(model.optInOnly).toBe(true);
-      expect(model.defaultIdleUnloadMs).toBeGreaterThan(0);
-    }
-    const parsed = voiceSynthesisRequestSchema.parse({
-      text: 'Hello from Cairn.',
-      mode: 'spoken-summary',
-      provider: 'openai',
+  it('a reading asks for a local model by the name its runner reports', () => {
+    const asked = { text: 'Hello from Cairn.', localModelId: 'matcha-zh-en' };
+    expect(voiceSynthesisRequestSchema.parse(asked)).toMatchObject({
+      ...asked,
+      allowLocalFallback: true,
     });
-    expect(parsed.allowLocalFallback).toBe(true);
+    expect(voiceSynthesisRequestSchema.safeParse({ ...asked, localModelId: '../up' }).success).toBe(
+      false,
+    );
   });
 });

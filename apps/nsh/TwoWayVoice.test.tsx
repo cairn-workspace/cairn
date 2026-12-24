@@ -6,7 +6,7 @@ const say = (id: string, role: string, content: string, at: number) => ({ id, ro
 const events = (list: readonly { type: string }[]) => list.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
 const SPOKEN = events([
   { type: "summary", summary: {} } as { type: string },
-  { type: "audio", chunkIndex: 0, totalChunks: 1, sentence: "周五之前能好。", mimeType: "audio/mpeg", audioBase64: "AAAA", backend: "cloud", provider: "openai" } as { type: string },
+  { type: "audio", chunkIndex: 0, totalChunks: 1, sentence: "周五之前能好。", mimeType: "audio/mpeg", audioBase64: "AAAA", backend: "cloud", provider: "fish-audio" } as { type: string },
   { type: "done", totalChunks: 1 } as { type: string },
 ]);
 const NO_VOICE = events([{ type: "error", code: "no_tts_backend", message: "none", fallback: "configure-cloud-byok" } as { type: string }]);
@@ -116,7 +116,7 @@ test("without a voice on the server the system reads the answer, sentence by sen
 
 test("a sentence is read to its end while the next ones are still coming", async () => {
   const audio = (chunkIndex: number, sentence: string) =>
-    ({ type: "audio", chunkIndex, totalChunks: 2, sentence, mimeType: "audio/mpeg", audioBase64: "AAAA", backend: "cloud", provider: "openai" }) as { type: string };
+    ({ type: "audio", chunkIndex, totalChunks: 2, sentence, mimeType: "audio/mpeg", audioBase64: "AAAA", backend: "cloud", provider: "fish-audio" }) as { type: string };
   const { app } = await start({ status: 200, headers: { "content-type": "text/event-stream" }, body: events([audio(0, "周五之前能好。")]), parts: [{ delay: 800, body: events([audio(1, "我先改付款页。")]) }] }, 0.1);
   await app.press("composer-talk-btn");
   await app.waitFor("talk-say");

@@ -1,6 +1,5 @@
 import { type JSX, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { changeSpeechModel } from "../api/http";
 import type { SpeechModelState } from "../api/types";
 import { deviceName, formatBytes } from "../lib/format";
 import { speechMachines, speechModelInUse, SYSTEM_ENGINE_LABEL } from "../lib/voice-input";
@@ -21,11 +20,12 @@ import {
   setAutoLearnVocab,
   voiceVocabState,
 } from "../lib/voice-vocab";
-import { activeProjects, bootstrapData, hostConfig, showToast } from "../store/app-store";
+import { activeProjects, bootstrapData } from "../store/app-store";
 import { SHEET_INPUT } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { KeyCaps } from "../ui/key-cap";
+import { ModelDownload } from "./ModelDownload";
 import { SpeakerSettings } from "./SpeakerSettings";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
@@ -84,16 +84,6 @@ function EngineRow(props: {
 }
 
 function ModelRow(props: { machineId: string; model: SpeechModelState; recommended: boolean; inUse: boolean }) {
-  const asking = signal(false);
-  const change = async (method: "POST" | "DELETE") => {
-    const host = hostConfig();
-    if (!host || asking()) return;
-    asking.set(true);
-    if (method === "POST") updateVoicePrefs({ engine: props.model.id });
-    await changeSpeechModel(host, props.machineId, props.model.id, method)
-      .catch((err: unknown) => showToast(err instanceof Error ? err.message : "没有成功，请重试", { tone: "warn" }))
-      .finally(() => asking.set(false));
-  };
   const state = () => props.model.state;
   const facts = () =>
     [
@@ -110,28 +100,7 @@ function ModelRow(props: { machineId: string; model: SpeechModelState; recommend
       inUse={props.inUse}
       usable={state() === "ready"}
     >
-      <If when={state() === "absent" || state() === "failed"}>
-        <MacButton
-          testID={`voice-model-install-${props.model.id}`}
-          label={state() === "failed" ? "重试" : "下载"}
-          busy={asking()}
-          onPress={() => void change("POST")}
-        />
-      </If>
-      <If when={state() === "downloading"}>
-        <Text testID={`voice-model-progress-${props.model.id}`} class="text-body tabular-nums text-muted-foreground">
-          {`${Math.round((props.model.progress ?? 0) * 100)}%`}
-        </Text>
-        <MacButton label="取消" busy={asking()} onPress={() => void change("DELETE")} />
-      </If>
-      <If when={state() === "ready"}>
-        <MacButton
-          testID={`voice-model-remove-${props.model.id}`}
-          label="删除"
-          busy={asking()}
-          onPress={() => void change("DELETE")}
-        />
-      </If>
+      <ModelDownload machineId={props.machineId} model={props.model} onInstall={() => updateVoicePrefs({ engine: props.model.id })} />
     </EngineRow>
   );
 }
@@ -220,7 +189,7 @@ export function VoiceSection() {
         </EngineRow>
       </SettingsGroup>
 
-      <SpeakerSettings />
+      <SpeakerSettings machine={machine()} />
 
       <SettingsGroup title="语音对话">
         <SettingsRow

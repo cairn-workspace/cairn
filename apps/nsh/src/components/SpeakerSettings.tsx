@@ -1,11 +1,14 @@
-import { cleanup, signal, Text, untracked, View } from "nsh";
+import { cleanup, openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
+import type { MachineTtsModel } from "../../../../packages/shared/src/records/machine-capabilities";
 import type { VoiceCloudTtsProvider, VoiceStatusResponse } from "../../../../packages/shared/src/protocol/voice-wire";
 import { fetchVoiceStatus } from "../api/http";
 import { createSecret, deleteSecret, fetchSettingsSectionData, updateSecretValue } from "../api/settings-and-integrations";
+import type { CairnMachine } from "../api/types";
+import { formatBytes } from "../lib/format";
 import { createReplySpeaker } from "../lib/reply-speaker";
 import { systemVoiceFor, systemVoices } from "../lib/system-voice";
-import { type SpeakerPref, updateVoicePrefs, voicePrefs } from "../lib/voice-prefs";
+import { localModelOf, type SpeakerPref, updateVoicePrefs, voicePrefs } from "../lib/voice-prefs";
 import { bootstrapData, hostConfig, showToast } from "../store/app-store";
 import { confirmed } from "../ui/confirm";
 import { InlineError } from "../ui/feedback";
@@ -13,15 +16,26 @@ import { SHEET_INPUT } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { ModelDownload } from "./ModelDownload";
 import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const SAMPLE = "你好，我是 Cairn。改好了我就告诉你。";
 
-const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; voices?: readonly string[]; example?: string }> = {
-  openai: { label: "OpenAI", detail: "多种语言", voices: ["alloy", "ash", "ballad", "coral", "echo", "sage"] },
-  minimax: { label: "MiniMax", detail: "中文自然，声音多", example: "female-shaonv" },
-  doubao: { label: "豆包", detail: "火山引擎的中文声音", example: "zh_female_shuangkuaisisi_moon_bigtts" },
-  "fish-audio": { label: "Fish Audio", detail: "可以用自己克隆的声音", example: "声音页面里的 ID" },
+const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; keys: string; note: string; voices?: readonly string[]; example?: string }> = {
+  "fish-audio": {
+    label: "Fish Audio",
+    detail: "免费，限合理用量，需要密钥",
+    keys: "https://fish.audio/app/api-keys",
+    note: "用的是免费模型，不会扣费",
+    example: "声音页面里的 ID",
+  },
+  gemini: {
+    label: "Gemini",
+    detail: "有免费档，需要密钥，部分地区不能用",
+    keys: "https://aistudio.google.com/apikey",
+    note: "没有开通付费的项目才免费，免费时 Google 会用读的内容改进产品",
+    voices: ["Kore", "Leda", "Aoede", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"],
+  },
 };
 
 type CloudVoice = VoiceStatusResponse["cloudProviders"][number];
@@ -42,8 +56,19 @@ async function storedKey(at: NonNullable<ReturnType<typeof here>>, name: string)
   return all.find((secret) => secret.name === name) ?? null;
 }
 
-export function speakerInUse(chosen: SpeakerPref, cloud: readonly CloudVoice[]): SpeakerPref {
-  const ready = cloud.filter((one) => one.configured).map((one) => one.provider);
+const testName = (speaker: SpeakerPref) => localModelOf(speaker) ?? speaker;
+
+const localSpeaker = (model: MachineTtsModel): SpeakerPref => `local:${model.id}`;
+
+const readyLocal = (machines: readonly CairnMachine[]): SpeakerPref[] =>
+  machines
+    .filter((machine) => machine.online === true)
+    .flatMap((machine) => machine.capabilities?.tts?.models ?? [])
+    .filter((model) => model.state === "ready")
+    .map(localSpeaker);
+
+export function speakerInUse(chosen: SpeakerPref, cloud: readonly CloudVoice[], local: readonly SpeakerPref[]): SpeakerPref {
+  const ready = [...cloud.filter((one) => one.configured).map((one) => one.provider), ...local];
   if (chosen === "system") return "system";
   if (chosen === "auto") return ready[0] ?? "system";
   return ready.includes(chosen) ? chosen : "system";
@@ -157,6 +182,10 @@ function KeySheet(props: { cloud: CloudVoice; onClose: () => void; onSaved: () =
             </If>
           </SheetRow>
         </SheetCard>
+        <View class="flex-row items-center justify-between gap-3 px-1">
+          <Text class="flex-1 text-note text-muted-foreground">{meta.note}</Text>
+          <MacButton testID="speaker-get-key" label="获取密钥" onPress={() => void openUrl(meta.keys)} />
+        </View>
         <If when={failure().length > 0}>
           <InlineError testID="speaker-save-error" message="没有保存" detail={failure()} />
         </If>
@@ -165,7 +194,7 @@ function KeySheet(props: { cloud: CloudVoice; onClose: () => void; onSaved: () =
   );
 }
 
-export function SpeakerSettings() {
+export function SpeakerSettings(props: { machine: CairnMachine | null }) {
   const status = signal<VoiceStatusResponse | null>(null);
   const problem = signal("");
   const editing = signal<CloudVoice | null>(null);
@@ -184,7 +213,10 @@ export function SpeakerSettings() {
   };
   void load();
   const cloud = () => status()?.cloudProviders ?? [];
-  const inUse = () => speakerInUse(voicePrefs().speaker, cloud());
+  const inUse = () => speakerInUse(voicePrefs().speaker, cloud(), readyLocal(bootstrapData()?.machines ?? []));
+  const local = () => props.machine?.capabilities?.tts?.models ?? [];
+  const labelOf = (of: SpeakerPref) =>
+    local().find((model) => localSpeaker(model) === of)?.label ?? PROVIDERS[of as VoiceCloudTtsProvider]?.label ?? "";
   const chinese = systemVoices("zh");
   const systemVoice = () => systemVoiceFor(SAMPLE, voicePrefs().voices.system);
   const listen = async (of: SpeakerPref) => {
@@ -193,22 +225,22 @@ export function SpeakerSettings() {
     const outcome = await speaker.say(here(), SAMPLE, of);
     if (untracked(trying) === of) trying.set(null);
     if (outcome === "failed" || outcome === "unspoken") {
-      showToast(of === "system" ? "系统没有读出来，请换一个声音" : `${PROVIDERS[of as VoiceCloudTtsProvider].label} 没有读出来，请检查密钥和声音`, { tone: "warn" });
+      showToast(of === "system" ? "系统没有读出来，请换一个声音" : localModelOf(of) ? `${labelOf(of)} 没有读出来，请重试` : `${labelOf(of)} 没有读出来，请检查密钥和声音`, { tone: "warn" });
     }
   };
   const Use = (row: { id: SpeakerPref; ready: boolean }) => (
     <>
       <If when={row.ready}>
-        <MacButton testID={`speaker-try-${row.id}`} label={trying() === row.id ? "停止" : "试听"} onPress={() => void listen(row.id)} />
+        <MacButton testID={`speaker-try-${testName(row.id)}`} label={trying() === row.id ? "停止" : "试听"} onPress={() => void listen(row.id)} />
       </If>
       <If when={status() && inUse() === row.id}>
-        <View testID={`speaker-in-use-${row.id}`} class="flex-row items-center gap-1">
+        <View testID={`speaker-in-use-${testName(row.id)}`} class="flex-row items-center gap-1">
           <Icon name="check" size={16} tone="muted" />
           <Text class="text-body text-muted-foreground">使用中</Text>
         </View>
       </If>
       <If when={status() && row.ready && inUse() !== row.id}>
-        <MacButton testID={`speaker-use-${row.id}`} label="使用" onPress={() => updateVoicePrefs({ speaker: row.id })} />
+        <MacButton testID={`speaker-use-${testName(row.id)}`} label="使用" onPress={() => updateVoicePrefs({ speaker: row.id })} />
       </If>
     </>
   );
@@ -234,6 +266,38 @@ export function SpeakerSettings() {
             <Use id="system" ready={chinese.length > 0} />
           </View>
         </SettingsRow>
+        <Each of={local()} key={(model) => model.id}>
+          {(model, index) => (
+            <SettingsRow
+              label={index() === 0 ? `${model().label}（推荐）` : model().label}
+              description={`下载后不联网 · 中文和英文 · ${formatBytes(model().sizeBytes)}`}
+              problem={model().state === "failed" ? "下载失败" : undefined}
+            >
+              <View class="flex-row items-center gap-2">
+                <If when={model().state === "ready" && (model().voices?.length ?? 0) > 1}>
+                  <PopUpButton
+                    testID={`speaker-voice-${model().id}`}
+                    accessibilityLabel={`${model().label} 的声音`}
+                    value={(model().voices?.find((voice) => voice.id === voicePrefs().voices[localSpeaker(model())]) ?? model().voices?.[0])?.label ?? ""}
+                    items={() =>
+                      (model().voices ?? []).map((voice, at) => ({
+                        label: voice.label,
+                        checked: (voicePrefs().voices[localSpeaker(model())] ?? model().voices?.[0]?.id) === voice.id,
+                        onSelect: () => setVoice(localSpeaker(model()), at === 0 ? "" : voice.id),
+                      }))
+                    }
+                  />
+                </If>
+                <ModelDownload
+                  machineId={props.machine!.id}
+                  model={model()}
+                  onInstall={() => updateVoicePrefs({ speaker: localSpeaker(model()) })}
+                />
+                <Use id={localSpeaker(model())} ready={model().state === "ready"} />
+              </View>
+            </SettingsRow>
+          )}
+        </Each>
         <Each of={cloud()} key={(one) => one.provider}>
           {(one) => (
             <SettingsRow label={PROVIDERS[one().provider].label} description={PROVIDERS[one().provider].detail}>
@@ -250,7 +314,7 @@ export function SpeakerSettings() {
           )}
         </Each>
         <If when={!status() && !problem()}>
-          <SkeletonRows inGroup count={4} label="正在读取朗读服务" />
+          <SkeletonRows inGroup count={2} label="正在读取朗读服务" />
         </If>
       </SettingsGroup>
       <If when={problem()}>

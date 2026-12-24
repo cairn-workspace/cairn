@@ -99,6 +99,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onTranscribeOpen?: (
     event: Extract<MachineStreamEvent, { type: 'machine.transcribe.open' }>,
   ) => void | Promise<void>;
+  readonly onVoiceSpeak?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.voice.speak' }>,
+  ) => void | Promise<void>;
   readonly onWorkerInput?: (
     event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
   ) => void | Promise<void>;
@@ -245,6 +248,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.transcribe.open':
         runAsync(() => options.onTranscribeOpen?.(event));
+        return;
+      case 'machine.voice.speak':
+        runAsync(() => options.onVoiceSpeak?.(event));
         return;
       case 'machine.model.check':
         runAsync(() => options.onModelCheck?.(event));

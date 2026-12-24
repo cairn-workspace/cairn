@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { nonBlankText } from '../records/common.js';
+import { accountChangeRequestIdSchema } from './account-change-wire.js';
 
-export const VOICE_CLOUD_TTS_PROVIDERS = ['openai', 'minimax', 'doubao', 'fish-audio'] as const;
+export const VOICE_CLOUD_TTS_PROVIDERS = ['fish-audio', 'gemini'] as const;
 export const voiceCloudTtsProviderSchema = z.enum(VOICE_CLOUD_TTS_PROVIDERS);
 export type VoiceCloudTtsProvider = z.infer<typeof voiceCloudTtsProviderSchema>;
 
-export const VOICE_LOCAL_TTS_MODEL_IDS = ['cosyvoice-2', 'fish-speech'] as const;
-export const voiceLocalTtsModelIdSchema = z.enum(VOICE_LOCAL_TTS_MODEL_IDS);
+export const voiceLocalTtsModelIdSchema = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/);
 export type VoiceLocalTtsModelId = z.infer<typeof voiceLocalTtsModelIdSchema>;
 
 export const VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS = 5 * 60_000;
@@ -14,33 +14,34 @@ export const VOICE_MAX_TEXT_CHARS = 32_000;
 export const VOICE_DEFAULT_MAX_SENTENCES = 3;
 export const VOICE_DEFAULT_MAX_SPOKEN_CHARS = 420;
 
-export interface VoiceLocalTtsModelCatalogEntry {
-  readonly id: VoiceLocalTtsModelId;
-  readonly label: string;
-  readonly approximateSizeBytes: number;
-  readonly optInOnly: true;
-  readonly defaultIdleUnloadMs: number;
-  readonly languages: readonly string[];
-}
+export const VOICE_LOCAL_TTS_MAX_TEXT_CHARS = 1_200;
+export const VOICE_LOCAL_TTS_REPLY_MAX_BYTES = 24 * 1024 * 1024;
 
-export const VOICE_LOCAL_TTS_MODELS: readonly VoiceLocalTtsModelCatalogEntry[] = [
-  {
-    id: 'cosyvoice-2',
-    label: 'CosyVoice 2',
-    approximateSizeBytes: 1_200_000_000,
-    optInOnly: true,
-    defaultIdleUnloadMs: VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS,
-    languages: ['zh', 'en', 'ja', 'ko'],
-  },
-  {
-    id: 'fish-speech',
-    label: 'Fish Speech',
-    approximateSizeBytes: 1_450_000_000,
-    optInOnly: true,
-    defaultIdleUnloadMs: VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS,
-    languages: ['zh', 'en', 'ja', 'ko', 'fr', 'de'],
-  },
-];
+export const machineVoiceSpeakEventSchema = z.object({
+  type: z.literal('machine.voice.speak'),
+  requestId: accountChangeRequestIdSchema,
+  modelId: voiceLocalTtsModelIdSchema,
+  text: nonBlankText.max(VOICE_LOCAL_TTS_MAX_TEXT_CHARS),
+  voice: z.string().min(1).max(128).optional(),
+  speed: z.number().min(0.5).max(2).optional(),
+});
+export type MachineVoiceSpeakEvent = z.infer<typeof machineVoiceSpeakEventSchema>;
+
+export const machineVoiceSpeakResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({
+    status: z.literal('spoken'),
+    mimeType: z.literal('audio/wav'),
+    audioBase64: z.string().min(1),
+  }),
+  z.strictObject({ status: z.literal('failed'), error: z.string().max(500) }),
+]);
+export type MachineVoiceSpeakResult = z.infer<typeof machineVoiceSpeakResultSchema>;
+
+export const machineVoiceSpeakReplySchema = z.strictObject({
+  connectionId: z.string().min(1).max(64),
+  result: machineVoiceSpeakResultSchema,
+});
+export type MachineVoiceSpeakReply = z.infer<typeof machineVoiceSpeakReplySchema>;
 
 export const VOICE_TTS_ERROR_CODES = [
   'no_tts_backend',
@@ -128,16 +129,6 @@ export const voiceStatusResponseSchema = z.object({
       configured: z.boolean(),
       defaultModel: z.string().min(1),
       envKey: z.string().min(1),
-    }),
-  ),
-  localModels: z.array(
-    z.object({
-      id: voiceLocalTtsModelIdSchema,
-      label: z.string().min(1),
-      approximateSizeBytes: z.number().int().positive(),
-      optInOnly: z.literal(true),
-      defaultIdleUnloadMs: z.number().int().positive(),
-      languages: z.array(z.string().min(1)),
     }),
   ),
   localRunners: z.array(

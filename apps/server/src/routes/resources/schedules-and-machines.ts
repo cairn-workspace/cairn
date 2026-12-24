@@ -349,7 +349,11 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
       if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
       requireTeam(ctx, row.teamId);
-      if (!row.capabilities?.transcribe?.models?.some((model) => model.id === modelId)) {
+      const listed = [
+        ...(row.capabilities?.transcribe?.models ?? []),
+        ...(row.capabilities?.tts?.models ?? []),
+      ];
+      if (!listed.some((model) => model.id === modelId)) {
         throw notFound(`speech model ${modelId}`);
       }
       const sent = ctx.machineHub.sendToMachine(row.id, {

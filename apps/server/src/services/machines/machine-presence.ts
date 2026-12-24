@@ -135,7 +135,8 @@ export function markPresence(
     JSON.stringify(merged.machineTools) !== JSON.stringify(row.capabilities?.machineTools);
   const speechChanged =
     merged !== undefined &&
-    JSON.stringify(merged.transcribe) !== JSON.stringify(row.capabilities?.transcribe);
+    (JSON.stringify(merged.transcribe) !== JSON.stringify(row.capabilities?.transcribe) ||
+      JSON.stringify(merged.tts) !== JSON.stringify(row.capabilities?.tts));
   const accountsChanged =
     merged !== undefined &&
     JSON.stringify(normalizeAccountsForDiff(merged.accounts)) !==

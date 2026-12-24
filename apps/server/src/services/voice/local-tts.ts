@@ -1,9 +1,17 @@
-import { VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS, type VoiceLocalTtsModelId } from '@cairn/shared';
+import {
+  type MachineVoiceSpeakResult,
+  VOICE_LOCAL_TTS_MAX_TEXT_CHARS,
+  VOICE_TTS_DEFAULT_IDLE_UNLOAD_MS,
+  type VoiceLocalTtsModelId,
+} from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine as machineTable } from '../../db/schema.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import type { SynthesizedAudioChunk } from './cloud-tts.js';
+import { type RunnerReplyHub, requestRunnerReply } from '../machines/runner-replies.js';
+import { type SynthesizedAudioChunk, VoiceTtsError } from './cloud-tts.js';
+
+const LOCAL_SPEAK_TIMEOUT_MS = 60_000;
 
 export interface LocalTtsRunnerCandidate {
   readonly machineId: string;
@@ -27,10 +35,6 @@ export type LocalTtsSynthesizer = (
   input: LocalTtsSynthesizeInput,
 ) => Promise<SynthesizedAudioChunk>;
 
-function isLocalTtsModelId(id: string): id is VoiceLocalTtsModelId {
-  return id === 'cosyvoice-2' || id === 'fish-speech';
-}
-
 export function listLocalTtsRunners(
   db: Db,
   machineHub: MachineWakeHub,
@@ -49,7 +53,7 @@ export function listLocalTtsRunners(
     if (cap?.supported !== true || cap.available === false) continue;
     const readyModels: VoiceLocalTtsModelId[] = [];
     for (const model of cap.models ?? []) {
-      if (model.state === 'ready' && isLocalTtsModelId(model.id)) {
+      if (model.state === 'ready') {
         readyModels.push(model.id);
       }
     }
@@ -97,4 +101,40 @@ export function selectLocalTtsRunner(
   const modelId = preferredModelId ?? chosen.readyModels[0];
   if (!modelId) return null;
   return { runner: chosen, modelId };
+}
+
+export function runnerSynthesizer(
+  hub: RunnerReplyHub,
+  timeoutMs = LOCAL_SPEAK_TIMEOUT_MS,
+): LocalTtsSynthesizer {
+  return async (input) => {
+    if (input.text.length > VOICE_LOCAL_TTS_MAX_TEXT_CHARS) {
+      throw new VoiceTtsError('invalid_request', 'Text is too long for a local voice', 'none');
+    }
+    const outcome = await requestRunnerReply<MachineVoiceSpeakResult, { status: 'timeout' }>(
+      hub,
+      input.machineId,
+      'voice-speak',
+      {
+        type: 'machine.voice.speak',
+        modelId: input.modelId,
+        text: input.text,
+        ...(input.voice !== undefined ? { voice: input.voice } : {}),
+        ...(input.speed !== undefined ? { speed: input.speed } : {}),
+      },
+      { ms: timeoutMs, outcome: { status: 'timeout' } },
+    );
+    if (outcome.status === 'spoken') {
+      return {
+        audio: Buffer.from(outcome.audioBase64, 'base64'),
+        mimeType: outcome.mimeType,
+        modelId: input.modelId,
+      };
+    }
+    throw new VoiceTtsError(
+      'provider_error',
+      outcome.status === 'failed' ? outcome.error : `Local voice did not answer: ${outcome.status}`,
+      'none',
+    );
+  };
 }
