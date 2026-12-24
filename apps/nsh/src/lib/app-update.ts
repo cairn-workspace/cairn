@@ -1,3 +1,4 @@
+import { resolveUpdateMirrorSources } from "./update-mirror";
 export type AppUpdatePhase = "idle" | "checking" | "downloading" | "ready" | "installing" | "failed";
 
 export interface AppUpdateFound {
@@ -408,16 +409,18 @@ export async function fetchReleaseNotesForVersion(
   fetcher: typeof fetch = fetch,
 ): Promise<string | null> {
   if (!manifestUrl || !version) return null;
-  try {
-    const manifestRes = await fetcher(manifestUrl);
-    if (manifestRes.ok) {
-      const data = (await manifestRes.json()) as { version?: unknown; notes?: unknown };
-      if (typeof data.version === "string" && data.version && data.version !== version) return null;
-      if (typeof data.notes === "string" && parseStructuredReleaseNotes(data.notes).length > 0) {
-        return data.notes;
+  for (const sourceUrl of resolveUpdateMirrorSources(manifestUrl)) {
+    try {
+      const manifestRes = await fetcher(sourceUrl);
+      if (manifestRes.ok) {
+        const data = (await manifestRes.json()) as { version?: unknown; notes?: unknown };
+        if (typeof data.version === "string" && data.version && data.version !== version) return null;
+        if (typeof data.notes === "string" && parseStructuredReleaseNotes(data.notes).length > 0) {
+          return data.notes;
+        }
       }
+    } catch {
     }
-  } catch {
   }
   const match = GH_LATEST_JSON_RE.exec(manifestUrl.trim());
   if (!match) return null;

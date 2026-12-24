@@ -614,3 +614,54 @@ jobs:
             --manifest dist/nsh-manifest/latest.json \
             --pin "$BUILD_VERSION" \
             --keep 2
+
+      - name: Mirror signed release assets to Cloudflare R2
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.publish_release != false) && secrets.CLOUDFLARE_R2_ENDPOINT != '' && secrets.CLOUDFLARE_R2_BUCKET != '' && secrets.CLOUDFLARE_R2_ACCESS_KEY_ID != '' && secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          CLOUDFLARE_R2_ENDPOINT: ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
+          CLOUDFLARE_R2_BUCKET: ${{ secrets.CLOUDFLARE_R2_BUCKET }}
+          R2_PUBLIC_BASE_URL: ${{ vars.CAIRN_UPDATE_MIRROR_BASE_URL || 'https://dl.cairne.org' }}
+          NSH_UPDATER_SECRET_KEY: ${{ secrets.NSH_UPDATER_SECRET_KEY }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          KEY_FILE="$RUNNER_TEMP/nsh-updater-r2.secret"
+          NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$NSH_UPDATER_SECRET_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          shopt -s nullglob
+          set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
+          for archive in dist/nsh-previous/*; do
+            if [ -f "$archive" ]; then set -- "$@" --previous "$archive"; fi
+          done
+          nsh update-manifest "$@" \
+            --entry apps/nsh \
+            --key "$KEY_FILE" \
+            --notes "$NOTES_FILE" \
+            --base-url "${R2_PUBLIC_BASE_URL%/}/${RELEASE_TAG}" \
+            --out dist/nsh-manifest-r2
+          test -s dist/nsh-manifest-r2/latest.json
+          test -s dist/nsh-manifest-r2/latest.json.sig
+          R2_STAGE="$RUNNER_TEMP/nsh-r2-stage"
+          rm -rf "$R2_STAGE"
+          mkdir -p "$R2_STAGE"
+          cp -f dist/nsh-release/*.dmg dist/nsh-release/*.tar.gz dist/nsh-release/*.exe dist/nsh-release/*.zip dist/nsh-release/SHA256SUMS-*.txt "$R2_STAGE"/ 2>/dev/null || true
+          cp -f dist/nsh-manifest-r2/*.patch dist/nsh-manifest-r2/latest.json dist/nsh-manifest-r2/latest.json.sig "$R2_STAGE"/ 2>/dev/null || true
+          aws s3 sync "$R2_STAGE" "s3://${CLOUDFLARE_R2_BUCKET}/${RELEASE_TAG}" \
+            --endpoint-url "$CLOUDFLARE_R2_ENDPOINT" \
+            --exclude "latest.json" \
+            --exclude "latest.json.sig" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp "$R2_STAGE/latest.json" "s3://${CLOUDFLARE_R2_BUCKET}/${RELEASE_TAG}/latest.json" \
+            --endpoint-url "$CLOUDFLARE_R2_ENDPOINT" \
+            --content-type "application/json" \
+            --cache-control "public, max-age=60"
+          aws s3 cp "$R2_STAGE/latest.json.sig" "s3://${CLOUDFLARE_R2_BUCKET}/${RELEASE_TAG}/latest.json.sig" \
+            --endpoint-url "$CLOUDFLARE_R2_ENDPOINT" \
+            --content-type "text/plain" \
+            --cache-control "public, max-age=60"
