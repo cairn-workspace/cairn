@@ -1,6 +1,7 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
 import { SHORTCUT_GROUPS } from "./src/components/ShortcutsSheet";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 type Route = StubResponse | ((req: StubRequest) => StubResponse);
 
@@ -47,7 +48,7 @@ const startApp = (network: Record<string, Route>, bootOverrides: Record<string, 
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: baseBoot(bootOverrides) },
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },

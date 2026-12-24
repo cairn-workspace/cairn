@@ -7,23 +7,24 @@ import {
   type AppUpdateState,
 } from "./src/lib/app-update";
 import { open as openApp } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const launch = (storage: Record<string, string> = {}, network?: Record<string, { status: number; body: unknown }>) =>
   open("./test/updated-notice-entry.tsx", { platform: "macos", storage, ...(network ? { network } : {}) });
 
 test("the first launch of a new version says so until it is closed", async () => {
-  const app = await launch({ "cairn.app-version": "0.1.9" });
+  const app = await launch({ [STORAGE_KEYS.APP_VERSION]: "0.1.9" });
   await app.waitFor("updated-notice");
   expect(app.shows("已更新到 0.2.0")).toBe(true);
   await app.press("updated-notice-close");
   await app.waitUntil(() => !app.shows("updated-notice"));
-  expect(app.storage()["cairn.app-version"]).toBe("0.2.0");
+  expect(app.storage()[STORAGE_KEYS.APP_VERSION]).toBe("0.2.0");
 });
 
 test("opening release notes shows the in-app changelog sheet with persisted notes and channel link", async () => {
   const app = await launch({
-    "cairn.app-version": "0.1.9",
-    "cairn.updated-meta.v1": JSON.stringify({
+    [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+    [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
       version: "0.2.0",
       notes: "- 修复下载进度环闪烁\n- 优化冷启动秒开",
     }),
@@ -41,7 +42,7 @@ test("opening release notes shows the in-app changelog sheet with persisted note
 });
 
 test("missing release notes fall back cleanly in the changelog sheet", async () => {
-  const app = await launch({ "cairn.app-version": "0.1.9" });
+  const app = await launch({ [STORAGE_KEYS.APP_VERSION]: "0.1.9" });
   await app.waitFor("updated-notice");
   await app.press("updated-notice-open");
   await app.waitFor("changelog-sheet");
@@ -52,7 +53,7 @@ test("missing release notes fall back cleanly in the changelog sheet", async () 
 
 test("missing local release notes fetch structured notes from latest.json", async () => {
   const app = await launch(
-    { "cairn.app-version": "0.1.9" },
+    { [STORAGE_KEYS.APP_VERSION]: "0.1.9" },
     {
       "GET *latest.json": {
         status: 200,
@@ -67,12 +68,12 @@ test("missing local release notes fetch structured notes from latest.json", asyn
   await app.press("updated-notice-open");
   await app.waitFor("changelog-sheet");
   await app.waitUntil(() => app.texts().join(" ").includes("补拉在线更新说明"), { timeout: 5000 });
-  expect(app.storage()["cairn.updated-meta.v1"]).toContain("补拉在线更新说明");
+  expect(app.storage()[STORAGE_KEYS.UPDATED_META]).toContain("补拉在线更新说明");
 });
 
 test("placeholder latest.json notes fall back to GitHub Release body", async () => {
   const app = await launch(
-    { "cairn.app-version": "0.1.9" },
+    { [STORAGE_KEYS.APP_VERSION]: "0.1.9" },
     {
       "GET *latest.json": {
         status: 200,
@@ -96,10 +97,10 @@ test("placeholder latest.json notes fall back to GitHub Release body", async () 
 });
 
 test("a first install and a second launch say nothing about an update", async () => {
-  const launches: Record<string, string>[] = [{}, { "cairn.app-version": "0.2.0" }];
+  const launches: Record<string, string>[] = [{}, { [STORAGE_KEYS.APP_VERSION]: "0.2.0" }];
   for (const storage of launches) {
     const app = await launch(storage);
-    await app.waitUntil(() => app.storage()["cairn.app-version"] === "0.2.0");
+    await app.waitUntil(() => app.storage()[STORAGE_KEYS.APP_VERSION] === "0.2.0");
     expect(app.shows("updated-notice")).toBe(false);
   }
 });
@@ -109,7 +110,7 @@ test("checking for updates by hand always answers", async () => {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -139,7 +140,7 @@ for (const platform of ["macos", "windows"] as const) {
       width: 1280,
       height: 820,
       clock: {},
-      storage: { "cairn.nsh.onboarding.done": "1", "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }) },
+      storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }) },
       modules: {
         os: { homedir: () => "/nobody" },
         "nsh/updater": {
@@ -193,7 +194,7 @@ test("downloading, ready, and installing update states stay visible in sidebar a
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: {
       os: { homedir: () => "/nobody" },
       "nsh/updater": {
@@ -249,7 +250,7 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: {
       os: { homedir: () => "/nobody" },
       "nsh/updater": {

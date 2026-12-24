@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const SHOP = { id: "p1", name: "网店", icon: "globe", color: null, githubRepo: "acme/shop", repoKind: "github", baseBranch: "main" };
 const OLD = { id: "p9", name: "旧官网", icon: "globe", archivedAt: 1_760_000_000_000 };
@@ -11,7 +12,7 @@ async function projectPage(fail = false) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": () => ({
         status: 200,

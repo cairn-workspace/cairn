@@ -9,10 +9,11 @@ import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
 import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { STORAGE_KEYS } from "../../lib/storage-keys";
 
-const APPEARANCE_KEY = "cairn.appearance";
+const APPEARANCE_KEY = STORAGE_KEYS.APPEARANCE;
 
-const COLOR_SCHEME_KEY = "cairn.color-scheme";
+const COLOR_SCHEME_KEY = STORAGE_KEYS.COLOR_SCHEME;
 
 export function applyAppearance(mode: "system" | "light" | "dark") {
   appearanceMode.set(mode);
@@ -49,7 +50,7 @@ export async function refreshMacPerms() {
   macPerms.set(await checkMacPermissions());
 }
 
-export const ONBOARD_KEY = "cairn.nsh.onboarding.done";
+export const ONBOARD_KEY = STORAGE_KEYS.ONBOARDING_DONE;
 
 export async function loadOnboardingFlag() {
   try {
@@ -104,7 +105,7 @@ export function toggleGroupFold(groupName: string) {
   foldedGroups.update((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
 }
 
-const NOTIFICATIONS_KEY = "cairn.notifications.v1";
+const NOTIFICATIONS_KEY = STORAGE_KEYS.NOTIFICATIONS;
 
 export async function loadNotificationPrefs() {
   const stored = await Storage.getItem(NOTIFICATIONS_KEY).catch(() => null);
@@ -129,7 +130,7 @@ export async function openNotificationSettings() {
   await openMacPermissionPane("notifications");
 }
 
-const ZOOM_KEY = "cairn.zoom";
+const ZOOM_KEY = STORAGE_KEYS.ZOOM;
 
 export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5] as const;
 
@@ -176,8 +177,8 @@ export function getAppVersionInfo() {
   }
 }
 
-const APP_VERSION_KEY = "cairn.app-version";
-const UPDATED_META_KEY = "cairn.updated-meta.v1";
+const APP_VERSION_KEY = STORAGE_KEYS.APP_VERSION;
+const UPDATED_META_KEY = STORAGE_KEYS.UPDATED_META;
 
 export interface UpdatedReleaseMeta {
   version: string;

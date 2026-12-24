@@ -1,5 +1,6 @@
 import type { OpenOptions, StubResponse } from "nsh/test";
 import type { Situation } from "./map";
+import { STORAGE_KEYS } from "../src/lib/storage-keys";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -407,8 +408,8 @@ export const NETWORK: Network = {
 };
 
 export const SIGNED_IN = {
-  "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "t", name: "Mac Studio" }),
-  "cairn.nsh.onboarding.done": "1",
+  [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t", name: "Mac Studio" }),
+  [STORAGE_KEYS.ONBOARDING_DONE]: "1",
 };
 
 const LOGIN = "POST *api/teams/team-demo/machines/server/accounts/antigravity/login";
@@ -438,8 +439,8 @@ const RECAP = {
 export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "modules"> & { network?: Network }> = {
   "server-unreachable": {
     storage: {
-      "cairn.cache.bootstrap": JSON.stringify({ hostUrl: "https://cairn.test", data: BOOTSTRAP }),
-      "cairn.cache.messages": JSON.stringify([{ conversationId: "coord-1", messages: COORDINATOR }]),
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ hostUrl: "https://cairn.test", data: BOOTSTRAP }),
+      [STORAGE_KEYS.CACHE_MESSAGES]: JSON.stringify([{ conversationId: "coord-1", messages: COORDINATOR }]),
     },
     network: { "GET *api/bootstrap": { status: 503, body: {} }, "GET *api/conversations/*": { status: 503, body: {} } },
   },
@@ -479,12 +480,12 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
-  "just-updated": { storage: { "cairn.app-version": "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },
+  "just-updated": { storage: { [STORAGE_KEYS.APP_VERSION]: "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },
   "speech-model-unavailable": {
     modules: MICROPHONE,
     network: { "POST *api/teams/team-demo/transcriptions/session": { status: 503, body: { error: "No online runner supports voice transcription", code: "no_capable_runner", fallback: "system-speech" } } },
   },
-  "system-speech": { modules: MICROPHONE, storage: { "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }) } },
+  "system-speech": { modules: MICROPHONE, storage: { [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }) } },
   "nothing-connected": {
     network: {
       "GET *api/teams/team-demo/mcp-connectors/composio": ok({ configured: false }),

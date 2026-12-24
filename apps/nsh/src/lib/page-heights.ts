@@ -1,9 +1,10 @@
+import { STORAGE_KEYS } from "./storage-keys";
 interface HeightStorage {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
 }
 
-const KEY = "cairn.page-heights";
+const KEY = STORAGE_KEYS.PAGE_HEIGHTS;
 const KEPT = 300;
 
 export function createPageHeights(storage: HeightStorage) {

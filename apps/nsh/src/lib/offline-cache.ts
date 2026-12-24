@@ -1,9 +1,10 @@
 import { Storage } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnMessage, HostConfig } from "../api/types";
+import { STORAGE_KEYS } from "./storage-keys";
 
-const BOOTSTRAP_KEY = "cairn.cache.bootstrap";
-const MESSAGES_KEY = "cairn.cache.messages";
-const ACTIVE_VIEW_KEY = "cairn.active-view.v1";
+const BOOTSTRAP_KEY = STORAGE_KEYS.CACHE_BOOTSTRAP;
+const MESSAGES_KEY = STORAGE_KEYS.CACHE_MESSAGES;
+const ACTIVE_VIEW_KEY = STORAGE_KEYS.ACTIVE_VIEW;
 const MAX_CACHED_CONVERSATIONS = 20;
 
 type CachedMessages = { conversationId: string; messages: CairnMessage[] }[];

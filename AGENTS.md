@@ -23,3 +23,10 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 - **Secrets**: keep secrets on the server or in the approved secret channel.
 - **Checks and hygiene**: run one focused test file locally (`CAIRN_LOCAL_HEAVY=1` for full suites) and `pnpm exec biome check <paths>`. Before writing a test, name the way the product breaks that turns it red. Regression tests must fail on parent source (`node scripts/testing/red-on-parent.mjs -- <test cmd>`). New JS/TS/CSS source comments need a `Comment-Exception: <path> <reason>` commit trailer (`scripts/gates/comment-source-gate.mjs`). Keep harness CLI boundaries and consolidated shared constants aligned with `scripts/gates/oar-boundary-gate.mjs` and `scripts/gates/magic-constants-gate.mjs`.
 - **Judgment and replies**: judge design from any Cairn user's seat; ask the owner when real model access is missing; reply to the owner in Chinese with clear before/after scenarios.
+
+## Repro Governance Loop (`apps/nsh` & releases)
+
+- **Storage keys SSOT**: `apps/nsh/src/lib/storage-keys.ts` (enforced by `node --test scripts/gates/nsh-storage-keys-gate.test.mjs`; raw `"cairn.*"` storage literals are banned).
+- **Journey fixtures**: `apps/nsh/test/journey-fixtures.ts` (`openAsFreshUser`, `openAsSignedInUser`, `openAsUpgradeFrom`) paired with `node scripts/testing/red-on-parent.mjs -- <test cmd>`.
+- **Release notes smoke check**: `scripts/ops/release/verify-release-notes-smoke.mjs` asserts published `latest.json` `notes` are non-empty and match the GitHub Release body in `nsh-build.yml` and `nsh-canary.yml`.
+- **Native macOS screenshots**: capture real AppKit PNGs via `macmini-nsh-screenshot.sh <PR> <nsh-test-relpath>` (isolated detached worktree + mutex; never touch `~/.cairn`, `com.xiechimon.cairn`, `~/.cairn-dev`, `dev.cairn.nsh`, or ports `8785`/`8790`).

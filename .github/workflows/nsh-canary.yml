@@ -475,17 +475,19 @@ jobs:
             --repo "${{ github.repository }}" \
             --channel "$NSH_CHANNEL"
           KEY_FILE="$RUNNER_TEMP/nsh-update.secret"
-          NOTES_FILE="$RUNNER_TEMP/nsh-update-notes.md"
-          trap 'rm -f "$KEY_FILE" "$NOTES_FILE"' EXIT
+          NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
+          trap 'rm -f "$KEY_FILE"' EXIT
           printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
+          RELEASE_NOTES_API_KEY="${{ secrets.RELEASE_NOTES_API_KEY }}" \
+          RELEASE_NOTES_AI_URL="${{ vars.RELEASE_NOTES_AI_URL }}" \
+          RELEASE_NOTES_AI_MODEL="${{ vars.RELEASE_NOTES_AI_MODEL }}" \
           node scripts/ops/release/generate-release-notes.mjs \
             --channel "$NSH_CHANNEL" \
             --version "$BUILD_VERSION" \
             --sha "$BUILD_SHA" \
             --repo "${{ github.repository }}" \
-            --no-ai \
-            --in-app-out "$NOTES_FILE" > /dev/null
+            --out "$NOTES_FILE"
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "2"
           for archive in "$PREVIOUS_DIR"/*; do
@@ -523,15 +525,7 @@ jobs:
           TITLE="Cairn Native ${NSH_CHANNEL} (${BUILD_VERSION})"
           NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
           trap 'rm -f "$NOTES_FILE"' EXIT
-          RELEASE_NOTES_API_KEY="${{ secrets.RELEASE_NOTES_API_KEY }}" \
-          RELEASE_NOTES_AI_URL="${{ vars.RELEASE_NOTES_AI_URL }}" \
-          RELEASE_NOTES_AI_MODEL="${{ vars.RELEASE_NOTES_AI_MODEL }}" \
-          node scripts/ops/release/generate-release-notes.mjs \
-            --channel "$NSH_CHANNEL" \
-            --version "$BUILD_VERSION" \
-            --sha "$BUILD_SHA" \
-            --repo "${{ github.repository }}" \
-            --out "$NOTES_FILE"
+          test -s "$NOTES_FILE"
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
@@ -558,6 +552,9 @@ jobs:
             dist/nsh-manifest/latest.json.sig \
             --repo "${{ github.repository }}" \
             --clobber
+          node scripts/ops/release/verify-release-notes-smoke.mjs \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG"
           node scripts/ops/release/prune-rolling-release-assets.mjs \
             --repo "${{ github.repository }}" \
             --tag "$RELEASE_TAG" \

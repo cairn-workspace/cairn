@@ -25,6 +25,7 @@ import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outp
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { ensureOnboardingIfPending, openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
@@ -566,8 +567,8 @@ function showView(view: ActiveView) {
   }
 }
 
-const SAVED_HOST_KEY = "cairn.host.v1";
-const SAVED_HOSTS_KEY = "cairn.hosts.v1";
+const SAVED_HOST_KEY = STORAGE_KEYS.HOST;
+const SAVED_HOSTS_KEY = STORAGE_KEYS.HOSTS;
 
 function normalizeHostEntry(parsed: Partial<HostConfig>): HostConfig | null {
   if (parsed.source === "this-computer") return savedThisComputer;

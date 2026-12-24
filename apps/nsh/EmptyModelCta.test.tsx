@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const EMPTY_BOOTSTRAP = {
   teamId: "team-demo",
@@ -66,7 +67,7 @@ function startApp(bootstrap: unknown) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },

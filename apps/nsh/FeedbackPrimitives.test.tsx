@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { EmptyLine, InlineError } from "./src/ui/feedback";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 function emptyBootstrap() {
   return {
@@ -24,7 +25,7 @@ test("Sidebar and ModelsSection render EmptyLine for compact empty states", asyn
     platform: "macos",
     width: 1180,
     height: 760,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: emptyBootstrap() },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
@@ -44,7 +45,7 @@ test("SettingsWindow renders InlineError with retry on section fetch failure", a
     platform: "macos",
     width: 1180,
     height: 760,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: emptyBootstrap() },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
