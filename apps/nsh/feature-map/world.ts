@@ -469,6 +469,16 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
+  "agent-asks-for-takeover": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [
+          ...COORDINATOR,
+          said("tk-1", "assistant", { kind: "toolcall", call: { name: "request_takeover", arguments: { reason: "登录 GitHub 完成验证" }, startedAt: NOW - MIN } }, MIN),
+        ],
+      }),
+    },
+  },
   "just-updated": { storage: { "cairn.app-version": "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },
   "speech-model-unavailable": {
     modules: MICROPHONE,

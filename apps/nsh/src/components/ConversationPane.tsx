@@ -31,6 +31,7 @@ import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
 import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
+import { takeoverCardOf } from "../lib/takeover-card";
 import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -153,6 +154,7 @@ import {
   type QuestionSession,
 } from "./QuestionPanel";
 import { handKeyToCard, SecretCard } from "./SecretCard";
+import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { preparingLabel } from "../lib/task-standing";
@@ -789,6 +791,7 @@ export function ConversationPane() {
                   const card = questionCardOf(msg().content);
                   return card && settledCard(card, settledQuestions().get(card.requestId));
                 };
+                const takeoverCard = () => (isUser() ? null : takeoverCardOf(msg().content, msg().id));
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
                 const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
                 const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
@@ -856,7 +859,10 @@ export function ConversationPane() {
                           />
                         )}
                       </If>
-                      <If when={!isUser() && !qBlock() && !secretCardOf(msg().content) && text().length > 0}>
+                      <If when={takeoverCard()}>
+                        {(card) => <TakeoverCard card={card()} />}
+                      </If>
+                      <If when={!isUser() && !qBlock() && !secretCardOf(msg().content) && !takeoverCard() && text().length > 0}>
                         <View
                           class="w-full"
                           onContextMenu={(e) =>

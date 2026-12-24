@@ -451,12 +451,16 @@ export function disconnectComputer(computerId: string) {
   computerScreenSessions.update(({ [computerId]: _closed, ...rest }) => rest);
 }
 
-export function launchComputerScreen(computerId: string, title: string) {
+export function launchComputerScreen(computerId: string, title: string, control = false) {
   const open = rightTabs().find((t) => t.kind === "computer-live" && t.computerId === computerId);
-  if (open) return activateRightTab(open.id);
+  if (open) {
+    activateRightTab(open.id);
+    if (control) void connectComputer(computerId, true).catch((err) => showToast(`控制切换失败：${errorText(err)}`));
+    return;
+  }
   const id = nextRightTabId("comp");
   batch(() => {
-    rightTabs.update((prev) => [...prev, { id, kind: "computer-live", title, computerId }]);
+    rightTabs.update((prev) => [...prev, { id, kind: "computer-live", title, computerId, initialControl: control }]);
     activeRightTabId.set(id);
     rightOpen.set(true);
   });
