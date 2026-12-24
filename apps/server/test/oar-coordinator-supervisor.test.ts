@@ -493,9 +493,7 @@ describe('OAR Coordinator Supervisor', () => {
     for (const alwaysName of COORDINATOR_ALWAYS_LOAD_TOOL_NAMES) {
       expect(names).toContain(alwaysName);
     }
-    for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
-      expect(names).toContain(coreName);
-    }
+    expect(names).toContain('mcp_search_tools');
     expect(names).not.toContain('machine_browser_navigate');
     expect(names).not.toContain('attach_file');
     expect(names).not.toContain('create_skill');

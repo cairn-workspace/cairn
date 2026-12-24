@@ -117,6 +117,7 @@ const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
 
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
+  'request_secret',
   'dispatch_task',
   'steer_task',
   'ship_task',
