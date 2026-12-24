@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const DEFAULT_BASELINE_REL = 'scripts/gates/file-lines-baseline.json';
 export const DEFAULT_SOFT_LINES = 600;
-export const DEFAULT_MAX_LINES = 800;
+export const DEFAULT_MAX_LINES = 600;
 
 const SCAN_ROOTS = [
   'apps/server/src',
