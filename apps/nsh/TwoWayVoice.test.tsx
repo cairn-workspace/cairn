@@ -77,6 +77,7 @@ test("a pause sends what was said, the answer is spoken, and then it listens aga
   expect(sent.length).toBe(1);
   await app.press("talk-end");
   await app.waitFor("composer-talk-btn");
+  expect(app.audio().flatMap((call) => (call.command === "play" && call.src.endsWith(".wav") ? [call.src.split("/").at(-1)] : []))).toEqual(["talk-start.wav", "talk-end.wav"]);
 });
 
 test("cutting in stops the voice and listens", async () => {
@@ -99,7 +100,7 @@ test("without a voice the answer stays on screen, it says so once, and the conve
   await app.press("talk-say");
   await app.waitUntil(() => sent.length === 1 && app.texts().some((t) => t.includes("还没有配置朗读语音")));
   await app.waitFor("talk-say");
-  expect(app.audio().length).toBe(0);
+  expect(app.audio().some((call) => call.command === "open")).toBe(false);
 });
 
 test("Escape ends the conversation and drops the half sentence", async () => {

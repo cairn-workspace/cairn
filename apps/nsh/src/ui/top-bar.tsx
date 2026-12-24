@@ -36,6 +36,7 @@ export function TopBarScroll(props: {
   return (
     <View class="min-h-0 flex-1" style={{ marginTop: -TOP_BAR_HEIGHT }}>
       <AppScroll
+        fadeEdges={false}
         testID={props.testID}
         ref={props.ref}
         onScroll={(e) => {

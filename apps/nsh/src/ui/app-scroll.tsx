@@ -5,18 +5,19 @@ import { LIST_FADE_PX, scrollEdgeMask } from "./scroll-edge";
 const BAR_WIDTH = 16;
 
 export interface AppScrollProps extends ScrollProps {
-  fadeEdges?: boolean | number;
+  fadeEdges?: boolean;
+  foot?: number;
 }
 
 export function AppScroll(props: AppScrollProps) {
-  const fadeLength = () => (typeof props.fadeEdges === "number" ? props.fadeEdges : props.fadeEdges ? LIST_FADE_PX : 0);
+  const fadeLength = () => (props.fadeEdges === false ? 0 : LIST_FADE_PX);
   const offset = signal(0);
   const extent = signal(0);
   const viewHeight = signal(0);
   const below = () => Math.max(0, extent() - viewHeight() - offset());
   const toward = () => (props.horizontal ? "right" : "bottom");
   const along = (size: { width: number; height: number }) => (props.horizontal ? size.width : size.height);
-  const maskStyle = () => (fadeLength() > 0 ? { maskImage: scrollEdgeMask(offset(), below(), viewHeight(), fadeLength(), toward()) } : undefined);
+  const maskStyle = () => (fadeLength() > 0 ? { maskImage: scrollEdgeMask({ above: offset(), below: below(), view: viewHeight(), length: fadeLength(), foot: props.foot, toward: toward() }) } : undefined);
   const handleScroll: ScrollProps["onScroll"] = (e) => {
     extent.set(along(e.contentSize));
     viewHeight.set(along(e.size));

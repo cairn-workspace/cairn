@@ -155,7 +155,7 @@ export function MemoryPanel() {
       <View class="px-3 pb-2 pt-1">
         <SearchField testID="memory-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索记忆" />
       </View>
-      <AppScroll fadeEdges class="flex-1" contentClass="px-3 pb-6 min-h-full">
+      <AppScroll class="flex-1" contentClass="px-3 pb-6 min-h-full">
         <If when={loadingFirst()}>
           <SkeletonRows label="正在加载记忆" icon={false} count={5} />
         </If>

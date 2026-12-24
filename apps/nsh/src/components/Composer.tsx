@@ -5,14 +5,16 @@ import { attachmentsOf, uploadPastedFiles } from "../store/app-store";
 import { dimmedBehind } from "../ui/app-focus";
 import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { ComposerMark, Icon } from "../ui/icons";
+import { Icon } from "../ui/icons";
 import { Reveal } from "../ui/reveal";
+import { type RoundAction, RoundButton } from "../ui/round-button";
 import { FILL } from "../ui/surface-tokens";
 import type { ComposerDesk, Quote } from "./ComposerDesk";
 import { ComposerPlusMenu } from "./ConversationMenus";
 import { PendingAttachments } from "./MessageAttachments";
 import { QuestionActions, QuestionPanel } from "./QuestionPanel";
-import { TalkButton, TalkControls, UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
+import { traceText } from "./WorkTrace";
+import { DictateButton, TalkGlow, UnderVoice, VoiceFallbackNotice, VoiceStrip } from "./VoiceControls";
 
 const EDGE = { left: 6, right: 4 };
 const PLUS_PX = 34;
@@ -20,36 +22,7 @@ const TEXT_GAP = { left: 4, right: 10 };
 const BOX = { top: 6, bottom: 4, textTop: 4, textInset: 8, rowTop: 4 };
 const PILL = { top: 4, bottom: 4, textTop: 3, rowTop: -25 };
 
-function SendButton(props: { testID: string; enabled: boolean; busy: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel="发送消息"
-      disabled={props.busy}
-      onPress={props.onPress}
-      class={`h-7 w-7 rounded-full items-center justify-center shrink-0 ${
-        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
-      }`}
-    >
-      <View class={props.enabled ? "" : "opacity-60"}>
-        <ComposerMark name="send" tone={props.enabled ? "primary-fg" : "muted"} />
-      </View>
-    </Button>
-  );
-}
-
-function StopButton(props: { testID: string; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel="停止运行"
-      onPress={props.onPress}
-      class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
-    >
-      <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
-    </Button>
-  );
-}
+const BUTTON_GAP = 6;
 
 function QuoteChip(props: { desk: ComposerDesk }) {
   return (
@@ -82,19 +55,52 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
   const desk = props.desk;
   const id = (name: string) => `${desk.prefix}composer-${name}`;
   const barWidth = signal(0);
-  const trailingWidth = signal(0);
-  const voiceBar = signal<"dictation" | "talk" | null>(null);
+  const modelWidth = signal(0);
+  const buttonsWidth = signal(0);
+  const trailingWidth = () => (buttonsWidth() === 0 ? 0 : modelWidth() + buttonsWidth());
   let bar: ViewRef | undefined;
-  effect(() => {
-    if (desk.talk.active()) voiceBar.set("talk");
-    else if (desk.voice.active()) voiceBar.set("dictation");
-  });
   effect(() => {
     if (barWidth() === 0 || trailingWidth() === 0) return;
     desk.slot.set(Math.floor(barWidth() - EDGE.left - EDGE.right - PLUS_PX - TEXT_GAP.left - TEXT_GAP.right - trailingWidth()));
   });
   const pill = () => desk.shape() === "pill";
   const canTalk = () => !desk.question() && !desk.running() && !desk.canSend() && desk.voice.available();
+  const inVoice = () => desk.voice.active() || desk.talk.active();
+  const leaveVoice = () => {
+    if (desk.talk.active()) return { id: "talk-end", label: traceText().voiceEnd, onPress: desk.talk.end };
+    if (desk.voice.active()) return { id: "voice-cancel", label: "取消听写", onPress: desk.voice.cancel };
+    return null;
+  };
+  const mainAction = (): RoundAction => {
+    const words = traceText();
+    if (desk.talk.active() && desk.talk.phase() !== "listening") {
+      return { id: "talk-break-in", label: words.voiceBreakIn, mark: "stop", filled: true, onPress: desk.talk.breakIn };
+    }
+    const finishing = desk.voice.phase() === "finishing";
+    if (desk.talk.active()) {
+      return { id: "talk-say", label: words.voiceSay, mark: "send", filled: true, disabled: finishing || !desk.text().trim(), onPress: desk.talk.saidIt };
+    }
+    if (desk.voice.active()) {
+      return {
+        id: "voice-send",
+        label: "停止并发送",
+        mark: "send",
+        filled: true,
+        disabled: finishing,
+        onPress: () => desk.voice.finishAndSend(() => void desk.sendDraft("interrupt")),
+      };
+    }
+    if (desk.running() && !desk.canSend()) return { id: id("stop-btn"), label: "停止运行", mark: "stop", filled: true, onPress: () => void desk.stop() };
+    if (canTalk()) return { id: id("talk-btn"), label: words.voiceStart, mark: "talk", filled: true, onPress: desk.talk.start };
+    return {
+      id: id("send-btn"),
+      label: "发送消息",
+      mark: "send",
+      filled: true,
+      disabled: !desk.canSend() || desk.sending(),
+      onPress: () => void desk.sendDraft("interrupt"),
+    };
+  };
   const look = () => (pill() ? PILL : BOX);
   const placeholder = () => {
     if (desk.voice.active()) return "请说话…";
@@ -130,6 +136,7 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
         }}
         style={{ paddingLeft: EDGE.left, paddingRight: EDGE.right, paddingTop: look().top, paddingBottom: look().bottom }}
       >
+        <TalkGlow talk={desk.talk} voice={desk.voice} width={barWidth()} />
         <QuoteChip desk={desk} />
         <If when={attachmentsOf(desk.files).length > 0}>
           <View class="mb-1">
@@ -151,41 +158,32 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
           }}
         />
         <View class={dimmedBehind()} style={{ marginTop: look().rowTop, pointerEvents: "box-none" }}>
-          <UnderVoice covered={desk.voice.active() || desk.talk.active()}>
-            <ComposerPlusMenu desk={desk} popupWidth={barWidth()} composer={() => bar} />
-            <View class="flex-1" style={{ pointerEvents: "none" }} />
-            <View class="min-w-0 shrink flex-row items-center gap-0.5" onLayout={(e) => trailingWidth.set(Math.ceil(e.bounds.size.width))}>
-              <If when={!desk.question()}>{props.children}</If>
-              <If when={desk.voice.available()}>
-                <VoiceButton testID={id("mic-btn")} voice={desk.voice} />
+          <View class="h-7 flex-row items-center" style={{ pointerEvents: "box-none" }}>
+            <ComposerPlusMenu desk={desk} popupWidth={barWidth()} composer={() => bar} leave={leaveVoice()} />
+            <View class="h-7 min-w-0 flex-1" style={{ pointerEvents: "box-none" }}>
+              <UnderVoice covered={inVoice()}>
+                <View
+                  class="min-w-0 shrink flex-row items-center gap-0.5"
+                  onLayout={(e) => modelWidth.set(Math.ceil(e.bounds.size.width))}
+                >
+                  <If when={!desk.question()}>{props.children}</If>
+                </View>
+              </UnderVoice>
+              <VoiceStrip voice={desk.voice} talk={desk.talk} />
+            </View>
+            <View
+              class="shrink-0 flex-row items-center"
+              style={{ gap: BUTTON_GAP }}
+              onLayout={(e) => buttonsWidth.set(Math.ceil(e.bounds.size.width))}
+            >
+              <If when={desk.voice.available() && !desk.talk.active()}>
+                <DictateButton testID={id("mic-btn")} voice={desk.voice} />
               </If>
-              <If when={desk.question()}>{(session) => <QuestionActions session={session()} onAnswer={() => desk.answer(session())} />}</If>
-              <If when={!desk.question() && desk.running() && !desk.canSend()}>
-                <StopButton testID={id("stop-btn")} onPress={() => void desk.stop()} />
-              </If>
-              <If when={canTalk()}>
-                <TalkButton testID={id("talk-btn")} onPress={desk.talk.start} />
-              </If>
-              <If when={!desk.question() && !canTalk() && (!desk.running() || desk.canSend())}>
-                <SendButton
-                  testID={id("send-btn")}
-                  enabled={desk.canSend()}
-                  busy={desk.sending()}
-                  onPress={() => void desk.sendDraft("interrupt")}
-                />
+              <If when={inVoice() ? null : desk.question()} else={<RoundButton action={mainAction()} />}>
+                {(session) => <QuestionActions session={session()} onAnswer={() => desk.answer(session())} />}
               </If>
             </View>
-          </UnderVoice>
-          <If when={voiceBar() === "talk"}>
-            <TalkControls talk={desk.talk} voice={desk.voice} heardWords={desk.text().trim().length > 0} onClosed={() => voiceBar.set(null)} />
-          </If>
-          <If when={voiceBar() === "dictation"}>
-            <VoiceControls
-              voice={desk.voice}
-              onSend={() => desk.voice.finishAndSend(() => void desk.sendDraft("interrupt"))}
-              onClosed={() => voiceBar.set(null)}
-            />
-          </If>
+          </View>
         </View>
       </FloatingSurface>
     </View>
@@ -249,11 +247,15 @@ export function SelectionComment(props: { desk: ComposerDesk; area: { left: numb
               onSubmit={() => void send()}
               class="min-w-0 flex-1 text-[15px] text-foreground"
             />
-            <SendButton
-              testID={`${desk.prefix}selection-comment-send`}
-              enabled={note().trim().length > 0}
-              busy={desk.sending()}
-              onPress={() => void send()}
+            <RoundButton
+              action={{
+                id: `${desk.prefix}selection-comment-send`,
+                label: "发送消息",
+                mark: "send",
+                filled: true,
+                disabled: !note().trim() || desk.sending(),
+                onPress: () => void send(),
+              }}
             />
           </FloatingSurface>
         </Overlay>

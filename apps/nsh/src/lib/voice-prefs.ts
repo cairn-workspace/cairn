@@ -10,14 +10,14 @@ export interface VoicePrefs {
   engine: VoiceEnginePref;
   language: VoiceLanguagePref;
   triggerMode: VoiceTriggerMode;
-  soundCue: boolean;
+  sounds: boolean;
 }
 
 export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   engine: "auto",
   language: "zh-CN",
   triggerMode: "both",
-  soundCue: false,
+  sounds: true,
 };
 
 export const VOICE_LANGUAGE_LABELS: Record<VoiceLanguagePref, string> = {
@@ -52,8 +52,8 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
       typeof data.triggerMode === "string" && data.triggerMode in VOICE_TRIGGER_LABELS
         ? (data.triggerMode as VoiceTriggerMode)
         : DEFAULT_VOICE_PREFS.triggerMode;
-    const soundCue = typeof data.soundCue === "boolean" ? data.soundCue : DEFAULT_VOICE_PREFS.soundCue;
-    return { engine, language, triggerMode, soundCue };
+    const sounds = typeof data.sounds === "boolean" ? data.sounds : DEFAULT_VOICE_PREFS.sounds;
+    return { engine, language, triggerMode, sounds };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };
   }

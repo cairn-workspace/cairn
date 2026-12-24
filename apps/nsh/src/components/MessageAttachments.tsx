@@ -499,7 +499,6 @@ export function PendingAttachments(props: { files: readonly PendingAttachment[] 
         row = r;
       }}
       horizontal
-      fadeEdges
       scrollbar={false}
       class="w-full"
       style={{ height: TILE + REMOVE_OVERHANG, marginTop: -4 }}

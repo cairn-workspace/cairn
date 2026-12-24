@@ -34,29 +34,34 @@ export const bottomScrim = (color: string, below: number, foot: number) => scrim
 
 export const LIST_FADE_PX = 20;
 
-export function footMask(below: number, foot: number): string {
-  const edge = footEdge(foot);
-  const progress = edgeProgress(below, edge);
-  if (progress === 0) return "none";
-  const shown = 1 - (1 - edge.through) * progress;
-  return `linear-gradient(to top, #00000000 0px, #000000${hexAlpha(shown)} ${edge.height * edge.middle * progress}px, #000000ff ${edge.height}px)`;
-}
-
 export function topMask(offset: number, edge: Edge = MASK): string {
   const progress = edgeProgress(offset, edge);
   const shown = 1 - (1 - edge.through) * progress;
   return `linear-gradient(to bottom, #00000000 0px, #000000${hexAlpha(shown)} ${edge.height * edge.middle * progress}px, #000000ff ${edge.height}px)`;
 }
 
-export function scrollEdgeMask(topPx: number, bottomPx: number, viewHeight: number, length = LIST_FADE_PX, toward: "bottom" | "right" = "bottom"): string {
-  if (viewHeight <= 0) return "none";
-  const top = Math.round(Math.max(0, Math.min(length, topPx)));
-  const bottom = Math.round(Math.max(0, Math.min(length, bottomPx)));
-  if (top <= 0 && bottom <= 0) return "none";
-  const stops: string[] = [];
-  if (top > 0) stops.push("#00000000 0px", `#000000ff ${top}px`);
-  else stops.push("#000000ff 0px");
-  if (bottom > 0) stops.push(`#000000ff ${Math.max(top, viewHeight - bottom)}px`, `#00000000 ${viewHeight}px`);
-  else stops.push(`#000000ff ${viewHeight}px`);
+export interface ListEdges {
+  above: number;
+  below: number;
+  view: number;
+  length?: number;
+  foot?: number;
+  toward?: "bottom" | "right";
+}
+
+export function scrollEdgeMask({ above, below, view, length = LIST_FADE_PX, foot = 0, toward = "bottom" }: ListEdges): string {
+  if (view <= 0) return "none";
+  const top = Math.round(Math.max(0, Math.min(length, above)));
+  const under = foot > 0 ? footEdge(foot) : { height: length, middle: 0, through: 0 };
+  const progress = foot > 0 ? edgeProgress(below, under) : Math.max(0, Math.min(1, below / length));
+  if (top === 0 && progress === 0) return "none";
+  const stops = top > 0 ? ["#00000000 0px", `#000000ff ${top}px`] : ["#000000ff 0px"];
+  const bottom = Math.round(foot > 0 ? under.height : under.height * progress);
+  stops.push(`#000000ff ${progress > 0 ? Math.max(top, view - bottom) : view}px`);
+  if (progress > 0 && foot > 0) {
+    const shown = 1 - (1 - under.through) * progress;
+    stops.push(`#000000${hexAlpha(shown)} ${Math.round(view - under.height * under.middle * progress)}px`);
+  }
+  if (progress > 0) stops.push(`#00000000 ${view}px`);
   return `linear-gradient(to ${toward}, ${stops.join(", ")})`;
 }

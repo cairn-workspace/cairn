@@ -93,6 +93,10 @@ export function noticeGlow(tone: NoticeTone): ViewStyle[] {
   ];
 }
 
+export const TALK_GLOW: ViewStyle = {
+  backgroundImage: `radial-gradient(ellipse closest-side, ${NOTICE_INK.info.glow}66, ${NOTICE_INK.info.glow}2e 45%, ${NOTICE_INK.info.glow}00)`,
+};
+
 const HALO_PX = 40;
 
 export function noticeHalo(tone: NoticeTone, dotBox: number): ViewStyle {

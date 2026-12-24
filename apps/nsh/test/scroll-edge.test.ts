@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { bottomScrim, edgeProgress, footMask, MASK, SCRIM, SCRIM_INACTIVE, scrollEdgeMask, topMask, topScrim, underTabs } from "../src/ui/scroll-edge";
+import { bottomScrim, edgeProgress, MASK, SCRIM, SCRIM_INACTIVE, scrollEdgeMask, topMask, topScrim, underTabs } from "../src/ui/scroll-edge";
 
 test("text under the title fades along Raycast's three stops", () => {
   expect(topScrim("#ffffff", 100)).toBe("linear-gradient(to bottom, #ffffffff 0px, #ffffffe6 30px, #ffffff00 100px)");
@@ -23,16 +23,17 @@ test("text going under the message box fades from below the same way, and is cle
 });
 
 test("popup and modal lists fade only the edges that have hidden content", () => {
-  expect(scrollEdgeMask(0, 0, 220)).toBe("none");
-  expect(scrollEdgeMask(0, 40, 220)).toBe("linear-gradient(to bottom, #000000ff 0px, #000000ff 200px, #00000000 220px)");
-  expect(scrollEdgeMask(30, 40, 220)).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 20px, #000000ff 200px, #00000000 220px)");
-  expect(scrollEdgeMask(30, 0, 220)).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 20px, #000000ff 220px)");
-  expect(scrollEdgeMask(10, 12, 220, 24)).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 10px, #000000ff 208px, #00000000 220px)");
+  expect(scrollEdgeMask({ above: 0, below: 0, view: 220 })).toBe("none");
+  expect(scrollEdgeMask({ above: 0, below: 40, view: 220 })).toBe("linear-gradient(to bottom, #000000ff 0px, #000000ff 200px, #00000000 220px)");
+  expect(scrollEdgeMask({ above: 30, below: 40, view: 220 })).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 20px, #000000ff 200px, #00000000 220px)");
+  expect(scrollEdgeMask({ above: 30, below: 0, view: 220 })).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 20px, #000000ff 220px)");
+  expect(scrollEdgeMask({ above: 10, below: 12, view: 220, length: 24 })).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 10px, #000000ff 208px, #00000000 220px)");
 });
 
-test("a list under floating buttons fades below them and not at its end", () => {
-  expect(footMask(0, 50)).toBe("none");
-  expect(footMask(200, 50)).toBe("linear-gradient(to top, #00000000 0px, #00000040 39px, #000000ff 78px)");
+test("a list under floating buttons fades below them, not at its end, and at the top like every list", () => {
+  expect(scrollEdgeMask({ above: 0, below: 0, view: 500, foot: 50 })).toBe("none");
+  expect(scrollEdgeMask({ above: 0, below: 200, view: 500, foot: 50 })).toBe("linear-gradient(to bottom, #000000ff 0px, #000000ff 422px, #00000040 461px, #00000000 500px)");
+  expect(scrollEdgeMask({ above: 90, below: 0, view: 500, foot: 50 })).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 20px, #000000ff 500px)");
 });
 
 test("text under the panel's tabs is faded as soon as it slides beneath them", () => {

@@ -261,7 +261,7 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: (providerId?: string)
         class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
         style={{ height: 156, borderCurve: "continuous" }}
       >
-        <AppScroll class="flex-1" fadeEdges={18} contentClass="p-1.5 flex-row flex-wrap gap-1">
+        <AppScroll class="flex-1" contentClass="p-1.5 flex-row flex-wrap gap-1">
           <Each of={filtered()} key={(p) => p.id}>
             {(p) => (
               <Button
@@ -547,7 +547,7 @@ function LocalModels(props: { onDone: (providerId?: string) => void }) {
               class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
               style={{ borderCurve: "continuous" }}
             >
-              <AppScroll fadeEdges={18} style={{ maxHeight: 156 }} contentClass="px-3 py-1.5">
+              <AppScroll style={{ maxHeight: 156 }} contentClass="px-3 py-1.5">
                 <Each of={result().models} key={(name) => name}>
                   {(name) => (
                     <View class="h-7 justify-center">

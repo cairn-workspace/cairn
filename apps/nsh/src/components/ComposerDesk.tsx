@@ -8,6 +8,7 @@ import { type ComposerShape, composerShape, type Overflow, textUnits } from "../
 import { wordsSent } from "../lib/message-attachments";
 import { createVoiceInput } from "../lib/voice-input";
 import { createVoiceConversation, type SpokenReply } from "../lib/voice-conversation";
+import { createVoiceSounds } from "../lib/voice-sounds";
 import { learnCorrections } from "../lib/voice-vocab";
 import { attachAgain, attachmentsOf, bootstrapData, hasReadyAttachment, hostConfig, showToast } from "../store/app-store";
 import { createComposerEditor, EDITOR_LINE_PX } from "../ui/composer-editor";
@@ -30,6 +31,7 @@ interface DeskInput {
   stop: () => Promise<unknown>;
   said: () => readonly string[];
   reply: () => SpokenReply | null;
+  writing?: () => string;
   question?: () => QuestionSession | null;
   keepBack?: (text: string) => string | null;
   roomy?: () => boolean;
@@ -133,6 +135,7 @@ export function createComposerDesk(input: DeskInput) {
     stop: input.stop,
     running: input.running,
     reply: input.reply,
+    writing: input.writing ?? (() => ""),
     host: () => {
       const host = untracked(hostConfig);
       const teamId = untracked(bootstrapData)?.teamId;
@@ -140,6 +143,7 @@ export function createComposerDesk(input: DeskInput) {
     },
     onUnspoken: () => showToast(traceText().voiceUnspoken, { tone: "warn" }),
   });
+  createVoiceSounds({ talking: talk.active, hearing: () => voice.phase() === "listening" });
   effect(() => {
     void input.draftScope();
     untracked(() => {
@@ -217,7 +221,7 @@ export function createComposerDesk(input: DeskInput) {
   let overflow: Overflow | null = null;
   let measuredSlot = 0;
   const crowded = computed(
-    () => attachmentsOf(input.files).length > 0 || quote() !== null || question() !== null || voice.active() || (input.roomy?.() ?? false),
+    () => attachmentsOf(input.files).length > 0 || quote() !== null || question() !== null || voice.active() || talk.active() || (input.roomy?.() ?? false),
   );
   const settle = () => {
     const room = slot();

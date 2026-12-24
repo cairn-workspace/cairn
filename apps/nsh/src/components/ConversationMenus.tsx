@@ -50,19 +50,22 @@ function ArrowKeys(props: { onMove: (by: number) => void }) {
   return null;
 }
 
-export function ComposerPlusMenu(props: { desk: ComposerDesk; popupWidth: number; composer: () => ViewRef | undefined }) {
+type RoundLeave = { id: string; label: string; onPress: () => void };
+
+export function ComposerPlusMenu(props: { desk: ComposerDesk; popupWidth: number; composer: () => ViewRef | undefined; leave?: RoundLeave | null }) {
   const id = (name: string) => `${props.desk.prefix}composer-${name}`;
   const open = signal(false);
   const query = signal("");
   const highlighted = signal(0);
   const glyph = createMotion();
+  const crossed = () => open() || Boolean(props.leave);
   let glyphOpen = false;
   effect(() => {
     void query();
     highlighted.set(0);
   });
   effect(() => {
-    const next = open();
+    const next = crossed();
     if (next === glyphOpen) return;
     glyphOpen = next;
     void glyph.play({ duration: 160, easing: Easing.out(Easing.cubic), keyframes: { rotate: next ? [0, 45] : [45, 0] } });
@@ -118,13 +121,16 @@ export function ComposerPlusMenu(props: { desk: ComposerDesk; popupWidth: number
       align="start"
       offset={10}
       trigger={({ measure, toggle, warmAnchor }) => (
-        <NativeTooltip text="添加" disabled={open()} testID={`tooltip-${id("plus")}`}>
+        <NativeTooltip text={props.leave?.label ?? "添加"} keys={props.leave ? ["Esc"] : undefined} disabled={open()} testID={`tooltip-${id("plus")}`}>
           <NativePressButton
-            testID={id("plus-btn")}
+            testID={props.leave?.id ?? id("plus-btn")}
             active={open()}
             onHover={warmAnchor}
-            onPressDown={toggle}
-            accessibilityLabel={open() ? "关闭操作菜单" : "添加附件或上下文"}
+            onPressDown={() => {
+              if (!props.leave) toggle();
+            }}
+            onPress={() => props.leave?.onPress()}
+            accessibilityLabel={props.leave?.label ?? (open() ? "关闭操作菜单" : "添加附件或上下文")}
             class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
           >
             {measure}

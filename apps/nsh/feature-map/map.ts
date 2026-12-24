@@ -150,8 +150,8 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",
-    use: "Words land in the message box. `voice-done` keeps them, Esc drops them; holding the shortcut set in 设置 → 语音 works too.",
-    code: ["src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"],
+    use: "Words land in the message box. `voice-done` (the microphone turned into stop) keeps them, `voice-send` sends them, `voice-cancel` (the plus turned into ×) or Esc drops them; holding the shortcut set in 设置 → 语音 works too.",
+    code: ["src/components/VoiceControls.tsx", "src/ui/round-button.tsx", "src/lib/voice-prefs.ts", "src/lib/voice-sounds.ts"],
   },
   {
     id: "talk", title: "语音对话", given: "system-speech", after: "coordinator", enter: [{ press: "composer-talk-btn" }], shows: "talk-controls",
