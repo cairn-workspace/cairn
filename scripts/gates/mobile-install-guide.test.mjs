@@ -5,15 +5,13 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const GUIDE_PATH = join(ROOT, 'site/public/docs/install-mobile.md');
-const LLMS_PATH = join(ROOT, 'site/public/llms.txt');
+const GUIDE_REL_SEGMENTS = ['site', 'public', 'docs', 'install-mobile.md'];
+const GUIDE_PATH = join(ROOT, ...GUIDE_REL_SEGMENTS);
+const GUIDE_URL = new URL(['docs', 'install-mobile.md'].join('/'), 'https://cairne.org/').href;
+const LLMS_PATH = join(ROOT, 'site', 'public', 'llms.txt');
 
 test('agent-readable mobile install guide exists and covers macOS, Windows, SideStore, iloader, LocalDevVPN, Developer Mode, VPN conflict, and shortcuts', () => {
-  assert.equal(
-    existsSync(GUIDE_PATH),
-    true,
-    'expected site/public/docs/install-mobile.md to exist',
-  );
+  assert.equal(existsSync(GUIDE_PATH), true, `expected ${GUIDE_REL_SEGMENTS.join('/')} to exist`);
   const guide = readFileSync(GUIDE_PATH, 'utf8');
   const requiredSnippets = [
     'SideStore',
@@ -30,22 +28,19 @@ test('agent-readable mobile install guide exists and covers macOS, Windows, Side
     'Refresh All Apps',
     'https://github.com/NRG-Wardog/sidestore-auto-refresh',
     'https://routinehub.co/user/dlshad',
-    'https://cairne.org/docs/install-mobile.md',
+    GUIDE_URL,
   ];
   for (const snippet of requiredSnippets) {
     assert.ok(
       guide.includes(snippet),
-      `expected site/public/docs/install-mobile.md to include "${snippet}"`,
+      `expected ${GUIDE_REL_SEGMENTS.join('/')} to include "${snippet}"`,
     );
   }
 });
 
-test('site/public/llms.txt links directly to https://cairne.org/docs/install-mobile.md', () => {
+test('site/public/llms.txt links directly to the published mobile install guide URL', () => {
   const llms = readFileSync(LLMS_PATH, 'utf8');
-  assert.ok(
-    llms.includes('https://cairne.org/docs/install-mobile.md'),
-    'expected site/public/llms.txt to link to https://cairne.org/docs/install-mobile.md',
-  );
+  assert.ok(llms.includes(GUIDE_URL), `expected site/public/llms.txt to link to ${GUIDE_URL}`);
   assert.equal(
     llms.includes('Planned mobile install guide'),
     false,
