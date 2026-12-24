@@ -21,7 +21,11 @@ import {
   formatSecretKind,
   type ImChannelRow,
 } from "../lib/settings-presenters";
+import { appUpdateSettingsSummary } from "../lib/app-update";
 import {
+  appUpdatePhase,
+  appUpdateProgress,
+  appUpdateSnapshot,
   appZoom,
   appsCategory,
   awakeModeLabel,
@@ -31,6 +35,7 @@ import {
   applyColorScheme,
   bootstrapData,
   checkAppUpdate,
+  relaunchIntoUpdate,
   clearUnlockCredentials,
   colorSchemeId,
   connectionError,
@@ -401,6 +406,9 @@ function GeneralSection() {
     return state === "on" || state === "starting";
   };
   const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
+  const updateSummary = () => appUpdateSettingsSummary(appUpdateSnapshot());
+  const updateProgressWidth = (): `${number}%` =>
+    `${Math.round(Math.max(0, Math.min(1, appUpdateProgress() ?? 0)) * 100)}%`;
 
   return (
     <View class="gap-5">
@@ -683,12 +691,32 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="应用">
-        <SettingsRow label="当前版本">
-          <View class="flex-row items-center gap-2">
-            <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "开发版本"}</Text>
-            <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(true)} />
-          </View>
-        </SettingsRow>
+        <View class="border-b-[0.5px] border-hairline last:border-b-0">
+          <SettingsRow
+            label="当前版本"
+            description={updateSummary().tone !== "error" ? (updateSummary().detail ?? undefined) : undefined}
+            problem={updateSummary().tone === "error" ? updateSummary().detail : null}
+            bordered={false}
+          >
+            <View class="flex-row items-center gap-2">
+              <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "开发版本"}</Text>
+              <MacButton
+                testID="check-update-btn"
+                label={updateSummary().actionLabel}
+                variant={updateSummary().primary ? "primary" : "default"}
+                busy={updateSummary().busy}
+                onPress={() => void (updateSummary().canRelaunch ? relaunchIntoUpdate() : checkAppUpdate(true))}
+              />
+            </View>
+          </SettingsRow>
+          <If when={appUpdatePhase() === "downloading" && appUpdateProgress() !== null}>
+            <View testID="settings-update-progress" class="pb-3 pt-0.5">
+              <View class="h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
+                <View class="h-full rounded-full bg-[#0a6cff]" style={{ width: updateProgressWidth() }} />
+              </View>
+            </View>
+          </If>
+        </View>
         <If when={isDevelopmentBuild()}>
           <SettingsRow label="引导流程" description="模型、工具与权限设置">
             <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
