@@ -61,9 +61,13 @@ export function ReorderableRow(props: {
         const drag = reorderDragOf(value, props.group);
         return drag !== null && drag.id !== props.id;
       }}
-      onDragOver={(e) => dropEdge.set(e.y < e.height / 2 ? "before" : "after")}
+      onDragOver={(e) => {
+        if (props.disabled) return;
+        dropEdge.set(e.y < e.height / 2 ? "before" : "after");
+      }}
       onDragLeave={() => dropEdge.set(null)}
       onDrop={(e) => {
+        if (props.disabled) return;
         const drag = reorderDragOf(e.value, props.group);
         const edge: DropEdge = e.y < e.height / 2 ? "before" : "after";
         dropEdge.set(null);

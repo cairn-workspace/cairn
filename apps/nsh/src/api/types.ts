@@ -328,6 +328,7 @@ export interface CairnBootstrap {
     presets?: unknown[];
     providers?: CairnProvider[];
     providerOrder?: string[] | null;
+    order?: string[] | null;
   } | null;
   providerOrder?: string[] | null;
   modelSources?: {

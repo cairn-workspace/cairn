@@ -8,6 +8,7 @@ import {
   accountsOnHosts,
   accountTrouble,
   accountVendorOf,
+  connectedAccountsOnHosts,
   quotaLines,
   sourceOfVendor,
 } from "../lib/accounts";
@@ -18,6 +19,7 @@ import {
   pickFallbackAvailableModel,
   projectsWithModelOverride,
 } from "../lib/model-settings";
+import { buildProviderOrderPayload, sortByProviderOrder } from "../lib/provider-order";
 import {
   beginAccountLogin,
   bootstrapData,
@@ -46,7 +48,7 @@ import { ConnectionTest } from "../ui/connection-test";
 import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
-import { FILL, ELEVATION } from "../ui/surface-tokens";
+import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
 import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
@@ -66,6 +68,13 @@ interface Source extends Offer {
 
 const sources = computed<Source[]>(() => {
   const byKey = new Map<string, Source>();
+  const hosts = accountHosts();
+  const configuredProviders = bootstrapData()?.providers?.providers ?? [];
+  const configuredProviderKeys = new Set<string>();
+  for (const provider of configuredProviders) {
+    if (provider.providerId) configuredProviderKeys.add(provider.providerId);
+    if (provider.id) configuredProviderKeys.add(provider.id);
+  }
   const sourceOf = (key: string, label: string) => {
     const vendor = accountVendorOf(key);
     const made: Source = byKey.get(key) ?? { key, label, vendor, models: [], offers: [] };
@@ -75,36 +84,36 @@ const sources = computed<Source[]>(() => {
   for (const group of modelCatalog()) {
     if (group.key === "favorites" || group.key === "auto") continue;
     if (group.runnable === false || group.models.length === 0) continue;
-    const label = providerName(group.key, group.label);
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
+    const vendor = accountVendorOf(key);
+    if (
+      vendor &&
+      !configuredProviderKeys.has(group.key) &&
+      accountsOnHosts(hosts, vendor).length > 0 &&
+      connectedAccountsOnHosts(hosts, vendor).length === 0
+    ) {
+      continue;
+    }
+    const label = providerName(group.key, group.label);
     const source = sourceOf(key, key === group.key ? label : providerName(key));
     source.offers.push({ key: group.key, label, models: group.models });
     source.models.push(...group.models);
   }
   for (const vendor of ACCOUNT_VENDORS) {
-    if (accountsOnHosts(accountHosts(), vendor).length === 0) continue;
+    if (connectedAccountsOnHosts(hosts, vendor).length === 0) continue;
     if (![...byKey.values()].some((s) => s.vendor === vendor)) {
       sourceOf(sourceOfVendor(vendor), providerName(vendor));
     }
   }
   const listed = [...byKey.values()];
+  const defaultOrdered = [...listed.filter((s) => s.vendor), ...listed.filter((s) => !s.vendor)];
   const savedOrder =
     providerOrderOverride() ??
     bootstrapData()?.providerOrder ??
     bootstrapData()?.providers?.providerOrder ??
+    bootstrapData()?.providers?.order ??
     [];
-  if (savedOrder.length > 0) {
-    const rank = new Map(savedOrder.map((k, idx) => [k, idx]));
-    return [...listed].sort((a, b) => {
-      const ra = rank.get(a.key);
-      const rb = rank.get(b.key);
-      if (ra !== undefined || rb !== undefined) {
-        return (ra ?? Number.MAX_SAFE_INTEGER) - (rb ?? Number.MAX_SAFE_INTEGER);
-      }
-      return Number(Boolean(b.vendor)) - Number(Boolean(a.vendor));
-    });
-  }
-  return [...listed.filter((s) => s.vendor), ...listed.filter((s) => !s.vendor)];
+  return sortByProviderOrder(defaultOrdered, (s) => s, savedOrder, configuredProviders);
 });
 
 type Route = { provider: string; modelId: string; level: string | null };
@@ -697,61 +706,111 @@ export function ModelsSection() {
           class="flex-row overflow-hidden rounded-[16px] bg-card"
           style={{ height: 460, borderCurve: "continuous" }}
         >
-          <View class="w-[188px] shrink-0 border-r-[0.5px] border-hairline p-2 gap-1.5">
-            <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
-              <Each of={shown()} key={(s) => s.key}>
-                {(s) => (
-                  <SourceRow
-                    source={s()}
-                    active={current()?.key === s().key}
-                    canReorder={canReorderProviders()}
-                    onPick={() => picked.set(s().key)}
-                    onReorder={(draggedId, targetId, edge) => {
-                      const next = reorderIds(
-                        sources().map((item) => item.key),
-                        draggedId,
-                        targetId,
-                        edge,
-                      );
-                      void reorderProviders(next);
-                    }}
-                  />
+          <If when={sources().length === 0}>
+            <View testID="models-empty-sources" class="flex-1 items-center justify-center px-8 py-10">
+              <If when={!filter()}>
+                <View class="w-full max-w-[340px] items-center gap-3">
+                  <View
+                    class="h-11 w-11 items-center justify-center rounded-[12px] border border-foreground/[0.10] bg-foreground/[0.045]"
+                    style={{ borderCurve: "continuous" }}
+                  >
+                    <Icon name="layers" size={20} tone="muted" />
+                  </View>
+                  <View class="items-center gap-1">
+                    <Text class="text-center text-[14px] font-medium text-foreground">
+                      还没有接入模型服务商
+                    </Text>
+                    <Text class="text-center text-[12.5px] leading-[18px] text-muted-foreground">
+                      接入订阅账号、API Key 或本地模型后即可开始对话
+                    </Text>
+                  </View>
+                  <Button
+                    testID="provider-add"
+                    onPress={() => adding.set(true)}
+                    style={{ borderCurve: "continuous" }}
+                    class={`mt-1 h-8 flex-row items-center justify-center gap-1.5 rounded-[8px] px-3.5 ${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`}
+                  >
+                    <Icon name="plus" size={16} tone="primary-fg" />
+                    <Text class="text-[13px] font-medium text-primary-foreground">添加服务商</Text>
+                  </Button>
+                  <View testID="models-empty-import-slot" class="mt-0.5 min-h-[20px] w-full items-center justify-center" />
+                </View>
+              </If>
+              <If when={Boolean(filter())}>
+                <EmptyLine text="没有匹配的模型或服务商" align="center" />
+              </If>
+            </View>
+          </If>
+          <If when={sources().length > 0}>
+            <View class="w-[188px] shrink-0 border-r border-foreground/[0.10] p-2 gap-2">
+              <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
+                <Each of={shown()} key={(s) => s.key}>
+                  {(s) => (
+                    <SourceRow
+                      source={s()}
+                      active={current()?.key === s().key}
+                      canReorder={canReorderProviders()}
+                      onPick={() => picked.set(s().key)}
+                      onReorder={(draggedId, targetId, edge) => {
+                        if (!canReorderProviders()) return;
+                        const currentSources = sources();
+                        const nextKeys = reorderIds(
+                          currentSources.map((item) => item.key),
+                          draggedId,
+                          targetId,
+                          edge,
+                        );
+                        const byKey = new Map(currentSources.map((item) => [item.key, item]));
+                        const configured = bootstrapData()?.providers?.providers ?? [];
+                        const nextOrder = buildProviderOrderPayload(
+                          nextKeys.flatMap((key) => {
+                            const item = byKey.get(key);
+                            return item ? [item] : [];
+                          }),
+                          configured,
+                        );
+                        void reorderProviders(nextOrder);
+                      }}
+                    />
+                  )}
+                </Each>
+              </AppScroll>
+              <View class="shrink-0 border-t border-foreground/[0.10] pt-2">
+                <Button
+                  testID="provider-add"
+                  onPress={() => adding.set(true)}
+                  style={{ borderCurve: "continuous" }}
+                  class={`h-8 w-full flex-row items-center justify-center gap-1.5 rounded-[8px] border border-foreground/[0.10] bg-foreground/[0.045] px-2.5 ${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`}
+                >
+                  <Icon name="plus" size={16} tone="fg" />
+                  <Text class="text-[13px] text-foreground">添加服务商…</Text>
+                </Button>
+              </View>
+            </View>
+            <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
+              <If when={!current()}>
+                <EmptyLine
+                  testID="models-empty-sources"
+                  text="没有匹配的模型或服务商"
+                  align="center"
+                  class="py-8"
+                />
+              </If>
+              <If when={current()?.vendor}>{(vendor) => <VendorAccounts vendor={vendor()} />}</If>
+              <If when={current()}>
+                {(source) => (
+                  <>
+                    <If when={source().offers.length === 0}>
+                      <EmptyLine testID="models-empty-offers" text="还没有可用的模型" />
+                    </If>
+                    <Each of={source().offers} key={(o) => o.key}>
+                      {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}
+                    </Each>
+                  </>
                 )}
-              </Each>
+              </If>
             </AppScroll>
-            <Button
-              testID="provider-add"
-              onPress={() => adding.set(true)}
-              style={{ borderCurve: "continuous" }}
-              class="h-8 shrink-0 flex-row items-center gap-2 rounded-[8px] border-t-[0.5px] border-hairline/70 px-2.5 pt-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-            >
-              <Icon name="plus" size={16} tone="muted" />
-              <Text class="text-[13px] text-foreground">添加服务商…</Text>
-            </Button>
-          </View>
-          <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
-            <If when={!current()}>
-              <EmptyLine
-                testID="models-empty-sources"
-                text={filter() ? "没有匹配的模型或服务商" : "还没有服务商，先添加一个"}
-                align="center"
-                class="py-8"
-              />
-            </If>
-            <If when={current()?.vendor}>{(vendor) => <VendorAccounts vendor={vendor()} />}</If>
-            <If when={current()}>
-              {(source) => (
-                <>
-                  <If when={source().offers.length === 0}>
-                    <EmptyLine testID="models-empty-offers" text="还没有可用的模型" />
-                  </If>
-                  <Each of={source().offers} key={(o) => o.key}>
-                    {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}
-                  </Each>
-                </>
-              )}
-            </If>
-          </AppScroll>
+          </If>
         </View>
       </View>
       <AutomaticSwitching />
