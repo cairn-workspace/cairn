@@ -177,11 +177,10 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       classes={{
         content: "p-0 text-read leading-[22px] text-foreground",
         placeholder: "text-muted-foreground/70",
-        orderedMarker: "text-read leading-[22px] text-muted-foreground",
+        orderedMarker: "font-mono tabular-nums text-read leading-[22px] text-muted-foreground",
         bulletMarker: "text-read leading-[22px] text-muted-foreground",
         nodes: { paragraph: "my-0", orderedList: LIST_CLASS, bulletList: LIST_CLASS, listItem: "my-0" },
       }}
-      styles={{ orderedMarker: { fontVariant: ["tabular-nums"] } }}
     />
   );
 }

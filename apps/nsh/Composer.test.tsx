@@ -10,9 +10,9 @@ const RECORDS = {
   latestGlobalSeq: 1,
 };
 
-async function start(size: { width?: number; running?: boolean; reply?: string } = {}) {
+async function start(size: { width?: number; running?: boolean; reply?: string; prelude?: ReturnType<typeof say>[] } = {}) {
   const running = size.running ?? true;
-  let talk = [say("u1", "user", "先看看付款页", 1), say("a1", "assistant", size.reply ?? "正在看。", 2)];
+  let talk = [...(size.prelude ?? [say("u1", "user", "先看看付款页", 1)]), say("a1", "assistant", size.reply ?? "正在看。", 2)];
   let pending: { messageId: string; state: string }[] = [];
   let queuedInputs: { clientMessageId: string; text: string; at: number }[] = [];
   const calls: { what: string; body: Record<string, unknown> }[] = [];
@@ -160,26 +160,49 @@ test("a task queues and sends now the same way", async () => {
   expect(app.shows("再补一条测试")).toBe(true);
 });
 
-test("selection comment reuses the bottom pill height, button geometry, multiline growth, and Escape dismiss", async () => {
+test("selection comment grows upward from a fixed bottom anchor with zero send-button shift and no empty bottom row", async () => {
   const reply = "这是一段可以被选中的助手回复文字，它写得足够长，会一直排到这一行的中间，好让拖动从文字上开始而不是空白处";
-  const { app } = await start({ running: false, reply });
+  const prelude = [
+    say("u0", "user", "第一条历史消息用来把选区推到窗口中间", 1),
+    say("a0", "assistant", "好的，这里保留足够多的上方空间，确保选区提问框在多行输入时可以完整向上生长而不顶到窗口边缘。", 2),
+    say("u1", "user", "继续解释", 3),
+  ];
+  const { app } = await start({ running: false, reply, prelude });
   await app.waitFor(`text:${reply}`);
   await app.waitUntil(() => height(app, "composer-bar") === 36);
   await app.drag(`text:${reply}`, { x: 80 });
   await app.waitFor("selection-comment-input");
   const bar = app.layout("composer-bar")!;
-  const box = app.layout("selection-comment")!;
-  const send = app.layout("selection-comment-send")!;
-  expect(box.height).toBe(36);
-  expect(box.height).toBe(bar.height);
-  expect(send.width).toBe(28);
-  expect(send.height).toBe(28);
-  expect(Math.abs(box.x + box.width - (send.x + send.width) - 4)).toBeLessThanOrEqual(1);
-  expect(Math.abs(send.y - box.y - 4)).toBeLessThanOrEqual(1);
-  await app.type("selection-comment-input", "第一行");
+  await app.type("selection-comment-input", "测试");
+  const b1 = app.layout("selection-comment")!;
+  const s1 = app.layout("selection-comment-send")!;
+  expect(b1.height).toBe(36);
+  expect(b1.height).toBe(bar.height);
+  expect(s1.width).toBe(28);
+  expect(s1.height).toBe(28);
+  expect(Math.abs(b1.x + b1.width - (s1.x + s1.width) - 4)).toBeLessThanOrEqual(1);
+  expect(Math.abs(s1.y - b1.y - 4)).toBeLessThanOrEqual(1);
+
   await app.keyboard.press("shift+enter");
-  await app.type("selection-comment-input", "第二行");
-  await app.waitUntil(() => height(app, "selection-comment") > 60);
+  await app.type("selection-comment-input", "测试");
+  await app.waitUntil(() => height(app, "selection-comment") > b1.height);
+  const b2 = app.layout("selection-comment")!;
+  const s2 = app.layout("selection-comment-send")!;
+  expect(b2.height - b1.height).toBeLessThanOrEqual(24);
+  expect(Math.abs(b2.y + b2.height - (b1.y + b1.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(s2.y - s1.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(s2.x - s1.x)).toBeLessThanOrEqual(1);
+
+  await app.keyboard.press("shift+enter");
+  await app.type("selection-comment-input", "测试");
+  await app.waitUntil(() => height(app, "selection-comment") > b2.height);
+  const b3 = app.layout("selection-comment")!;
+  const s3 = app.layout("selection-comment-send")!;
+  expect(b3.height - b2.height).toBeLessThanOrEqual(24);
+  expect(Math.abs(b3.y + b3.height - (b1.y + b1.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(s3.y - s1.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(s3.x - s1.x)).toBeLessThanOrEqual(1);
+
   await app.clear("selection-comment-input");
   await app.waitUntil(() => height(app, "selection-comment") === 36);
   await app.keyboard.press("escape");

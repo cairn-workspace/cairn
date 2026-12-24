@@ -76,6 +76,7 @@ function TraceDisclosure(props: {
 }
 
 const ROW_LABEL = "text-read text-muted-foreground transition-colors duration-150 group-hover:text-foreground";
+const TURN_LABEL = "text-read text-muted-foreground/75 transition-colors duration-150 group-hover:text-foreground";
 
 function ThoughtRow(props: { step: WorkStep }) {
   const open = signal(false);
@@ -403,7 +404,7 @@ export function WorkTraceDisclosure(props: {
             </View>
           }
         >
-          <Text class={ROW_LABEL}>{title()}</Text>
+          <Text class={TURN_LABEL}>{title()}</Text>
         </TraceDisclosure>
       </View>
     </If>

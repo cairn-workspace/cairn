@@ -412,3 +412,21 @@ test('apps/nsh/src/api/types.ts imports shared record contracts instead of hand-
     );
   }
 });
+
+test('ordered list markers use monospace tabular figures', () => {
+  const editor = readFileSync(join(APP, 'src/ui/composer-editor.tsx'), 'utf8');
+  assert.match(editor, /orderedMarker:\s*"[^"]*\bfont-mono\b[^"]*\btabular-nums\b/);
+});
+
+test('question receipt and work trace turn title keep the 3-tier contrast hierarchy', () => {
+  const question = readFileSync(join(APP, 'src/components/QuestionPanel.tsx'), 'utf8');
+  const trace = readFileSync(join(APP, 'src/components/WorkTrace.tsx'), 'utf8');
+  assert.match(
+    question,
+    /testID="question-receipt-icon"[^>]*\bopacity-70\b[\s\S]*?<Icon name="help" size=\{16\} tone="fg"/,
+  );
+  assert.match(question, /text-read leading-\[23px\] text-foreground\/70/);
+  assert.match(question, /function Outcome[\s\S]*?text-muted-foreground\/75/);
+  assert.match(trace, /const TURN_LABEL = "[^"]*\btext-muted-foreground\/75\b/);
+  assert.match(trace, /<Text class=\{TURN_LABEL\}>\{title\(\)\}<\/Text>/);
+});

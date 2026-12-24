@@ -1,11 +1,10 @@
 import { type Bounds, cleanup, Clipboard, effect, type JSX, keymap, Overlay, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button, type RichEditorPastedFiles } from "nsh/base";
 import { anchorWithin } from "../lib/anchor-within";
-import { animateLayout } from "../lib/animate-layout";
-import { type ComposerShape, type Overflow, textUnits } from "../lib/composer-shape";
+import type { ComposerShape } from "../lib/composer-shape";
 import { attachmentsOf, uploadPastedFiles } from "../store/app-store";
 import { dimmedBehind } from "../ui/app-focus";
-import { ComposerEditor, type ComposerEditorSession, createComposerEditor, EDITOR_LINE_PX } from "../ui/composer-editor";
+import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { mentionIcon } from "../ui/mention-icon";
@@ -252,29 +251,11 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
 export function SelectionComment(props: { desk: ComposerDesk; area: { left: number; width: number } }) {
   const desk = props.desk;
   const target = signal<Quote | null>(null);
-  const shape = signal<ComposerShape>("pill");
   const buttonsWidth = signal(28);
-  let overflow: Overflow | null = null;
   const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
-  const currentSlot = () => {
-    const about = untracked(target);
-    const width = about?.pageBounds ? placed(about.pageBounds).width : 400;
-    return Math.max(1, width - EDGE.left - EDGE.right - BOX.textInset - TEXT_GAP.right - untracked(buttonsWidth));
-  };
-  const settle = (words: string) => {
-    let next: ComposerShape = "pill";
-    if (words.includes("\n")) next = "box";
-    else if (overflow && words !== "") {
-      const fits = (overflow.units * currentSlot()) / overflow.slot - 2;
-      next = textUnits(words) < fits ? "pill" : "box";
-    }
-    if (next === untracked(shape)) return;
-    animateLayout();
-    shape.set(next);
-  };
   const commentEditor = createComposerEditor({
     onSubmit: () => void send(),
-    onUserChange: settle,
+    onUserChange: () => {},
     mentionIcon,
   });
   const note = commentEditor.text;
@@ -303,15 +284,7 @@ export function SelectionComment(props: { desk: ComposerDesk; area: { left: numb
 
   const close = () => {
     commentEditor.setText("");
-    overflow = null;
-    shape.set("pill");
     target.set(null);
-  };
-  const contentGrew = (height: number) => {
-    const words = untracked(note);
-    if (untracked(shape) !== "pill" || height <= EDITOR_LINE_PX || words === "") return;
-    overflow = { units: textUnits(words), slot: currentSlot() };
-    settle(words);
   };
   const send = async () => {
     const about = target();
@@ -330,11 +303,11 @@ export function SelectionComment(props: { desk: ComposerDesk; area: { left: numb
             testID={`${desk.prefix}selection-comment`}
             inputTestID={`${desk.prefix}selection-comment-input`}
             width={placed(about().pageBounds!).width}
-            shape={shape()}
+            shape="pill"
             editor={commentEditor}
             placeholder="针对这段话提问"
             autoFocus
-            onHeight={contentGrew}
+            onHeight={() => {}}
             trailingWidth={buttonsWidth()}
             onButtonsWidth={(w) => buttonsWidth.set(w)}
             trailing={

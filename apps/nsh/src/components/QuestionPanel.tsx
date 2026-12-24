@@ -213,7 +213,7 @@ export function QuestionInConversation(props: { card: QuestionCard }) {
   return (
     <View testID={`question-receipt-${props.card.requestId}`} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
-        {(question, index) => <QuestionLine question={question().question} outcome={outcomeOf(props.card, index())} answered={props.card.status === "answered"} />}
+        {(question, index) => <QuestionLine question={question().question} outcome={outcomeOf(props.card, index())} />}
       </Each>
     </View>
   );
@@ -225,23 +225,23 @@ function outcomeOf(card: QuestionCard, index: number): string {
   return card.replaced ? "已换成新的确认" : "没有回答";
 }
 
-function QuestionLine(props: { question: string; outcome: string; answered: boolean }) {
+function QuestionLine(props: { question: string; outcome: string }) {
   return (
     <View class="flex-row items-start gap-2">
-      <View testID="question-receipt-icon" class="mt-[3.5px] shrink-0">
-        <Icon name="help" size={16} tone="muted" />
+      <View testID="question-receipt-icon" class="mt-[3.5px] shrink-0 opacity-70">
+        <Icon name="help" size={16} tone="fg" />
       </View>
-      <Text class="min-w-0 shrink text-read leading-[23px] text-foreground">{withLatinSpaces(props.question)}</Text>
-      <Outcome text={props.outcome} answered={props.answered} />
+      <Text class="min-w-0 shrink text-read leading-[23px] text-foreground/70">{withLatinSpaces(props.question)}</Text>
+      <Outcome text={props.outcome} />
     </View>
   );
 }
 
-function Outcome(props: { text: string; answered: boolean }) {
+function Outcome(props: { text: string }) {
   const arrive = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: SETTLE_MS, easing: "easeOut" } });
   return (
     <View class="max-w-[50%] shrink-0" style={{ opacity: arrive.opacity }}>
-      <Text class={`text-read leading-[23px] ${props.answered ? "text-muted-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
+      <Text class="text-read leading-[23px] text-muted-foreground/75">{props.text}</Text>
     </View>
   );
 }
