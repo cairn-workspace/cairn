@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { HostToolDefinition } from '@cairn/oar-runtime';
 import {
   AGENT_BROWSER_OWNER_CONTROL_REFUSED,
@@ -38,7 +39,7 @@ const DESCRIPTIONS: Record<BrowserToolName, string> = {
   browser_snapshot:
     'Read the current page as an accessibility tree followed by page text. Use it before acting; pass a selector or @ref to read one section in full.',
   browser_act:
-    'Perform ordered page actions such as click, fill, type, press, hover, select and scroll using fresh refs from browser_snapshot.',
+    'Perform ordered page actions such as click, fill, type, press, hover, select, scroll, upload and download using fresh refs from browser_snapshot.',
 };
 
 export type MachineToolResolution = AgentBrowserResolution;
@@ -66,9 +67,13 @@ export interface MachineToolService {
   call(
     name: string,
     args: Record<string, unknown>,
-    ctx: { scopeKey: string; signal: AbortSignal },
+    ctx: { scopeKey: string; signal: AbortSignal; workspaceDir?: string },
   ): Promise<MachineToolOutcome>;
-  hostTools(ctx: { scopeKey: string; signal: AbortSignal }): HostToolDefinition[];
+  hostTools(ctx: {
+    scopeKey: string;
+    signal: AbortSignal;
+    workspaceDir?: string;
+  }): HostToolDefinition[];
   setOwnerControlProbe(probe: () => boolean): void;
   startProvisioning?(options?: MachineToolProvisionStartOptions): void;
   retryProvisioning?(): void;
@@ -209,7 +214,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
   const call = async (
     name: string,
     args: Record<string, unknown>,
-    ctx: { scopeKey: string; signal: AbortSignal },
+    ctx: { scopeKey: string; signal: AbortSignal; workspaceDir?: string },
   ): Promise<MachineToolOutcome> => {
     const isBrowser = MACHINE_BROWSER_TOOLS.includes(name as BrowserToolName);
     const isCua = !isBrowser && isCuaDriverToolName(name);
@@ -240,6 +245,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
           deadlineAt: Date.now() + MACHINE_TOOL_TIMEOUT_MS,
           session: agentBrowserScopeOfScreen(ctx.scopeKey),
           cairnOrigins: [options.serverUrl],
+          ...(ctx.workspaceDir !== undefined ? { workspaceDir: ctx.workspaceDir } : {}),
         });
         if (name === 'browser_navigate') reportChange?.();
         return { ok: true, text: fenceMachineToolText(name, result.text) };
@@ -278,6 +284,9 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
         {
           scopeKey: ctx.scopeKey,
           signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(MACHINE_TOOL_TIMEOUT_MS)]),
+          ...(options.cairnHome !== undefined
+            ? { recordingsRoot: join(options.cairnHome, 'recordings') }
+            : {}),
         },
       );
       return { ok: true, text: fenceMachineToolText(name, text) };

@@ -64,6 +64,8 @@ describe('machine tool service (agent-browser + cua-driver unified tools)', () =
         'run_script',
         'verify_state',
         'get_cursor_position',
+        'start_recording',
+        'stop_recording',
       ]),
     );
     expect(names).not.toContain('bring_to_front');

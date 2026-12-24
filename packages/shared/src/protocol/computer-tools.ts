@@ -57,9 +57,11 @@ export function computerRemoteTools(
             obj(
               {
                 kind: str(
-                  'One of click, fill, type, press, hover, select, check, uncheck, scrollintoview, submit_secret.',
+                  'One of click, fill, type, press, hover, select, check, uncheck, scrollintoview, upload, download, submit_secret.',
                 ),
-                ref: str('Interactive ref from browser_snapshot, for example @e1.'),
+                ref: str(
+                  'Interactive ref from browser_snapshot, for example @e1 (or a CSS selector for upload).',
+                ),
                 text: str('Text for fill, type, press or select.'),
                 secret: str(
                   'Team secret name (from secrets) for submit_secret; resolved on the server without exposing the plaintext value.',
@@ -67,7 +69,11 @@ export function computerRemoteTools(
                 origin: str(
                   'Optional expected page origin (https://host or loopback http://host:port) for submit_secret.',
                 ),
-                paths: arr({ type: 'string' }, 'File paths for upload actions when supported.'),
+                paths: arr(
+                  { type: 'string' },
+                  'File paths for upload actions (only from the task workspace, Downloads, Desktop, Documents, or temporary folder; never hidden files or symlinks outside those folders).',
+                ),
+                fileName: str('File name for download actions (saved in the download folder).'),
               },
               ['kind'],
             ),

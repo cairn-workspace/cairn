@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { isRecord } from '@cairn/shared';
 import {
   BACKGROUND_ENFORCED_TOOLS,
@@ -105,6 +107,8 @@ export function prepareCuaToolArguments(
     readonly platform: NodeJS.Platform;
     readonly allowDesktopScope?: boolean;
     readonly remoteSchema?: RemoteSchemaInfo;
+    readonly recordingsRoot?: string;
+    readonly now?: () => number;
   },
 ): Record<string, unknown> {
   if (options.allowDesktopScope !== true && FORBIDDEN_TOOLS.includes(toolName)) {
@@ -148,6 +152,12 @@ export function prepareCuaToolArguments(
 
   if (toolName === 'get_window_state' && next.include_screenshot === undefined) {
     next.include_screenshot = false;
+  }
+
+  if (toolName === 'start_recording') {
+    const baseDir = options.recordingsRoot ?? join(tmpdir(), 'cairn-recordings');
+    const stamp = (options.now ?? Date.now)();
+    next.output_dir = join(baseDir, `${String(next.session)}-${stamp}`);
   }
 
   const schema = options.remoteSchema;

@@ -372,6 +372,43 @@ export const CUA_DRIVER_TOOL_SPECS: readonly CuaDriverToolSpec[] = [
       },
     },
   },
+  {
+    name: 'start_recording',
+    description:
+      'Start desktop trajectory recording for this session into a runner-chosen folder. Pass record_video: true to also record the main display to recording.mp4.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        record_video: {
+          type: 'boolean',
+          description:
+            'Capture the main display to recording.mp4 in addition to per-turn screenshots and state (default false).',
+        },
+        include_accessibility_tree: {
+          type: 'boolean',
+          description: 'Capture before/after accessibility trees per turn (default true).',
+        },
+        state_timeout_ms: {
+          type: 'integer',
+          minimum: 100,
+          maximum: 120000,
+          description: 'Per-turn accessibility walk timeout in milliseconds (default 1000).',
+        },
+        session: { type: 'string', description: 'Optional session label.' },
+      },
+    },
+  },
+  {
+    name: 'stop_recording',
+    description:
+      'Stop the active desktop trajectory recording and finalize the video file if video recording was enabled.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        session: { type: 'string', description: 'Optional session label.' },
+      },
+    },
+  },
 ];
 
 export const BACKGROUND_ENFORCED_TOOLS: readonly string[] = [
