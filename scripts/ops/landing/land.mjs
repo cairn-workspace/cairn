@@ -14,6 +14,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { evaluateIssueReference } from '../../gates/issue-ref-gate.mjs';
+import { formatPostLandDiskHint, pruneCargoBuildDir } from '../dev-disk-gc.mjs';
 import { scanBranch } from '../security/secret-scan.mjs';
 
 export const DEFAULT_POLL_SECONDS = 15;
@@ -371,5 +372,17 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   console.log(
     `[land] landed ${head.slice(0, 9)} on main as ${outcome.mainSha} (pull request #${outcome.number})`,
   );
+  try {
+    const cargoResult = pruneCargoBuildDir();
+    const currentWorktreePath = git(['rev-parse', '--show-toplevel']);
+    const mainWorktreePath = dirname(resolve(git(['rev-parse', '--git-common-dir'])));
+    for (const line of formatPostLandDiskHint({
+      cargoResult,
+      currentWorktreePath,
+      mainWorktreePath,
+    })) {
+      console.log(line);
+    }
+  } catch {}
   process.exit(0);
 }
