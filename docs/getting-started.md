@@ -14,7 +14,7 @@ Install Cairn for me on this computer:
 
 ## Cairn for Mac
 
-Fastest terminal install (verifies SHA-256, clears quarantine with `xattr -cr`, and avoids the Gatekeeper popup):
+Recommended terminal install (verifies SHA-256, clears quarantine with `xattr -cr`, and avoids the Gatekeeper popup):
 
 ```sh
 curl -fsSL https://cairne.org/install.sh | sh
@@ -32,7 +32,7 @@ The app runs the server and a Runner on this Mac, approves that Runner and signs
 
 ## Cairn for Windows
 
-Fastest PowerShell install (PowerShell 5.1+ / 7+; verifies SHA-256, extracts to `%LOCALAPPDATA%\Cairn`, and creates a Start Menu shortcut):
+Recommended PowerShell install (PowerShell 5.1+ / 7+; verifies SHA-256, extracts to `%LOCALAPPDATA%\Cairn`, and creates a Start Menu shortcut):
 
 ```powershell
 irm https://cairne.org/install.ps1 | iex

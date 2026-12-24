@@ -63,7 +63,7 @@ Cairn 让你把已有的电脑（Mac、Windows 或 Linux 服务器）和已有�
 
 ## 快速开始
 
-### 让 Agent 帮你安装（最快）
+### 让 Agent 帮你安装（推荐）
 
 把下面这句话直接发给 Claude Code、Codex、Cursor 或 Antigravity：
 

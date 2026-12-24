@@ -63,7 +63,7 @@ Cairn coordinates your coding agents across the hardware and AI subscriptions yo
 
 ## Quick Start
 
-### Let Your Agent Install It (Fastest)
+### Let Your Agent Install It (Recommended)
 
 Paste this into Claude Code, Codex, Cursor, or Antigravity:
 
