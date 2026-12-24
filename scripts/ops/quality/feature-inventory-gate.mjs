@@ -133,7 +133,7 @@ export function deriveCodeInventory(repoRoot) {
     const content = fs.readFileSync(streamRecordPath, 'utf8');
     const runtimeArrays = extractBalancedArrayAfterIdentifier(
       content,
-      /(?:export\s+)?const\s+(?:HARNESS_RUNTIMES|harnessRuntimeSchema)\b[^=;]*=/g,
+      /(?:export\s+)?const\s+(?:MANAGED_HARNESS_RUNTIMES|HARNESS_RUNTIMES|harnessRuntimeSchema)\b[^=;]*=\s*(?:z\.enum\(\s*)?(?=\[)/g,
     );
     for (const block of runtimeArrays) {
       for (const literal of extractStringLiterals(block)) {
