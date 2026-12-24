@@ -48,6 +48,7 @@ const SCHEMA_TABLES = [
   'tool_result',
   'runner_bootstrap_job',
   'account_sync',
+  'automation_delivery_log',
   'automation_run',
   'memory_fts_meta',
   'oar_session_followup',

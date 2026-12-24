@@ -64,6 +64,13 @@ import {
   zodQuery,
 } from '../helpers.js';
 
+const scheduleLogQuerySchema = z.object({
+  projectId: z.string().optional(),
+  status: eventDeliveryStatusSchema.optional(),
+  source: eventTriggerSourceSchema.optional(),
+  limit: integerQuery({ min: 1, max: 200 }),
+});
+
 export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
 
@@ -87,53 +94,31 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       return c.json(listSchedules(svc, teamId));
     })
 
-    .get(
-      '/api/schedules/deliveries',
-      zodQuery(
-        z.object({
-          projectId: z.string().optional(),
-          status: eventDeliveryStatusSchema.optional(),
-          source: eventTriggerSourceSchema.optional(),
-          limit: integerQuery({ min: 1, max: 200 }),
+    .get('/api/schedules/deliveries', zodQuery(scheduleLogQuerySchema), (c) => {
+      const q = c.req.valid('query');
+      return c.json(
+        listEventDeliveryLogs(ctx.db, {
+          teamId: ctx.team.id,
+          projectId: q.projectId,
+          status: q.status,
+          source: q.source,
+          limit: optionalNumber(q.limit) ?? 50,
         }),
-      ),
-      (c) => {
-        const q = c.req.valid('query');
-        return c.json(
-          listEventDeliveryLogs(ctx.db, {
-            teamId: ctx.team.id,
-            projectId: q.projectId,
-            status: q.status,
-            source: q.source,
-            limit: optionalNumber(q.limit) ?? 50,
-          }),
-        );
-      },
-    )
+      );
+    })
 
-    .get(
-      '/api/schedules/activity',
-      zodQuery(
-        z.object({
-          projectId: z.string().optional(),
-          status: eventDeliveryStatusSchema.optional(),
-          source: eventTriggerSourceSchema.optional(),
-          limit: integerQuery({ min: 1, max: 200 }),
+    .get('/api/schedules/activity', zodQuery(scheduleLogQuerySchema), (c) => {
+      const q = c.req.valid('query');
+      return c.json(
+        listTeamAutomationActivity(ctx.db, {
+          teamId: ctx.team.id,
+          projectId: q.projectId,
+          status: q.status,
+          source: q.source,
+          limit: optionalNumber(q.limit) ?? 50,
         }),
-      ),
-      (c) => {
-        const q = c.req.valid('query');
-        return c.json(
-          listTeamAutomationActivity(ctx.db, {
-            teamId: ctx.team.id,
-            projectId: q.projectId,
-            status: q.status,
-            source: q.source,
-            limit: optionalNumber(q.limit) ?? 50,
-          }),
-        );
-      },
-    )
+      );
+    })
 
     .post('/api/projects/:id/triggers/sync', (c) => {
       const result = syncProjectTriggersFromRepo(
