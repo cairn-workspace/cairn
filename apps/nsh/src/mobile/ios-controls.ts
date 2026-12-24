@@ -81,11 +81,6 @@ export interface IosControlBackendMap {
   useSystemMotion: boolean;
 }
 
-/**
- * Converts Cairn's imperative `openNativeMenu` items into declarative `UIMenu`
- * items for `nsh/base` `MenuButton` and `ContextMenu` on iOS, collapsing
- * redundant separators and preserving nested submenus.
- */
 export function toDeclarativeIosMenuItems(
   raw: readonly ImperativeMenuInput[],
 ): DeclarativeIosMenuItem[] {
@@ -127,11 +122,6 @@ export function toDeclarativeIosMenuItems(
   return out;
 }
 
-/**
- * Builds declarative `UIMenu` items for select controls (voice "install to",
- * task account primary/backup picker, model picker) so selects open from the
- * trigger button as a system bubble rather than a bottom sheet.
- */
 export function buildIosSelectMenuItems<T extends string>(input: {
   options: readonly IosSelectOption<T>[];
   selectedValue: T | null | undefined;
