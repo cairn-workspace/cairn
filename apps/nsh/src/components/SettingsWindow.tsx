@@ -125,7 +125,7 @@ import {
 import type { BadgeGlyph } from "../ui/badge-glyphs";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, HeaderSearch, RowMenuButton, SheetRow, ToggleSwitch, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../ui/settings-parts";
-import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { CreateProjectSheet } from "./CreateProjectSheet";
@@ -1410,8 +1410,8 @@ export function SettingsWindow() {
       title="Cairn 设置"
       defaultSize={{ width: 960, height: 720 }}
       minSize={{ width: 680, height: 460 }}
-      backdrop="sidebar"
-      titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
+      backdrop={platform.os === "macos" ? "sidebar" : "none"}
+      titleBar={desktopWindowTitleBar(platform.os)}
     >
       <TooltipZoom.Provider value={() => 1}>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
