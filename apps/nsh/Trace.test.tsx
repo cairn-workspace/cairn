@@ -191,8 +191,8 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2 分", "Worked for 2m"]);
   const step = (title: string) => ({ key: title, kind: "tool" as const, title, detail: "", status: "done", icon: "plug" as const });
   const mixed = [step("Run Command"), step("Call Helper"), step("ToolSearch")];
-  expect(groupTitle(mixed, false, "zh")).toBe("运行命令 · 调用助手 · ToolSearch（3）");
-  expect(groupTitle(mixed, false, "en")).toBe("Run Command · Call Helper · ToolSearch (3)");
+  expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、调用助手和ToolSearch");
+  expect(groupTitle(mixed, false, "en")).toBe("Run a command, call helper and ToolSearch");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
 });
 
@@ -229,7 +229,7 @@ test("every runtime's file tools name what they did and to which file", () => {
   expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
   expect(steps?.[1].detail).toBe("");
   expect(steps?.[2].input).toBe("notes.md\nhello");
-  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 · 编辑 · 写入 · 上传附件 · list_issues（6）");
+  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和list_issues");
 });
 
 test("a write cut short by the record limit still reads as a file, not as broken JSON", () => {

@@ -1,0 +1,218 @@
+import { expect, test } from "nsh/test";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../packages/shared/src/records/stream";
+import type { CairnMessage, OarStreamRecord } from "./src/api/types";
+import { isPureSystemNoise } from "./src/lib/format";
+import { placeReportedTasks, reportedBackHeading } from "./src/lib/reported-tasks";
+import { taskOriginConversation } from "./src/lib/task-origin";
+import { groupTitle, stepDuration } from "./src/lib/trace-text";
+import { groupOarRecords, taskCheckoutBranch, type WorkStep } from "./src/lib/work-trace";
+import { open } from "./test/open-app";
+
+const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "";
+
+async function maybeShoot(app: Awaited<ReturnType<typeof open>>, name: string) {
+  if (!shotDir) return;
+  await app.wait(300);
+  const picture = await app.window("main").screenshot(`${shotDir}/${name}.png`);
+  expect(picture.byteLength).toBeGreaterThan(1024);
+}
+
+const toolStep = (title: string, key: string): WorkStep => ({
+  key,
+  kind: "tool",
+  title,
+  detail: "",
+  status: "done",
+  icon: "plug",
+});
+
+test("mixed steps read as a sentence, toolSummary carries description + duration, and git receipt exposes checkout branch", () => {
+  const mixed = [
+    toolStep("Read", "r1"),
+    toolStep("Read", "r2"),
+    toolStep("Read", "r3"),
+    toolStep("Search Memory", "m1"),
+    toolStep("List Tasks", "l1"),
+  ];
+  expect(groupTitle(mixed, false, "en")).toBe("Read 3 files, search memory and list tasks");
+  expect(groupTitle(mixed, false, "zh")).toBe("读取 3 个文件、搜索记忆和列出任务");
+
+  const records: OarStreamRecord[] = [
+    { sessionId: "s1", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1000, kind: "user", payload: { text: "Check logs" } },
+    { sessionId: "s1", runEpoch: 1, oarSeq: 2, globalSeq: 2, at: 1500, kind: "thinking", payload: { text: "Inspecting workspace" } },
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 3,
+      globalSeq: 3,
+      at: 3000,
+      kind: "tool",
+      payload: { callId: "c1", tool: "bash", stage: "started", input: { command: "git status", toolSummary: "Check repository status" } },
+    },
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 4,
+      globalSeq: 4,
+      at: 5200,
+      kind: "tool",
+      payload: { callId: "c1", tool: "bash", stage: "ended", result: "ok", output: "clean" },
+    },
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 5,
+      globalSeq: 5,
+      at: 6000,
+      kind: "tool",
+      payload: {
+        type: GIT_RECEIPT_STREAM_TYPE,
+        name: "git_receipt",
+        stage: "ended",
+        result: "ok",
+        output: { branch: "feat/readable-work-log", headSha: "abcdef1", ahead: 1, files: ["apps/nsh/src/lib/trace-text.ts"], pushed: true, reason: null },
+      },
+    },
+  ];
+
+  const grouped = groupOarRecords(records, false);
+  const work = grouped.find((item) => item.kind === "work");
+  const thought = work?.steps?.find((step) => step.kind === "thinking");
+  const tool = work?.steps?.find((step) => step.kind === "tool");
+  expect(thought?.icon).toBe("sparkles");
+  expect(tool?.description).toBe("Check repository status");
+  expect(tool?.durationMs).toBe(2200);
+  expect(stepDuration(tool?.durationMs, "en")).toBe("2s");
+  expect(taskCheckoutBranch(records)).toBe("feat/readable-work-log");
+
+  const reportMessages: CairnMessage[] = [
+    { id: "m1", role: "user", content: "Start both tasks", createdAt: 1 },
+    { id: "r1", role: "system", content: { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "Fix parser", line: "All parser tests pass." }, createdAt: 2 },
+    { id: "r2", role: "system", content: { kind: "thread-report", todoId: "t2", phase: "review", seqNum: 2, title: "Update docs", line: "Draft ready for review." }, createdAt: 3 },
+    { id: "m2", role: "assistant", content: "Both tasks are back.", createdAt: 4 },
+  ];
+  expect(isPureSystemNoise(reportMessages[1])).toBe(false);
+  const placed = placeReportedTasks(reportMessages);
+  expect(placed.before.get("m2")?.length).toBe(2);
+  expect(reportedBackHeading(2, "en")).toBe("2 tasks reported back");
+
+  const origin = taskOriginConversation(
+    { id: "t1", title: "Fix parser", sourceRef: "chief:chief-1" },
+    {
+      teamId: "team-demo",
+      user: { id: "u1", name: "Alex", locale: "en" },
+      projects: [],
+      todos: [],
+      machines: [],
+      chiefThreads: [{ id: "chief-1", projectId: null, title: "Release Prep" }],
+      coordinatorChief: { threadId: "chief-1" },
+    },
+    "en",
+  );
+  expect(origin?.title).toBe("Release Prep");
+  expect(origin?.view).toEqual({ kind: "coordinator" });
+});
+
+test("conversation renders reported-back task cards and pressing opens the task with origin link, breadcrumb, checkout branch, and readable work log", async () => {
+  const oarRecords: OarStreamRecord[] = [
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1000, kind: "user", payload: { text: "Fix the parser edge cases" } },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 2, globalSeq: 2, at: 1200, kind: "thinking", payload: { text: "Checking parser rules" } },
+    {
+      sessionId: "oar-t1",
+      runEpoch: 1,
+      oarSeq: 3,
+      globalSeq: 3,
+      at: 2600,
+      kind: "tool",
+      payload: { callId: "c-read-1", tool: "read_file", stage: "started", input: { path: "src/a.ts", toolSummary: "Inspect parser grammar" } },
+    },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 4, globalSeq: 4, at: 4900, kind: "tool", payload: { callId: "c-read-1", tool: "read_file", stage: "ended", result: "ok", output: "ok" } },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 5, globalSeq: 5, at: 5000, kind: "tool", payload: { callId: "c-read-2", tool: "read_file", stage: "ended", result: "ok", input: { path: "src/b.ts" }, output: "ok" } },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 6, globalSeq: 6, at: 5100, kind: "tool", payload: { callId: "c-read-3", tool: "read_file", stage: "ended", result: "ok", input: { path: "src/c.ts" }, output: "ok" } },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 7, globalSeq: 7, at: 5200, kind: "tool", payload: { callId: "c-mem", tool: "memory_search", stage: "ended", result: "ok", input: { query: "parser" }, output: "found" } },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 8, globalSeq: 8, at: 5300, kind: "tool", payload: { callId: "c-list", tool: "list_tasks", stage: "ended", result: "ok", input: {}, output: "[]" } },
+    {
+      sessionId: "oar-t1",
+      runEpoch: 1,
+      oarSeq: 9,
+      globalSeq: 9,
+      at: 5400,
+      kind: "tool",
+      payload: {
+        type: GIT_RECEIPT_STREAM_TYPE,
+        name: "git_receipt",
+        stage: "ended",
+        result: "ok",
+        output: { branch: "feat/parser-edge-cases", headSha: "1234567", ahead: 1, files: ["src/a.ts"], pushed: true, reason: null },
+      },
+    },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 10, globalSeq: 10, at: 6000, kind: "assistant", payload: { text: "All parser tests pass." } },
+  ];
+
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: { "cairn.onboarded.v1": "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "en" },
+          projects: [{ id: "p1", name: "cairn" }],
+          todos: [
+            { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:chief-1" },
+            { id: "t2", title: "Update docs", projectId: "p1", phase: "review", oarSessionId: "oar-t2", sourceRef: "chief:chief-1" },
+          ],
+          machines: [],
+          chiefThreads: [{ id: "chief-1", projectId: null, title: "Release Prep" }],
+          coordinatorChief: { threadId: "chief-1" },
+        },
+      },
+      "GET *conversations/chief-1/messages*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "m-user", role: "user", content: "Run both tasks", createdAt: 1 },
+            { id: "rep-1", role: "system", content: { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "Fix parser", line: "All parser tests pass." }, createdAt: 2 },
+            { id: "rep-2", role: "system", content: { kind: "thread-report", todoId: "t2", phase: "review", seqNum: 2, title: "Update docs", line: "Draft ready for review." }, createdAt: 3 },
+            { id: "m-reply", role: "assistant", content: "Both tasks reported back.", createdAt: 4 },
+          ],
+        },
+      },
+      "GET *api/oar/sessions/oar-t1/records*": { status: 200, body: { records: oarRecords } },
+      "GET *api/oar/sessions/oar-t1": { status: 200, body: { id: "oar-t1", status: "completed" } },
+    },
+  });
+
+  await app.waitFor("reported-tasks-heading");
+  const convTexts = app.texts().join(" ");
+  expect(convTexts).toContain("2 tasks reported back");
+  expect(convTexts).toContain("All parser tests pass.");
+  expect(convTexts).toContain("Draft ready for review.");
+  await maybeShoot(app, "01-reported-back-cards");
+
+  await app.press("reported-task-t1");
+  await app.waitFor("task-checkout-branch");
+  await app.waitFor("task-origin-link");
+  const taskTexts = app.texts().join(" ");
+  expect(taskTexts).toContain("From Release Prep");
+  expect(taskTexts).toContain("Working directory created");
+  expect(taskTexts).toContain("feat/parser-edge-cases");
+  expect(taskTexts).toContain("Read 3 files, search memory and list tasks");
+  await maybeShoot(app, "02-task-origin-checkout-and-sentence");
+
+  await app.press("trace-group");
+  await app.waitFor("work-thought-icon");
+  await app.waitFor("work-tool-description");
+  await app.waitFor("work-tool-duration");
+  const expandedTexts = app.texts().join(" ");
+  expect(expandedTexts).toContain("Inspect parser grammar");
+  expect(expandedTexts).toContain("2s");
+  await maybeShoot(app, "03-expanded-thinking-icon-and-summary-duration");
+
+  await app.press("task-origin-link");
+  await app.waitFor("reported-tasks-heading");
+});

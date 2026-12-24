@@ -1,5 +1,5 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import { GIT_RECEIPT_STREAM_TYPE, gitReceiptOfStreamPayload } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
@@ -11,6 +11,7 @@ import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
+import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 
 type Data = Record<string, unknown>;
@@ -25,9 +26,10 @@ export interface WorkStep {
   status?: string;
   exitCode?: number;
   cwd?: string;
+  startedAt?: number;
   durationMs?: number;
   underway?: boolean;
-  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
+  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe" | "sparkles";
 }
 export interface StepTokenUsage {
   input: number;
@@ -213,6 +215,9 @@ export function describeTool(name: string): [string, WorkStep["icon"]] {
       return ["Request Approval", "message"];
     case "inspect_task":
       return ["Inspect Task", "git-branch"];
+    case "list_tasks":
+    case "list_todos":
+      return ["List Tasks", "git-branch"];
     case "toolsearch":
     case "tool_search":
     case "mcp_search_tools":
@@ -241,6 +246,7 @@ function tool(
   p: Data,
   scope: string,
   key: string,
+  at?: number,
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
@@ -291,8 +297,21 @@ function tool(
   if (cmd) s.command = cmd;
   const cwd = str(p.cwd, a.cwd, a.Cwd, a.workdir);
   if (cwd && !/\/\.cairn\/workspaces\/[^/]+\/?$/.test(cwd)) s.cwd = shortPath(cwd);
-  const label = str(p.description, a.description);
+  const label = str(p.description, p.toolSummary, a.description, a.toolSummary);
   if (label) s.description = label;
+  if (typeof p.durationMs === "number" && Number.isFinite(p.durationMs) && p.durationMs >= 0) {
+    s.durationMs = p.durationMs;
+  } else if (
+    typeof p.startedAt === "number" &&
+    Number.isFinite(p.startedAt) &&
+    typeof p.endedAt === "number" &&
+    Number.isFinite(p.endedAt)
+  ) {
+    s.durationMs = Math.max(0, p.endedAt - p.startedAt);
+  } else if (typeof at === "number" && Number.isFinite(at)) {
+    if (s.startedAt === undefined) s.startedAt = at;
+    else if (at >= s.startedAt) s.durationMs = at - s.startedAt;
+  }
   if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? display(input);
   if (output != null) s.detail = display(output);
   const status = str(p.status, p.stage, p.result);
@@ -412,7 +431,7 @@ function thoughtTracker() {
         current.step.durationMs = Math.max(0, at - current.startedAt);
         return null;
       }
-      const step: WorkStep = { key, kind: "thinking", title: "Thinking", detail: text, icon: "message", durationMs: 0, underway: true };
+      const step: WorkStep = { key, kind: "thinking", title: "Thinking", detail: text, icon: "sparkles", durationMs: 0, underway: true };
       current = { step, startedAt: at };
       return step;
     },
@@ -526,7 +545,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
-      if (rec.kind === "tool") tool(steps, calls, p, scope, key);
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at);
       else {
         const thought = thoughts.add(p, key, at);
         if (thought) steps.push(thought);
@@ -688,7 +707,7 @@ export function placeCoordinatorWork(
     }
     if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
     const added: WorkStep[] = [];
-    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`);
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
     if (added.length > 0) open.push(step);
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }
@@ -708,7 +727,7 @@ export function placeCoordinatorWork(
   const rows: { id: string; at: number }[] = [];
   for (const m of messages) {
     const at = momentOf(m.createdAt);
-    if (isStoredCall(m) || !Number.isFinite(at)) continue;
+    if (isStoredCall(m) || reportedTaskOf(m.content, m.id) || !Number.isFinite(at)) continue;
     const words = m.role === "assistant" ? plainWords(m.content) : "";
     const spokenIn = turnStarts.filter((start) => start <= at).length;
     const saidAt = spoken.find((run) => run.turn === spokenIn && withoutRepliesTail(run.text).trim() === words)?.startedAt ?? at;
@@ -764,4 +783,14 @@ export type ChildSession = {
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
+}
+
+export function taskCheckoutBranch(records: OarStreamRecord[]): string | null {
+  for (const rec of records) {
+    if (rec.kind !== "tool") continue;
+    const receipt = gitReceiptOfStreamPayload(rec.payload);
+    const branch = receipt?.branch?.trim();
+    if (branch) return branch;
+  }
+  return null;
 }

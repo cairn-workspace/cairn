@@ -42,6 +42,8 @@ const en = {
   reading: (n: number) => `Reading ${plural(n, "file")}`,
   read: (n: number) => `Read ${plural(n, "file")}`,
   counted: (names: string, n: number) => `${names} (${n})`,
+  fromConversation: (name: string) => `From ${name}`,
+  workingDirCreated: "Working directory created",
   loadEarlier: "Load earlier records",
   loadingEarlier: "Loading earlier records…",
   tools: {} as Record<string, string>,
@@ -106,6 +108,8 @@ const zh: typeof en = {
   reading: (n) => `正在读 ${n} 个文件`,
   read: (n) => `读了 ${n} 个文件`,
   counted: (names, n) => `${names}（${n}）`,
+  fromConversation: (name) => `来自 ${name}`,
+  workingDirCreated: "已创建工作目录",
   loadEarlier: "查看更早的记录",
   loadingEarlier: "正在读取更早的记录…",
   tools: {
@@ -122,6 +126,7 @@ const zh: typeof en = {
     "Request a Key": "向你要密钥",
     "Request Approval": "请求批准",
     "Inspect Task": "查看任务",
+    "List Tasks": "列出任务",
     "Search Memory": "搜索记忆",
     "Find Tools": "查找工具",
     "Archive Tasks": "归档任务",
@@ -185,6 +190,44 @@ export function thoughtTitle(step: WorkStep, locale: TraceLocale): string {
   return sec < 1 ? text.thought : text.thoughtFor(text.minutes(Math.floor(sec / 60), sec % 60));
 }
 
+export function stepDuration(durationMs: number | undefined, locale: TraceLocale): string {
+  if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs <= 0) return "";
+  if (durationMs < 1000) return `${Math.round(durationMs)}ms`;
+  const text = TRACE_TEXT[locale];
+  const sec = Math.max(1, Math.round(durationMs / 1000));
+  return text.minutes(Math.floor(sec / 60), sec % 60);
+}
+
+function mixedClause(title: string, count: number, locale: TraceLocale): string {
+  if (locale === "zh") {
+    if (title === "Read") return `读取 ${count} 个文件`;
+    if (title === "Write") return `写入 ${count} 个文件`;
+    if (title === "Edit") return `编辑 ${count} 个文件`;
+    if (title === "Run Command") return `运行 ${count} 条命令`;
+    if (title === "Search") return `搜索 ${count} 次`;
+    const label = toolTitle(title, "zh");
+    return count === 1 ? label : `${label} ${count} 次`;
+  }
+  if (title === "Read") return count === 1 ? "read a file" : `read ${count} files`;
+  if (title === "Write") return count === 1 ? "write a file" : `write ${count} files`;
+  if (title === "Edit") return count === 1 ? "edit a file" : `edit ${count} files`;
+  if (title === "Run Command") return count === 1 ? "run a command" : `run ${count} commands`;
+  if (title === "Search") return count === 1 ? "search" : `search ${count} times`;
+  const phrase = title.includes(" ") ? title.toLowerCase() : title;
+  return count === 1 ? phrase : `${phrase} (${count})`;
+}
+
+function joinClauses(clauses: string[], locale: TraceLocale): string {
+  if (clauses.length === 0) return "";
+  if (clauses.length === 1) return clauses[0];
+  if (locale === "zh") {
+    return `${clauses.slice(0, -1).join("、")}和${clauses.at(-1)}`;
+  }
+  const head = clauses.slice(0, -1).join(", ");
+  const joined = `${head} and ${clauses.at(-1)}`;
+  return /^[a-z]/.test(joined) ? joined[0].toUpperCase() + joined.slice(1) : joined;
+}
+
 export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale): string {
   const text = TRACE_TEXT[locale];
   const steps = all.filter((s) => s.kind === "tool");
@@ -203,7 +246,10 @@ export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale
     if (first.title === "Read") return running ? text.reading(n) : text.read(n);
   }
   if (n === 1) return [toolTitle(first.title, locale), first.command].filter(Boolean).join(" ");
-  return text.counted([...new Set(steps.map((s) => toolTitle(s.title, locale)))].join(" · "), n);
+  const counts = new Map<string, number>();
+  for (const step of steps) counts.set(step.title, (counts.get(step.title) ?? 0) + 1);
+  const clauses = [...counts.entries()].map(([title, count]) => mixedClause(title, count, locale));
+  return joinClauses(clauses, locale);
 }
 
 export function latestStep(records: OarStreamRecord[], locale: TraceLocale): string {

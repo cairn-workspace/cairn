@@ -27,12 +27,14 @@ import {
   childrenOf,
   extractMessageWorkSteps,
   groupOarRecords,
+  taskCheckoutBranch,
   messageDuration,
   visibleReply,
 } from "../lib/work-trace";
 import {
   activeTodos,
   bootstrapData,
+  traceLocale,
   closeTaskThreadHelper,
   hostConfig,
   inspectTaskThreadHelper,
@@ -68,8 +70,9 @@ import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./Conversation
 import { UserBubble } from "./MessageAttachments";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
+import { TaskOriginLink } from "./TaskOriginLink";
 import { signOf } from "./TaskGroup";
-import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { CheckoutBranchRow, TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 const HEADER_HEIGHT = 44;
 const headerFade = () => `linear-gradient(to bottom, ${token("panel").slice(0, 7)}ff 0px, ${token("panel").slice(0, 7)}ff 30px, ${token("panel").slice(0, 7)}00 ${HEADER_HEIGHT}px)`;
@@ -408,8 +411,20 @@ export function TaskThreadTab(props: { todoId: string }) {
                   </Button>
                 </If>
                 <Each of={groupedOar()} key={(item) => item.key}>
-                  {(item) => <OarRecordRow item={item()} livePageId={taskLivePageId()} />}
+                  {(item, idx) => {
+                    const isFirstUser = () => item().kind === "user" && idx() === groupedOar().findIndex((entry) => entry.kind === "user");
+                    return (
+                      <View class="w-full gap-2">
+                        <OarRecordRow item={item()} livePageId={taskLivePageId()} />
+                        <If when={isFirstUser() && taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
+                        <If when={isFirstUser() && checkoutBranch()}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
+                      </View>
+                    );
+                  }}
                 </Each>
+                <If when={Boolean(checkoutBranch()) && !groupedOar().some((entry) => entry.kind === "user")}>
+                  <CheckoutBranchRow branch={checkoutBranch()!} />
+                </If>
                 <Each of={unechoedInputs()} key={(p) => p.id}>
                   {(p) => (
                     <View class="items-end">
@@ -445,8 +460,9 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <View testID="task-before-log" class="w-full gap-5">
                   <If when={taskRequest()}>
                     {(request) => (
-                      <View class="w-full items-end">
+                      <View class="w-full items-end gap-1">
                         <UserBubble text={request()} />
+                        <If when={taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
                       </View>
                     )}
                   </If>

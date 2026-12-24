@@ -140,6 +140,7 @@ export interface CairnTodo {
   seqNum?: number | null;
   sourceTodo?: string | null;
   sourceKind?: string | null;
+  sourceRef?: string | null;
   execution?: CairnTodoExecution | null;
   ship?: TaskShip | null;
   mergeConflict?: TaskMergeConflict | null;

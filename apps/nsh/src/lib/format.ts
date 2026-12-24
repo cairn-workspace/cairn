@@ -11,6 +11,7 @@ import {
 } from "../../../../packages/shared/src/records/runner-accounts";
 import { questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
+import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
@@ -201,7 +202,7 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
 }
 
 export function isPureSystemNoise(msg: CairnMessage): boolean {
-  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id)) return false;
+  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;
   if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
   if (msg.role === "system") return true;

@@ -35,7 +35,9 @@ import { takeoverCardOf } from "../lib/takeover-card";
 import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
+import { placeReportedTasks } from "../lib/reported-tasks";
 import { placeStartedTasks } from "../lib/started-tasks";
+import { taskOriginConversation } from "../lib/task-origin";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
@@ -48,6 +50,7 @@ import {
   isStoredCall,
   messageDuration,
   placeCoordinatorWork,
+  taskCheckoutBranch,
   type TraceItem,
   visibleReply,
   type WorkStep,
@@ -159,9 +162,11 @@ import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { preparingLabel } from "../lib/task-standing";
 import { TaskBeforeLog } from "./TaskBeforeLog";
+import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
+import { TaskOriginLink } from "./TaskOriginLink";
 import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
-import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { CheckoutBranchRow, TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { ReplyChips } from "../ui/reply-chips";
@@ -399,6 +404,9 @@ export function ConversationPane() {
   const startedTasks = computed(() =>
     placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
+  const reportedTasks = computed(() =>
+    placeReportedTasks(messages().filter((m) => !isPureSystemNoise(m))),
+  );
   const leadsOn = (id: string) => {
     const shown = visibleMessages();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
@@ -423,6 +431,7 @@ export function ConversationPane() {
       (m) =>
         !isPureSystemNoise(m) &&
         !startedTasks().calls.has(m.id) &&
+        !reportedTasks().ids.has(m.id) &&
         !coordinatorWork().folded.has(m.id) &&
         !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
@@ -432,6 +441,8 @@ export function ConversationPane() {
     return undefined;
   };
   const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
+  const checkoutBranch = () => taskCheckoutBranch(oarRecords());
+  const taskOrigin = () => (activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null);
 
   const findBlocks = (): FindBlock[] => {
     if (isOarView()) {
@@ -673,9 +684,20 @@ export function ConversationPane() {
                     const prev = list[idx() - 1];
                     return prev?.kind === "work" ? prev.tokenUsage : undefined;
                   };
-                  return <OarRecordRow item={item()} dedupImageNames={nextInlineImgs()} tokenUsage={prevTokenUsage()} />;
+                  const firstUserIdx = () => groupedOar().findIndex((entry) => entry.kind === "user");
+                  const isFirstUser = () => item().kind === "user" && idx() === firstUserIdx();
+                  return (
+                    <View class="w-full gap-2">
+                      <OarRecordRow item={item()} dedupImageNames={nextInlineImgs()} tokenUsage={prevTokenUsage()} />
+                      <If when={isFirstUser() && taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
+                      <If when={isFirstUser() && checkoutBranch()}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
+                    </View>
+                  );
                 }}
               </Each>
+              <If when={Boolean(checkoutBranch()) && !groupedOar().some((entry) => entry.kind === "user")}>
+                <CheckoutBranchRow branch={checkoutBranch()!} />
+              </If>
               <Each of={unechoedInputs()} key={(p) => p.id}>
                 {(p) => (
                   <View class="items-end">
@@ -733,8 +755,9 @@ export function ConversationPane() {
           <View testID="task-before-log" class="w-full gap-6">
             <If when={taskRequest()}>
               {(request) => (
-                <View class="w-full items-end">
+                <View class="w-full items-end gap-1">
                   <UserBubble text={request()} />
+                  <If when={taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
                 </View>
               )}
             </If>
@@ -802,6 +825,9 @@ export function ConversationPane() {
                     </If>
                     <If when={startedTasks().before.get(msg().id)}>
                       {(tasks) => <TaskGroup tasks={tasks()} />}
+                    </If>
+                    <If when={reportedTasks().before.get(msg().id)}>
+                      {(reports) => <ReportedTaskGroup reports={reports()} />}
                     </If>
                     <If when={switchedNotice()}>
                       {(notice) => <AccountSwitchedDivider id={msg().id} notice={notice()} />}
@@ -904,6 +930,9 @@ export function ConversationPane() {
             <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
             <If when={startedTasks().trailing.length > 0}>
               <TaskGroup tasks={startedTasks().trailing} />
+            </If>
+            <If when={reportedTasks().trailing.length > 0}>
+              <ReportedTaskGroup reports={reportedTasks().trailing} />
             </If>
             <If
               when={
