@@ -52,6 +52,8 @@ const TARGET_TOOLS = new Set([
   'check',
   'uncheck',
   'scrollintoview',
+  'upload',
+  'download',
   'upload_files',
   'wait_for',
   'wait',

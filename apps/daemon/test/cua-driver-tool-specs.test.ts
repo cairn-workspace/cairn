@@ -19,4 +19,12 @@ describe('cua-driver-tool-specs', () => {
     expect(tools[0]?.unavailableReason).toBe('missing binary');
     expect(tools[0]?.inputSchema).not.toBe(CUA_DRIVER_TOOL_SPECS[0]?.inputSchema);
   });
+
+  it('exposes start_recording and stop_recording without letting callers choose output_dir', () => {
+    expect(isCuaDriverToolName('start_recording')).toBe(true);
+    expect(isCuaDriverToolName('stop_recording')).toBe(true);
+    const startSpec = CUA_DRIVER_TOOL_SPECS.find((s) => s.name === 'start_recording');
+    expect(startSpec).toBeDefined();
+    expect(startSpec?.inputSchema).not.toHaveProperty('properties.output_dir');
+  });
 });

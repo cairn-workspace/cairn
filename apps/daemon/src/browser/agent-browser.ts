@@ -16,6 +16,12 @@ import {
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { childEnv } from '../child-env.js';
 import { actOfPageAction, type LiveActKind, showLiveAct } from '../live-acts.js';
+import {
+  type BrowserTransferPathsOptions,
+  resolveDownloadTarget,
+  resolveUploadPaths,
+  validateDownloadFileName,
+} from './browser-file-transfer.js';
 import { isCairnPage } from './cairn-origin.js';
 import { ComputerRefusal } from './refusal.js';
 
@@ -137,6 +143,8 @@ export interface PlannedAction {
   ref?: string;
   text?: string;
   secret?: string;
+  paths?: string[];
+  fileName?: string;
   argv?: string[];
 }
 
@@ -233,6 +241,36 @@ export function agentBrowserActionPlan(raw: unknown): PlannedAction[] {
       planned.push({ kind: 'open', text: url });
       continue;
     }
+    if (rawKind === 'upload') {
+      const ref = normalizeBrowserRef(action.ref);
+      if (ref === undefined) {
+        throw new ComputerRefusal('browser_act upload needs a ref or CSS selector');
+      }
+      const rawPaths = Array.isArray(action.paths)
+        ? action.paths
+        : typeof action.path === 'string'
+          ? [action.path]
+          : [];
+      const paths = rawPaths.filter(
+        (entry): entry is string => typeof entry === 'string' && entry.trim() !== '',
+      );
+      if (paths.length === 0 || paths.length !== rawPaths.length) {
+        throw new ComputerRefusal('browser_act upload needs a non-empty paths list');
+      }
+      planned.push({ kind: 'upload', ref, paths });
+      continue;
+    }
+    if (rawKind === 'download') {
+      const ref = normalizeBrowserRef(action.ref);
+      if (ref === undefined) {
+        throw new ComputerRefusal('browser_act download needs a ref from browser_snapshot');
+      }
+      const fileName = validateDownloadFileName(
+        action.fileName ?? action.filename ?? action.name ?? action.text,
+      );
+      planned.push({ kind: 'download', ref, fileName });
+      continue;
+    }
     const mode = typeof action.mode === 'string' ? action.mode : undefined;
     const kind =
       rawKind === 'type' && mode === 'replace'
@@ -311,7 +349,7 @@ export const execAgentBrowser: AgentBrowserExec = (install, args, options) =>
     child.stdin?.end();
   });
 
-export interface AgentBrowserRunOptions {
+export interface AgentBrowserRunOptions extends BrowserTransferPathsOptions {
   install: AgentBrowserInstall;
   signal: AbortSignal;
   deadlineAt: number;
@@ -719,7 +757,29 @@ async function executeBrowserTool(
   const actions = agentBrowserActionPlan(params.actions);
   await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_act');
   let ran = 0;
+  const downloaded: string[] = [];
   for (const action of actions) {
+    if (action.kind === 'upload') {
+      const resolvedPaths = await resolveUploadPaths(
+        action.paths ?? [],
+        options,
+        ran > 0 ? 'unknown' : 'not_delivered',
+      );
+      await session.show(actOfPageAction(action.kind), action.ref);
+      const done = await session.call(['upload', action.ref ?? '', ...resolvedPaths], ran > 0);
+      if (!done.ok) throw failure(done.error, ran > 0);
+      ran += 1;
+      continue;
+    }
+    if (action.kind === 'download') {
+      const targetPath = await resolveDownloadTarget(action.fileName ?? '', options);
+      await session.show(actOfPageAction(action.kind), action.ref);
+      const done = await session.call(['download', action.ref ?? '', targetPath], ran > 0);
+      if (!done.ok) throw failure(done.error, ran > 0);
+      downloaded.push(targetPath);
+      ran += 1;
+      continue;
+    }
     await session.show(actOfPageAction(action.kind), action.ref);
     if (action.kind === 'submit_secret') {
       const grant = (options.browserSecrets ?? []).find(
@@ -820,5 +880,8 @@ async function executeBrowserTool(
     ran += 1;
   }
   const page = await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_act');
-  return scrubResult({ text: `✓ ${ran} action${ran === 1 ? '' : 's'} done\n  ${page.url}` });
+  const dlLines = downloaded.map((file) => `\n  downloaded: ${file}`).join('');
+  return scrubResult({
+    text: `✓ ${ran} action${ran === 1 ? '' : 's'} done\n  ${page.url}${dlLines}`,
+  });
 }

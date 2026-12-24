@@ -459,6 +459,7 @@ export function createOarHostTools(
       : machineTools.hostTools({
           scopeKey: workerBrowserScopeKey(worker.sessionId),
           signal: new AbortController().signal,
+          workspaceDir: worker.cwd,
         });
   const helperTools =
     options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);

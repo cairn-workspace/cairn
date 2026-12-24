@@ -63,4 +63,30 @@ describe('what the live view of a desktop learns', () => {
     await act('press_key');
     expect(asked).toEqual(['ran']);
   });
+
+  it('shows record for start_recording and stop_recording', async () => {
+    watching = connectDesktopActs(new AbortController().signal);
+    await act('start_recording', { record_video: false });
+    await act('stop_recording', {});
+    expect(told()).toEqual([
+      '{"act":"record","x":0.25,"y":0.25}',
+      '{"act":"record","x":0.25,"y":0.25}',
+    ]);
+  });
+
+  it('shows system when launch_app opens system settings and app for other apps', async () => {
+    watching = connectDesktopActs(new AbortController().signal);
+    await act('launch_app', { bundle_id: 'com.apple.systempreferences' });
+    await act('launch_app', { name: 'System Settings' });
+    await act('launch_app', { urls: ['ms-settings:privacy'] });
+    await act('launch_app', { name: 'gnome-control-center' });
+    await act('launch_app', { bundle_id: 'com.apple.TextEdit', name: 'TextEdit' });
+    expect(told()).toEqual([
+      '{"act":"system","x":0.25,"y":0.25}',
+      '{"act":"system","x":0.25,"y":0.25}',
+      '{"act":"system","x":0.25,"y":0.25}',
+      '{"act":"system","x":0.25,"y":0.25}',
+      '{"act":"app","x":0.25,"y":0.25}',
+    ]);
+  });
 });

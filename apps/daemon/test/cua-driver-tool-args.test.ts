@@ -36,4 +36,16 @@ describe('cua-driver-tool-args', () => {
     expect(text).toContain('"ok":true');
     expect(text).not.toContain('base64data');
   });
+
+  it('assigns a runner-chosen output_dir for start_recording and ignores caller output_dir', () => {
+    const prepared = prepareCuaToolArguments(
+      'start_recording',
+      { output_dir: '/etc/evil', record_video: true },
+      { scopeKey: 'scope-rec', platform: 'darwin', recordingsRoot: '/tmp/runner-recordings' },
+    );
+    expect(typeof prepared.output_dir).toBe('string');
+    expect(String(prepared.output_dir).startsWith('/tmp/runner-recordings/')).toBe(true);
+    expect(prepared.output_dir).not.toBe('/etc/evil');
+    expect(prepared.record_video).toBe(true);
+  });
 });
