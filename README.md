@@ -1,30 +1,23 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
-    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="64">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
   </picture>
 
-  <p><b>One desktop workspace for all your coding agents — on your own machines and subscriptions.</b></p>
-  <p>Open-source (Apache-2.0) personal agent workspace with compounding memory, isolated git worktrees, and approval gates.</p>
+  <p>The open-source personal workspace for coding agents.</p>
 
   <p>
     <a href="https://cairne.org"><b>Website</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>Download</b></a> ·
     <a href="./docs/getting-started.md">Docs</a> ·
-    <a href="https://github.com/cairn-workspace/cairn/discussions">Discussions</a> ·
     <b>English</b> | <a href="./README.zh.md">简体中文</a>
   </p>
 
-  <p>
-    <a href="https://github.com/cairn-workspace/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cairn-workspace/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
-    <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square"></a>
-    <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-self--hosted-173a2f?style=flat-square">
-  </p>
+  <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-en-dark.webp">
-    <img alt="Cairn desktop app showing Coordinator chat, active tasks, and the right-hand details drawer on macOS" src="docs/assets/readme/hero-en-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
+    <img alt="Cairn native macOS desktop app showing Coordinator chat, active tasks, and the right-hand details panel" src="docs/assets/readme/hero-light.webp" width="100%">
   </picture>
 </div>
 
@@ -204,7 +197,6 @@ Nothing, for now. All source code is **Apache-2.0** with no paid feature gating 
 
 ## Community
 
-- Questions & showcases: [GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions)
 - Bug reports & tasks: [GitHub Issues](https://github.com/cairn-workspace/cairn/issues)
 - Security disclosures: please follow [SECURITY.md](./SECURITY.md) (never open a public issue)
 
