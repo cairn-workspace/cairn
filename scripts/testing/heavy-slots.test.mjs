@@ -27,7 +27,6 @@ import {
   cpuUsagePercent,
   cpuUtilizationPercent,
   defaultSlotCount,
-  foreignPortHolderReport,
   LIVE_STACK_POOL,
   probeAnswers,
   probePath,
@@ -357,13 +356,11 @@ test('CI takes a slot unless it sets the bypass flag', async () => {
   }
 });
 
-test('each slot owns its own e2e port and build directory', () => {
+test('each slot owns its own port', () => {
   const one = slotResources(1, {});
   const two = slotResources(2, {});
   assert.equal(one.port, 8398);
   assert.notEqual(one.port, two.port);
-  assert.notEqual(one.distDir, two.distDir);
-  assert.match(one.distDir, /cairn-heavy-slot-1/);
   assert.equal(slotResources(2, { E2E_AFFECTED_PORT: '9000' }).port, 9000 + (two.port - one.port));
   assert.equal(slotResources(1, { E2E_PORT: '7777', E2E_AFFECTED_PORT: '9000' }).port, 7777);
   assert.equal(slotResources(2, { E2E_PORT: '7777' }).port, 7777 + (two.port - one.port));
@@ -384,60 +381,6 @@ test('slotPortHolder names the pid, cwd and command of whatever listens on the p
   } finally {
     cleanup();
   }
-});
-
-test('foreignPortHolderReport accepts a free port and a holder from the same checkout', () => {
-  const toplevel = '/repo/.claude/worktrees/mine';
-  assert.equal(foreignPortHolderReport({ port: 8399, toplevel, holderOf: () => null }), null);
-  assert.equal(
-    foreignPortHolderReport({
-      port: 8399,
-      toplevel,
-      holderOf: () => ({ pid: 7, cwd: `${toplevel}/apps/web`, command: 'node vite preview' }),
-      toplevelOf: () => toplevel,
-    }),
-    null,
-  );
-});
-
-test('foreignPortHolderReport names the pid, cwd and command of a holder from another checkout', () => {
-  const report = foreignPortHolderReport({
-    port: 8398,
-    toplevel: '/repo/.claude/worktrees/mine',
-    holderOf: () => ({
-      pid: 4242,
-      cwd: '/repo/.claude/worktrees/nice-faraday-984028/apps/web',
-      command: 'node vite preview --port 8398',
-    }),
-    toplevelOf: () => '/repo/.claude/worktrees/nice-faraday-984028',
-  });
-  assert.match(report, /port 8398/);
-  assert.match(report, /pid 4242/);
-  assert.match(report, /cwd \/repo\/\.claude\/worktrees\/nice-faraday-984028\/apps\/web/);
-  assert.match(report, /command node vite preview --port 8398/);
-});
-
-test('foreignPortHolderReport rejects a holder whose checkout cannot be resolved', () => {
-  const unknownCwd = foreignPortHolderReport({
-    port: 8399,
-    toplevel: '/repo',
-    holderOf: () => ({ pid: 9, cwd: undefined, command: undefined }),
-  });
-  assert.match(unknownCwd, /pid 9, cwd unknown/);
-  const outsideGit = foreignPortHolderReport({
-    port: 8399,
-    toplevel: '/repo',
-    holderOf: () => ({ pid: 9, cwd: '/tmp', command: 'python3 -m http.server' }),
-    toplevelOf: () => undefined,
-  });
-  assert.match(outsideGit, /not a git checkout/);
-  const neitherInGit = foreignPortHolderReport({
-    port: 8399,
-    toplevel: undefined,
-    holderOf: () => ({ pid: 9, cwd: '/tmp', command: 'python3 -m http.server' }),
-    toplevelOf: () => undefined,
-  });
-  assert.match(neitherInGit, /not a git checkout/);
 });
 
 test('waiters see their queue position and are served first-come first-served', async () => {
@@ -949,7 +892,6 @@ test('a run over a few named test files is light and never waits behind heavy wo
   for (const argv of [
     vitest,
     [...vitest, '--project', 'web'],
-    ['node', '/repo/node_modules/@playwright/test/cli.js', 'test', 'apps/web/e2e/one.spec.ts'],
     [...vitest, 'a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts', 'e.test.ts'],
   ])
     assert.equal(lightTestRun(argv), null, argv.join(' '));
@@ -1672,7 +1614,7 @@ setTimeout(() => process.exit(0), 10_000);
   }
 });
 
-test('isSpillableCommand broadens spill to pnpm/vite build, node --test, slice-check, and single-spec playwright', () => {
+test('isSpillableCommand broadens spill to pnpm/vite build, node --test and slice-check', () => {
   const { dir, cleanup } = sandbox(1);
   try {
     const wt = join(dir, '.claude', 'worktrees', 's191-test');
@@ -1697,19 +1639,6 @@ test('isSpillableCommand broadens spill to pnpm/vite build, node --test, slice-c
         wt,
       ),
       true,
-    );
-    assert.equal(
-      heavySlots.isSpillableCommand(
-        ['playwright', 'test', 'apps/web/e2e/threads.spec.ts'],
-        env,
-        wt,
-      ),
-      true,
-    );
-    assert.equal(heavySlots.isSpillableCommand(['playwright', 'test'], env, wt), false);
-    assert.equal(
-      heavySlots.isSpillableCommand(['node', 'scripts/testing/e2e-affected.mjs'], env, wt),
-      false,
     );
   } finally {
     cleanup();

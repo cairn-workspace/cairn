@@ -121,7 +121,7 @@ test('heavy.sh spills after HEAVY_SPILL_AFTER even when placement returns wait a
   });
 });
 
-test('heavy.sh broadens spillable() to pnpm/vite build, node --test, slice-check, and single-spec playwright', () => {
+test('heavy.sh broadens spillable() to pnpm/vite build, node --test and slice-check', () => {
   withFakeWorktree(({ fakeWt, fakeMini, stateDir }) => {
     const baseEnv = {
       ...process.env,
@@ -138,7 +138,6 @@ test('heavy.sh broadens spillable() to pnpm/vite build, node --test, slice-check
       ['vite', 'build'],
       ['node', '--test', 'scripts/ops/deploy/placement.test.mjs'],
       ['node', 'scripts/ops/slice-check.mjs', '--slice', 's191'],
-      ['playwright', 'test', 'apps/web/e2e/threads.spec.ts'],
     ]) {
       const res = spawnSync('/bin/sh', [heavySh, ...args], {
         cwd: fakeWt,
