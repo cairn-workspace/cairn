@@ -400,5 +400,9 @@ export {
   reportSystemIdle,
   startHostEventStream,
   stopHostEventStream,
+  discoveredLanHosts,
+  discoveringLanHosts,
+  lanDiscoveryError,
+  scanLanHosts,
   resetLocalHostState,
 } from "./app-store/local-host";
