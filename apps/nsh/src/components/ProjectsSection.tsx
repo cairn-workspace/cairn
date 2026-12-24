@@ -67,7 +67,7 @@ export function ProjectsSection() {
           <SettingsGroup>
             <EmptyState
               title={projects().length === 0 ? "暂无项目" : "没有匹配的项目"}
-              detail={projects().length === 0 ? "在左侧栏新建项目后会显示在这里。" : "试试其他关键词"}
+              detail={projects().length === 0 ? "点右上角 + 新建项目" : "试试其他关键词"}
             />
           </SettingsGroup>
         </If>

@@ -128,6 +128,7 @@ import { FormSheet, HeaderSearch, RowMenuButton, SheetRow, ToggleSwitch, SheetBu
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
+import { CreateProjectSheet } from "./CreateProjectSheet";
 import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
@@ -879,7 +880,7 @@ function ImSection() {
           testID="im-load-error"
           message="读取失败"
           detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("im")}
+          onRetry={() => void loadSettingsSection("im", { force: true })}
         />
       </If>
 
@@ -1044,7 +1045,7 @@ function RemoteSection() {
           testID="remote-load-error"
           message="读取失败"
           detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("remote")}
+          onRetry={() => void loadSettingsSection("remote", { force: true })}
         />
       </If>
 
@@ -1182,7 +1183,7 @@ function SecretsSection() {
           <InlineError
             testID="secrets-load-error"
             message={`读取失败：${entry()?.error}`}
-            onRetry={() => void loadSettingsSection("secrets")}
+            onRetry={() => void loadSettingsSection("secrets", { force: true })}
           />
         </If>
         <If when={Boolean(entry()?.data) && rows().length === 0}>
@@ -1278,6 +1279,8 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, string>> = {
   secrets: "搜索密钥名称",
 };
 
+const createProjectInSettings = signal(false);
+
 function PageActions(props: { section: SettingsSectionId }) {
   const plainGitPage = () => props.section === "git" && !worktreesOpen();
   const hint = () => (plainGitPage() ? undefined : SEARCH_HINT[props.section]);
@@ -1292,6 +1295,9 @@ function PageActions(props: { section: SettingsSectionId }) {
             onChange={(v) => settingsQuery.set(v)}
           />
         )}
+      </If>
+      <If when={props.section === "projects"}>
+        <GlassCircleButton testID="projects-new" icon="plus" accessibilityLabel="新建项目" onPress={() => createProjectInSettings.set(true)} />
       </If>
       <If when={props.section === "apps"}>
         <AppsPageActions />
@@ -1326,10 +1332,6 @@ export function SettingsWindow() {
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
   const currentTitle = () => ALL_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? "设置";
   const sidebarSearch = signal("");
-  const userName = () => {
-    const u = bootstrapData()?.user;
-    return u?.displayName ?? u?.name ?? "Cairn";
-  };
   const filteredNavGroups = () => {
     const q = sidebarSearch().trim().toLowerCase();
     if (!q) return NAV_GROUPS;
@@ -1338,11 +1340,13 @@ export function SettingsWindow() {
       projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
-      machines: "执行机 runner 电脑 ubuntu arch linux 运行环境 更新 移除 machines",
+      machines: "执行机 设备 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
       voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",
-      apps: "应用 mcp 连接器 apps",
+      git: "git 分支 工作树 worktree pr 自动修复 branch",
+      apps: "应用 mcp 连接器 工具 connector composio github apps",
+      "web-search": "联网搜索 搜索 搜索引擎 search tavily exa web search",
       im: "聊天应用 微信 slack wechat im",
       remote: "远程访问 配对 设备 tailscale remote",
       secrets: "密钥 secret env secrets",
@@ -1429,26 +1433,6 @@ export function SettingsWindow() {
                 placeholder="搜索设置…"
                 onChange={(v) => sidebarSearch.set(v)}
               />
-              <Button
-                onPressDown={() => navigateTo("general")}
-                onPress={() => navigateTo("general")}
-                style={{ borderCurve: "continuous" }}
-                class="flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 hover:bg-foreground/[0.055]"
-              >
-                <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={32} />
-                <View class="flex-1 min-w-0">
-                  <Text class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                    {userName()}
-                  </Text>
-                  <If when={accountDetail()}>
-                    {(detail) => (
-                      <Text testID="settings-account-detail" class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {detail()}
-                      </Text>
-                    )}
-                  </If>
-                </View>
-              </Button>
 
               <Each of={filteredNavGroups()} key={(g) => g.title}>
                 {(group) => (
@@ -1555,6 +1539,7 @@ export function SettingsWindow() {
           </View>
         </View>
         <ConnectSheets />
+        <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
         <ToastBanner />
