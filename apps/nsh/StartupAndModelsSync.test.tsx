@@ -1,4 +1,5 @@
 import { expect, test, type StubResponse } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
 const HOST_URL = "https://cairn.test";
@@ -161,9 +162,9 @@ test("cached empty workspace renders StartPage, empty projects, and 待接入模
     height: 760,
     colorScheme: "light",
     storage: {
-      "cairn.onboarded.v1": "1",
-      "cairn.cache.bootstrap": JSON.stringify({ cacheKey: HOST_URL, hostUrl: HOST_URL, data: UNIMPORTED_DOUBAO_BOOT }),
-      "cairn.cache.messages": JSON.stringify([{ conversationId: "c1", messages: [] }]),
+      [STORAGE_KEYS.LEGACY_ONBOARDED]: "1",
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: HOST_URL, hostUrl: HOST_URL, data: UNIMPORTED_DOUBAO_BOOT }),
+      [STORAGE_KEYS.CACHE_MESSAGES]: JSON.stringify([{ conversationId: "c1", messages: [] }]),
     },
     network: {
       "GET *api/bootstrap": delayedJson(EMPTY_BOOT, 1200),
@@ -191,8 +192,8 @@ test("cached workspace without cached messages shows loading skeleton and does n
     height: 760,
     colorScheme: "light",
     storage: {
-      "cairn.onboarded.v1": "1",
-      "cairn.cache.bootstrap": JSON.stringify({ cacheKey: HOST_URL, hostUrl: HOST_URL, data: EMPTY_BOOT }),
+      [STORAGE_KEYS.LEGACY_ONBOARDED]: "1",
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: HOST_URL, hostUrl: HOST_URL, data: EMPTY_BOOT }),
     },
     network: {
       "GET *api/bootstrap": delayedJson(EMPTY_BOOT, 1200),
@@ -214,7 +215,7 @@ test("unimported detected Doubao shows 待接入模型 consistently across compo
     width: 1120,
     height: 760,
     colorScheme: "light",
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: UNIMPORTED_DOUBAO_BOOT },
       "GET *conversations/*": { status: 200, body: { messages: [] } },
@@ -246,7 +247,7 @@ test("connected Doubao renders consistently across composer, picker, and setting
     width: 1120,
     height: 760,
     colorScheme: "light",
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: CONNECTED_DOUBAO_BOOT },
       "GET *conversations/*": { status: 200, body: { messages: [] } },
@@ -278,7 +279,7 @@ test("empty DefaultModel route-model shows 待接入模型 CTA and opens AddProv
     width: 1040,
     height: 760,
     colorScheme: "light",
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: EMPTY_BOOT },
       "GET *conversations/*": { status: 200, body: { messages: [] } },
@@ -305,9 +306,9 @@ test("cached connected model hydrates composer label immediately without flashin
     height: 760,
     colorScheme: "light",
     storage: {
-      "cairn.onboarded.v1": "1",
-      "cairn.cache.bootstrap": JSON.stringify({ cacheKey: HOST_URL, hostUrl: HOST_URL, data: CONNECTED_ANTHROPIC_BOOT }),
-      "cairn.cache.messages": JSON.stringify([{ conversationId: "c1", messages: [] }]),
+      [STORAGE_KEYS.LEGACY_ONBOARDED]: "1",
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: HOST_URL, hostUrl: HOST_URL, data: CONNECTED_ANTHROPIC_BOOT }),
+      [STORAGE_KEYS.CACHE_MESSAGES]: JSON.stringify([{ conversationId: "c1", messages: [] }]),
     },
     network: {
       "GET *api/bootstrap": delayedJson(CONNECTED_ANTHROPIC_BOOT, 1200),

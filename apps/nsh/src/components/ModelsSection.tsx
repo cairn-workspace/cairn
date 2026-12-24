@@ -163,7 +163,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
         }
       >
         <View class="flex-row items-center gap-2">
-          <If when={!needsSetup() && fallback()}>
+          <If when={needsSetup() ? null : fallback()}>
             {(fb) => (
               <MacButton
                 testID="route-model-switch-fallback"
