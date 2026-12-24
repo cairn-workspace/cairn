@@ -11,7 +11,7 @@ export const voiceStatus = (configured: readonly VoiceCloudTtsProvider[] = []): 
   sttMachineId: null,
   cloudProviders: (
     [
-      ["fish-audio", "s3-pro-free", "TTS_FISH_AUDIO_API_KEY"],
+      ["fish-audio", "s2.1-pro-free", "TTS_FISH_AUDIO_API_KEY"],
       ["gemini", "gemini-3.8-flash-lite-tts", "TTS_GEMINI_API_KEY"],
     ] as const
   ).map(([provider, defaultModel, envKey]) => ({ provider, defaultModel, envKey, configured: configured.includes(provider) })),

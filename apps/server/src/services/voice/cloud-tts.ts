@@ -13,8 +13,8 @@ export const CLOUD_TTS_PROVIDER_SPECS: Record<VoiceCloudTtsProvider, CloudTtsPro
   'fish-audio': {
     provider: 'fish-audio',
     envKey: 'TTS_FISH_AUDIO_API_KEY',
-    defaultModel: 's3-pro-free',
-    defaultVoice: '933563129e564b19a115bedd57b7406a',
+    defaultModel: 's2.1-pro-free',
+    defaultVoice: '74c6aba5cbf94a15bbdc547ffce5cb38',
     endpoint: 'https://api.fish.audio/v1/tts',
   },
   gemini: {

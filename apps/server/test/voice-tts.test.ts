@@ -313,7 +313,7 @@ describe('voice two-way TTS backend', () => {
       },
     });
     expect(fish.audio).toEqual(Buffer.from([9, 8, 7]));
-    expect(new Headers(sent?.headers).get('model')).toBe('s3-pro-free');
+    expect(new Headers(sent?.headers).get('model')).toBe('s2.1-pro-free');
     expect(JSON.parse(String(sent?.body))).toEqual({
       text: '改好了',
       format: 'mp3',

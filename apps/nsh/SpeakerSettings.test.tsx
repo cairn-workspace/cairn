@@ -167,3 +167,11 @@ for (const [code, words] of [["cloud_key_scope", "Fish Audio 的密钥没有朗�
     await app.waitUntil(() => app.shows(words));
   });
 }
+
+test("a Fish Audio voice is picked by name, not typed as an ID", async () => {
+  const app = await start({ "GET *api/teams/team-demo/voice/status": { status: 200, body: voiceStatus(["fish-audio"]) } });
+  await app.press("speaker-config-fish-audio");
+  await app.press("speaker-voice-select");
+  await app.chooseMenuItem("梓轩（男声）");
+  await app.waitUntil(() => app.shows("梓轩（男声）"));
+});

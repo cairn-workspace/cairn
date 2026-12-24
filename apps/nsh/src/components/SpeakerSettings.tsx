@@ -21,13 +21,18 @@ import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-part
 
 const SAMPLE = "你好，我是 Cairn。改好了我就告诉你。";
 
-const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; keys: string; note: string; voices?: readonly { id: string; label: string }[]; example?: string }> = {
+const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; keys: string; note: string; voices: readonly { id: string; label: string }[] }> = {
   "fish-audio": {
     label: "Fish Audio",
     detail: "免费，限合理用量，需要密钥",
     keys: "https://fish.audio/app/api-keys",
     note: "用的是免费模型，不会扣费。建密钥时要给它朗读（TTS）权限",
-    example: "声音页面里的 ID",
+    voices: [
+      { id: "74c6aba5cbf94a15bbdc547ffce5cb38", label: "语彤（女声）" },
+      { id: "8b1b2413e55e495f82471aa2248561c3", label: "晓彤（女声）" },
+      { id: "5d29a99739c14d4ca3e4fe42193105b2", label: "梓轩（男声）" },
+      { id: "fdc29e5149ea49c7b21c2556c5f05ce2", label: "建国（男声）" },
+    ],
   },
   gemini: {
     label: "Gemini",
@@ -156,34 +161,17 @@ function KeySheet(props: { cloud: CloudVoice; onClose: () => void; onSaved: () =
               style={{ width: 260 }}
             />
           </SheetRow>
-          <SheetRow label="声音" hint={meta.voices ? undefined : "填声音 ID，留空用默认的"}>
-            <If
-              when={meta.voices}
-              else={
-                <Input
-                  testID="speaker-voice-input"
-                  accessibilityLabel="声音"
-                  value={voice()}
-                  onChange={(e) => voice.set(e.value)}
-                  placeholder={meta.example ?? ""}
-                  class={SHEET_INPUT}
-                  style={{ width: 260 }}
-                />
-              }
-            >
-              {(voices) => (
-                <PopUpButton
-                  testID="speaker-voice-select"
-                  accessibilityLabel="声音"
-                  look="field"
-                  value={voices().find((one) => one.id === voice())?.label ?? "默认"}
-                  items={() => [
-                    { label: "默认", checked: !voice(), onSelect: () => voice.set("") },
-                    ...voices().map(({ id, label }) => ({ label, checked: voice() === id, onSelect: () => voice.set(id) })),
-                  ]}
-                />
-              )}
-            </If>
+          <SheetRow label="声音">
+            <PopUpButton
+              testID="speaker-voice-select"
+              accessibilityLabel="声音"
+              look="field"
+              value={meta.voices.find((one) => one.id === voice())?.label ?? "默认"}
+              items={() => [
+                { label: "默认", checked: !voice(), onSelect: () => voice.set("") },
+                ...meta.voices.map(({ id, label }) => ({ label, checked: voice() === id, onSelect: () => voice.set(id) })),
+              ]}
+            />
           </SheetRow>
         </SheetCard>
         <View class="flex-row items-center justify-between gap-3 px-1">
