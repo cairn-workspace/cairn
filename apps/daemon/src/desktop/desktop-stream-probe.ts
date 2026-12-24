@@ -25,7 +25,6 @@ import {
   MAC_PERMISSION_PROBE_TIMEOUT_MS,
   type MacDesktopPermissions,
   type MacScreenSharingStatus,
-  resolveWin32CuaDriverBinary,
   runningUnderVitest,
   sleepMs,
   toolInstallRoot,
@@ -33,6 +32,7 @@ import {
 } from './desktop-stream-types.js';
 import { probeLinuxDesktop } from './linux-desktop-install.js';
 import { MAC_SCREEN_SHARING_HOST, MAC_SCREEN_SHARING_PORT } from './mac-vnc-stream.js';
+import { resolveWindowsCuaDriverBinary } from './windows-screen-capture.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -126,7 +126,7 @@ export function resolveCuaDriverBinary(options: {
   }
 
   if (platform === 'win32') {
-    return resolveWin32CuaDriverBinary({
+    return resolveWindowsCuaDriverBinary({
       env,
       home,
       cairnHome: options.cairnHome,
@@ -555,18 +555,6 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
       nextStep: null,
       ...lockFields,
     };
-  }
-
-  if (platform === 'win32') {
-    if (cuaBin === null) {
-      return {
-        ready: false,
-        reason: 'not-installed',
-        detail: 'cua-driver is not installed on this computer',
-        install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND },
-      };
-    }
-    return { ready: true };
   }
 
   const isWaylandOnly = displayOf(env, deps) === undefined && (env.WAYLAND_DISPLAY ?? '') !== '';

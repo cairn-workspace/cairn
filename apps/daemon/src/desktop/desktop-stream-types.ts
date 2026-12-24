@@ -47,6 +47,7 @@ export function win32CuaCandidates(input: {
       ? [
           join(input.localAppData, 'cua-driver', 'packages', 'current', CUA_WINDOWS_BINARY_NAME),
           join(input.localAppData, 'Programs', 'cua-driver', CUA_WINDOWS_BINARY_NAME),
+          join(input.localAppData, 'CuaDriver', CUA_WINDOWS_BINARY_NAME),
         ]
       : []),
   ];

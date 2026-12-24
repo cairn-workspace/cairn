@@ -9,7 +9,7 @@ import type { ComputerScreenConnection } from '../browser/agent-browser-stream.j
 import {
   CUA_BINARY_NAME,
   CUA_WINDOWS_BINARY_NAME,
-  toolInstallRoot,
+  resolveWin32CuaDriverBinary,
 } from './desktop-stream-types.js';
 import { type FrameH264AccessUnitInput, frameH264AccessUnit } from './mac-screen-capture.js';
 
@@ -75,42 +75,15 @@ export function resolveWindowsCuaDriverBinary(options: {
   const env = options.env ?? process.env;
   const explicit = env.CUA_DRIVER_BINARY ?? env.CUA_DRIVER_PATH;
   if (explicit !== undefined && explicit !== '') {
-    return fileExists(explicit) ? explicit : null;
+    return isExecutable(explicit, 'win32') ? explicit : null;
   }
   const home = options.home ?? env.USERPROFILE ?? env.HOME;
-  const localAppData = env.LOCALAPPDATA;
-  const candidates = [
-    ...(options.cairnHome !== undefined
-      ? [join(toolInstallRoot(options.cairnHome, 'cua-driver'), 'current', CUA_WINDOWS_BINARY_NAME)]
-      : []),
-    ...(localAppData !== undefined && localAppData !== ''
-      ? [
-          join(localAppData, 'CuaDriver', CUA_WINDOWS_BINARY_NAME),
-          join(localAppData, 'Programs', 'CuaDriver', CUA_WINDOWS_BINARY_NAME),
-        ]
-      : []),
-    ...(home !== undefined && home !== ''
-      ? [
-          join(home, '.cua-driver', 'packages', 'current', CUA_WINDOWS_BINARY_NAME),
-          join(home, '.local', 'bin', CUA_WINDOWS_BINARY_NAME),
-        ]
-      : []),
-  ];
-  for (const candidate of candidates) {
-    if (fileExists(candidate)) return candidate;
-  }
-  const rawPath = env.PATH ?? env.Path ?? '';
-  for (const dir of rawPath.split(';')) {
-    const trimmed = dir.trim();
-    if (trimmed === '') continue;
-    for (const binName of [CUA_WINDOWS_BINARY_NAME, CUA_BINARY_NAME]) {
-      const candidate = join(trimmed, binName);
-      if (fileExists(candidate)) return candidate;
-    }
-  }
-  if (options.hasBinary?.(CUA_WINDOWS_BINARY_NAME) === true) return CUA_WINDOWS_BINARY_NAME;
-  if (options.hasBinary?.(CUA_BINARY_NAME) === true) return CUA_BINARY_NAME;
-  return null;
+  return resolveWin32CuaDriverBinary({
+    env,
+    home,
+    cairnHome: options.cairnHome,
+    hasBinary: options.hasBinary,
+  });
 }
 
 export function negotiateWindowsScreenCapture(
