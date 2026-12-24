@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { createRunnerSelfUpdater } from '../src/self-update.js';
 import { recordVersionFailure, updateSelfUpdateState } from '../src/self-update/state.js';
+import { createRunnerSelfUpdater } from '../src/self-update.js';
 
 const tempDirs: string[] = [];
 function tempHome(prefix: string): string {
@@ -35,15 +35,17 @@ function buildFakeSlotTarball(root: string, version: string) {
   return { bytes, sha256, size: bytes.byteLength, name };
 }
 
-function makeFeedFetch(version: string, archive: ReturnType<typeof buildFakeSlotTarball>): typeof fetch {
+function makeFeedFetch(
+  version: string,
+  archive: ReturnType<typeof buildFakeSlotTarball>,
+): typeof fetch {
   const platformKey = runnerPlatformKey(process.platform, process.arch);
   const manifest = {
     version,
     publishedAt: '2026-12-24T00:00:00.000Z',
-    assets: {
+    files: {
       [platformKey]: {
         name: archive.name,
-        url: `https://updates.example.test/${archive.name}`,
         sha256: archive.sha256,
         size: archive.size,
       },
@@ -74,15 +76,19 @@ describe('RunnerSelfUpdater drain orchestration & keepTerminals', () => {
     const updater = createRunnerSelfUpdater({
       cairnHome: home,
       currentVersion: '1.1.0',
-      install: { supported: true, kind: 'managed-shim' },
+      install: { supported: true, reason: null },
       env: { CAIRN_UPDATE_FEED_URL: 'https://updates.example.test' },
       fetchImpl: makeFeedFetch('1.2.0', archive),
       isIdle: () => tasks === 0,
       activeTaskCount: () => tasks,
       pauseClaims: vi.fn(),
       resumeClaims: vi.fn(),
-      exitForSwap: (code) => { swapCode = code; },
-      onStateChange: () => { reports.push(updater.report()); },
+      exitForSwap: (code) => {
+        swapCode = code;
+      },
+      onStateChange: () => {
+        reports.push(updater.report());
+      },
     });
 
     await updater.notifyUpdateAvailable('1.2.0', {
@@ -125,7 +131,7 @@ describe('RunnerSelfUpdater drain orchestration & keepTerminals', () => {
     const updater = createRunnerSelfUpdater({
       cairnHome: home,
       currentVersion: '1.1.0',
-      install: { supported: true, kind: 'managed-shim' },
+      install: { supported: true, reason: null },
       env: { CAIRN_UPDATE_FEED_URL: 'https://updates.example.test' },
       fetchImpl: flakyFetch,
       isIdle: () => false,
@@ -145,11 +151,18 @@ describe('RunnerSelfUpdater drain orchestration & keepTerminals', () => {
 
     const home2 = tempHome('self-update-suppressed-');
     const archive2 = buildFakeSlotTarball(home2, '1.4.0');
-    updateSelfUpdateState(home2, (cur) => recordVersionFailure(cur, '1.4.0', Date.now()));
+    updateSelfUpdateState(home2, (cur) =>
+      recordVersionFailure(cur, {
+        version: '1.4.0',
+        restoredVersion: '1.1.0',
+        reason: 'probation-failed',
+        at: Date.now(),
+      }),
+    );
     const updater2 = createRunnerSelfUpdater({
       cairnHome: home2,
       currentVersion: '1.1.0',
-      install: { supported: true, kind: 'managed-shim' },
+      install: { supported: true, reason: null },
       env: { CAIRN_UPDATE_FEED_URL: 'https://updates.example.test' },
       fetchImpl: makeFeedFetch('1.4.0', archive2),
       isIdle: () => true,
@@ -158,7 +171,9 @@ describe('RunnerSelfUpdater drain orchestration & keepTerminals', () => {
       exitForSwap: vi.fn(),
     });
     await updater2.notifyUpdateAvailable('1.4.0', { updatePolicy: 'drain', forceRetry: true });
-    expect(updater2.report().state).toBe('idle');
+    expect(updater2.report().state).toBe('rolled-back');
+    expect(updater2.report().failedVersion).toBe('1.4.0');
+    expect(updater2.report().restoredVersion).toBe('1.1.0');
     updater2.stop();
   });
 });

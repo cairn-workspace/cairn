@@ -104,6 +104,7 @@ export const machineOarWorkerEventSchema = z
     ship: oarWorkerShipSpecSchema.optional(),
     helperPolicy: helperPolicySchema.optional(),
     disallowedTools: z.array(z.string().min(1).max(128)).max(64).optional(),
+    resumesTurn: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
     const badKey = findForbiddenServerPathEnvKey(val.env);

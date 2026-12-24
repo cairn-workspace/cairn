@@ -7,6 +7,7 @@ import {
   type RunnerAutoUpdateReason,
   type RunnerAutoUpdateReport,
   type RunnerAutoUpdateState,
+  type RunnerUpdatePolicy,
   resolveUpdateFeedBase,
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
@@ -90,10 +91,17 @@ export function idleRunnerAutoUpdateReport(
   return { supported: true, state: 'idle' };
 }
 
+export interface RunnerUpdateNotifyOptions {
+  readonly updatePolicy?: RunnerUpdatePolicy;
+  readonly forceRetry?: boolean;
+  readonly keepTerminals?: boolean;
+}
+
 export interface RunnerSelfUpdater {
   report(): RunnerAutoUpdateReport;
-  notifyUpdateAvailable(targetVersion: string): Promise<void>;
+  notifyUpdateAvailable(targetVersion: string, options?: RunnerUpdateNotifyOptions): Promise<void>;
   tickDrain(): Promise<void>;
+  shouldKeepTerminals(): boolean;
   markBooted(): void;
   recordPresenceResult(ok: boolean): void;
   stop(): void;
@@ -109,6 +117,7 @@ export function createRunnerSelfUpdater(opts: {
   fetchImpl?: typeof fetch;
   now?: () => number;
   isIdle: () => boolean;
+  activeTaskCount?: () => number;
   pauseClaims: () => void;
   resumeClaims: () => void;
   exitForSwap: (code: number) => void;
@@ -134,6 +143,8 @@ export function createRunnerSelfUpdater(opts: {
   let drainTimer: ReturnType<typeof setInterval> | null = null;
   let stagingTask: Promise<void> | null = null;
   let stopped = false;
+  let keepTerminals = false;
+  let lastReportedActiveTasks: number | null = null;
   const backoffUntil = new Map<string, number>();
 
   const attemptId = opts.attemptId ?? env.CAIRN_SELF_UPDATE_ATTEMPT ?? null;
@@ -278,6 +289,9 @@ export function createRunnerSelfUpdater(opts: {
     targetVersion = stagedVersion;
     reason = null;
     drainStartedAt ??= now();
+    lastReportedActiveTasks = opts.activeTaskCount
+      ? Math.max(0, Math.floor(opts.activeTaskCount()))
+      : null;
     opts.pauseClaims();
     opts.onStateChange?.();
     if (drainTimer === null) {
@@ -296,6 +310,8 @@ export function createRunnerSelfUpdater(opts: {
     const deferredVersion = stagedVersion;
     stagedVersion = null;
     drainStartedAt = null;
+    lastReportedActiveTasks = null;
+    keepTerminals = false;
     state = 'idle';
     targetVersion = null;
     reason = null;
@@ -311,7 +327,16 @@ export function createRunnerSelfUpdater(opts: {
     if (stopped || stagedVersion === null || state !== 'waiting-idle') return;
     const elapsed = drainStartedAt === null ? 0 : now() - drainStartedAt;
     if (!opts.isIdle()) {
-      if (elapsed < drainCapMs) return;
+      if (elapsed < drainCapMs) {
+        if (opts.activeTaskCount !== undefined) {
+          const currentTasks = Math.max(0, Math.floor(opts.activeTaskCount()));
+          if (currentTasks !== lastReportedActiveTasks) {
+            lastReportedActiveTasks = currentTasks;
+            opts.onStateChange?.();
+          }
+        }
+        return;
+      }
       deferStaged('work remained active after drain cap');
       return;
     }
@@ -339,18 +364,34 @@ export function createRunnerSelfUpdater(opts: {
       if (!install.supported || state === 'idle') {
         return idleRunnerAutoUpdateReport(opts.cairnHome, install, now());
       }
+      const activeTasks =
+        state === 'waiting-idle' && opts.activeTaskCount !== undefined
+          ? Math.max(0, Math.floor(opts.activeTaskCount()))
+          : undefined;
       return {
         supported: true,
         state,
         ...(targetVersion !== null ? { targetVersion } : {}),
         ...(reason !== null ? { reason } : {}),
+        ...(activeTasks !== undefined ? { activeTaskCount: activeTasks } : {}),
+        ...(keepTerminals ? { keepTerminals: true } : {}),
       };
     },
-    async notifyUpdateAvailable(nextVersion: string): Promise<void> {
+    shouldKeepTerminals(): boolean {
+      return keepTerminals;
+    },
+    async notifyUpdateAvailable(
+      nextVersion: string,
+      notifyOpts?: RunnerUpdateNotifyOptions,
+    ): Promise<void> {
       if (!install.supported || stopped) return;
       if (!isValidSemverVersion(nextVersion)) return;
+      if (notifyOpts?.keepTerminals === true) keepTerminals = true;
       if (state === 'waiting-idle' || state === 'swapping') return;
       if (isVersionSuppressed(readSelfUpdateState(opts.cairnHome), nextVersion, now())) return;
+      if (notifyOpts?.forceRetry === true || notifyOpts?.updatePolicy === 'drain') {
+        backoffUntil.delete(nextVersion);
+      }
       const backoff = backoffUntil.get(nextVersion);
       if (backoff !== undefined && now() < backoff) return;
       if (opts.currentVersion !== null && !isServerVersionNewer(nextVersion, opts.currentVersion)) {

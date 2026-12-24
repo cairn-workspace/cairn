@@ -6,6 +6,8 @@ import {
   PHASE_VALUES,
   patchMachineBodySchema,
   patchScheduleBodySchema,
+  runnerUpdateAllRequestBodySchema,
+  runnerUpdateRequestBodySchema,
   SSE_EVENT_TYPES,
   THINKING_LEVELS,
   updateScheduleBodySchema,
@@ -31,6 +33,7 @@ import {
 } from '../../services/machines/machine-enrollment.js';
 import { deleteMachineRecord, revokeMachineToken } from '../../services/machines/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from '../../services/machines/machines.js';
+import { runnerUpdateOrchestratorOf } from '../../services/machines/runner-update-orchestrator.js';
 import { search } from '../../services/memory/search.js';
 import { probeGuiSession } from '../../services/projects/fs-pick.js';
 import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
@@ -194,6 +197,49 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
         return c.json(result);
       },
     )
+
+    .get('/api/teams/:team/machines/runner-update-all', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('team'));
+      c.header('cache-control', 'no-store');
+      return c.json(runnerUpdateOrchestratorOf(ctx).getTeamStatus(ctx, teamId));
+    })
+
+    .post(
+      '/api/teams/:team/machines/runner-update-all',
+      zodJson(runnerUpdateAllRequestBodySchema),
+      (c) => {
+        const teamId = requireTeam(ctx, c.req.param('team'));
+        const body = c.req.valid('json');
+        const batch = runnerUpdateOrchestratorOf(ctx).startUpdateAll(ctx, teamId, {
+          ...(body.machineIds !== undefined ? { machineIds: body.machineIds } : {}),
+          ...(body.maxConcurrency !== undefined ? { maxConcurrency: body.maxConcurrency } : {}),
+          ...(body.targetVersion !== undefined ? { targetVersion: body.targetVersion } : {}),
+          ...(body.updatePolicy !== undefined ? { updatePolicy: body.updatePolicy } : {}),
+          ...(body.keepTerminals !== undefined ? { keepTerminals: body.keepTerminals } : {}),
+          ...(body.stopOnFailure !== undefined ? { stopOnFailure: body.stopOnFailure } : {}),
+        });
+        return c.json(batch, 202);
+      },
+    )
+
+    .post('/api/machines/:id/runner-update', zodJson(runnerUpdateRequestBodySchema), (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      const body = c.req.valid('json');
+      const result = runnerUpdateOrchestratorOf(ctx).triggerSingleRunnerUpdate(
+        ctx,
+        row.teamId,
+        id,
+        {
+          ...(body.targetVersion !== undefined ? { targetVersion: body.targetVersion } : {}),
+          ...(body.updatePolicy !== undefined ? { updatePolicy: body.updatePolicy } : {}),
+          ...(body.keepTerminals !== undefined ? { keepTerminals: body.keepTerminals } : {}),
+        },
+      );
+      return c.json(result, 202);
+    })
 
     .get('/api/teams/:id/machines/here', (c) => {
       const id = c.req.param('id');
