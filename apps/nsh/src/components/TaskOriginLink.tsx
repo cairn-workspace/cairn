@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { TaskOrigin } from "../lib/task-origin";
 import { selectView } from "../store/app-store";
 import { Icon } from "../ui/icons";
-import { traceText } from "./WorkTrace";
+import { CheckoutBranchRow, traceText } from "./WorkTrace";
 
 export function TaskOriginLink(props: { origin: TaskOrigin }) {
   return (
@@ -19,5 +19,26 @@ export function TaskOriginLink(props: { origin: TaskOrigin }) {
         </Text>
       </Button>
     </View>
+  );
+}
+
+export function TaskFirstRequestMeta(props: {
+  origin: () => TaskOrigin | null;
+  branch: () => string | null;
+  show: () => boolean;
+}) {
+  return (
+    <>
+      <If when={props.show() ? props.origin() : null}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
+      <If when={props.show() ? props.branch() : null}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
+    </>
+  );
+}
+
+export function TaskBranchFallback(props: { branch: () => string | null; hasUser: () => boolean }) {
+  return (
+    <If when={!props.hasUser() ? props.branch() : null}>
+      {(branch) => <CheckoutBranchRow branch={branch()} />}
+    </If>
   );
 }

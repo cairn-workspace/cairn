@@ -358,7 +358,7 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
           <If when={!sidebarOpen()}>
             <View class="shrink-0" style={{ width: collapsedTitleRoom() }} />
           </If>
-          <If when={activeView().kind === "worker" && !helperView() && taskOriginConversation(currentTodo(), bootstrapData(), traceLocale())}>
+          <If when={activeView().kind === "worker" && !helperView() ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null}>
             {(origin) => (
               <View class="flex-row items-center gap-1 shrink-0 max-w-[200px]">
                 <Button

@@ -27,7 +27,7 @@ function openReportedTask(report: ThreadReportItem) {
     return;
   }
   selectView({ kind: "worker", todoId: report.todoId });
-  openTaskTab(report.todoId);
+  openTaskTab({ id: report.todoId, title: report.title, projectId: null });
 }
 
 function ReportedTaskRow(props: { report: ThreadReportItem }) {

@@ -71,9 +71,9 @@ import { UserBubble } from "./MessageAttachments";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { taskOriginConversation } from "../lib/task-origin";
-import { TaskOriginLink } from "./TaskOriginLink";
+import { TaskBranchFallback, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
 import { signOf } from "./TaskGroup";
-import { CheckoutBranchRow, TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 const HEADER_HEIGHT = 44;
 const headerFade = () => `linear-gradient(to bottom, ${token("panel").slice(0, 7)}ff 0px, ${token("panel").slice(0, 7)}ff 30px, ${token("panel").slice(0, 7)}00 ${HEADER_HEIGHT}px)`;
@@ -419,15 +419,12 @@ export function TaskThreadTab(props: { todoId: string }) {
                     return (
                       <View class="w-full gap-2">
                         <OarRecordRow item={item()} livePageId={taskLivePageId()} />
-                        <If when={isFirstUser() && taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
-                        <If when={isFirstUser() && checkoutBranch()}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
+                        <TaskFirstRequestMeta show={isFirstUser} origin={taskOrigin} branch={checkoutBranch} />
                       </View>
                     );
                   }}
                 </Each>
-                <If when={Boolean(checkoutBranch()) && !groupedOar().some((entry) => entry.kind === "user")}>
-                  <CheckoutBranchRow branch={checkoutBranch()!} />
-                </If>
+                <TaskBranchFallback branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} />
                 <Each of={unechoedInputs()} key={(p) => p.id}>
                   {(p) => (
                     <View class="items-end">

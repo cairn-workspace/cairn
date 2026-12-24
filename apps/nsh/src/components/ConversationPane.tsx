@@ -165,9 +165,9 @@ import { preparingLabel } from "../lib/task-standing";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
-import { TaskOriginLink } from "./TaskOriginLink";
+import { TaskBranchFallback, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
 import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
-import { CheckoutBranchRow, TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { ReplyChips } from "../ui/reply-chips";
@@ -690,15 +690,12 @@ export function ConversationPane() {
                   return (
                     <View class="w-full gap-2">
                       <OarRecordRow item={item()} dedupImageNames={nextInlineImgs()} tokenUsage={prevTokenUsage()} />
-                      <If when={isFirstUser() && taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
-                      <If when={isFirstUser() && checkoutBranch()}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
+                      <TaskFirstRequestMeta show={isFirstUser} origin={taskOrigin} branch={checkoutBranch} />
                     </View>
                   );
                 }}
               </Each>
-              <If when={Boolean(checkoutBranch()) && !groupedOar().some((entry) => entry.kind === "user")}>
-                <CheckoutBranchRow branch={checkoutBranch()!} />
-              </If>
+              <TaskBranchFallback branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} />
               <Each of={unechoedInputs()} key={(p) => p.id}>
                 {(p) => (
                   <View class="items-end">
