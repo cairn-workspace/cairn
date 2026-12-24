@@ -20,7 +20,6 @@
   },
   "files": [
     "dist",
-    "web",
     "drizzle"
   ],
   "scripts": {
@@ -28,7 +27,7 @@
     "start": "tsx src/index.ts",
     "build": "node build.mjs",
     "build:runner-packages": "tsx scripts/build-runner-packages.ts",
-    "prepack": "pnpm --filter @cairn/web build && node build.mjs && node scripts/stage-web.mjs",
+    "prepack": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",

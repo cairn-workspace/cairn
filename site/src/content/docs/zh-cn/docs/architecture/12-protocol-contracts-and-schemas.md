@@ -3,7 +3,7 @@ title: "12. 协议契约、线协议 Schema 与性能预算"
 description: "梳理客户端、控制面与纯出站执行机之间的 REST 路由域、SSE 通道、x-cairn-* 请求头、错误码注册表与前端性能预算。"
 ---
 
-本篇汇集客户端（`apps/web`、`apps/nsh`、`apps/tauri`）、控制面（`apps/server`）与纯出站执行机（`apps/daemon`）之间的版本化协议契约。所有运行时载荷均由 `packages/shared` 中的 Zod Schema 统一校验。
+本篇汇集原生客户端（`apps/nsh`）、控制面（`apps/server`）与纯出站执行机（`apps/daemon`）之间的版本化协议契约。所有运行时载荷均由 `packages/shared` 中的 Zod Schema 统一校验。
 
 ## 实时 SSE 订阅与断线恢复时序
 
@@ -89,7 +89,7 @@ WebSocket 子协议前缀（`WS_SUBPROTOCOL_PREFIXES`，`packages/shared/src/err
 
 ## 量化性能预算与 SLO
 
-前端性能上限锁死在 `apps/web/perf/budgets.json`，由 `scripts/gates/perf-budget-ratchet.mjs` 在 CI 中做单调棘轮守卫（任何放宽上限的改动都会红灯）。
+旧 Web 前端性能预算棘轮已随 Web SPA 一并退役。
 
 | 指标 | 上限 | 含义 |
 |---|---|---|

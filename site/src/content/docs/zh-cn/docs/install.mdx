@@ -9,18 +9,18 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 ## 桌面应用（推荐）
 
-到 [preview 发布页](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview)下载。
+到 [preview 发布页](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview)下载。
 
 | 系统 | 文件 | 怎么装 |
 |---|---|---|
-| **macOS 13+**，Apple 芯片 | `_aarch64.dmg` | 拖进“应用程序”，再从那里打开。 |
-| **Windows**，x64 | `_x64_en-US.msi` | 运行安装包，可以自己选文件夹。 |
+| **macOS 13+**，Apple 芯片 | `-darwin-arm64.dmg` | 拖进“应用程序”，再从那里打开。 |
+| **Windows**，x64 | `-windows-x86_64.zip` | 解压后运行 Cairn。 |
 
 Mac 上应用还没有公证，第一次打开可能被拦。到 **系统设置 → 隐私与安全性** 点 **仍要打开**；macOS 14 及更早，右键应用选 **打开**。
 
 不需要 Node.js，不需要另装 agent 程序，也不用注册我们的账号。应用会让你以所有者身份登录，并自己更新，见[桌面应用](/zh-cn/docs/desktop-app/)。
 
-**Linux** 目前没有现成的桌面应用。按下面的方法跑服务端、用浏览器打开，或从源码构建 [`apps/tauri`](https://github.com/cairn-workspace/cairn/tree/main/apps/tauri)。
+**Linux** 目前没有现成的桌面应用。可以按下面的方法自托管服务端，桌面端使用 macOS 或 Windows 原生客户端。
 
 ## 第一次打开
 
@@ -49,7 +49,7 @@ Mac 上应用还没有公证，第一次打开可能被拦。到 **系统设置 
 
    它会构建网页应用并启动服务端。第一次启动会建好数据库。
 
-2. 在同一台电脑上打开 **[http://127.0.0.1:8787/app](http://127.0.0.1:8787/app)**。什么系统都一样，已经登录好了。
+2. 在同一台电脑上打开 Cairn App，连接 `http://127.0.0.1:8787`。
 
 3. [连接执行机](/zh-cn/docs/runner/)。服务端自己不跑任务；执行机可以就装在同一台电脑上。
 

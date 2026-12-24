@@ -12,21 +12,6 @@
       "project": [],
       "vitest": false
     },
-    "apps/web": {
-      "entry": [
-        "design/gallery/main.tsx!",
-        "e2e/*.{ts,mjs}"
-      ],
-      "project": [
-        "src/**/*.{ts,tsx,css}!",
-        "design/gallery/**/*.{ts,tsx,css}!"
-      ],
-      "ignore": [
-        "src/components/ui/**"
-      ],
-      "playwright": false,
-      "vitest": false
-    },
     "apps/server": {
       "entry": [
         "src/rehearse-migrations.ts!",
@@ -44,16 +29,6 @@
       ],
       "project": [
         "src/**/*.{ts,mts}!"
-      ],
-      "vitest": false
-    },
-    "apps/tauri": {
-      "entry": [
-        "scripts/**/*.mjs!",
-        "src-tauri/src/bridge.js!"
-      ],
-      "project": [
-        "scripts/**/*.mjs!"
       ],
       "vitest": false
     },
@@ -327,33 +302,6 @@
       "exports"
     ],
     "apps/server/src/services/oar/turn-provenance.ts": [
-      "exports"
-    ],
-    "apps/web/src/api/hooks.ts": [
-      "exports"
-    ],
-    "apps/web/src/board/artifact/artifact-panel.tsx": [
-      "exports"
-    ],
-    "apps/web/src/board/screen-control.ts": [
-      "exports"
-    ],
-    "apps/web/src/components/chat/live-row.tsx": [
-      "exports"
-    ],
-    "apps/web/src/components/chat/trace-parts.tsx": [
-      "exports"
-    ],
-    "apps/web/src/desktop-shell.ts": [
-      "exports"
-    ],
-    "apps/web/src/detail/chat-markdown.tsx": [
-      "exports"
-    ],
-    "apps/web/src/icons/index.ts": [
-      "exports"
-    ],
-    "apps/web/src/lib/path-name.ts": [
       "exports"
     ],
     "apps/server/src/services/schedules/schedule-cadence.ts": [

@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { DESKTOP_BUNDLE_PATHS, extractPublishedSha } from './desktop-preview-decide.mjs';
+import { extractPublishedSha } from './desktop-preview-decide.mjs';
+import { NSH_BUNDLE_PATHS } from './nsh-preview-decide.mjs';
 
-export const DESKTOP_PLATFORMS = ['darwin-aarch64', 'windows-x86_64'];
+export const DESKTOP_PLATFORMS = ['macos-aarch64', 'windows-x86_64'];
 export const DESKTOP_RELEASE_LAG_LIMIT_MS = 24 * 60 * 60 * 1000;
-const MANIFEST_BASE = 'https://github.com/cairn-workspace/cairn/releases/download/desktop-preview';
+const MANIFEST_URL =
+  'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json';
 
 export function evaluateDesktopReleaseLag({
   platform,
@@ -29,7 +31,7 @@ export function evaluateDesktopReleaseLag({
   return {
     id,
     ok: lagMs <= limitMs,
-    detail: `published ${published.slice(0, 9)} is missing app bundle changes that landed ${hours}h ago (limit ${limitMs / 3_600_000}h); check the tauri-${platform.startsWith('darwin') ? 'mac' : 'win'}-build runs`,
+    detail: `published ${published.slice(0, 9)} is missing app bundle changes that landed ${hours}h ago (limit ${limitMs / 3_600_000}h); check the nsh-build runs`,
   };
 }
 
@@ -40,7 +42,7 @@ export function firstUnpublishedBundleCommitMs({ publishedSha, git }) {
     '--reverse',
     `${publishedSha}..origin/main`,
     '--',
-    ...DESKTOP_BUNDLE_PATHS,
+    ...NSH_BUNDLE_PATHS,
   ]);
   const first = out.split('\n').find((line) => line.trim() !== '');
   return first === undefined ? null : Number(first) * 1000;
@@ -53,16 +55,14 @@ export async function probeDesktopReleaseLag({
   now = Date.now(),
 }) {
   const checks = [];
+  let manifest = null;
+  try {
+    const res = await fetchImpl(MANIFEST_URL, { signal: AbortSignal.timeout(10_000) });
+    if (res.ok) manifest = await res.json();
+  } catch {
+    manifest = null;
+  }
   for (const platform of DESKTOP_PLATFORMS) {
-    let manifest = null;
-    try {
-      const res = await fetchImpl(`${MANIFEST_BASE}/latest-${platform}.json`, {
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (res.ok) manifest = await res.json();
-    } catch {
-      manifest = null;
-    }
     const published = extractPublishedSha(manifest, platform);
     let unpublishedMs = null;
     if (published !== null) {

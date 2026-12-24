@@ -59,11 +59,12 @@ Every structural invariant is guarded mechanically in `.github/workflows/ci.yml`
 | `scripts/gates/public-content-gate.mjs` | Blocks private quota disclosures, identifiers, and sensitive strings in diffs and commit messages |
 | `scripts/gates/docs-path-gate.mjs` | Verifies every backticked repo path, retired URL check, EN/ZH parity, sync, and `pele` Mermaid syntax |
 | `scripts/gates/site-config-gate.test.mjs` | Locks `site/`, READMEs, and deploy workflow to `packages/shared/src/data/site-config.json` |
-| `scripts/gates/perf-budget-ratchet.mjs` | Prevents loosening client ceilings in `apps/web/perf/budgets.json` |
+| `scripts/gates/nsh-surface-gate.test.mjs` | Guards native client surface contracts |
 | `scripts/gates/issue-ref-gate.mjs` | Requires pull requests to reference a tracking issue |
 | `scripts/gates/allowlist-commit-gate.mjs` | Guards edits to allowlists so exemptions require explicit review |
 | `scripts/gates/lessons-freeze-gate.mjs` | Keeps frozen lesson records immutable |
 | `scripts/gates/nsh-surface-gate.test.mjs` | Protects `apps/nsh` public UI/update boundaries |
+| `scripts/gates/nsh-feature-map.test.mjs` | Every page, sheet and component of `apps/nsh` is in its feature map |
 | `scripts/gates/knip-production-gate.test.mjs` | Detects dead production files |
 | `scripts/gates/no-cross-app-test-imports.test.mjs` | Prevents tests from coupling across independent apps |
 | `scripts/gates/workflow-concurrency.test.mjs` & `scripts/gates/workflow-scalars.test.mjs` | Ensures GitHub Actions workflows stay safe and properly quoted |

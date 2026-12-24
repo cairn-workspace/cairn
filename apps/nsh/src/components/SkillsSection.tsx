@@ -24,11 +24,11 @@ const TWO_LINES = 200;
 
 const textUnits = (text: string) => [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 0x2e80 ? 2 : 1), 0);
 
-const skillKey = (s: CairnSkill) => s.id ?? s.slug ?? s.name ?? "";
+const skillKey = (s: CairnSkill) => s.id ?? s.name ?? "";
 
 function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
   const open = signal(false);
-  const name = () => props.skill.name ?? props.skill.slug ?? "";
+  const name = () => props.skill.name ?? "";
   const description = () => (props.skill.description ?? "").trim();
   const off = () => props.skill.enabled === false;
   const confirmRemove = async () => {
@@ -146,13 +146,13 @@ export function SkillsSection() {
   const shown = () => {
     const q = settingsQuery().trim().toLowerCase();
     return (bootstrapData()?.skills ?? []).filter(
-      (s) => !q || `${s.name ?? s.slug ?? ""} ${s.description ?? ""}`.toLowerCase().includes(q),
+      (s) => !q || `${s.name ?? ""} ${s.description ?? ""}`.toLowerCase().includes(q),
     );
   };
   const groups = () => groupSkillsBySource(shown());
   const read = async (skill: CairnSkill) => {
     const text = await readSkill(skillKey(skill));
-    if (text !== null) reading.set({ name: skill.name ?? skill.slug ?? "", text });
+    if (text !== null) reading.set({ name: skill.name ?? "", text });
   };
   return (
     <View testID="settings-skills-section" class="gap-5">

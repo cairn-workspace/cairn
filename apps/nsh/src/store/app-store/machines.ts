@@ -4,6 +4,7 @@ import { batch, computed, openUrl, signal } from "nsh";
 import { fetchSelfMachineId, switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, selfMachineId, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
 const ACCOUNT_LOGIN_POLL_MS = 1_000;
@@ -132,6 +133,7 @@ export async function switchTaskSessionAccount(
   try {
     const res = await switchOarSessionAccount(host, sessionId, accountId);
     if (currentTodo()?.oarSessionId === sessionId) currentOarSession.set(res.session);
+    updateTaskThreadSession(sessionId, res.session);
     const target = label?.trim() || accountId;
     showToast(res.restarted ? `已切换到 ${target}，正在原工作区继续任务` : `已切换到 ${target}`);
     void sessionBridge.refreshBootstrapQuiet();

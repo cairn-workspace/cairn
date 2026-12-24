@@ -13,10 +13,10 @@ const BASE = `${siteConfig.githubRepoUrl}/releases/download/${siteConfig.desktop
 test('selectPreviewPackages picks highest semver .dmg and .msi and ignores updater signatures', () => {
   const assets = [
     {
-      name: 'Cairn_0.1.7844_aarch64.dmg',
+      name: 'Cairn-0.1.7844-darwin-arm64.dmg',
       size: 128_402_395,
       updated_at: '2026-12-14T09:02:30Z',
-      browser_download_url: `${BASE}/Cairn_0.1.7844_aarch64.dmg`,
+      browser_download_url: `${BASE}/Cairn-0.1.7844-darwin-arm64.dmg`,
     },
     {
       name: 'Cairn_0.1.7982_aarch64.app.tar.gz',
@@ -25,22 +25,22 @@ test('selectPreviewPackages picks highest semver .dmg and .msi and ignores updat
       browser_download_url: `${BASE}/Cairn_0.1.7982_aarch64.app.tar.gz`,
     },
     {
-      name: 'Cairn_0.1.7982_aarch64.dmg',
+      name: 'Cairn-0.1.7982-darwin-arm64.dmg',
       size: 145_479_636,
       updated_at: '2026-12-15T09:40:45Z',
-      browser_download_url: `${BASE}/Cairn_0.1.7982_aarch64.dmg`,
+      browser_download_url: `${BASE}/Cairn-0.1.7982-darwin-arm64.dmg`,
     },
     {
-      name: 'Cairn_0.1.7993_x64_en-US.msi.sig',
+      name: 'Cairn-0.1.7993-windows-x86_64.zip.sig',
       size: 440,
       updated_at: '2026-12-15T10:22:42Z',
-      browser_download_url: `${BASE}/Cairn_0.1.7993_x64_en-US.msi.sig`,
+      browser_download_url: `${BASE}/Cairn-0.1.7993-windows-x86_64.zip.sig`,
     },
     {
-      name: 'Cairn_0.1.7993_x64_en-US.msi',
+      name: 'Cairn-0.1.7993-windows-x86_64.zip',
       size: 146_062_332,
       updated_at: '2026-12-15T10:22:48Z',
-      browser_download_url: `${BASE}/Cairn_0.1.7993_x64_en-US.msi`,
+      browser_download_url: `${BASE}/Cairn-0.1.7993-windows-x86_64.zip`,
     },
     {
       name: 'latest.json',
@@ -55,31 +55,31 @@ test('selectPreviewPackages picks highest semver .dmg and .msi and ignores updat
   assert.deepEqual(picked[0], {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
-    file: 'Cairn_0.1.7982_aarch64.dmg',
+    file: 'Cairn-0.1.7982-darwin-arm64.dmg',
     version: 'v0.1.7982',
     sizeMb: 139,
-    url: `${BASE}/Cairn_0.1.7982_aarch64.dmg`,
+    url: `${BASE}/Cairn-0.1.7982-darwin-arm64.dmg`,
   });
   assert.deepEqual(picked[1], {
     system: 'win-x64',
     label: 'Windows · x64',
-    file: 'Cairn_0.1.7993_x64_en-US.msi',
+    file: 'Cairn-0.1.7993-windows-x86_64.zip',
     version: 'v0.1.7993',
     sizeMb: 139,
-    url: `${BASE}/Cairn_0.1.7993_x64_en-US.msi`,
+    url: `${BASE}/Cairn-0.1.7993-windows-x86_64.zip`,
   });
 });
 
 test('selectPreviewPackages falls back cleanly when a platform asset is missing', () => {
   const picked = selectPreviewPackages([
     {
-      name: 'Cairn_0.1.8100_x64_en-US.msi',
+      name: 'Cairn-0.1.8100-windows-x86_64.zip',
       size: 150 * 1024 * 1024,
-      browser_download_url: `${BASE}/Cairn_0.1.8100_x64_en-US.msi`,
+      browser_download_url: `${BASE}/Cairn-0.1.8100-windows-x86_64.zip`,
     },
   ]);
   assert.deepEqual(picked[0], FALLBACK_PACKAGES[0]);
-  assert.equal(picked[1].file, 'Cairn_0.1.8100_x64_en-US.msi');
+  assert.equal(picked[1].file, 'Cairn-0.1.8100-windows-x86_64.zip');
   assert.equal(picked[1].version, 'v0.1.8100');
   assert.equal(picked[1].sizeMb, 150);
 });
@@ -92,21 +92,21 @@ test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or networ
       json: async () => ({
         assets: [
           {
-            name: 'Cairn_0.1.8001_aarch64.dmg',
+            name: 'Cairn-0.1.8001-darwin-arm64.dmg',
             size: 140 * 1024 * 1024,
-            browser_download_url: `${BASE}/Cairn_0.1.8001_aarch64.dmg`,
+            browser_download_url: `${BASE}/Cairn-0.1.8001-darwin-arm64.dmg`,
           },
           {
-            name: 'Cairn_0.1.8002_x64_en-US.msi',
+            name: 'Cairn-0.1.8002-windows-x86_64.zip',
             size: 141 * 1024 * 1024,
-            browser_download_url: `${BASE}/Cairn_0.1.8002_x64_en-US.msi`,
+            browser_download_url: `${BASE}/Cairn-0.1.8002-windows-x86_64.zip`,
           },
         ],
       }),
     }),
   });
-  assert.equal(ok[0].file, 'Cairn_0.1.8001_aarch64.dmg');
-  assert.equal(ok[1].file, 'Cairn_0.1.8002_x64_en-US.msi');
+  assert.equal(ok[0].file, 'Cairn-0.1.8001-darwin-arm64.dmg');
+  assert.equal(ok[1].file, 'Cairn-0.1.8002-windows-x86_64.zip');
 
   const http500 = await fetchDesktopPackages({
     useCache: false,
@@ -128,7 +128,7 @@ test('renderPackagesHtml emits mac-arm64 DMG and win-x64 MSI without stale .exe 
   assert.match(html, /^<div id="packages">.*<\/div>$/s);
   assert.ok(html.includes('data-system="mac-arm64"'));
   assert.ok(html.includes('data-system="win-x64"'));
-  assert.ok(html.includes('releases/tag/desktop-preview'));
+  assert.ok(html.includes('releases/tag/nsh-preview'));
   assert.ok(!html.includes('download='));
   assert.ok(html.includes('<small>preview</small>'));
   assert.ok(!html.includes('linux-x64'));

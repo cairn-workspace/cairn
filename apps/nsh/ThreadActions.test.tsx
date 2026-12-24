@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 
-const task = (id: string, title: string, request?: string) => ({ id, title, request, projectId: "p1", seqNum: 1, phase: "running", section: "working" });
+const task = (id: string, title: string, spec?: string) => ({ id, title, spec, projectId: "p1", seqNum: 1, phase: "running", section: "working" });
 
 const start = async () => {
   const app = await open("./App.tsx", {
@@ -116,7 +116,7 @@ test("archiving a task says so, leaves its page, and can be undone", async () =>
   await app.rightClick("修复登录 >> nth=0");
   await app.chooseMenuItem("归档任务");
   await app.waitFor("已归档「修复登录」");
-  await app.waitUntil(() => app.texts().filter((t) => t === "修复登录").length === 1);
+  await app.waitUntil(() => !app.shows("task-thread-tab-t1"));
   await app.press("task-archive-undo");
   await app.waitFor("已恢复「修复登录」");
   expect(app.requests().filter((r) => r.url.includes("archive")).map((r) => r.url.split("/").pop())).toEqual(["archive", "unarchive"]);

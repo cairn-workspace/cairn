@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   createDesktopReleaseReader,
@@ -61,20 +59,20 @@ describe('s164c: GET /api/release/desktop exposes latest desktop release metadat
     expect(body.assets[0]?.name).toBe('Cairn-0.1.1304-mac-arm64.dmg');
   });
 
-  test('reads the rolling desktop-preview release and takes its version from the title', async () => {
+  test('reads the rolling nsh-preview release and takes its version from the title', async () => {
     const fetchMock = vi.fn(
       async (_url: string) =>
         new Response(
           JSON.stringify({
-            tag_name: 'desktop-preview',
+            tag_name: 'nsh-preview',
             name: 'Cairn preview (0.1.8885)',
             published_at: '2026-12-20T10:27:32Z',
-            html_url: 'https://github.com/xiechimon/cairn/releases/tag/desktop-preview',
+            html_url: 'https://github.com/xiechimon/cairn/releases/tag/nsh-preview',
             assets: [
               {
-                name: 'Cairn_0.1.8885_x64_en-US.msi',
+                name: 'Cairn-0.1.8885-windows-x86_64.zip',
                 browser_download_url:
-                  'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.8885_x64_en-US.msi',
+                  'https://github.com/xiechimon/cairn/releases/download/nsh-preview/Cairn-0.1.8885-windows-x86_64.zip',
               },
             ],
           }),
@@ -88,11 +86,11 @@ describe('s164c: GET /api/release/desktop exposes latest desktop release metadat
       headers: { authorization: `Bearer ${OWNER_TOKEN}` },
     });
     const body = (await res.json()) as { available: boolean; version: string | null };
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/releases/tags/desktop-preview');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/releases/tags/nsh-preview');
     expect(body).toMatchObject({ available: true, version: '0.1.8885' });
   });
 
-  test('falls back cleanly with 200 and desktop-preview release page URL when GitHub API is unreachable', async () => {
+  test('falls back cleanly with 200 and nsh-preview release page URL when GitHub API is unreachable', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
@@ -112,20 +110,8 @@ describe('s164c: GET /api/release/desktop exposes latest desktop release metadat
       assets: unknown[];
     };
     expect(body.available).toBe(false);
-    expect(body.releaseUrl).toBe('https://github.com/xiechimon/cairn/releases/tag/desktop-preview');
+    expect(body.releaseUrl).toBe('https://github.com/xiechimon/cairn/releases/tag/nsh-preview');
     expect(body.assets).toEqual([]);
-  });
-
-  test('tauri-mac-build workflow uploads DMG without wildcard parent directories so publish-release finds *.dmg', () => {
-    const workflowPath = resolve(
-      import.meta.dirname,
-      '../../../.github/workflows/tauri-mac-build.yml',
-    );
-    const yaml = readFileSync(workflowPath, 'utf8');
-    expect(yaml).not.toContain('target/*/release/bundle/dmg/*.dmg');
-    expect(yaml).toContain('aarch64-apple-darwin');
-    expect(yaml).toContain('x86_64-apple-darwin');
-    expect(yaml).toContain('release-assets');
   });
 
   test('caches GET /api/release/desktop across consecutive and concurrent calls', async () => {
