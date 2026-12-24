@@ -16,7 +16,7 @@ export const MAX_REASSEMBLED_MESSAGE_BYTES = 16 * 1024 * 1024;
 
 const X25519_KEY_BYTES = 32;
 const AEAD_TAG_BYTES = 16;
-const FRAME_HEADER_BYTES = 14; // ver(1) + flags(1) + counter(8) + chunkIdx(2) + chunkTotal(2)
+const FRAME_HEADER_BYTES = 14;
 const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
 const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
 
@@ -231,7 +231,6 @@ export class NoiseTransportSession {
     const header = frame.subarray(0, FRAME_HEADER_BYTES);
     const body = frame.subarray(FRAME_HEADER_BYTES);
     const plaintext = aeadDecrypt(this.recvKey, counter, header, body);
-    // Advance anti-replay state ONLY after AEAD verification succeeds
     this.lastAcceptedRecvCounter = counter;
 
     if (chunkTotal === 1) {

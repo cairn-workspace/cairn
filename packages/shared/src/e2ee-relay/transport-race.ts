@@ -42,9 +42,7 @@ export type TransportProbeFn = (
 ) => Promise<TransportProbeResult>;
 
 export interface RaceTransportsOptions {
-  /** Grace period to wait for higher-priority transports after a lower-priority one succeeds. */
   readonly preferHigherPriorityGraceMs?: number;
-  /** Maximum total wait time for any transport to become reachable. */
   readonly timeoutMs?: number;
 }
 

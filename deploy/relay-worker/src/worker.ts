@@ -1,11 +1,3 @@
-/**
- * Cairn Blind E2EE Relay (Cloudflare Workers + Durable Objects).
- *
- * Security invariant: This worker forwards opaque Noise_NK_25519_ChaChaPoly_SHA256
- * frames between a paired host and client in a room. It NEVER holds private keys
- * and NEVER inspects or decrypts application plaintext.
- */
-
 export interface RelayEnv {
   RELAY_ROOMS: DurableObjectNamespace;
 }
@@ -46,7 +38,7 @@ export class RelayRoom {
         try {
           peer.send(message);
         } catch {
-          // Peer disconnected; Durable Object runtime will clean up socket.
+          continue;
         }
       }
     }
@@ -56,7 +48,7 @@ export class RelayRoom {
     try {
       ws.close(code, reason);
     } catch {
-      // Ignore already-closed sockets.
+      return;
     }
   }
 }

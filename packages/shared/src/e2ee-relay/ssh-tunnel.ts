@@ -28,7 +28,6 @@ export function parseSshTunnelUri(
   if (!trimmed.startsWith('ssh://')) {
     return { ok: false, error: 'SSH tunnel URI must start with ssh://' };
   }
-  // Reject raw leading-dash user or host before URL parsing normalizes them
   const authority = trimmed.slice('ssh://'.length).split(/[/?#]/, 1)[0] ?? '';
   if (authority === '' || authority.startsWith('-')) {
     return { ok: false, error: 'Invalid SSH authority' };

@@ -31,7 +31,6 @@ export const relayWireMessageSchema = z.discriminatedUnion('type', [
     .object({
       type: z.literal('relay_frame'),
       roomId: roomIdSchema,
-      /** Base64url-encoded Noise_NK handshake or transport ciphertext. Relay never decrypts. */
       payload: opaquePayloadSchema,
     })
     .strict(),
