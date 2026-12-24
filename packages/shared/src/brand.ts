@@ -54,6 +54,7 @@ export const ENV_VARS = {
   team: 'CAIRN_TEAM',
   workspacesDir: 'CAIRN_WORKSPACES_DIR',
   home: 'CAIRN_HOME',
+  host: 'CAIRN_HOST',
   githubOauthClientId: 'CAIRN_GITHUB_OAUTH_CLIENT_ID',
   githubOauthClientSecret: 'CAIRN_GITHUB_OAUTH_CLIENT_SECRET',
   token: 'CAIRN_TOKEN',

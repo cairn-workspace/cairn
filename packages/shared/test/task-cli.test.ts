@@ -81,7 +81,8 @@ describe('resolveTaskTarget', () => {
     });
     expect(
       resolveTaskTarget({
-        hostFlag: 'cairn://pair?server=https://relay.example.com&token=tok_pair_123&relayKey=pub_abc',
+        hostFlag:
+          'cairn://pair?server=https://relay.example.com&token=tok_pair_123&relayKey=pub_abc',
         env: {},
       }),
     ).toMatchObject({
@@ -143,17 +144,18 @@ describe('runTaskCliCommand unit flows', () => {
   });
 
   test('supports stdin piping for run --no-wait -q and strict NDJSON for logs --json', async () => {
-    let capturedBody: Record<string, unknown> | null = null;
+    const capturedBodies: Array<Record<string, unknown>> = [];
     const fakeFetch: typeof fetch = async (input, init) => {
       const url =
         typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith('/api/projects/proj_1/todos') && init?.method === 'POST') {
-        capturedBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+        const parsedBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+        capturedBodies.push(parsedBody);
         return new Response(
           JSON.stringify({
             id: 'todo_42',
             projectId: 'proj_1',
-            title: capturedBody.title,
+            title: parsedBody.title,
             phase: 'queued',
             conversationId: 'conv_42',
           }),
@@ -214,8 +216,8 @@ describe('runTaskCliCommand unit flows', () => {
     );
     expect(runCode).toBe(0);
     expect(runOut.trim()).toBe('todo_42');
-    expect(String(capturedBody?.spec ?? '')).toContain('Summarize changes');
-    expect(String(capturedBody?.spec ?? '')).toContain('diff --git a/a.ts b/a.ts');
+    expect(String(capturedBodies[0]?.spec ?? '')).toContain('Summarize changes');
+    expect(String(capturedBodies[0]?.spec ?? '')).toContain('diff --git a/a.ts b/a.ts');
 
     let logsOut = '';
     let logsErr = '';
