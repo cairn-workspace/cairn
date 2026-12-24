@@ -62,11 +62,6 @@ export function resolveUiScale(isPhone: boolean): UiScaleTokens {
   return isPhone ? PHONE_SCALE : DESKTOP_SCALE;
 }
 
-/**
- * Audits measured interactive controls across phone pages (e.g. walked from
- * `apps/nsh/feature-map/map.ts`) and returns every control smaller than
- * 44 x 44 pt.
- */
 export function auditPhoneTouchTargets(
   targets: readonly MeasuredTouchTarget[],
   minRequired = PHONE_MIN_TOUCH_TARGET_PT,
