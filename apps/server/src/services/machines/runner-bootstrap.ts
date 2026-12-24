@@ -272,11 +272,29 @@ export async function spawnRunnerSsh(input: {
       const timer = setTimeout(() => {
         try {
           child.kill('SIGTERM');
-        } catch {}
+        } catch (err) {
+          const code =
+            typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+          if (code !== 'ESRCH') {
+            console.warn('[runner-bootstrap] failed to send SIGTERM to timed-out SSH child', {
+              pid: child.pid,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
         killTimer = setTimeout(() => {
           try {
             child.kill('SIGKILL');
-          } catch {}
+          } catch (err) {
+            const code =
+              typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+            if (code !== 'ESRCH') {
+              console.warn('[runner-bootstrap] failed to send SIGKILL to timed-out SSH child', {
+                pid: child.pid,
+                err: err instanceof Error ? err.message : String(err),
+              });
+            }
+          }
         }, killGraceMs);
         killTimer.unref?.();
       }, timeoutMs);

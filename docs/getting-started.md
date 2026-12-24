@@ -1,20 +1,20 @@
 # Getting started
 
-Cairn is one server you browse plus a daemon on every machine that runs builds. The server alone is enough to look around; a daemon is what lets agents work on your own machines.
+Cairn is one server you connect to from the desktop app, plus a daemon on every machine that runs builds. The server alone is enough to look around; a daemon is what lets agents work on your own machines.
 
 ## Cairn for Mac
 
-On a Mac with Apple silicon and macOS 13 or later, the desktop app is the whole install. Download `Cairn_<version>_aarch64.dmg` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview), drag Cairn to Applications and open it from there. The app is not notarized yet, so macOS may block the first launch: open System Settings, then Privacy & Security, and click **Open Anyway** next to Cairn; on macOS 14 and earlier, right-click Cairn in Applications and choose Open instead. There is no build for Intel Macs; run the server from source there.
+On a Mac with Apple silicon and macOS 13 or later, the desktop app is the whole install. Download `Cairn-<version>-darwin-arm64.dmg` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview), drag Cairn to Applications and open it from there. The app is not notarized yet, so macOS may block the first launch: open System Settings, then Privacy & Security, and click **Open Anyway** next to Cairn; on macOS 14 and earlier, right-click Cairn in Applications and choose Open instead. There is no build for Intel Macs; run the server from source there.
 
 The app runs the server and a Runner on this Mac, approves that Runner and signs you in as the owner. The Runner includes pi: connect your ChatGPT subscription inside Cairn or add a provider API key; neither the Codex CLI nor Claude Code is required for this route. Follow [Connect a model](https://cairne.org/docs/models/). Claude Code is optional; its subscription setup is below.
 
 ## Cairn for Windows
 
-The desktop app is the whole install on Windows too. Download `Cairn_<version>_x64_en-US.msi` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview) and run it. The app runs the server and a Runner on this PC, approves that Runner, signs you in as the owner, and updates itself in place. The model connection is the same wizard as the Mac app.
+The desktop app is the whole install on Windows too. Download `Cairn-<version>-windows-x86_64.zip` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview), unzip it and run Cairn. The app runs the server and a Runner on this PC, approves that Runner, signs you in as the owner, and updates itself in place. The model connection is the same wizard as the Mac app.
 
 ## Cairn for Linux
 
-There is no ready-made desktop app for Linux. Run the server as below and use a browser, or [build the desktop app from source](../apps/tauri/).
+There is no desktop app for Linux. Run the server as below and connect to it from the Cairn app on a Mac or Windows PC.
 
 ## Run the server
 
@@ -27,7 +27,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-This builds the web UI and serves Cairn on **http://127.0.0.1:8787/app**. The first boot creates the database under `~/.cairn`, runs migrations, and seeds a default team. Use a different port with `PORT=9000 pnpm start`.
+This starts the Cairn API on **http://127.0.0.1:8787**; connect to it from the Cairn app. The first boot creates the database under `~/.cairn`, runs migrations, and seeds a default team. Use a different port with `PORT=9000 pnpm start`.
 
 The server listens on loopback only and always requires an access token for non-browser clients. The first start generates one in `~/.cairn/token` (mode 0600); `cairn token` (from the installed Runner) prints it for this machine only.
 
@@ -106,7 +106,7 @@ If tasks do not start, the Runner's **Harness** list says why: **Not installed**
 
 ## Run the server in Docker
 
-Only the server (with the web UI) is containerized; agents run through a daemon on your own machines. The image binds `0.0.0.0` and keeps all state under `/data`:
+Only the server is containerized; agents run through a daemon on your own machines. The image binds `0.0.0.0` and keeps all state under `/data`:
 
 ```sh
 docker build -t cairn -f infra/docker/Dockerfile .
@@ -124,7 +124,7 @@ Requires Node.js >= 22.19 and pnpm (e.g. via `corepack enable`).
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm start        # builds the web UI and starts the server hosting it on the same origin
+pnpm start        # starts the server
 ```
 
 The watch-mode dev stack, one process each: `pnpm dev:web`, `pnpm dev:server`, `pnpm dev:daemon` (`pnpm dev` runs all three together).

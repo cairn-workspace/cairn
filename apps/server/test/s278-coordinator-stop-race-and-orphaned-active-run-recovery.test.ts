@@ -325,7 +325,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -722,7 +721,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -885,7 +883,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         },
       },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -1185,7 +1182,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
       storageDir: streamsDir,
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());

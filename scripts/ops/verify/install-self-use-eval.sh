@@ -25,5 +25,5 @@ systemctl --user daemon-reload
 "$HOME/cairn-eval/eval-checkout.sh" --install
 npm install --prefix "$HOME/cairn-eval/srt" --ignore-scripts @anthropic-ai/sandbox-runtime@0.0.83
 
-systemctl --user enable --now cairn-self-use-scorecard.timer cairn-self-use-weekly.timer cairn-code-exam-harvest-weekly.timer cairn-unknown-bugs-nightly.timer cairn-agent-soak.timer cairn-desktop-idle.timer
+systemctl --user enable --now cairn-self-use-scorecard.timer cairn-self-use-weekly.timer cairn-code-exam-harvest-weekly.timer cairn-unknown-bugs-nightly.timer cairn-agent-soak.timer
 systemctl --user list-timers cairn-self-use-scorecard.timer cairn-self-use-weekly.timer cairn-code-exam-harvest-weekly.timer cairn-unknown-bugs-nightly.timer cairn-agent-soak.timer --no-pager

@@ -79,6 +79,14 @@ export function defaultKillProcessTree(pid: number): void {
   } catch {
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {}
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+      if (code !== 'ESRCH') {
+        console.warn('[mcp-paste] failed to SIGKILL child process', {
+          pid,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 }

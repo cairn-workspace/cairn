@@ -10,7 +10,6 @@ import {
   ruleRow,
   servingProviders,
   storedRuleRow,
-  subscriptionModelUsable,
 } from '../src/services/providers/routing-defaults.js';
 import { upsertRoutingRule } from '../src/services/providers/routing-settings-store.js';
 import { bootServer, type TestServer } from './helpers.js';
@@ -46,7 +45,6 @@ describe('providers/routing-defaults (#6315)', () => {
     expect(ruleRow(s.db, s.team.id, 'coordinator')).toBeNull();
     expect(defaultCoordinatorChoice(s.db, s.team.id)).toBeNull();
     expect(defaultCoordinatorRule(s.db, s.team.id)).toBeNull();
-    expect(subscriptionModelUsable(s.db, s.team.id, 'anthropic')).toBe(false);
 
     createProvider(
       { db: s.db, box: s.secretBox },

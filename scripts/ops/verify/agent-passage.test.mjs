@@ -1666,8 +1666,8 @@ test('runCli top-journeys on an empty stack creates a non-hosted probe project a
   assert.equal(mockClient.deletedProject, true);
 });
 
-test('ops and journey scripts never pass retired hosted repoKind when creating projects', () => {
-  const dirs = [new URL('../', import.meta.url), new URL('../../journeys/', import.meta.url)];
+test('ops scripts never pass retired hosted repoKind when creating projects', () => {
+  const dirs = [new URL('../', import.meta.url)];
   for (const dirUrl of dirs) {
     for (const entry of readdirSync(dirUrl)) {
       if (!entry.endsWith('.mjs') || entry.endsWith('.test.mjs')) continue;
@@ -2394,14 +2394,14 @@ test('evaluateHealth fails when a desktop platform stopped publishing', () => {
     teams: { status: 200, data: [{ id: 'team-1' }] },
     desktopLag: [
       {
-        id: 'desktop-release-current:darwin-aarch64',
+        id: 'desktop-release-current:macos-aarch64',
         ok: false,
         detail: 'missing changes from 49h ago',
       },
     ],
   });
   assert.equal(report.ok, false);
-  assert.ok(report.checks.some((c) => c.id === 'desktop-release-current:darwin-aarch64' && !c.ok));
+  assert.ok(report.checks.some((c) => c.id === 'desktop-release-current:macos-aarch64' && !c.ok));
   assert.ok(report.errors.some((e) => /Desktop release stalled/.test(e)));
 });
 

@@ -99,12 +99,16 @@ function validateCachedSkillScan(cached: CachedSkillScan): boolean {
     for (const p of cached.nonDirSymlinks) {
       try {
         if (statSync(p, { bigint: true }).isDirectory()) return false;
-      } catch {}
+      } catch (err) {
+        warnSkillsStatError('non-dir symlink stat failed', p, err);
+      }
     }
     for (const p of cached.nonFileEntries) {
       try {
         if (statSync(p, { bigint: true }).isFile()) return false;
-      } catch {}
+      } catch (err) {
+        warnSkillsStatError('non-file entry stat failed', p, err);
+      }
     }
     for (const w of cached.watchedDirs) {
       const lst = lstatSync(w.dirPath, { bigint: true });
@@ -192,13 +196,17 @@ function scanSkillsRootInternal(
   try {
     const st = statSync(resolvedDir, { bigint: true });
     if (st.isDirectory()) rootStatRaw = st;
-  } catch {}
+  } catch (err) {
+    warnSkillsStatError('skills root stat failed', resolvedDir, err);
+  }
   let withinStatRaw: BigIntStats | null = null;
   if (opts.within !== undefined && resolvedWithin !== resolvedDir) {
     try {
       const st = statSync(resolvedWithin, { bigint: true });
       if (st.isDirectory()) withinStatRaw = st;
-    } catch {}
+    } catch (err) {
+      warnSkillsStatError('skills within-bound stat failed', resolvedWithin, err);
+    }
   }
   let entryNames: string[];
   try {
@@ -619,4 +627,13 @@ export function readSkillFile(skillDir: string, fileName: string): string | null
     );
   }
   return readFileSync(real, 'utf8');
+}
+
+function warnSkillsStatError(context: string, targetPath: string, err: unknown): void {
+  const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+  if (code === 'ENOENT' || code === 'ENOTDIR') return;
+  console.warn(`[skills-discovery] ${context}`, {
+    path: targetPath,
+    err: err instanceof Error ? err.message : String(err),
+  });
 }

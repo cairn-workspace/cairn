@@ -236,7 +236,6 @@ function localModeDoubao(threadId: string) {
     oarRegistry: createCoordinatorRuntimeRegistry({
       overrides: { acp: createAcpOarRuntime(createHomeAcpRuntime(acpHome, { autoDetect: false })) },
     }),
-    disableAutoSuggestions: true,
     tickMs: 60_000,
   });
   disposables.push(() => coordinator.close());

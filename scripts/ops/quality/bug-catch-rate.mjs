@@ -66,8 +66,7 @@ export function selectRecentFixCommits(repoRoot, { limit = 50, base = 'HEAD' } =
 }
 
 function classifyEscapedKind(productFiles) {
-  if (productFiles.some((f) => f.startsWith('apps/web/'))) return 'web-ui';
-  if (productFiles.some((f) => f.startsWith('apps/tauri/'))) return 'desktop-tauri';
+  if (productFiles.some((f) => f.startsWith('apps/nsh/'))) return 'native-client';
   if (productFiles.some((f) => f.includes('oar-worker') || f.includes('daemon')))
     return 'runner-daemon';
   if (productFiles.some((f) => f.startsWith('apps/server/'))) return 'server-runtime';
