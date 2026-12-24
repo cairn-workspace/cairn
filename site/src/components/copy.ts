@@ -145,8 +145,8 @@ export const copy = {
       ],
       steps: [
         {
-          title: '让 Agent 一键安装（或一行命令）',
-          body: '把 https://cairne.org/install.sh 交给 Claude Code / Codex / Cursor，或自己在 macOS 终端运行下面命令（自动校验 SHA-256、清除隔离标记，免「无法验证开发者」弹窗）；也可直接下载 DMG / Windows ZIP：',
+          title: '让 Agent 帮你安装（推荐）',
+          body: '把 https://cairne.org/install.sh（macOS）或 https://cairne.org/install.ps1（Windows）交给 Claude Code / Codex / Cursor，或运行下面命令：',
           code: 'curl -fsSL https://cairne.org/install.sh | sh',
         },
         {
@@ -319,8 +319,8 @@ export const copy = {
       ],
       steps: [
         {
-          title: 'Let your agent install it (or run one command)',
-          body: 'Hand https://cairne.org/install.sh to Claude Code / Codex / Cursor, or run the command below on macOS (verifies SHA-256 and clears quarantine to avoid the Gatekeeper popup). Direct DMG and Windows ZIP downloads are also available:',
+          title: 'Let your agent install it (Recommended)',
+          body: 'Hand https://cairne.org/install.sh (macOS) or https://cairne.org/install.ps1 (Windows) to Claude Code / Codex / Cursor, or run:',
           code: 'curl -fsSL https://cairne.org/install.sh | sh',
         },
         {
