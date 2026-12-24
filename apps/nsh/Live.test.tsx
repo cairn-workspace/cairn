@@ -90,10 +90,8 @@ test("an open worker keeps updating without a reload and settles when its turn e
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("目录已核对");
-  await app.waitFor("Worked for 5s");
-  expect(app.shows("work-tool-row")).toBe(false);
-  await app.press("trace-turn");
   await app.waitFor("work-tool-row");
+  expect(app.shows("trace-turn")).toBe(false);
   expect(reads).toBe(1);
   expect(seen.length).toBe(1);
   expect(seen[0].url).toContain("afterSeq=2");
@@ -307,7 +305,8 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("Running command");
   await app.press("task-thread-composer-stop-btn");
   expect(stops).toBe(1);
-  await app.waitFor("Stopped");
+  await app.waitFor("Attempted to run commands");
+  expect(app.shows("Stopped")).toBe(false);
   expect(app.shows("work-tool-row")).toBe(false);
   await app.press("trace-turn");
   await app.waitFor("Command stopped");
@@ -449,8 +448,6 @@ test("copying turns the button into a checkmark for a moment and shows a glass t
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("trace-turn");
-  await app.press("trace-turn");
   await app.waitFor("work-tool-row");
   await app.press("work-tool-row");
   await app.press("copy-step-input");
@@ -661,12 +658,9 @@ test("a lone thought is one row that opens to the reasoning, without a turn arou
     [LIVE]: sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("trace-turn");
-  expect(app.shows("work-thought-row")).toBe(false);
-  expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Worked for 6s"]);
-  await app.press("trace-turn");
   await app.waitFor("work-thought-row");
-  expect(app.shows("Thought for 4s")).toBe(true);
+  expect(app.shows("trace-turn")).toBe(false);
+  expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Thought for 4s"]);
   expect(app.shows("work-thought-text")).toBe(false);
   await app.press("work-thought-row");
   await app.waitFor("work-thought-text");
@@ -708,9 +702,8 @@ test("a running thought names what it is about and settles into its time", async
     ]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("Worked for 5s");
-  await app.press("trace-turn");
   await app.waitFor("Thought for 3s");
+  expect(app.shows("trace-turn")).toBe(false);
   expect(app.shows("Thinking: Checking the sign-in flow")).toBe(false);
 });
 
@@ -760,11 +753,11 @@ test("1A: one WorkTrace wraps a mid-turn question, pinning it below when collaps
   expect(app.shows("text:Listed tasks")).toBe(false);
 
   await app.press("trace-turn");
-  await app.waitFor("text:Find Tools");
+  await app.waitFor("text:Searched tools 3 times");
   await app.waitFor("text:List tasks");
   await app.waitFor("text:Search Memory");
   const turnX = app.layout("trace-turn")!.x;
-  const ftY = app.layout("text:Find Tools")!.y;
+  const ftY = app.layout("text:Searched tools 3 times")!.y;
   const thoughtPreY = app.layout("text:Thought for 3s")!.y;
   const preY = app.layout("text:List tasks")!.y;
   const qExpandedY = app.layout("question-receipt-ask-1")!.y;
@@ -776,14 +769,42 @@ test("1A: one WorkTrace wraps a mid-turn question, pinning it below when collaps
   expect(qExpandedY).toBeLessThan(thoughtPostY);
   expect(thoughtPostY).toBeLessThan(postY);
   expect(app.shows("question-receipt-icon")).toBe(true);
-  expect(app.shows("text:3×")).toBe(true);
-  expect(app.shows("text:Failure")).toBe(true);
-  expect(app.layout("text:Find Tools")!.x).toBe(turnX);
+  expect(app.shows("work-step-failure-icon")).toBe(true);
+  expect(app.shows("text:3×")).toBe(false);
+  expect(app.shows("text:list_tasks, ask_user")).toBe(false);
+  expect(app.shows("text:release")).toBe(false);
+  expect(app.shows("text:Failure")).toBe(false);
+  expect(app.layout("text:Searched tools 3 times")!.x).toBe(turnX);
   expect(app.layout("text:Thought for 3s")!.x).toBe(turnX);
   expect(app.layout("text:List tasks")!.x).toBe(turnX);
-  await app.press("text:Find Tools");
+  expect(app.layout("work-step-failure-icon")!.x).toBe(turnX);
+  await app.press("text:Search Memory");
+  await app.waitFor("work-tool-card");
+  expect(app.shows("text:Failure")).toBe(true);
+  await app.press("text:Search Memory");
+  await app.press("text:Searched tools 3 times");
   await app.waitFor("work-tool-card");
   expect(app.texts().join("\n")).toContain("schema-1");
   expect(app.texts().join("\n")).toContain("schema-2");
   expect(app.texts().join("\n")).toContain("schema-3");
+});
+
+test("a pure group of three commands shows its semantic title directly without Worked for", async () => {
+  const app = await start({
+    [RECORDS]: page(
+      rec("oar-1", 1, "user", { control: "prompt", text: "跑三条命令" }),
+      rec("oar-1", 2, "tool", { tool: "bash", callId: "c1", stage: "ended", result: "ok", command: "printf 'pear\\napple' | sort" }),
+      rec("oar-1", 3, "tool", { tool: "bash", callId: "c2", stage: "ended", result: "ok", command: "false" }),
+      rec("oar-1", 4, "tool", { tool: "bash", callId: "c3", stage: "ended", result: "ok", command: "echo done" }),
+      rec("oar-1", 5, "lifecycle", { event: "turn_ended" }),
+    ),
+    [LIVE]: sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("Ran 3 commands");
+  expect(app.texts().filter((t) => t.startsWith("Worked for")).length).toBe(0);
+  await app.press("trace-turn");
+  await app.waitFor("text:printf 'pear\\napple' | sort");
+  expect(app.shows("text:false")).toBe(true);
+  expect(app.shows("text:echo done")).toBe(true);
 });

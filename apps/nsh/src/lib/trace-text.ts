@@ -20,7 +20,7 @@ const en = {
   thought: "Thought",
   thoughtFor: (time: string) => `Thought for ${time}`,
   minutes: (min: number, sec: number) => [min ? `${min}m` : "", sec ? `${sec}s` : ""].filter(Boolean).join(" "),
-  times: (n: number) => `${n}×`,
+  foundTools: (n: number) => (n > 1 ? `Searched tools ${n} times` : "Find Tools"),
   working: "Working",
   worked: "Worked",
   workedFor: (time: string) => `Worked for ${time}`,
@@ -100,7 +100,7 @@ const zh: typeof en = {
   thought: "已思考",
   thoughtFor: (time) => `思考了 ${time}`,
   minutes: (min, sec) => [min ? `${min} 分` : "", sec ? `${sec} 秒` : ""].filter(Boolean).join(" "),
-  times: (n) => `${n} 次`,
+  foundTools: (n) => (n > 1 ? `查找了 ${n} 次工具` : "查找工具"),
   working: "处理中",
   worked: "已处理",
   workedFor: (time) => `用时 ${time}`,
@@ -122,7 +122,7 @@ const zh: typeof en = {
   approval: "等待审批",
   question: "等待答复",
   runningOne: "正在运行命令",
-  ran: (n) => `运行 ${n} 条命令`,
+  ran: (n) => `运行了 ${n} 次命令`,
   read: (n, only) => `读取 ${only || `${n} 个文件`}`,
   changed: (n, only) => `修改 ${only || `${n} 个文件`}`,
   searchedFiles: "搜索文件",
@@ -282,14 +282,12 @@ export function stepTitle(step: WorkStep, locale: TraceLocale): string {
   if (step.kind === "thinking") return thoughtTitle(step, locale);
   if (step.description) return step.description;
   const text = TRACE_TEXT[locale];
-  const title = step.title === "Run Command" && step.status === "running" ? text.runningOne : toolTitle(step.title, locale);
-  return [
-    title,
-    step.command?.replace(/\s+/g, " ").slice(0, 120),
-    step.count && step.count > 1 ? text.times(step.count) : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  if (step.title === "Find Tools") return text.foundTools(step.count ?? 1);
+  if (step.title === "Run Command") {
+    const title = step.status === "running" ? text.runningOne : toolTitle(step.title, locale);
+    return [title, step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
+  }
+  return toolTitle(step.title, locale);
 }
 
 export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale): string {
