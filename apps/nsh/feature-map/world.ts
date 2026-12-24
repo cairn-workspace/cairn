@@ -462,6 +462,13 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
+  "agent-asks-for-a-key": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [...COORDINATOR, said("key-1", "assistant", { kind: "request_secret", requestId: "key-1", status: "waiting", askedFor: [], name: "TAVILY_API_KEY", label: "Tavily", engine: "tavily", projectId: null, description: "用来联网搜索，在 app.tavily.com 领取，有免费额度。" }, MIN)],
+      }),
+    },
+  },
   "just-updated": { storage: { "cairn.app-version": "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },
   "speech-model-unavailable": {
     modules: MICROPHONE,

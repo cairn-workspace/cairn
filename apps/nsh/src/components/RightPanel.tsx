@@ -62,7 +62,7 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { EngineMark, hasEngineMark, Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
-import { KeyCap } from "../ui/key-cap";
+import { KeyCaps } from "../ui/key-cap";
 import {
   PanelToggleButton,
   BranchLineRow,
@@ -109,14 +109,6 @@ function tabIconName(kind: RightPanelTabKind): string {
     case "new-tab":
       return "plus";
   }
-}
-
-function KeyCaps(props: { keys: readonly string[] }) {
-  return (
-    <View class="flex-row gap-[3px]">
-      <Each of={props.keys} key={(k) => k}>{(k) => <KeyCap label={k()} />}</Each>
-    </View>
-  );
 }
 
 function TabKindRows(props: { prefix: string; highlighted: number; onHighlight: (index: number) => void; onPick: (id: RightTabId) => void }) {

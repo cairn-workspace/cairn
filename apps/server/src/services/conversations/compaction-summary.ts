@@ -9,8 +9,10 @@ import {
   compactionSummaryResponseSchema,
   compactionSummarySchema,
   type Phase,
+  REQUEST_SECRET_TOOL,
   redactSecrets,
   type SecretBox,
+  secretCardOf,
   thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
@@ -222,6 +224,11 @@ function collectSegmentFacts(
             }
           }
         }
+        continue;
+      }
+      if (obj.kind === REQUEST_SECRET_TOOL) {
+        const card = secretCardOf(obj);
+        if (card?.status === 'waiting') pending.push(`${card.name}：${card.description}`);
         continue;
       }
       if (obj.kind === 'toolcall' && obj.call !== null && typeof obj.call === 'object') {

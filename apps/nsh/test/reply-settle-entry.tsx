@@ -18,7 +18,7 @@ mount(() => (
     <Button testID="toggle" onPress={() => finished.update((now) => !now)}><Text>切换</Text></Button>
     <View testID="reply">
       <If when={finished()} else={<LiveReply text={REPLIES[at()] ?? ""} />}>
-        <AssistantReply text={REPLIES[at()] ?? ""} msgId={`m${at()}`} startsTasks />
+        <AssistantReply text={REPLIES[at()] ?? ""} msgId={`m${at()}`} leadsOn />
       </If>
     </View>
   </View>

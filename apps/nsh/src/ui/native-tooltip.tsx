@@ -1,6 +1,6 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { cleanup, context, effect, signal, Text, View } from "nsh";
-import { KeyCap } from "./key-cap";
+import { KeyCaps } from "./key-cap";
 import { currentWindow, isAvailable, type WindowRef } from "nsh/desktop";
 import {
   computeAnchoredOrigin,
@@ -268,9 +268,7 @@ export function NativeTooltip(props: {
               <Text class="shrink text-[12.5px] leading-[17px] font-medium text-popover-foreground" style={{ numberOfLines: 5 }}>
                 {props.text}
               </Text>
-              <Each of={props.keys ?? []} key={(k, i) => `${i}:${k}`}>
-                {(k) => <KeyCap label={k()} />}
-              </Each>
+              <If when={props.keys}>{(keys) => <KeyCaps keys={keys()} />}</If>
             </If>
           </FloatingSurface>
       </FloatingWindow>

@@ -9,6 +9,7 @@ import {
   redactPostText,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
+  secretCardOf,
   serverText,
   turnErrorId,
 } from '@cairn/shared';
@@ -118,7 +119,8 @@ function isNonTextAssistantRow(id: string, content: unknown): boolean {
   return (
     id.startsWith('attach-') ||
     id.startsWith('worker-attach-') ||
-    askQuestionContentOf(content) !== null
+    askQuestionContentOf(content) !== null ||
+    secretCardOf(content) !== null
   );
 }
 

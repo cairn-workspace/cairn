@@ -4,9 +4,8 @@ import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type Questi
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
-import { Spinner } from "../ui/loading";
-import { KeyCap } from "../ui/key-cap";
-import { CONTROL_FILL } from "../ui/primitives";
+import { KeyCaps } from "../ui/key-cap";
+import { SheetButton } from "../ui/settings-parts";
 import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
@@ -191,25 +190,19 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         testID="question-dismiss"
         onPress={props.session.dismiss}
         disabled={props.session.busy()}
-        class={`h-8 flex-row items-center gap-2 rounded-full pl-3 pr-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+        class={`h-[30px] flex-row items-center gap-2 rounded-full pl-3 pr-[5px] ${FILL.idle} active:bg-foreground/[0.14]`}
       >
         <Text class="text-[13px] text-foreground">不回答</Text>
-        <KeyCap label="Esc" />
+        <KeyCaps keys={["Esc"]} />
       </Button>
-      <Button
+      <SheetButton
         testID="question-answer"
+        label={last() ? "回答" : "下一题"}
+        keys={["↵"]}
+        primary
+        busy={props.session.busy()}
         onPress={props.onAnswer}
-        disabled={props.session.busy()}
-        class={`h-8 flex-row items-center gap-2 rounded-full pl-3.5 pr-1.5 ${CONTROL_FILL}`}
-      >
-        <Text class="text-[13px] font-medium text-foreground">{last() ? "回答" : "下一题"}</Text>
-        <If when={props.session.busy()}>
-          <Spinner size={14} />
-        </If>
-        <If when={!props.session.busy()}>
-          <KeyCap label="↵" />
-        </If>
-      </Button>
+      />
     </View>
   );
 }

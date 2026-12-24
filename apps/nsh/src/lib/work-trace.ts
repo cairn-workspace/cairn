@@ -10,6 +10,7 @@ import {
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { questionCardOf } from "./pending-question";
+import { secretCardOf } from "./secret-card";
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
@@ -205,6 +206,8 @@ export function describeTool(name: string): [string, WorkStep["icon"]] {
     case "ask_user":
     case "askuserquestion":
       return ["Ask a Question", "message"];
+    case "request_secret":
+      return ["Request a Key", "message"];
     case "request_approval":
       return ["Request Approval", "message"];
     case "inspect_task":
@@ -720,13 +723,15 @@ export function placeCoordinatorWork(
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
-  const hasCard = messages.some((m) => questionCardOf(m.content) !== null);
+  const cards = new Set(
+    messages.flatMap((m) => (questionCardOf(m.content) ? ["Ask a Question"] : secretCardOf(m.content) ? ["Request a Key"] : [])),
+  );
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastRowOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt && !(running && span.turn === turn)) continue;
-    if ((hasCard && step.title === "Ask a Question") || !worthShowing(step)) continue;
+    if (cards.has(step.title) || !worthShowing(step)) continue;
     const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
     const group = next ? before.get(next.id) : trailing;
     if (group) {

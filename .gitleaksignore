@@ -9,3 +9,4 @@ e18339e31bdebc5fe5819b07bf10e17064694b8d:eval/harness/world.ts:generic-api-key:3
 76660c7ce8c866548f8355b5bf6cbdad875163b9:apps/server/test/oar-stream-store.test.ts:generic-api-key:1277
 ac60f122309b4f50bebf149375c9beb9334a9c46:apps/server/test/s126-coordinator-pi-no-host-oauth.test.ts:generic-api-key:75
 36c8ee989e8396e4c8d9764973e542837824270d:apps/nsh/src/lib/voice-prefs.ts:generic-api-key:3
+282c3f5d48e607f02984814d8aad65caf93d3d09:apps/nsh/SecretCard.test.tsx:generic-api-key:4
