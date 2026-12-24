@@ -49,7 +49,6 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 
 ## UI reference comparison
 
-Rules: `node scripts/gates/design-rules-for.mjs <paths>`; the state matrix is `P3` in `apps/web/DESIGN.md`.
 Capture live/seeded states at 1440 and 800 (light and dark), include ~400ms slow-network and 50ms rapid-repeat checks, montage side-by-side (`magick montage <ref> <ours> -tile 2x1 -geometry 1000x+8+8 <state>-compare.png`), and judge each pair in one sentence.
 
 ## Production checks

@@ -14784,7 +14784,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "team": "CAIRN_TEAM",
     "token": "CAIRN_TOKEN",
     "updateFeedUrl": "CAIRN_UPDATE_FEED_URL",
-    "webDir": "CAIRN_WEB_DIR",
     "webOrigin": "CAIRN_WEB_ORIGIN",
     "workspacesDir": "CAIRN_WORKSPACES_DIR",
   },

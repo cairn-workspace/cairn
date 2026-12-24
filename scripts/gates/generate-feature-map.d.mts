@@ -1,6 +1,6 @@
 export interface GeneratedFeature {
   id: string;
-  checks: { e2e: string[]; eval: string[]; journeys: string[]; vp: string[] };
+  checks: { eval: string[]; vp: string[]; unit: string[] };
 }
 
 export interface GeneratedFeatureMap {

@@ -384,8 +384,6 @@ function assertInstallerFiles(fixture) {
     'cairn-code-exam-harvest-weekly.timer',
     'cairn-agent-soak.service',
     'cairn-agent-soak.timer',
-    'cairn-desktop-idle.service',
-    'cairn-desktop-idle.timer',
   ]) {
     assert.equal(
       readFileSync(join(fixture.home, '.config', 'systemd', 'user', name), 'utf8'),
