@@ -24,6 +24,7 @@ test('the plan contains only real engineering checks', () => {
     'pnpm build',
     'node scripts/gates/import-cycle-gate.mjs',
     'node scripts/gates/type-escape-ratchet.mjs',
+    'node scripts/gates/test-habits-ratchet.mjs',
     'node scripts/gates/comment-source-gate.mjs',
     'node scripts/gates/file-lines-ratchet.mjs',
     'pnpm test:changed',
