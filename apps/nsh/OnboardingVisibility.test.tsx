@@ -80,6 +80,7 @@ test("uncompleted onboarding opens after connecting on a post-update launch", as
     height: 820,
     storage: {
       "cairn.app-version": "0.1.9",
+      "cairn.nsh.onboarding.done": "",
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
