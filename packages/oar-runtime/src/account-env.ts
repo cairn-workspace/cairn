@@ -121,6 +121,17 @@ function linkFirstExisting(
   }
 }
 
+function linkDotDirSkillsAndAgents(
+  effectiveHostHome: string,
+  targetDir: string,
+  dotDir: string,
+): void {
+  const agents = join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir);
+  const vendorHome = join(effectiveHostHome, dotDir);
+  linkFirstExisting([join(agents, 'skills'), join(vendorHome, 'skills')], join(targetDir, 'skills'), 'dir');
+  linkFirstExisting([join(agents, 'AGENTS.md'), join(vendorHome, 'AGENTS.md')], join(targetDir, 'AGENTS.md'), 'file');
+}
+
 function linkSharedHistorySubdir(sharedRoot: string, linkPath: string): void {
   ensureDir0700(sharedRoot);
   ensureSymlink(sharedRoot, linkPath, 'dir');
@@ -464,24 +475,7 @@ export function ensureAccountInheritedSurfaceLinks(
         ? join(effectiveHostHome, '.codex', 'sessions')
         : join(home, 'accounts', 'codex', '_shared', 'sessions');
       linkSharedHistorySubdir(sessionsTarget, join(dir, 'sessions'));
-      if (withinHostHome) {
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
-            join(effectiveHostHome, '.codex', 'skills'),
-          ],
-          join(dir, 'skills'),
-          'dir',
-        );
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
-            join(effectiveHostHome, '.codex', 'AGENTS.md'),
-          ],
-          join(dir, 'AGENTS.md'),
-          'file',
-        );
-      }
+      if (withinHostHome) linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.codex');
       return;
     }
     case 'antigravity': {
@@ -493,28 +487,15 @@ export function ensureAccountInheritedSurfaceLinks(
     }
     case 'doubao':
       return;
+    case 'grok': {
+      if (withinHostHome) linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.grok');
+      return;
+    }
     case 'codebuddy': {
       if (withinHostHome) {
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
-            join(effectiveHostHome, '.codebuddy', 'skills'),
-          ],
-          join(dir, 'skills'),
-          'dir',
-        );
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
-            join(effectiveHostHome, '.codebuddy', 'AGENTS.md'),
-          ],
-          join(dir, 'AGENTS.md'),
-          'file',
-        );
+        linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.codebuddy');
         const hostMcpJson = join(effectiveHostHome, '.codebuddy', 'mcp.json');
-        if (existsSync(hostMcpJson)) {
-          ensureSymlink(hostMcpJson, join(dir, 'mcp.json'), 'file');
-        }
+        if (existsSync(hostMcpJson)) ensureSymlink(hostMcpJson, join(dir, 'mcp.json'), 'file');
       }
       return;
     }
@@ -528,22 +509,7 @@ export function ensureAccountInheritedSurfaceLinks(
       if (vendor !== 'devin' && withinHostHome) {
         const vendorConfigDir = join(configDir, vendor);
         ensureDir0700(vendorConfigDir);
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
-            join(effectiveHostHome, '.config', vendor, 'skills'),
-          ],
-          join(vendorConfigDir, 'skills'),
-          'dir',
-        );
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
-            join(effectiveHostHome, '.config', vendor, 'AGENTS.md'),
-          ],
-          join(vendorConfigDir, 'AGENTS.md'),
-          'file',
-        );
+        linkDotDirSkillsAndAgents(effectiveHostHome, vendorConfigDir, join('.config', vendor));
       }
       return;
     }
@@ -608,6 +574,8 @@ export function accountEnvFor(
       return { CODEBUDDY_CONFIG_DIR: dir };
     case 'doubao':
       return {};
+    case 'grok':
+      return { GROK_HOME: dir };
     default: {
       const dataDir = join(dir, 'data');
       const stateDir = join(dir, 'state');

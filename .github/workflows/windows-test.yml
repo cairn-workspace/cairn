@@ -121,14 +121,13 @@ jobs:
         run: |
           npm install -g @bytedance/doubao-cli
           doubao --version
-          $doubaoCmd = (Get-Command doubao.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-          if (-not $doubaoCmd) { $doubaoCmd = (Get-Command doubao).Source }
-          Add-Content -Path $env:GITHUB_ENV -Value "OAR_DOUBAO_BIN=$doubaoCmd"
 
-      - name: Run Windows account sign-in tests
+      - name: Run Windows account sign-in tests without OAR_DOUBAO_BIN override
         shell: pwsh
         env:
           CAIRN_WINDOWS_DOUBAO_CLI: '1'
         run: |
+          Remove-Item Env:OAR_DOUBAO_BIN -ErrorAction SilentlyContinue
           $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @cairn/oar-runtime exec vitest run test/doubao-managed-runtime.test.ts
           pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts

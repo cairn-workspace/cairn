@@ -110,11 +110,14 @@ describe.skipIf(process.platform === 'win32')('Doubao is a runtime Cairn install
     expect(readFileSync(join(home, 'npm-calls'), 'utf8').trim().split('\n')).toHaveLength(1);
   });
 
-  it('does not run a Doubao that is only on PATH', async () => {
+  it('detects a Doubao binary installed on PATH when OAR_DOUBAO_BIN is unset', async () => {
     const { home, env } = scratchHome();
     const userBin = join(home, 'user-bin');
     mkdirSync(userBin);
-    writeFileSync(join(userBin, 'doubao'), '#!/bin/sh\necho "doubao 9.9.9"\n');
+    writeFileSync(
+      join(userBin, 'doubao'),
+      '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "doubao 9.9.9"; exit 0; fi\nif [ "$1" = "auth" ]; then echo "login_required: 当前未登录"; exit 4; fi\nexit 0\n',
+    );
     chmodSync(join(userBin, 'doubao'), 0o755);
     const path = [userBin, env.PATH].join(delimiter);
     setEnv('PATH', path);
@@ -122,6 +125,41 @@ describe.skipIf(process.platform === 'win32')('Doubao is a runtime Cairn install
       env: { ...env, PATH: path },
       now: () => 7,
     });
-    expect(entry.installState).toBe('not_found');
+    expect(entry).toMatchObject({
+      installState: 'available',
+      version: '9.9.9',
+      authState: 'logged_out',
+    });
+  });
+
+  it('resolves Doubao on Windows from %APPDATA%\\npm and %LOCALAPPDATA%\\Programs\\doubao without OAR_DOUBAO_BIN', async () => {
+    const { resolveDoubaoBinary } = await import('../src/doubao-binary.js');
+    const npmCmd = 'C:\\Users\\Alice\\AppData\\Roaming\\npm\\doubao.cmd';
+    expect(
+      resolveDoubaoBinary({
+        platform: 'win32',
+        homeDir: 'C:\\Users\\Alice',
+        env: {
+          APPDATA: 'C:\\Users\\Alice\\AppData\\Roaming',
+          LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local',
+          PATH: 'C:\\Windows\\System32',
+        },
+        exists: (p) => p === npmCmd,
+      }),
+    ).toBe(npmCmd);
+
+    const progExe = 'C:\\Users\\Alice\\AppData\\Local\\Programs\\doubao\\doubao.exe';
+    expect(
+      resolveDoubaoBinary({
+        platform: 'win32',
+        homeDir: 'C:\\Users\\Alice',
+        env: {
+          APPDATA: 'C:\\Users\\Alice\\AppData\\Roaming',
+          LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local',
+          PATH: 'C:\\Windows\\System32',
+        },
+        exists: (p) => p === progExe,
+      }),
+    ).toBe(progExe);
   });
 });

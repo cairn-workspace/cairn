@@ -103,9 +103,9 @@ describe('CodeBuddy Windows compatibility in @xiechimon/cairn-cli', () => {
       const snapOk = await mgr.snapshot();
       const cbOk = snapOk.codebuddy?.accounts.find((a) => a.id === 'win-acct');
       expect(cbOk?.state).toBe('signed-in');
-      expect(seenInstallTimeouts.some((ms) => ms === 20_000)).toBe(true);
-      expect(seenAuthTimeouts[0]).toBe(20_000);
-      expect(seenModelTimeouts[0]).toBe(20_000);
+      expect(seenInstallTimeouts.some((ms) => ms === 25_000)).toBe(true);
+      expect(seenAuthTimeouts[0]).toBe(25_000);
+      expect(seenModelTimeouts[0]).toBe(25_000);
 
       const mgrUnauth = new RunnerAccountsManager({
         home,
