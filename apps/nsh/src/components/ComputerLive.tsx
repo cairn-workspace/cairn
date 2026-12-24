@@ -23,7 +23,7 @@ import { errorText, hostConfig } from "../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../store/app-store";
 import { EmptyState } from "../ui/search-field";
 import { Spinner } from "../ui/loading";
-import { DOT_VIEWPORT_SHADOW, TAKEOVER_COLORS } from "../ui/surface-tokens";
+import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, TAKEOVER_COLORS } from "../ui/surface-tokens";
 
 const WIDE_FROM = 500;
 const SCREEN_RATIO = 1.6;
@@ -273,7 +273,7 @@ export function ComputerLive(props: { computerId: string }) {
             borderRadius: 12,
             borderCurve: "continuous",
             overflow: "hidden",
-            backgroundColor: "#484a4d",
+            backgroundColor: DOT_VIEWPORT_GROUND,
             boxShadow: DOT_VIEWPORT_SHADOW,
           }}
         >
