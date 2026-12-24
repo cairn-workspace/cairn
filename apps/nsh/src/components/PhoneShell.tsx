@@ -14,7 +14,6 @@ import {
   settingsOpen,
   submitMessage,
 } from "../store/app-store";
-import { extractMessageText } from "../lib/messages";
 import { AppScroll } from "../ui/app-scroll";
 import {
   computeAndroidEdgeToEdgePadding,
@@ -50,6 +49,18 @@ import {
 import { resolveUiScale } from "../mobile/phone-scale";
 import { PhoneSettingsSheet } from "./PhoneSettingsSheet";
 
+
+function extractMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => (typeof part === "string" ? part : typeof (part as { text?: unknown })?.text === "string" ? (part as { text: string }).text : ""))
+      .filter(Boolean)
+      .join(" ");
+  }
+  return "";
+}
+
 export function PhoneShell() {
   void connectAndBootstrap();
   effect(() => {
@@ -68,11 +79,11 @@ export function PhoneShell() {
   const tasksPanelLayout = resolvePhonePanelLayout("tasks");
   const serverConnectLayout = resolvePhoneServerConnectLayout();
   const controlBackend = resolveIosControlBackend(platform.os);
-  const androidSurface = resolveAndroidSurfaceFallback("navigation_bar");
+  const androidSurface = resolveAndroidSurfaceFallback("composer", false);
   const androidEdgePadding = computeAndroidEdgeToEdgePadding({
-    statusBarPx: platform.os === "android" ? 24 : 0,
-    navigationBarPx: platform.os === "android" ? 16 : 0,
-    keyboardPx: 0,
+    statusBarTop: platform.os === "android" ? 24 : 0,
+    navBarBottom: platform.os === "android" ? 16 : 0,
+    imeBottom: 0,
   });
 
   const drawer = computed(() => createPhoneDrawerState({ viewportWidth: viewport().width }));
@@ -89,12 +100,18 @@ export function PhoneShell() {
     drawerTick.update((n) => n + 1);
   }
   const backDispatcher = createAndroidBackDispatcher({
-    hasOpenSheet: () => settingsOpen(),
-    closeSheet: () => {},
-    hasOpenDrawer: () => drawerOpen(),
-    closeDrawer,
-    canPopNav: () => false,
-    popNav: () => {},
+    dismissOverlay: () => {
+      if (settingsOpen()) {
+        settingsOpen.set(false);
+        return true;
+      }
+      if (drawerOpen()) {
+        closeDrawer();
+        return true;
+      }
+      return false;
+    },
+    popNav: () => false,
   });
   const homeChrome = computed(() =>
     resolvePhoneHomeChrome({ initialRoute: "coordinator", searchOpen: false, lowDiskBytes: null }),
@@ -106,11 +123,11 @@ export function PhoneShell() {
     if (view.kind === "project") {
       const proj = projects().find((p) => p.id === view.projectId);
       return resolvePhoneProjectHeaderLayout({
-        title: proj?.name ?? "项目",
+        name: proj?.name ?? "项目",
         icon: proj?.icon ?? null,
       }).title;
     }
-    if (view.kind === "task") return "任务";
+    if (view.kind === "worker") return "任务";
     return "Cairn";
   });
   const navBarConfig = computed(() =>
@@ -123,7 +140,7 @@ export function PhoneShell() {
   );
   const composerLayout = computed(() =>
     resolvePhoneComposerLayout({
-      scope: activeView().kind === "task" ? "task" : "coordinator",
+      scope: activeView().kind === "worker" ? "task" : "coordinator",
       hasText: composerText().trim().length > 0,
       recording: false,
     }),
@@ -144,7 +161,7 @@ export function PhoneShell() {
   );
   const taskMoreMenu = computed(() =>
     buildPhoneTaskMoreMenu({
-      accounts: [{ id: "default", label: "默认账号" }],
+      accounts: [{ id: "default", label: "默认账号", selected: true }],
       currentAccountId: "default",
       onSwitchAccount: () => {},
       onRename: () => {},
@@ -154,7 +171,7 @@ export function PhoneShell() {
   );
   const iosMenuPreview = computed(() =>
     toDeclarativeIosMenuItems([
-      { id: "settings", label: "设置", sfSymbol: "gearshape", onSelect: () => openSettings() },
+      { label: "设置", sfSymbol: "gearshape", onSelect: () => openSettings() },
     ]),
   );
   const onboardingSteps = computed(() =>
@@ -196,8 +213,8 @@ export function PhoneShell() {
         if (e.bounds.size.width > 0 && e.bounds.size.height > 0) viewport.set(e.bounds.size);
       }}
       style={{
-        paddingTop: platform.os === "android" ? androidEdgePadding.paddingTop : 0,
-        paddingBottom: platform.os === "android" ? androidEdgePadding.paddingBottom : 0,
+        paddingTop: platform.os === "android" ? androidEdgePadding.top : 0,
+        paddingBottom: platform.os === "android" ? androidEdgePadding.bottom : 0,
       }}
     >
       <If when={needsPairing() || onboardingOpen()}>
@@ -216,8 +233,7 @@ export function PhoneShell() {
             欢迎使用 Cairn
           </Text>
           <View class="gap-2">
-            <For each={onboardingSteps()}>
-              {(step) => (
+            {onboardingSteps().map((step) => (
                 <View
                   class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
                   style={{ minHeight: serverConnectLayout.buttonMinHeightPt }}
@@ -227,8 +243,7 @@ export function PhoneShell() {
                     {onboardingStep() === step.id ? "当前" : step.required ? "必选" : "可选"}
                   </Text>
                 </View>
-              )}
-            </For>
+              ))}
           </View>
           <Button
             testID="phone-onboarding-next-btn"
@@ -293,7 +308,7 @@ export function PhoneShell() {
             <View
               testID="phone-empty-start"
               class="flex-1 justify-center items-center"
-              style={{ paddingTop: startSpacing.topPaddingPt, gap: startSpacing.sectionGapPt }}
+              style={{ paddingTop: startSpacing.greetingToSuggestionGapPt, gap: startSpacing.suggestionGapPt }}
             >
               <Text class="text-[22px] font-semibold text-foreground">Cairn 协调者</Text>
               <Text class="text-center text-[15px] text-muted-foreground">
@@ -303,8 +318,7 @@ export function PhoneShell() {
           </If>
           <If when={visibleMessages().length > 0}>
             <View testID="phone-message-list" class="py-4 gap-3">
-              <For each={visibleMessages()}>
-                {(msg) => (
+              {visibleMessages().map((msg) => (
                   <View
                     class={`rounded-2xl px-3.5 py-2.5 ${msg.role === "user" ? "bg-primary self-end" : "bg-card border border-hairline self-start"}`}
                     style={{ maxWidth: Math.round(viewport().width * 0.82) }}
@@ -316,8 +330,7 @@ export function PhoneShell() {
                       {msg.text}
                     </Text>
                   </View>
-                )}
-              </For>
+                ))}
             </View>
           </If>
         </AppScroll>
@@ -363,7 +376,7 @@ export function PhoneShell() {
               <Text class="text-[18px] font-semibold text-foreground">项目与对话</Text>
               <Button
                 testID="phone-drawer-close-btn"
-                onPress={() => backDispatcher.handleBack()}
+                onPress={() => backDispatcher.handleBackPress()}
                 class="items-center justify-center rounded-lg"
                 style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
               >
@@ -382,8 +395,7 @@ export function PhoneShell() {
               >
                 <Text class="text-[16px] font-medium text-foreground">Cairn 协调者</Text>
               </Button>
-              <For each={projects()}>
-                {(proj) => (
+              {projects().map((proj) => (
                   <Button
                     testID={`phone-drawer-project-${proj.id}`}
                     onPress={() => {
@@ -395,8 +407,7 @@ export function PhoneShell() {
                   >
                     <Text class="text-[16px] text-foreground">{proj.name}</Text>
                   </Button>
-                )}
-              </For>
+                ))}
             </AppScroll>
           </View>
           <Button

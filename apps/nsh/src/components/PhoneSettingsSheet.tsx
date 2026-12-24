@@ -172,7 +172,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
           <View class="w-[72px] items-end">
             <Button
               testID="phone-settings-done-btn"
-              onPress={() => closeSettings()}
+              onPress={() => settingsOpen.set(false)}
               class="items-center justify-center rounded-lg px-2"
               style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
             >
@@ -185,8 +185,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
           <AppScroll class="flex-1" contentClass="p-4 gap-3">
             <If when={currentPage().kind === "settings_root"}>
               <View class="gap-2">
-                <For each={SECTIONS}>
-                  {(sec) => (
+                {SECTIONS.map((sec) => (
                     <Button
                       testID={`phone-settings-row-${sec.id}`}
                       onPress={() =>
@@ -201,8 +200,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
                       </View>
                       <Text class="text-[15px] text-muted-foreground">›</Text>
                     </Button>
-                  )}
-                </For>
+                  ))}
                 <View class="flex-row gap-2 pt-2">
                   <Button
                     testID="phone-new-project-btn"
@@ -235,8 +233,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
             </If>
             <If when={sectionId() === "models"}>
               <View testID="phone-settings-models" class="gap-2">
-                <For each={modelRows()}>
-                  {(row) => (
+                {modelRows().map((row) => (
                     <View
                       class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
                       style={{ minHeight: row.rowMinHeightPt }}
@@ -248,14 +245,12 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
                         {row.detailLabel}
                       </Text>
                     </View>
-                  )}
-                </For>
+                  ))}
               </View>
             </If>
             <If when={sectionId() === "machines"}>
               <View testID="phone-settings-machines" class="gap-2">
-                <For each={machines()}>
-                  {(m) => (
+                {machines().map((m) => (
                     <View
                       class="rounded-xl border border-hairline bg-card"
                       style={{ padding: machineRowLayout().rowPaddingPt, gap: machineRowLayout().rowGapPt }}
@@ -267,14 +262,12 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
                         </Text>
                       </View>
                     </View>
-                  )}
-                </For>
+                  ))}
               </View>
             </If>
             <If when={sectionId() === "voice"}>
               <View testID="phone-settings-voice" class="gap-2">
-                <For each={voiceControls}>
-                  {(ctrl) => (
+                {voiceControls.map((ctrl) => (
                     <View
                       class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
                       style={{ minHeight: ctrl.minHeightPt }}
@@ -282,8 +275,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
                       <Text class="text-[15px] text-foreground">{ctrl.field}</Text>
                       <Text class="text-[13px] text-muted-foreground">{ctrl.controlKind}</Text>
                     </View>
-                  )}
-                </For>
+                  ))}
               </View>
             </If>
           </AppScroll>
