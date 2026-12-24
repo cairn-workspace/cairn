@@ -2,12 +2,14 @@ import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text,
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import type { CairnTodo } from "../api/types";
+import { taskOriginConversation } from "../lib/task-origin";
 import { taskStanding } from "../lib/task-standing";
 import type { TaskAccountState } from "../lib/task-account";
 import { childrenOf, groupOarRecords } from "../lib/work-trace";
 import {
   activeView,
   appZoom,
+  bootstrapData,
   closeHelper,
   currentConversationId,
   currentProject,
@@ -29,6 +31,7 @@ import {
   setRightTab,
   settingsCache,
   sidebarOpen,
+  traceLocale,
   sidebarLaidWidth,
 } from "../store/app-store";
 import { dimmedBehind } from "../ui/app-focus";
@@ -354,6 +357,22 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
         >
           <If when={!sidebarOpen()}>
             <View class="shrink-0" style={{ width: collapsedTitleRoom() }} />
+          </If>
+          <If when={activeView().kind === "worker" && !helperView() ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null}>
+            {(origin) => (
+              <View class="flex-row items-center gap-1 shrink-0 max-w-[200px]">
+                <Button
+                  testID="task-origin-breadcrumb"
+                  onPress={() => selectView(origin().view)}
+                  class="rounded-md px-1.5 py-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                >
+                  <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {origin().title}
+                  </Text>
+                </Button>
+                <Icon name="chevron-right" size={12} tone="muted" />
+              </View>
+            )}
           </If>
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
           <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>

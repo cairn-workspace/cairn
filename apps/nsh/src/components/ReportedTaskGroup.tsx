@@ -1,0 +1,76 @@
+import { Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { type ThreadReportItem, type ThreadReportPhase } from "../lib/reported-tasks";
+import { reportFallbackLine, reportedBackHeading } from "../lib/trace-text";
+import { withLatinSpaces } from "../lib/task-standing";
+import { bootstrapData, openTaskTab, selectView, traceLocale } from "../store/app-store";
+import { type BrandToneKey, Icon } from "../ui/icons";
+import { CARD_ROW } from "../ui/notice-card";
+import { type SignState, StateSign } from "../ui/state-sign";
+import { FILL } from "../ui/surface-tokens";
+import { openTask } from "../ui/task-menu";
+
+const ROW_WIDTH = 361;
+const ONE_LINE = { numberOfLines: 1 } as const;
+
+function reportSign(phase: ThreadReportPhase): { state: SignState; tone: BrandToneKey } {
+  if (phase === "failed") return { state: "x-circle", tone: "error" };
+  if (phase === "needs-you") return { state: "help", tone: "waiting" };
+  if (phase === "review") return { state: "check-circle", tone: "waiting" };
+  return { state: "check-circle", tone: "muted" };
+}
+
+function openReportedTask(report: ThreadReportItem) {
+  const found = bootstrapData()?.todos.find((item) => item.id === report.todoId);
+  if (found) {
+    openTask(found);
+    return;
+  }
+  selectView({ kind: "worker", todoId: report.todoId });
+  openTaskTab({ id: report.todoId, title: report.title, projectId: null });
+}
+
+function ReportedTaskRow(props: { report: ThreadReportItem }) {
+  const r = () => props.report;
+  const sign = () => reportSign(r().phase);
+  const detail = () => withLatinSpaces(r().line || reportFallbackLine(r().phase, traceLocale()));
+  return (
+    <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
+      <Button
+        testID={`reported-task-${r().todoId}`}
+        accessibilityLabel={`${r().title}, ${detail()}`}
+        onPress={() => openReportedTask(r())}
+        style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
+        class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
+      >
+        <View class="h-[19px] shrink-0 justify-center">
+          <Icon name="git-branch" size={15} tone="muted" />
+        </View>
+        <View class="min-w-0 flex-1">
+          <Text class={CARD_ROW.title} style={ONE_LINE}>
+            {withLatinSpaces(r().title)}
+          </Text>
+          <Text testID={`reported-task-line-${r().todoId}`} class={CARD_ROW.detail} style={ONE_LINE}>
+            {detail()}
+          </Text>
+        </View>
+        <View testID={`reported-task-state-${r().todoId}`} class="h-[19px] w-4 shrink-0 justify-center">
+          <StateSign state={sign().state} tone={sign().tone} />
+        </View>
+      </Button>
+    </View>
+  );
+}
+
+export function ReportedTaskGroup(props: { reports: ThreadReportItem[] }) {
+  return (
+    <View testID="reported-task-group" class="max-w-full gap-1.5" style={{ width: ROW_WIDTH }}>
+      <Text testID="reported-tasks-heading" class="text-[13px] text-muted-foreground">
+        {reportedBackHeading(props.reports.length, traceLocale())}
+      </Text>
+      <Each of={props.reports} key={(item) => item.todoId}>
+        {(item) => <ReportedTaskRow report={item()} />}
+      </Each>
+    </View>
+  );
+}

@@ -2,7 +2,7 @@ import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, sign
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
-import { groupTitle, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { groupTitle, stepDuration, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
 import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
@@ -99,6 +99,9 @@ function ThoughtRow(props: { step: WorkStep }) {
         </View>
       }
     >
+      <View testID="work-thought-icon" class="shrink-0">
+        <Icon name="sparkles" size={16} tone="muted" />
+      </View>
       <If when={s().underway}>
         <ShimmerText testID="work-thinking" class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
@@ -226,16 +229,28 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
       content={<StepCard step={s()} running={running()} />}
     >
       <Icon name={s().icon} size={16} tone="muted" />
-      <Text class={`shrink-0 ${ROW_LABEL}`}>
-        {running() && s().title === "Run Command"
-          ? traceText().runningOne
-          : s().status === "stopped"
-            ? traceText().stopped
-            : toolTitle(s().title, traceLocale())}
-      </Text>
-      <If when={Boolean(s().command)}>
-        <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
-          {s().command?.replace(/\s+/g, " ").slice(0, 84)}
+      <If when={Boolean(s().description)}>
+        <Text testID="work-tool-description" class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+          {s().description}
+        </Text>
+      </If>
+      <If when={!s().description}>
+        <Text class={`shrink-0 ${ROW_LABEL}`}>
+          {running() && s().title === "Run Command"
+            ? traceText().runningOne
+            : s().status === "stopped"
+              ? traceText().stopped
+              : toolTitle(s().title, traceLocale())}
+        </Text>
+        <If when={Boolean(s().command)}>
+          <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
+            {s().command?.replace(/\s+/g, " ").slice(0, 84)}
+          </Text>
+        </If>
+      </If>
+      <If when={Boolean(stepDuration(s().durationMs, traceLocale()))}>
+        <Text testID="work-tool-duration" class="text-[13px] text-muted-foreground/70 shrink-0" style={{ numberOfLines: 1 }}>
+          {stepDuration(s().durationMs, traceLocale())}
         </Text>
       </If>
       <If when={s().status === "failed"}>
@@ -437,5 +452,17 @@ export function TraceReconnecting() {
     <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
       {traceText().reconnecting}
     </Text>
+  );
+}
+
+export function CheckoutBranchRow(props: { branch: string }) {
+  return (
+    <View testID="task-checkout-branch" class="flex-row items-center gap-2 py-1">
+      <Icon name="git-branch" size={16} tone="muted" />
+      <Text class="text-[14px] text-muted-foreground shrink-0">{traceText().workingDirCreated}</Text>
+      <Text class="text-[13.5px] font-mono text-muted-foreground/75 shrink" style={{ numberOfLines: 1 }}>
+        {props.branch}
+      </Text>
+    </View>
   );
 }

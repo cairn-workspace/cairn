@@ -27,12 +27,14 @@ import {
   childrenOf,
   extractMessageWorkSteps,
   groupOarRecords,
+  taskCheckoutBranch,
   messageDuration,
   visibleReply,
 } from "../lib/work-trace";
 import {
   activeTodos,
   bootstrapData,
+  traceLocale,
   closeTaskThreadHelper,
   hostConfig,
   inspectTaskThreadHelper,
@@ -68,6 +70,8 @@ import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./Conversation
 import { UserBubble } from "./MessageAttachments";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
+import { taskOriginConversation } from "../lib/task-origin";
+import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
 import { signOf } from "./TaskGroup";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
@@ -200,6 +204,8 @@ export function TaskThreadTab(props: { todoId: string }) {
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
   const groupedOar = () => groupOarRecords(thread().records, running());
+  const checkoutBranch = () => taskCheckoutBranch(thread().records);
+  const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
   const unechoedInputs = () =>
     thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
   const queuedOarInputs = () => {
@@ -408,15 +414,17 @@ export function TaskThreadTab(props: { todoId: string }) {
                   </Button>
                 </If>
                 <Each of={groupedOar()} key={(item) => item.key}>
-                  {(item) => <OarRecordRow item={item()} livePageId={taskLivePageId()} />}
+                  {(item, idx) => {
+                    const isFirstUser = () => item().kind === "user" && idx() === groupedOar().findIndex((entry) => entry.kind === "user");
+                    return (
+                      <View class="w-full gap-2">
+                        <OarRecordRow item={item()} livePageId={taskLivePageId()} />
+                        <TaskFirstRequestMeta show={isFirstUser} origin={taskOrigin} branch={checkoutBranch} />
+                      </View>
+                    );
+                  }}
                 </Each>
-                <Each of={unechoedInputs()} key={(p) => p.id}>
-                  {(p) => (
-                    <View class="items-end">
-                      <UserBubble text={p().text} />
-                    </View>
-                  )}
-                </Each>
+                <TaskBranchAndPending branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} pending={unechoedInputs} />
                 <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
                   {(q) => (
                     <View class="items-end">
@@ -445,8 +453,9 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <View testID="task-before-log" class="w-full gap-5">
                   <If when={taskRequest()}>
                     {(request) => (
-                      <View class="w-full items-end">
+                      <View class="w-full items-end gap-1">
                         <UserBubble text={request()} />
+                        <If when={taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
                       </View>
                     )}
                   </If>
