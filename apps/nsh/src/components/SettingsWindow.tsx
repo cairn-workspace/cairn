@@ -1,11 +1,4 @@
-import {
-  type ScrollRef,
-  platform,
-  Scroll,
-  signal,
-  Text,
-  View,
-} from "nsh";
+import { type ScrollRef, platform, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { HostContent } from "../api/auth-and-machines";
