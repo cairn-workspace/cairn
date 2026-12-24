@@ -1,10 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
-import { type DiscoveredLanHost, REMOTE_RUNNER_SUBDIR, stripTrailingSlashes } from '@cairn/shared';
+import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
 import { browseLanCairnHosts } from '../mdns-discovery.js';
+import { resolveDesktopHostMachineId, writeRuntimeFile } from './runner-machine-id.js';
 
 const DESKTOP_HOST_HEALTH_TIMEOUT_MS = 4_000;
 const DESKTOP_HOST_PROBE_TIMEOUT_MS = 2_500;
@@ -196,20 +195,6 @@ function bearerMatches(header: string | undefined, expectedToken: string): boole
   return timingSafeTokenEqual(header.slice('Bearer '.length).trim(), expectedToken);
 }
 
-function writeRuntimeFile(
-  filePath: string,
-  payload: { url: string; port: number; token: string },
-): void {
-  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
-  writeFileSync(filePath, `${JSON.stringify(payload, null, 2)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
-  if (process.platform !== 'win32') {
-    chmodSync(filePath, 0o600);
-  }
-}
-
 function mapRequestedAwakeMode(input: { mode?: string; enabled?: boolean }): AwakeMode {
   if (typeof input.mode === 'string') {
     const parsed = parseAwakeMode(input.mode);
@@ -259,16 +244,6 @@ async function probeRemote(origin: string, fetchImpl: typeof fetch): Promise<Rem
       kind: 'unreachable',
       detail: error instanceof Error ? error.message : String(error),
     };
-  }
-}
-
-function enrolledMachineId(runnerHome: string): string | null {
-  try {
-    const saved: unknown = JSON.parse(readFileSync(join(runnerHome, 'machine.json'), 'utf8'));
-    const id = (saved as { machineId?: unknown } | null)?.machineId;
-    return typeof id === 'string' ? id : null;
-  } catch {
-    return null;
   }
 }
 
@@ -378,14 +353,7 @@ export function createDesktopHostController(
       lidClosedAvailable: platform === 'darwin',
       activeHostId: activeId,
       activeOrigin: snap.origin ?? remoteOrigin,
-      machineId:
-        snap.origin === null
-          ? null
-          : enrolledMachineId(
-              snap.serverPid === null
-                ? join(paths.appDataDir, REMOTE_RUNNER_SUBDIR)
-                : paths.appDataDir,
-            ),
+      machineId: resolveDesktopHostMachineId(snap.origin, snap.serverPid, paths.appDataDir),
     };
   };
 
