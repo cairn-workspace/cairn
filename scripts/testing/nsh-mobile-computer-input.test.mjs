@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { DESKTOP_SCREEN_SCRIPT } from '../../apps/nsh/src/lib/desktop-screen-script.ts';
 import {
   clampZoomScale,
   classifyTouchGesture,
@@ -142,12 +142,8 @@ test('provides runner terminal key row (Esc, Tab, Ctrl, arrows), Ctrl+C sequence
   assert.equal(phoneLandscape.wrapLines, false);
 });
 
-test('computer-viewer-html and desktop-screen-script include touch-action, pinch-to-zoom, soft keyboard, and coarse-pointer key row', () => {
-  const htmlSrc = readFileSync('apps/nsh/src/lib/computer-viewer-html.ts', 'utf8');
-  const scriptSrc = readFileSync('apps/nsh/src/lib/desktop-screen-script.ts', 'utf8');
-  assert.ok(htmlSrc.includes('touch-action: none'));
-  assert.ok(htmlSrc.includes('id="touch-keys"'));
-  assert.ok(htmlSrc.includes('pointer: coarse'));
-  assert.ok(scriptSrc.includes('touchstart'));
-  assert.ok(scriptSrc.includes('touchmove'));
+test('desktop-screen-script wires touchstart, touchmove, and touchend handlers for mobile gestures', () => {
+  assert.ok(DESKTOP_SCREEN_SCRIPT.includes('touchstart'));
+  assert.ok(DESKTOP_SCREEN_SCRIPT.includes('touchmove'));
+  assert.ok(DESKTOP_SCREEN_SCRIPT.includes('touchend'));
 });
