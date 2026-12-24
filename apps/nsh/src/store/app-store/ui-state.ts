@@ -288,6 +288,10 @@ export async function relaunchIntoUpdate() {
   }
 }
 
+export function cancelAppUpdate() {
+  appUpdate.cancel();
+}
+
 const APP_UPDATE_FIRST_CHECK_MS = 5000;
 const APP_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 let appUpdateTimer: ReturnType<typeof setInterval> | null = null;

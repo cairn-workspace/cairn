@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   classifyPr,
+  extractInAppNotes,
   generateReleaseNotes,
   renderFallbackNotes,
 } from './generate-release-notes.mjs';
@@ -46,6 +47,24 @@ describe('generate-release-notes', () => {
     assert.match(out.markdown, /\*\*Homebrew\*\*/);
     assert.match(out.markdown, /\*\*Windows\*\*/);
     assert.doesNotMatch(out.markdown, /Fastest|最快|Gatekeeper|auto-sync/i);
+  });
+
+  it('extracts clean bilingual in-app notes without internal details or install blocks', () => {
+    const out = renderFallbackNotes({
+      channel: 'canary',
+      version: '0.1.9295',
+      sha: 'abcdef1234567890',
+      repo: 'cairn-workspace/cairn',
+      prs: SAMPLE_PRS,
+    });
+    const inApp = extractInAppNotes(out.markdown);
+    assert.match(inApp, /## English/);
+    assert.match(inApp, /## 中文说明/);
+    assert.match(inApp, /### New/);
+    assert.match(inApp, /### Fixed/);
+    assert.doesNotMatch(inApp, /<details>/);
+    assert.doesNotMatch(inApp, /## Install/);
+    assert.doesNotMatch(inApp, /Full history:/);
   });
 
   it('distinguishes canary, preview, and stable channel intros', () => {

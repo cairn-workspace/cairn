@@ -163,6 +163,7 @@ export {
   appUpdateSidebarFailed,
   checkAppUpdate,
   relaunchIntoUpdate,
+  cancelAppUpdate,
   startAppUpdateChecks,
 } from "./app-store/ui-state";
 export {

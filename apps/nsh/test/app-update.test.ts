@@ -3,6 +3,7 @@ import {
   createAppUpdateController,
   IDLE_APP_UPDATE,
   parseReleaseNotesLines,
+  parseStructuredReleaseNotes,
   RELEASE_CANARY_URL,
   RELEASE_PREVIEW_URL,
   resolveReleaseChannelLabel,
@@ -192,4 +193,37 @@ test("parseReleaseNotesLines strips bullet prefixes and blank lines", () => {
   ]);
   expect(parseReleaseNotesLines(null)).toEqual([]);
   expect(parseReleaseNotesLines("   \n  ")).toEqual([]);
+});
+
+test("parseStructuredReleaseNotes parses bilingual categories, strips details, and splits PR numbers", () => {
+  const md = [
+    "# Cairn Canary 0.1.9290",
+    "> Published automatically",
+    "## English",
+    "### New",
+    "- add canvas rings (#6596)",
+    "### Fixed",
+    "- avoid flicker (#6597)",
+    "## 中文说明",
+    "### 新增",
+    "- 进度环迁移至原生 Canvas (#6596)",
+    "### 修复",
+    "- 消除下载闪烁 (#6597)",
+    "<details>",
+    "<summary>Internal</summary>",
+    "- chore: internal",
+    "</details>",
+    "## Install / 安装",
+    "- curl example",
+  ].join("\n");
+
+  expect(parseStructuredReleaseNotes(md, "zh")).toEqual([
+    { kind: "new", label: "新增", items: [{ text: "进度环迁移至原生 Canvas", pr: "#6596" }] },
+    { kind: "fixed", label: "修复", items: [{ text: "消除下载闪烁", pr: "#6597" }] },
+  ]);
+  expect(parseStructuredReleaseNotes(md, "en")).toEqual([
+    { kind: "new", label: "New", items: [{ text: "add canvas rings", pr: "#6596" }] },
+    { kind: "fixed", label: "Fixed", items: [{ text: "avoid flicker", pr: "#6597" }] },
+  ]);
+  expect(parseStructuredReleaseNotes("Cairn Canary (金丝雀版) 0.1.9290: 0 user-facing update(s), 0 internal change(s).", "zh")).toEqual([]);
 });
