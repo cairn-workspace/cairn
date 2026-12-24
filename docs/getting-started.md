@@ -2,37 +2,33 @@
 
 Cairn is one server you connect to from the desktop app, plus a daemon on every machine that runs builds. The server alone is enough to look around; a daemon is what lets agents work on your own machines.
 
-## Let your Agent install Cairn
+## Let your Agent install Cairn (Recommended)
 
 Paste this into Claude Code, Codex, Cursor, or Antigravity:
 
 ```text
-Install Cairn for me on this computer:
-- On macOS: run https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
-- On Windows (PowerShell): run https://cairne.org/install.ps1 (inspect the script first if you want), then launch Cairn.exe from the Start Menu and confirm it opens.
+Install Cairn on this computer:
+- macOS: run https://cairne.org/install.sh, then open Cairn.app.
+- Windows: run https://cairne.org/install.ps1, then launch Cairn.exe.
 ```
 
 ## Cairn for Mac
-
-Fastest terminal install (verifies SHA-256, clears quarantine with `xattr -cr`, and avoids the Gatekeeper popup):
 
 ```sh
 curl -fsSL https://cairne.org/install.sh | sh
 ```
 
-Or install via the Homebrew Tap (auto-syncs every 6h with `nsh-preview`):
+Or install via Homebrew:
 
 ```sh
 brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
 ```
 
-Or download `Cairn-<version>-darwin-arm64.dmg` (or `-darwin-x64.dmg`) from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and drag Cairn to Applications. Because the app is not notarized yet, macOS Sequoia and later may block the first launch: run `xattr -cr /Applications/Cairn.app` in Terminal, or open **System Settings → Privacy & Security** and click **Open Anyway** next to Cairn (never disable Gatekeeper globally with `spctl --master-disable`).
+Or download `Cairn-<version>-darwin-arm64.dmg` (or `-darwin-x64.dmg`) from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and drag Cairn to Applications. Because the app is not notarized yet, macOS Sequoia and later may block the first launch: run `xattr -cr /Applications/Cairn.app` in Terminal, or open **System Settings → Privacy & Security** and click **Open Anyway**.
 
 The app runs the server and a Runner on this Mac, approves that Runner and signs you in as the owner. The Runner includes pi: connect your ChatGPT subscription inside Cairn or add a provider API key; neither the Codex CLI nor Claude Code is required for this route. Follow [Connect a model](https://cairne.org/docs/models/). Claude Code is optional; its subscription setup is below.
 
 ## Cairn for Windows
-
-Fastest PowerShell install (PowerShell 5.1+ / 7+; verifies SHA-256, extracts to `%LOCALAPPDATA%\Cairn`, and creates a Start Menu shortcut):
 
 ```powershell
 irm https://cairne.org/install.ps1 | iex
