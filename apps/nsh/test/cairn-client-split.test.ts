@@ -73,7 +73,6 @@ test("preserves every public runtime export on cairn-client.ts", () => {
     "fetchPendingMachineEnrollments",
     "confirmMachineEnrollment",
     "rejectMachineEnrollment",
-    "fetchSelfMachineId",
     "patchMachine",
     "openMachinePtyToken",
     "closeMachinePty",

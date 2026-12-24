@@ -101,7 +101,6 @@ export {
   currentMachine,
   currentConversationId,
   shortcutsOpen,
-  selfMachineId,
   trayPopoverOpen,
   trayPopoverAnchor,
   togglingMachineDispatch,
@@ -402,6 +401,7 @@ export {
 } from "./app-store/sessions";
 export {
   hostTrayState,
+  selfMachineId,
   togglingLocalRunner,
   localRunnerError,
   localHostBridgeActive,
