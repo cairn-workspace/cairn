@@ -282,7 +282,6 @@ function cutsIn(state: SupervisorState, ownerIds: readonly string[]): boolean {
   );
 }
 
-/** Deliver pending steer inputs into the currently running OAR Coordinator turn. */
 export async function deliverPendingSteers(
   state: SupervisorState,
   threadId: string,
