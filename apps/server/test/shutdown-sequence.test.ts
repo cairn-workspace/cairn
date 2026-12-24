@@ -1,41 +1,74 @@
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import {
   runShutdownSteps,
   SHUTDOWN_TURN_DRAIN_MS,
 } from '../src/services/system/shutdown-sequence.js';
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 test('teardown steps run side by side instead of one after another', async () => {
-  const started = Date.now();
-  await runShutdownSteps([
-    { run: () => sleep(120) },
-    { run: () => sleep(120) },
-    { run: () => sleep(120) },
-    { run: () => sleep(120) },
-  ]);
-  expect(Date.now() - started).toBeLessThan(240);
+  const gates = [deferred(), deferred(), deferred(), deferred()];
+  let startedCount = 0;
+  let finished = false;
+
+  const running = runShutdownSteps(
+    gates.map((gate) => ({
+      run: () => {
+        startedCount += 1;
+        return gate.promise;
+      },
+    })),
+  ).then(() => {
+    finished = true;
+  });
+
+  await Promise.resolve();
+  expect(startedCount).toBe(gates.length);
+  expect(finished).toBe(false);
+
+  for (const gate of gates) gate.resolve();
+  await running;
+  expect(finished).toBe(true);
 });
 
 test('a step that never returns is cut at its own deadline', async () => {
-  const started = Date.now();
-  await runShutdownSteps([
+  vi.useFakeTimers();
+  let settled = false;
+  const running = runShutdownSteps([
     { run: () => new Promise<void>(() => {}), deadlineMs: 150 },
-    { run: () => sleep(10) },
-  ]);
-  const elapsed = Date.now() - started;
-  expect(elapsed).toBeGreaterThanOrEqual(140);
-  expect(elapsed).toBeLessThan(600);
+    { run: () => Promise.resolve() },
+  ]).then(() => {
+    settled = true;
+  });
+
+  await vi.advanceTimersByTimeAsync(149);
+  expect(settled).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(1);
+  await running;
+  expect(settled).toBe(true);
 });
 
 test('a failing step does not stop the rest or the final seal', async () => {
+  const secondStep = deferred();
   const sealed: string[] = [];
-  await runShutdownSteps(
+
+  const running = runShutdownSteps(
     [
       {
         run: () => Promise.reject(new Error('tailnet already gone')),
       },
-      { run: () => sleep(20) },
+      { run: () => secondStep.promise },
     ],
     {
       run: () => {
@@ -44,6 +77,12 @@ test('a failing step does not stop the rest or the final seal', async () => {
       },
     },
   );
+
+  await Promise.resolve();
+  expect(sealed).toEqual([]);
+
+  secondStep.resolve();
+  await running;
   expect(sealed).toEqual(['otel']);
 });
 
@@ -52,15 +91,29 @@ test('an in-flight turn gets minutes to finish, not the seconds a deploy restart
 });
 
 test('the shutdown waits for a turn that is still answering', async () => {
+  vi.useFakeTimers();
+  const turn = deferred();
   let finished = false;
-  await runShutdownSteps([
+  let shutdownDone = false;
+
+  const running = runShutdownSteps([
     {
       run: async () => {
-        await sleep(400);
+        await turn.promise;
         finished = true;
       },
       deadlineMs: SHUTDOWN_TURN_DRAIN_MS,
     },
-  ]);
+  ]).then(() => {
+    shutdownDone = true;
+  });
+
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(finished).toBe(false);
+  expect(shutdownDone).toBe(false);
+
+  turn.resolve();
+  await running;
   expect(finished).toBe(true);
+  expect(shutdownDone).toBe(true);
 });
