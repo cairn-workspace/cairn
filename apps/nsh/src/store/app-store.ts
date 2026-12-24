@@ -232,6 +232,8 @@ export {
   loadEarlierRecords,
   taskSteps,
   followTaskSteps,
+  sendQueuedOarInput,
+  withdrawQueuedOarInput,
 } from "./app-store/oar-streams";
 export {
   openSettings,
@@ -393,8 +395,6 @@ export {
   submitMessage,
   sendQueuedChiefMessage,
   withdrawQueuedChiefMessage,
-  sendQueuedOarInput,
-  withdrawQueuedOarInput,
   startCoordinatorDraft,
 } from "./app-store/sessions";
 export {

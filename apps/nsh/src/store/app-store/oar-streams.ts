@@ -4,9 +4,9 @@ import { traceLocale, errorText } from "./state";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
-import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, handoffOarSession } from "../../api/cairn-client";
+import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, handoffOarSession, sendOarInput, withdrawOarInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
-import type { HostConfig, OarHandoffTarget, OarStreamRecord } from "../../api/types";
+import type { HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
 
@@ -412,4 +412,39 @@ async function followTaskStep(host: HostConfig, id: string) {
   } catch {
     if (taskStreams.get(id) === close) taskStreams.delete(id);
   }
+}
+
+export function patchCurrentOarQueued(sessionId: string, updater: (items: OarQueuedInput[]) => OarQueuedInput[]) {
+  currentOarSession.update((cur) => {
+    if (!cur || cur.id !== sessionId) return cur;
+    return { ...cur, queuedInputs: updater(cur.queuedInputs ?? []) };
+  });
+}
+
+export async function sendQueuedOarInput(sessionId: string, item: Pick<OarQueuedInput, "clientMessageId" | "text">): Promise<void> {
+  const host = hostConfig();
+  if (!host) return;
+  patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== item.clientMessageId));
+  pendingInputs.update((prev) =>
+    prev.some((p) => p.id === item.clientMessageId) ? prev : [...prev, { sessionId, id: item.clientMessageId, text: item.text }],
+  );
+  try {
+    await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
+  } catch (err) {
+    pendingInputs.update((prev) => prev.filter((p) => p.id !== item.clientMessageId));
+    showToast(`发送失败：${errorText(err)}`);
+  }
+  refreshCurrentOarSession(host);
+}
+
+export async function withdrawQueuedOarInput(sessionId: string, clientMessageId: string): Promise<void> {
+  const host = hostConfig();
+  if (!host) return;
+  patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== clientMessageId));
+  try {
+    await withdrawOarInput(host, sessionId, clientMessageId);
+  } catch (err) {
+    showToast(`撤回失败：${errorText(err)}`);
+  }
+  refreshCurrentOarSession(host);
 }
