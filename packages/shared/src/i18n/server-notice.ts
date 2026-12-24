@@ -48,19 +48,19 @@ export const SERVER_TEXT = {
     en: 'Fallback model: {from} (provider unavailable); running on {to}.',
   },
   no_machine_capability_missing: {
-    zh: '没有在线执行机满足要求（缺 {missing}），已等待 {minutes} 分钟',
+    zh: '没有在线电脑满足要求（缺 {missing}），已等待 {minutes} 分钟',
     en: 'No online machine meets the requirements (missing {missing}); waiting {minutes} min',
   },
   no_machine_machine_retired: {
-    zh: '这一步绑定的执行机已删除或注销，这一步不会改派：重新注册这台执行机，或在「设置 → 模型」中重新配置，已等待 {minutes} 分钟',
+    zh: '这一步绑定的电脑已移除，这一步不会改派：重新添加这台电脑，或在「设置 → 模型」中重新配置，已等待 {minutes} 分钟',
     en: 'The machine bound to this step was removed or signed out, and the step will not be reassigned. Register that machine again or reconfigure it in Settings → Models; waiting {minutes} min',
   },
   no_machine_machine_retired_named: {
-    zh: '{runner} 已删除或注销，这一步不会改派：重新注册这台执行机，或在「设置 → 模型」中重新配置，已等待 {minutes} 分钟',
+    zh: '{runner} 已移除，这一步不会改派：重新添加这台电脑，或在「设置 → 模型」中重新配置，已等待 {minutes} 分钟',
     en: '{runner} was removed or signed out, and this step will not be reassigned. Register that machine again or reconfigure it in Settings → Models; waiting {minutes} min',
   },
   no_machine_github_push_missing: {
-    zh: '在线执行机无法推送到该 GitHub 仓库，在执行机上运行 gh auth login 后自动继续，已等待 {minutes} 分钟',
+    zh: '在线电脑无法推送到该 GitHub 仓库，在电脑上运行 gh auth login 后自动继续，已等待 {minutes} 分钟',
     en: 'The online machine cannot push to that GitHub repository. Run gh auth login on the machine and the step continues; waiting {minutes} min',
   },
   no_machine_github_push_missing_named: {
@@ -68,11 +68,11 @@ export const SERVER_TEXT = {
     en: '{runner} cannot push to that GitHub repository. Run gh auth login on {runner} and the step continues; waiting {minutes} min',
   },
   no_machine_runner_cannot_run: {
-    zh: '{runner} 无法运行这一步，不会改派到其他执行机，已等待 {minutes} 分钟',
+    zh: '{runner} 无法运行这一步，不会改派到其他电脑，已等待 {minutes} 分钟',
     en: '{runner} cannot run this step and it will not be reassigned; waiting {minutes} min',
   },
   no_machine_no_runner: {
-    zh: '没有可运行这一步的在线执行机，已等待 {minutes} 分钟',
+    zh: '没有可运行这一步的在线电脑，已等待 {minutes} 分钟',
     en: 'No online machine can run this step; waiting {minutes} min',
   },
   schedule_failed_retry: {
@@ -110,7 +110,7 @@ export const SERVER_TEXT = {
     zh: '任务「{title}」需要你处理',
     en: 'Task "{title}" needs your attention',
   },
-  away_no_machine: { zh: '任务「{title}」没有可用的执行机', en: 'No machine can run "{title}"' },
+  away_no_machine: { zh: '任务「{title}」没有可用的电脑', en: 'No machine can run "{title}"' },
   away_quota_wait: { zh: '任务「{title}」在等额度', en: 'Task "{title}" is waiting for quota' },
   away_model_fallback: {
     zh: '任务「{title}」换用了备用模型',

@@ -28,7 +28,7 @@ flowchart TD
 | **核心范式** | 常驻 Coordinator + 后台任务车队 | 低延迟直控线程控制面 | 多人共享空间与目标协作 | 桌面/云端并行工作区 | 基于 CLI 会话的看板 | 多格式一体化桌面画布 |
 | **目标用户** | 单人开发者（单租户） | 单人开发者 | 工程团队 | 个人或小团队 Mac 用户 | 单人开发者 | 单人开发者 |
 | **维护状态与协议** | 活跃迭代，Apache-2.0 | 活跃迭代，MIT | 活跃，商业产品 | 活跃，商业产品 | 已公告停更（2026-11） | Crystal 已于 2026-02 废弃，由 Nimbalyst 接替 |
-| **执行拓扑** | 单 SQLite 控制面（`apps/server`）+ 纯出站执行机（`apps/daemon`），跨 Mac / Linux / Windows | 本机 CLI + 可选 T3 Connect | 托管云端 / orb 工作区线程 | 本机 Mac / 云端工作区 | 本地 `npx` 服务 | 本地优先单机工作区 |
+| **执行拓扑** | 单 SQLite 控制面（`apps/server`）+ 纯出站 Runner（`apps/daemon`），跨 Mac / Linux / Windows | 本机 CLI + 可选 T3 Connect | 托管云端 / orb 工作区线程 | 本机 Mac / 云端工作区 | 本地 `npx` 服务 | 本地优先单机工作区 |
 | **Harness 适配层** | 单一边界（`packages/oar-runtime`）收口内置 `pi`、Claude Code、Codex 与 ACP | 直接按线程驱动本机已装 CLI | Amp 运行时与托管模型 | Claude Code、Codex、Cursor、OpenCode | 10+ CLI Harness | 基于 Worktree 的会话隔离 |
 | **工作区隔离** | Git Worktree + CoW / 依赖复用 | 每线程独立工作区 | 托管工作区线程 | 每工作区独立分支 | 每任务分支 + 预览服务 | 每会话 Git Worktree |
 | **合并与安全门禁** | 绑定 Commit SHA 的合并确认卡（`apps/server/src/services/tasks/task-ship.ts`）、回执与 CI 检查 | 线程内交互式 Diff / PR 操作 | Spaces 内团队评审 | 内置 Diff 查看器与 PR 检查 | 内置 Diff 评论与预览 | 编辑器内实时流式审阅 |
@@ -63,5 +63,5 @@ flowchart TD
 - [06. 模型、账号、限额与路由调度](/zh-cn/docs/architecture/06-models-accounts-and-routing/)
 - [ADR-0001: 坚持 Git Worktree + CoW 而非 LayerFS](/zh-cn/docs/adr/0001-git-worktree-and-cow-over-layerfs/)
 - [ADR-0002: 通过单一边界隔离 @botiverse/oar](/zh-cn/docs/adr/0002-single-oar-runtime-boundary/)
-- [ADR-0004: 纯出站执行机 WebSocket 协议](/zh-cn/docs/adr/0004-outbound-only-runner-websocket/)
+- [ADR-0004: 纯出站 Runner WebSocket 协议](/zh-cn/docs/adr/0004-outbound-only-runner-websocket/)
 - [ADR-0007: 绑定 Commit 的合并确认卡](/zh-cn/docs/adr/0007-confirmed-merge-card-over-auto-ship/)

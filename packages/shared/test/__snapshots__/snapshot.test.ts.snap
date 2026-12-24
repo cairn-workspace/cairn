@@ -15025,7 +15025,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > phase values + se
     "failed": "run 停在错误上",
     "needs_input": "agent 问了问题，等按 requestId 回答",
     "planning": "读仓库写计划",
-    "queued": "已启动，等待空闲执行机",
+    "queued": "已启动，等待空闲电脑",
     "stopped": "你在它交付前停下了",
     "todo": "已建档未开始",
     "waiting_merge": "代码改动已就绪，等待合并",
@@ -15820,7 +15820,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "#1170：导入通道——body {localPath} / {url} / {computerSkillId} 三选一（本地目录 / GitHub 公共仓子目录 / 复制执行机技能为 Cairn 技能）；落盘复用 createLocalSkill 校验；SSRF/路径守卫见 services/skill-import.ts",
+    "note": "#1170：导入通道——body {localPath} / {url} / {computerSkillId} 三选一（本地目录 / GitHub 公共仓子目录 / 复制电脑技能为 Cairn 技能）；落盘复用 createLocalSkill 校验；SSRF/路径守卫见 services/skill-import.ts",
     "path": "/api/teams/{id}/skills/import",
   },
   {

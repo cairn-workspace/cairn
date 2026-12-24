@@ -73,7 +73,7 @@ export const UI_SHARED = {
     en: 'Allow this Agent to edit existing skills in the team skill library.',
   },
   'agent.permission.secrets': {
-    zh: '任务执行时，该 Agent 可在需要密钥的执行步中按需取用团队密钥，每次取用都会留下记录；密钥不预置进 shell 环境。所在执行机需要 {binary} CLI {version} 及以上。',
+    zh: '任务执行时，该 Agent 可在需要密钥的执行步中按需取用团队密钥，每次取用都会留下记录；密钥不预置进 shell 环境。所在电脑需要 {binary} CLI {version} 及以上。',
     en: 'While a task runs, this Agent can fetch team secrets on demand during steps that need them; every fetch is recorded, and secrets are never preloaded into the shell environment. The machine it runs on needs {binary} CLI {version} or newer.',
   },
   'agent.permission.responsibility': {
@@ -99,7 +99,7 @@ export const UI_SHARED = {
 
   'phase.todo.semantics': { zh: '已建档未开始', en: 'Created but not started' },
   'phase.queued.semantics': {
-    zh: '已启动，等待空闲执行机',
+    zh: '已启动，等待空闲电脑',
     en: 'Started, waiting for a free runner',
   },
   'phase.planning.semantics': {

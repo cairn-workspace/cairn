@@ -175,7 +175,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (text/files sent verbatim; optional 1–2 line `briefing` for file paths). Omit machine names on dispatch; no IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
   'Cite tasks ONLY via `[title](todo:<id>)` from tools—never plain text.',
   'Verify proof (`steer_task` on gaps/in-flight edits; new goals -> `dispatch_task`). Workers run computer/browser/HTML/skills.',
-  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (never nest HTML/images; workers render inline).',
+  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 电脑/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (never nest HTML/images; workers render inline).',
 ].join('\n');
 
 export const SUGGESTED_REPLIES_PROMPT = [

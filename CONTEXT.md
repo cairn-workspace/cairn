@@ -13,7 +13,7 @@ Canonical Chinese UI, English UI, and internal names (`packages/shared/src/phase
 | `来源` | Source | `sourceKind` / `sourceRef` | `orchestration` (`chief:<uuid>`) on Coordinator-split child todos; empty otherwise. |
 | `助手` / `共享` / `独立` | Helper / Shared / Isolated | `helper` / `workspaceMode` | Worker-invoked OAR subagent (`shared` = Worker worktree convention read-only; `own` = isolated worktree and branch); depth 1; never a top-level todo; no `fork`. |
 | `内置子智能体` | Native subagent | `agentPath` | Harness-native subagent timeline inside a Worker session; read-only display, no separate `session` row. |
-| `执行机` / `电脑` | Runner / Computer | `machine` / `computer` | Daemon host (`machine`, default `team.defaultMachineId`); physical setup host (`computer`). Retired: `Agent` (410; use `routing_rule` + `work_policy`), `主力机`, `换绑`, `整机迁移`, `钉选`. |
+| `电脑` | Computer | `machine` / `computer` | The one word for a computer that runs tasks (`machine`, default `team.defaultMachineId`). `Runner` names only the background program on it (CLI, architecture docs). Retired: `执行机` (`scripts/gates/retired-words-gate.mjs`), `Agent` (410; use `routing_rule` + `work_policy`), `主力机`, `换绑`, `整机迁移`, `钉选`. |
 | `归属机` | Home machine | `routing-rule.machineId` | Default target machine of a routing rule. Avoid: `绑定机`, `钉选`. |
 | `Coordinator` / `Coordinator 面板` | Coordinator / panel | `chief` | Resident team agent on `/app` only (avoid `主管`, boss, `抽屉`, drawer, `竖板`, `悬浮窗`). |
 | `记忆` / `技能` | Memory / Skill | `memory` / `skill` | Coordinator experience entries; `SKILL.md` folder granted by `work_policy`. |
@@ -78,6 +78,6 @@ Neutral written Chinese without softeners; English may use common contractions.
 | `请重试`, `请稍后重试` | `再试一次`, `稍后再试`, `重试一下` |
 | `点击` | `点一下` |
 | `API key` (a provider or app key) | `/API Key\b/`, `/(?<!API )\bkey\b(?=[^A-Za-z]*[\u4e00-\u9fff])/` |
-| `执行机` / Runner, `this computer` for `本机` | `/机器(?!人)/`, `/(?<!\{)\b[Mm]achines?\b(?![}：:])/` |
+| `电脑` / computer, `this computer` for `本机` | `执行机`, `/机器(?!人)/`, `/(?<!\{)\b[Mm]achines?\b(?![}：:])/` |
 | `服务商` / provider | `模型服务`, `模型提供方` |
 | (drop the filler) | `/\bjust\b(?! now)/` |
