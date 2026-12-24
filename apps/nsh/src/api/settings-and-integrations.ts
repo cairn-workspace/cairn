@@ -143,6 +143,24 @@ export function saveComposioKey(host: HostConfig, teamId: string, apiKey: string
   });
 }
 
+export function connectLocalMcp(
+  host: HostConfig,
+  teamId: string,
+  input: { slug: string; label: string; command: string; args: readonly string[] },
+): Promise<unknown> {
+  const slug = input.slug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors`, {
+    method: "POST",
+    body: {
+      kind: "stdio",
+      slug,
+      label: input.label.slice(0, 80),
+      command: input.command.trim(),
+      args: input.args.filter((a) => a.length > 0),
+    },
+  });
+}
+
 export interface SecretInput {
   name: string;
   value: string;

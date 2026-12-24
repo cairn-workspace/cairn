@@ -2,10 +2,10 @@ import { deviceZone } from "../../lib/automation-cadence";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, connectLocalMcp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, localPresetFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -226,6 +226,10 @@ export async function runAutomation(id: string) {
 }
 
 export async function addApp(app: ConnectAppInput) {
+  if (app.source === "local") {
+    localPresetFor.set(app);
+    return;
+  }
   if (connectingAppId()) return;
   connectingAppId.set(app.id);
   await withHost(`连接 ${app.name} 失败`, async (host, teamId) => {
@@ -267,6 +271,21 @@ export async function submitComposioKey(key: string): Promise<boolean> {
   composioKeyFor.set(null);
   void addApp(app);
   return true;
+}
+
+export async function submitLocalPreset(input: { command: string; args: string }): Promise<boolean> {
+  const app = localPresetFor();
+  const command = input.command.trim();
+  if (!app || !command) return false;
+  const args = input.args.trim().length > 0 ? input.args.trim().split(/\s+/) : [];
+  connectingAppId.set(app.id);
+  const ok = await withHost(`添加 ${app.name} 失败`, async (host, teamId) => {
+    await connectLocalMcp(host, teamId, { slug: app.id, label: app.name, command, args });
+    await loadSettingsSection("apps");
+  });
+  connectingAppId.set("");
+  if (ok) localPresetFor.set(null);
+  return ok;
 }
 
 export async function loginApp(connectorId: string) {

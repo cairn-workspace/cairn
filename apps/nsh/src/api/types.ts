@@ -560,11 +560,13 @@ export interface CreateScheduleInput {
 }
 
 export interface ConnectAppInput {
-  source: "native" | "remote" | "composio";
+  source: "native" | "remote" | "composio" | "local";
   id: string;
   name: string;
   url: string;
   auth: string;
+  command?: string;
+  args?: readonly string[];
 }
 
 export type ConnectAppResult =

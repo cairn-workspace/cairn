@@ -10,12 +10,14 @@ import {
   connectingAppId,
   githubCode,
   loadSettingsSection,
+  localPresetFor,
   loginApp,
   openNativeMenu,
   removeApp,
   settingsCache,
   settingsQuery,
   submitComposioKey,
+  submitLocalPreset,
 } from "../store/app-store";
 import { InlineError } from "../ui/feedback";
 import { AppBrandTile, Icon } from "../ui/icons";
@@ -94,11 +96,28 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
       style={{ width: "50%" }}
       class={`group h-[56px] flex-row items-center gap-3 ${gridCellClass(props.index, props.count)}`}
     >
-      <AppBrandTile slug={props.app.id} name={props.app.name} logoUrl={props.app.logoUrl} size={26} />
+      <If when={props.app.source === "local"}>
+        <View
+          class="rounded-[8px] border-[0.5px] border-hairline bg-background items-center justify-center shrink-0"
+          style={{ width: 26, height: 26, borderCurve: "continuous" }}
+        >
+          <Icon name="smartphone" size={15} tone="fg" />
+        </View>
+      </If>
+      <If when={props.app.source !== "local"}>
+        <AppBrandTile slug={props.app.id} name={props.app.name} logoUrl={props.app.logoUrl} size={26} />
+      </If>
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {props.app.name}
-        </Text>
+        <View class="flex-row items-center gap-1.5 min-w-0">
+          <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+            {props.app.name}
+          </Text>
+          <If when={props.app.source === "local"}>
+            <View class="rounded-[4px] bg-secondary px-1.5 py-[1px] shrink-0">
+              <Text class="text-[10px] font-medium text-muted-foreground">本机</Text>
+            </View>
+          </If>
+        </View>
         <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
           {props.app.description || props.app.categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
         </Text>
@@ -124,7 +143,21 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
           label="添加"
           busy={busy()}
           disabled={connectingAppId().length > 0 && !busy()}
-          onPress={() => void addApp(props.app)}
+          onPress={() =>
+            void addApp(
+              props.app.localPreset
+                ? {
+                    source: "local",
+                    id: props.app.id,
+                    name: props.app.name,
+                    url: props.app.localPreset.docsUrl,
+                    auth: props.app.auth,
+                    command: props.app.localPreset.command,
+                    args: props.app.localPreset.args,
+                  }
+                : props.app,
+            )
+          }
         />
       </View>
     </View>
@@ -282,6 +315,68 @@ function CustomAppSheet() {
   );
 }
 
+export function LocalMcpSheet() {
+  const commandEdit = signal<string | null>(null);
+  const argsEdit = signal<string | null>(null);
+  const entry = () => localPresetFor();
+  const preset = () =>
+    buildMcpDirectory([]).find((item) => item.id === entry()?.id)?.localPreset;
+  const commandValue = () => commandEdit() ?? entry()?.command ?? "";
+  const argsValue = () => argsEdit() ?? (entry()?.args?.join(" ") ?? "");
+  const close = () => {
+    commandEdit.set(null);
+    argsEdit.set(null);
+    localPresetFor.set(null);
+  };
+  const submit = async () => {
+    if (await submitLocalPreset({ command: commandValue(), args: argsValue() })) {
+      commandEdit.set(null);
+      argsEdit.set(null);
+    }
+  };
+  return (
+    <FormSheet
+      testID="local-mcp-sheet"
+      open={entry() !== null}
+      icon={<Icon name="smartphone" size={20} tone="fg" />}
+      title={`配置本机 ${entry()?.name ?? ""}`}
+      confirm={connectingAppId() ? "添加中…" : "一键启用"}
+      busy={connectingAppId().length > 0}
+      disabled={commandValue().trim().length === 0}
+      onConfirm={() => void submit()}
+      onClose={close}
+    >
+      <SheetCard>
+        <SheetRow label="启动命令" hint={preset()?.hint ?? "通过本机 stdio MCP 运行"}>
+          <Input
+            testID="local-mcp-command"
+            value={commandValue()}
+            onChange={(e) => commandEdit.set(e.value)}
+            placeholder="npx"
+            class={SHEET_INPUT}
+            style={{ width: 240 }}
+          />
+        </SheetRow>
+        <SheetRow label="参数">
+          <Input
+            testID="local-mcp-args"
+            value={argsValue()}
+            onChange={(e) => argsEdit.set(e.value)}
+            placeholder="-y @mobilenext/mobile-mcp@latest"
+            class={SHEET_INPUT}
+            style={{ width: 240 }}
+          />
+        </SheetRow>
+      </SheetCard>
+      <If when={Boolean(preset()?.docsUrl)}>
+        <Button onPress={() => void openUrl(preset()!.docsUrl)} class="self-start px-1 pt-3 hover:opacity-70">
+          <Text class="text-[12px] text-muted-foreground underline">查看 GitHub 项目与安装说明</Text>
+        </Button>
+      </If>
+    </FormSheet>
+  );
+}
+
 export function GithubCodeSheet() {
   return (
     <FormSheet
@@ -322,10 +417,14 @@ export function AppsSection() {
   const browsing = () => query().length === 0 && appsCategory() === "all";
   const sections = () => {
     const all = catalog();
-    const popular = all.slice(0, PREVIEW_COUNT);
-    const shown = new Set(popular.map((a) => a.key));
+    const popular = all.filter((a) => a.source !== "local").slice(0, PREVIEW_COUNT);
+    const localPresets = all.filter((a) => a.source === "local");
+    const shown = new Set([...popular, ...localPresets].map((a) => a.key));
     return [
       { id: "popular", title: "热门", total: popular.length, apps: popular },
+      ...(localPresets.length > 0
+        ? [{ id: "local", title: "本机预置", total: localPresets.length, apps: localPresets }]
+        : []),
       ...CATEGORIES.map((c) => {
         const inCategory = all.filter((a) => a.categories[0] === c && !shown.has(a.key));
         return { id: c as string, title: CATEGORY_LABELS[c], total: inCategory.length, apps: inCategory.slice(0, PREVIEW_COUNT) };
@@ -399,6 +498,7 @@ export function AppsSection() {
         </View>
       </If>
       <ComposioKeySheet />
+      <LocalMcpSheet />
       <GithubCodeSheet />
       <CustomAppSheet />
     </View>

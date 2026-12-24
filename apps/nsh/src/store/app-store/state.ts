@@ -358,6 +358,8 @@ export const connectingAppId = signal("");
 
 export const composioKeyFor = signal<ConnectAppInput | null>(null);
 
+export const localPresetFor = signal<ConnectAppInput | null>(null);
+
 export const githubCode = signal<{ code: string; url: string } | null>(null);
 
 export const secretFormOpen = signal(false);

@@ -20,6 +20,13 @@ export interface RawComposioToolkit {
   tools?: number;
 }
 
+export interface LocalMcpPreset {
+  command: string;
+  args: readonly string[];
+  hint: string;
+  docsUrl: string;
+}
+
 export interface DirectoryAppEntry {
   id: string;
   key: string;
@@ -29,8 +36,9 @@ export interface DirectoryAppEntry {
   categories: DirectoryCategory[];
   auth: string;
   logoUrl: string | null;
-  source: "native" | "remote" | "composio";
+  source: "local" | "native" | "remote" | "composio";
   rank: number;
+  localPreset?: LocalMcpPreset;
 }
 
 export const INLINE_CATEGORIES: readonly DirectoryFilterCategory[] = [
@@ -184,10 +192,44 @@ export function describeApp(id: string, name: string, raw: string): string {
 const FLAGSHIP_RANK = new Map(FLAGSHIP_APP_ORDER.map((k, i) => [k, i]));
 
 const SOURCE_PRIORITY: Record<DirectoryAppEntry["source"], number> = {
-  native: 0,
-  remote: 1,
-  composio: 2,
+  local: 0,
+  native: 1,
+  remote: 2,
+  composio: 3,
 };
+
+export const LOCAL_PRESET_ENTRIES: readonly {
+  id: string;
+  name: string;
+  description: string;
+  categories: DirectoryCategory[];
+  localPreset: LocalMcpPreset;
+}[] = [
+  {
+    id: "mobile-mcp",
+    name: "Mobile MCP",
+    description: "iOS / Android 模拟器与真机自动化",
+    categories: ["code"],
+    localPreset: {
+      command: "npx",
+      args: ["-y", "@mobilenext/mobile-mcp@latest"],
+      hint: "需本机已装 Node.js，支持 iOS 模拟器与 Android 设备控制",
+      docsUrl: "https://github.com/mobile-next/mobile-mcp",
+    },
+  },
+  {
+    id: "iphone-use",
+    name: "iPhone Use",
+    description: "USB 直连操控真机 iPhone 应用",
+    categories: ["code"],
+    localPreset: {
+      command: "uvx",
+      args: ["iphone-use"],
+      hint: "需 USB 连接 iPhone 并开启开发者模式",
+      docsUrl: "https://github.com/YueChen-C/iphone-use",
+    },
+  },
+];
 
 const NATIVE_ENTRIES: readonly {
   id: string;
@@ -302,6 +344,25 @@ export function mergeDirectoryCatalog(
 ): DirectoryAppEntry[] {
   const seen = new Set<string>();
   const items: DirectoryAppEntry[] = [];
+
+  for (const l of LOCAL_PRESET_ENTRIES) {
+    const key = normalizeAppKey(l.name);
+    seen.add(key);
+    seen.add(normalizeAppKey(l.id));
+    items.push({
+      id: l.id,
+      key,
+      name: l.name,
+      description: l.description,
+      url: "",
+      categories: l.categories,
+      auth: "none",
+      logoUrl: null,
+      source: "local",
+      rank: Number.MAX_SAFE_INTEGER - 1,
+      localPreset: l.localPreset,
+    });
+  }
 
   for (const n of NATIVE_ENTRIES) {
     const key = normalizeAppKey(n.name);
