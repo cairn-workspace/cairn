@@ -87,9 +87,12 @@ export function createComposerEditor(
   onSubmit: () => void,
   onUserChange?: (text: string) => void,
   mentionIcon: MentionIcon = (mention) => MENTION_ICONS[mention.kind],
+  onQueue?: () => void,
 ): ComposerEditorSession {
   const text = signal("");
-  const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter"], () => onSubmit());
+  const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter", "Mod-Enter"], (key) =>
+    key === "Mod-Enter" ? (onQueue ?? onSubmit)() : onSubmit(),
+  );
   submit.capturing = true;
   const keys = defineExtension({
     name: "composerKeys",

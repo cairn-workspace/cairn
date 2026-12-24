@@ -52,7 +52,7 @@ export function draftInComposer(text: string) {
   composerSession?.editor.focus();
 }
 
-export function createManagedComposer(onSubmit: () => void) {
+export function createManagedComposer(onSubmit: () => void, onQueue?: () => void) {
   const currentDraftScope = () => draftScopeForView(activeView());
   let sending: { scope: string; words: string } | null = null;
   const isSending = (scope: string) => sending?.scope === scope;
@@ -83,6 +83,7 @@ export function createManagedComposer(onSubmit: () => void) {
       draftManager.edit(scope, next);
     },
     mentionIcon,
+    onQueue,
   );
   composerSession = composer;
   effect(() => {
