@@ -83,6 +83,7 @@ export {
   settingsMachineId,
   pageHeights,
   settingsCache,
+  onboardingDue,
   onboardingOpen,
   onboardingStep,
   macPerms,
@@ -133,7 +134,6 @@ export {
   applyColorScheme,
   loadLook,
   refreshMacPerms,
-  loadOnboardingFlag,
   openOnboarding,
   closeOnboarding,
   foldAllProjects,
@@ -235,6 +235,8 @@ export {
   loadEarlierRecords,
   taskSteps,
   followTaskSteps,
+  sendQueuedOarInput,
+  withdrawQueuedOarInput,
 } from "./app-store/oar-streams";
 export {
   openSettings,
@@ -396,8 +398,6 @@ export {
   submitMessage,
   sendQueuedChiefMessage,
   withdrawQueuedChiefMessage,
-  sendQueuedOarInput,
-  withdrawQueuedOarInput,
   startCoordinatorDraft,
 } from "./app-store/sessions";
 export {

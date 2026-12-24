@@ -8,7 +8,7 @@ import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesFo
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
-import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 const APPEARANCE_KEY = STORAGE_KEYS.APPEARANCE;
@@ -52,20 +52,11 @@ export async function refreshMacPerms() {
 
 export const ONBOARD_KEY = STORAGE_KEYS.ONBOARDING_DONE;
 
-export async function loadOnboardingFlag() {
-  try {
-    const done = await Storage.getItem(ONBOARD_KEY);
-    if (done === "1") onboardingOpen.set(false);
-  } catch {
-  }
-}
-
-export async function ensureOnboardingIfPending() {
-  try {
-    const done = await Storage.getItem(ONBOARD_KEY);
-    if (done !== "1" && !onboardingOpen()) openOnboarding();
-  } catch {
-  }
+export async function readOnboardingDue(): Promise<boolean> {
+  const done = await Storage.getItem(ONBOARD_KEY).catch(() => "1");
+  const due = done !== "1";
+  onboardingDue.set(due);
+  return due;
 }
 
 export function openOnboarding() {
@@ -78,7 +69,10 @@ export function openOnboarding() {
 }
 
 export function closeOnboarding(markDone = true) {
-  onboardingOpen.set(false);
+  batch(() => {
+    onboardingOpen.set(false);
+    if (markDone) onboardingDue.set(false);
+  });
   if (markDone) {
     void Storage.setItem(ONBOARD_KEY, "1").catch(() => {});
   }

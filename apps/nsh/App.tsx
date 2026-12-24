@@ -57,7 +57,6 @@ import {
   startAppUpdateChecks,
   connectAndBootstrap,
   reconnect,
-  loadOnboardingFlag,
   foldAllProjects,
   activeView,
   appZoom,
@@ -81,6 +80,7 @@ import {
   modelNeededOpen,
   needsPairing,
   openNewTab,
+  onboardingDue,
   onboardingOpen,
   openSettings,
   openOnboarding,
@@ -135,7 +135,6 @@ function Workspace() {
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
   });
-  void loadOnboardingFlag();
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
@@ -167,6 +166,9 @@ function Workspace() {
     });
     void convId;
   });
+
+  const gettingReady = () =>
+    onboardingDue() !== false && !onboardingOpen() && !needsPairing() && !["connected", "error"].includes(connectionState());
 
   const railWidth = signal(rightWidth());
   const rootSize = signal({ width: 1280, height: 820 });
@@ -252,7 +254,11 @@ function Workspace() {
         <OnboardingFlow />
       </If>
 
-      <If when={!needsPairing() && !onboardingOpen()}>
+      <If when={gettingReady()}>
+        <View testID="first-run-wait" class="flex-1 bg-onboard-bg" />
+      </If>
+
+      <If when={!needsPairing() && !onboardingOpen() && !gettingReady()}>
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
