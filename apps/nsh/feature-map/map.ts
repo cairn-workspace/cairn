@@ -299,7 +299,7 @@ export const FEATURES: readonly Feature[] = [
     id: "rename-account", title: "重命名账号", after: "settings-models", window: "settings", enter: [{ press: "source-claude" }, { press: "account-menu-acc-claude-2 >> nth=0" }, { choose: "重命名…" }], shows: "account-rename-sheet",
     use: "The name shown for this account everywhere.", code: ["src/components/ModelsSection.tsx"],
   },
-  settings("machines", "电脑", "settings-machines-section", "Computers that run tasks, their state and agent tools. Pressing one opens its page.", ["src/components/MachinesSection.tsx"]),
+  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/components/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "machine-page", title: "电脑页", after: "settings-machines", window: "settings", enter: [{ press: "inspect-m1" }], shows: "machine-detail-m1",
     use: "Hardware, agent tools and updates, accounts; remove the computer from its menu.", code: ["src/components/MachinesSection.tsx"],
@@ -311,6 +311,10 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "add-machine", title: "添加电脑", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
     use: "Desktop app, command line or a computer found on Tailscale.", code: ["src/components/MachinesSection.tsx"],
+  },
+  {
+    id: "local-mcp", title: "接入本机设备 MCP", after: "settings-machines", window: "settings", enter: [{ press: "local-mcp-setup-mobile-mcp" }], shows: "local-mcp-sheet",
+    use: "Pre-filled stdio command and args for Mobile MCP or iPhone Use, submitting a team stdio MCP connector.", code: ["src/components/MachinesSection.tsx", "src/lib/local-capabilities.ts"],
   },
   settings("web-search", "联网搜索", "web-search-section", "Which search engine tasks use, and the engines with their keys.", ["src/components/WebSearchSection.tsx"]),
   {

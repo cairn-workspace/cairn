@@ -215,6 +215,32 @@ export function saveGlobalInstructions(host: HostConfig, teamId: string, content
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/global-instructions`, { method: "PUT", body: { content } });
 }
 
+export interface CreateStdioMcpInput {
+  slug: string;
+  label: string;
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+export function createStdioMcpConnector(
+  host: HostConfig,
+  teamId: string,
+  body: CreateStdioMcpInput,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors`, {
+    method: "POST",
+    body: {
+      kind: "stdio",
+      slug: body.slug,
+      label: body.label,
+      command: body.command,
+      args: body.args,
+      ...(body.env && Object.keys(body.env).length > 0 ? { env: body.env } : {}),
+    },
+  });
+}
+
 export function deleteConnector(host: HostConfig, teamId: string, connectorId: string): Promise<unknown> {
   return cairnFetch(
     host,

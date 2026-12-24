@@ -247,6 +247,7 @@ export {
   removeAutomation,
   runAutomation,
   addApp,
+  connectLocalMcp,
   submitComposioKey,
   loginApp,
   removeApp,
