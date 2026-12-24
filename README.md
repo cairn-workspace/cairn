@@ -63,15 +63,31 @@ Cairn coordinates your coding agents across the hardware and AI subscriptions yo
 
 ## Quick Start
 
-### Desktop App (Recommended)
+### Let Your Agent Install It (Fastest)
+
+Paste this into Claude Code, Codex, Cursor, or Antigravity:
+
+```text
+Install Cairn for me on this Mac by running https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+```
+
+### One-Line Terminal Install (macOS, No Gatekeeper Prompt)
+
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
+
+The script fetches the latest macOS preview build (`latest.json`), verifies its SHA-256 checksum, installs `Cairn.app` to `/Applications`, clears the quarantine flag (`xattr -cr`), applies a local ad-hoc signature when needed, and prints the launch command.
+
+### Direct Download (DMG / Windows ZIP)
 
 Download the latest preview build from [GitHub Releases (`nsh-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview):
 
 | Platform | Package | Notes |
 |---|---|---|
-| **macOS (Apple Silicon)** | `Cairn-<version>-darwin-arm64.dmg` | Bundles server, Runner, and local sign-in. Not notarized yet — on first launch open **System Settings → Privacy & Security → Open Anyway**. |
+| **macOS (Apple Silicon / Intel)** | `Cairn-<version>-darwin-{arm64,x64}.dmg` | Bundles server, Runner, and local sign-in. Not notarized yet — run `xattr -cr /Applications/Cairn.app` or open **System Settings → Privacy & Security → Open Anyway** on first launch. |
 | **Windows (x64)** | `Cairn-<version>-windows-x86_64.zip` | Unzip and run Cairn. Bundles server, Runner, and local sign-in, with in-place auto-updates. |
-| **Linux / Intel Mac** | [Self-host from source or Docker](#self-host-server--extra-runners) | Run with Node.js 24, pnpm, and Git. |
+| **Linux** | [Self-host from source or Docker](#self-host-server--extra-runners) | Run with Docker or Node.js 24, pnpm, and Git. |
 
 The bundled Runner includes **pi**, so you can start with your ChatGPT subscription or an API key without installing pi or Codex CLI separately. Optional runtimes such as Claude Code and Devin can be linked inside **Settings → Model**.
 

@@ -63,15 +63,31 @@ Cairn 让你把已有的电脑（Mac、Windows 或 Linux 服务器）和已有�
 
 ## 快速开始
 
-### 桌面客户端（推荐）
+### 让 Agent 帮你安装（最快）
+
+把下面这句话直接发给 Claude Code、Codex、Cursor 或 Antigravity：
+
+```text
+请帮我在这台 Mac 上通过 https://cairne.org/install.sh 安装 Cairn（如需可先检查脚本内容），装完后打开 Cairn.app 并确认启动正常。
+```
+
+### 一行命令安装（macOS，免「无法验证开发者」弹窗）
+
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
+
+脚本会自动读取 `latest.json` 下载最新 macOS 预览包、校验 SHA-256、安装 `Cairn.app` 到 `/Applications`、清除隔离标记（`xattr -cr`）并按需做本地 ad-hoc 签名，装完可直接双击打开。
+
+### 直接下载安装包（DMG / Windows ZIP）
 
 从 [GitHub Releases (`nsh-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) 下载最新预览版：
 
 | 平台 | 安装包 | 说明 |
 |---|---|---|
-| **macOS（Apple Silicon）** | `Cairn-<version>-darwin-arm64.dmg` | 内置服务端、Runner 与本机自动登录。暂未公证，首次打开若被拦下，前往 **系统设置 → 隐私与安全性 → 仍要打开**。 |
+| **macOS（Apple Silicon / Intel）** | `Cairn-<version>-darwin-{arm64,x64}.dmg` | 内置服务端、Runner 与本机自动登录。暂未公证，若首次打开被拦截，可执行 `xattr -cr /Applications/Cairn.app` 或前往 **系统设置 → 隐私与安全性 → 仍要打开**。 |
 | **Windows（x64）** | `Cairn-<version>-windows-x86_64.zip` | 解压后运行 Cairn。内置服务端、Runner 与本机自动登录，支持原地自动更新。 |
-| **Linux / Intel Mac** | [从源码或 Docker 自托管](#自托管服务端与多机-runner) | 需要 Node.js 24、pnpm 与 Git。 |
+| **Linux** | [从源码或 Docker 自托管](#自托管服务端与多机-runner) | 用 Docker 或 Node.js 24、pnpm 与 Git 部署。 |
 
 内置 Runner 自带 **pi**，用 ChatGPT 订阅或 API key 无需另装 pi / Codex CLI；Claude Code、Devin 等运行时可在 **设置 → 模型** 中按需接入。
 
