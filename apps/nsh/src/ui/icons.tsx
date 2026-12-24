@@ -184,6 +184,29 @@ export function CheckSeal(props: { size: number; color: string }) {
   return <Mark src={uri()} style={{ width: props.size, height: props.size }} />;
 }
 
+const UPDATE_RING_R = 6.2;
+const UPDATE_RING_C = 2 * Math.PI * UPDATE_RING_R;
+
+export function UpdateProgressRing(props: { progress: number; size?: number; color?: string }) {
+  const side = () => props.size ?? 16;
+  const uri = () => {
+    const pct = Math.round(Math.max(0, Math.min(1, props.progress)) * 100);
+    const ink = props.color ?? "#0a6cff";
+    const track = resolveToneColor("muted");
+    const circ = UPDATE_RING_C.toFixed(2);
+    const arc =
+      pct <= 0
+        ? ""
+        : pct >= 100
+          ? `<circle cx="8" cy="8" r="${UPDATE_RING_R}" stroke="${ink}" stroke-width="1.6"/>`
+          : `<circle cx="8" cy="8" r="${UPDATE_RING_R}" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${(UPDATE_RING_C * (1 - pct / 100)).toFixed(2)}" transform="rotate(-90 8 8)"/>`;
+    return svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="${UPDATE_RING_R}" stroke="${track}" stroke-opacity="0.24" stroke-width="1.6"/>${arc}<path d="M8 5.2v5.1M6.1 8.6 8 10.5l1.9-1.9" stroke="${ink}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    );
+  };
+  return <Mark src={uri()} style={{ width: side(), height: side() }} />;
+}
+
 export function SendArrow(props: { tone: BrandToneKey }) {
   const uri = () =>
     svgUri(
