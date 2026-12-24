@@ -1,9 +1,11 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
+import type { CairnTodo } from "../api/types";
 import type { TaskOrigin } from "../lib/task-origin";
 import { selectView } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { UserBubble } from "./MessageAttachments";
+import { TaskBeforeLog } from "./TaskBeforeLog";
 import { CheckoutBranchRow, traceText } from "./WorkTrace";
 
 export function TaskOriginLink(props: { origin: TaskOrigin }) {
@@ -54,5 +56,51 @@ export function TaskBranchAndPending(props: {
         )}
       </Each>
     </>
+  );
+}
+
+export function TaskBeforeLogSection(props: {
+  show: () => boolean;
+  request: () => string;
+  origin: () => TaskOrigin | null;
+  todo: () => CairnTodo | undefined;
+}) {
+  return (
+    <If when={props.show()}>
+      <View testID="task-before-log" class="w-full gap-6">
+        <If when={props.request()}>
+          {(request) => (
+            <View class="w-full items-end gap-1">
+              <UserBubble text={request()} />
+              <If when={props.origin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
+            </View>
+          )}
+        </If>
+        <If when={props.todo()}>{(todo) => <TaskBeforeLog todo={todo()} />}</If>
+      </View>
+    </If>
+  );
+}
+
+export function QueuedOarInputsList<T extends { clientMessageId: string; text: string; at?: number }>(props: {
+  items: () => T[];
+  onSendNow: (item: T) => void;
+  onWithdraw: (id: string) => void;
+}) {
+  return (
+    <Each of={props.items()} key={(q) => q.clientMessageId}>
+      {(q) => (
+        <View class="items-end">
+          <UserBubble
+            text={q().text}
+            at={q().at}
+            queued
+            queuedId={q().clientMessageId}
+            onSendNow={() => props.onSendNow(q())}
+            onWithdraw={() => props.onWithdraw(q().clientMessageId)}
+          />
+        </View>
+      )}
+    </Each>
   );
 }

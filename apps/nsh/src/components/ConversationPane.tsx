@@ -162,10 +162,9 @@ import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { preparingLabel } from "../lib/task-standing";
-import { TaskBeforeLog } from "./TaskBeforeLog";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
-import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
+import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
 import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
@@ -696,26 +695,11 @@ export function ConversationPane() {
                 }}
               </Each>
               <TaskBranchAndPending branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} pending={unechoedInputs} />
-              <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
-                {(q) => (
-                  <View class="items-end">
-                    <UserBubble
-                      text={q().text}
-                      at={q().at}
-                      queued
-                      queuedId={q().clientMessageId}
-                      onSendNow={() => {
-                        const sid = currentTodo()?.oarSessionId;
-                        if (sid) void sendQueuedOarInput(sid, q());
-                      }}
-                      onWithdraw={() => {
-                        const sid = currentTodo()?.oarSessionId;
-                        if (sid) void withdrawQueuedOarInput(sid, q().clientMessageId);
-                      }}
-                    />
-                  </View>
-                )}
-              </Each>
+              <QueuedOarInputsList
+                items={queuedOarInputs}
+                onSendNow={(q) => { const sid = currentTodo()?.oarSessionId; if (sid) void sendQueuedOarInput(sid, q); }}
+                onWithdraw={(id) => { const sid = currentTodo()?.oarSessionId; if (sid) void withdrawQueuedOarInput(sid, id); }}
+              />
               <If when={oarReconnecting()}>
                 <TraceReconnecting />
               </If>
@@ -729,32 +713,25 @@ export function ConversationPane() {
           </View>
         </If>
 
-        <If
-          when={
-            activeView().kind === "worker" &&
-            currentTodo() &&
-            ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
-              (isOarView() &&
-                !helperView() &&
-                !oarLoading() &&
-                !oarError() &&
-                groupedOar().length === 0 &&
-                unechoedInputs().length === 0 &&
-                Boolean(preparingLabel(currentTodo()?.execution?.preparing))))
+        <TaskBeforeLogSection
+          show={() =>
+            Boolean(
+              activeView().kind === "worker" &&
+                currentTodo() &&
+                ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
+                  (isOarView() &&
+                    !helperView() &&
+                    !oarLoading() &&
+                    !oarError() &&
+                    groupedOar().length === 0 &&
+                    unechoedInputs().length === 0 &&
+                    Boolean(preparingLabel(currentTodo()?.execution?.preparing)))),
+            )
           }
-        >
-          <View testID="task-before-log" class="w-full gap-6">
-            <If when={taskRequest()}>
-              {(request) => (
-                <View class="w-full items-end gap-1">
-                  <UserBubble text={request()} />
-                  <If when={taskOrigin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
-                </View>
-              )}
-            </If>
-            <If when={currentTodo()}>{(todo) => <TaskBeforeLog todo={todo()} />}</If>
-          </View>
-        </If>
+          request={taskRequest}
+          origin={taskOrigin}
+          todo={currentTodo}
+        />
 
         <If when={!isOarView()}>
           <If when={messagesLoading()}>
