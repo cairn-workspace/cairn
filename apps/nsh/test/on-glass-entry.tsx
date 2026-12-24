@@ -13,7 +13,7 @@ mount(() => (
     <FloatingSurface preset="popover">
       {field("in-popover")}
       <Button testID="open-window" class="h-6 w-20" onPress={() => windowOpen.set(true)} />
-      <FloatingWindow id="own-window" open={windowOpen()} width={200} height={60}>
+      <FloatingWindow corner={20} id="own-window" open={windowOpen()} width={200} height={60}>
         {field("in-own-window")}
       </FloatingWindow>
     </FloatingSurface>

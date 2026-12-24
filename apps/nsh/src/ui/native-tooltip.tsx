@@ -4,6 +4,7 @@ import { KeyCaps } from "./key-cap";
 import { currentWindow, isAvailable, type WindowRef } from "nsh/desktop";
 import {
   computeAnchoredOrigin,
+  cornerOf,
   FloatingSurface,
   FloatingWindow,
   type FloatingPlacement,
@@ -228,6 +229,7 @@ export function NativeTooltip(props: {
       </View>
       <FloatingWindow
         id={id}
+        corner={cornerOf("tooltip")}
         parent={host}
         open={isOpen()}
         width={measured().width > 0 ? measured().width : undefined}
