@@ -35,6 +35,19 @@ export function nshChannelReleaseTag(channel = DEFAULT_NSH_CHANNEL) {
   return `nsh-${clean}`;
 }
 
+export function extractReleasePublishedSha(release) {
+  if (release === null || release === undefined || typeof release !== 'object') return null;
+  if (
+    typeof release.target_commitish === 'string' &&
+    /^[0-9a-f]{40}$/i.test(release.target_commitish)
+  ) {
+    return release.target_commitish.toLowerCase();
+  }
+  const body = typeof release.body === 'string' ? release.body : '';
+  const match = /(?:\bcommit\s+|\/commits\/)([0-9a-f]{40})\b/i.exec(body);
+  return match ? match[1].toLowerCase() : null;
+}
+
 export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
   const tag = nshChannelReleaseTag(channel);
   let release;
@@ -45,9 +58,7 @@ export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }
     if (/404|not found/i.test(msg)) return null;
     throw error;
   }
-  const body = typeof release?.body === 'string' ? release.body : '';
-  const match = /\bcommit\s+([0-9a-f]{40})\b/i.exec(body);
-  return match ? match[1].toLowerCase() : null;
+  return extractReleasePublishedSha(release);
 }
 
 export function nshBundleChanged({ baseSha, sha, git }) {

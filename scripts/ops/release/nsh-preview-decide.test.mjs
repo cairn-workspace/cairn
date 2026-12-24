@@ -68,3 +68,34 @@ test('nshBundleChanged detects changes and short-circuits identical sha', () => 
   );
   assert.equal(nshBundleChanged({ baseSha: shaA, sha: shaB, git: () => '' }).changed, false);
 });
+
+test('fetchNshPublishedSha reads 40-char target_commitish or /commits/<sha> when body uses bilingual release notes', () => {
+  const shaA = 'b'.repeat(40);
+  const shaB = 'c'.repeat(40);
+  assert.equal(
+    fetchNshPublishedSha({
+      repo: 'cairn-workspace/cairn',
+      channel: 'preview',
+      gh: () =>
+        JSON.stringify({
+          tag_name: 'nsh-preview',
+          target_commitish: shaA,
+          body: 'Cairn Preview (预览版) 0.1.9290\n\nFull history: https://github.com/cairn-workspace/cairn/commits/short',
+        }),
+    }),
+    shaA,
+  );
+  assert.equal(
+    fetchNshPublishedSha({
+      repo: 'cairn-workspace/cairn',
+      channel: 'preview',
+      gh: () =>
+        JSON.stringify({
+          tag_name: 'nsh-preview',
+          target_commitish: 'main',
+          body: `Cairn Preview 0.1.9290\n\nFull history: https://github.com/cairn-workspace/cairn/commits/${shaB}`,
+        }),
+    }),
+    shaB,
+  );
+});

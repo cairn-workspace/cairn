@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { extractPublishedSha } from './desktop-preview-decide.mjs';
-import { NSH_BUNDLE_PATHS } from './nsh-preview-decide.mjs';
+import { extractReleasePublishedSha, NSH_BUNDLE_PATHS } from './nsh-preview-decide.mjs';
 
 export const DESKTOP_PLATFORMS = ['macos-aarch64', 'windows-x86_64'];
 export const DESKTOP_RELEASE_LAG_LIMIT_MS = 24 * 60 * 60 * 1000;
 const MANIFEST_URL =
   'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json';
+const RELEASE_API_URL =
+  'https://api.github.com/repos/cairn-workspace/cairn/releases/tags/nsh-preview';
 
 export function evaluateDesktopReleaseLag({
   platform,
@@ -61,6 +63,29 @@ export async function probeDesktopReleaseLag({
     if (res.ok) manifest = await res.json();
   } catch {
     manifest = null;
+  }
+  const needsReleaseSha =
+    manifest !== null &&
+    DESKTOP_PLATFORMS.some(
+      (platform) =>
+        Boolean(manifest.platforms?.[platform]) && extractPublishedSha(manifest, platform) === null,
+    );
+  if (needsReleaseSha) {
+    try {
+      const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
+      const headers = { Accept: 'application/vnd.github+json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetchImpl(RELEASE_API_URL, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (res.ok) {
+        const releaseSha = extractReleasePublishedSha(await res.json());
+        if (releaseSha !== null) {
+          manifest = { ...manifest, cairn_sha: releaseSha };
+        }
+      }
+    } catch {}
   }
   for (const platform of DESKTOP_PLATFORMS) {
     const published = extractPublishedSha(manifest, platform);
