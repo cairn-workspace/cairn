@@ -90,7 +90,10 @@ test("an open worker keeps updating without a reload and settles when its turn e
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("目录已核对");
-  expect(app.shows("work-tool-row")).toBe(true);
+  await app.waitFor("Worked for 5s");
+  expect(app.shows("work-tool-row")).toBe(false);
+  await app.press("trace-turn");
+  await app.waitFor("work-tool-row");
   expect(reads).toBe(1);
   expect(seen.length).toBe(1);
   expect(seen[0].url).toContain("afterSeq=2");
@@ -304,6 +307,9 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("Running command");
   await app.press("task-thread-composer-stop-btn");
   expect(stops).toBe(1);
+  await app.waitFor("Stopped");
+  expect(app.shows("work-tool-row")).toBe(false);
+  await app.press("trace-turn");
   await app.waitFor("Command stopped");
   expect(app.shows("Running command")).toBe(false);
   await app.press("worker-row-t2");
@@ -328,12 +334,10 @@ test("long streamed output stays collapsible while records keep arriving", async
   });
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
-  await app.waitFor("trace-group");
-  for (let i = 0; i < 5; i += 1) await app.press("trace-group");
+  await app.waitFor("work-tool-row");
   await app.waitFor("echo 79");
-  await app.waitFor("Thinking");
   expect(app.count("work-tool-row")).toBe(81);
-  expect(app.count("trace-group")).toBe(1);
+  expect(app.shows("trace-group")).toBe(false);
 });
 
 test("a stream that ends and is back at once does not tell the owner that updates stopped", async () => {
@@ -385,15 +389,15 @@ test("the trace speaks the language the owner chose for the account, and switche
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("正在运行命令 sleep 9");
-  await app.press("trace-group");
+  await app.waitFor("正在运行命令");
+  await app.waitFor("sleep 9");
   await app.waitFor("work-tool-row");
   expect(app.shows("运行命令")).toBe(true);
   expect(app.texts().filter((s) => /Run|Thinking|Worked/.test(s))).toEqual([]);
   locale = "en";
   await app.setLifecycle("inactive");
   await app.setLifecycle("active");
-  await app.waitFor("Running command sleep 9");
+  await app.waitFor("Running command");
   expect(app.shows("Run Command")).toBe(true);
 });
 
@@ -445,6 +449,9 @@ test("copying turns the button into a checkmark for a moment and shows a glass t
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
+  await app.waitFor("work-tool-row");
   await app.press("work-tool-row");
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");
@@ -654,8 +661,12 @@ test("a lone thought is one row that opens to the reasoning, without a turn arou
     [LIVE]: sse([]),
   });
   await app.press("worker-row-t1");
+  await app.waitFor("trace-turn");
+  expect(app.shows("work-thought-row")).toBe(false);
+  expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Worked for 6s"]);
+  await app.press("trace-turn");
   await app.waitFor("work-thought-row");
-  expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Thought for 4s"]);
+  expect(app.shows("Thought for 4s")).toBe(true);
   expect(app.shows("work-thought-text")).toBe(false);
   await app.press("work-thought-row");
   await app.waitFor("work-thought-text");
@@ -679,10 +690,10 @@ test("a turn with several pieces of work folds under its time and keeps the orde
   await app.waitFor("trace-turn");
   expect(app.shows("work-thought-row")).toBe(false);
   await app.press("trace-turn");
-  await app.waitFor("trace-group");
+  await app.waitFor("work-thought-row");
   const shown = app.texts();
-  const order = ["Thought for 2s", "我先看目录。", "Ran 2 commands", "看完了。"].map((t) => shown.indexOf(t));
-  expect(order.every((at, i) => at >= 0 && (i === 0 || at > (order[i - 1] ?? 0)))).toBe(true);
+  const order = ["Thought for 2s", "我先看目录。", "Ran command", "看完了。"].map((t) => shown.indexOf(t));
+  expect(order[0] >= 0 && order[1] > order[0] && order[3] > order[1]).toBe(true);
 });
 
 test("a running thought names what it is about and settles into its time", async () => {
@@ -697,7 +708,8 @@ test("a running thought names what it is about and settles into its time", async
     ]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("Thinking: Checking the sign-in flow");
+  await app.waitFor("Worked for 5s");
+  await app.press("trace-turn");
   await app.waitFor("Thought for 3s");
   expect(app.shows("Thinking: Checking the sign-in flow")).toBe(false);
 });

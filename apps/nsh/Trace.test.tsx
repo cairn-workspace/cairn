@@ -166,6 +166,22 @@ test("a stopped task is labelled in Chinese", () => {
   expect(phaseLabel("stopped")).toBe("已停止");
 });
 
+test("a turn aborted after partial assistant output marks its work stopped and keeps the text", () => {
+  const at = (globalSeq: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "oar-t1", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const items = groupOarRecords([
+    at(1, "user", { text: "帮我检查性能" }),
+    at(2, "thinking", { text: "正在排查渲染热点" }),
+    at(3, "assistant", { text: "已经发现两处可疑地方：" }),
+    at(4, "lifecycle", { event: "turn_aborted" }),
+  ]);
+  expect(items.map((item) => [item.kind, item.state, item.text])).toEqual([
+    ["user", undefined, "帮我检查性能"],
+    ["work", "stopped", ""],
+    ["assistant", undefined, "已经发现两处可疑地方："],
+  ]);
+});
+
 test("the git receipt written after a turn does not fold the final reply away", () => {
   const at = (globalSeq: number, kind: "assistant" | "tool" | "lifecycle", payload: Record<string, unknown>) => ({
     sessionId: "w1", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: 1000 * globalSeq, kind, payload,

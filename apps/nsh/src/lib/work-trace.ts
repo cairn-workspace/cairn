@@ -398,8 +398,10 @@ export function visibleReply(content: unknown) {
 const thoughtText = (p: Data): string =>
   [obj(p.content).text, p.thinking, p.text, p.content, p.delta].find((v): v is string => typeof v === "string") ?? "";
 
-export const worthShowing = (step: WorkStep): boolean =>
-  step.kind !== "thinking" || step.underway === true || step.detail.trim() !== "" || (step.durationMs ?? 0) >= 1000;
+export const worthShowing = (step: WorkStep): boolean => {
+  if (step.kind === "tool" && step.title === "Find Tools" && step.status !== "failed") return false;
+  return step.kind !== "thinking" || step.underway === true || step.detail.trim() !== "" || (step.durationMs ?? 0) >= 1000;
+};
 
 function thoughtTracker() {
   let current: { step: WorkStep; startedAt: number } | undefined;
@@ -503,10 +505,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (
       rec.kind === "lifecycle" &&
-      underway &&
       ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
-    )
-      underway.state = "stopped";
+    ) {
+      const target = underway ?? out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+      if (target && (target === underway || target.at === startedAt)) target.state = "stopped";
+    }
     if (rec.kind === "usage") {
       const u = obj(p.usage ?? p.tokenUsage ?? p);
       const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
@@ -574,6 +577,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       });
     }
   }
+  const hasQuestionRow = out.some((item) => item.kind === "question");
   const underway = workUnderway(out);
   const rows: TraceItem[] = [];
   for (const item of out) {
@@ -587,7 +591,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     const live = active && !settled && item === underway && !item.state;
     if (!live) for (const step of item.steps ?? []) step.underway = false;
-    const steps = (item.steps ?? []).filter(worthShowing);
+    const steps = (item.steps ?? []).filter((step) => worthShowing(step) && !(hasQuestionRow && step.title === "Ask a Question"));
     item.steps = steps;
     const previous = rows.at(-1);
     const closing = out[out.indexOf(item) + 1]?.kind !== "assistant";

@@ -263,7 +263,7 @@ function Workspace() {
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
-            handleClass="w-[2px] bg-transparent group-hover:bg-resize/40 group-active:bg-resize group-focus-visible:bg-resize transition-colors duration-100"
+            handleClass="w-[2px] bg-transparent"
             handleAccessibilityLabel="调整面板宽度"
             class="flex-1"
           >

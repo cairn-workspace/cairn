@@ -12,9 +12,11 @@ test("files, a quote, a question or speech need the box", () => {
   expect(at({ crowded: true })).toBe("box");
 });
 
-test("a second line or a list needs the box", () => {
+test("a second line needs the box, while a single-line list prefix stays a pill", () => {
   expect(at({ text: "第一行\n第二行" })).toBe("box");
-  expect(at({ text: "- 买牛奶" })).toBe("box");
+  expect(at({ text: "- 买牛奶" })).toBe("pill");
+  expect(at({ text: "1. 测试" })).toBe("pill");
+  expect(at({ text: "1. 第一\n2. 第二" })).toBe("box");
   expect(at({ text: "-5 度" })).toBe("pill");
 });
 

@@ -154,13 +154,14 @@ export function createComposerEditor(input: {
   };
 }
 
-export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; class?: string; style?: ViewStyle; onPasteFiles: (paste: RichEditorPastedFiles) => void; onHeight: (height: number) => void; onFocused: (on: boolean) => void }) {
+export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; autoFocus?: boolean; class?: string; style?: ViewStyle; onPasteFiles: (paste: RichEditorPastedFiles) => void; onHeight: (height: number) => void; onFocused: (on: boolean) => void }) {
   const contentHeight = signal(EDITOR_LINE_PX);
   return (
     <RichEditor
       testID={props.testID}
       editor={props.session.editor}
       placeholder={props.placeholder}
+      autoFocus={props.autoFocus}
       accessibilityLabel="消息"
       onChange={props.session.sync}
       onPasteFiles={(e) => props.onPasteFiles(e.paste)}
@@ -180,6 +181,7 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
         bulletMarker: "text-read leading-[22px] text-muted-foreground",
         nodes: { paragraph: "my-0", orderedList: LIST_CLASS, bulletList: LIST_CLASS, listItem: "my-0" },
       }}
+      styles={{ orderedMarker: { fontVariant: ["tabular-nums"] } }}
     />
   );
 }

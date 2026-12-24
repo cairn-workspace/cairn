@@ -10,9 +10,9 @@ const RECORDS = {
   latestGlobalSeq: 1,
 };
 
-async function start(size: { width?: number; running?: boolean } = {}) {
+async function start(size: { width?: number; running?: boolean; reply?: string } = {}) {
   const running = size.running ?? true;
-  let talk = [say("u1", "user", "先看看付款页", 1), say("a1", "assistant", "正在看。", 2)];
+  let talk = [say("u1", "user", "先看看付款页", 1), say("a1", "assistant", size.reply ?? "正在看。", 2)];
   let pending: { messageId: string; state: string }[] = [];
   let queuedInputs: { clientMessageId: string; text: string; at: number }[] = [];
   const calls: { what: string; body: Record<string, unknown> }[] = [];
@@ -71,7 +71,7 @@ async function start(size: { width?: number; running?: boolean } = {}) {
       },
     },
   });
-  await app.waitFor("正在看。");
+  await app.waitFor(size.reply ?? "正在看。");
   return { app, calls };
 }
 
@@ -158,4 +158,42 @@ test("a task queues and sends now the same way", async () => {
   await app.waitUntil(() => !app.shows("queued-message"));
   expect(calls[1]).toMatchObject({ what: "task send", body: { arrival: "interrupt", clientMessageId: calls[0]!.body.clientMessageId } });
   expect(app.shows("再补一条测试")).toBe(true);
+});
+
+test("selection comment reuses the bottom pill height, button geometry, multiline growth, and Escape dismiss", async () => {
+  const reply = "这是一段可以被选中的助手回复文字，它写得足够长，会一直排到这一行的中间，好让拖动从文字上开始而不是空白处";
+  const { app } = await start({ running: false, reply });
+  await app.waitFor(`text:${reply}`);
+  await app.waitUntil(() => height(app, "composer-bar") === 36);
+  await app.drag(`text:${reply}`, { x: 80 });
+  await app.waitFor("selection-comment-input");
+  const bar = app.layout("composer-bar")!;
+  const box = app.layout("selection-comment")!;
+  const send = app.layout("selection-comment-send")!;
+  expect(box.height).toBe(36);
+  expect(box.height).toBe(bar.height);
+  expect(send.width).toBe(28);
+  expect(send.height).toBe(28);
+  expect(Math.abs(box.x + box.width - (send.x + send.width) - 4)).toBeLessThanOrEqual(1);
+  expect(Math.abs(send.y - box.y - 4)).toBeLessThanOrEqual(1);
+  await app.type("selection-comment-input", "第一行");
+  await app.keyboard.press("shift+enter");
+  await app.type("selection-comment-input", "第二行");
+  await app.waitUntil(() => height(app, "selection-comment") > 60);
+  await app.clear("selection-comment-input");
+  await app.waitUntil(() => height(app, "selection-comment") === 36);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("selection-comment"));
+});
+
+test("typing a single-line numbered list stays a 36 pt pill until Shift+Enter adds a second line", async () => {
+  const { app } = await start({ running: false });
+  await app.waitUntil(() => height(app, "composer-bar") === 36);
+  await app.type("composer-input", "1. ");
+  await app.type("composer-input", "测试");
+  await app.wait(150);
+  expect(height(app, "composer-bar")).toBe(36);
+  await app.keyboard.press("shift+enter");
+  await app.type("composer-input", "测试");
+  await app.waitUntil(() => height(app, "composer-bar") > 60);
 });

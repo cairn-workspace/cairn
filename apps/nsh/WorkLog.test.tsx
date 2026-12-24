@@ -23,15 +23,24 @@ test("a stretch of mixed steps reads as a sentence, never as a list of tool name
   expect(groupTitle([...reads, step("memory_search"), step("list_tasks")], false, "en")).toBe("Read 2 files and used Search Memory and List tasks");
 });
 
-test("reading how a tool works is finding tools, and stays out of the title while there is other work", () => {
-  const steps = groupOarRecords([
+test("succeeded Find Tools steps are hidden while failed ones stay for debugging, and Find Tools before ask_user leaves no stray row", () => {
+  const succeeded = groupOarRecords([
     at(1, "tool", { tool: "read_file", callId: "a", stage: "started", input: "{}" }),
     at(2, "tool", { callId: "a", stage: "input", input: { AbsolutePath: "/home/me/.gemini/antigravity-cli/mcp/cairn/memory_search.json" } }),
     at(3, "tool", { callId: "a", stage: "ended", result: "ok" }),
     at(4, "tool", { tool: "memory_search", callId: "b", stage: "ended", result: "ok", input: { query: "发布" } }),
   ])[0]?.steps ?? [];
-  expect(steps.map((s) => stepTitle(s, "zh"))).toEqual(["查找工具 memory_search", "搜索记忆 发布"]);
-  expect([groupTitle(steps, false, "zh"), groupTitle(steps.slice(0, 1), false, "zh")]).toEqual(["搜索记忆 发布", "查找工具 memory_search"]);
+  expect(succeeded.map((s) => stepTitle(s, "zh"))).toEqual(["搜索记忆 发布"]);
+  const failed = groupOarRecords([
+    at(1, "tool", { tool: "ToolSearch", callId: "f", stage: "ended", result: "failed", input: { query: "ask_user" } }),
+  ])[0]?.steps ?? [];
+  expect(failed.map((s) => stepTitle(s, "zh"))).toEqual(["查找工具 ask_user"]);
+  const withQuestion = groupOarRecords([
+    at(1, "tool", { tool: "ToolSearch", callId: "a", stage: "ended", result: "ok", input: { query: "ask_user" } }),
+    at(2, "tool", { tool: "AskUserQuestion", callId: "q", stage: "ended", result: "ok", input: {} }),
+    at(3, "question", { text: "发布走哪个渠道？" }),
+  ]);
+  expect(withQuestion.map((item) => item.kind)).toEqual(["question"]);
 });
 
 test("while it works, the title is the step it is on, and between steps it is thinking", () => {

@@ -45,7 +45,11 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const dock = view.slice(view.indexOf('follow.onDock('));
   assert.match(dock, /<Composer /);
   assert.doesNotMatch(dock, /bg-background/);
-  assert.match(read('Composer'), /preset="composer"\s+testID=\{id\("bar"\)\}/);
+  const composer = read('Composer');
+  assert.equal([...composer.matchAll(/preset="composer"/g)].length, 1);
+  assert.match(composer, /<ComposerBar\s+testID=\{id\("bar"\)\}/);
+  assert.match(composer, /<ComposerBar\s+testID=\{`\$\{desk\.prefix\}selection-comment`\}/);
+  assert.doesNotMatch(composer, /<Input\b|h-\[46px\]/);
 });
 
 test('every floating surface shares the composer glass, with no fill under it', () => {
@@ -125,7 +129,6 @@ const HOVER_FILLS = new Set([
   'foreground/80',
   'primary/90',
   'white/[0.2]',
-  'resize/40',
 ]);
 
 test('rows and plain buttons light up with one hover fill', () => {

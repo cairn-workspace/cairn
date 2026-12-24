@@ -1,11 +1,14 @@
 import { type Bounds, cleanup, Clipboard, effect, type JSX, keymap, Overlay, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, type RichEditorPastedFiles } from "nsh/base";
 import { anchorWithin } from "../lib/anchor-within";
+import { animateLayout } from "../lib/animate-layout";
+import { type ComposerShape, type Overflow, textUnits } from "../lib/composer-shape";
 import { attachmentsOf, uploadPastedFiles } from "../store/app-store";
 import { dimmedBehind } from "../ui/app-focus";
-import { ComposerEditor } from "../ui/composer-editor";
+import { ComposerEditor, type ComposerEditorSession, createComposerEditor, EDITOR_LINE_PX } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
+import { mentionIcon } from "../ui/mention-icon";
 import { Reveal } from "../ui/reveal";
 import { type RoundAction, RoundButton } from "../ui/round-button";
 import { FILL } from "../ui/surface-tokens";
@@ -51,6 +54,71 @@ function QuoteChip(props: { desk: ComposerDesk }) {
   );
 }
 
+function ComposerBar(props: {
+  testID: string;
+  inputTestID: string;
+  width?: number;
+  shape: ComposerShape;
+  surfaceRef?: (ref: ViewRef) => void;
+  before?: JSX.Element;
+  editor: ComposerEditorSession;
+  placeholder: string;
+  autoFocus?: boolean;
+  dimmed?: string;
+  onPasteFiles?: (paste: RichEditorPastedFiles) => void;
+  onHeight: (height: number) => void;
+  onFocused?: (on: boolean) => void;
+  leading?: JSX.Element;
+  middle?: JSX.Element;
+  trailing: JSX.Element;
+  trailingWidth: number;
+  onButtonsWidth?: (width: number) => void;
+}) {
+  const pill = () => props.shape === "pill";
+  const look = () => (pill() ? PILL : BOX);
+  return (
+    <FloatingSurface
+      preset="composer"
+      testID={props.testID}
+      width={props.width}
+      surfaceRef={props.surfaceRef}
+      style={{ paddingLeft: EDGE.left, paddingRight: EDGE.right, paddingTop: look().top, paddingBottom: look().bottom }}
+    >
+      {props.before}
+      <ComposerEditor
+        testID={props.inputTestID}
+        session={props.editor}
+        placeholder={props.placeholder}
+        autoFocus={props.autoFocus}
+        onPasteFiles={props.onPasteFiles ?? (() => {})}
+        onHeight={props.onHeight}
+        onFocused={props.onFocused ?? (() => {})}
+        class={props.dimmed}
+        style={{
+          marginTop: look().textTop,
+          marginLeft: pill() ? (props.leading ? PLUS_PX + TEXT_GAP.left : BOX.textInset) : BOX.textInset,
+          marginRight: pill() ? props.trailingWidth + TEXT_GAP.right : BOX.textInset,
+        }}
+      />
+      <View class={props.dimmed} style={{ marginTop: look().rowTop, pointerEvents: "box-none" }}>
+        <View class="h-7 flex-row items-center" style={{ pointerEvents: "box-none" }}>
+          {props.leading}
+          <View class="h-7 min-w-0 flex-1" style={{ pointerEvents: "box-none" }}>
+            {props.middle}
+          </View>
+          <View
+            class="shrink-0 flex-row items-center"
+            style={{ gap: BUTTON_GAP }}
+            onLayout={(e) => props.onButtonsWidth?.(Math.ceil(e.bounds.size.width))}
+          >
+            {props.trailing}
+          </View>
+        </View>
+      </View>
+    </FloatingSurface>
+  );
+}
+
 export function Composer(props: { desk: ComposerDesk; placeholder: string; children?: JSX.Element }) {
   const desk = props.desk;
   const id = (name: string) => `${desk.prefix}composer-${name}`;
@@ -63,7 +131,6 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
     if (barWidth() === 0 || trailingWidth() === 0) return;
     desk.slot.set(Math.floor(barWidth() - EDGE.left - EDGE.right - PLUS_PX - TEXT_GAP.left - TEXT_GAP.right - trailingWidth()));
   });
-  const pill = () => desk.shape() === "pill";
   const canTalk = () => !desk.question() && !desk.running() && !desk.canSend() && desk.voice.available();
   const inVoice = () => desk.voice.active() || desk.talk.active();
   const leaveVoice = () => {
@@ -101,7 +168,6 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
       onPress: () => void desk.sendDraft("interrupt"),
     };
   };
-  const look = () => (pill() ? PILL : BOX);
   const placeholder = () => {
     if (desk.voice.active()) return "请说话…";
     if (desk.talk.active()) return "";
@@ -128,72 +194,90 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
           </Reveal>
         )}
       </If>
-      <FloatingSurface
-        preset="composer"
+      <ComposerBar
         testID={id("bar")}
+        inputTestID={id("input")}
+        shape={desk.shape()}
         surfaceRef={(ref) => {
           bar = ref;
         }}
-        style={{ paddingLeft: EDGE.left, paddingRight: EDGE.right, paddingTop: look().top, paddingBottom: look().bottom }}
-      >
-        <TalkGlow talk={desk.talk} voice={desk.voice} width={barWidth()} />
-        <QuoteChip desk={desk} />
-        <If when={attachmentsOf(desk.files).length > 0}>
-          <View class="mb-1">
-            <PendingAttachments files={attachmentsOf(desk.files)} />
-          </View>
-        </If>
-        <ComposerEditor
-          testID={id("input")}
-          session={desk.editor}
-          placeholder={placeholder()}
-          onPasteFiles={(paste) => void uploadPastedFiles(desk.files, paste)}
-          onHeight={desk.contentGrew}
-          onFocused={desk.focused}
-          class={dimmedBehind()}
-          style={{
-            marginTop: look().textTop,
-            marginLeft: pill() ? PLUS_PX + TEXT_GAP.left : BOX.textInset,
-            marginRight: pill() ? trailingWidth() + TEXT_GAP.right : BOX.textInset,
-          }}
-        />
-        <View class={dimmedBehind()} style={{ marginTop: look().rowTop, pointerEvents: "box-none" }}>
-          <View class="h-7 flex-row items-center" style={{ pointerEvents: "box-none" }}>
-            <ComposerPlusMenu desk={desk} popupWidth={barWidth()} composer={() => bar} leave={leaveVoice()} />
-            <View class="h-7 min-w-0 flex-1" style={{ pointerEvents: "box-none" }}>
-              <UnderVoice covered={inVoice()}>
-                <View
-                  class="min-w-0 shrink flex-row items-center gap-0.5"
-                  onLayout={(e) => modelWidth.set(Math.ceil(e.bounds.size.width))}
-                >
-                  <If when={!desk.question()}>{props.children}</If>
-                </View>
-              </UnderVoice>
-              <VoiceStrip voice={desk.voice} talk={desk.talk} />
-            </View>
-            <View
-              class="shrink-0 flex-row items-center"
-              style={{ gap: BUTTON_GAP }}
-              onLayout={(e) => buttonsWidth.set(Math.ceil(e.bounds.size.width))}
-            >
-              <If when={desk.voice.available() && !desk.talk.active()}>
-                <DictateButton testID={id("mic-btn")} voice={desk.voice} />
-              </If>
-              <If when={inVoice() ? null : desk.question()} else={<RoundButton action={mainAction()} />}>
-                {(session) => <QuestionActions session={session()} onAnswer={() => desk.answer(session())} />}
-              </If>
-            </View>
-          </View>
-        </View>
-      </FloatingSurface>
+        before={
+          <>
+            <TalkGlow talk={desk.talk} voice={desk.voice} width={barWidth()} />
+            <QuoteChip desk={desk} />
+            <If when={attachmentsOf(desk.files).length > 0}>
+              <View class="mb-1">
+                <PendingAttachments files={attachmentsOf(desk.files)} />
+              </View>
+            </If>
+          </>
+        }
+        editor={desk.editor}
+        placeholder={placeholder()}
+        dimmed={dimmedBehind()}
+        onPasteFiles={(paste) => void uploadPastedFiles(desk.files, paste)}
+        onHeight={desk.contentGrew}
+        onFocused={desk.focused}
+        leading={<ComposerPlusMenu desk={desk} popupWidth={barWidth()} composer={() => bar} leave={leaveVoice()} />}
+        middle={
+          <>
+            <UnderVoice covered={inVoice()}>
+              <View
+                class="min-w-0 shrink flex-row items-center gap-0.5"
+                onLayout={(e) => modelWidth.set(Math.ceil(e.bounds.size.width))}
+              >
+                <If when={!desk.question()}>{props.children}</If>
+              </View>
+            </UnderVoice>
+            <VoiceStrip voice={desk.voice} talk={desk.talk} />
+          </>
+        }
+        trailing={
+          <>
+            <If when={desk.voice.available() && !desk.talk.active()}>
+              <DictateButton testID={id("mic-btn")} voice={desk.voice} />
+            </If>
+            <If when={inVoice() ? null : desk.question()} else={<RoundButton action={mainAction()} />}>
+              {(session) => <QuestionActions session={session()} onAnswer={() => desk.answer(session())} />}
+            </If>
+          </>
+        }
+        trailingWidth={trailingWidth()}
+        onButtonsWidth={(w) => buttonsWidth.set(w)}
+      />
     </View>
   );
 }
 
 export function SelectionComment(props: { desk: ComposerDesk; area: { left: number; width: number } }) {
   const desk = props.desk;
-  const note = signal("");
   const target = signal<Quote | null>(null);
+  const shape = signal<ComposerShape>("pill");
+  const buttonsWidth = signal(28);
+  let overflow: Overflow | null = null;
+  const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
+  const currentSlot = () => {
+    const about = untracked(target);
+    const width = about?.pageBounds ? placed(about.pageBounds).width : 400;
+    return Math.max(1, width - EDGE.left - EDGE.right - BOX.textInset - TEXT_GAP.right - untracked(buttonsWidth));
+  };
+  const settle = (words: string) => {
+    let next: ComposerShape = "pill";
+    if (words.includes("\n")) next = "box";
+    else if (overflow && words !== "") {
+      const fits = (overflow.units * currentSlot()) / overflow.slot - 2;
+      next = textUnits(words) < fits ? "pill" : "box";
+    }
+    if (next === untracked(shape)) return;
+    animateLayout();
+    shape.set(next);
+  };
+  const commentEditor = createComposerEditor({
+    onSubmit: () => void send(),
+    onUserChange: settle,
+    mentionIcon,
+  });
+  const note = commentEditor.text;
   effect(() => {
     const selected = desk.selection();
     if (selected) {
@@ -211,11 +295,23 @@ export function SelectionComment(props: { desk: ComposerDesk; area: { left: numb
     }
     if (untracked(note).trim().length === 0) target.set(null);
   });
+  effect(() => {
+    if (!target()?.pageBounds) return;
+    cleanup(keymap.bind({ escape: close }, { when: "always" }));
+    queueMicrotask(() => commentEditor.editor.focus());
+  });
 
-  const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
   const close = () => {
-    note.set("");
+    commentEditor.setText("");
+    overflow = null;
+    shape.set("pill");
     target.set(null);
+  };
+  const contentGrew = (height: number) => {
+    const words = untracked(note);
+    if (untracked(shape) !== "pill" || height <= EDITOR_LINE_PX || words === "") return;
+    overflow = { units: textUnits(words), slot: currentSlot() };
+    settle(words);
   };
   const send = async () => {
     const about = target();
@@ -230,34 +326,30 @@ export function SelectionComment(props: { desk: ComposerDesk; area: { left: numb
     <If when={target()?.pageBounds ? target() : null}>
       {(about) => (
         <Overlay anchor={placed(about().pageBounds!).anchor} placement="top" offset={6} onCancel={close}>
-          <FloatingSurface
-            preset="composer"
+          <ComposerBar
             testID={`${desk.prefix}selection-comment`}
+            inputTestID={`${desk.prefix}selection-comment-input`}
             width={placed(about().pageBounds!).width}
-            style={{ borderRadius: 999 }}
-            class="h-[46px] flex-row items-center gap-1 pl-4 pr-2"
-          >
-            <Input
-              testID={`${desk.prefix}selection-comment-input`}
-              autoFocus
-              value={note()}
-              onChange={(e) => note.set(e.value)}
-              placeholder="针对这段话提问"
-              submitBehavior="submit"
-              onSubmit={() => void send()}
-              class="min-w-0 flex-1 text-lead text-foreground"
-            />
-            <RoundButton
-              action={{
-                id: `${desk.prefix}selection-comment-send`,
-                label: "发送消息",
-                mark: "send",
-                filled: true,
-                disabled: !note().trim() || desk.sending(),
-                onPress: () => void send(),
-              }}
-            />
-          </FloatingSurface>
+            shape={shape()}
+            editor={commentEditor}
+            placeholder="针对这段话提问"
+            autoFocus
+            onHeight={contentGrew}
+            trailingWidth={buttonsWidth()}
+            onButtonsWidth={(w) => buttonsWidth.set(w)}
+            trailing={
+              <RoundButton
+                action={{
+                  id: `${desk.prefix}selection-comment-send`,
+                  label: "发送消息",
+                  mark: "send",
+                  filled: true,
+                  disabled: !note().trim() || desk.sending(),
+                  onPress: () => void send(),
+                }}
+              />
+            }
+          />
         </Overlay>
       )}
     </If>

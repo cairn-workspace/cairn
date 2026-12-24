@@ -19,7 +19,7 @@ function ActionMark(props: { mark: RoundAction["mark"]; filled: boolean; disable
   const arrive = createMotion(
     reduceMotion() ? {} : { enter: { keyframes: { opacity: [0, 1], scale: [0.6, 1] }, duration: 180, easing: "easeOut" } },
   );
-  const quiet = () => !props.filled || props.disabled;
+  const quiet = () => !props.filled;
   const mark = () => (props.mark === "stop" || props.mark === "busy" ? null : props.mark);
   return (
     <View style={{ opacity: arrive.opacity, transform: arrive.transform }} class="h-4 w-4 items-center justify-center">
@@ -45,7 +45,7 @@ export function RoundButton(props: {
   const disabled = () => props.action.disabled === true;
   const skin = () => {
     if (!filled()) return FILL.press;
-    return disabled() ? "bg-fill-strong" : "bg-primary active:bg-primary/75";
+    return disabled() ? "bg-primary/40" : "bg-primary active:bg-primary/75";
   };
   return (
     <NativeTooltip text={props.tooltip ?? props.action.label} keys={props.action.keys}>

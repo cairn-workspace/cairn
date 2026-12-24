@@ -1,7 +1,7 @@
 import { joinWords } from "./task-standing";
 import { cairnTool } from "./tool-words";
 import type { OarStreamRecord } from "../api/types";
-import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-trace";
+import { describeTool, groupOarRecords, obj, str, type TraceItem, type WorkStep } from "./work-trace";
 
 export type TraceLocale = "zh" | "en";
 
@@ -24,6 +24,7 @@ const en = {
   worked: "Worked",
   workedFor: (time: string) => `Worked for ${time}`,
   workFailed: "Work failed",
+  workStopped: "Stopped",
   attempted: "Attempted to run commands",
   stopped: "Command stopped",
   failure: "Failure",
@@ -102,6 +103,7 @@ const zh: typeof en = {
   worked: "已处理",
   workedFor: (time) => `用时 ${time}`,
   workFailed: "处理失败",
+  workStopped: "已停止",
   attempted: "尝试运行命令",
   stopped: "命令已停止",
   failure: "失败",
@@ -203,9 +205,14 @@ function plainToolName(name: string): string {
 
 export const toolTitle = (title: string, locale: TraceLocale): string => knownTitle(title, locale) ?? plainToolName(title);
 
-export function turnTitle(failed: boolean, durationMs: number | undefined, locale: TraceLocale): string {
+export function turnTitle(
+  failedOrState: boolean | TraceItem["state"],
+  durationMs: number | undefined,
+  locale: TraceLocale,
+): string {
   const text = TRACE_TEXT[locale];
-  if (failed) return text.workFailed;
+  if (failedOrState === true || failedOrState === "failed") return text.workFailed;
+  if (failedOrState === "stopped") return text.workStopped;
   if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs <= 0) return text.worked;
   const sec = Math.max(1, Math.round(durationMs / 1000));
   return text.workedFor(text.minutes(Math.floor(sec / 60), sec % 60));

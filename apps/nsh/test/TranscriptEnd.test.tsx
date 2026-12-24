@@ -22,8 +22,8 @@ test("opening the last row of a conversation brings what it holds into view", as
 test("opening a row higher up leaves it where it was pressed", async () => {
   const app = await visit(feature("task"));
   await app.wait(900);
-  const before = app.layout("trace-group")!.y;
-  await app.press("trace-group");
+  const before = app.layout("trace-turn")!.y;
+  await app.press("trace-turn");
   await app.wait(900);
-  expect(Math.abs(app.layout("trace-group")!.y - before) < 2).toBe(true);
+  expect(Math.abs(app.layout("trace-turn")!.y - before) < 2).toBe(true);
 });

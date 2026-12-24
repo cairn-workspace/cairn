@@ -2,7 +2,7 @@ import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, sign
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
-import { groupTitle, stepTime, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { stepTime, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
 import { activeTaskTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
@@ -296,43 +296,7 @@ function ImageStepGrid(props: { paths: string[] }) {
   );
 }
 
-function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
-  const inner = signal(false);
-  const working = () => props.active && !props.stopped;
-  const title = () => (props.stopped ? traceText().attempted : groupTitle(props.steps, props.active, traceLocale()));
-  return (
-    <TraceDisclosure
-      testID="trace-group"
-      level="row"
-      open={inner()}
-      toggle={() => inner.update((v) => !v)}
-      content={
-        <View>
-          <Each of={props.steps} key={(s) => s.key}>
-            {(s) => (
-              <Appear fresh={props.live()}>
-                <StepRow step={s()} active={props.active} alone={props.steps.filter((step) => step.kind === "tool").length === 1} />
-              </Appear>
-            )}
-          </Each>
-        </View>
-      }
-    >
-      <If when={working()}>
-        <ShimmerText testID="trace-group-now" class="shrink text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {title()}
-        </ShimmerText>
-      </If>
-      <If when={!working()}>
-        <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
-          {title()}
-        </Text>
-      </If>
-    </TraceDisclosure>
-  );
-}
-
-function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string> }) {
+function SectionSteps(props: { steps: WorkStep[]; active: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string> }) {
   const ranHere = () => selfMachineId() !== null && activeTaskTodo()?.execution?.machineId === selfMachineId();
   const allImgs = () => (ranHere() ? props.steps.map(stepImagePath).filter((x): x is string => x?.startsWith("/") === true) : []);
   const shownImgs = () => {
@@ -340,7 +304,8 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
     return dedup && dedup.size > 0 ? allImgs().filter((p) => !dedup.has(imageFileNameOf(p).toLowerCase())) : allImgs();
   };
   const deduped = () => allImgs().length - shownImgs().length;
-  const nonImgs = () => props.steps.filter((t) => stepImagePath(t) === null);
+  const nonImgs = () => (allImgs().length >= 2 ? props.steps.filter((t) => stepImagePath(t) === null) : props.steps);
+  const singleTool = () => nonImgs().filter((step) => step.kind === "tool").length === 1;
   return (
     <View class="gap-2">
       <If when={allImgs().length >= 2}>
@@ -356,11 +321,16 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
           </If>
         </View>
       </If>
-      <If when={allImgs().length >= 2 && nonImgs().length > 0}>
-        <TraceGroup steps={nonImgs()} active={props.active} live={props.live} stopped={props.stopped} />
-      </If>
-      <If when={allImgs().length < 2}>
-        <TraceGroup steps={props.steps} active={props.active} live={props.live} stopped={props.stopped} />
+      <If when={nonImgs().length > 0}>
+        <View>
+          <Each of={nonImgs()} key={(s) => s.key}>
+            {(s) => (
+              <Appear fresh={props.live()}>
+                <StepRow step={s()} active={props.active} alone={singleTool()} />
+              </Appear>
+            )}
+          </Each>
+        </View>
       </If>
     </View>
   );
@@ -395,10 +365,8 @@ export function WorkTraceDisclosure(props: {
     }
     return blocks;
   };
-  const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
-  const title = () => turnTitle(props.state === "failed", props.durationMs, traceLocale());
-
-  const pinned = () => active() || props.state === "stopped" || (props.state !== "failed" && onlyRow());
+  const title = () => turnTitle(props.state, props.durationMs, traceLocale());
+  const pinned = () => active();
   return (
     <If when={active() || sections().length > 0}>
       <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
@@ -413,26 +381,19 @@ export function WorkTraceDisclosure(props: {
               <Each of={sections()} key={(x) => x.key}>
                 {(section) => (
                   <Appear fresh={live()}>
-                  <View class="gap-4">
-                    <If when={Boolean(section().note)}>
-                      <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
-                    </If>
-                    <If when={section().steps.length === 1 ? section().steps[0] : null}>
-                      {(only) => <StepRow step={only()} active={active()} />}
-                    </If>
-                    <If when={section().steps.length > 1}>
-                      <TraceGroupWithImages
-                        steps={section().steps}
-                        active={active() && (section().key === sections().at(-1)?.key || section().steps.some((s) => s.status === "running"))}
-                        live={live}
-                        dedupImageNames={props.dedupImageNames}
-                        stopped={
-                          props.state === "stopped" &&
-                          section().steps.some((t) => t.status === "stopped")
-                        }
-                      />
-                    </If>
-                  </View>
+                    <View class="gap-4">
+                      <If when={Boolean(section().note)}>
+                        <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
+                      </If>
+                      <If when={section().steps.length > 0}>
+                        <SectionSteps
+                          steps={section().steps}
+                          active={active() && (section().key === sections().at(-1)?.key || section().steps.some((s) => s.status === "running"))}
+                          live={live}
+                          dedupImageNames={props.dedupImageNames}
+                        />
+                      </If>
+                    </View>
                   </Appear>
                 )}
               </Each>

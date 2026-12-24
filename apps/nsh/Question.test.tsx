@@ -64,6 +64,8 @@ test("a question from the Coordinator is shown above the composer and answered w
   expect(answers(app)[0]).toEqual({ answers: [{ header: "渠道", choices: ["测试版"] }] });
   await app.waitUntil(() => !app.shows("question-panel"));
   expect(app.shows("question-receipt-ask-1")).toBe(true);
+  expect(app.shows("question-receipt-icon")).toBe(true);
+  expect(app.shows("trace-turn")).toBe(false);
   expect(app.texts().join(" ")).toContain("测试版");
 });
 
