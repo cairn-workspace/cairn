@@ -115,8 +115,8 @@
       "NSAppTransportSecurity": {
         "NSAllowsArbitraryLoads": true
       },
-      "NSMicrophoneUsageDescription": "用麦克风听你说话，把话变成消息里的文字。",
-      "NSSpeechRecognitionUsageDescription": "用系统的语音识别把你说的话变成文字，声音可能会发给 Apple 处理。"
+      "NSMicrophoneUsageDescription": "Cairn listens through the microphone while you dictate or talk to it.",
+      "NSSpeechRecognitionUsageDescription": "Cairn turns what you say into text with the system's speech recognition. Audio may be sent to Apple."
     }
   },
   "dependencies": {
