@@ -1,3 +1,4 @@
+import { openCairnDocs } from "../lib/docs-links";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import browserMcpIcon from "../../assets/browser-mcp.svg";
@@ -47,6 +48,7 @@ import {
   settingsMachineId,
   renameMachineAccount,
   showToast,
+  traceLocale,
   updateAllMachineRuntimes,
   updateMachineRuntime,
 } from "../store/app-store";
@@ -855,7 +857,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <MacButton
                     testID="add-machine-download-desktop"
                     label="下载桌面端"
-                    onPress={() => void openUrl("https://cairne.org/docs/install/")}
+                    onPress={() => void openCairnDocs(traceLocale(), "install")}
                   />
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">

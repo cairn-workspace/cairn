@@ -22,6 +22,7 @@ import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
+import { openCairnDocs } from "./src/lib/docs-links";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
@@ -75,6 +76,7 @@ import {
   settingsOpen,
   settingsSection,
   shortcutsOpen,
+  traceLocale,
   resetZoom,
   stepZoom,
   modelNeededOpen,
@@ -487,6 +489,8 @@ function App() {
       {
         label: "帮助",
         submenu: [
+          { label: "使用文档", onSelect: () => void openCairnDocs(traceLocale()) },
+          { type: "separator" },
           { label: "键盘快捷键", shortcut: "mod+/", onSelect: () => shortcutsOpen.set(true) },
         ],
       },

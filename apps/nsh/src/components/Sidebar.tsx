@@ -8,6 +8,7 @@ import type {
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
+import { openCairnDocs } from "../lib/docs-links";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
@@ -23,6 +24,7 @@ import {
   isDevelopmentBuild,
   openSettings,
   searchOpen,
+  traceLocale,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSidebarFailed,
@@ -551,28 +553,10 @@ function AccountMenu() {
       accessibilityLabel="账号与设置菜单"
       onPress={() =>
         openNativeMenu([
-          {
-            label: "设置…",
-            symbol: "gearshape",
-            shortcut: "mod+,",
-            onSelect: () => openSettings("account"),
-          },
-          ...(isDevelopmentBuild()
-            ? [
-                {
-                  label: "引导流程",
-                  symbol: "sparkles",
-                  onSelect: () => openOnboarding(),
-                },
-              ]
-            : []),
-          {
-            label: "刷新数据",
-            symbol: "arrow.clockwise",
-            onSelect: () => {
-              void connectAndBootstrap();
-            },
-          },
+          { label: "设置…", symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings("account") },
+          { label: "使用文档", symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
+          ...(isDevelopmentBuild() ? [{ label: "引导流程", symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
+          { label: "刷新数据", symbol: "arrow.clockwise", onSelect: () => void connectAndBootstrap() },
         ])
       }
       class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
