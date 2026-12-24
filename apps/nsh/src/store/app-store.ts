@@ -277,9 +277,13 @@ export {
 } from "./app-store/projects";
 export {
   activeRightTabObj,
+  activeTaskTodo,
+  openTaskTabIds,
   RIGHT_TAB_LABELS,
   activateRightTab,
   addRightTab,
+  openTaskTab,
+  closeTaskTabByTodoId,
   openNewTab,
   moveRightTab,
   setRightTab,
@@ -304,6 +308,22 @@ export {
   disconnectComputer,
   launchComputerScreen,
 } from "./app-store/panels";
+export {
+  taskThreads,
+  taskThreadOf,
+  ensureTaskThreadLoaded,
+  reloadTaskThread,
+  loadEarlierTaskThreadRecords,
+  inspectTaskThreadHelper,
+  closeTaskThreadHelper,
+  loadTaskThreadHandoffTargets,
+  resetTaskThreadHandoffState,
+  runTaskThreadMachineHandoff,
+  sendTaskThreadMessage,
+  stopTaskThreadRun,
+  type TaskThreadState,
+  type TaskThreadHelperView,
+} from "./app-store/task-threads";
 export {
   runTodoAction,
   stopActiveRun,

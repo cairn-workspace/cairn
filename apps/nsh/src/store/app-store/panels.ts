@@ -7,14 +7,31 @@ import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
-import type { CairnArtifact, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import type { CairnArtifact, CairnTodo, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
+import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
+import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
 
 export function activeRightTabObj(): RightPanelTab | null {
   const list = rightTabs();
   const id = activeRightTabId();
   return list.find((t) => t.id === id) ?? list[0] ?? null;
+}
+
+export function openTaskTabIds(): string[] {
+  return rightTabs().flatMap((t) => (t.kind === "task-thread" && t.todoId ? [t.todoId] : []));
+}
+
+export function activeTaskTodo(): CairnTodo | null {
+  if (rightOpen()) {
+    const tab = activeRightTabObj();
+    if (tab?.kind === "task-thread" && tab.todoId) {
+      return activeTodos().find((t) => t.id === tab.todoId) ?? null;
+    }
+  }
+  const v = activeView();
+  if (v.kind === "worker") return activeTodos().find((t) => t.id === v.todoId) ?? null;
+  return null;
 }
 
 export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
@@ -53,9 +70,62 @@ export function activateRightTab(tabId: string) {
     rightOpen.set(true);
     activeRightTabId.set(tabId);
   });
+  if (hit.kind === "task-thread") {
+    if (hit.todoId) void ensureTaskThreadLoaded(hit.todoId);
+    return;
+  }
   if (hit.kind !== "output-preview" && hit.kind !== "computer-live" && hit.kind !== "new-tab") {
     hydrateRightTabData(hit.kind);
   }
+}
+
+export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">, index?: number) {
+  const tabs = rightTabs();
+  const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
+  const existing = tabs.find((t) => t.kind === "task-thread" && t.todoId === todo.id);
+  if (existing) {
+    const needsSwitch = !rightOpen() || activeRightTabId() !== existing.id || Boolean(chooser) || existing.title !== todo.title;
+    if (needsSwitch) {
+      if (rightOpen()) animateLayout();
+      batch(() => {
+        if (chooser || existing.title !== todo.title) {
+          rightTabs.set(
+            tabs
+              .filter((t) => !chooser || t.id !== chooser.id)
+              .map((t) => (t.id === existing.id ? { ...t, title: todo.title, projectId: todo.projectId ?? t.projectId ?? null } : t)),
+          );
+        }
+        activeRightTabId.set(existing.id);
+        rightOpen.set(true);
+      });
+    }
+    void ensureTaskThreadLoaded(todo.id);
+    return;
+  }
+  const next: RightPanelTab = {
+    id: nextRightTabId("task"),
+    kind: "task-thread",
+    title: todo.title,
+    todoId: todo.id,
+    projectId: todo.projectId ?? null,
+  };
+  if (rightOpen()) animateLayout();
+  batch(() => {
+    if (chooser && index === undefined) {
+      rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
+    } else {
+      const at = index === undefined ? tabs.length : Math.max(0, Math.min(index, tabs.length));
+      rightTabs.set([...tabs.slice(0, at), next, ...tabs.slice(at)]);
+    }
+    activeRightTabId.set(next.id);
+    rightOpen.set(true);
+  });
+  void ensureTaskThreadLoaded(todo.id);
+}
+
+export function closeTaskTabByTodoId(todoId: string, opts?: { recordClosed?: boolean }) {
+  const hit = rightTabs().find((t) => t.kind === "task-thread" && t.todoId === todoId);
+  if (hit) closeRightTab(hit.id, opts);
 }
 
 export function addRightTab(tab: RightTabId, machine?: { id: string; name: string }) {
@@ -124,6 +194,13 @@ export function selectRightTabNumber(number: number) {
 export function restoreRightTab() {
   const last = recentlyClosed.pop();
   if (!last) return;
+  if (last.kind === "task-thread") {
+    if (last.todoId) {
+      const todo = activeTodos().find((t) => t.id === last.todoId);
+      openTaskTab(todo ?? { id: last.todoId, title: last.title, projectId: last.projectId ?? null }, last.index);
+    }
+    return;
+  }
   if (last.kind === "output-preview" && last.artifact) {
     void openArtifact(last.artifact, last.index);
     return;
@@ -134,16 +211,27 @@ export function restoreRightTab() {
   hydrateRightTabData(kind);
 }
 
-export function closeRightTab(tabId: string) {
+export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) {
   const list = rightTabs();
   const idx = list.findIndex((t) => t.id === tabId);
   if (idx < 0) return;
   const closing = list[idx];
-  if (closing.kind !== "new-tab") {
-    recentlyClosed.push({ index: idx, kind: closing.kind, title: closing.title, machineId: closing.machineId, artifact: closing.outputItem?.artifact });
+  if (opts?.recordClosed !== false && closing.kind !== "new-tab") {
+    recentlyClosed.push({
+      index: idx,
+      kind: closing.kind,
+      title: closing.title,
+      machineId: closing.machineId,
+      artifact: closing.outputItem?.artifact,
+      todoId: closing.todoId,
+      projectId: closing.projectId,
+    });
   }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
   const nextList = list.filter((t) => t.id !== tabId);
+  if (closing.kind === "task-thread" && closing.todoId) {
+    disposeTaskThread(closing.todoId);
+  }
   if (nextList.length > 0) animateLayout();
   batch(() => {
     if (nextList.length === 0) {

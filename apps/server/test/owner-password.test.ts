@@ -192,15 +192,12 @@ function tempDir(): string {
 
 function bootProcess(env: Record<string, string | undefined>, existingHome?: string) {
   const home = existingHome ?? tempDir();
-  const webDir = tempDir();
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn</title>');
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: serverDir,
     env: {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: undefined,
       CAIRN_REQUIRE_TOKEN: undefined,
       CAIRN_PASSWORD: undefined,

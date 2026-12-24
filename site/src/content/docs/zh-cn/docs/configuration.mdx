@@ -30,7 +30,6 @@ PORT=9000 pnpm start
 | `CAIRN_PUBLIC_URL` | `CAIRN_WEB_ORIGIN` | 消息渠道里的链接用的地址，不一样时才设。 |
 | `CAIRN_TRUSTED_PROXIES` | 无 | 服务端前面反向代理的地址，逗号分隔。 |
 | `CAIRN_MDNS` | 开 | 设 `0` 就不在局域网里广播这台服务端。 |
-| `CAIRN_WEB_DIR` | 自带 | 网页应用构建结果的文件夹。 |
 | `CAIRN_SKILLS_DIR` | `$CAIRN_HOME/skills` | 技能文件夹。 |
 | `CAIRN_RUNNER_PACKAGES_DIR` | `$CAIRN_HOME/runner-packages` | 服务端提供的执行机安装包放在哪。 |
 
@@ -57,7 +56,7 @@ PORT=9000 pnpm start
 | 变量 | 默认 | 含义 |
 |---|---|---|
 | `CAIRN_PUSH_DIGEST_TIMES` | `09:00,18:00` | 汇总通知的发送时间，按服务端时区。 |
-| `CAIRN_VAPID_SUBJECT` | `mailto:push@cairn.dev` | 提供给推送服务的联系地址。 |
+| `CAIRN_VAPID_SUBJECT` | `https://cairne.org` | 提供给推送服务的联系地址。 |
 | `CAIRN_ALERT_EMAIL_TO` | 无 | 接收邮件提醒的地址，和下一项一起设。 |
 | `CAIRN_ALERT_SMTP_URL` | 无 | 发信服务器，写成 `smtp://` 或 `smtps://` 地址，用户名必须是发件邮箱。 |
 

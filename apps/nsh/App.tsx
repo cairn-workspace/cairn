@@ -1,5 +1,5 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
-import { copyThreadLink, renameCurrentTask, stepTask } from "./src/ui/task-menu";
+import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
@@ -374,7 +374,7 @@ function syncTray() {
         },
         openTask: (todo) => {
           showMainWindow();
-          selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+          openTask(todo);
         },
         openSettings: () => openSettings(),
         onToggleLocalRunner: localRunnerManaged() ? () => void toggleLocalRunner() : undefined,

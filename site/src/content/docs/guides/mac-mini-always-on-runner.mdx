@@ -7,7 +7,7 @@ geo:
   cluster: mac-mini
   sources:
     - README.md
-    - apps/tauri/package.json
+    - apps/nsh/nsh.json
     - docs/deploy/tailscale-mobile.md
   verifiedVersion: desktop-v0.1.790
   verifiedDate: 2026-11-27
@@ -28,7 +28,7 @@ An always-on Mac mini is the ideal home for Cairn because the Mac desktop app bu
 
 ## Recommended Mac mini checklist
 
-1. Install `Cairn_<version>_aarch64.dmg` in `/Applications` and clear the unnotarized Gatekeeper prompt once ([Gatekeeper guide](/guides/macos-gatekeeper-blocks-cairn-first-launch/)).
+1. Install `Cairn-<version>-darwin-arm64.dmg` in `/Applications` and clear the unnotarized Gatekeeper prompt once ([Gatekeeper guide](/guides/macos-gatekeeper-blocks-cairn-first-launch/)).
 2. Enable **Prevent automatic sleeping when the display is off** in macOS Energy settings so long-running builds do not pause mid-step.
 3. Configure [Tailscale Serve](/guides/setup-tailscale-mobile-access/) for mobile web access, or connect [WeChat or Slack](/guides/connect-telegram-slack-im-notifications/) for instant approval cards in chat.
 4. Back up `~/Library/Application Support/com.xiechimon.cairn/` (keeping both `server.db` and `secretbox.key` together).

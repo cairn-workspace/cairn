@@ -45,7 +45,6 @@ function browserServer(accessVerifier?: AppContext['accessVerifier']) {
     attachmentsDir: dir,
     skillsDir: dir,
     skillSourcesPath: join(dir, 'unused-browser-session-test-sources.json'),
-    webDir: null,
     ...(accessVerifier === undefined ? {} : { accessVerifier }),
   });
 }

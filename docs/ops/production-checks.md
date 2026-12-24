@@ -58,6 +58,7 @@ Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `gr
 | Remote command fails | Redacted stderr; `Authorization`, `Cookie` and `Bearer` values are masked | Fix the remote condition; do not re-run with the token in the command |
 | A `GET` returns 4xx/5xx | `{status, data}` with exit 1 | Report the API problem, not the credential |
 | A runner is behind the latest release for under 45 minutes | `PENDING runner-current:<name>` / `PENDING runner-sha-match`, `RESULT PENDING`, exit 0 | Runners self-update within the window (measured p95 31 min); `--wait-deploy` re-checks until it clears, and past 45 minutes the check FAILs and names the lag |
+| A runner is offline and behind the latest release | `PASS runner-current:<name>` with `(offline)` | An offline machine cannot update; it updates on its next connection, and the check applies again from then |
 | The deployed SHA lacks the landed commit | `health` fails `prod-deploy-sha` | Wait for `desktop-release` / the deploy, then check again |
 
 Keep screenshots and verification output in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.

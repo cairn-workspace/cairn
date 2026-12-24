@@ -2,8 +2,7 @@ FROM node:24-bookworm AS build
 RUN npm install --global pnpm@12.5.1
 WORKDIR /src
 COPY . .
-RUN pnpm install --frozen-lockfile --filter @xiechimon/cairn... --filter @cairn/web...
-RUN pnpm --filter @cairn/web build
+RUN pnpm install --frozen-lockfile --filter @xiechimon/cairn...
 RUN pnpm --filter @xiechimon/cairn build
 
 FROM node:24-bookworm AS native
@@ -38,7 +37,6 @@ WORKDIR /app
 COPY --from=native /opt/native/node_modules ./node_modules
 COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/drizzle ./drizzle
-COPY --from=build /src/apps/web/dist ./web
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
 COPY infra/docker/litestream-config.mjs ./litestream-config.mjs
 COPY infra/docker/docker-entrypoint.sh /usr/local/bin/cairn-entrypoint
@@ -55,6 +53,6 @@ EXPOSE 8787
 STOPSIGNAL SIGTERM
 USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/app').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/user/me').then((r) => process.exit(r.status === 200 || r.status === 401 ? 0 : 1), () => process.exit(1))"
 ENTRYPOINT ["/usr/local/bin/cairn-entrypoint"]
 CMD ["node", "dist/index.mjs"]

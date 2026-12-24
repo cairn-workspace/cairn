@@ -26,20 +26,20 @@ test('runnerSourcesChanged filters strictly to runner paths and skips docs/web c
     git('config', 'user.name', 'Runner Test');
     git('config', 'user.email', 'runner@example.com');
     mkdirSync(join(dir, 'apps/daemon/src'), { recursive: true });
-    mkdirSync(join(dir, 'apps/web/src'), { recursive: true });
+    mkdirSync(join(dir, 'apps/nsh/src'), { recursive: true });
     mkdirSync(join(dir, 'packages/shared/src'), { recursive: true });
     mkdirSync(join(dir, 'packages/oar-runtime/src'), { recursive: true });
     writeFileSync(join(dir, 'apps/daemon/src/cli.ts'), 'export const v = 1;\n');
-    writeFileSync(join(dir, 'apps/web/src/App.tsx'), 'export const w = 1;\n');
+    writeFileSync(join(dir, 'apps/nsh/src/App.tsx'), 'export const w = 1;\n');
     writeFileSync(join(dir, 'packages/shared/src/desktop-shell.ts'), 'export const s = 1;\n');
     writeFileSync(join(dir, 'packages/oar-runtime/src/adapter.ts'), 'export const a = 1;\n');
     git('add', '.');
     git('commit', '--quiet', '-m', 'base');
     const baseSha = git('rev-parse', 'HEAD').trim();
 
-    writeFileSync(join(dir, 'apps/web/src/App.tsx'), 'export const w = 2;\n');
-    git('add', 'apps/web/src/App.tsx');
-    git('commit', '--quiet', '-m', 'web only');
+    writeFileSync(join(dir, 'apps/nsh/src/App.tsx'), 'export const w = 2;\n');
+    git('add', 'apps/nsh/src/App.tsx');
+    git('commit', '--quiet', '-m', 'nsh only');
     const webSha = git('rev-parse', 'HEAD').trim();
     assert.equal(runnerSourcesChanged({ baseSha, sha: webSha, git }).changed, false);
 

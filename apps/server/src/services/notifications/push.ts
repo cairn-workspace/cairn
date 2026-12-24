@@ -9,7 +9,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { serverText } from '@cairn/shared';
+import { SITE_URL, serverText } from '@cairn/shared';
 import { fchmodPosixSync } from '@cairn/shared/posix-fs';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import webpush from 'web-push';
@@ -59,7 +59,6 @@ export interface PushMessage {
   tag: string;
 }
 
-const DEFAULT_VAPID_SUBJECT = 'mailto:push@cairn.dev';
 const TTL = 60 * 60;
 const GONE_STATUSES = new Set([404, 410]);
 
@@ -84,7 +83,7 @@ export function shouldDeliverMobilePush(params: {
 
 export function loadOrCreateVapidKeys(
   keysPath: string,
-  subject = DEFAULT_VAPID_SUBJECT,
+  subject = SITE_URL,
   webOrigin = 'https://cairn.local',
 ): VapidKeys {
   const directory = dirname(resolve(keysPath));

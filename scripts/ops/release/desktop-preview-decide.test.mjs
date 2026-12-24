@@ -60,10 +60,10 @@ test('desktopBundleChanged skips when no bundle inputs changed', () => {
   const changed = desktopBundleChanged({
     baseSha,
     sha,
-    git: () => 'apps/tauri/src-tauri/src/updater.rs\n',
+    git: () => 'apps/server/src/index.ts\n',
   });
   assert.equal(changed.changed, true);
-  assert.deepEqual(changed.files, ['apps/tauri/src-tauri/src/updater.rs']);
+  assert.deepEqual(changed.files, ['apps/server/src/index.ts']);
 });
 
 test('decideDesktopPreview requires green CI and bundle changes unless forced', () => {
@@ -280,15 +280,6 @@ test('mergeUpdaterManifest preserves same-version windows-x86_64 when macOS upda
   });
   assert.ok(merged.platforms['windows-x86_64']);
   assert.ok(merged.platforms['darwin-aarch64']);
-});
-
-test('desktopBundleChanged triggers on tauri-win-build.yml changes', () => {
-  const changed = desktopBundleChanged({
-    baseSha: '1'.repeat(40),
-    sha: '2'.repeat(40),
-    git: () => '.github/workflows/tauri-win-build.yml\n',
-  });
-  assert.equal(changed.changed, true);
 });
 
 test('extractPublishedSha isolates per-platform SHA so macOS publish does not block Windows', () => {

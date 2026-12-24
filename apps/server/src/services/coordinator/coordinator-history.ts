@@ -355,7 +355,13 @@ function htmlAttachmentTexts(
         fileName: meta.fileName,
         formattedText: formatVisualPageText(meta.content),
       });
-    } catch {}
+    } catch (err) {
+      console.warn('[coordinator-history] failed to load visual page attachment', {
+        teamId,
+        ref,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   return out;
 }

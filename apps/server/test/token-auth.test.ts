@@ -202,19 +202,6 @@ describe('token auth: the four exempt surfaces (failure modes 3/4/5/8)', () => {
     expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
     expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
   });
-
-  test('on + /_mp/* and the static SPA shell -> exempt (the 204 no-op and the non-secret UI)', async () => {
-    const webDir = makeTestTempDir('cairn-token-spa-');
-    tmpDirs.push(webDir);
-    writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>shell</title>');
-    const s = bootServer({ authToken: TOKEN, webDir });
-
-    const shell = await req(s.app, 'GET', '/');
-    expect(shell.status).toBe(200);
-    expect(shell.headers.get('content-type')).toContain('text/html');
-    const deep = await req(s.app, 'GET', '/app/resources/providers');
-    expect(deep.status).toBe(200);
-  });
 });
 
 async function streamTicket(s: TestServer): Promise<string> {

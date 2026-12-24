@@ -25,21 +25,6 @@ const CONTRACT_TESTS = [
   'apps/server/test/machine-wire.test.ts',
 ];
 const AUDIT_TESTS = [
-  [
-    /^apps\/web\/(?!test\/|e2e\/)/,
-    [
-      'apps/web/test/anti-slop-foundations.test.ts',
-      'apps/web/test/brand-assets.test.ts',
-      'apps/web/test/color-token-duplicates.test.ts',
-      'apps/web/test/gallery-coverage.test.ts',
-      'apps/web/test/i18n-coverage.test.ts',
-      'apps/web/test/unslop-signs.test.ts',
-    ],
-  ],
-  [
-    /^apps\/web\/src\//,
-    ['apps/web/test/icon-stroke.test.ts', 'apps/web/test/message-single-path.test.ts'],
-  ],
   [/^apps\/(daemon\/src|server\/src\/services)\//, ['apps/daemon/test/step-attribution.test.ts']],
   [
     /^apps\/(server|daemon)\/src\//,
@@ -55,7 +40,6 @@ const AUDIT_TESTS = [
       'apps/server/test/merge-gate-imports.test.ts',
     ],
   ],
-  [/^scripts\/brand\//, ['apps/web/test/brand-assets.test.ts']],
   [
     /^(?:scripts\/release\/esbuild-bundle-guard\.|apps\/(?:daemon\/build|server\/(?:build|build-info-resolve|pi-rpc-build))\.mjs$)/,
     ['apps/daemon/test/esbuild-bundle-guard.test.ts'],
