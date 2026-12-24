@@ -247,11 +247,14 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
       <Each of={rows()} key={(row) => row.key}>
         {(row, index) => (
           <>
-            <OarRecordRow item={row()} livePageId={livePage()} dedupImageNames={inlineImagesAfter(index())} tokenUsage={tokensBefore(index())} />
-            <If when={row().key === opening()}>
-              <TaskOrigin todo={props.todo} />
-              <If when={checkoutBranch(thread().records)}>{(branch) => <CheckoutRow branch={branch()} />}</If>
-            </If>
+            <OarRecordRow
+              item={row()}
+              origin={<If when={row().key === opening()}><TaskOrigin todo={props.todo} /></If>}
+              livePageId={livePage()}
+              dedupImageNames={inlineImagesAfter(index())}
+              tokenUsage={tokensBefore(index())}
+            />
+            <If when={row().key === opening() ? checkoutBranch(thread().records) : ""}>{(branch) => <CheckoutRow branch={branch()} />}</If>
           </>
         )}
       </Each>
@@ -396,7 +399,9 @@ export function TaskThreadTab(props: { todoId: string }) {
                   </View>
                 )}
               </If>
-              <TaskOrigin todo={t()} />
+              <View class="self-end pr-1.5">
+                <TaskOrigin todo={t()} />
+              </View>
               <TaskBeforeLog todo={t()} />
             </View>
           </If>

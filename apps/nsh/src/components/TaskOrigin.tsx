@@ -26,7 +26,7 @@ export function TaskOrigin(props: { todo: CairnTodo }) {
           testID="task-origin"
           disabled={beside(view())}
           onPress={() => goUpTo(view())}
-          class="group flex-row items-center gap-1.5 self-end pr-1.5"
+          class="group flex-row items-center gap-1.5"
         >
           <Icon name="message" size={12} tone="muted" />
           <Text

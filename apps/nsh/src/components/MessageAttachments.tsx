@@ -1,4 +1,4 @@
-import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
+import { type JSX, cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types";
@@ -574,7 +574,7 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; onSendQueued?: () => Promise<unknown> }) {
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; origin?: JSX.Element; onSendQueued?: () => Promise<unknown> }) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -607,7 +607,7 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
         </View>
       </If>
       <If when={props.onSendQueued} else={
-        <View class="-mb-2 flex-row items-center pr-1.5">
+        <View class="-mb-2 flex-row items-center gap-1.5 pr-1.5">
           <If when={parts().text.length > 0}>
             <MessageActions
               testID="copy-message"
@@ -617,6 +617,7 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
               time={formatMessageTime(props.at)}
             />
           </If>
+          {props.origin}
         </View>
       }>
         {(send) => <SendQueuedNow onSend={send()} />}

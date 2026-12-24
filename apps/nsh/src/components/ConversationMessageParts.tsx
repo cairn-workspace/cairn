@@ -1,4 +1,4 @@
-import { Clipboard, computed, signal, Text, View, type ViewRef } from "nsh";
+import { type JSX, Clipboard, computed, signal, Text, View, type ViewRef } from "nsh";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnArtifact, CairnMessage } from "../api/types";
@@ -203,13 +203,13 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
   );
 }
 
-export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function OarRecordRow(props: { item: TraceItem; origin?: JSX.Element; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   const it = () => props.item;
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble text={it().text} at={it().at} findKey={it().key} />
+        <UserBubble text={it().text} at={it().at} findKey={it().key} origin={props.origin} />
       </If>
 
       <If when={it().kind === "work"}>
