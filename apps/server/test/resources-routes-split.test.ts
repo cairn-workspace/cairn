@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { createResourceRoutes } from '../src/routes/resources.js';
@@ -8,12 +9,6 @@ const routesDir = resolve(import.meta.dirname, '../src/routes');
 const resourcesEntryPath = join(routesDir, 'resources.ts');
 const resourcesSubDir = join(routesDir, 'resources');
 
-function countLines(filePath: string): number {
-  const text = readFileSync(filePath, 'utf8');
-  if (text === '') return 0;
-  const breaks = text.split('\n').length - 1;
-  return text.endsWith('\n') ? breaks : breaks + 1;
-}
 
 describe('resources route split contract (#6125)', () => {
   test('keeps resources.ts as a thin facade and bounds each domain sub-module', () => {
