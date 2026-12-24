@@ -16,7 +16,7 @@ export interface MenuEntry {
   onSelect: () => void;
 }
 
-const PADDING = 16;
+const PADDING = 8;
 
 export function MenuPopover(props: {
   testID: string;
@@ -47,7 +47,7 @@ export function MenuPopover(props: {
       offset={8}
       trigger={props.trigger}
     >
-      <View class="p-2" onMouseLeave={() => highlighted.set(null)}>
+      <View class="p-1" onMouseLeave={() => highlighted.set(null)}>
         <Each of={entries()} key={(item) => item.id}>
           {(item) => (
             <>

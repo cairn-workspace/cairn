@@ -16,10 +16,10 @@ export const OPTION_ROW = {
 } as const;
 
 export const MENU_ROW = {
-  heightPx: 32,
-  shape: "h-8 flex-row items-center rounded-row px-2",
+  heightPx: 28,
+  shape: "h-7 flex-row items-center rounded-small px-2",
   dividerPx: 9,
-  divider: "mx-2 my-1 h-px bg-fill-strong",
+  divider: "my-1 h-px bg-line",
 } as const;
 
 export const READING = "text-read leading-[23px]";

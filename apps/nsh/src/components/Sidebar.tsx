@@ -725,7 +725,7 @@ function AccountMenu() {
   return (
     <MenuPopover
       testID="account-menu"
-      width={226}
+      width={200}
       placement="top"
       items={() => [
         { id: "settings", label: "设置…", icon: "settings", keys: ["⌘", ","], onSelect: () => openSettings("account") },
