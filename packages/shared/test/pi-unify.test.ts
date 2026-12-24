@@ -334,16 +334,35 @@ describe('cold-slim, stream-retry, and tool-args-repair helpers', () => {
     let attempt = 0;
     const makeStream = () => {
       const items: unknown[] = [];
+      let ended = false;
+      let wake: (() => void) | null = null;
+      const notify = () => {
+        const fn = wake;
+        wake = null;
+        fn?.();
+      };
       return {
         push(ev: unknown) {
           items.push(ev);
+          const t = (ev as { type?: string } | null)?.type;
+          if (t === 'done' || t === 'error') ended = true;
+          notify();
         },
         end(msg?: unknown) {
           if (msg !== undefined) items.push({ type: 'error', error: msg });
+          ended = true;
+          notify();
         },
         async *[Symbol.asyncIterator]() {
-          await new Promise((r) => setTimeout(r, 5));
-          for (const item of items) yield item as { type: string; delta?: string };
+          while (items.length > 0 || !ended) {
+            if (items.length === 0) {
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+              continue;
+            }
+            yield items.shift() as { type: string; delta?: string };
+          }
         },
       };
     };

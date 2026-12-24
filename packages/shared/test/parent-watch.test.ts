@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
-import { setTimeout as delay } from 'node:timers/promises';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { parentPidFromEnv, pidAlive, watchParentProcess } from '../src/node/parent-watch.js';
 
 const ENV_KEY = 'CAIRN_PARENT_PID';
@@ -25,8 +24,8 @@ test('pidAlive reports a reaped child as dead', { timeout: 20_000 }, async () =>
 });
 
 test('a parent that exits fires onDead once', { timeout: 20_000 }, async () => {
-  const parent = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60)'], {
-    stdio: 'ignore',
+  const parent = spawn(process.execPath, ['-e', 'process.stdin.resume()'], {
+    stdio: ['pipe', 'ignore', 'ignore'],
   });
   expect(parent.pid).toBeTypeOf('number');
   const exited = new Promise((done) => parent.once('exit', done));
@@ -39,31 +38,62 @@ test('a parent that exits fires onDead once', { timeout: 20_000 }, async () => {
     },
   });
   try {
+    parent.stdin.end();
     await exited;
-    await delay(80);
-    expect(calls).toBeGreaterThan(0);
-    const seen = calls;
-    await delay(80);
-    expect(calls).toBe(seen);
+    await vi.waitFor(() => {
+      expect(calls).toBe(1);
+    });
   } finally {
     stop();
   }
 });
 
-test('a live parent never fires onDead', async () => {
-  let calls = 0;
-  const stop = watchParentProcess({
-    pid: process.pid,
-    intervalMs: 10,
-    onDead: () => {
-      calls += 1;
-    },
-  });
+test('onDead fires at most once across subsequent poll intervals', () => {
+  vi.useFakeTimers();
   try {
-    await delay(80);
-    expect(calls).toBe(0);
+    let alive = true;
+    let calls = 0;
+    const stop = watchParentProcess({
+      pid: 999_999,
+      intervalMs: 10,
+      isAlive: () => alive,
+      onDead: () => {
+        calls += 1;
+      },
+    });
+    try {
+      vi.advanceTimersByTime(30);
+      expect(calls).toBe(0);
+      alive = false;
+      vi.advanceTimersByTime(100);
+      expect(calls).toBe(1);
+    } finally {
+      stop();
+    }
   } finally {
-    stop();
+    vi.useRealTimers();
+  }
+});
+
+test('a live parent never fires onDead', () => {
+  vi.useFakeTimers();
+  try {
+    let calls = 0;
+    const stop = watchParentProcess({
+      pid: process.pid,
+      intervalMs: 10,
+      onDead: () => {
+        calls += 1;
+      },
+    });
+    try {
+      vi.advanceTimersByTime(100);
+      expect(calls).toBe(0);
+    } finally {
+      stop();
+    }
+  } finally {
+    vi.useRealTimers();
   }
 });
 
