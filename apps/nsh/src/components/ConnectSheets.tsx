@@ -271,7 +271,7 @@ function qrImage(text: string): string {
   const matrix = encodeQr(text);
   const span = matrix.size + 8;
   return `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 ${span} ${span}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${span}" height="${span}" fill="#fff"/><path d="${qrPathData(matrix)}" fill="#000"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 ${span} ${span}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${span}" height="${span}" fill="white"/><path d="${qrPathData(matrix)}" fill="black"/></svg>`,
   )}`;
 }
 
