@@ -1,32 +1,26 @@
 import { DiskCard } from "./DiskCard";
+import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { UpdatedNotice } from "./UpdatedNotice";
-import { Clipboard, colorScheme, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
   CairnMachine,
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
-import { projectColorValue } from "../lib/project-colors";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
-  activeTaskTodo,
   appZoom,
   activeView,
   bootstrapData,
   connectAndBootstrap,
   connectionState,
-  createProjectOpen,
   currentMachine,
-  foldedGroups,
-  foldedProjects,
-  groupedProjects,
   openNativeMenu,
   openOnboarding,
   isDevelopmentBuild,
-  openProjectSettings,
   openSettings,
   searchOpen,
   appUpdatePhase,
@@ -36,19 +30,13 @@ import {
   checkAppUpdate,
   relaunchIntoUpdate,
   selectedMachineId,
-  moveSidebarProject,
   selectView,
   refreshBootstrapQuiet,
   switchMachineAccount,
-  tasksBySection,
-  todosForProject,
-  toggleGroupFold,
-  toggleProjectFold,
   sidebarOpen,
   sidebarLaidWidth,
   toggleSidebar,
 } from "../store/app-store";
-import { archiveProject } from "../store/project-settings";
 import { FoldChevron } from "../ui/fold-chevron";
 import { dimmedBehind } from "../ui/app-focus";
 import {
@@ -57,7 +45,6 @@ import {
   Icon,
   machineIconName,
   MachineMark,
-  projectIconName,
   UpdateProgressRing,
 } from "../ui/icons";
 import { Spinner } from "../ui/loading";
@@ -65,7 +52,6 @@ import { type AppUpdatePhase, appUpdateTooltip } from "../lib/app-update";
 import {
   PanelToggleButton,
   TOOLBAR_BUTTON,
-  BranchLineRow,
   NativePopover,
   NativePressButton,
   TOOLBAR_ICON_SIZE,
@@ -75,16 +61,13 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import { sidebarSlide } from "../ui/panel-slide";
-import { FILL, ELEVATION } from "../ui/surface-tokens";
-import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
+import { FILL } from "../ui/surface-tokens";
 import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
-import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
-import { taskTone, withLatinSpaces } from "../lib/task-standing";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
   if (!slot || !slot.accounts || slot.accounts.length === 0) return null;
@@ -556,162 +539,6 @@ export function TopActionsCapsule() {
   );
 }
 
-const SIDEBAR_PROJECT_DRAG_GROUP = "sidebar-project";
-
-function ProjectRow(props: {
-  projectId: string;
-  name: string;
-  icon?: string | null;
-  color?: string | null;
-  group: string;
-  nextId: string | null;
-  hasWaiting?: boolean;
-}) {
-  const hovered = signal(false);
-  const folded = () => Boolean(foldedProjects()[props.projectId]);
-  const isSelected = () => {
-    const v = activeView();
-    return v.kind === "project" && v.projectId === props.projectId;
-  };
-  const workers = () => todosForProject(props.projectId);
-
-  const openProjectContextMenu = (at: { x: number; y: number }) => {
-    openNativeMenu(
-      [
-        {
-          label: "打开项目对话",
-          symbol: "bubble.left",
-          onSelect: () => selectView({ kind: "project", projectId: props.projectId }),
-        },
-        {
-          label: "项目设置…",
-          symbol: "gearshape",
-          onSelect: () => openProjectSettings(props.projectId),
-        },
-        {
-          label: folded() ? "展开任务列表" : "折叠任务列表",
-          symbol: folded() ? "chevron.down" : "chevron.right",
-          onSelect: () => toggleProjectFold(props.projectId),
-        },
-        { type: "separator" },
-        {
-          label: "复制链接",
-          symbol: "link",
-          onSelect: () => copyThreadLink({ kind: "project", projectId: props.projectId }),
-        },
-        {
-          label: "复制项目 ID",
-          symbol: "doc.on.doc",
-          onSelect: () => {
-            void Clipboard.writeText(props.projectId);
-          },
-        },
-        {
-          label: "归档项目",
-          symbol: "archivebox",
-          onSelect: () => void archiveProject({ id: props.projectId, name: props.name }),
-        },
-        {
-          label: "刷新数据",
-          symbol: "arrow.clockwise",
-          onSelect: () => {
-            void connectAndBootstrap();
-          },
-        },
-      ],
-      at,
-    );
-  };
-
-  return (
-    <View class="gap-0.5">
-      <ReorderableRow
-        group={SIDEBAR_PROJECT_DRAG_GROUP}
-        id={props.projectId}
-        testID={`project-row-${props.projectId}`}
-        onMouseEnter={() => hovered.set(true)}
-        onMouseLeave={() => hovered.set(false)}
-        onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
-        preview={
-          <View class={`h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
-            <Icon name={projectIconName(props.icon, props.name)} size={16} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
-            <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
-          </View>
-        }
-        onReorder={(draggedId, _targetId, edge) => {
-          moveSidebarProject(draggedId, { group: props.group, beforeId: edge === "before" ? props.projectId : props.nextId });
-        }}
-        class={`h-8 flex-row items-center rounded-[10px] px-1.5 gap-1 ${
-          isSelected() ? FILL.selected : "hover:bg-foreground/[0.055]"
-        }`}
-      >
-        <Button
-          testID={`project-fold-${props.projectId}`}
-          accessibilityLabel={folded() ? `展开 ${props.name}` : `折叠 ${props.name}`}
-          onPress={() => toggleProjectFold(props.projectId)}
-          class="h-6 w-6 items-center justify-center"
-        >
-          <If when={hovered()}>
-            <FoldChevron open={!folded()} />
-          </If>
-          <If when={!hovered()}>
-            <Icon
-              name={projectIconName(props.icon, props.name)}
-              size={16}
-              tone={isSelected() ? "fg" : "muted"}
-              color={projectColorValue(props.color, colorScheme() === "dark")}
-            />
-          </If>
-        </Button>
-        <Button
-          testID={`project-open-${props.projectId}`}
-          onPressDown={() => selectView({ kind: "project", projectId: props.projectId })}
-          onPress={() => selectView({ kind: "project", projectId: props.projectId })}
-          onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
-          class="flex-1 h-7 justify-center"
-        >
-          <Text
-            class={`text-[13px] ${
-              isSelected() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
-            }`}
-            style={{ numberOfLines: 1 }}
-          >
-            {props.name}
-          </Text>
-        </Button>
-        <If when={props.hasWaiting}>
-          <StatusDot tone="waiting" size={6} />
-        </If>
-        <If when={workers().length > 0}>
-          <Text class="text-[12px] text-muted-foreground pr-1.5">{workers().length}</Text>
-        </If>
-      </ReorderableRow>
-
-      <If when={!folded() && workers().length > 0}>
-        <View class="pl-2 gap-0">
-          <Each of={workers()} key={(w) => w.id}>
-            {(w, idx) => {
-              const selected = () => activeTaskTodo()?.id === w().id;
-              return (
-                <BranchLineRow
-                  testID={`worker-row-${w().id}`}
-                  isLast={idx() === workers().length - 1}
-                  title={withLatinSpaces(w().title)}
-                  tone={taskTone(w())}
-                  runtime={w().execution?.runtime}
-                  active={selected()}
-                  onPress={() => openTask(w())}
-                  onContextMenu={(e) => openTaskMenu(w(), e)}
-                />
-              );
-            }}
-          </Each>
-        </View>
-      </If>
-    </View>
-  );
-}
-
 function AccountMenu() {
   const userName = () => {
     const u = bootstrapData()?.user;
@@ -877,13 +704,6 @@ function UsageButton() {
 
 export function Sidebar() {
   const isCoord = () => activeView().kind === "coordinator";
-  const waitingTodos = () => tasksBySection().find((s) => s.id === "needs_input")?.items ?? [];
-  const waitingProjectIds = () =>
-    new Set(
-      waitingTodos()
-        .map((t) => t.projectId)
-        .filter((id): id is string => Boolean(id)),
-    );
 
   return (
     <View
@@ -917,62 +737,7 @@ export function Sidebar() {
           </If>
         </Button>
 
-        <Each of={groupedProjects()} key={(g) => g.name}>
-          {(group) => {
-            const gFolded = () => Boolean(foldedGroups()[group().name]);
-            return (
-              <View class="gap-0.5">
-                <View
-                  testID={`project-group-${group().name}`}
-                  canDrop={(value) => reorderDragOf(value, SIDEBAR_PROJECT_DRAG_GROUP) !== null}
-                  onDrop={(e) => {
-                    const drag = reorderDragOf(e.value, SIDEBAR_PROJECT_DRAG_GROUP);
-                    if (drag) moveSidebarProject(drag.id, { group: group().name, beforeId: null });
-                  }}
-                  class="flex-row items-center justify-between px-2.5 py-1 gap-1 rounded-[8px] data-drag-over:bg-sidebar-accent/55"
-                >
-                  <Button
-                    onPress={() => toggleGroupFold(group().name)}
-                    class="flex-1 flex-row items-center gap-1"
-                  >
-                    <Text class="text-[13px] text-muted-foreground">{group().name}</Text>
-                    <FoldChevron open={!gFolded()} />
-                  </Button>
-                  <If when={group().name === "项目"}>
-                    <Button
-                      testID="new-project-btn"
-                      onPress={() => createProjectOpen.set(true)}
-                      accessibilityLabel="新建项目"
-                      class="h-5 w-5 rounded-md items-center justify-center hover:bg-foreground/[0.055]"
-                    >
-                      <Icon name="plus" size={12} tone="muted" />
-                    </Button>
-                  </If>
-                </View>
-                <If when={!gFolded()}>
-                  <View class="gap-0.5">
-                    <Each of={group().projects} key={(p) => p.id}>
-                      {(p, idx) => (
-                        <ProjectRow
-                          projectId={p().id}
-                          name={p().name}
-                          icon={p().icon}
-                          color={p().color}
-                          group={group().name}
-                          nextId={group().projects[idx() + 1]?.id ?? null}
-                          hasWaiting={waitingProjectIds().has(p().id)}
-                        />
-                      )}
-                    </Each>
-                    <If when={group().projects.length === 0 && connectionState() === "connected"}>
-                      <EmptyLine testID="sidebar-empty-projects" text="暂无项目" class="px-3 py-2" />
-                    </If>
-                  </View>
-                </If>
-              </View>
-            );
-          }}
-        </Each>
+        <SidebarProjectsSection />
       </TopBarScroll>
 
       <DiskCard />
