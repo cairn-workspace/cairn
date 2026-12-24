@@ -14,6 +14,16 @@ import type { OarRunnerAccountVendor } from '@cairn/shared';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 
+function errorCodeOf(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
+  return typeof err.code === 'string' ? err.code : undefined;
+}
+
+function warnAccountEnvError(action: string, target: string, err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.warn(`[oar-runtime/account-env] ${action} (${target}) failed: ${msg}`);
+}
+
 export interface AccountEnvOptions {
   readonly hostHome?: string;
 }
@@ -22,7 +32,9 @@ export function ensureDir0700(dir: string): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try {
     chmodPosixSync(dir, 0o700);
-  } catch {}
+  } catch (err) {
+    warnAccountEnvError('chmod 0700 directory', dir, err);
+  }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -47,18 +59,26 @@ function writePrivateFileIfChanged(filePath: string, content: string): void {
   let current: string | undefined;
   try {
     current = readFileSync(filePath, 'utf8');
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ENOENT') {
+      warnAccountEnvError('read private file', filePath, err);
+    }
+  }
   if (current === content) {
     try {
       chmodPosixSync(filePath, 0o600);
-    } catch {}
+    } catch (err) {
+      warnAccountEnvError('chmod 0600 private file', filePath, err);
+    }
     return;
   }
   ensureDir0700(dirname(filePath));
   writeFileSync(filePath, content, { mode: 0o600 });
   try {
     chmodPosixSync(filePath, 0o600);
-  } catch {}
+  } catch (err) {
+    warnAccountEnvError('chmod 0600 private file', filePath, err);
+  }
 }
 
 function ensureSymlink(target: string, linkPath: string, type: 'dir' | 'file'): void {
@@ -70,14 +90,22 @@ function ensureSymlink(target: string, linkPath: string, type: 'dir' | 'file'): 
     const currentTarget = readlinkSync(linkPath);
     if (resolve(dirname(linkPath), currentTarget) === resolvedTarget) return;
     unlinkSync(linkPath);
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ENOENT') {
+      warnAccountEnvError('inspect or replace symlink', linkPath, err);
+    }
+  }
   try {
     symlinkSync(
       target,
       linkPath,
       type === 'dir' && process.platform === 'win32' ? 'junction' : type,
     );
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'EEXIST') {
+      warnAccountEnvError('create symlink', linkPath, err);
+    }
+  }
 }
 
 function linkFirstExisting(
