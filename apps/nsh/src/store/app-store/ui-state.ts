@@ -249,10 +249,18 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
 const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
 const appUpdateManualFailure = signal(false);
 let activeUpdateSource: UpdaterSourceSpec | null = null;
+let lastFailedDownloadSourceId: string | null = null;
 const appUpdate = createAppUpdateController(
   {
     check: async () => {
-      const sources = resolveOrderedUpdaterSources(configuredUpdaterConfig());
+      const configured = resolveOrderedUpdaterSources(configuredUpdaterConfig());
+      const sources =
+        lastFailedDownloadSourceId && configured.length > 1
+          ? [
+              ...configured.filter((source) => source.id !== lastFailedDownloadSourceId),
+              ...configured.filter((source) => source.id === lastFailedDownloadSourceId),
+            ]
+          : configured;
       const res = await checkUpdateWithFallback(
         (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
         { sources },
@@ -263,23 +271,16 @@ const appUpdate = createAppUpdateController(
     download: async (onProgress, signal) => {
       try {
         await downloadUpdate(onProgress, { signal });
+        lastFailedDownloadSourceId = null;
       } catch (err) {
-        if ((err instanceof Error && err.name === "AbortError") || isSignatureVerificationError(err)) {
-          throw err;
+        if (
+          activeUpdateSource &&
+          !(err instanceof Error && err.name === "AbortError") &&
+          !isSignatureVerificationError(err)
+        ) {
+          lastFailedDownloadSourceId = activeUpdateSource.id;
         }
-        const sources = resolveOrderedUpdaterSources(configuredUpdaterConfig());
-        const currentIndex = activeUpdateSource
-          ? sources.findIndex((source) => source.id === activeUpdateSource?.id)
-          : -1;
-        const fallbacks = currentIndex >= 0 ? sources.slice(currentIndex + 1) : [];
-        if (fallbacks.length === 0) throw err;
-        const fallback = await checkUpdateWithFallback(
-          (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
-          { sources: fallbacks },
-        );
-        if (!fallback.update) throw err;
-        activeUpdateSource = fallback.source;
-        await downloadUpdate(onProgress, { signal });
+        throw err;
       }
     },
     installAndRestart: async () => {
