@@ -32,7 +32,7 @@ function KeyCap(props: { label: string; tone?: KeyTone }) {
   return (
     <View
       style={{ borderCurve: "continuous" }}
-      class={`h-5 min-w-5 shrink-0 items-center justify-center rounded-[6px] border px-1 ${props.tone === "primary-fg" ? "border-primary-foreground/45" : "border-foreground/30"}`}
+      class={`h-5 min-w-5 shrink-0 items-center justify-center rounded-[6px] px-1 ${props.tone === "primary-fg" ? "bg-primary-foreground/25" : "bg-foreground/[0.1]"}`}
     >
       <KeyGlyph label={props.label} tone={props.tone} />
     </View>
