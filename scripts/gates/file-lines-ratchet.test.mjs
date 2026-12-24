@@ -43,28 +43,36 @@ describe('file-lines-ratchet', () => {
     assert.match(res.stderr, /apps\/server\/src\/big\.ts: 11 lines > ceiling 10 \(\+1\)/);
   });
 
-  it('fails with exit 1 when a brand-new unbaselined production file exceeds 600 lines', () => {
-    const repo = tempRepo({ 'apps/server/src/huge.ts': lines(601) }, {});
+  it('warns without failing for files between 601 and 800 lines', () => {
+    const repo = tempRepo({ 'apps/server/src/mid.ts': lines(650) }, {});
+    const res = run(['--root', repo]);
+    assert.equal(res.status, 0);
+    assert.match(res.stdout, /WARN: 1 file\(s\) between 601-800 lines/);
+    assert.match(res.stdout, /apps\/server\/src\/mid\.ts: 650 lines/);
+  });
+
+  it('fails with exit 1 when a brand-new unbaselined production file exceeds 800 lines', () => {
+    const repo = tempRepo({ 'apps/server/src/huge.ts': lines(801) }, {});
     const res = run(['--root', repo]);
     assert.equal(res.status, 1);
-    assert.match(res.stderr, /apps\/server\/src\/huge\.ts: 601 lines > ceiling 600 \(\+1\)/);
+    assert.match(res.stderr, /apps\/server\/src\/huge\.ts: 801 lines > ceiling 800 \(\+1\)/);
   });
 
   it('passes at the ceiling and when the file shrinks, and --update-baseline lowers the ceiling', () => {
     const repo = tempRepo(
-      { 'apps/server/src/big.ts': lines(605) },
-      { 'apps/server/src/big.ts': 610 },
+      { 'apps/server/src/big.ts': lines(805) },
+      { 'apps/server/src/big.ts': 810 },
     );
     const shrunk = run(['--root', repo]);
     assert.equal(shrunk.status, 0);
-    assert.match(shrunk.stdout, /shrank \(605\/610\)/);
+    assert.match(shrunk.stdout, /shrank \(805\/810\)/);
 
     assert.equal(run(['--root', repo, '--update-baseline']).status, 0);
     const baseline = JSON.parse(
       readFileSync(join(repo, 'scripts/gates/file-lines-baseline.json'), 'utf8'),
     );
-    assert.deepEqual(baseline, { 'apps/server/src/big.ts': 605 });
-    writeFileSync(join(repo, 'apps/server/src/big.ts'), lines(606), 'utf8');
+    assert.deepEqual(baseline, { 'apps/server/src/big.ts': 805 });
+    writeFileSync(join(repo, 'apps/server/src/big.ts'), lines(806), 'utf8');
     assert.equal(run(['--root', repo]).status, 1);
   });
 

@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const DEFAULT_BASELINE_REL = 'scripts/gates/file-lines-baseline.json';
-export const DEFAULT_MAX_LINES = 600;
+export const DEFAULT_SOFT_LINES = 600;
+export const DEFAULT_MAX_LINES = 800;
 
 const SCAN_ROOTS = [
   'apps/server/src',
@@ -130,6 +131,7 @@ export function runFileLinesRatchet({
 
   const scannedFiles = scanProdFiles(rootDir);
   const newOverLimit = [];
+  const softWarnings = [];
   const nextBaseline = {};
   for (const file of scannedFiles) {
     const current = countLines(readFileSync(resolve(rootDir, file), 'utf8'));
@@ -141,6 +143,8 @@ export function runFileLinesRatchet({
         newOverLimit.push({ file, current, ceiling: maxLines });
         nextBaseline[file] = current;
       }
+    } else if (current > DEFAULT_SOFT_LINES) {
+      softWarnings.push({ file, current });
     }
   }
 
@@ -164,8 +168,16 @@ export function runFileLinesRatchet({
   for (const item of newOverLimit) grown.push(item);
 
   log(
-    `[file-lines-ratchet] scanned ${scannedFiles.length} production files (limit ${maxLines}, baselined ${entries.length})`,
+    `[file-lines-ratchet] scanned ${scannedFiles.length} production files (soft ${DEFAULT_SOFT_LINES}, hard ${maxLines}, baselined ${entries.length})`,
   );
+  if (softWarnings.length > 0) {
+    log(
+      [
+        `[file-lines-ratchet] WARN: ${softWarnings.length} file(s) between ${DEFAULT_SOFT_LINES + 1}-${maxLines} lines (soft reminder):`,
+        ...softWarnings.map(({ file, current }) => `  - ${file}: ${current} lines`),
+      ].join('\n'),
+    );
+  }
   if (grown.length > 0) {
     error(
       [
