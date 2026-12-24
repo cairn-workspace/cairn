@@ -3,6 +3,7 @@ import {
   machine,
   mcpConnector,
   oarSessionFollowup,
+  PENDING_FOLLOWUP_STATES,
   project,
   routingRule,
   session,
@@ -15,8 +16,6 @@ import { stdioConnectorStatus } from '../integrations/mcp-servers.js';
 import { includingArchived } from '../tasks/active-records.js';
 import type { MachineDeps } from './machine-deps.js';
 import { markOffline } from './machines.js';
-
-const PENDING_FOLLOWUP_STATES = ['queued_offline', 'relayed', 'resuming'] as const;
 
 export function deleteMachineRecord(
   db: MachineDeps['db'],

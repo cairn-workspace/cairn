@@ -256,8 +256,18 @@ export function steerQueuedCoordinatorTurns(
   db: Db,
   threadId: string,
   runningStepId: string,
+  chosen?: { messageId: string; how: 'steer' | 'interrupt' },
 ): number {
   return db.transaction(() => {
+    const waitsItsTurn = (owners: readonly string[]) =>
+      db
+        .select({ id: chiefMessage.id })
+        .from(chiefMessage)
+        .where(and(inArray(chiefMessage.id, [...owners]), eq(chiefMessage.delivery, 'queue')))
+        .limit(1)
+        .get() !== undefined;
+    const isChosen = (owners: readonly string[]) =>
+      chosen !== undefined && owners.includes(chosen.messageId);
     const queued = db
       .select()
       .from(coordinatorInput)
@@ -274,7 +284,8 @@ export function steerQueuedCoordinatorTurns(
         (row) =>
           row.stepId !== runningStepId &&
           (row.ownerMessageIds?.length ?? 0) > 0 &&
-          !(row.content ?? '').startsWith(WAKE_PROMPT_PREFIX),
+          !(row.content ?? '').startsWith(WAKE_PROMPT_PREFIX) &&
+          (isChosen(row.ownerMessageIds ?? []) || !waitsItsTurn(row.ownerMessageIds ?? [])),
       );
     for (const row of queued) {
       db.update(coordinatorInput)
@@ -290,7 +301,7 @@ export function steerQueuedCoordinatorTurns(
       const owners = row.ownerMessageIds ?? [];
       if (owners.length > 0)
         db.update(chiefMessage)
-          .set({ delivery: 'steer' })
+          .set({ delivery: isChosen(owners) ? (chosen?.how ?? 'steer') : 'steer' })
           .where(inArray(chiefMessage.id, owners))
           .run();
     }

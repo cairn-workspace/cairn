@@ -8,7 +8,7 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   chief,
@@ -19,7 +19,10 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
-import { chiefPendingMessages } from '../src/services/coordinator/coordinator-turns.js';
+import {
+  chiefPendingMessages,
+  steerChiefMessage,
+} from '../src/services/coordinator/coordinator-turns.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import {
   createCoordinatorLifecycleStore,
@@ -58,6 +61,10 @@ function createControlledRuntime(opts: {
     emit: (event: RawEvent) => void,
     controls: { sessionId: string; seq: () => number },
   ) => Promise<DeliverResult> | DeliverResult;
+  readonly steerable?: {
+    isRunning: () => boolean;
+    onAbort: (emit: (event: RawEvent) => void) => void;
+  };
 }): Runtime {
   return {
     async installation() {
@@ -90,6 +97,21 @@ function createControlledRuntime(opts: {
           return Promise.resolve({ landed: 'steered' } as DeliverResult);
         },
         async dispose() {},
+        ...(opts.steerable !== undefined
+          ? {
+              steer: async () => ACCEPTED_OUTCOME,
+              records: () => [],
+              status: () => ({
+                value: opts.steerable?.isRunning()
+                  ? { kind: 'running', sinceSeq: 0 }
+                  : { kind: 'idle' },
+              }),
+              abort: async () => {
+                opts.steerable?.onAbort(emit);
+                return ACCEPTED_OUTCOME;
+              },
+            }
+          : {}),
       };
     },
   } as unknown as Runtime;
@@ -588,5 +610,180 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
     expect(promptCount).toBe(2);
     expect(result.status).toBe('completed');
     expect(result.assistantText).toContain('用户新追问');
+  });
+
+  describe('a message sent while the Coordinator is writing', () => {
+    function writingCoordinator(name: string) {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => s.dispose());
+      const threadId = seedThread(s, name);
+      const log: string[] = [];
+      let running = false;
+      let seq = 0;
+      let write: (events: readonly unknown[]) => void = () => {};
+      const runtime = createControlledRuntime({
+        onPrompt: (input, emit, { sessionId }) => {
+          running = true;
+          write = (events) =>
+            emit({
+              kind: 'frame',
+              seq: seq++,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              body: { type: 'assistant', native: {}, events },
+            } as unknown as RawEvent);
+          log.push(input.includes('count the stairs') ? 'prompt:count' : 'prompt:next');
+          return ACCEPTED_OUTCOME;
+        },
+        onDeliver: (input) => {
+          log.push(`${running ? 'steer' : 'next turn'}:${input}`);
+          running = true;
+          return {
+            landed: 'prompted',
+            inputId: 'in-1',
+            result: { kind: 'accepted' },
+          } as DeliverResult;
+        },
+        steerable: {
+          isRunning: () => running,
+          onAbort: () => {
+            log.push('abort');
+            running = false;
+            write([{ kind: 'turn_ended', outcome: { kind: 'aborted' } }]);
+          },
+        },
+      });
+      const deps = {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        convHub: s.convHub,
+        user: s.user,
+      };
+      const coordinator = startCoordinator({
+        machine: {
+          ...deps,
+          box: s.secretBox,
+          vapidKeys: s.vapidKeys,
+          reposDir: s.reposDir,
+          workspacesDir: s.workspacesDir,
+          attachmentsDir: s.attachmentsDir,
+          skillsDir: s.skillsDir,
+          dataDir: s.dataDir,
+          githubFetch: s.ctx.githubFetch,
+        },
+        storageDir: join(s.dataDir, 'coordinator'),
+        logger: { info: () => {}, warn: () => {}, error: () => {} },
+        oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
+        tickMs: 60_000,
+      });
+      setCoordinatorSignal((id, kind) =>
+        kind === 'steer' ? coordinator.signalSteer(id) : coordinator.signalStop(id),
+      );
+      disposables.push(() => coordinator.close());
+      const say = (content: string, arrival?: 'interrupt' | 'queue') => {
+        const sent = sendChiefMessageFromComposer(deps, s.team.id, {
+          threadId,
+          content,
+          ...(arrival !== undefined ? { arrival } : {}),
+        });
+        coordinator.wake(threadId);
+        return sent.result.message.id;
+      };
+      const finish = (text: string) => {
+        running = false;
+        write([
+          { kind: 'text_delta', text },
+          { kind: 'turn_ended', outcome: { kind: 'completed' } },
+        ]);
+      };
+      return {
+        s,
+        deps,
+        threadId,
+        log,
+        coordinator,
+        say,
+        finish,
+        type: (text: string) => write([{ kind: 'text_delta', text }]),
+        replies: () =>
+          s.db
+            .select()
+            .from(chiefMessage)
+            .where(eq(chiefMessage.threadId, threadId))
+            .all()
+            .filter((row) => row.role === 'assistant')
+            .map((row) => extractText(row.content)),
+      };
+    }
+
+    test('interrupting cuts the answer, keeps what was written and answers the new message', async () => {
+      const c = writingCoordinator('chief-interrupt-writing');
+      c.say('count the stairs');
+      await waitFor(() => c.log.length === 1);
+      c.type('He went down, counting ninety-one and');
+
+      c.say('make the keeper a cat', 'interrupt');
+      await waitFor(() => c.log.length === 3);
+      c.finish('The cat went down.');
+      await c.coordinator.idle();
+
+      expect(c.log).toEqual(['prompt:count', 'abort', 'next turn:make the keeper a cat']);
+      expect(c.replies()).toEqual(['He went down, counting ninety-one and', 'The cat went down.']);
+      expect(
+        c.s.db
+          .select()
+          .from(chiefMessage)
+          .where(eq(chiefMessage.threadId, c.threadId))
+          .all()
+          .some((row) => row.id.startsWith('chief-stop-')),
+      ).toBe(false);
+    });
+
+    test('a queued message waits for the answer to end', async () => {
+      const c = writingCoordinator('chief-queue-writing');
+      c.say('count the stairs');
+      await waitFor(() => c.log.length === 1);
+      const queued = c.say('then the attic', 'queue');
+      expect(chiefPendingMessages(c.s.db, c.threadId)).toEqual([
+        { messageId: queued, state: 'queued' },
+      ]);
+      c.finish('Ninety-two stairs.');
+      await waitFor(() => c.log.length === 2);
+      c.finish('The attic is empty.');
+      await c.coordinator.idle();
+      expect(c.log).toEqual(['prompt:count', 'prompt:next']);
+      expect(c.replies()).toEqual(['Ninety-two stairs.', 'The attic is empty.']);
+      expect(
+        c.s.db
+          .select()
+          .from(chiefMessage)
+          .where(eq(chiefMessage.threadId, c.threadId))
+          .orderBy(asc(chiefMessage.createdAt))
+          .all()
+          .filter((row) => row.role === 'user' || row.role === 'assistant')
+          .map((row) => extractText(row.content)),
+      ).toEqual([
+        'count the stairs',
+        'Ninety-two stairs.',
+        'then the attic',
+        'The attic is empty.',
+      ]);
+    });
+
+    test('sending one queued message now leaves the other queued', async () => {
+      const c = writingCoordinator('chief-send-now');
+      c.say('count the stairs');
+      await waitFor(() => c.log.length === 1);
+      const first = c.say('then the attic', 'queue');
+      const second = c.say('then the cellar', 'queue');
+      steerChiefMessage(c.deps, c.s.team.id, c.threadId, second, 'interrupt');
+      await waitFor(() => c.log.length === 3);
+      expect(c.log).toEqual(['prompt:count', 'abort', 'next turn:then the cellar']);
+      expect(chiefPendingMessages(c.s.db, c.threadId)).toEqual([
+        { messageId: first, state: 'queued' },
+      ]);
+    });
   });
 });
