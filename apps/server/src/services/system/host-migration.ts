@@ -436,12 +436,20 @@ function bumpNonTerminalSessionRunEpoch(sqlite: SqliteDb): void {
     .run(...terminal);
 }
 
+function warnHostMigrationError(context: string, err: unknown, ignoreNoSuchColumn = false): void {
+  const detail = err instanceof Error ? err.message : String(err);
+  if (ignoreNoSuchColumn && detail.includes('no such column')) return;
+  console.warn(`[host-migration] ${context}: ${detail}`);
+}
+
 function stripMachinesInStaged(sqlite: SqliteDb): void {
   if (hasTable(sqlite, 'machine')) sqlite.exec('DELETE FROM machine');
   if (hasTable(sqlite, 'team')) {
     try {
       sqlite.exec('UPDATE team SET defaultMachineId = NULL WHERE defaultMachineId IS NOT NULL');
-    } catch {}
+    } catch (err) {
+      warnHostMigrationError('clear team.defaultMachineId in staged DB failed', err, true);
+    }
   }
   for (const tbl of [
     'machine_enrollment',
@@ -621,16 +629,22 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
     } catch (err) {
       try {
         live.exec('ROLLBACK');
-      } catch {}
+      } catch (rollbackErr) {
+        warnHostMigrationError('live DB rollback failed', rollbackErr);
+      }
       throw err;
     }
   } finally {
     try {
       live.pragma(`foreign_keys = ${prevFk ? 'ON' : 'OFF'}`);
-    } catch {}
+    } catch (err) {
+      warnHostMigrationError('restore live DB foreign_keys pragma failed', err);
+    }
     try {
       live.exec('DETACH DATABASE migrated');
-    } catch {}
+    } catch (err) {
+      warnHostMigrationError('detach migrated DB failed', err);
+    }
   }
 }
 
@@ -695,7 +709,9 @@ export async function importHostMigrationBundle(
       } catch (err) {
         try {
           staged.exec('ROLLBACK');
-        } catch {}
+        } catch (rollbackErr) {
+          warnHostMigrationError('staged DB rollback failed', rollbackErr);
+        }
         throw err;
       }
       staged.pragma('foreign_keys = ON');
@@ -846,7 +862,9 @@ export async function moveHostMigration(
           `${JSON.stringify(machineJson, null, 2)}\n`,
           { mode: 0o600 },
         );
-      } catch {}
+      } catch (err) {
+        warnHostMigrationError('write remote runner credentials failed', err);
+      }
     }
 
     return { moved: true, counts, ...(runner ? { runner } : {}) };

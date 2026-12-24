@@ -51,6 +51,14 @@ function command(file: string, args: string[], deadline: number, input?: Buffer)
   });
 }
 
+function warnSystemAvatarError(context: string, err: unknown, ignoreMissing = false): void {
+  const code =
+    err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : undefined;
+  if (ignoreMissing && (code === 'ENOENT' || code === 'ENOTDIR')) return;
+  const detail = err instanceof Error ? err.message : String(err);
+  console.warn(`[system-avatar] ${context}: ${detail}`);
+}
+
 function* avatarSources(): Generator<string | Buffer> {
   const account = userInfo();
   if (!account.username || /[/\\\0]/.test(account.username)) return;
@@ -78,7 +86,9 @@ function* avatarSources(): Generator<string | Buffer> {
             .trim();
           if (attribute === 'JPEGPhoto') yield Buffer.from(raw, 'base64');
           else if (isAbsolute(raw)) yield raw;
-        } catch {}
+        } catch (err) {
+          warnSystemAvatarError(`read macOS avatar attribute (${attribute}) failed`, err);
+        }
       }
       return;
     case 'win32': {
@@ -167,7 +177,9 @@ export async function fillSystemAvatar(owner: { avatarUrl: string | null }): Pro
           owner.avatarUrl = result;
           return;
         }
-      } catch {}
+      } catch (err) {
+        warnSystemAvatarError('read avatar candidate failed', err, true);
+      }
     }
   } catch {
     return;
