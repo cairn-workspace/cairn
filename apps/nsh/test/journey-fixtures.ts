@@ -2,6 +2,7 @@ import { open as openEntry } from "nsh/test";
 import { STORAGE_KEYS } from "../src/lib/storage-keys";
 
 type OpenOptions = NonNullable<Parameters<typeof openEntry>[1]>;
+type NetworkMap = Exclude<NonNullable<OpenOptions["network"]>, (...args: never[]) => unknown>;
 
 export const DEFAULT_JOURNEY_HOST = {
   url: "https://cairn.test",
@@ -21,7 +22,7 @@ export const DEFAULT_JOURNEY_BOOTSTRAP = {
 export interface JourneyOptions extends Omit<OpenOptions, "storage" | "network"> {
   entry?: string;
   storage?: Record<string, string>;
-  network?: OpenOptions["network"];
+  network?: NetworkMap;
   bootstrap?: Record<string, unknown>;
 }
 
@@ -30,7 +31,7 @@ export interface UpgradeJourneyOptions extends JourneyOptions {
   updatedMeta?: { version: string; notes: string };
 }
 
-function defaultNetwork(bootstrap?: Record<string, unknown>): NonNullable<OpenOptions["network"]> {
+function defaultNetwork(bootstrap?: Record<string, unknown>): NetworkMap {
   return {
     "GET *api/bootstrap": { status: 200, body: bootstrap ?? DEFAULT_JOURNEY_BOOTSTRAP },
     "GET *api/conversations/*": { status: 200, body: { messages: [] } },
