@@ -82,7 +82,7 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
     width: opts.width ?? 1280,
     height: opts.height ?? 820,
     storage: { "cairn.onboarded.v1": "1" },
-    modules: { os: { homedir: () => "/nobody" }, process: { run: async () => ({ code: 0, stdout: "desk-mini.local\n", stderr: "" }) } },
+    modules: { process: { run: (_: string, args: string[]) => (args.includes("hostname") ? { code: 0, stdout: "desk-mini.local\n", stderr: "" } : { code: 1, stdout: "{}", stderr: "" }) } },
     network: {
       "GET *api/bootstrap": {
         status: 200,

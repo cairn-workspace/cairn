@@ -22,8 +22,7 @@ export async function resolveLocalMachineId(
   if (machines.length === 0) return null;
 
   if (homeDir && readText) {
-    const cleanHome = homeDir.replace(/\/+$/, "");
-    const raw = await readText(`${cleanHome}/.cairn/machine.json`).catch(() => null);
+    const raw = await readText(`${homeDir}/.cairn/machine.json`).catch(() => null);
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as { machineId?: unknown };
