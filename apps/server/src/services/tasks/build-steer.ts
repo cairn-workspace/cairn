@@ -317,7 +317,12 @@ async function relayLiveOarSteer(
             texts: [drainFollowup.grantText],
             verify: true,
           });
-        } catch {}
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          console.warn(
+            `[build-steer] grant worker attachments failed for session ${drainFollowup.sessionId}: ${detail}`,
+          );
+        }
       }
       await drainOarSessionFollowups(dispatchDeps, drainFollowup.sessionId, {
         reopenTodo: drainFollowup.reopenTodo,

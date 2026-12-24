@@ -52,7 +52,16 @@ export function listDir(dir: string | undefined): FsListResult {
     } else if (entry.isSymbolicLink()) {
       try {
         if (statSync(join(real, entry.name)).isDirectory()) names.push(entry.name);
-      } catch {}
+      } catch (err) {
+        const code =
+          err instanceof Error && 'code' in err && typeof err.code === 'string'
+            ? err.code
+            : undefined;
+        if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') {
+          const detail = err instanceof Error ? err.message : String(err);
+          console.warn(`[fs-list] stat symlink (${entry.name}) failed: ${detail}`);
+        }
+      }
     }
   }
   names.sort((a, b) => a.localeCompare(b));
