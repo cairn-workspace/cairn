@@ -94,7 +94,7 @@ function inputToStepRow(
   };
 }
 
-function liveChiefSteps(db: Db, threadId: string): StepRow[] {
+export function liveChiefSteps(db: Db, threadId: string): StepRow[] {
   return liveCoordinatorInputs(db, threadId).map(({ input, active, claimedAt }) =>
     inputToStepRow(input, active, claimedAt),
   );
@@ -284,6 +284,7 @@ export function steerChiefMessage(
   teamId: string,
   threadId: string,
   messageId: string,
+  how: 'steer' | 'interrupt',
 ): { steered: boolean } {
   const thread = requireThread(deps.db, teamId, threadId);
   requireWritableThread(deps.db, thread);
@@ -295,7 +296,7 @@ export function steerChiefMessage(
   if (waiting === undefined) return { steered: false };
   // A newly queued owner turn has to become a steer of the running turn before the
   // runtime's steer drain can see it; `pullCoordinatorInput` only admits `steer` rows.
-  steerQueuedCoordinatorTurns(deps.db, threadId, running.id);
+  steerQueuedCoordinatorTurns(deps.db, threadId, running.id, { messageId, how });
   signalCoordinator(threadId, 'steer');
   return { steered: true };
 }

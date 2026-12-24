@@ -42,7 +42,7 @@ export async function repairStrandedWorkerTodos(
         inArray(todo.phase, [...IN_PROGRESS_PHASES]),
         eq(session.kind, 'worker'),
         inArray(session.status, [...ENDED_OAR_SESSION_STATUSES]),
-        sql`NOT EXISTS (SELECT 1 FROM ${oarSessionFollowup} WHERE ${oarSessionFollowup.sessionId} = ${session.id} AND ${oarSessionFollowup.state} IN ('queued_offline', 'relayed', 'resuming'))`,
+        sql`NOT EXISTS (SELECT 1 FROM ${oarSessionFollowup} WHERE ${oarSessionFollowup.sessionId} = ${session.id} AND ${oarSessionFollowup.state} IN ('queued_offline', 'queued_turn', 'relayed', 'resuming'))`,
       ),
     )
     .all();

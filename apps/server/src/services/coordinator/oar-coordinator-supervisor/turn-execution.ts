@@ -398,7 +398,7 @@ export async function executeTurn(
             terminalError ??= `${event.outcome.failure}: ${event.outcome.reason}`;
           }
           resolveDone();
-        } else if (event.kind === 'input_dropped') {
+        } else if (event.kind === 'input_dropped' && interruptDeliveriesInFlight === 0) {
           terminalStatus ??= 'failed';
           terminalError ??= event.reason;
           resolveDone();
