@@ -28,6 +28,7 @@ import { noteQueued } from "./waiting-messages";
 import { hasEarlierMessages, MESSAGE_PAGE, readConversation } from "./message-history";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+import { spokenMessageId } from "../../lib/spoken-message";
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
@@ -1076,7 +1077,7 @@ export async function retryLastTurn() {
   }
 }
 
-export async function submitMessage(raw: string, arrival: MessageArrival = "interrupt"): Promise<boolean> {
+export async function submitMessage(raw: string, arrival: MessageArrival = "interrupt", spoken = false): Promise<boolean> {
   const content = messageWithAttachments(MAIN_COMPOSER, raw);
   if (!content) return false;
   const host = hostConfig();
@@ -1088,10 +1089,10 @@ export async function submitMessage(raw: string, arrival: MessageArrival = "inte
     const convId = currentConversationId();
     const teamId = bootstrapData()?.teamId;
     if (!teamId) return false;
-    const clientMessageId = newClientMessageId();
+    const clientMessageId = spoken ? spokenMessageId() : newClientMessageId();
     const localId = `local-${clientMessageId}`;
     const listed = arrival === "queue" && activeRun() ? noteQueued(clientMessageId) : null;
-    messages.update((prev) => [...prev, { id: localId, role: "user", content, createdAt: Date.now() }]);
+    messages.update((prev) => [...prev, { id: localId, clientMessageId, role: "user", content, createdAt: Date.now() }]);
     try {
       const message = { content, clientMessageId, arrival, projectId: v.kind === "project" ? v.projectId : null };
       if (convId) await sendConversationMessage(host, convId, message);

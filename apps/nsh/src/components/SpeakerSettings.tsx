@@ -21,12 +21,12 @@ import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-part
 
 const SAMPLE = "你好，我是 Cairn。改好了我就告诉你。";
 
-const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; keys: string; note: string; voices?: readonly string[]; example?: string }> = {
+const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; keys: string; note: string; voices?: readonly { id: string; label: string }[]; example?: string }> = {
   "fish-audio": {
     label: "Fish Audio",
     detail: "免费，限合理用量，需要密钥",
     keys: "https://fish.audio/app/api-keys",
-    note: "用的是免费模型，不会扣费",
+    note: "用的是免费模型，不会扣费。建密钥时要给它朗读（TTS）权限",
     example: "声音页面里的 ID",
   },
   gemini: {
@@ -34,7 +34,11 @@ const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; 
     detail: "有免费档，需要密钥，部分地区不能用",
     keys: "https://aistudio.google.com/apikey",
     note: "没有开通付费的项目才免费，免费时 Google 会用读的内容改进产品",
-    voices: ["Kore", "Leda", "Aoede", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"],
+    voices: [
+      { id: "zh-cn-techagent-1", label: "普通话女声" },
+      { id: "zh-cn-concierge-1", label: "普通话男声" },
+      ...["Kore", "Leda", "Aoede", "Zephyr", "Puck", "Charon", "Fenrir", "Orus"].map((name) => ({ id: name, label: name })),
+    ],
   },
 };
 
@@ -172,10 +176,10 @@ function KeySheet(props: { cloud: CloudVoice; onClose: () => void; onSaved: () =
                   testID="speaker-voice-select"
                   accessibilityLabel="声音"
                   look="field"
-                  value={voice() || "默认"}
+                  value={voices().find((one) => one.id === voice())?.label ?? "默认"}
                   items={() => [
                     { label: "默认", checked: !voice(), onSelect: () => voice.set("") },
-                    ...voices().map((name) => ({ label: name, checked: voice() === name, onSelect: () => voice.set(name) })),
+                    ...voices().map(({ id, label }) => ({ label, checked: voice() === id, onSelect: () => voice.set(id) })),
                   ]}
                 />
               )}
@@ -267,27 +271,13 @@ export function SpeakerSettings(props: { machine: CairnMachine | null }) {
           </View>
         </SettingsRow>
         <Each of={local()} key={(model) => model.id}>
-          {(model, index) => (
+          {(model) => (
             <SettingsRow
-              label={index() === 0 ? `${model().label}（推荐）` : model().label}
+              label={model().label}
               description={`下载后不联网 · 中文和英文 · ${formatBytes(model().sizeBytes)}`}
               problem={model().state === "failed" ? "下载失败" : undefined}
             >
               <View class="flex-row items-center gap-2">
-                <If when={model().state === "ready" && (model().voices?.length ?? 0) > 1}>
-                  <PopUpButton
-                    testID={`speaker-voice-${model().id}`}
-                    accessibilityLabel={`${model().label} 的声音`}
-                    value={(model().voices?.find((voice) => voice.id === voicePrefs().voices[localSpeaker(model())]) ?? model().voices?.[0])?.label ?? ""}
-                    items={() =>
-                      (model().voices ?? []).map((voice, at) => ({
-                        label: voice.label,
-                        checked: (voicePrefs().voices[localSpeaker(model())] ?? model().voices?.[0]?.id) === voice.id,
-                        onSelect: () => setVoice(localSpeaker(model()), at === 0 ? "" : voice.id),
-                      }))
-                    }
-                  />
-                </If>
                 <ModelDownload
                   machineId={props.machine!.id}
                   model={model()}

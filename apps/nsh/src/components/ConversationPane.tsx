@@ -111,6 +111,7 @@ import { createWaitingSecret, SecretJump } from "./WaitingSecret";
 import { StartPage, startLift } from "./StartPage";
 import { TaskGroup, ThreadReports } from "./TaskGroup";
 import { traceText } from "./WorkTrace";
+import { isSpokenId, spokenAnswers } from "../lib/spoken-message";
 
 let readLines: (() => ThreadLine[]) | undefined;
 
@@ -237,6 +238,10 @@ export function ConversationPane() {
     placeThreadReports(settledMessages(), (id) => coordinatorWork().before.has(id) || startedTasks().before.has(id)),
   );
   const shownRows = () => settledMessages().filter((m) => !reports().joined.has(m.id));
+  const answers = computed(() =>
+    spokenAnswers(shownRows(), (m) => ({ id: m.id, from: m.role === "user" || m.role === "assistant" ? m.role : null, spoken: isSpokenId(m.clientMessageId) })),
+  );
+  const answeringSpoken = () => isSpokenId(shownRows().findLast((m) => m.role === "user")?.clientMessageId);
   const queuedMessages = () => allMessages().filter(isQueued);
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
@@ -426,6 +431,7 @@ export function ConversationPane() {
                   latest={visibleMessages().at(-1)?.id === msg().id}
                   workState={(steps) => chiefWorkState(msg().id, steps)}
                   leadsOn={leadsOn(msg().id)}
+                  spoken={answers().has(msg().id)}
                   onSecretView={secret.onView}
                   onSwapModel={() => desk.pickingModel.set(true)}
                 />
@@ -451,7 +457,7 @@ export function ConversationPane() {
             </Arriving>
           </If>
           <If when={liveStreamText().length > 0}>
-            <LiveReply text={liveStreamText()} onTouch={follow.holdStill} />
+            <LiveReply spoken={answeringSpoken()} text={liveStreamText()} onTouch={follow.holdStill} />
           </If>
         </View>
       </If>
@@ -461,6 +467,7 @@ export function ConversationPane() {
           return {
             id: message.id,
             text,
+            spoken: isSpokenId(message.clientMessageId),
             sendNow: () => sendNow(message.id),
           };
         })}

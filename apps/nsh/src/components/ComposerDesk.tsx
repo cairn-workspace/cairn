@@ -27,7 +27,7 @@ interface DeskInput {
   draftScope: () => string;
   running: () => boolean;
   sending: () => boolean;
-  send: (text: string, arrival: MessageArrival) => Promise<boolean>;
+  send: (text: string, arrival: MessageArrival, spoken: boolean) => Promise<boolean>;
   stop: () => Promise<unknown>;
   said: () => readonly string[];
   reply: () => SpokenReply | null;
@@ -151,9 +151,9 @@ export function createComposerDesk(input: DeskInput) {
       return host && teamId ? { host, teamId } : null;
     },
     onUnspoken: (why) =>
-      showToast(why === "failed" ? traceText().voiceFailed : traceText().voiceUnspoken, {
+      showToast(why === "failed" ? traceText().voiceFailed : why === "stand-in" ? traceText().voiceStandIn : traceText().voiceUnspoken, {
         tone: "warn",
-        action: why === "failed" ? { label: "打开设置", testID: "voice-open-speaker", onPress: () => openSettings("voice") } : undefined,
+        action: why !== "no-voice" ? { label: "打开设置", testID: "voice-open-speaker", onPress: () => openSettings("voice") } : undefined,
       }),
   });
   createVoiceSounds({ talking: talk.active, hearing: () => voice.phase() === "listening" });
@@ -211,7 +211,7 @@ export function createComposerDesk(input: DeskInput) {
     input.onSend?.();
     leaving = { scope, words };
     editor.setText("");
-    const sent = await input.send(about ? quoted(about, words) : words, arrival);
+    const sent = await input.send(about ? quoted(about, words) : words, arrival, heard !== null && untracked(talk.active));
     leaving = null;
     const nothingNewTyped = !elsewhere() && !untracked(text);
     if (sent) {
@@ -271,7 +271,7 @@ export function createComposerDesk(input: DeskInput) {
     answer,
     sendDraft,
     contentGrew,
-    sendAbout: (about: Quote, words: string) => input.send(quoted(about, words), "interrupt"),
+    sendAbout: (about: Quote, words: string) => input.send(quoted(about, words), "interrupt", false),
     takeBack: (content: string) => {
       attachAgain(input.files, content);
       draft([...wordsSent([content]), untracked(text).trim()].filter(Boolean).join("\n\n"));

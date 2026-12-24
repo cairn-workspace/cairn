@@ -442,9 +442,8 @@ export function buildProgram(): Command {
   program
     .command(VOICE_WORKER_COMMAND, { hidden: true })
     .argument('<engine>')
-    .argument('<kind>')
     .argument('<model>')
-    .action((engine: string, kind: string, model: string) => runVoiceWorker(engine, kind, model));
+    .action((engine: string, model: string) => runVoiceWorker(engine, model));
 
   program
     .command(OUTSIDE_USAGE_COMMAND, { hidden: true })

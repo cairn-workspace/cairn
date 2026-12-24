@@ -161,7 +161,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "talk", title: "语音对话", given: "system-speech", after: "coordinator", enter: [{ press: "composer-talk-btn" }], shows: "talk-controls",
-    use: "Two-way voice. An empty message box shows `composer-talk-btn` where the send arrow is while there are words. A finished question goes after 0.6 s of quiet, an unfinished sentence waits 4 s; `talk-say` or ↩ sends at once. While it is read, words can be typed and sent too, and `talk-line` follows the voice. The answer is read out, by the system's own voice when the server has none, then it listens again. Speaking over the answer stops it on macOS, `talk-break-in` everywhere. `talk-mic` mutes without ending; while muted, holding it talks and letting go sends. `talk-end` or Esc ends it.",
+    use: "Two-way voice. An empty message box shows `composer-talk-btn` where the send arrow is while there are words. A finished question goes after 0.6 s of quiet, an unfinished sentence waits 4 s; `talk-say` or ↩ sends at once. While it is read, words can be typed and sent too, and `talk-line` follows the voice. What was said aloud and its answer start with `spoken-mark`. The answer is read out, by the downloaded voice when the chosen service does not answer and by the system's own voice when the server has none, then it listens again. Speaking over the answer stops it on macOS, `talk-break-in` everywhere. `talk-mic` mutes without ending; while muted, holding it talks and letting go sends. `talk-end` or Esc ends it.",
     code: ["src/lib/voice-conversation.ts", "src/lib/turn-end.ts", "src/lib/reply-speaker.ts", "src/lib/system-voice.ts", "src/components/VoiceControls.tsx"],
   },
   {

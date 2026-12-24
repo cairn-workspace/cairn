@@ -308,23 +308,27 @@ describe('voice two-way TTS backend', () => {
           return reply;
         },
       });
-    const audio = { type: 'audio', mime_type: 'audio/wav', data: 'UklGRg==' };
-    const steps = [{ type: 'user_input' }, { type: 'model_output', content: [audio] }];
+    const piece = (data: string) =>
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/l16; rate=24000; channels=1', data } }] } }] })}\r\n\r\n`;
     let body = '';
-    const spoken = await say(Response.json({ steps }), (init) => {
+    const spoken = await say(new Response(piece('AQI=') + piece('AwQ=')), (init) => {
       body = String(init?.body);
     });
-    expect(spoken).toEqual({ audio: Buffer.from('RIFF'), mimeType: 'audio/wav' });
+    expect(spoken.mimeType).toBe('audio/wav');
+    expect(spoken.audio.subarray(0, 4).toString()).toBe('RIFF');
+    expect(spoken.audio.readUInt32LE(24)).toBe(24_000);
+    expect([...spoken.audio.subarray(44)]).toEqual([1, 2, 3, 4]);
     expect(JSON.parse(body)).toMatchObject({
-      model: 'gemini-3.8-flash-lite-tts',
-      input: '改好了',
-      generation_config: { speech_config: [{ voice: 'Leda' }] },
+      contents: [{ parts: [{ text: '改好了' }] }],
+      generationConfig: {
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Leda' } } },
+      },
     });
     const refused = [{ error: { details: [{ reason: 'API_KEY_INVALID' }] } }];
     await expect(say(Response.json(refused, { status: 400 }))).rejects.toMatchObject({
       code: 'cloud_auth_failed',
     });
-    await expect(say(Response.json({ steps: [] }))).rejects.toMatchObject({
+    await expect(say(new Response('data: {}\n\n'))).rejects.toMatchObject({
       code: 'provider_error',
     });
   });
@@ -378,14 +382,14 @@ describe('voice two-way TTS backend', () => {
       const spoken = await s.app.request(`/api/teams/${s.team.id}/voice/speak`, {
         method: 'POST',
         headers: { authorization: 'Bearer owner-token', 'content-type': 'application/json' },
-        body: JSON.stringify({ text: '改好了。', localModelId: 'matcha-zh-en', voice: '0' }),
+        body: JSON.stringify({ text: '改好了。', localModelId: 'matcha-zh-en' }),
       });
       const events = parseSseEvents(await spoken.text());
       connection();
       expect(events.map((one) => one.event)).toEqual(['summary', 'audio', 'done']);
       expect(events[1]?.data).toMatchObject({ backend: 'local', mimeType: 'audio/wav' });
       expect(asked).toMatchObject([
-        { type: 'machine.voice.speak', modelId: 'matcha-zh-en', text: '改好了。', voice: '0' },
+        { type: 'machine.voice.speak', modelId: 'matcha-zh-en', text: '改好了。' },
       ]);
     } finally {
       s.dispose();

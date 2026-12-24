@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untracked, View } from "nsh";
-import { Button, Input, TextView, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
+import { Button, Input, TextView, type TextViewBlock, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
-import { Icon } from "../ui/icons";
+import { ComposerMark, Icon } from "../ui/icons";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
@@ -17,7 +17,7 @@ const matchStyles = () => ({
 });
 const BAR_PX = 36;
 const BAR_GAP_PX = 8;
-const views = new Map<string, TextViewRef>();
+const views = new Map<string, Pick<TextViewRef, "revealRange">>();
 let field: { focus(): void; selectAll(): void } | undefined;
 
 const hits = computed(() => (open() ? hitsIn(blocksOf()(), query()) : []));
@@ -90,37 +90,64 @@ function documentOf(text: string): TextViewDocument {
   return { blocks: [{ type: "paragraph", content }] };
 }
 
+const SPOKEN_MARK = { type: "custom" as const, name: "spoken" };
+
+function markFirstWords(blocks: readonly TextViewBlock[]): TextViewBlock[] {
+  const [first, ...rest] = blocks;
+  if (first?.type === "paragraph" || first?.type === "heading") return [{ ...first, content: [SPOKEN_MARK, ...first.content] }, ...rest];
+  if (first?.type === "list" && first.items[0]) {
+    const [item, ...items] = first.items;
+    return [{ ...first, items: [{ ...item, children: markFirstWords(item!.children) }, ...items] }, ...rest];
+  }
+  return [{ type: "paragraph", content: [SPOKEN_MARK] }, ...blocks];
+}
+
+const spokenDocument = (document: TextViewDocument): TextViewDocument => ({ ...document, blocks: markFirstWords(document.blocks) });
+
+function SpokenMark() {
+  return (
+    <View testID="spoken-mark" accessibilityLabel="语音" class="pr-1" style={{ transform: [{ translateY: 1.5 }] }}>
+      <ComposerMark name="talk" tone="muted" size={14} />
+    </View>
+  );
+}
+
 export function plainFindText(text: string): string {
   return TextView.plainText(documentOf(text));
 }
 
-export function FindableText(props: { findKey?: string; markdown?: string; plain?: string; class: string } & Omit<TextViewProps, "markdown" | "document" | "class">) {
+export function FindableText(props: { findKey?: string; markdown?: string; plain?: string; spoken?: boolean; class: string } & Omit<TextViewProps, "markdown" | "document" | "class">) {
   const own = () => hits().filter((hit) => hit.key === props.findKey);
   const at = () => {
     const hit = current();
     return hit?.key === props.findKey ? own().indexOf(hit) : null;
   };
+  const written = () => (props.plain === undefined ? TextView.parse(props.markdown ?? "", REPLY_MARKDOWN) : documentOf(props.plain));
+  const document = () => (props.spoken ? spokenDocument(written()) : props.plain === undefined ? undefined : written());
+  const before = () => (props.spoken ? TextView.plainText(spokenDocument(written())).length - TextView.plainText(written()).length : 0);
+  const shown = <T extends { start: number; end: number }>(hit: T): T => ({ ...hit, start: hit.start + before(), end: hit.end + before() });
   cleanup(() => {
     if (props.findKey) views.delete(props.findKey);
   });
   return (
     <View>
-      <If when={props.plain !== undefined && own().length === 0}>
+      <If when={props.plain !== undefined && own().length === 0 && !props.spoken}>
         <Text class={props.class}>{props.plain}</Text>
       </If>
-      <If when={props.plain === undefined || own().length > 0}>
+      <If when={props.plain === undefined || own().length > 0 || props.spoken}>
         <TextView
           ref={(view) => {
-            if (props.findKey) views.set(props.findKey, view);
+            if (props.findKey) views.set(props.findKey, { revealRange: (hit) => view.revealRange(shown(hit)) });
           }}
-          markdown={props.markdown}
-          document={props.plain === undefined ? undefined : documentOf(props.plain)}
+          markdown={props.spoken ? undefined : props.markdown}
+          document={document()}
+          renderCustom={props.spoken ? () => <SpokenMark /> : undefined}
           options={props.options}
           links={props.links}
           selectable={props.selectable}
           contextMenu={props.contextMenu}
           onContextMenuSelect={props.onContextMenuSelect}
-          searchMatches={own()}
+          searchMatches={own().map(shown)}
           currentSearchMatch={at()}
           styles={matchStyles()}
           class={props.class}

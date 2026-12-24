@@ -200,7 +200,6 @@ export async function* streamSpokenSummaryTts(
       machineId: localSel.runner.machineId,
       modelId: localSel.modelId,
       text: sentence,
-      ...(request.voice !== undefined ? { voice: request.voice } : {}),
       ...(request.speed !== undefined ? { speed: request.speed } : {}),
       ...(signal !== undefined ? { signal } : {}),
     });

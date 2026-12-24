@@ -66,12 +66,12 @@ test("a key given for Gemini is stored under its own name, with the voice, and t
   await app.waitFor("speaker-sheet");
   await app.type("speaker-key-input", "sk-test");
   await app.press("speaker-voice-select");
-  await app.chooseMenuItem("Leda");
+  await app.chooseMenuItem("普通话女声");
   await app.press("speaker-sheet-confirm");
   await app.waitFor("speaker-in-use-gemini");
   expect(stored).toEqual([{ name: "TTS_GEMINI_API_KEY", value: "sk-test", delivery: "plaintext" }]);
   expect(saved(app).speaker).toBe("gemini");
-  expect(saved(app).voices).toEqual({ gemini: "Leda" });
+  expect(saved(app).voices).toEqual({ gemini: "zh-cn-techagent-1" });
   await app.press("speaker-use-system");
   await app.waitFor("speaker-in-use-system");
   expect(saved(app).speaker).toBe("system");
@@ -141,22 +141,18 @@ test("a voice is downloaded onto the computer from settings, and reads once it i
   expect(app.shows("speaker-in-use-system")).toBe(true);
 });
 
-test("a downloaded voice is used without being chosen, and another one with its own sound can be", async () => {
+test("a downloaded voice is used without being chosen, and trying it asks for nothing else", async () => {
   const asked: unknown[] = [];
   const app = await start(
     { "POST *api/teams/team-demo/voice/speak": (request) => (asked.push(bodyOf(request)), SPOKEN) },
     {},
-    null,
+    { speaker: "local:matcha-zh-en" },
     [computer("ready")],
   );
   await app.waitFor("speaker-in-use-matcha-zh-en");
-  await app.press("speaker-voice-kokoro-zh-en");
-  await app.chooseMenuItem("男声 1");
-  await app.press("speaker-use-kokoro-zh-en");
-  await app.waitFor("speaker-in-use-kokoro-zh-en");
-  await app.press("speaker-try-kokoro-zh-en");
+  await app.press("speaker-try-matcha-zh-en");
   await app.waitUntil(() => asked.length === 1);
-  expect(asked).toMatchObject([{ localModelId: "kokoro-zh-en", voice: "58" }]);
+  expect(asked).toMatchObject([{ localModelId: "matcha-zh-en" }]);
   expect(Object.keys(asked[0] as object)).not.toContain("provider");
-  await app.waitUntil(() => app.shows("Kokoro 没有读出来，请重试"));
+  await app.waitUntil(() => app.shows("Matcha 没有读出来，请重试"));
 });

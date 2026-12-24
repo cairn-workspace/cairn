@@ -243,7 +243,7 @@ const COMPOSER_MARKS = {
   talk: { box: 16, path: "M1.75 6.6v2.8M4.875 4v8M8 1v14M11.125 4v8M14.25 6.6v2.8" },
 } as const;
 
-export function ComposerMark(props: { name: keyof typeof COMPOSER_MARKS; tone: BrandToneKey }) {
+export function ComposerMark(props: { name: keyof typeof COMPOSER_MARKS; tone: BrandToneKey; size?: number }) {
   const uri = () => {
     const { box, path } = COMPOSER_MARKS[props.name];
     const edge = 8 - box / 2;
@@ -251,7 +251,7 @@ export function ComposerMark(props: { name: keyof typeof COMPOSER_MARKS; tone: B
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${edge} ${edge} ${box} ${box}" fill="none"><path d="${path}" stroke="${resolveToneColor(props.tone)}" stroke-width="${(1.5 * box) / 16}" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     );
   };
-  return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
+  return <Mark src={uri()} style={{ width: props.size ?? 16, height: props.size ?? 16 }} />;
 }
 
 export function DocumentShape(props: { height: number; ext?: string }) {

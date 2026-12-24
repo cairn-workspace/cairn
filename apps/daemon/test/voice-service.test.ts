@@ -9,9 +9,9 @@ import { VOICE_MODELS, voiceEnginePackages } from '../src/voice/voice-models.js'
 import { createLocalVoiceService, type VoiceLibrary, wavOf } from '../src/voice/voice-service.js';
 
 const WORKER = `
-process.on('message', ({ id, text, sid }) => {
+process.on('message', ({ id, text }) => {
   if (text === 'crash' || text.includes('——')) process.exit(1);
-  const samples = text === 'silent' ? new Float32Array() : new Float32Array([0, 1, -2, sid / 100]);
+  const samples = text === 'silent' ? new Float32Array() : new Float32Array([0, 1, -2]);
   process.send({ id, samples, sampleRate: 16000 });
 });
 process.send({ id: 0 });
@@ -93,26 +93,13 @@ describe('voices kept on this computer', () => {
     });
   };
 
-  it('reads in the asked voice, in the first one when it is unknown, and recovers from a crash', async () => {
+  it('reads, and recovers from a crash', async () => {
     const voice = service();
-    const last = async (asked?: string) => {
-      const said = await voice.speak({
-        modelId: 'kokoro-zh-en',
-        text: '好',
-        ...(asked ? { voice: asked } : {}),
-      });
-      if (said.status !== 'spoken') throw new Error(said.error);
-      return Buffer.from(said.audioBase64, 'base64').readInt16LE(50);
-    };
-    expect(await last('58')).toBe(Math.round(0.58 * 32_767));
-    expect(await last('Kore')).toBe(Math.round(0.03 * 32_767));
-    expect(await voice.speak({ modelId: 'kokoro-zh-en', text: 'crash' })).toMatchObject({
-      status: 'failed',
-    });
-    expect(await last('58')).toBe(Math.round(0.58 * 32_767));
-    expect(await voice.speak({ modelId: 'kokoro-zh-en', text: 'silent' })).toMatchObject({
-      status: 'failed',
-    });
+    const say = (text: string) => voice.speak({ modelId: 'matcha-zh-en', text });
+    expect(await say('好')).toMatchObject({ status: 'spoken', mimeType: 'audio/wav' });
+    expect(await say('crash')).toMatchObject({ status: 'failed' });
+    expect(await say('好')).toMatchObject({ status: 'spoken' });
+    expect(await say('silent')).toMatchObject({ status: 'failed' });
     voice.dispose();
   });
 

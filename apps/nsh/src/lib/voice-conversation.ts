@@ -39,7 +39,7 @@ export function createVoiceConversation(input: {
   reply: () => SpokenReply | null;
   writing: () => string;
   host: () => { host: HostConfig; teamId: string } | null;
-  onUnspoken: (why: "no-voice" | "failed") => void;
+  onUnspoken: (why: "no-voice" | "failed" | "stand-in") => void;
 }) {
   const { voice } = input;
   const phase = signal<ConversationPhase>("off");
@@ -49,7 +49,13 @@ export function createVoiceConversation(input: {
   const queued = signal(false);
   const typing = signal(false);
   const spokenPart = signal<number | null>(null);
+  let toldStandIn = false;
   const speaker = createReplySpeaker({
+    onStandIn: () => {
+      if (toldStandIn) return;
+      toldStandIn = true;
+      input.onUnspoken("stand-in");
+    },
     onSentence: (sentence) => {
       spokenPart.set(null);
       caption.set(sentence);

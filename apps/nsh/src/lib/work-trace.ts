@@ -13,6 +13,7 @@ import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { type QuestionCard, questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
 import { threadReportOf } from "./thread-reports";
+import { isSpokenId } from "./spoken-message";
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
@@ -75,6 +76,7 @@ export interface TraceItem {
   tokenUsage?: StepTokenUsage;
   steps?: WorkStep[];
   at?: number;
+  spoken?: boolean;
   state?: "active" | "stopped" | "failed";
 }
 export function obj(x: unknown): Data {
@@ -645,6 +647,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         kind: rec.kind,
         title: str(p.title),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
+        ...(rec.kind === "user" && isSpokenId(p.clientMessageId) ? { spoken: true } : {}),
       });
     }
   }

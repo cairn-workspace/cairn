@@ -48,6 +48,7 @@ import { TaskAutoContinue } from "./TaskAutoContinue";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { CheckoutRow, TaskOrigin } from "./TaskOrigin";
 import { helperState, TraceReconnecting, traceText } from "./WorkTrace";
+import { isSpokenId, spokenAnswers } from "../lib/spoken-message";
 
 function TaskThreadHelperTrace(props: { todoId: string }) {
   const h = () => taskThreadOf(props.todoId).helperView;
@@ -210,6 +211,7 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
   const thread = () => taskThreadOf(todoId);
   const rows = computed(() => groupOarRecords(thread().records, phaseTone(props.todo.phase) === "running"));
   const opening = () => ((thread().records[0]?.globalSeq ?? 1) > 1 ? undefined : rows().find((row) => row.kind === "user")?.key);
+  const answers = computed(() => spokenAnswers(rows(), (row) => ({ id: row.key, from: row.kind === "user" || row.kind === "assistant" ? row.kind : null, spoken: row.spoken })));
   const livePage = computed(() => newestLivePage(rows().flatMap((row) => (row.kind === "assistant" ? [row.text] : []))));
   const inlineImagesAfter = (index: number) => {
     const next = rows()[index + 1];
@@ -253,6 +255,7 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
               livePageId={livePage()}
               dedupImageNames={inlineImagesAfter(index())}
               tokenUsage={tokensBefore(index())}
+              spoken={answers().has(row().key)}
             />
             <If when={row().key === opening() ? checkoutBranch(thread().records) : ""}>{(branch) => <CheckoutRow branch={branch()} />}</If>
           </>
@@ -261,7 +264,7 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
       <Each of={sentTaskInputs(todoId)} key={(input) => input.id}>
         {(input) => (
           <View class="items-end">
-            <UserBubble text={input().text} />
+            <UserBubble text={input().text} spoken={isSpokenId(input().id)} />
           </View>
         )}
       </Each>
@@ -277,6 +280,7 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
       <QueuedMessages
         messages={queuedTaskInputs(todoId).map((input) => ({
           ...input,
+          spoken: isSpokenId(input.id),
           sendNow: () => sendQueuedTaskInputNow(todoId, input),
         }))}
       />
@@ -343,7 +347,7 @@ export function TaskThreadTab(props: { todoId: string }) {
     draftScope: () => `todo:${todoId}`,
     running,
     sending: () => thread().sending,
-    send: (text, arrival) => sendTaskThreadMessage(todoId, text, arrival),
+    send: (text, arrival, spoken) => sendTaskThreadMessage(todoId, text, arrival, spoken),
     stop: async () => {
       const waiting = queuedTaskInputs(todoId);
       if (await stopTaskThreadRun(todoId)) for (const input of waiting.reverse()) desk.takeBack(input.text);

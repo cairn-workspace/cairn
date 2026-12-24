@@ -574,7 +574,7 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; origin?: JSX.Element; onSendQueued?: () => Promise<unknown> }) {
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; origin?: JSX.Element; spoken?: boolean; onSendQueued?: () => Promise<unknown> }) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -602,7 +602,7 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
-            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class="text-read leading-[21px] text-bubble-user-foreground/85" />
+            <FindableText findKey={props.findKey} spoken={props.spoken} plain={wordsOf(quoted().body)} class="text-read leading-[21px] text-bubble-user-foreground/85" />
           </If>
         </View>
       </If>

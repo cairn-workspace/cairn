@@ -12,9 +12,10 @@ const SPOKEN = events([
 const NO_VOICE = events([{ type: "error", code: "no_tts_backend", message: "none", fallback: "configure-cloud-byok" } as { type: string }]);
 
 async function start(speech: string | StubResponse, level = 0.9, more: { prefs?: Record<string, unknown>; native?: Record<string, {} | null> } = {}) {
-  let talk = [say("u1", "user", "先看看付款页", 1), say("a1", "assistant", "看完了。", 2)];
+  let talk: Record<string, unknown>[] = [say("u1", "user", "先看看付款页", 1), say("a1", "assistant", "看完了。", 2)];
   const sent: string[] = [];
   const spoken: string[] = [];
+  const requests: Record<string, unknown>[] = [];
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -32,20 +33,22 @@ async function start(speech: string | StubResponse, level = 0.9, more: { prefs?:
       "GET *api/conversations/*": () => ({ status: 200, body: { messages: talk, activeRun: null } }),
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "POST *conversations/c1/messages*": (req: StubRequest) => {
-        const { content } = JSON.parse(req.body || "{}") as { content: string };
+        const { content, clientMessageId } = JSON.parse(req.body || "{}") as { content: string; clientMessageId: string };
         sent.push(content);
         const at = 10 + sent.length * 2;
-        talk = [...talk, say(`u-${at}`, "user", content, at), say(`a-${at}`, "assistant", "周五之前能好，我先改付款页。", at + 1)];
+        talk = [...talk, { ...say(`u-${at}`, "user", content, at), clientMessageId }, say(`a-${at}`, "assistant", "周五之前能好，我先改付款页。", at + 1)];
         return { status: 200, body: { ok: true, messageId: `u-${at}` } };
       },
       "POST *voice/speak": (req: StubRequest) => {
-        spoken.push((JSON.parse(req.body || "{}") as { text: string }).text);
+        const asked = JSON.parse(req.body || "{}") as { text: string };
+        spoken.push(asked.text);
+        requests.push(asked);
         return typeof speech === "string" ? { status: 200, headers: { "content-type": "text/event-stream" }, body: speech } : speech;
       },
     },
   });
   await app.waitFor("看完了。");
-  return { app, sent, spoken };
+  return { app, sent, spoken, requests };
 }
 
 const hear = (app: Awaited<ReturnType<typeof start>>["app"], words: string) => app.fake("nsh-extra/speech", "hear", [words]);
@@ -257,4 +260,35 @@ test("Escape ends the conversation and drops the half sentence", async () => {
   await app.waitFor("composer-talk-btn");
   expect(app.value("composer-input")).toBe("");
   expect(sent.length).toBe(0);
+});
+
+test("what was said aloud, and its answer, carry the voice mark; what was typed does not", async () => {
+  const { app, sent } = await start(SPOKEN, 0.1);
+  expect(app.shows("spoken-mark")).toBe(false);
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await hear(app, "什么时候能好");
+  await app.waitUntil(() => sent.length === 1);
+  await app.waitUntil(() => app.count("spoken-mark") === 2);
+  await app.press("talk-end");
+  await app.waitFor("composer-talk-btn");
+  await app.type("composer-input", "好的");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => sent.length === 2 && app.shows("好的"));
+  await app.wait(300);
+  expect(app.count("spoken-mark")).toBe(2);
+});
+
+test("a chosen service that does not answer is stood in for by the downloaded voice, and says so once", async () => {
+  const standIn = events([
+    { type: "audio", chunkIndex: 0, totalChunks: 1, sentence: "周五之前能好。", mimeType: "audio/wav", audioBase64: "AAAA", backend: "local", provider: "matcha-zh-en" } as { type: string },
+    { type: "done", totalChunks: 1, fallbackUsed: true } as { type: string },
+  ]);
+  const { app, requests } = await start(standIn, 0.1, { prefs: { speaker: "gemini" } });
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await hear(app, "什么时候能好");
+  await app.waitUntil(() => app.shows("选的声音没有读出来，先用本地声音读"));
+  expect(requests).toMatchObject([{ provider: "gemini", allowLocalFallback: true }]);
+  await app.waitUntil(() => playedFiles(app, "open").length === 1);
 });

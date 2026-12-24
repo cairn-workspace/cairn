@@ -1,11 +1,8 @@
-import type { MachineTtsModel } from '@cairn/shared';
 import type { LibraryModel } from '../transcribe/speech-library.js';
 import { npmPackage, type SpeechEnginePackage } from '../transcribe/speech-models.js';
 
 export interface VoiceModel extends LibraryModel {
   readonly label: string;
-  readonly voices: NonNullable<MachineTtsModel['voices']>;
-  readonly kind: 'matcha' | 'kokoro';
 }
 
 const RELEASES = 'https://github.com/k2-fsa/sherpa-onnx/releases/download';
@@ -20,9 +17,7 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
   {
     id: 'matcha-zh-en',
     label: 'Matcha',
-    kind: 'matcha',
     sizeBytes: 132_916_686,
-    voices: [{ id: '0', label: '温柔女声' }],
     file: 'matcha-icefall-zh-en',
     download: pinned(
       'tts-models/matcha-icefall-zh-en.tar.bz2',
@@ -37,26 +32,6 @@ export const VOICE_MODELS: readonly VoiceModel[] = [
         ),
       },
     ],
-  },
-  {
-    id: 'kokoro-zh-en',
-    label: 'Kokoro',
-    kind: 'kokoro',
-    sizeBytes: 364_855_331,
-    voices: [
-      { id: '3', label: '女声 1' },
-      { id: '20', label: '女声 2' },
-      { id: '40', label: '女声 3' },
-      { id: '58', label: '男声 1' },
-      { id: '70', label: '男声 2' },
-      { id: '90', label: '男声 3' },
-    ],
-    file: 'kokoro-multi-lang-v1_1',
-    download: pinned(
-      'tts-models/kokoro-multi-lang-v1_1.tar.bz2',
-      'b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed',
-    ),
-    unpackWith: [],
   },
 ];
 

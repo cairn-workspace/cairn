@@ -22,26 +22,56 @@ export const CLOUD_TTS_PROVIDER_SPECS: Record<VoiceCloudTtsProvider, CloudTtsPro
     envKey: 'TTS_GEMINI_API_KEY',
     defaultModel: 'gemini-3.8-flash-lite-tts',
     defaultVoice: 'Kore',
-    endpoint: 'https://generativelanguage.googleapis.com/v1beta/interactions',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
   },
 };
 
-const geminiReplySchema = z.object({
-  steps: z.array(
+const geminiPieceSchema = z.object({
+  candidates: z.array(
     z.object({
-      type: z.string(),
-      content: z
-        .array(
+      content: z.object({
+        parts: z.array(
           z.object({
-            type: z.string(),
-            data: z.string().optional(),
-            mime_type: z.string().optional(),
+            inlineData: z.object({ mimeType: z.string(), data: z.string() }).optional(),
           }),
-        )
-        .optional(),
+        ),
+      }),
     }),
   ),
 });
+
+const PCM_RATE = 24_000;
+
+function wavOfPcm(pcm: Buffer, rate: number): Buffer {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function geminiAudio(stream: string): Buffer | null {
+  const pieces = stream
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .flatMap(
+      (line) => geminiPieceSchema.safeParse(JSON.parse(line.slice(5))).data?.candidates ?? [],
+    )
+    .flatMap((candidate) => candidate.content.parts)
+    .flatMap((part) => part.inlineData ?? []);
+  if (pieces.length === 0) return null;
+  const rate = Number(/rate=(\d+)/.exec(pieces[0]?.mimeType ?? '')?.[1] ?? PCM_RATE);
+  return wavOfPcm(Buffer.concat(pieces.map((piece) => Buffer.from(piece.data, 'base64'))), rate);
+}
 
 export interface SynthesizedAudioChunk {
   readonly audio: Buffer;
@@ -102,14 +132,15 @@ export async function synthesizeCloudChunk(input: {
   try {
     let response: Response;
     if (input.provider === 'gemini') {
-      response = await input.fetchFn(spec.endpoint, {
+      response = await input.fetchFn(`${spec.endpoint}/${model}:streamGenerateContent?alt=sse`, {
         method: 'POST',
         headers: { 'x-goog-api-key': input.apiKey, 'content-type': 'application/json' },
         body: JSON.stringify({
-          model,
-          input: input.text,
-          response_format: { type: 'audio', mime_type: 'audio/wav' },
-          generation_config: { speech_config: [{ voice }] },
+          contents: [{ parts: [{ text: input.text }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+          },
         }),
         signal,
       });
@@ -147,19 +178,9 @@ export async function synthesizeCloudChunk(input: {
       );
     }
 
-    const contentType = response.headers.get('content-type') ?? 'audio/mpeg';
-    if (contentType.includes('application/json')) {
-      const reply = geminiReplySchema.safeParse(await response.json());
-      const audio = reply.data?.steps
-        .filter((step) => step.type === 'model_output')
-        .flatMap((step) => step.content ?? [])
-        .findLast((part) => part.type === 'audio');
-      if (audio?.data) {
-        return {
-          audio: Buffer.from(audio.data, 'base64'),
-          mimeType: audio.mime_type?.split(';')[0] || 'audio/wav',
-        };
-      }
+    if (input.provider === 'gemini') {
+      const audio = geminiAudio(await response.text());
+      if (audio) return { audio, mimeType: 'audio/wav' };
       throw new VoiceTtsError(
         'provider_error',
         `${input.provider} TTS response did not include audio payload`,
@@ -167,6 +188,7 @@ export async function synthesizeCloudChunk(input: {
       );
     }
 
+    const contentType = response.headers.get('content-type') ?? 'audio/mpeg';
     const bytes = Buffer.from(await response.arrayBuffer());
     return { audio: bytes, mimeType: contentType.split(';')[0] || 'audio/mpeg' };
   } catch (error) {

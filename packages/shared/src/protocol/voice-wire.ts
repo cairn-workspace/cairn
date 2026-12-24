@@ -22,7 +22,6 @@ export const machineVoiceSpeakEventSchema = z.object({
   requestId: accountChangeRequestIdSchema,
   modelId: voiceLocalTtsModelIdSchema,
   text: nonBlankText.max(VOICE_LOCAL_TTS_MAX_TEXT_CHARS),
-  voice: z.string().min(1).max(128).optional(),
   speed: z.number().min(0.5).max(2).optional(),
 });
 export type MachineVoiceSpeakEvent = z.infer<typeof machineVoiceSpeakEventSchema>;

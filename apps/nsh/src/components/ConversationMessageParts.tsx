@@ -52,6 +52,7 @@ import { Appear } from "../ui/appear";
 import { SecretCard } from "./SecretCard";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { isSpokenId } from "../lib/spoken-message";
 import { READING } from "../ui/surface-tokens";
 
 const TEXTVIEW_MENU = [
@@ -78,12 +79,13 @@ export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
       : [],
   );
 
-function ReplyText(props: { text: string; findKey: string; streaming?: boolean }) {
+function ReplyText(props: { text: string; findKey: string; streaming?: boolean; spoken?: boolean }) {
   const desk = DeskHere();
   return (
     <FindableText
       findKey={props.findKey}
       markdown={props.text}
+      spoken={props.spoken}
       options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
       links="open"
       selectable
@@ -98,7 +100,7 @@ function ReplyText(props: { text: string; findKey: string; streaming?: boolean }
 
 export const livePageId = signal<string | null>(null);
 
-function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
+function ReplyPartView(props: { spoken?: boolean; part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
   const activePageId = () => (props.livePageId !== undefined ? props.livePageId : livePageId());
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
   const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope, props.streaming) : null);
@@ -109,7 +111,7 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={text()}>{(value) => <ReplyText text={value()} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} />}</If>
+      <If when={text()}>{(value) => <ReplyText text={value()} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} spoken={props.spoken} />}</If>
       <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
@@ -133,7 +135,7 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
+function ReplyBody(props: { spoken?: boolean; text: string; msgId: string; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
   const reply = computed(() => readReply(props.text));
   let running = false;
   const desk = DeskHere();
@@ -151,22 +153,22 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; on
   return (
     <>
       <Each of={reply().parts} key={(part) => part.key}>
-        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} livePageId={props.livePageId} />}
+        {(part, index) => <ReplyPartView spoken={props.spoken && index() === reply().parts.findIndex((one) => one.kind === "text")} part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} livePageId={props.livePageId} />}
       </Each>
       <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
     </>
   );
 }
 
-export function LiveReply(props: { text: string; onTouch?: () => void }) {
+export function LiveReply(props: { spoken?: boolean; text: string; onTouch?: () => void }) {
   return (
     <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
+      <ReplyBody spoken={props.spoken} text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
     </View>
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; latest?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function AssistantReply(props: { spoken?: boolean; text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; latest?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   const desk = DeskHere();
   const openMenu = (at: { x: number; y: number }) => {
     const words = readableReply(props.text);
@@ -187,7 +189,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
   };
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-1.5" onContextMenu={(e) => openMenu(e.pagePosition)}>
-      <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
+      <ReplyBody spoken={props.spoken} text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
       <If when={!props.leadsOn}>
         <MessageActions
           testID="copy-reply"
@@ -204,13 +206,13 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
   );
 }
 
-export function OarRecordRow(props: { item: TraceItem; origin?: JSX.Element; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function OarRecordRow(props: { item: TraceItem; origin?: JSX.Element; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; livePageId?: string | null; spoken?: boolean }) {
   const it = () => props.item;
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble text={it().text} at={it().at} findKey={it().key} origin={props.origin} />
+        <UserBubble text={it().text} at={it().at} findKey={it().key} origin={props.origin} spoken={it().spoken} />
       </If>
 
       <If when={it().kind === "work"}>
@@ -224,7 +226,7 @@ export function OarRecordRow(props: { item: TraceItem; origin?: JSX.Element; ded
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} livePageId={props.livePageId} />
+        <AssistantReply spoken={props.spoken} text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} livePageId={props.livePageId} />
       </If>
 
       <If when={it().kind === "error"}>
@@ -266,6 +268,7 @@ export function ConversationMessage(props: {
   latest: boolean;
   workState?: (steps: WorkStep[]) => TraceItem["state"];
   leadsOn?: boolean;
+  spoken?: boolean;
   onSecretView?: (requestId: string, view: ViewRef | undefined) => void;
   livePageId?: string | null;
   onSwapModel: () => void;
@@ -283,7 +286,7 @@ export function ConversationMessage(props: {
       <TurnFailureRow message={props.message} latest={props.latest} onSwapModel={props.onSwapModel} />
       <If when={extractRunnerOfflineNotice(props.message.content)}>{(notice) => <RunnerOfflineNoticeCard notice={notice()} />}</If>
       <If when={isUser()}>
-        <UserBubble text={text()} at={props.message.createdAt} findKey={props.message.id} />
+        <UserBubble text={text()} at={props.message.createdAt} findKey={props.message.id} spoken={isSpokenId(props.message.clientMessageId)} />
       </If>
       <If when={steps().length > 0}>
         <WorkTraceDisclosure
@@ -299,6 +302,7 @@ export function ConversationMessage(props: {
       </If>
       <If when={!isUser() && !question() && !secret() && text().length > 0}>
         <AssistantReply
+          spoken={props.spoken}
           text={text()}
           msgId={props.message.id}
           at={props.message.createdAt}
@@ -315,6 +319,7 @@ export function ConversationMessage(props: {
 export interface QueuedMessage {
   id: string;
   text: string;
+  spoken: boolean;
   sendNow: () => Promise<unknown>;
 }
 
@@ -323,7 +328,7 @@ export function QueuedMessages(props: { messages: readonly QueuedMessage[] }) {
     <Each of={props.messages} key={(message) => message.id}>
       {(message) => (
         <View class="items-end">
-          <UserBubble text={message().text} onSendQueued={message().sendNow} />
+          <UserBubble text={message().text} spoken={message().spoken} onSendQueued={message().sendNow} />
         </View>
       )}
     </Each>

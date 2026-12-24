@@ -62,14 +62,7 @@ export const localVoices = (matcha: "absent" | "downloading" | "ready" = "absent
   supported: true,
   available: matcha === "ready",
   models: [
-    { id: "matcha-zh-en", label: "Matcha", sizeBytes: 132_916_686, state: matcha, voices: [{ id: "0", label: "温柔女声" }] },
-    {
-      id: "kokoro-zh-en",
-      label: "Kokoro",
-      sizeBytes: 364_855_331,
-      state: matcha,
-      voices: [{ id: "3", label: "女声 1" }, { id: "58", label: "男声 1" }],
-    },
+    { id: "matcha-zh-en", label: "Matcha", sizeBytes: 132_916_686, state: matcha },
   ],
 });
 

@@ -26,7 +26,6 @@ export interface LocalTtsSynthesizeInput {
   readonly machineId: string;
   readonly modelId: VoiceLocalTtsModelId;
   readonly text: string;
-  readonly voice?: string;
   readonly speed?: number;
   readonly signal?: AbortSignal;
 }
@@ -119,7 +118,6 @@ export function runnerSynthesizer(
         type: 'machine.voice.speak',
         modelId: input.modelId,
         text: input.text,
-        ...(input.voice !== undefined ? { voice: input.voice } : {}),
         ...(input.speed !== undefined ? { speed: input.speed } : {}),
       },
       { ms: timeoutMs, outcome: { status: 'timeout' } },

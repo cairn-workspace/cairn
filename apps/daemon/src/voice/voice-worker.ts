@@ -10,7 +10,6 @@ const THREADS = 4;
 const requestSchema = z.object({
   id: z.number().int(),
   text: z.string(),
-  sid: z.number().int().nonnegative(),
   speed: z.number(),
 });
 
@@ -33,48 +32,34 @@ interface VoiceEngineModule {
   };
 }
 
-export function voiceConfig(kind: string, dir: string): object {
+export function voiceConfig(dir: string): object {
   const at = (file: string) => join(dir, file);
-  const parts = { tokens: at('tokens.txt'), dataDir: at('espeak-ng-data') };
-  const model =
-    kind === 'matcha'
-      ? {
-          matcha: {
-            ...parts,
-            acousticModel: at('model-steps-3.onnx'),
-            vocoder: at(VOCODER_FILE),
-            lexicon: at('lexicon.txt'),
-          },
-        }
-      : {
-          kokoro: {
-            ...parts,
-            model: at('model.onnx'),
-            voices: at('voices.bin'),
-            dictDir: at('dict'),
-            lexicon: [at('lexicon-us-en.txt'), at('lexicon-zh.txt')].join(','),
-          },
-        };
   return {
-    model: { ...model, numThreads: THREADS, provider: 'cpu' },
+    model: {
+      matcha: {
+        tokens: at('tokens.txt'),
+        dataDir: at('espeak-ng-data'),
+        acousticModel: at('model-steps-3.onnx'),
+        vocoder: at(VOCODER_FILE),
+        lexicon: at('lexicon.txt'),
+      },
+      numThreads: THREADS,
+      provider: 'cpu',
+    },
     ruleFsts: ['phone-zh.fst', 'date-zh.fst', 'number-zh.fst'].map(at).join(','),
     maxNumSentences: 1,
   };
 }
 
-export async function runVoiceWorker(
-  engineDir: string,
-  kind: string,
-  modelDir: string,
-): Promise<void> {
+export async function runVoiceWorker(engineDir: string, modelDir: string): Promise<void> {
   await serveEngine(requestSchema, async () => {
     const load = nodeCreateRequire(join(engineDir, 'index.js'));
     const engine: VoiceEngineModule = load('sherpa-onnx-node');
-    const voice = new engine.OfflineTts(voiceConfig(kind, modelDir));
-    return async ({ text, sid, speed }) => {
+    const voice = new engine.OfflineTts(voiceConfig(modelDir));
+    return async ({ text, speed }) => {
       const { samples, sampleRate } = voice.generate({
         text,
-        sid,
+        sid: 0,
         speed,
         enableExternalBuffer: false,
       });

@@ -30,6 +30,7 @@ import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { clearAttachments, messageWithAttachments } from "./attachments";
 import { activeTodos, errorText, hostConfig, sessionBridge } from "./state";
+import { spokenMessageId } from "../../lib/spoken-message";
 
 export interface TaskThreadHelperView {
   session: ChildSession;
@@ -538,7 +539,7 @@ export async function sendQueuedTaskInputNow(todoId: string, input: { id: string
   }
 }
 
-export async function sendTaskThreadMessage(todoId: string, raw: string, arrival: MessageArrival): Promise<boolean> {
+export async function sendTaskThreadMessage(todoId: string, raw: string, arrival: MessageArrival, spoken = false): Promise<boolean> {
   const host = hostConfig();
   if (!host || taskThreads()[todoId]?.sending) return false;
   const scope = `todo:${todoId}`;
@@ -548,7 +549,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
   try {
     const todo = activeTodos().find((t) => t.id === todoId);
     if (todo?.oarSessionId) {
-      const cid = newClientMessageId();
+      const cid = spoken ? spokenMessageId() : newClientMessageId();
       const sessionId = todo.oarSessionId;
       patchThread(todoId, (prev) => ({
         ...prev,

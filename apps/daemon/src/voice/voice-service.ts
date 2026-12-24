@@ -14,10 +14,7 @@ import {
 } from './voice-models.js';
 import { type VoiceWorkerReply, voiceWorkerReplySchema } from './voice-worker.js';
 
-export type VoiceLibrary = ModelLibrary<
-  VoiceModel,
-  Pick<VoiceModel, 'id' | 'label' | 'sizeBytes'> & { voices: { id: string; label: string }[] }
->;
+export type VoiceLibrary = ModelLibrary<VoiceModel, Pick<VoiceModel, 'id' | 'label' | 'sizeBytes'>>;
 
 export const createVoiceLibrary = (options: {
   readonly root: string;
@@ -29,7 +26,7 @@ export const createVoiceLibrary = (options: {
     catalog: VOICE_MODELS,
     packages: voiceEnginePackages(),
     engineVersion: VOICE_ENGINE_VERSION,
-    factsOf: ({ id, label, sizeBytes, voices }) => ({ id, label, sizeBytes, voices: [...voices] }),
+    factsOf: ({ id, label, sizeBytes }) => ({ id, label, sizeBytes }),
   });
 
 export function wavOf(samples: Float32Array, sampleRate: number): Buffer {
@@ -64,7 +61,7 @@ const spokenOf = (samples: Float32Array, sampleRate: number): MachineVoiceSpeakR
 export interface LocalVoiceService {
   capability(): MachineTtsCapability | undefined;
   speak(
-    request: Pick<MachineVoiceSpeakEvent, 'modelId' | 'text' | 'voice' | 'speed'>,
+    request: Pick<MachineVoiceSpeakEvent, 'modelId' | 'text' | 'speed'>,
   ): Promise<MachineVoiceSpeakResult>;
   dispose(): void;
 }
@@ -92,7 +89,7 @@ export function createLocalVoiceService(options: {
     unload();
     const worker = startEngineWorker<VoiceWorkerReply>({
       command: options.command,
-      args: [...options.args, library.engineDir(), model.kind, library.modelPath(model)],
+      args: [...options.args, library.engineDir(), library.modelPath(model)],
       replySchema: voiceWorkerReplySchema,
       errorOf: (message) => new Error(message),
     });
@@ -115,7 +112,6 @@ export function createLocalVoiceService(options: {
       const model = library.pick(request.modelId);
       if (model === null) return { status: 'failed', error: 'This voice is not downloaded' };
       if (!READABLE.test(request.text)) return spokenOf(new Float32Array(PAUSE_SAMPLES), 16_000);
-      const voice = model.voices.find((one) => one.id === request.voice) ?? model.voices[0];
       clearTimeout(idle);
       speaking += 1;
       const worker = workerFor(model);
@@ -123,7 +119,6 @@ export function createLocalVoiceService(options: {
         await worker.ready;
         const { samples, sampleRate } = await worker.ask({
           text: request.text,
-          sid: Number(voice?.id ?? 0),
           speed: request.speed ?? 1,
         });
         if (!samples?.length || !sampleRate) {

@@ -32,20 +32,25 @@ async function readByServer(
   at: { host: HostConfig; teamId: string },
   text: string,
   speaker: SpeakerPref,
+  alone: boolean,
   signal: AbortSignal,
   onPiece: (piece: Piece) => void,
+  onStandIn: () => void,
 ): Promise<"read" | "no-voice" | "failed"> {
   let outcome: "read" | "no-voice" | "failed" = "read";
   const { voices } = untracked(voicePrefs);
   const model = localModelOf(speaker);
-  const chosen = model ? { localModelId: model } : { provider: speaker, allowLocalFallback: false };
+  const chosen = model ? { localModelId: model } : { provider: speaker, allowLocalFallback: !alone };
   const choice = speaker === "auto" ? {} : { ...chosen, ...(voices[speaker] ? { voice: voices[speaker] } : {}) };
   await speakReply(
     at.host,
     at.teamId,
     { text, ...choice },
     (event) => {
-      if (event.type === "audio") onPiece({ sentence: event.sentence, path: store(event.audioBase64, event.mimeType) });
+      if (event.type === "audio") {
+        if (event.backend === "local" && !model && speaker !== "auto") onStandIn();
+        onPiece({ sentence: event.sentence, path: store(event.audioBase64, event.mimeType) });
+      }
       else if (event.type === "error") outcome = NO_SERVER_VOICE.has(event.code) ? "no-voice" : "failed";
     },
     signal,
@@ -68,15 +73,16 @@ async function readBySystem(text: string, signal: AbortSignal, onPiece: (piece: 
   }
 }
 
-export function createReplySpeaker(input: { onSentence: (sentence: string) => void; onProgress?: (part: number) => void }) {
+export function createReplySpeaker(input: { onSentence: (sentence: string) => void; onProgress?: (part: number) => void; onStandIn?: () => void }) {
   let playingSince = 0;
   let current: { stop: () => void; pause: () => void; resume: () => void } | null = null;
 
   const say = async (
     at: { host: HostConfig; teamId: string } | null,
     text: string,
-    speaker: SpeakerPref = untracked(voicePrefs).speaker,
+    only?: SpeakerPref,
   ): Promise<Spoken> => {
+    const speaker = only ?? untracked(voicePrefs).speaker;
     current?.stop();
     const control = new AbortController();
     const pieces: Piece[] = [];
@@ -111,7 +117,7 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
     };
     const read = async () => {
       if (speaker !== "system" && at) {
-        const outcome = await readByServer(at, text, speaker, control.signal, onPiece);
+        const outcome = await readByServer(at, text, speaker, only !== undefined, control.signal, onPiece, () => input.onStandIn?.());
         failed = outcome === "failed";
         if (outcome !== "no-voice") return;
       }
