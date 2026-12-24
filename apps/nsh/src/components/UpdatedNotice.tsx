@@ -1,4 +1,4 @@
-import { colorScheme, createMotion, Easing, openUrl, reduceMotion, Text, View } from "nsh";
+import { createMotion, Easing, openUrl, reduceMotion, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { showToast } from "../lib/toast";
 import { updatedTo } from "../store/app-store";
@@ -23,7 +23,7 @@ function UpdatedNoticePill(props: { version: string; onOpen: () => void; onClose
   return (
     <View class="px-2 pt-3" style={motion.style}>
       <FloatingSurface preset="pill" testID="updated-notice" class="h-7 flex-row items-center gap-1 pl-1.5 pr-1">
-        <CheckSeal size={14} color={colorScheme() === "dark" ? "#34d399" : "#006046"} />
+        <CheckSeal size={14} color={token("update-seal")} />
         <Text class="min-w-0 flex-1 pl-0.5 text-[12px] font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
           {`已更新到 ${props.version}`}
         </Text>

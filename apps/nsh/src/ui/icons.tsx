@@ -54,7 +54,7 @@ export function resolveToneColor(tone: BrandToneKey): string {
     case "accent": return token("accent");
     case "accent-fg": return token("accent-foreground");
     case "field": return token("field");
-    case "viewer": return "#ffffff";
+    case "viewer": return token("viewer-foreground");
     case "running": return token("status-running");
     case "waiting": return token("status-waiting");
     case "error": return token("status-error");
@@ -191,7 +191,7 @@ export function UpdateProgressRing(props: { progress: number; size?: number; col
   const side = () => props.size ?? 16;
   const uri = () => {
     const pct = Math.round(Math.max(0, Math.min(1, props.progress)) * 100);
-    const ink = props.color ?? "#0a6cff";
+    const ink = props.color ?? token("update-accent");
     const track = resolveToneColor("muted");
     const circ = UPDATE_RING_C.toFixed(2);
     const arc =
@@ -215,14 +215,14 @@ export function SendArrow(props: { tone: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
-const PAPER = {
-  light: { top: "#c9c9c9", bottom: "#a4a4a4", flap: "#e0e0e0", ink: "#ffffffd9" },
-  dark: { top: "#6e6e73", bottom: "#55555a", flap: "#8e8e93", ink: "#ffffffbf" },
-};
-
 export function DocumentShape(props: { height: number; ext?: string }) {
   const letters = () => (props.ext ?? "").toUpperCase().slice(0, 4);
-  const paper = () => PAPER[colorScheme() === "dark" ? "dark" : "light"];
+  const paper = () => ({
+    top: token("paper-top"),
+    bottom: token("paper-bottom"),
+    flap: token("paper-flap"),
+    ink: token("paper-ink"),
+  });
   const width = () => (props.height * 33) / 44;
   const uri = () =>
     svgUri(

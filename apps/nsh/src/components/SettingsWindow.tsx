@@ -13,6 +13,7 @@ import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
+import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
 import { deviceName, formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
@@ -195,13 +196,8 @@ function loadDataForSection(id: SettingsSectionId) {
   }
 }
 
-const THEME_LOOKS = {
-  light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
-  dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
-} as const;
-
-function ThemePicture(props: { look: keyof typeof THEME_LOOKS; half?: boolean }) {
-  const look = () => THEME_LOOKS[props.look];
+function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: boolean }) {
+  const look = () => THEME_PREVIEW_LOOKS[props.look];
   return (
     <View
       class="overflow-hidden"
@@ -214,10 +210,10 @@ function ThemePicture(props: { look: keyof typeof THEME_LOOKS; half?: boolean })
     >
       <View
         class="flex-row overflow-hidden rounded-tl-[6px]"
-        style={{ position: "absolute", left: 12, top: 10, width: 70, height: 46, backgroundColor: look().main, boxShadow: "0 1px 6px #00000033" }}
+        style={{ position: "absolute", left: 12, top: 10, width: 70, height: 46, backgroundColor: look().main, boxShadow: THEME_PREVIEW_SHADOW }}
       >
         <View class="flex-row gap-[2px] p-[4px]" style={{ width: 22, backgroundColor: look().side }}>
-          <Each of={["#ff5f57", "#febc2e", "#28c840"]}>
+          <Each of={TRAFFIC_LIGHT_DOTS}>
             {(dot) => <View class="h-[3px] w-[3px] rounded-full" style={{ backgroundColor: dot() }} />}
           </Each>
         </View>
@@ -712,7 +708,7 @@ function GeneralSection() {
           <If when={appUpdatePhase() === "downloading" && appUpdateProgress() !== null}>
             <View testID="settings-update-progress" class="pb-3 pt-0.5">
               <View class="h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
-                <View class="h-full rounded-full bg-[#0a6cff]" style={{ width: updateProgressWidth() }} />
+                <View class="h-full rounded-full bg-update-accent" style={{ width: updateProgressWidth() }} />
               </View>
             </View>
           </If>
