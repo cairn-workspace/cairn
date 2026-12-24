@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Publish the canary GitHub Release with ad-hoc signed macOS arm64 DMG, Windows zip and signed updater manifest
+        description: Publish the canary GitHub Release with self-signed macOS arm64 DMG, Windows zip and signed updater manifest
         required: false
         default: true
         type: boolean
@@ -143,6 +143,20 @@ jobs:
           pnpm --filter @xiechimon/cairn-cli build
           node scripts/release/stage-local-host.mjs --platform darwin --arch ${{ matrix.node_arch }} --out dist/nsh-local-host
 
+      - name: Import the release signing certificate
+        if: github.ref == 'refs/heads/main'
+        env:
+          P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/signing.password"' EXIT
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          printf '%s' "$P12_PASSWORD" > "$RUNNER_TEMP/signing.password"
+          scripts/release/signing/import-signing-identity.sh "$RUNNER_TEMP/signing.p12" \
+            "$RUNNER_TEMP/signing.password" scripts/release/signing/cairn-mac-self-signed.crt
+
       - name: Package Cairn.app with its update archive and build the DMG
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
@@ -160,6 +174,9 @@ jobs:
           ACTUAL_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_BUNDLE/Contents/Info.plist")
           test "$ACTUAL_VERSION" = "$BUILD_VERSION"
           codesign --verify --deep --strict "$APP_BUNDLE"
+          if [ -n "${CAIRN_MAC_SIGN_IDENTITY:-}" ]; then
+            codesign -d -r- "$APP_BUNDLE" 2>&1 | grep -qi "H\"$CAIRN_MAC_SIGN_IDENTITY\""
+          fi
           UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-macos-*.tar.gz" | head -n 1)
           test -n "$UPDATE_ARCHIVE"
           cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
@@ -171,6 +188,14 @@ jobs:
           hdiutil create -volname "Cairn" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_FILE"
           rm -rf "$DMG_STAGE"
           (cd dist/nsh-release && shasum -a 256 "$(basename "$DMG_FILE")" "$(basename "$UPDATE_ARCHIVE")" > "SHA256SUMS-${NSH_PLATFORM}.txt")
+
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/cairn-signing.keychain-db"
+          if [ -e "$keychain" ]; then
+            security delete-keychain "$keychain"
+          fi
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

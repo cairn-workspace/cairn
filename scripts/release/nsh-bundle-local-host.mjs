@@ -47,6 +47,31 @@ export function installIcon(app) {
   }
 }
 
+const LANGUAGES = ['en', 'zh-Hans'];
+
+export function installLanguages(app) {
+  const contents = join(app, 'Contents');
+  for (const language of LANGUAGES) {
+    const folder = `${language}.lproj`;
+    cpSync(join(ICON, folder), join(contents, 'Resources', folder), { recursive: true });
+  }
+  const plist = join(contents, 'Info.plist');
+  execFileSync('plutil', [
+    '-replace',
+    'CFBundleLocalizations',
+    '-json',
+    JSON.stringify(LANGUAGES),
+    plist,
+  ]);
+}
+
+export function signingArguments(env) {
+  const identity = env.CAIRN_MAC_SIGN_IDENTITY;
+  if (!identity) return ['--sign', '-'];
+  const keychain = env.CAIRN_MAC_SIGN_KEYCHAIN;
+  return ['--sign', identity, ...(keychain ? ['--keychain', keychain] : [])];
+}
+
 function tar() {
   return process.platform === 'win32'
     ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
@@ -63,7 +88,13 @@ export function bundle(staged, out) {
   cpSync(staged, target, { recursive: true });
   if (app.endsWith('.app')) {
     installIcon(app);
-    const sign = ['--force', '--sign', '-', '--preserve-metadata=entitlements,flags'];
+    installLanguages(app);
+    const sign = [
+      '--force',
+      ...signingArguments(process.env),
+      '--timestamp=none',
+      '--preserve-metadata=entitlements,flags',
+    ];
     execFileSync('codesign', [...sign, app], { stdio: 'inherit' });
     execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
   }
