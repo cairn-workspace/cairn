@@ -308,7 +308,10 @@ function readCachedOarStreamTailSummaryImpl(path: string, sessionId: string): Oa
     if (fd !== null) {
       try {
         closeSync(fd);
-      } catch {}
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        console.warn(`[oar-stream-tail-cache] closeSync failed: ${detail}`);
+      }
     }
   }
 }
