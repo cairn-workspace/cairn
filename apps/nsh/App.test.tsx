@@ -251,7 +251,6 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   await app.chooseMenuItem("助手 > pi · Done · 123456");
   await app.waitFor("已核对助手目录");
   expect(app.shows("task-thread-composer-input")).toBe(false);
-  await app.press("id:helper-inspector >> trace-turn");
   await app.waitFor("id:helper-inspector >> work-tool-row");
   await app.press("id:helper-inspector >> work-tool-row");
   await app.waitFor("/helper");
@@ -424,11 +423,10 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("user-bubble")).toBe(true);
   expect(app.shows("assistant-bubble")).toBe(true);
   const oarText = app.texts().join(" ");
-  expect(oarText).toContain("Worked for 2s");
+  expect(oarText).not.toContain("Worked for");
   expect(oarText).toContain("OAR 真实任务回复已渲染");
   expect(oarText).not.toContain("助手 0");
 
-  await app.press("trace-turn");
   await app.waitFor("work-tool-row");
   expect(app.texts().join(" ")).toContain("Git receipt");
   await app.press("work-tool-row");

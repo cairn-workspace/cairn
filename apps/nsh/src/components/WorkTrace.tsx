@@ -2,7 +2,7 @@ import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, sign
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
-import { stepTime, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { groupTitle, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { type QuestionCard, settledCard } from "../lib/pending-question";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
 import { activeTaskTodo, openAttachment, selfMachineId, settledQuestions, traceLocale } from "../store/app-store";
@@ -77,7 +77,7 @@ function TraceDisclosure(props: {
   );
 }
 
-const ROW_LABEL = "text-read text-muted-foreground transition-colors duration-150 group-hover:text-foreground";
+const ROW_LABEL = "text-read text-muted-foreground/75 transition-colors duration-150 group-hover:text-foreground";
 const TURN_LABEL = "text-read text-muted-foreground/75 transition-colors duration-150 group-hover:text-foreground";
 
 function ThoughtRow(props: { step: WorkStep }) {
@@ -104,12 +104,12 @@ function ThoughtRow(props: { step: WorkStep }) {
       }
     >
       <If when={s().underway}>
-        <ShimmerText testID="work-thinking" class="text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <ShimmerText testID="work-thinking" class="text-read text-muted-foreground/75" style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
         </ShimmerText>
       </If>
       <If when={!s().underway}>
-        <Text class={`shrink ${words() ? ROW_LABEL : "text-read text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+        <Text class={`shrink ${words() ? ROW_LABEL : "text-read text-muted-foreground/75"}`} style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
         </Text>
       </If>
@@ -144,9 +144,9 @@ function ShellCommand(props: { command: string; cwd?: string }) {
 
 function StepFailure(props: { exitCode?: number }) {
   return (
-    <View class="flex-row items-center gap-1 shrink-0">
-      <Icon name="close" size={12} tone="muted" />
-      <Text class="text-body text-muted-foreground">
+    <View class="flex-row items-center gap-1.5 shrink-0">
+      <Icon name="x-circle" size={15} tone="error" />
+      <Text class="text-body text-status-error">
         {props.exitCode === undefined ? traceText().failure : `${traceText().failure} · ${traceText().exitCode(props.exitCode)}`}
       </Text>
     </View>
@@ -217,17 +217,14 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; alone?: boolean }
   const told = () => !props.alone && Boolean(s().description);
   const title = () => {
     if (told()) return s().description ?? "";
+    if (s().title === "Find Tools") return traceText().foundTools(s().count ?? 1);
     if (running() && s().title === "Run Command") return traceText().runningOne;
     return s().status === "stopped" ? traceText().stopped : toolTitle(s().title, traceLocale());
   };
-  const aside = () => {
-    const count = s().count;
-    return [
-      told() ? "" : (s().command?.replace(/\s+/g, " ").slice(0, 84) ?? ""),
-      count && count > 1 ? traceText().times(count) : "",
-      stepTime(s(), traceLocale()),
-    ].filter(Boolean);
-  };
+  const aside = () =>
+    !told() && s().title === "Run Command" && s().command
+      ? [s().command!.replace(/\s+/g, " ").slice(0, 84)]
+      : [];
   return (
     <TraceDisclosure
       testID="work-tool-row"
@@ -236,8 +233,13 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; alone?: boolean }
       toggle={() => open.update((v) => !v)}
       content={<StepCard step={s()} running={running()} />}
     >
+      <If when={s().status === "failed"}>
+        <View testID="work-step-failure-icon" class="shrink-0">
+          <Icon name="x-circle" size={16} tone="error" />
+        </View>
+      </If>
       <If when={running()}>
-        <ShimmerText testID="work-tool-running" class={`${told() ? "shrink" : "shrink-0"} text-read text-muted-foreground`} style={{ numberOfLines: 1 }}>
+        <ShimmerText testID="work-tool-running" class={`${told() ? "shrink" : "shrink-0"} text-read text-muted-foreground/75`} style={{ numberOfLines: 1 }}>
           {title()}
         </ShimmerText>
       </If>
@@ -247,18 +249,12 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; alone?: boolean }
         </Text>
       </If>
       <Each of={aside()}>
-        {(words, index) => (
-          <Text
-            class={`text-read text-muted-foreground/70 ${index() === aside().length - 1 && words() === stepTime(s(), traceLocale()) ? "shrink-0" : "shrink"}`}
-            style={{ numberOfLines: 1 }}
-          >
+        {(words) => (
+          <Text class="shrink text-read text-muted-foreground/55" style={{ numberOfLines: 1 }}>
             {words()}
           </Text>
         )}
       </Each>
-      <If when={s().status === "failed"}>
-        <StepFailure />
-      </If>
     </TraceDisclosure>
   );
 }
@@ -375,58 +371,85 @@ export function WorkTraceDisclosure(props: {
   };
   const pinnedQuestions = () =>
     props.steps.flatMap((step) => (step.kind === "question" && step.question ? [{ key: step.key, card: step.question }] : []));
-  const title = () => turnTitle(props.state, props.durationMs, traceLocale());
+  const singleSection = () =>
+    sections().length === 1 && !sections()[0]!.note && !sections()[0]!.question ? sections()[0]!.steps : null;
+  const directStep = () => {
+    if (active() || props.state === "stopped" || props.state === "failed") return null;
+    const only = singleSection();
+    if (!only || only.length !== 1) return null;
+    const s = only[0]!;
+    return s.kind === "thinking" || (s.kind === "tool" && !s.description) ? s : null;
+  };
+  const title = () => {
+    const only = singleSection();
+    if (props.state === "stopped" && only && only.length > 0 && only.every((s) => s.kind === "tool" && s.title === "Run Command"))
+      return traceText().attempted;
+    if (props.state !== "failed" && props.state !== "stopped" && only && only.length > 0 && only.every((s) => s.kind === "tool"))
+      return groupTitle(only, false, traceLocale());
+    return turnTitle(props.state, props.durationMs, traceLocale());
+  };
   const pinned = () => active();
   const expanded = () => pinned() || outer();
   return (
     <If when={active() || sections().length > 0}>
-      <View testID={props.testID ?? "oar-work-group"} class={`w-full max-w-[740px] ${!expanded() && pinnedQuestions().length > 0 ? "gap-2.5" : ""}`}>
-        <TraceDisclosure
-          testID="trace-turn"
-          level="turn"
-          open={expanded()}
-          hideTrigger={pinned()}
-          toggle={() => outer.update((v) => !v)}
-          content={
-            <View class="gap-4">
-              <Each of={sections()} key={(x) => x.key}>
-                {(section) => (
-                  <Appear fresh={live()}>
-                    <View class="gap-4">
-                      <If when={Boolean(section().note)}>
-                        <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
-                      </If>
-                      <If when={section().question}>
-                        {(card) => <QuestionInConversation card={settledCard(card(), settledQuestions().get(card().requestId))} />}
-                      </If>
-                      <If when={section().steps.length > 0}>
-                        <SectionSteps
-                          steps={section().steps}
-                          active={active() && (section().key === sections().at(-1)?.key || section().steps.some((s) => s.status === "running"))}
-                          live={live}
-                          dedupImageNames={props.dedupImageNames}
-                        />
-                      </If>
-                    </View>
-                  </Appear>
-                )}
-              </Each>
-              <If when={active() && props.steps.length === 0}>
-                <ShimmerText class="text-read text-muted-foreground">{traceText().thinking}</ShimmerText>
-              </If>
-            </View>
-          }
-        >
-          <Text class={TURN_LABEL}>{title()}</Text>
-        </TraceDisclosure>
-        <If when={!expanded() && pinnedQuestions().length > 0}>
-          <View class="gap-2">
-            <Each of={pinnedQuestions()} key={(item) => item.key}>
-              {(item) => <QuestionInConversation card={settledCard(item().card, settledQuestions().get(item().card.requestId))} />}
-            </Each>
+      <If
+        when={directStep()}
+        else={
+          <View testID={props.testID ?? "oar-work-group"} class={`w-full max-w-[740px] ${!expanded() && pinnedQuestions().length > 0 ? "gap-2.5" : ""}`}>
+            <TraceDisclosure
+              testID="trace-turn"
+              level="turn"
+              open={expanded()}
+              hideTrigger={pinned()}
+              toggle={() => outer.update((v) => !v)}
+              content={
+                <View class="gap-4">
+                  <Each of={sections()} key={(x) => x.key}>
+                    {(section) => (
+                      <Appear fresh={live()}>
+                        <View class="gap-4">
+                          <If when={Boolean(section().note)}>
+                            <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
+                          </If>
+                          <If when={section().question}>
+                            {(card) => <QuestionInConversation card={settledCard(card(), settledQuestions().get(card().requestId))} />}
+                          </If>
+                          <If when={section().steps.length > 0}>
+                            <SectionSteps
+                              steps={section().steps}
+                              active={active() && (section().key === sections().at(-1)?.key || section().steps.some((s) => s.status === "running"))}
+                              live={live}
+                              dedupImageNames={props.dedupImageNames}
+                            />
+                          </If>
+                        </View>
+                      </Appear>
+                    )}
+                  </Each>
+                  <If when={active() && props.steps.length === 0}>
+                    <ShimmerText class="text-read text-muted-foreground/75">{traceText().thinking}</ShimmerText>
+                  </If>
+                </View>
+              }
+            >
+              <Text class={TURN_LABEL}>{title()}</Text>
+            </TraceDisclosure>
+            <If when={!expanded() && pinnedQuestions().length > 0}>
+              <View class="gap-2">
+                <Each of={pinnedQuestions()} key={(item) => item.key}>
+                  {(item) => <QuestionInConversation card={settledCard(item().card, settledQuestions().get(item().card.requestId))} />}
+                </Each>
+              </View>
+            </If>
           </View>
-        </If>
-      </View>
+        }
+      >
+        {(only) => (
+          <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
+            <StepRow step={only()} active={false} alone={only().kind === "tool"} />
+          </View>
+        )}
+      </If>
     </If>
   );
 }
