@@ -38,7 +38,6 @@ test('floating drawer tracks finger pan progress and snaps open or closed cleanl
   assert.equal(drawer.isOpen(), false);
   assert.equal(drawer.progress(), 0);
 
-  // Dragging 45% of drawer width with low velocity snaps back closed
   drawer.beginPan();
   drawer.updatePan(drawer.drawerWidth() * 0.35);
   assert.ok(drawer.progress() > 0.3 && drawer.progress() < 0.4);
@@ -46,14 +45,12 @@ test('floating drawer tracks finger pan progress and snaps open or closed cleanl
   assert.equal(drawer.isOpen(), false);
   assert.equal(drawer.progress(), 0);
 
-  // Dragging >50% or fast flick right snaps open
   drawer.beginPan();
   drawer.updatePan(drawer.drawerWidth() * 0.25);
   drawer.endPan({ velocityX: 450 });
   assert.equal(drawer.isOpen(), true);
   assert.equal(drawer.progress(), 1);
 
-  // Swiping left closes the drawer
   drawer.beginPan();
   drawer.updatePan(-drawer.drawerWidth() * 0.6);
   drawer.endPan({ velocityX: -300 });

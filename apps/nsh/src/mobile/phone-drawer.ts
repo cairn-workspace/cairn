@@ -40,13 +40,6 @@ export interface PhoneDrawerController {
   endPan(input: { velocityX: number }): void;
 }
 
-/**
- * Resolves iOS home chrome per #6671:
- * - Always opens on the Coordinator conversation (never the list).
- * - Removes the redundant bottom "message the Coordinator" pill.
- * - Keeps search collapsed to a top-right icon button until pressed.
- * - Enforces finger-sized (44 pt) touch targets for the low-disk cleanup button.
- */
 export function resolvePhoneHomeChrome(input: PhoneHomeChromeInput): PhoneHomeChromeState {
   return {
     initialPage: 'coordinator',
@@ -57,11 +50,6 @@ export function resolvePhoneHomeChrome(input: PhoneHomeChromeInput): PhoneHomeCh
   };
 }
 
-/**
- * Arbitrates left-edge pan gestures on iOS:
- * - When deeper inside a navigation stack (`navDepth > 1`), swipe-back takes priority.
- * - On the Coordinator root page (`navDepth === 1`) with the drawer closed, opens the drawer.
- */
 export function resolvePhoneLeftEdgeGesture(
   input: PhoneLeftEdgeGestureInput,
 ): PhoneLeftEdgeGestureAction {
