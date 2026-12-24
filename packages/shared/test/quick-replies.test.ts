@@ -4,14 +4,12 @@ import {
   CHIEF_DIGEST_KIND,
   CHIEF_MODEL_FALLBACK_KIND,
   CHIEF_NOTICE_KIND,
-  CHIEF_REPLY_TOOLS,
   liveQuickReplies,
   QUICK_REPLIES_KIND,
   type QuickRepliesRow,
   quickRepliesContentSchema,
   quickRepliesRowId,
   REPORT_ACK_KIND,
-  remoteToolDefSchema,
   SKILL_INJECTION_CHECK_KIND,
   SUGGEST_REPLIES_TOOL_NAME,
   sanitizeQuickReplies,
@@ -167,19 +165,6 @@ describe('quickRepliesContentSchema', () => {
       quickRepliesContentSchema.safeParse({ ...base, replies: ['x'.repeat(81)] }).success,
     ).toBe(false);
     expect(quickRepliesContentSchema.safeParse({ ...base, replies: ['a\nb'] }).success).toBe(false);
-  });
-});
-
-describe('suggest_replies tool definition', () => {
-  it('stays outside the pinned 47-tool vocabulary and passes the tool shape', () => {
-    expect(CHIEF_REPLY_TOOLS.map((t) => t.name)).toEqual([
-      SUGGEST_REPLIES_TOOL_NAME,
-      'show_diff',
-      'show_chart',
-    ]);
-    expect(CHIEF_REPLY_TOOLS[0]?.description).toMatch(/verbatim[^.]*no placeholder/);
-    for (const def of CHIEF_REPLY_TOOLS)
-      expect(remoteToolDefSchema.safeParse(def).success).toBe(true);
   });
 });
 

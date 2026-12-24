@@ -364,7 +364,7 @@ test("one turn has one block of work: what the Coordinator said on the way is in
   const call = (n: number, callId: string, stage: string) => at(n, "tool", { callId, stage, tool: "bash", input: { command: callId }, ...(stage === "ended" ? { result: "ok" } : {}) });
   const said = (id: string, role: string, createdAt: number) => ({ id, role, content: id, createdAt });
   const records = [
-    at(1, "user", { text: "拆成两个" }), at(2, "thinking", { content: { kind: "text", text: "先看" } }), at(3, "raw", { frameType: "message_update" }), at(3, "thinking", { content: { kind: "text", text: "清楚" } }), at(4, "assistant", { text: "way" }),
+    at(1, "user", { text: "拆成两个" }), at(2, "thinking", { content: { kind: "text", text: "先看" } }), at(3, "raw", { frameType: "message_update" }), at(3, "thinking", { content: { kind: "text", text: "清楚" } }), at(4, "assistant", { text: 'way\n<replies>["next"]</replies>' }),
     call(5, "one", "started"), call(6, "one", "ended"), call(8, "two", "started"), call(9, "two", "ended"),
     at(10, "thinking", { thinking: "收尾" }), at(11, "assistant", { text: "end" }), at(13, "thinking", { thinking: "多余" }), at(14, "lifecycle", { event: "turn_ended" }),
   ];

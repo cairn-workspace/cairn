@@ -213,7 +213,6 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     setCoordinatorSignal((id, kind) =>
@@ -405,7 +404,6 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     setCoordinatorSignal((id, kind) =>

@@ -23,7 +23,6 @@ import {
   claimPendingChiefStep,
   serverTurnModel,
 } from '../src/services/coordinator/coordinator-steps.js';
-import { backgroundModelRoute } from '../src/services/coordinator/credentials.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
@@ -188,7 +187,7 @@ function makeAllHarnessOverrides(
 const silentLogger = pino({ level: 'silent' });
 
 describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harnesses', () => {
-  test('all 24 OAR_MANAGED_HARNESSES (and claude-code alias) pass coordinatorRoute, serverTurnModel, claimPendingChiefStep, and backgroundModelRoute', () => {
+  test('all 24 OAR_MANAGED_HARNESSES (and claude-code alias) pass coordinatorRoute, serverTurnModel, and claimPendingChiefStep', () => {
     const s = bootServer({ claimHoldMs: 100 });
     disposables.push(() => s.dispose());
     seedAnthropicProvider(s);
@@ -247,13 +246,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
       });
       expect(claimed, `claimPendingChiefStep for ${provider}`).not.toBeNull();
       expect(claimed?.status).toBe('claimed');
-
-      const bg = backgroundModelRoute({ db: s.db, box: s.secretBox }, s.team.id, null);
-      if (provider === 'anthropic') {
-        expect(bg?.kind).toBe('http');
-      } else {
-        expect(bg).toEqual({ kind: 'turn', provider, modelId });
-      }
     }
   });
 
@@ -318,7 +310,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
         storageDir: join(dir, 'streams'),
         logger: silentLogger,
         oarRegistry,
-        disableAutoSuggestions: true,
         tickMs: 60_000,
       });
       disposables.push(() => coordinator.close());
@@ -385,7 +376,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry,
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -447,7 +437,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry,
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -516,7 +505,6 @@ describe('s282: Coordinator removes pi-only claim gate across all 24 OAR harness
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry,
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());

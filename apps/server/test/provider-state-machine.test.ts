@@ -424,7 +424,6 @@ describe('provider credential state machine', () => {
         overrides: { pi: failingCoordinatorRuntime() },
       }),
       stateMachine: s.ctx.providerCredentialStateMachine,
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(async () => {
