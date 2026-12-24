@@ -75,7 +75,7 @@ export function resolveWindowsCuaDriverBinary(options: {
   const env = options.env ?? process.env;
   const explicit = env.CUA_DRIVER_BINARY ?? env.CUA_DRIVER_PATH;
   if (explicit !== undefined && explicit !== '') {
-    return isExecutable(explicit, 'win32') ? explicit : null;
+    return fileExists(explicit) ? explicit : null;
   }
   const home = options.home ?? env.USERPROFILE ?? env.HOME;
   return resolveWin32CuaDriverBinary({
