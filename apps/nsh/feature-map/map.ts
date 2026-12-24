@@ -174,7 +174,11 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "updated", title: "已更新到新版本", given: "just-updated", enter: [], shows: "updated-notice",
-    use: "The first start of a new version. `updated-notice-open` opens its release page.", code: ["src/components/UpdatedNotice.tsx"],
+    use: "The first start of a new version. `updated-notice-open` opens `changelog-sheet`.", code: ["src/components/UpdatedNotice.tsx"],
+  },
+  {
+    id: "changelog", title: "更新内容", given: "just-updated", enter: [{ press: "updated-notice-open" }], shows: "changelog-sheet",
+    use: "In-app release notes sheet with the update channel badge, notes list, and a dynamic GitHub Releases link.", code: ["src/components/UpdatedNotice.tsx", "src/lib/app-update.ts"],
   },
   {
     id: "machine-asks-to-join", title: "有电脑请求加入", given: "another-computer-asks-to-join", enter: [], shows: "machine-enrollment-sheet",
