@@ -126,20 +126,31 @@ function serializeToolInput(rawInput: unknown): string | undefined {
   }
 }
 
+function pushTextBlocks(blocks: unknown, out: ToolOutputPart[]): void {
+  if (!Array.isArray(blocks)) return;
+  for (const block of blocks) {
+    if (typeof block !== 'object' || block === null) continue;
+    const rec = block as Record<string, unknown>;
+    const content =
+      typeof rec.content === 'object' && rec.content !== null
+        ? (rec.content as Record<string, unknown>)
+        : rec;
+    if (content.type === 'text' && typeof content.text === 'string') {
+      out.push({ type: 'text', text: content.text });
+    }
+  }
+}
+
 function extractToolOutputParts(payload: Record<string, unknown>): ToolOutputPart[] {
   const out: ToolOutputPart[] = [];
-  if (Array.isArray(payload.content)) {
-    for (const block of payload.content) {
-      if (typeof block !== 'object' || block === null) continue;
-      const rec = block as Record<string, unknown>;
-      const content =
-        typeof rec.content === 'object' && rec.content !== null
-          ? (rec.content as Record<string, unknown>)
-          : rec;
-      if (content.type === 'text' && typeof content.text === 'string') {
-        out.push({ type: 'text', text: content.text });
-      }
-    }
+  pushTextBlocks(payload.content, out);
+  if (
+    out.length === 0 &&
+    typeof payload.rawOutput === 'object' &&
+    payload.rawOutput !== null &&
+    !Array.isArray(payload.rawOutput)
+  ) {
+    pushTextBlocks((payload.rawOutput as Record<string, unknown>).content, out);
   }
   if (out.length === 0 && payload.rawOutput !== undefined) {
     const serialized = serializeToolInput(payload.rawOutput);

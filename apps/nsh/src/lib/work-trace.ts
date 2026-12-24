@@ -10,6 +10,7 @@ import {
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { questionCardOf } from "./pending-question";
+import { displayRaw, formatToolOutput } from "./tool-payload";
 import { secretCardOf } from "./secret-card";
 import { takeoverCardOf } from "./takeover-card";
 
@@ -80,15 +81,6 @@ export function str(...values: unknown[]): string {
   return values.find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
 }
 const isDiff = (x: unknown) => obj(obj(x).value ?? x).type === "diff";
-function display(x: unknown): string {
-  if (x == null) return "";
-  if (typeof x === "string") return x;
-  if (Array.isArray(x) && x.some(isDiff)) return display(x.filter((v) => !isDiff(v)));
-  if (Array.isArray(x) && !x.length) return "";
-  if (Array.isArray(x) && x.every((v) => typeof obj(v).text === "string"))
-    return x.map((v) => obj(v).text).join("\n");
-  return JSON.stringify(x, null, 2) ?? "";
-}
 function decode(x: unknown): unknown {
   if (typeof x !== "string" || !x.trim().startsWith("{")) return x;
   try {
@@ -293,8 +285,8 @@ function tool(
   if (cwd && !/\/\.cairn\/workspaces\/[^/]+\/?$/.test(cwd)) s.cwd = shortPath(cwd);
   const label = str(p.description, a.description);
   if (label) s.description = label;
-  if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? display(input);
-  if (output != null) s.detail = display(output);
+  if (input != null && displayRaw(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? displayRaw(input);
+  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.title === "Run Command" });
   const status = str(p.status, p.stage, p.result);
   const report = s.title === "Run Command" ? COMMAND_REPORT.exec(s.detail) : null;
   if (report) s.detail = s.detail.slice(report[0].length);
@@ -558,7 +550,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "question" ||
       rec.kind === "approval"
     ) {
-      const text = str(p.text, p.message, p.question, p.input, p.reason, display(p));
+      const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
       out.push({
         key,
         at,
