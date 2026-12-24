@@ -645,4 +645,51 @@ describe('OAR presence capabilities collector', () => {
       { id: 'hy4flash', name: 'Hy4 flash' },
     ]);
   });
+
+  test('preserves previous acp report on refresh timeout and clears it on resolved empty catalog', async () => {
+    let mode: 'available' | 'hang' | 'empty' = 'available';
+    const collector = createOarPresenceCapabilitiesCollector({
+      probeTimeoutMs: 50,
+      antigravity: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      acp: {
+        async catalog() {
+          if (mode === 'hang') {
+            return await new Promise<never>(() => {});
+          }
+          if (mode === 'empty') {
+            return { agents: [] };
+          }
+          return {
+            agents: [
+              {
+                status: 'available',
+                agentId: 'doubao',
+                name: '豆包 (Doubao)',
+                protocolVersion: 1,
+                agentInfo: { name: 'doubao', version: '2.41.1' },
+                authMethods: [],
+                modes: null,
+                configOptions: [],
+                models: [{ id: '9', name: 'Auto' }],
+                probedAt: Date.now(),
+              },
+            ],
+          };
+        },
+      },
+    });
+
+    const first = await collector();
+    expect(first.acp?.agents.map((a) => a.id)).toEqual(['doubao']);
+
+    mode = 'hang';
+    const afterTimeout = await collector.refresh();
+    expect(afterTimeout.acp?.agents.map((a) => a.id)).toEqual(['doubao']);
+
+    mode = 'empty';
+    const afterEmpty = await collector.refresh();
+    expect(afterEmpty.acp).toBeUndefined();
+  });
 });

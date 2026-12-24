@@ -8,7 +8,9 @@ import {
   accountsOnHosts,
   accountTrouble,
   accountVendorOf,
+  configuredProviderKeySet,
   connectedAccountsOnHosts,
+  isUnconnectedVendorSource,
   quotaLines,
   sourceOfVendor,
 } from "../lib/accounts";
@@ -27,6 +29,7 @@ import {
   modelCatalog,
   openNativeMenu,
   pendingAddProvider,
+  pickableModelGroups,
   providerOrderOverride,
   refreshBootstrapQuiet,
   renameMachineAccount,
@@ -46,7 +49,7 @@ import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
-import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { MacButton, NativePressButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
@@ -71,11 +74,7 @@ const sources = computed<Source[]>(() => {
   const byKey = new Map<string, Source>();
   const hosts = accountDisplayHosts();
   const configuredProviders = bootstrapData()?.providers?.providers ?? [];
-  const configuredProviderKeys = new Set<string>();
-  for (const provider of configuredProviders) {
-    if (provider.providerId) configuredProviderKeys.add(provider.providerId);
-    if (provider.id) configuredProviderKeys.add(provider.id);
-  }
+  const configuredProviderKeys = configuredProviderKeySet(configuredProviders);
   const sourceOf = (key: string, label: string) => {
     const vendor = accountVendorOf(key);
     const made: Source = byKey.get(key) ?? { key, label, vendor, models: [], offers: [] };
@@ -86,15 +85,7 @@ const sources = computed<Source[]>(() => {
     if (group.key === "favorites" || group.key === "auto") continue;
     if (group.runnable === false || group.models.length === 0) continue;
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
-    const vendor = accountVendorOf(key);
-    if (
-      vendor &&
-      !configuredProviderKeys.has(group.key) &&
-      accountsOnHosts(hosts, vendor).length > 0 &&
-      connectedAccountsOnHosts(hosts, vendor).length === 0
-    ) {
-      continue;
-    }
+    if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
     const label = providerName(group.key, group.label);
     const source = sourceOf(key, key === group.key ? label : providerName(key));
     source.offers.push({ key: group.key, label, models: group.models });
@@ -119,16 +110,17 @@ const sources = computed<Source[]>(() => {
 
 type Route = { provider: string; modelId: string; level: string | null };
 
-function DefaultModel() {
+function DefaultModel(props: { onAddProvider: () => void }) {
   const pickerOpen = signal(false);
   const pending = signal<Route | null>(null);
   const settings = () => bootstrapData()?.routingSettings;
   const rule = () => settings()?.rules.find((r) => r.use === "coordinator");
   const saved = (): Route | null => {
     const to = rule() ?? settings()?.coordinatorDefault;
-    return to?.provider && to.modelId
-      ? { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null }
-      : null;
+    if (!to?.provider || !to.modelId) return null;
+    const configuredKeys = configuredProviderKeySet(bootstrapData()?.providers?.providers);
+    if (isUnconnectedVendorSource(to.provider, configuredKeys, accountDisplayHosts())) return null;
+    return { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null };
   };
   const route = () => pending() ?? saved();
   const entry = () =>
@@ -156,53 +148,75 @@ function DefaultModel() {
   };
   const unavailable = () => isModelUnavailable(route(), modelCatalog(), settings()?.ruleIssues);
   const fallback = () => (unavailable() ? pickFallbackAvailableModel(modelCatalog(), route()) : null);
+  const needsSetup = () => pickableModelGroups().length === 0 && (!route() || sources().length === 0);
 
   return (
     <SettingsGroup title="默认模型">
       <SettingsRow
         label="模型与推理"
-        description={unavailable() ? "当前不可用，请更换" : "未单独选过模型的主对话默认使用它"}
+        description={
+          needsSetup()
+            ? "接入模型服务商后可设置默认模型"
+            : unavailable()
+              ? "当前不可用，请更换"
+              : "未单独选过模型的主对话默认使用它"
+        }
       >
         <View class="flex-row items-center gap-2">
-          <If when={fallback()}>
-            {(fb) => (
-              <MacButton
-                testID="route-model-switch-fallback"
-                label={`一键切换为 ${fb().label}`}
-                disabled={pending() !== null}
-                onPress={() =>
-                  void save({
-                    provider: fb().provider,
-                    modelId: fb().modelId,
-                    level: fb().thinkingDefault ?? null,
-                  })
-                }
-              />
-            )}
+          <If when={needsSetup()}>
+            <NativePressButton
+              testID="route-model"
+              accessibilityLabel="待接入模型"
+              onPress={props.onAddProvider}
+              class="h-[30px] shrink-0 rounded-full bg-foreground/[0.06] px-2.5 flex-row items-center gap-1.5"
+            >
+              <Icon name="plus" size={12} tone="muted" />
+              <Text class="shrink-0 text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                待接入模型
+              </Text>
+            </NativePressButton>
           </If>
-          <ModelPickerControl
-            open={pickerOpen()}
-            onOpenChange={(open) => pickerOpen.set(open)}
-            unset={!route()}
-            selectedProvider={route()?.provider}
-            selectedModelId={route()?.modelId}
-            selectedLabel={label()}
-            selectedEffort={route()?.level ?? null}
-            thinkingLevels={entry()?.thinkingLevels}
-            placement="bottom"
-            align="end"
-            zoom={1}
-            offset={8}
-            popoverTestID="default-model-picker"
-            triggerTestID="route-model"
-            onChooseModel={(m) => {
-              void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
-            }}
-            onChooseEffort={(level) => {
-              const to = route();
-              if (to) void save({ ...to, level });
-            }}
-          />
+          <If when={!needsSetup()}>
+            <If when={fallback()}>
+              {(fb) => (
+                <MacButton
+                  testID="route-model-switch-fallback"
+                  label={`一键切换为 ${fb().label}`}
+                  disabled={pending() !== null}
+                  onPress={() =>
+                    void save({
+                      provider: fb().provider,
+                      modelId: fb().modelId,
+                      level: fb().thinkingDefault ?? null,
+                    })
+                  }
+                />
+              )}
+            </If>
+            <ModelPickerControl
+              open={pickerOpen()}
+              onOpenChange={(open) => pickerOpen.set(open)}
+              unset={!route()}
+              selectedProvider={route()?.provider}
+              selectedModelId={route()?.modelId}
+              selectedLabel={label()}
+              selectedEffort={route()?.level ?? null}
+              thinkingLevels={entry()?.thinkingLevels}
+              placement="bottom"
+              align="end"
+              zoom={1}
+              offset={8}
+              popoverTestID="default-model-picker"
+              triggerTestID="route-model"
+              onChooseModel={(m) => {
+                void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
+              }}
+              onChooseEffort={(level) => {
+                const to = route();
+                if (to) void save({ ...to, level });
+              }}
+            />
+          </If>
         </View>
       </SettingsRow>
     </SettingsGroup>
@@ -712,7 +726,7 @@ export function ModelsSection() {
 
   return (
     <View class="gap-5">
-      <DefaultModel />
+      <DefaultModel onAddProvider={() => adding.set(true)} />
       <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">账号与模型</Text>

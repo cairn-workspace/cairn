@@ -8,6 +8,7 @@ import {
 import {
   activeTaskTodo,
   activeView,
+  bootstrapData,
   cancelSidebarInlineEdit,
   connectAndBootstrap,
   connectionState,
@@ -394,7 +395,7 @@ export function SidebarProjectsSection() {
                     />
                   )}
                 </Each>
-                <If when={group().projects.length === 0 && connectionState() === "connected"}>
+                <If when={group().projects.length === 0 && (connectionState() === "connected" || bootstrapData() !== null)}>
                   <EmptyLine testID="sidebar-empty-projects" text="暂无项目" class="px-3 py-2" />
                 </If>
               </View>

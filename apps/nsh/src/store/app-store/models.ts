@@ -3,14 +3,18 @@ import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
 import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
-import { accountVendorOf } from "../../lib/accounts";
+import {
+  accountVendorOf,
+  configuredProviderKeySet,
+  isUnconnectedVendorSource,
+} from "../../lib/accounts";
 import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal, Storage } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -367,12 +371,24 @@ export function modelCatalog(): ProviderModelGroup[] {
   return groups;
 }
 
+function hostsForBootstrap(data: CairnBootstrap | null | undefined) {
+  const accounts = serverAccounts();
+  const machines = data?.machines ?? [];
+  if (!accounts) return machines;
+  return [
+    ...machines,
+    { id: "server", name: "Cairn 服务器", kind: "server" as const, online: true, capabilities: { accounts } },
+  ];
+}
+
 function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | null | undefined): ModelChoiceView | null {
   const ref = thread?.choice ?? thread?.next ?? null;
   const top = data.topModels?.models?.[0];
   const provider = ref?.provider ?? top?.provider ?? "";
   const modelId = ref?.modelId ?? top?.modelId ?? top?.id ?? "";
   if (!provider || !modelId || provider === "auto" || modelId === "auto") return null;
+  const configuredKeys = configuredProviderKeySet(data.providers?.providers);
+  if (isUnconnectedVendorSource(provider, configuredKeys, hostsForBootstrap(data))) return null;
   const known = modelCatalog()
     .flatMap((g) => g.models)
     .find((m) => m.provider === provider && m.modelId === modelId);
@@ -400,6 +416,25 @@ function showModelChoice(choice: ModelChoiceView | null) {
     selectedModelLabel.set(choice?.label ?? "");
     selectedThinkingLevel.set(choice?.thinkingLevel ?? null);
   });
+}
+
+export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: ActiveView) {
+  if (!data) {
+    showModelChoice(null);
+    return;
+  }
+  if (v.kind === "coordinator") {
+    showModelChoice(modelChoiceOf(data, data.coordinatorChief?.chief?.conversationModel));
+    return;
+  }
+  const key = viewKeyOf(v);
+  const known = viewFacts()[key]?.model;
+  if (known) {
+    showModelChoice(known);
+    return;
+  }
+  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
+  showModelChoice(fallback ? modelChoiceOf(data, { next: fallback }) : null);
 }
 
 export async function loadConversationModel(host: HostConfig, v: ActiveView) {
@@ -478,8 +513,12 @@ function rememberRecentModel(model: RecentModel) {
 }
 
 export function pickableModelGroups(): ProviderModelGroup[] {
+  const boot = bootstrapData();
+  const configuredKeys = configuredProviderKeySet(boot?.providers?.providers);
+  const hosts = hostsForBootstrap(boot);
   return modelCatalog()
     .filter((g) => g.key !== "favorites" && g.key !== "auto" && g.runnable === true)
+    .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
     .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
     .filter((g) => g.models.length > 0);
 }

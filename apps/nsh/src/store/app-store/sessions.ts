@@ -19,7 +19,7 @@ import { extractMessageText } from "../../lib/format";
 import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
-import { loadConversationModel } from "./models";
+import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
@@ -205,6 +205,7 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
   bootstrapData.set(data);
+  if (!data || activeView().kind === "coordinator") syncModelChoiceFromBootstrap(data, activeView());
   if (!data) selfMachineId.set(null);
   else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
   if (data) syncOpenTaskThreads(openTaskTabIds());
@@ -905,6 +906,7 @@ async function hydrateCachedWorkspace(found: HostConfig) {
   batch(() => {
     if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
     setWorkspaceData(cached, { syncConversation: false });
+    syncModelChoiceFromBootstrap(cached, nextView);
     if (!selectedMachineId()) {
       const firstOnline = cached.machines.find((m) => m.online) ?? cached.machines[0];
       if (firstOnline) selectedMachineId.set(firstOnline.id);
@@ -920,11 +922,18 @@ async function hydrateCachedWorkspace(found: HostConfig) {
   const convId = currentConversationId();
   if (convId && nextView.kind !== "worker") {
     const cachedMsgs = await readCachedMessages(convId);
-    if (cachedMsgs && sameView(activeView(), nextView) && !shownConversation) {
-      messages.set(cachedMsgs);
-      messagesLoading.set(false);
-      shownConversation = convId;
+    if (sameView(activeView(), nextView) && !shownConversation) {
+      if (cachedMsgs) {
+        messages.set(cachedMsgs);
+        messagesLoading.set(false);
+        shownConversation = convId;
+      } else {
+        messagesLoading.set(true);
+      }
     }
+  } else if (!convId && nextView.kind !== "worker") {
+    messages.set([]);
+    messagesLoading.set(false);
   }
 }
 
@@ -959,6 +968,7 @@ async function connect(chosen?: HostConfig) {
         batch(() => {
           if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
           setWorkspaceData(cached, { syncConversation: false });
+          syncModelChoiceFromBootstrap(cached, nextView);
         });
         void loadCurrentMessages();
       }

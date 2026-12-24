@@ -162,7 +162,8 @@ export function ModelPickerPopover() {
           onOpenChange={(open) => modelPickerOpen.set(open)}
           selectedProvider={selectedModelChoice()?.provider}
           selectedModelId={selectedModelChoice()?.modelId}
-          selectedLabel={selectedModelLabel()}
+          selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : "选择模型")}
+          unset={!selectedModelChoice()}
           selectedEffort={activeEffort()}
           thinkingLevels={currentModelMeta()?.thinkingLevels}
           placement="top"
