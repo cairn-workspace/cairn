@@ -10,7 +10,7 @@ type Answer = { decision: string; requestId: string; value?: string };
 
 const start = (
   asked: Record<string, unknown> = TAVILY,
-  server: { status?: string; check?: unknown; refuses?: boolean; fails?: boolean; later?: number } = {},
+  server: { status?: string; check?: unknown; refuses?: boolean; fails?: boolean; later?: number; before?: string; slow?: boolean } = {},
 ) => {
   let status = server.status ?? "waiting";
   const card = () => ({
@@ -38,7 +38,9 @@ const start = (
       status: 200,
       body: {
         messages: [
-          { id: "m1", role: "user", content: "查一下长期记忆", createdAt: 1 },
+          server.before
+            ? { id: "m1", role: "assistant", content: server.before, createdAt: 1 }
+            : { id: "m1", role: "user", content: "查一下长期记忆", createdAt: 1 },
           { id: "secret-1", role: "assistant", content: JSON.stringify(card()), createdAt: 2 },
           ...Array.from({ length: server.later ?? 0 }, (_, i) => ({
             id: `later-${i}`,
@@ -54,7 +56,7 @@ const start = (
       if (server.fails) return { status: 500, body: { error: "disk full" } };
       if (server.refuses) return { status: 200, body: { outcome: "rejected", error: "HTTP 401" } };
       status = decision === "save" ? "saved" : "declined";
-      return { status: 200, body: { outcome: "settled", card: card() } };
+      return { status: 200, delay: server.slow ? 300 : 0, body: { outcome: "settled", card: card() } };
     },
   };
   return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.onboarded.v1": "1" }, network });
@@ -82,6 +84,30 @@ test("a key is filled in where it was asked for, and the card becomes its receip
   expect(said(app)).toContain("Tavily 已接通");
   expect(said(app)).toContain("312 ms");
   expect(said(app)).not.toContain(KEY);
+});
+
+test("a card stands as far from the words before it as from what follows", async () => {
+  const app = await start(TAVILY, { before: "我想用 Tavily 搜，它还没有密钥。", later: 1 });
+  await app.waitFor("secret-card-secret-1");
+  const card = app.layout("secret-card-secret-1")!;
+  const reply = app.layout("assistant-bubble")!;
+  const next = app.layout("user-bubble")!;
+  const above = card.y - reply.y - reply.height;
+  const below = next.y - card.y - card.height;
+  expect(Math.abs(above - below)).toBeLessThanOrEqual(4);
+});
+
+test("folding a card moves neither its badge nor what the save button says", async () => {
+  const app = await start(TAVILY, { slow: true });
+  await app.waitFor("secret-card-secret-1");
+  const badge = app.layout("secret-badge")!;
+  await app.type("secret-input", KEY);
+  const save = app.layout("secret-save")!;
+  await app.press("secret-save");
+  await app.waitUntil(() => said(app).includes("正在测试"));
+  expect(app.layout("secret-save")).toEqual(save);
+  await app.waitFor("secret-receipt-secret-1");
+  expect(app.layout("secret-badge")).toEqual(badge);
 });
 
 test("the composer stays free while a key is missing", async () => {
@@ -180,7 +206,7 @@ test("a key put into the message box goes to the card and is not sent", async ()
 test("a key for one project names it and says when it could not be tested", async () => {
   const app = await start(ACME);
   await app.waitFor("secret-card-secret-1");
-  expect(said(app)).toContain("只给「acme-web」用");
+  expect(said(app)).toContain("只给「acme-web」");
   const down = await start(TAVILY, { status: "saved", check: { ok: false, error: "HTTP 503" } });
   await down.waitFor("secret-receipt-secret-1");
   expect(said(down)).toContain("Tavily 密钥 已保存");

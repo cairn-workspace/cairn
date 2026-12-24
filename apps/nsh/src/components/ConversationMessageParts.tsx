@@ -148,11 +148,11 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
       <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
-      <If when={!props.startsTasks}>
+      <If when={!props.leadsOn}>
         <MessageActions
           testID="copy-reply"
           text={() => renderAttachmentTokensToLabels(readableReply(props.text))}

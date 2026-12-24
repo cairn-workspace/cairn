@@ -41,7 +41,7 @@ import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "../ui/tas
 import { openFind } from "./ConversationFind";
 import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
-import { KeyCap } from "../ui/key-cap";
+import { KeyCaps } from "../ui/key-cap";
 import { StatusDot } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -143,11 +143,7 @@ function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: s
   const isTask = () => props.item?.target.kind === "task";
   return (
     <>
-      <If when={props.shortcutLabel}>
-        <View class="shrink-0 flex-row gap-1">
-          <Each of={keysOf(props.shortcutLabel ?? "")} key={(k) => k}>{(k) => <KeyCap label={k()} />}</Each>
-        </View>
-      </If>
+      <If when={props.shortcutLabel}>{(label) => <KeyCaps keys={keysOf(label())} />}</If>
       <If when={!props.shortcutLabel}>
         <View class="shrink-0 flex-row items-center gap-1.5">
           <If when={isTask() && props.item?.projectIcon}>

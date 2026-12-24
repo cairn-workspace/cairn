@@ -376,9 +376,10 @@ export function ConversationPane() {
   const startedTasks = computed(() =>
     placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
-  const startsTasks = (id: string) => {
+  const leadsOn = (id: string) => {
     const shown = visibleMessages();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    if (next && (secretCardOf(next.content) || questionCardOf(next.content))) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };
   const runningTaskSessions = computed(
@@ -831,7 +832,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
                         </View>
                       </If>
                       </View>
