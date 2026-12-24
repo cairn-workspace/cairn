@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
 import {
   groupUnits,
+  managedMarker,
   missingForUnits,
   missingTreePaths,
   REPO_ROOT,
   referencedTreePaths,
+  staleUnits,
   TEMPLATE_DIR,
   unregisteredTreeUnits,
 } from './host-units.mjs';
@@ -211,6 +213,125 @@ test('an eval unit whose path is gone is refused and the installed unit stays as
       /cairn-agent-soak\.service: scripts\/ops\/gone\/agent-soak-fuzz\.mjs/,
     );
     assert.equal(readFileSync(installed, 'utf8'), 'previous\n');
+  } finally {
+    releaseTestTempDir(home);
+  }
+});
+
+test('install-host-units marks installed units and disables/removes units dropped from the group without touching unrelated units', () => {
+  const home = makeTestTempDir('host-units-prune-');
+  try {
+    const tree = join(home, 'tree');
+    const unitDir = join(home, 'units');
+    const binDir = join(home, 'bin');
+    const callLog = join(home, 'systemctl.log');
+    mkdirSync(unitDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+    mkdirSync(join(tree, 'infra/systemd/deploy-build'), { recursive: true });
+    mkdirSync(join(tree, 'scripts/ops/deploy'), { recursive: true });
+    for (const name of ['host-units.mjs', 'install-host-units.sh']) {
+      writeFileSync(
+        join(tree, 'scripts/ops/deploy', name),
+        readFileSync(join(REPO_ROOT, 'scripts/ops/deploy', name)),
+      );
+    }
+    writeFileSync(join(home, 'deploy.env'), '');
+    writeFileSync(join(tree, 'scripts/ops/deploy/deploy-watch.sh'), '#!/bin/bash\n');
+    writeFileSync(join(tree, 'scripts/ops/deploy/old-probe.sh'), '#!/bin/bash\n');
+    writeFileSync(
+      join(tree, 'infra/systemd/deploy-build/cairn-self-deploy.service'),
+      '[Service]\nEnvironmentFile=@ENV_FILE@\nExecStart=/bin/bash %h/deploy-build/scripts/ops/deploy/deploy-watch.sh\n',
+    );
+    writeFileSync(
+      join(tree, 'infra/systemd/deploy-build/cairn-old-probe.service'),
+      '[Service]\nExecStart=/bin/bash %h/deploy-build/scripts/ops/deploy/old-probe.sh\n',
+    );
+    writeFileSync(
+      join(tree, 'infra/systemd/deploy-build/cairn-old-probe.timer'),
+      '[Timer]\nOnCalendar=daily\nUnit=cairn-old-probe.service\n',
+    );
+    writeFileSync(
+      join(unitDir, 'cairn-server.service'),
+      '[Service]\nExecStart=/usr/local/bin/node /home/xmon/cairn-server/dist/index.mjs\n',
+    );
+    writeFileSync(
+      join(unitDir, 'rex.service'),
+      '[Service]\nExecStart=/home/xmon/.local/bin/rex server run\n',
+    );
+    writeFileSync(
+      join(binDir, 'systemctl'),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${callLog}"\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    const env = { PATH: `${binDir}:${SYSTEM_PATH}`, HOME: home };
+    const install = () =>
+      spawnSync(
+        'bash',
+        [
+          join(tree, 'scripts/ops/deploy/install-host-units.sh'),
+          '--group',
+          'deploy-build',
+          '--env-file',
+          join(home, 'deploy.env'),
+          '--unit-dir',
+          unitDir,
+        ],
+        { env, encoding: 'utf8' },
+      );
+
+    let res = install();
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(
+      readFileSync(join(unitDir, 'cairn-self-deploy.service'), 'utf8'),
+      new RegExp(`^${managedMarker('deploy-build')}$`, 'm'),
+    );
+    assert.equal(existsSync(join(unitDir, 'cairn-old-probe.timer')), true);
+    assert.equal(existsSync(join(unitDir, 'cairn-old-probe.service')), true);
+
+    writeFileSync(callLog, '');
+    const rmOld = spawnSync('rm', [
+      join(tree, 'infra/systemd/deploy-build/cairn-old-probe.service'),
+      join(tree, 'infra/systemd/deploy-build/cairn-old-probe.timer'),
+    ]);
+    assert.equal(rmOld.status, 0);
+
+    res = install();
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(existsSync(join(unitDir, 'cairn-old-probe.timer')), false);
+    assert.equal(existsSync(join(unitDir, 'cairn-old-probe.service')), false);
+    assert.equal(existsSync(join(unitDir, 'cairn-self-deploy.service')), true);
+    assert.equal(existsSync(join(unitDir, 'cairn-server.service')), true);
+    assert.equal(existsSync(join(unitDir, 'rex.service')), true);
+    const calls = readFileSync(callLog, 'utf8').trim().split('\n');
+    const disableTimer = calls.indexOf('--user disable --now cairn-old-probe.timer');
+    const disableService = calls.indexOf('--user disable --now cairn-old-probe.service');
+    assert.ok(disableTimer >= 0, calls.join('\n'));
+    assert.ok(disableService > disableTimer, calls.join('\n'));
+    assert.ok(calls.includes('--user daemon-reload'), calls.join('\n'));
+  } finally {
+    releaseTestTempDir(home);
+  }
+});
+
+test('staleUnits detects legacy unmarked eval units and their timers without touching unrelated units', () => {
+  const home = makeTestTempDir('host-units-legacy-prune-');
+  try {
+    const unitDir = join(home, 'units');
+    mkdirSync(unitDir, { recursive: true });
+    writeFileSync(
+      join(unitDir, 'cairn-desktop-idle.service'),
+      '[Service]\nExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/release/desktop-idle-cost.mjs\n',
+    );
+    writeFileSync(join(unitDir, 'cairn-desktop-idle.timer'), '[Timer]\nOnCalendar=daily\n');
+    writeFileSync(
+      join(unitDir, 'cairn-server.service'),
+      '[Service]\nExecStart=/usr/local/bin/node /home/xmon/cairn-server/dist/index.mjs\n',
+    );
+    writeFileSync(join(unitDir, 'cairn-custom.timer'), '[Timer]\nOnCalendar=daily\n');
+    assert.deepEqual(staleUnits(unitDir, 'eval', REPO_ROOT), [
+      'cairn-desktop-idle.timer',
+      'cairn-desktop-idle.service',
+    ]);
   } finally {
     releaseTestTempDir(home);
   }
