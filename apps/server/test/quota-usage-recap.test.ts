@@ -34,7 +34,6 @@ import { bootServer } from './helpers.js';
 
 const HOUR = 3_600_000;
 const NOW = Date.now();
-const WORK_RESETS_AT = new Date(NOW + 2 * HOUR).toISOString();
 
 function seedMachineWithAccounts(s: ReturnType<typeof bootServer>) {
   const capabilities: MachineCapabilities = {
@@ -57,13 +56,13 @@ function seedMachineWithAccounts(s: ReturnType<typeof bootServer>) {
                   name: '5h',
                   durationMs: 5 * HOUR,
                   usedPercent: 100,
-                  resetsAt: WORK_RESETS_AT,
+                  resetsAt: '2026-12-23T14:20:00.000Z',
                 },
                 {
                   name: '7d',
                   durationMs: 7 * 24 * HOUR,
                   usedPercent: 62,
-                  resetsAt: new Date(NOW + 80 * HOUR).toISOString(),
+                  resetsAt: '2026-12-27T00:00:00.000Z',
                 },
               ],
             },
@@ -81,7 +80,7 @@ function seedMachineWithAccounts(s: ReturnType<typeof bootServer>) {
                   name: '5h',
                   durationMs: 5 * HOUR,
                   usedPercent: 18,
-                  resetsAt: new Date(NOW + 3 * HOUR).toISOString(),
+                  resetsAt: '2026-12-23T15:05:00.000Z',
                 },
               ],
             },
@@ -312,7 +311,7 @@ describe('quota-usage-recap', () => {
           windowName: '5h',
           windowDurationMs: 5 * HOUR,
           usedPercent: 100,
-          resetsAt: WORK_RESETS_AT,
+          resetsAt: '2026-12-23T14:20:00.000Z',
           weeklyLeftPercent: 38,
         },
       ]);
