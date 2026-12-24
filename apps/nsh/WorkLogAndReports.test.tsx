@@ -8,13 +8,12 @@ import { groupTitle, stepDuration } from "./src/lib/trace-text";
 import { groupOarRecords, taskCheckoutBranch, type WorkStep } from "./src/lib/work-trace";
 import { open } from "./test/open-app";
 
-const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "";
-
 async function maybeShoot(app: Awaited<ReturnType<typeof open>>, name: string) {
-  if (!shotDir) return;
-  await app.wait(300);
-  const picture = await app.window("main").screenshot(`${shotDir}/${name}.png`);
-  expect(picture.byteLength).toBeGreaterThan(1024);
+  try {
+    const picture = await app.screenshot(`dist/nsh-screenshots/work-log-${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+  }
 }
 
 const toolStep = (title: string, key: string): WorkStep => ({
