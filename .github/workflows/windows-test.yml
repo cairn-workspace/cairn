@@ -97,7 +97,7 @@ jobs:
 
       - name: Run Windows CodeBuddy runner tests
         shell: pwsh
-        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts test/windows-desktop-capture.test.ts
 
   windows-account-login:
     runs-on: windows-latest
