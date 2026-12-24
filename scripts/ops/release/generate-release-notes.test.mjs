@@ -42,8 +42,10 @@ describe('generate-release-notes', () => {
       out.markdown,
       /<details>\n<summary>Internal & Maintenance \/ 内部与维护 \(3\)<\/summary>/,
     );
-    assert.match(out.markdown, /Recommended \/ 推荐/);
-    assert.doesNotMatch(out.markdown, /Fastest|最快/);
+    assert.match(out.markdown, /\*\*macOS\*\*/);
+    assert.match(out.markdown, /\*\*Homebrew\*\*/);
+    assert.match(out.markdown, /\*\*Windows\*\*/);
+    assert.doesNotMatch(out.markdown, /Fastest|最快|Gatekeeper|auto-sync/i);
   });
 
   it('distinguishes canary, preview, and stable channel intros', () => {
