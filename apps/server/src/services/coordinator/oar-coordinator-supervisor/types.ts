@@ -177,6 +177,7 @@ export interface ManagedThreadSession {
   inFlight: {
     readonly messageId: string | undefined;
     readonly abort: (reason: string) => void;
+    readonly replayHeldSinceCut?: () => void;
     readonly sealPreSteerText?: (createdAt: number, steerId: string) => boolean;
     readonly unsuppressStream?: () => void;
     readonly maxSealedAt?: () => number | null;

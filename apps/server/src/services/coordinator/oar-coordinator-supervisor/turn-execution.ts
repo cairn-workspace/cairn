@@ -82,6 +82,7 @@ export async function executeTurn(
   let terminalError: string | undefined;
   let interruptDeliveriesInFlight = 0;
   let interruptAbortedPreSteerTurn = false;
+  let heldSinceCut: RawEvent[] | null = null;
   const interruptReplacementRef: {
     current: {
       promptText: string;
@@ -217,6 +218,7 @@ export async function executeTurn(
     terminalError = undefined;
     interruptDeliveriesInFlight = 0;
     interruptAbortedPreSteerTurn = false;
+    heldSinceCut = null;
     interruptReplacementRef.current = null;
     retrySpuriousInterruptAbortPrompt = null;
     turnStartAt = Date.now();
@@ -232,6 +234,10 @@ export async function executeTurn(
   };
 
   const onRaw = (record: RawEvent): void => {
+    if (heldSinceCut !== null) {
+      heldSinceCut.push(record);
+      return;
+    }
     const outputLimitReason = outputLimitStop(record);
     if (outputLimitReason !== undefined) {
       terminalStatus ??= 'failed';
@@ -384,6 +390,8 @@ export async function executeTurn(
           if (event.outcome.kind === 'aborted' && !turnAbortController.signal.aborted) {
             if (interruptDeliveriesInFlight > 0) {
               interruptAbortedPreSteerTurn = true;
+              heldSinceCut = [];
+              repliesTail.reset();
               activeTools.clear();
               continue;
             }
@@ -481,6 +489,11 @@ export async function executeTurn(
       const activeTool = [...activeTools.values()].at(-1);
       if (activeTool !== undefined) publishActivity('tool', activeTool);
       else publishActivity('awaiting_model');
+    },
+    replayHeldSinceCut: () => {
+      const held = heldSinceCut;
+      heldSinceCut = null;
+      for (const record of held ?? []) onRaw(record);
     },
     beginInterruptDelivery: () => {
       interruptDeliveriesInFlight += 1;

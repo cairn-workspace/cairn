@@ -615,7 +615,7 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
   });
 
   describe('a message sent while the Coordinator is writing', () => {
-    function writingCoordinator(name: string) {
+    function writingCoordinator(name: string, firstWords?: string) {
       const s = bootServer();
       disposables.push(() => s.dispose());
       const threadId = seedThread(s, name);
@@ -641,6 +641,7 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
         onDeliver: (input) => {
           log.push(`${running ? 'steer' : 'next turn'}:${input}`);
           running = true;
+          if (firstWords !== undefined) write([{ kind: 'text_delta', text: firstWords }]);
           return {
             landed: 'prompted',
             inputId: 'in-1',
@@ -742,6 +743,18 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
           .all()
           .some((row) => row.id.startsWith('chief-stop-')),
       ).toBe(false);
+    });
+
+    test('words the next answer starts with stay out of the one that was cut', async () => {
+      const c = writingCoordinator('chief-interrupt-quick', 'The cat ');
+      await c.say('count the stairs');
+      await waitFor(() => c.log.length === 1);
+      c.type('He went down, counting ninety-one and');
+      await c.say('make the keeper a cat', 'interrupt');
+      await waitFor(() => c.log.length === 3);
+      c.finish('went down.');
+      await c.coordinator.idle();
+      expect(c.replies()).toEqual(['He went down, counting ninety-one and', 'The cat went down.']);
     });
 
     test('a queued message waits for the answer to end', async () => {
