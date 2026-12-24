@@ -44,6 +44,25 @@ export interface AppUpdateSettingsSummary {
   showProgress: boolean;
 }
 
+export const RELEASE_PREVIEW_URL = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview";
+export const RELEASE_CANARY_URL = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary";
+
+export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Preview" {
+  return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Preview";
+}
+
+export function resolveReleasePageUrl(updaterUrl?: string | null): string {
+  return resolveReleaseChannelLabel(updaterUrl) === "Canary" ? RELEASE_CANARY_URL : RELEASE_PREVIEW_URL;
+}
+
+export function parseReleaseNotesLines(notes: string | null | undefined): string[] {
+  if (!notes) return [];
+  return notes
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[-*•]\s+/, "").trim())
+    .filter((line) => line.length > 0);
+}
+
 export function formatUpdatePercent(progress: number | null): string | null {
   if (progress === null || !Number.isFinite(progress)) return null;
   return `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;

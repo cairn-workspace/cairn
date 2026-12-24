@@ -19,12 +19,34 @@ test("the first launch of a new version says so until it is closed", async () =>
   expect(app.storage()["cairn.app-version"]).toBe("0.2.0");
 });
 
-test("the release page opens from the notice, which then goes away", async () => {
+test("opening release notes shows the in-app changelog sheet with persisted notes and channel link", async () => {
+  const app = await launch({
+    "cairn.app-version": "0.1.9",
+    "cairn.updated-meta.v1": JSON.stringify({
+      version: "0.2.0",
+      notes: "- 修复下载进度环闪烁\n- 优化冷启动秒开",
+    }),
+  });
+  await app.waitFor("updated-notice");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  const joined = app.texts().join(" ");
+  expect(joined).toContain("修复下载进度环闪烁");
+  expect(joined).toContain("优化冷启动秒开");
+  await app.press("changelog-open-github");
+  expect(app.openedUrls()).toEqual(["https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"]);
+  await app.press("changelog-dismiss-btn");
+  await app.waitUntil(() => !app.shows("changelog-sheet") && !app.shows("updated-notice"));
+});
+
+test("missing release notes fall back cleanly in the changelog sheet", async () => {
   const app = await launch({ "cairn.app-version": "0.1.9" });
   await app.waitFor("updated-notice");
   await app.press("updated-notice-open");
-  expect(app.openedUrls()).toEqual(["https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"]);
-  expect(app.shows("updated-notice")).toBe(false);
+  await app.waitFor("changelog-sheet");
+  expect(app.texts().join(" ")).toContain("本次更新未附带详细说明");
+  await app.press("changelog-dismiss-btn");
+  await app.waitUntil(() => !app.shows("updated-notice"));
 });
 
 test("a first install and a second launch say nothing about an update", async () => {
