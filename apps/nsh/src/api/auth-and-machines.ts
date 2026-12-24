@@ -276,7 +276,7 @@ export function openComputerScreen(
   host: HostConfig,
   teamId: string,
   computerId: string,
-  kind: "view" | "control" = "view",
+  kind: ComputerScreenResponse["kind"],
   leaseId?: string,
 ): Promise<ComputerScreenResponse> {
   return cairnFetch<ComputerScreenResponse>(

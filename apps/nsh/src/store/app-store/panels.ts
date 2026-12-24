@@ -7,7 +7,7 @@ import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
-import type { CairnArtifact, CairnTodo, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
+import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
@@ -426,10 +426,14 @@ export async function connectComputer(computerId: string, control: boolean): Pro
   if (held && !control) await releaseComputerControl(host, teamId, computerId, held).catch(() => {});
   const leaseId = control ? (held ?? (await acquireComputerControl(host, teamId, computerId)).leaseId) : null;
   try {
-    const info = await openComputerScreen(host, teamId, computerId, control ? "control" : "view", leaseId ?? undefined);
+    const desktop = computers().find((c) => c.id === computerId)?.kind === "desktop";
+    const [info, acts] = await Promise.all([
+      openComputerScreen(host, teamId, computerId, control ? "control" : "view", leaseId ?? undefined),
+      desktop && !control ? openComputerScreen(host, teamId, computerId, "acts").catch(() => null) : null,
+    ]);
     if (screenGenerations.get(computerId) !== generation) throw new Error("画面已关闭");
-    const wsUrl = info.path.startsWith("ws") ? info.path : new URL(info.path, host.url).href.replace(/^http/i, "ws");
-    computerScreenSessions.update((prev) => ({ ...prev, [computerId]: { info, wsUrl, leaseId } }));
+    const socket = ({ path, wsProtocols }: ComputerScreenResponse) => ({ wsUrl: new URL(path, host.url).href.replace(/^http/i, "ws"), wsProtocols });
+    computerScreenSessions.update((prev) => ({ ...prev, [computerId]: { info, wsUrl: socket(info).wsUrl, leaseId, acts: acts && socket(acts) } }));
     if (leaseId) renewWhileControlling(host, teamId, computerId, leaseId);
   } catch (err) {
     if (leaseId && leaseId !== held) void releaseComputerControl(host, teamId, computerId, leaseId).catch(() => {});

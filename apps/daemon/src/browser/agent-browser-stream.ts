@@ -9,7 +9,7 @@ import {
   agentBrowserSessionName,
 } from '@cairn/shared/agent-browser-session';
 import { WebSocket } from 'undici';
-import { watchAgentBrowserActs } from './agent-browser-acts.js';
+import { watchLiveActs } from '../live-acts.js';
 import {
   type BrowserFileChooserBridge,
   defaultBrowserFileChooserBridge,
@@ -220,7 +220,7 @@ export async function connectAgentBrowserScreen(
     isControl && options.page !== undefined
       ? fileChooserBridge.attachPage(request.scopeKey, options.page, pushEvent)
       : () => {};
-  const detachActs = watchAgentBrowserActs(session, (act) => pushEvent({ type: 'cairn', ...act }));
+  const detachActs = watchLiveActs(session, (act) => pushEvent({ type: 'cairn', ...act }));
   const detachAll = () => {
     detachPage();
     detachActs();

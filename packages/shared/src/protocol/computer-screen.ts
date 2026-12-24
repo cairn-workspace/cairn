@@ -8,8 +8,10 @@ export const AGENT_BROWSER_RUNNER_OUTDATED =
 export const COMPUTER_SCREEN_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 export const COMPUTER_SCREEN_MAX_FRAME_BYTES = 1024 * 1024;
 export const LAN_DIRECT_PROTOCOL_PREFIX = 'cairn-lan.';
-export const computerScreenKindSchema = z.enum(['view', 'control', 'terminal']);
+export const computerScreenKindSchema = z.enum(['view', 'control', 'terminal', 'acts']);
 export type ComputerScreenKind = z.infer<typeof computerScreenKindSchema>;
+export const needsControlLease = (kind: ComputerScreenKind): boolean =>
+  kind === 'control' || kind === 'terminal';
 export const computerScreenSurfaceSchema = z.enum(['desktop', 'browser']);
 export type ComputerScreenSurface = z.infer<typeof computerScreenSurfaceSchema>;
 export const computerScreenChannelIdSchema = z.string().regex(/^[a-f0-9]{64}$/);
@@ -50,7 +52,7 @@ export const computerScreenRequestSchema = z
     directToken: z.string().min(32).max(256).optional(),
   })
   .strict()
-  .refine((request) => request.kind === 'view' || request.controlLeaseId !== null);
+  .refine((request) => !needsControlLease(request.kind) || request.controlLeaseId !== null);
 export type ComputerScreenRequest = z.infer<typeof computerScreenRequestSchema>;
 
 export const openComputerScreenSchema = z

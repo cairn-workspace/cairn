@@ -582,7 +582,7 @@ export interface PtyTokenResponse {
 export interface ComputerScreenResponse {
   path: string;
   wsProtocols: string[];
-  kind: "view" | "control";
+  kind: "view" | "control" | "acts";
   expiresAt: number;
   generation?: number;
 }

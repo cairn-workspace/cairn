@@ -15,7 +15,7 @@ import {
   type WebViewRef,
 } from "nsh";
 import { Button } from "nsh/base";
-import { actLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../lib/cairn-pointer";
+import { actLasts, flightLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../lib/cairn-pointer";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { clamp, mix } from "../lib/curves";
 import { paintTakeover, pointerHome, SEAT, seatInk, type Stage, TAKEOVER_MS } from "../lib/takeover-motion";
@@ -30,7 +30,10 @@ const SCREEN_RATIO = 1.6;
 const SEAT_GAP = 8;
 const SAY_GAP = 12;
 const FOOT = SEAT_GAP + SEAT.height + SAY_GAP + 18;
-const FLIGHT_MS = 900;
+const SMALLEST_MARK = 0.75;
+const DESKTOP_POINTS = 1_600;
+
+const LANDS_FIRST: ReadonlySet<PointerAct> = new Set(["click", "drag"]);
 
 const SEAT_ICONS = {
   cairn: {
@@ -74,6 +77,7 @@ interface Flight {
   from: { x: number; y: number };
   to: { x: number; y: number };
   at: number;
+  lasts: number;
   act: PointerAct;
 }
 
@@ -107,22 +111,24 @@ export function ComputerLive(props: { computerId: string }) {
   });
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
+  const computer = () => computers().find((c) => c.id === props.computerId);
+  const drawsArrow = () => computer()?.kind === "browser";
+
   let page: WebViewRef | undefined;
   let shownUrl = "";
   const viewerSession = () => {
     const now = session();
-    return now && { wsUrl: now.wsUrl, wsProtocols: now.info.wsProtocols ?? [], interactive: Boolean(now.leaseId) };
+    return now && { wsUrl: now.wsUrl, wsProtocols: now.info.wsProtocols, interactive: Boolean(now.leaseId), acts: now.acts };
   };
   const firstPage = () =>
     untracked(() => {
       const first = viewerSession();
       if (!first) return "";
-      const computer = computers().find((c) => c.id === props.computerId);
       shownUrl = first.wsUrl;
       return buildComputerViewerHtml({
         ...first,
-        kind: computer?.kind === "browser" ? "browser" : "desktop",
-        title: computer?.machine?.name ?? "",
+        kind: untracked(computer)?.kind === "browser" ? "browser" : "desktop",
+        title: untracked(computer)?.machine?.name ?? "",
       });
     });
   effect(() => {
@@ -152,7 +158,7 @@ export function ComputerLive(props: { computerId: string }) {
   let frame: number | undefined;
   let last = 0;
   const flown = (path: Flight, now: number) => {
-    const t = reduceMotion() ? 1 : clamp((now - path.at) / FLIGHT_MS);
+    const t = reduceMotion() ? 1 : path.lasts === 0 ? 1 : clamp((now - path.at) / path.lasts);
     const eased = 1 - (1 - t) ** 3;
     const arc = Math.sin(Math.PI * eased) * Math.min(0.09, Math.hypot(path.to.x - path.from.x, path.to.y - path.from.y) * 0.16);
     return { x: mix(path.from.x, path.to.x, eased), y: mix(path.from.y, path.to.y, eased) - arc, landed: t >= 1 };
@@ -167,7 +173,7 @@ export function ComputerLive(props: { computerId: string }) {
     if (at !== target) moved.set(reduceMotion() ? target : clamp(at + (target > at ? by : -by), 0, TAKEOVER_MS));
     clock.set(now);
     const path = untracked(flight);
-    if (untracked(moved) !== target || (path && now - path.at < FLIGHT_MS + actLasts(path.act))) run();
+    if (untracked(moved) !== target || (path && now - path.at < path.lasts + actLasts(path.act))) run();
   };
   const run = () => {
     if (frame === undefined) frame = requestAnimationFrame(step);
@@ -189,7 +195,11 @@ export function ComputerLive(props: { computerId: string }) {
     const path = untracked(flight);
     if (!path && !to) return;
     const from = path ? flown(path, now) : to!;
-    flight.set({ from: { x: from.x, y: from.y }, to: to ?? path!.to, at: to ? now : now - FLIGHT_MS, act });
+    const target = to ?? path!.to;
+    const { w, h } = untracked(stage).screen;
+    const points = Math.hypot((target.x - from.x) * w, (target.y - from.y) * h);
+    const lasts = points < 1 || !untracked(drawsArrow) ? 0 : flightLasts(points);
+    flight.set({ from: { x: from.x, y: from.y }, to: target, at: now, lasts, act });
     wake();
   };
   const paintHand = (cx: CanvasRenderingContext2D) => {
@@ -199,17 +209,20 @@ export function ComputerLive(props: { computerId: string }) {
     const { screen, seat } = stage();
     const spot = flown(path, now);
     const home = pointerHome(moved());
-    const doing = spot.landed && now - path.at < FLIGHT_MS + actLasts(path.act) && home === 0;
+    const since = now - path.at - (LANDS_FIRST.has(path.act) ? path.lasts : 0);
+    const doing = since >= 0 && since < actLasts(path.act) && home === 0;
+    const arrow = drawsArrow();
     paintPointer(
       cx,
       {
         x: mix(screen.x + screen.w * spot.x, seat.x + 44, home),
         y: mix(screen.y + screen.h * spot.y, seat.y + 20, home),
-        scale: 1 - 0.75 * home,
+        scale: (1 - 0.75 * home) * (arrow ? 1 : clamp(screen.w / DESKTOP_POINTS, SMALLEST_MARK)),
         opacity: 1 - clamp((home - 0.6) / 0.4),
       },
       doing ? path.act : "idle",
-      Math.max(0, now - path.at - FLIGHT_MS),
+      Math.max(0, since),
+      arrow,
     );
   };
 

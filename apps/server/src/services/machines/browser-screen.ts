@@ -9,6 +9,7 @@ import {
   computerScreenRequestSchema,
   type LanDirectEndpoint,
   lanDirectEndpointSchema,
+  needsControlLease,
   type OpenComputerScreen,
   openComputerScreenSchema,
   WS_SUBPROTOCOL_PREFIXES,
@@ -221,7 +222,7 @@ export class BrowserScreenGateway {
       this.scheduleLeaseExpiry();
     }
     for (const channel of [...this.channels.values()]) {
-      if (channel.request.computerId === computerId && channel.request.kind !== 'view') {
+      if (channel.request.computerId === computerId && needsControlLease(channel.request.kind)) {
         this.revoke(channel, 'control released');
       }
     }
@@ -243,11 +244,14 @@ export class BrowserScreenGateway {
     const { kind, leaseId } = parsed.data;
     if (kind === 'terminal') throw new HttpError(400, 'invalid screen request');
     const row = teamBrowserComputer(this.deps.db, teamId, computerId);
+    if (kind === 'acts' && row.kind !== 'desktop') {
+      throw new HttpError(400, 'a browser view already carries its acts');
+    }
     this.sweep();
     if (!this.deps.machineHub.isConnected(row.machineId)) {
       throw new HttpError(409, 'the browser host is not connected');
     }
-    if (kind !== 'view' && !hasControlLease(row, leaseId)) {
+    if (needsControlLease(kind) && !hasControlLease(row, leaseId)) {
       throw new HttpError(409, 'a live control lease is required');
     }
     if (row.kind === 'browser' && !canStreamAgentBrowser(this.deps.db, row.machineId)) {
@@ -265,7 +269,7 @@ export class BrowserScreenGateway {
     }
     const now = Date.now();
     const advertisedLan =
-      row.kind === 'desktop'
+      row.kind === 'desktop' && kind !== 'acts'
         ? this.machineCapabilities(row.machineId)?.desktop?.lanDirect
         : undefined;
     const directToken =
@@ -279,7 +283,7 @@ export class BrowserScreenGateway {
       kind,
       surface: row.kind === 'desktop' ? 'desktop' : 'browser',
       generation: row.screenGeneration,
-      controlLeaseId: kind === 'view' ? null : (leaseId ?? null),
+      controlLeaseId: needsControlLease(kind) ? (leaseId ?? null) : null,
       controlFence: row.controlFence,
       expiresAt: now + COMPUTER_SCREEN_CAP_TTL_MS,
       ...(directToken !== undefined ? { directToken } : {}),
@@ -636,7 +640,7 @@ export class BrowserScreenGateway {
     }
     if (row.screenGeneration !== channel.request.generation) return 'computer screen reset';
     if (
-      channel.request.kind !== 'view' &&
+      needsControlLease(channel.request.kind) &&
       (row.controlFence !== channel.request.controlFence ||
         !hasControlLease(row, channel.request.controlLeaseId ?? undefined))
     ) {

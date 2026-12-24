@@ -1,20 +1,36 @@
 import { type CanvasRenderingContext2D, Path2D } from "nsh";
 import { clamp, mix } from "./curves";
 
-export const POINTER_ACTS = ["idle", "observe", "click", "scroll", "text", "key", "navigate"] as const;
+export const POINTER_ACTS = ["idle", "observe", "click", "drag", "scroll", "text", "key", "navigate", "app", "transfer", "record", "system"] as const;
 export type PointerAct = (typeof POINTER_ACTS)[number];
 
 const INK = "#161618";
 const PAPER = "#ffffff";
+const LIVE = "#f04438";
 const SCALE = 0.5;
 const TIP = { x: 34, y: 28 };
 const MARK = { x: 92, y: 94 };
-const FRAMES: Record<PointerAct, number> = { idle: 1, observe: 60, click: 20, scroll: 36, text: 32, key: 48, navigate: 48 };
-const ONCE: ReadonlySet<PointerAct> = new Set(["click", "key", "navigate"]);
+const FRAMES: Record<PointerAct, number> = {
+  idle: 1,
+  observe: 60,
+  click: 20,
+  drag: 48,
+  scroll: 36,
+  text: 32,
+  key: 48,
+  navigate: 48,
+  app: 48,
+  transfer: 40,
+  record: 48,
+  system: 48,
+};
+const ONCE: ReadonlySet<PointerAct> = new Set(["click", "key", "navigate", "app", "system"]);
 const LOOP_MS = 3_000;
 const FPS = 30;
 
 export const actLasts = (act: PointerAct) => (act === "idle" ? 0 : ONCE.has(act) ? (FRAMES[act] / FPS) * 1_000 : LOOP_MS);
+
+export const flightLasts = (points: number) => Math.min(280, 90 + points * 0.6);
 
 const ARROW = (() => {
   const angle = (46 * Math.PI) / 180;
@@ -77,7 +93,66 @@ const ring = (cx: CanvasRenderingContext2D, x: number, y: number, r: number) => 
   cx.arc(x, y, r, 0, Math.PI * 2);
 };
 
+function dot(cx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string, line: string, width: number) {
+  cx.beginPath();
+  ring(cx, x, y, r);
+  cx.strokeStyle = line;
+  cx.lineWidth = width;
+  cx.stroke();
+  cx.fillStyle = fill;
+  cx.fill();
+}
+
 const MARKS: Partial<Record<PointerAct, (cx: CanvasRenderingContext2D, f: number) => void>> = {
+  drag(cx, f) {
+    [0, 1, 2, 3, 4, 5].forEach((i) => {
+      cx.globalAlpha = keyed(f, [[0, 0.45], [8 + i * 4, 1], [30 + i * 2, 1], [47, 0.45]]);
+      dot(cx, i % 2 ? 5 : -5, (Math.floor(i / 2) - 1) * 8, 2.5, INK, PAPER, 6);
+    });
+  },
+  app(cx, f) {
+    [0, 1, 2, 3].forEach((i) => {
+      const from = 3 + i * 3;
+      const grown = keyed(f, [[from, 0.1], [from + 7, 1.15], [from + 12, 1], [38, 1], [47, 0.1]]);
+      cx.save();
+      cx.globalAlpha = keyed(f, [[from, 0], [from + 2, 1], [40, 1], [47, 0]]);
+      cx.translate(i % 2 ? 6 : -6, i > 1 ? 6 : -6);
+      cx.scale(grown, grown);
+      cx.beginPath();
+      cx.roundRect(-4.5, -4.5, 9, 9, 2.5);
+      cx.strokeStyle = PAPER;
+      cx.lineWidth = 6;
+      cx.stroke();
+      cx.fillStyle = INK;
+      cx.fill();
+      cx.restore();
+    });
+  },
+  transfer(cx, f) {
+    cx.globalAlpha = keyed(f, [[0, 0.6], [20, 1], [39, 0.6]]);
+    for (const way of [-1, 1]) {
+      const y = way * keyed(f, [[0, -2], [20, 2], [39, -2]]);
+      outlined(cx, 3.4, () => lines(cx, [[way * 6, y - 9], [way * 6, y + 9]], [[way * 6 - 5, y + way * 4], [way * 6, y + way * 9], [way * 6 + 5, y + way * 4]]));
+    }
+  },
+  record(cx, f) {
+    cx.save();
+    cx.globalAlpha = keyed(f, [[0, 0.9], [30, 0]]);
+    cx.strokeStyle = LIVE;
+    cx.lineWidth = 2.8;
+    cx.beginPath();
+    ring(cx, 0, 0, 13 * keyed(f, [[0, 0.6], [30, 1.12]]));
+    cx.stroke();
+    cx.restore();
+    dot(cx, 0, 0, 7.5 * keyed(f, [[0, 1], [12, 0.86], [47, 1]]), LIVE, PAPER, 6);
+  },
+  system(cx, f) {
+    cx.globalAlpha = keyed(f, [[0, 0], [5, 1], [40, 1], [47, 0]]);
+    for (const side of [-1, 1]) {
+      outlined(cx, 3, () => lines(cx, [[-12, side * 6], [12, side * 6]]));
+      dot(cx, side * keyed(f, [[12, 6], [28, -6]]), side * 6, 4.5, PAPER, INK, 3.4);
+    }
+  },
   observe(cx, f) {
     cx.scale(1, keyed(f, [[46, 1], [50, 0.12], [54, 1]]));
     const lid = () => {
@@ -139,34 +214,8 @@ const MARKS: Partial<Record<PointerAct, (cx: CanvasRenderingContext2D, f: number
   },
 };
 
-export function paintPointer(
-  cx: CanvasRenderingContext2D,
-  at: { x: number; y: number; scale: number; opacity: number },
-  act: PointerAct,
-  since: number,
-) {
-  if (at.opacity <= 0) return;
-  const f = ((since / 1_000) * FPS) % FRAMES[act];
+function paintArrow(cx: CanvasRenderingContext2D, press: number) {
   cx.save();
-  cx.globalAlpha = at.opacity;
-  cx.lineCap = "round";
-  cx.lineJoin = "round";
-  cx.translate(at.x, at.y);
-  cx.scale(at.scale * SCALE, at.scale * SCALE);
-  if (act === "click") {
-    cx.strokeStyle = INK;
-    cx.lineWidth = 3;
-    for (const [delay, strength] of [[0, 0.85], [4, 0.45]] as const) {
-      cx.save();
-      cx.globalAlpha = keyed(f, [[0, 0], [delay + 1, strength], [18, 0]]);
-      cx.beginPath();
-      ring(cx, 0, 0, 22 * keyed(f, [[0, 0.1], [delay + 1, 0.2], [18, 1.18]]));
-      cx.stroke();
-      cx.restore();
-    }
-  }
-  cx.save();
-  const press = act === "click" ? keyed(f, [[0, 1], [5, 0.82], [11, 1.05], [16, 1]]) : 1;
   cx.scale(press, press);
   cx.translate(-TIP.x, -TIP.y);
   cx.save();
@@ -186,6 +235,47 @@ export function paintPointer(
   cx.fillStyle = light;
   cx.fill(ARROW);
   cx.restore();
+}
+
+export function paintPointer(
+  cx: CanvasRenderingContext2D,
+  at: { x: number; y: number; scale: number; opacity: number },
+  act: PointerAct,
+  since: number,
+  arrow = true,
+) {
+  if (at.opacity <= 0) return;
+  const f = ((since / 1_000) * FPS) % FRAMES[act];
+  cx.save();
+  cx.globalAlpha = at.opacity;
+  cx.lineCap = "round";
+  cx.lineJoin = "round";
+  cx.translate(at.x, at.y);
+  cx.scale(at.scale * SCALE, at.scale * SCALE);
+  if (act === "drag") {
+    const held = keyed(f, [[0, 0.92], [24, 1.08], [47, 0.92]]);
+    cx.save();
+    cx.globalAlpha = 0.7;
+    cx.strokeStyle = INK;
+    cx.lineWidth = 3.5;
+    cx.beginPath();
+    ring(cx, 0, 0, 15 * held);
+    cx.stroke();
+    cx.restore();
+  }
+  if (act === "click") {
+    cx.strokeStyle = INK;
+    cx.lineWidth = 3;
+    for (const [delay, strength] of [[0, 0.85], [4, 0.45]] as const) {
+      cx.save();
+      cx.globalAlpha = keyed(f, [[0, 0], [delay + 1, strength], [18, 0]]);
+      cx.beginPath();
+      ring(cx, 0, 0, 22 * keyed(f, [[0, 0.1], [delay + 1, 0.2], [18, 1.18]]));
+      cx.stroke();
+      cx.restore();
+    }
+  }
+  if (arrow) paintArrow(cx, act === "click" ? keyed(f, [[0, 1], [5, 0.82], [11, 1.05], [16, 1]]) : act === "drag" ? 0.9 : 1);
   const mark = MARKS[act];
   if (mark) {
     cx.translate(MARK.x - TIP.x, MARK.y - TIP.y);

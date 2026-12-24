@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { actLasts, POINTER_ACTS } from "../src/lib/cairn-pointer";
+import { actLasts, flightLasts, POINTER_ACTS } from "../src/lib/cairn-pointer";
 import { bezier } from "../src/lib/curves";
 import { pointerHome, seatInk, TAKEOVER_MS, thumbAt } from "../src/lib/takeover-motion";
 import { TAKEOVER_COLORS } from "../src/ui/surface-tokens";
@@ -33,7 +33,12 @@ test("both labels stay readable on what is under them at rest, in light and dark
   }
 });
 
-test("every action the browser reports has a drawing that ends", () => {
+test("the pointer arrives while the act is still news, however far it flies", () => {
+  expect(flightLasts(10)).toBeLessThan(110);
+  expect(flightLasts(2_000)).toBeLessThan(300);
+});
+
+test("every action a computer reports has a drawing that ends", () => {
   for (const act of POINTER_ACTS.filter((name) => name !== "idle")) expect(actLasts(act)).toBeGreaterThan(0);
   expect(actLasts("idle")).toBe(0);
 });
