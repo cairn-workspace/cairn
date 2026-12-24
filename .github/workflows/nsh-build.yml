@@ -560,4 +560,4 @@ jobs:
             --tag "$RELEASE_TAG" \
             --manifest dist/nsh-manifest/latest.json \
             --pin "$BUILD_VERSION" \
-            --keep 5
+            --keep 2

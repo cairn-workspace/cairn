@@ -38,6 +38,8 @@ describe('generate-release-notes', () => {
     assert.match(out.markdown, /## What's New/);
     assert.match(out.markdown, /### New/);
     assert.match(out.markdown, /### Fixed/);
+    const hits6581 = out.markdown.match(/#6581/g) || [];
+    assert.equal(hits6581.length, 1);
     assert.match(out.markdown, /<details>\n<summary>Internal & Maintenance \(3\)<\/summary>/);
     assert.match(out.markdown, /\*\*macOS\*\*/);
     assert.match(out.markdown, /\*\*Homebrew\*\*/);
