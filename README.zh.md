@@ -1,6 +1,8 @@
 <div align="center">
-  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
-  <h1>Cairn</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="64">
+  </picture>
 
   <p><b>一个桌面工作台，调度你自己的电脑和订阅里的所有编程 Agent。</b></p>
   <p>Apache-2.0 开源 · 复利记忆 · 独立 git worktree · 不可逆操作必问你拍板</p>

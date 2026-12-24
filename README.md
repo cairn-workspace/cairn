@@ -1,6 +1,8 @@
 <div align="center">
-  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
-  <h1>Cairn</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="64">
+  </picture>
 
   <p><b>One desktop workspace for all your coding agents — on your own machines and subscriptions.</b></p>
   <p>Open-source (Apache-2.0) personal agent workspace with compounding memory, isolated git worktrees, and approval gates.</p>
