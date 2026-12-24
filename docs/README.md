@@ -59,6 +59,7 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `adr/0006-native-nsh-client-and-local-first-host.md` — native `nsh` client and local-first host
 - `adr/0007-confirmed-merge-card-over-auto-ship.md` — commit-bound merge confirmation card over auto-ship
 - `adr/0008-formal-tla-and-ratchet-ci-gates.md` — TLA+ models and ratchet CI gates
+- `adr/0009-p2p-udp-hole-punching-with-443-relay-fallback.md` — P2P UDP hole-punching (`iroh` vs WebRTC ICE) with sub-second 443 WSS E2EE relay fallback
 
 ### Local module rules
 
