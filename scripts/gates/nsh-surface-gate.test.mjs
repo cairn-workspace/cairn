@@ -430,5 +430,8 @@ test('question receipt and work trace turn title keep the 3-tier contrast hierar
   assert.match(trace, /const TURN_LABEL = "[^"]*\btext-muted-foreground\/75\b/);
   assert.match(trace, /const ROW_LABEL = "[^"]*\btext-muted-foreground\/75\b/);
   assert.match(trace, /<Text class=\{TURN_LABEL\}>\{title\(\)\}<\/Text>/);
-  assert.match(trace, /testID="work-step-failure-icon"[\s\S]*?<Icon name="x-circle" size=\{16\} tone="error"/);
+  assert.match(
+    trace,
+    /testID="work-step-failure-icon"[\s\S]*?<Icon name="x-circle" size=\{16\} tone="error"/,
+  );
 });
