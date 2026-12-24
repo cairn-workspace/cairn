@@ -73,7 +73,6 @@ export { PROVIDER_PRESET_META, type ProviderPresetMeta } from './provider-preset
 export * from './provider-presets.js';
 export * from './push.js';
 export * from './quick-replies.js';
-export * from './recording-trigger.js';
 export * from './reply-diagram.js';
 export * from './report.js';
 export * from './review.js';

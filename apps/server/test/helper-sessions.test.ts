@@ -1,24 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine as machineTable, session } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { session } from '../src/db/schema.js';
+import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'test-owner-token';
 const disposables: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
 
 function boot() {
   const s = bootServer({ authToken: OWNER_TOKEN });

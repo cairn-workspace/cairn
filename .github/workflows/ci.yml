@@ -147,6 +147,8 @@ jobs:
         run: node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
       - name: Native client feature map
         run: node --test scripts/gates/nsh-feature-map.test.mjs
+      - name: Native client desktop picture decoder
+        run: node --test scripts/testing/nsh-desktop-screen.test.mjs
       - name: OAR zero-stale scan (strict)
         run: pnpm check:oar-zero-stale
       - name: OAR boundary gate

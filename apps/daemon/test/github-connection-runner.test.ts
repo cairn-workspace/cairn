@@ -4,8 +4,8 @@ import type { BoundGitCredentials } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import { gitPrim, runGit, withGitCredentialFallback } from '../src/git.js';
 import { probeGithubPr } from '../src/github-probe.js';
-import type { DaemonLogger } from '../src/log.js';
 import { WorkspaceManager } from '../src/workspace.js';
+import { fakeLogger } from './fake-logger.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const disposables: string[] = [];
@@ -15,24 +15,6 @@ afterAll(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-
-function fakeLogger(): DaemonLogger {
-  const noop = () => undefined;
-  return {
-    raw: noop,
-    prefixed: noop,
-    supervisor: noop,
-    machine: noop,
-    step: noop,
-    workspace: noop,
-    recover: noop,
-    wake: noop,
-    mcp: noop,
-    skills: noop,
-    gate: noop,
-    trust: noop,
-  };
-}
 
 function markerGh(markerFile: string): string {
   const dir = testTempDir('cairn-gh-marker-');

@@ -299,7 +299,12 @@ export function dispatchOarWorkerSession(
         texts: input.grantAttachmentTexts,
         verify: true,
       });
-    } catch {}
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[queued-send] grant worker attachments failed for session ${input.sessionId}: ${detail}`,
+      );
+    }
   }
   const effectiveAccountId =
     route?.accountId ?? workerAccountOnRunner(dispatchDeps, target, runtime, model);

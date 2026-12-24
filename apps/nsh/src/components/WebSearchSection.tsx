@@ -1,5 +1,6 @@
-import { cleanup, colorScheme, signal, Text, View } from "nsh";
-import { AlertDialog, Input } from "nsh/base";
+import { cleanup, colorScheme, openUrl, signal, Text, View } from "nsh";
+import { AlertDialog, Button, Input } from "nsh/base";
+import { WEB_SEARCH_PROVIDER_META } from "../../../../packages/shared/src/web-search";
 import type { WebProvider, WebSearchProviderStatus } from "../api/web-search";
 import { showToast } from "../lib/toast";
 import { chosenRoute, routeChoices, routeLine, searchOrder } from "../lib/web-search";
@@ -7,9 +8,9 @@ import { checkSearchEngine, loadWebSearch, saveWebSearch, webSearch, webSearchEr
 import { ConnectionTest } from "../ui/connection-test";
 import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
-import { Mark } from "../ui/icons";
+import { Icon, Mark } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
-import { MacButton, PopUpButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
+import { CONTROL_FILL, MacButton, PopUpButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
 import { SEARCH_ENGINE_MARKS } from "../ui/search-engine-marks";
 import { FormSheet, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 
@@ -27,7 +28,7 @@ const DETAILS: Record<WebProvider, string> = {
 
 const editing = signal<WebSearchProviderStatus | null>(null);
 
-function EngineIconBadge(props: { id: string }) {
+export function EngineIconBadge(props: { id: string }) {
   const src = () => {
     const entry = SEARCH_ENGINE_MARKS[props.id];
     if (!entry) return "";
@@ -40,6 +41,24 @@ function EngineIconBadge(props: { id: string }) {
     >
       <Mark src={src()} style={{ width: 17, height: 17 }} />
     </View>
+  );
+}
+
+export function KeyPageButton(props: { engine: WebProvider }) {
+  const { label, keyPage } = WEB_SEARCH_PROVIDER_META[props.engine];
+  return (
+    <If when={keyPage}>
+      {(page) => (
+        <Button
+          testID="open-key-page"
+          onPress={() => void openUrl(page())}
+          class={`h-[30px] shrink-0 flex-row items-center gap-1.5 rounded-full pl-3.5 pr-3 ${CONTROL_FILL}`}
+        >
+          <Text class="text-[13px] text-foreground">{`去 ${label} 复制`}</Text>
+          <Icon name="external-link" size={12} tone="muted" />
+        </Button>
+      )}
+    </If>
   );
 }
 
@@ -109,7 +128,7 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
       disabled={!complete() || !changed()}
       onConfirm={() => void save()}
       onClose={close}
-      footer={engine.configured || engine.hasApiKey ? <SheetButton testID="web-search-remove" label="移除…" disabled={busy()} onPress={() => void remove()} /> : undefined}
+      footer={engine.configured || engine.hasApiKey ? <SheetButton testID="web-search-remove" label="移除…" disabled={busy()} onPress={() => void remove()} /> : <KeyPageButton engine={engine.provider} />}
     >
       <View class="gap-3">
         <SheetCard>

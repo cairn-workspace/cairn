@@ -290,6 +290,10 @@ function parseProviderPayload(
   }
 }
 
+export function refusesKey(error: string): boolean {
+  return /returned HTTP (?:400|401|403|422)\b/.test(error);
+}
+
 export async function runProviderSearch(
   call: ProviderSearchCall,
 ): Promise<{ results: WebResult[]; truncated: boolean }> {

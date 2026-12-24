@@ -16,7 +16,7 @@ import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { COORDINATOR_ALWAYS_LOAD_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { acceptRunnerReply, type RunnerReplyHub } from '../src/services/machines/runner-replies.js';
@@ -302,7 +302,7 @@ describe('测试模型 on the Coordinator model in local mode', () => {
 
     expect(result.status).toBe('ok');
     expect(doubao.listedTools()).toContainEqual(
-      expect.arrayContaining([...COORDINATOR_CORE_TOOL_NAMES]),
+      expect.arrayContaining([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES]),
     );
     await doubao.sendTurn();
     expect(doubao.turnErrors()).toEqual([]);
@@ -317,7 +317,7 @@ describe('a Doubao Coordinator turn over ACP', () => {
 
     expect(doubao.turnErrors()).toEqual([]);
     expect(doubao.listedTools()).toContainEqual(
-      expect.arrayContaining([...COORDINATOR_CORE_TOOL_NAMES]),
+      expect.arrayContaining([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES]),
     );
     expect(doubao.replies().join('\n')).toMatch(/list_tasks 返回：[^"]{2,}/);
   }, 60_000);

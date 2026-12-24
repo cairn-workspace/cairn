@@ -503,16 +503,41 @@ export function scanRuntimes(cwd) {
   const streamRaw = readTextIfExists(path.join(cwd, streamRel));
   if (streamRaw) {
     const source = stripComments(streamRaw);
-    for (const pattern of [
-      /\bMANAGED_HARNESS_RUNTIMES\s*=\s*\[/,
-      /\bHARNESS_RUNTIMES\s*=\s*\[/,
-      /\bharnessRuntimeSchema\s*=\s*z\.enum\(\s*\[/,
-    ]) {
-      const match = pattern.exec(source);
-      if (!match) continue;
-      const block = extractBalancedBlock(source, match.index + match[0].length - 1, '[', ']');
-      for (const lit of extractStringLiterals(block)) {
-        if (/^[a-z][a-z0-9_-]{1,32}$/i.test(lit)) found.set(lit, streamRel);
+    const idx = source.search(/\bharnessRuntimeSchema\b/);
+    if (idx !== -1) {
+      const slice = source.slice(idx);
+      const enumMatch = /z\.enum\(\s*\[/.exec(slice);
+      if (enumMatch) {
+        const block = extractBalancedBlock(
+          slice,
+          enumMatch.index + enumMatch[0].length - 1,
+          '[',
+          ']',
+        );
+        const visited = new Set();
+        const collectFromBlock = (arrBlock) => {
+          for (const lit of extractStringLiterals(arrBlock)) {
+            if (/^[a-z][a-z0-9_-]{1,32}$/i.test(lit)) found.set(lit, streamRel);
+          }
+          for (const spread of arrBlock.matchAll(/\.\.\.\s*([A-Za-z_][A-Za-z0-9_]*)/g)) {
+            const name = spread[1];
+            if (visited.has(name)) continue;
+            visited.add(name);
+            const defMatch = new RegExp(`\\b(?:export\\s+)?const\\s+${name}\\b[^=]*=\\s*\\[`).exec(
+              source,
+            );
+            if (defMatch) {
+              const refBlock = extractBalancedBlock(
+                source,
+                defMatch.index + defMatch[0].length - 1,
+                '[',
+                ']',
+              );
+              collectFromBlock(refBlock);
+            }
+          }
+        };
+        collectFromBlock(block);
       }
     }
   }

@@ -12,6 +12,7 @@ import {
   View,
 } from "nsh";
 import { Button } from "nsh/base";
+import { HelperTrace } from "./ConversationMenus";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { CairnTodo } from "../api/types";
 import { ComposerDraftManager } from "../lib/composer-drafts";
@@ -105,40 +106,11 @@ function TaskThreadHelpersMenu(props: { todoId: string; sessionId: string }) {
 }
 
 function TaskThreadHelperTrace(props: { todoId: string }) {
-  const h = () => taskThreadOf(props.todoId).helperView;
   return (
-    <If when={h()}>
-      <View class="gap-3 w-full" testID="helper-inspector">
-        <Button
-          testID="close-helper"
-          onPress={() => closeTaskThreadHelper(props.todoId)}
-          class="self-start flex-row gap-1 items-center"
-        >
-          <Icon name="chevron-left" size={16} tone="muted" />
-          <Text class="text-[14px] text-muted-foreground">
-            {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
-          </Text>
-        </Button>
-        <If when={h()?.error}>
-          <Text class="text-[14px] text-status-error">{h()?.error}</Text>
-        </If>
-        <If when={h()?.loading}>
-          <SkeletonMessages label="正在读取助手会话" />
-        </If>
-        <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
-          <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
-        </If>
-        <Each
-          of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
-          key={(r) => r.key}
-        >
-          {(item) => <OarRecordRow item={item()} />}
-        </Each>
-        <If when={h()?.reconnecting}>
-          <TraceReconnecting />
-        </If>
-      </View>
-    </If>
+    <HelperTrace
+      view={() => taskThreadOf(props.todoId).helperView}
+      onClose={() => closeTaskThreadHelper(props.todoId)}
+    />
   );
 }
 

@@ -55,6 +55,7 @@ export interface WebSearchProviderMeta {
   readonly requiresApiKey: boolean;
   readonly requiresBaseUrl: boolean;
   readonly defaultBaseUrl: string | null;
+  readonly keyPage: string | null;
 }
 
 export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta> = {
@@ -65,6 +66,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://api.tavily.com/search',
+    keyPage: 'https://app.tavily.com',
   },
   brave: {
     provider: 'brave',
@@ -73,6 +75,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://api.search.brave.com/res/v1/web/search',
+    keyPage: 'https://api-dashboard.search.brave.com/app/keys',
   },
   exa: {
     provider: 'exa',
@@ -81,6 +84,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://api.exa.ai/search',
+    keyPage: 'https://dashboard.exa.ai/api-keys',
   },
   perplexity: {
     provider: 'perplexity',
@@ -89,6 +93,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://api.perplexity.ai/search',
+    keyPage: 'https://www.perplexity.ai/settings/api',
   },
   serper: {
     provider: 'serper',
@@ -97,6 +102,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://google.serper.dev/search',
+    keyPage: 'https://serper.dev/api-keys',
   },
   firecrawl: {
     provider: 'firecrawl',
@@ -105,6 +111,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://api.firecrawl.dev/v1/search',
+    keyPage: 'https://www.firecrawl.dev/app/api-keys',
   },
   bocha: {
     provider: 'bocha',
@@ -113,6 +120,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://api.bochaai.com/v1/web-search',
+    keyPage: 'https://open.bochaai.com/api-keys',
   },
   jina: {
     provider: 'jina',
@@ -121,6 +129,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: true,
     requiresBaseUrl: false,
     defaultBaseUrl: 'https://s.jina.ai/',
+    keyPage: 'https://jina.ai/api-dashboard/key-manager',
   },
   searxng: {
     provider: 'searxng',
@@ -129,6 +138,7 @@ export const WEB_SEARCH_PROVIDER_META: Record<WebProvider, WebSearchProviderMeta
     requiresApiKey: false,
     requiresBaseUrl: true,
     defaultBaseUrl: null,
+    keyPage: null,
   },
 };
 

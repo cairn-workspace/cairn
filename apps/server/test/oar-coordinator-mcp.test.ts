@@ -118,7 +118,7 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
     expect(restoredRow?.archivedAt).toBeNull();
   });
 
-  test('limits Tier-1 alwaysLoad Coordinator tools to the 12 core ask/routing/memory/attachment tools', async () => {
+  test('limits Tier-1 alwaysLoad Coordinator tools to the core ask/routing/memory/attachment tools', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     insertMachine(s, {
@@ -165,6 +165,7 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       'memory_write',
       'read_attachment',
       'read_thread',
+      'request_secret',
       'search_history',
       'ship_task',
       'steer_task',

@@ -9,9 +9,9 @@ import {
 } from '../oar-harnesses.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
-import { MANAGED_HARNESS_RUNTIMES } from './stream.js';
+import { HARNESS_MANAGED_RUNTIMES } from './stream.js';
 
-const HARNESS_UPDATE_RUNTIMES = ['claude-code', ...MANAGED_HARNESS_RUNTIMES] as const;
+const HARNESS_UPDATE_RUNTIMES = ['claude-code', ...HARNESS_MANAGED_RUNTIMES] as const;
 export const MANAGED_UPDATE_RUNTIMES = [...HARNESS_UPDATE_RUNTIMES, 'doubao'] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
