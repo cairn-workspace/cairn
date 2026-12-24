@@ -67,6 +67,9 @@ export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'antigravity',
   'codebuddy',
   'doubao',
+  'cursor',
+  'kimi',
+  'factory',
 ];
 
 export function accountVendorSignsOutOnRemoval(vendor: AccountVendor): boolean {
