@@ -6,6 +6,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, project, schedule } from '../src/db/schema.js';
 import {
+  asRecord,
+  asString,
+  normalizeExternalEvent,
+} from '../src/services/schedules/event-trigger-normalize.js';
+import {
   ingestExternalEventTrigger,
   listEventDeliveryLogs,
 } from '../src/services/schedules/event-triggers.js';
@@ -404,5 +409,68 @@ describe('triggers-as-code (.cairn/triggers/*.yml)', () => {
     expect(thirdRes.status).toBe(200);
     const third = (await thirdRes.json()) as { disabled: number };
     expect(third.disabled).toBe(1);
+  });
+});
+
+describe('event-trigger-normalize edge cases', () => {
+  test('asRecord and asString filter non-objects, arrays, non-strings, and blanks', () => {
+    expect(asRecord(null)).toEqual({});
+    expect(asRecord(['a'])).toEqual({});
+    expect(asRecord('text')).toEqual({});
+    expect(asRecord({ ok: 1 })).toEqual({ ok: 1 });
+
+    expect(asString(42)).toBeNull();
+    expect(asString('   ')).toBeNull();
+    expect(asString('  hello  ')).toBe('hello');
+  });
+
+  test('normalizes GitHub issues labels (strings + objects), fallback summary, and pull_request topic', () => {
+    const issueWithTitle = normalizeExternalEvent(
+      {
+        source: 'github',
+        headers: { 'x-github-event': 'issues' },
+        payload: {
+          repository: { full_name: 'acme/demo' },
+          sender: { login: 'octo' },
+          issue: {
+            title: 'Fix auth leak',
+            body: 'Details here',
+            labels: ['  p1 ', '   ', { name: ' auto-fix ' }, { name: '  ' }, 123],
+          },
+        },
+      },
+      'del-gh-1',
+    );
+    expect(issueWithTitle.topic).toBe('github.issue');
+    expect(issueWithTitle.labels).toEqual(['p1', 'auto-fix']);
+    expect(issueWithTitle.summary).toBe('Fix auth leak');
+
+    const issueWithoutTitle = normalizeExternalEvent(
+      {
+        source: 'github',
+        headers: { 'x-github-event': 'issues' },
+        payload: {
+          repository: { full_name: 'acme/demo' },
+          issue: { title: '   ', body: '' },
+        },
+      },
+      'del-gh-2',
+    );
+    expect(issueWithoutTitle.summary).toBe('GitHub issue event on acme/demo');
+
+    const prEvent = normalizeExternalEvent(
+      {
+        source: 'github',
+        headers: { 'x-github-event': 'pull_request' },
+        payload: {
+          repository: { full_name: 'acme/demo' },
+          pull_request: { title: 'Add feature', body: 'PR body', labels: [{ name: 'ready' }] },
+        },
+      },
+      'del-gh-3',
+    );
+    expect(prEvent.topic).toBe('github.pull_request');
+    expect(prEvent.labels).toEqual(['ready']);
+    expect(prEvent.summary).toBe('Add feature');
   });
 });
