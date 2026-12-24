@@ -68,16 +68,34 @@ Cairn coordinates your coding agents across the hardware and AI subscriptions yo
 Paste this into Claude Code, Codex, Cursor, or Antigravity:
 
 ```text
-Install Cairn for me on this Mac by running https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+Install Cairn for me on this computer:
+- On macOS: run https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+- On Windows (PowerShell): run https://cairne.org/install.ps1 (inspect the script first if you want), then launch Cairn.exe from the Start Menu and confirm it opens.
 ```
 
-### One-Line Terminal Install (macOS, No Gatekeeper Prompt)
+### One-Line Terminal Install
+
+**macOS (no Gatekeeper prompt):**
 
 ```sh
 curl -fsSL https://cairne.org/install.sh | sh
 ```
 
 The script fetches the latest macOS preview build (`latest.json`), verifies its SHA-256 checksum, installs `Cairn.app` to `/Applications`, clears the quarantine flag (`xattr -cr`), applies a local ad-hoc signature when needed, and prints the launch command.
+
+**macOS (Homebrew Tap, auto-synced every 6h with `nsh-preview`):**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows (PowerShell 5.1+ / 7+):**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+The script fetches `latest.json`, verifies the SHA-256 checksum of `windows-x86_64`, extracts Cairn to `%LOCALAPPDATA%\Cairn`, creates a Start Menu shortcut (pass `-CreateDesktopShortcut` for a Desktop shortcut), and prints launch instructions.
 
 ### Direct Download (DMG / Windows ZIP)
 

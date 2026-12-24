@@ -1,19 +1,24 @@
 # Cairn
 
-> Cairn is an open-source personal assistant for people who write code. Start with the free Mac desktop app (`Cairn-<version>-darwin-arm64.dmg` in GitHub Releases), which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the Mac desktop app stay free with full functionality.
+> Cairn is an open-source personal assistant for people who write code. Start with the free native desktop app (`apps/nsh`) for macOS or Windows, which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the desktop app stay free with full functionality.
 
 - License: Apache-2.0
 - Brand disambiguation: Cairn (cairne.org, github.com/cairn-workspace/cairn) is the open-source personal coding-agent harness. It is unrelated to CAIRNE (cairne.eu, the European AI research confederation) and Cairn.info (the academic publishing portal).
-- Primary install (Mac app first): https://github.com/cairn-workspace/cairn/releases/latest
+- macOS one-line install: https://cairne.org/install.sh
+- Windows one-line install: https://cairne.org/install.ps1
+- Homebrew Tap (macOS Cask, auto-synced every 6h with `nsh-preview`): https://github.com/cairn-workspace/homebrew-tap
+- Install documentation: https://cairne.org/docs/install/
+- Desktop releases (`nsh-preview`): https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview
 - Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 24)
 - Source: https://github.com/cairn-workspace/cairn
+- Planned mobile install guide (Cairn-assisted iPhone sideload workflow for Mac and Windows): tracked in https://github.com/cairn-workspace/cairn/issues/6586
 
-The Mac desktop app bundles the web app, Coordinator, SQLite database, and local pi Runner. Extra machines join as Runners installed from the GitHub release archive. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
+The native desktop app (`apps/nsh`) bundles the control-plane server, Coordinator, SQLite database, and local pi Runner. Extra machines join as Runners installed from the GitHub release archive. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
 
 ## English documentation
 
 - [Overview](https://cairne.org/docs/intro/): What Cairn is, its three pieces, and who it is for.
-- [Install](https://cairne.org/docs/install/): Mac desktop app setup first, plus the advanced self-hosted server path.
+- [Install](https://cairne.org/docs/install/): Native desktop app install via `install.sh`, `install.ps1`, or Homebrew Tap, plus the advanced self-hosted server path.
 - [Connect a model](https://cairne.org/docs/models/): Subscriptions, API keys, and compatible endpoints.
 - [Connect a Runner](https://cairne.org/docs/runner/): Machine enrollment and keeping extra Runners online.
 - [Your first task](https://cairne.org/docs/first-task/): Create a project and follow a task to a result.
@@ -48,7 +53,7 @@ The Mac desktop app bundles the web app, Coordinator, SQLite database, and local
 ## Chinese documentation
 
 - [Overview in Chinese](https://cairne.org/zh-cn/docs/intro/): Product scope and architecture.
-- [Install in Chinese](https://cairne.org/zh-cn/docs/install/): Mac desktop app first, plus advanced self-hosted setup.
+- [Install in Chinese](https://cairne.org/zh-cn/docs/install/): Native desktop app install via `install.sh`, `install.ps1`, or Homebrew Tap, plus advanced self-hosted setup.
 - [Models in Chinese](https://cairne.org/zh-cn/docs/models/): Model source setup.
 - [Runners in Chinese](https://cairne.org/zh-cn/docs/runner/): Runner enrollment and operation.
 - [First task in Chinese](https://cairne.org/zh-cn/docs/first-task/): Getting started with a project.

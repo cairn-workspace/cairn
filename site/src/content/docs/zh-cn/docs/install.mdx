@@ -12,16 +12,34 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 把下面这句话发给 Claude Code、Codex、Cursor 或 Antigravity：
 
 ```text
-请帮我在这台 Mac 上通过 https://cairne.org/install.sh 安装 Cairn（如需可先检查脚本内容），装完后打开 Cairn.app 并确认启动正常。
+请帮我在这台电脑上安装 Cairn（如需可先检查脚本内容）：
+- macOS：运行 https://cairne.org/install.sh，装完后打开 Cairn.app 并确认启动正常。
+- Windows（PowerShell）：运行 https://cairne.org/install.ps1，装完后从开始菜单启动 Cairn.exe 并确认打开正常。
 ```
 
-## macOS 一行命令安装（免拦截弹窗）
+## 一行命令安装
+
+**macOS（免拦截弹窗）：**
 
 ```sh
 curl -fsSL https://cairne.org/install.sh | sh
 ```
 
 脚本会自动读取 `latest.json` 下载最新包、校验 SHA-256、安装 `Cairn.app` 到 `/Applications`、清除隔离标记（`xattr -cr`）并按需做本地 ad-hoc 签名。
+
+**macOS（Homebrew Tap，每 6 小时自动与 `nsh-preview` 同步）：**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows（PowerShell 5.1+ / 7+）：**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+脚本会自动读取 `latest.json`、校验 `windows-x86_64` 的 SHA-256、解压到 `%LOCALAPPDATA%\Cairn`、创建开始菜单快捷方式（加 `-CreateDesktopShortcut` 可同时创建桌面快捷方式），并打印启动指引。
 
 ## 桌面应用（直接下载）
 
