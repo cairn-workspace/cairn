@@ -20,6 +20,7 @@ const en = {
   thought: "Thought",
   thoughtFor: (time: string) => `Thought for ${time}`,
   minutes: (min: number, sec: number) => [min ? `${min}m` : "", sec ? `${sec}s` : ""].filter(Boolean).join(" "),
+  times: (n: number) => `${n}×`,
   working: "Working",
   worked: "Worked",
   workedFor: (time: string) => `Worked for ${time}`,
@@ -99,6 +100,7 @@ const zh: typeof en = {
   thought: "已思考",
   thoughtFor: (time) => `思考了 ${time}`,
   minutes: (min, sec) => [min ? `${min} 分` : "", sec ? `${sec} 秒` : ""].filter(Boolean).join(" "),
+  times: (n) => `${n} 次`,
   working: "处理中",
   worked: "已处理",
   workedFor: (time) => `用时 ${time}`,
@@ -281,7 +283,13 @@ export function stepTitle(step: WorkStep, locale: TraceLocale): string {
   if (step.description) return step.description;
   const text = TRACE_TEXT[locale];
   const title = step.title === "Run Command" && step.status === "running" ? text.runningOne : toolTitle(step.title, locale);
-  return [title, step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
+  return [
+    title,
+    step.command?.replace(/\s+/g, " ").slice(0, 120),
+    step.count && step.count > 1 ? text.times(step.count) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale): string {

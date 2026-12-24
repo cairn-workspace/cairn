@@ -57,6 +57,7 @@
 - Draw UI icons through `Icon`: 16 by default, 18 in toolbars, 12 for a mark inside something small. The stroke weight belongs to the set, so `IconSize` lists the sizes and there is no weight to pass.
 - Coloured settings tiles are `SettingsIconBadge`; `src/ui/badge-glyphs.ts` draws each tile whole. A tile picks one of its seven skins (never a new colour), pictures a concrete object, and tints the picture with the skin's ink.
 - App/connector tiles use `AppBrandTile` with strict 3-tier fallback: `BRAND_REGISTRY` vector → remote/Composio `logoUrl` `<Image>` with `failedLogoUrls` cache → neutral 2-letter monogram.
+- Work trace icon discipline (`WorkTraceDisclosure`): icons mark human-in-the-loop boundaries (`?` question receipts, secret/approval cards) and abnormal states (failure `×`), never routine thinking or tool steps whose verb already names the action. Keep `Find Tools` / deferred tool discovery observable inside expanded `WorkTrace` (coalescing consecutive calls into one row); hide only transport-layer duplicate ACP wrappers unless failed.
 
 ## Shared Domain Reuse
 - Usage analytics (`src/lib/usage-model.ts`) mirrors `packages/shared/src/records/daily-usage.ts`.

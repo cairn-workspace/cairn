@@ -23,24 +23,61 @@ test("a stretch of mixed steps reads as a sentence, never as a list of tool name
   expect(groupTitle([...reads, step("memory_search"), step("list_tasks")], false, "en")).toBe("Read 2 files and used Search Memory and List tasks");
 });
 
-test("succeeded Find Tools steps are hidden while failed ones stay for debugging, and Find Tools before ask_user leaves no stray row", () => {
-  const succeeded = groupOarRecords([
+test("Find Tools stays observable inside WorkTrace, coalescing consecutive calls with debug details while preserving failures and non-adjacent calls", () => {
+  const manual = groupOarRecords([
     at(1, "tool", { tool: "read_file", callId: "a", stage: "started", input: "{}" }),
     at(2, "tool", { callId: "a", stage: "input", input: { AbsolutePath: "/home/me/.gemini/antigravity-cli/mcp/cairn/memory_search.json" } }),
     at(3, "tool", { callId: "a", stage: "ended", result: "ok" }),
     at(4, "tool", { tool: "memory_search", callId: "b", stage: "ended", result: "ok", input: { query: "发布" } }),
   ])[0]?.steps ?? [];
-  expect(succeeded.map((s) => stepTitle(s, "zh"))).toEqual(["搜索记忆 发布"]);
-  const failed = groupOarRecords([
-    at(1, "tool", { tool: "ToolSearch", callId: "f", stage: "ended", result: "failed", input: { query: "ask_user" } }),
+  expect(manual.map((s) => stepTitle(s, "zh"))).toEqual(["查找工具 memory_search", "搜索记忆 发布"]);
+
+  const doubaoRun = groupOarRecords([
+    at(1, "tool", { tool: "查找合适的工具", callId: "d1", stage: "started", input: { query: "" } }, 1000),
+    at(2, "tool", { callId: "d1", stage: "ended", result: "ok", output: "schema-1" }, 1060),
+    at(3, "tool", { tool: "查找合适的工具", callId: "d2", stage: "started", input: { query: "" } }, 1100),
+    at(4, "tool", { callId: "d2", stage: "ended", result: "ok", output: "schema-2" }, 1150),
+    at(5, "tool", { tool: "查找合适的工具", callId: "d3", stage: "started", input: { query: "" } }, 1200),
+    at(6, "tool", { callId: "d3", stage: "ended", result: "ok", output: "schema-3" }, 1270),
   ])[0]?.steps ?? [];
-  expect(failed.map((s) => stepTitle(s, "zh"))).toEqual(["查找工具 ask_user"]);
+  expect(doubaoRun.length).toBe(1);
+  expect(stepTitle(doubaoRun[0]!, "zh")).toBe("查找工具 3 次");
+  expect(stepTitle(doubaoRun[0]!, "en")).toBe("Find Tools 3×");
+  expect(doubaoRun[0]!.detail).toContain("schema-1");
+  expect(doubaoRun[0]!.detail).toContain("schema-2");
+  expect(doubaoRun[0]!.detail).toContain("schema-3");
+
+  const dedupQueries = groupOarRecords([
+    at(1, "tool", { tool: "ToolSearch", callId: "q1", stage: "ended", result: "ok", input: { query: "list_tasks" }, output: "ok-1" }),
+    at(2, "tool", { tool: "mcp_search_tools", callId: "q2", stage: "ended", result: "ok", input: { query: "ask_user" }, output: "ok-2" }),
+    at(3, "tool", { tool: "ToolSearch", callId: "q3", stage: "ended", result: "ok", input: { query: "list_tasks" }, output: "ok-3" }),
+  ])[0]?.steps ?? [];
+  expect(dedupQueries.length).toBe(1);
+  expect(stepTitle(dedupQueries[0]!, "zh")).toBe("查找工具 list_tasks, ask_user 3 次");
+  expect(dedupQueries[0]!.input).toContain("list_tasks");
+  expect(dedupQueries[0]!.input).toContain("ask_user");
+
+  const separated = groupOarRecords([
+    at(1, "tool", { tool: "ToolSearch", callId: "s1", stage: "ended", result: "ok", input: { query: "list_tasks" } }),
+    at(2, "tool", { tool: "list_tasks", callId: "t1", stage: "ended", result: "ok" }),
+    at(3, "tool", { tool: "ToolSearch", callId: "s2", stage: "ended", result: "ok", input: { query: "memory_search" } }),
+  ])[0]?.steps ?? [];
+  expect(separated.map((s) => stepTitle(s, "zh"))).toEqual(["查找工具 list_tasks", "查看任务列表", "查找工具 memory_search"]);
+
+  const failed = groupOarRecords([
+    at(1, "tool", { tool: "ToolSearch", callId: "f1", stage: "ended", result: "ok", input: { query: "list_tasks" } }),
+    at(2, "tool", { tool: "ToolSearch", callId: "f2", stage: "ended", result: "failed", input: { query: "ask_user" } }),
+  ])[0]?.steps ?? [];
+  expect(failed.length).toBe(1);
+  expect(failed[0]!.status).toBe("failed");
+  expect(stepTitle(failed[0]!, "zh")).toBe("查找工具 list_tasks, ask_user 2 次");
+
   const withQuestion = groupOarRecords([
     at(1, "tool", { tool: "ToolSearch", callId: "a", stage: "ended", result: "ok", input: { query: "ask_user" } }),
     at(2, "tool", { tool: "AskUserQuestion", callId: "q", stage: "ended", result: "ok", input: {} }),
     at(3, "question", { text: "发布走哪个渠道？" }),
   ]);
-  expect(withQuestion.map((item) => item.kind)).toEqual(["question"]);
+  expect(withQuestion.map((item) => item.kind)).toEqual(["work", "question"]);
 });
 
 test("while it works, the title is the step it is on, and between steps it is thinking", () => {

@@ -476,7 +476,7 @@ test("a question shown as a card sits inside the turn's single WorkTrace chronol
   expect(placed.before.get("q1")).toBe(undefined);
   expect(placed.before.get("a1")?.steps.map((s) => s.kind)).toEqual(["thinking", "tool", "question", "thinking", "tool"]);
 
-  const solo = placeCoordinatorWork(
+  const withFindTools = placeCoordinatorWork(
     [
       { id: "u1", role: "user", content: "问我", createdAt: 1000 },
       { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 4000 },
@@ -489,11 +489,29 @@ test("a question shown as a card sits inside the turn's single WorkTrace chronol
     ],
     false,
   );
+  expect(withFindTools.folded.has("q1")).toBe(true);
+  expect(withFindTools.before.get("a1")?.steps.map((s) => [s.kind, s.title])).toEqual([
+    ["tool", "Find Tools"],
+    ["question", ""],
+  ]);
+
+  const solo = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "问我", createdAt: 1000 },
+      { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 4000 },
+      { id: "a1", role: "assistant", content: "好", createdAt: 9000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "问我" }),
+      at(2, 3000, "tool", { callId: "ask", stage: "started", tool: "ask_user", input: {} }),
+    ],
+    false,
+  );
   expect(solo.folded.has("q1")).toBe(false);
   expect(solo.before.get("a1")).toBe(undefined);
 });
 
-test("doubao localized Find Tools and duplicate ACP MCP progress wrappers stay hidden unless failed", () => {
+test("doubao localized Find Tools are coalesced into one observable row while duplicate ACP MCP progress wrappers stay hidden unless failed", () => {
   const at = (globalSeq: number, time: number, kind: string, payload: Record<string, unknown>) =>
     ({ sessionId: "u", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: time, kind, payload }) as never;
   const card = {
@@ -511,28 +529,47 @@ test("doubao localized Find Tools and duplicate ACP MCP progress wrappers stay h
     ] as never,
     [
       at(1, 1000, "user", { text: "查任务并问渠道" }),
-      at(2, 2000, "tool", { callId: "ft", stage: "started", tool: "查找合适的工具" }),
-      at(3, 2100, "tool", { callId: "ft", stage: "ended", result: "ok" }),
-      at(4, 3000, "tool", { callId: "w1", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__list_tasksList tasks" }),
-      at(5, 3100, "tool", { callId: "c1", stage: "started", tool: "cairn / list_tasks" }),
-      at(6, 3500, "tool", { callId: "c1", stage: "ended", result: "ok" }),
-      at(7, 3600, "tool", { callId: "w1", stage: "ended", result: "ok" }),
-      at(8, 4000, "tool", { callId: "w2", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__ask_user确定发布渠道" }),
-      at(9, 4100, "tool", { callId: "c2", stage: "started", tool: "cairn / ask_user" }),
-      at(10, 6500, "tool", { callId: "c2", stage: "ended", result: "ok" }),
-      at(11, 6600, "tool", { callId: "w2", stage: "ended", result: "ok" }),
-      at(12, 7000, "tool", { callId: "w3", stage: "started", tool: '正在使用mcp__acp_b19507f5a9a3605f__memory_searchSearch Markdown memory for "release"' }),
-      at(13, 7100, "tool", { callId: "c3", stage: "started", tool: "cairn / memory_search", input: { query: "release" } }),
-      at(14, 7500, "tool", { callId: "c3", stage: "ended", result: "ok" }),
-      at(15, 7600, "tool", { callId: "w3", stage: "ended", result: "ok" }),
+      at(2, 2000, "tool", { callId: "ft1", stage: "started", tool: "查找合适的工具" }),
+      at(3, 2060, "tool", { callId: "ft1", stage: "ended", result: "ok" }),
+      at(4, 2100, "tool", { callId: "ft2", stage: "started", tool: "查找合适的工具" }),
+      at(5, 2150, "tool", { callId: "ft2", stage: "ended", result: "ok" }),
+      at(6, 2200, "tool", { callId: "ft3", stage: "started", tool: "查找合适的工具" }),
+      at(7, 2270, "tool", { callId: "ft3", stage: "ended", result: "ok" }),
+      at(8, 3000, "tool", { callId: "w1", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__list_tasksList tasks" }),
+      at(9, 3100, "tool", { callId: "c1", stage: "started", tool: "cairn / list_tasks" }),
+      at(10, 3500, "tool", { callId: "c1", stage: "ended", result: "ok" }),
+      at(11, 3600, "tool", { callId: "w1", stage: "ended", result: "ok" }),
+      at(12, 4000, "tool", { callId: "w2", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__ask_user确定发布渠道" }),
+      at(13, 4100, "tool", { callId: "c2", stage: "started", tool: "cairn / ask_user" }),
+      at(14, 6500, "tool", { callId: "c2", stage: "ended", result: "ok" }),
+      at(15, 6600, "tool", { callId: "w2", stage: "ended", result: "ok" }),
+      at(16, 7000, "tool", { callId: "w3", stage: "started", tool: '正在使用mcp__acp_b19507f5a9a3605f__memory_searchSearch Markdown memory for "release"' }),
+      at(17, 7100, "tool", { callId: "c3", stage: "started", tool: "cairn / memory_search", input: { query: "release" } }),
+      at(18, 7500, "tool", { callId: "c3", stage: "ended", result: "ok" }),
+      at(19, 7600, "tool", { callId: "w3", stage: "ended", result: "ok" }),
     ],
     false,
   );
-  expect(placed.before.get("a1")?.steps.map((s) => [s.kind, s.title])).toEqual([
-    ["tool", "list_tasks"],
-    ["question", ""],
-    ["tool", "memory_search"],
+  expect(placed.before.get("a1")?.steps.map((s) => [s.kind, s.title, s.count])).toEqual([
+    ["tool", "Find Tools", 3],
+    ["tool", "list_tasks", undefined],
+    ["question", "", undefined],
+    ["tool", "memory_search", undefined],
   ]);
+
+  const withFailedWrapper = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "查任务", createdAt: 1000 },
+      { id: "a1", role: "assistant", content: "失败了", createdAt: 5000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "查任务" }),
+      at(2, 2000, "tool", { callId: "w1", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__list_tasksList tasks" }),
+      at(3, 2500, "tool", { callId: "w1", stage: "ended", result: "failed" }),
+    ],
+    false,
+  );
+  expect(withFailedWrapper.before.get("a1")?.steps.map((s) => [s.kind, s.status])).toEqual([["tool", "failed"]]);
 });
 
 test("a message's time names the day once it is no longer today", () => {

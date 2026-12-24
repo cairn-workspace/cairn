@@ -733,14 +733,17 @@ test("1A: one WorkTrace wraps a mid-turn question, pinning it below when collaps
       {
         "GET *api/oar/sessions/co-1/records*": page(
           { sessionId: "co-1", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1000, kind: "user", payload: { text: "帮我发布" } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 2, globalSeq: 2, at: 2000, kind: "thinking", payload: { text: "先查任务" } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 3, globalSeq: 3, at: 5000, kind: "tool", payload: { callId: "t1", stage: "ended", tool: "list_tasks", input: {}, result: "[]" } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 4, globalSeq: 4, at: 7000, kind: "tool", payload: { callId: "q1", stage: "started", tool: "ask_user", input: {} } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 5, globalSeq: 5, at: 15000, kind: "user", payload: { text: "测试版" } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 6, globalSeq: 6, at: 16000, kind: "thinking", payload: { text: "再查记忆" } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 7, globalSeq: 7, at: 22000, kind: "tool", payload: { callId: "t2", stage: "ended", tool: "memory_search", input: { query: "release" }, result: "ok" } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 8, globalSeq: 8, at: 26000, kind: "assistant", payload: { text: "已确认走测试版渠道。" } },
-          { sessionId: "co-1", runEpoch: 1, oarSeq: 9, globalSeq: 9, at: 26500, kind: "lifecycle", payload: { event: "turn_ended" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 2, globalSeq: 2, at: 1500, kind: "tool", payload: { callId: "ft1", stage: "ended", tool: "查找合适的工具", input: { query: "list_tasks" }, output: "schema-1", result: "ok" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 3, globalSeq: 3, at: 1600, kind: "tool", payload: { callId: "ft2", stage: "ended", tool: "查找合适的工具", input: { query: "ask_user" }, output: "schema-2", result: "ok" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 4, globalSeq: 4, at: 1700, kind: "tool", payload: { callId: "ft3", stage: "ended", tool: "查找合适的工具", input: { query: "list_tasks" }, output: "schema-3", result: "ok" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 5, globalSeq: 5, at: 2000, kind: "thinking", payload: { text: "先查任务" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 6, globalSeq: 6, at: 5000, kind: "tool", payload: { callId: "t1", stage: "ended", tool: "list_tasks", input: {}, result: "[]" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 7, globalSeq: 7, at: 7000, kind: "tool", payload: { callId: "q1", stage: "started", tool: "ask_user", input: {} } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 8, globalSeq: 8, at: 15000, kind: "user", payload: { text: "测试版" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 9, globalSeq: 9, at: 16000, kind: "thinking", payload: { text: "再查记忆" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 10, globalSeq: 10, at: 22000, kind: "tool", payload: { callId: "t2", stage: "ended", tool: "memory_search", input: { query: "release" }, result: "failed" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 11, globalSeq: 11, at: 26000, kind: "assistant", payload: { text: "已确认走测试版渠道。" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 12, globalSeq: 12, at: 26500, kind: "lifecycle", payload: { event: "turn_ended" } },
         ),
       },
     ),
@@ -752,19 +755,35 @@ test("1A: one WorkTrace wraps a mid-turn question, pinning it below when collaps
   const bodyY = app.layout("assistant-bubble")!.y;
   expect(turnY).toBeLessThan(qCollapsedY);
   expect(qCollapsedY).toBeLessThan(bodyY);
+  expect(app.shows("text:Find Tools")).toBe(false);
   expect(app.texts().filter((t) => t.startsWith("Worked for")).length).toBe(1);
   expect(app.shows("text:Listed tasks")).toBe(false);
 
   await app.press("trace-turn");
+  await app.waitFor("text:Find Tools");
   await app.waitFor("text:List tasks");
   await app.waitFor("text:Search Memory");
+  const turnX = app.layout("trace-turn")!.x;
+  const ftY = app.layout("text:Find Tools")!.y;
   const thoughtPreY = app.layout("text:Thought for 3s")!.y;
   const preY = app.layout("text:List tasks")!.y;
   const qExpandedY = app.layout("question-receipt-ask-1")!.y;
   const thoughtPostY = app.layout("text:Thought for 6s")!.y;
   const postY = app.layout("text:Search Memory")!.y;
+  expect(ftY).toBeLessThan(thoughtPreY);
   expect(thoughtPreY).toBeLessThan(preY);
   expect(preY).toBeLessThan(qExpandedY);
   expect(qExpandedY).toBeLessThan(thoughtPostY);
   expect(thoughtPostY).toBeLessThan(postY);
+  expect(app.shows("question-receipt-icon")).toBe(true);
+  expect(app.shows("text:3×")).toBe(true);
+  expect(app.shows("text:Failure")).toBe(true);
+  expect(app.layout("text:Find Tools")!.x).toBe(turnX);
+  expect(app.layout("text:Thought for 3s")!.x).toBe(turnX);
+  expect(app.layout("text:List tasks")!.x).toBe(turnX);
+  await app.press("text:Find Tools");
+  await app.waitFor("work-tool-card");
+  expect(app.texts().join("\n")).toContain("schema-1");
+  expect(app.texts().join("\n")).toContain("schema-2");
+  expect(app.texts().join("\n")).toContain("schema-3");
 });

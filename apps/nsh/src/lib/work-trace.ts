@@ -29,6 +29,7 @@ export interface WorkStep {
   durationMs?: number;
   underway?: boolean;
   internal?: boolean;
+  count?: number;
   question?: QuestionCard;
   icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe" | "lightbulb";
 }
@@ -217,6 +218,7 @@ export function describeTool(name: string): [string, WorkStep["icon"]] {
     case "toolsearch":
     case "tool_search":
     case "mcp_search_tools":
+    case "查找合适的工具":
       return ["Find Tools", "search"];
     case "call_helper":
       return ["Call Helper", "git-branch"];
@@ -380,7 +382,7 @@ export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
     if (["toolCall", "tool_call", "tool_use", "toolResult", "tool_result"].includes(str(p.type)))
       tool(steps, calls, p, msg.id, key);
   }
-  return steps;
+  return coalesceFindTools(steps);
 }
 export function messageDuration(content: unknown) {
   const call = obj(obj(content).call);
@@ -402,13 +404,75 @@ const thoughtText = (p: Data): string =>
   [obj(p.content).text, p.thinking, p.text, p.content, p.delta].find((v): v is string => typeof v === "string") ?? "";
 
 const ACP_INTERNAL_TOOL_RE = /^正在使用\s*mcp__acp_[0-9a-f]+__/i;
-const FIND_TOOLS_TITLES = new Set(["Find Tools", "查找合适的工具"]);
 
 export const worthShowing = (step: WorkStep): boolean => {
-  if (step.kind === "tool" && step.status !== "failed" && (FIND_TOOLS_TITLES.has(step.title) || step.internal === true))
+  if (step.kind === "tool" && step.status !== "failed" && step.internal === true)
     return false;
   return step.kind !== "thinking" || step.underway === true || step.detail.trim() !== "" || (step.durationMs ?? 0) >= 1000;
 };
+
+function mergeStepField(batch: WorkStep[], pick: (step: WorkStep) => string | undefined): string {
+  const entries = batch
+    .map((step, index) => ({ index, text: (pick(step) ?? "").trim() }))
+    .filter((entry) => entry.text !== "");
+  if (entries.length === 0) return "";
+  if (entries.length === 1) return entries[0]!.text;
+  return entries.map((entry) => `#${entry.index + 1}\n${entry.text}`).join("\n---\n");
+}
+
+function coalesceFindTools(steps: WorkStep[]): WorkStep[] {
+  const out: WorkStep[] = [];
+  for (let i = 0; i < steps.length; ) {
+    const step = steps[i]!;
+    if (step.kind !== "tool" || step.title !== "Find Tools") {
+      out.push(step);
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < steps.length && steps[j]!.kind === "tool" && steps[j]!.title === "Find Tools") j++;
+    if (j - i === 1) {
+      out.push(step);
+      i = j;
+      continue;
+    }
+    const batch = steps.slice(i, j);
+    const failed = batch.filter((s) => s.status === "failed");
+    const status =
+      failed.length > 0
+        ? "failed"
+        : batch.some((s) => s.status === "running")
+          ? "running"
+          : batch.some((s) => s.status === "stopped")
+            ? "stopped"
+            : "done";
+    const exitCode = failed.find((s) => typeof s.exitCode === "number")?.exitCode;
+    const durations = batch.map((s) => s.durationMs).filter((ms): ms is number => typeof ms === "number");
+    const durationMs = durations.length > 0 ? durations.reduce((sum, ms) => sum + ms, 0) : undefined;
+    const queries = [...new Set(batch.map((s) => s.command?.trim() ?? "").filter(Boolean))];
+    const descriptions = batch.map((s) => s.description?.trim() ?? "");
+    const sharedDescription =
+      descriptions.every(Boolean) && descriptions.every((d) => d === descriptions[0]) ? descriptions[0] : undefined;
+    const mergedInput = mergeStepField(batch, (s) => s.input);
+    const mergedDetail = mergeStepField(batch, (s) => s.detail);
+    out.push({
+      key: step.key,
+      kind: "tool",
+      title: "Find Tools",
+      icon: step.icon,
+      count: batch.length,
+      status,
+      detail: mergedDetail,
+      ...(mergedInput ? { input: mergedInput } : {}),
+      ...(queries.length > 0 ? { command: queries.join(", ") } : {}),
+      ...(sharedDescription ? { description: sharedDescription } : {}),
+      ...(exitCode !== undefined ? { exitCode } : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
+    });
+    i = j;
+  }
+  return out;
+}
 
 function thoughtTracker() {
   let current: { step: WorkStep; startedAt: number } | undefined;
@@ -598,7 +662,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     const live = active && !settled && item === underway && !item.state;
     if (!live) for (const step of item.steps ?? []) step.underway = false;
-    const steps = (item.steps ?? []).filter((step) => worthShowing(step) && !(hasQuestionRow && step.title === "Ask a Question"));
+    const steps = coalesceFindTools(
+      (item.steps ?? []).filter((step) => worthShowing(step) && !(hasQuestionRow && step.title === "Ask a Question")),
+    );
     item.steps = steps;
     const previous = rows.at(-1);
     const closing = out[out.indexOf(item) + 1]?.kind !== "assistant";
@@ -622,7 +688,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       prior.key.slice(0, prior.key.lastIndexOf("-")) ===
         item.key.slice(0, item.key.lastIndexOf("-"))
     ) {
-      prior.steps.push(...steps);
+      prior.steps = coalesceFindTools([...prior.steps, ...steps]);
       prior.durationMs =
         prior.at === undefined || item.at === undefined || item.durationMs === undefined
           ? undefined
@@ -797,7 +863,11 @@ export function placeCoordinatorWork(
     if (next) before.set(next.id, created);
     else trailing = created;
   }
-  if (trailing && running) trailing.state = "active";
+  for (const group of before.values()) group.steps = coalesceFindTools(group.steps);
+  if (trailing) {
+    trailing.steps = coalesceFindTools(trailing.steps);
+    if (running) trailing.state = "active";
+  }
   return trailing ? { before, trailing, folded } : { before, folded };
 }
 

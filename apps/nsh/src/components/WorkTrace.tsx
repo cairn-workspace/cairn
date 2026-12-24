@@ -93,17 +93,16 @@ function ThoughtRow(props: { step: WorkStep }) {
       toggle={() => open.update((v) => !v)}
       content={
         <View testID="work-thought-text" class="flex-row">
-          <View class="ml-[7px] w-0.5 shrink-0 rounded-full bg-fill-strong" />
+          <View class="w-0.5 shrink-0 rounded-full bg-fill-strong" />
           <TextView
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
-            class="ml-[15px] mr-4 flex-1 text-read text-muted-foreground leading-[23px]"
+            class="ml-3 mr-4 flex-1 text-read text-muted-foreground leading-[23px]"
           />
         </View>
       }
     >
-      <Icon name={s().icon} size={16} tone="muted" />
       <If when={s().underway}>
         <ShimmerText testID="work-thinking" class="text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
@@ -164,7 +163,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   const shown = (text: string) => (expanded() ? text : preview(text));
   const failed = () => s().status === "failed";
   return (
-    <View testID="work-tool-card" class="ml-6 rounded-row bg-fill p-1.5 gap-1.5">
+    <View testID="work-tool-card" class="rounded-row bg-fill p-1.5 gap-1.5">
       <If when={Boolean(input())}>
         <View class="group flex-row items-start gap-2 rounded-md bg-background/55 pl-3 pr-1.5 py-1.5">
           <View class="flex-1 min-w-0 py-0.5">
@@ -221,7 +220,14 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; alone?: boolean }
     if (running() && s().title === "Run Command") return traceText().runningOne;
     return s().status === "stopped" ? traceText().stopped : toolTitle(s().title, traceLocale());
   };
-  const aside = () => [told() ? "" : (s().command?.replace(/\s+/g, " ").slice(0, 84) ?? ""), stepTime(s(), traceLocale())].filter(Boolean);
+  const aside = () => {
+    const count = s().count;
+    return [
+      told() ? "" : (s().command?.replace(/\s+/g, " ").slice(0, 84) ?? ""),
+      count && count > 1 ? traceText().times(count) : "",
+      stepTime(s(), traceLocale()),
+    ].filter(Boolean);
+  };
   return (
     <TraceDisclosure
       testID="work-tool-row"
@@ -230,7 +236,6 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; alone?: boolean }
       toggle={() => open.update((v) => !v)}
       content={<StepCard step={s()} running={running()} />}
     >
-      <Icon name={s().icon} size={16} tone="muted" />
       <If when={running()}>
         <ShimmerText testID="work-tool-running" class={`${told() ? "shrink" : "shrink-0"} text-read text-muted-foreground`} style={{ numberOfLines: 1 }}>
           {title()}
@@ -274,7 +279,7 @@ function StepRow(props: { step: WorkStep; active: boolean; alone?: boolean }) {
 function ImageStepGrid(props: { paths: string[] }) {
   const attachments = () => props.paths.map((path) => localImage(path, `trace:${path}`));
   return (
-    <View testID="trace-image-grid" class="flex-row flex-wrap gap-2 pl-6 pt-0.5">
+    <View testID="trace-image-grid" class="flex-row flex-wrap gap-2 pt-0.5">
       <Each of={props.paths} key={(p) => p}>
         {(rawPath) => {
           const name = () => imageFileNameOf(rawPath());
@@ -314,7 +319,6 @@ function SectionSteps(props: { steps: WorkStep[]; active: boolean; live: () => b
       <If when={allImgs().length >= 2}>
         <View class="gap-1.5">
           <View class="flex-row items-center gap-1.5">
-            <Icon name="image" size={15} tone="muted" />
             <Text class="text-body text-muted-foreground">
               {deduped() > 0 ? `查看了 ${allImgs().length} 张图片（另有 ${shownImgs().length} 张未在正文展示）` : `查看了 ${allImgs().length} 张图片`}
             </Text>
