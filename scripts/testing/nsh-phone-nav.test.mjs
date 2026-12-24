@@ -19,7 +19,6 @@ test('opens machine, project, and automation as second-level pages under their s
   });
   assert.equal(shouldHideInnerSettingsBackLink(nav.current()), true);
 
-  // Left-edge swipe pops only one level: returns to machines section, not settings root
   const firstPop = nav.handleEdgeSwipeBack();
   assert.equal(firstPop.popped?.kind, 'settings_machine');
   assert.equal(nav.current().kind, 'settings_section');
@@ -30,7 +29,6 @@ test('opens machine, project, and automation as second-level pages under their s
     hideInnerBackLink: false,
   });
 
-  // Second edge swipe returns to settings root
   const secondPop = nav.handleEdgeSwipeBack();
   assert.equal(secondPop.popped?.kind, 'settings_section');
   assert.equal(nav.current().kind, 'settings_root');
@@ -61,9 +59,12 @@ test('supports project and automation detail pages with deduplicated push and ti
 
 test('notifies listener when popping a detail page so store selection clears in lockstep', () => {
   const cleared = [];
-  const nav = createPhoneNav({ kind: 'settings_root', title: '设置' }, {
-    onPop: (popped) => cleared.push(popped),
-  });
+  const nav = createPhoneNav(
+    { kind: 'settings_root', title: '设置' },
+    {
+      onPop: (popped) => cleared.push(popped),
+    },
+  );
   nav.push({ kind: 'settings_section', section: 'machines', title: '执行机' });
   nav.push({ kind: 'settings_machine', machineId: 'm-9', title: 'Mini' });
   nav.handleEdgeSwipeBack();

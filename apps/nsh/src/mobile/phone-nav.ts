@@ -49,12 +49,6 @@ function isSamePageIdentity(a: PhoneNavPage, b: PhoneNavPage): boolean {
   }
 }
 
-/**
- * Returns true when the active phone navigation page is a second-level Settings
- * detail page (`machine`, `project`, or `automation`) whose title and back
- * action are owned by the phone navigation bar, so the embedded section back
- * link must be hidden to avoid duplicate navigation chrome.
- */
 export function shouldHideInnerSettingsBackLink(page: PhoneNavPage): boolean {
   return (
     page.kind === 'settings_machine' ||
@@ -63,11 +57,6 @@ export function shouldHideInnerSettingsBackLink(page: PhoneNavPage): boolean {
   );
 }
 
-/**
- * Creates a phone navigation stack supporting two-level Settings sections
- * (root -> section -> machine/project/automation detail) with single-level
- * left-edge swipe back popping.
- */
 export function createPhoneNav(
   root: PhoneNavPage,
   options?: PhoneNavOptions,
