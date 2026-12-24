@@ -77,7 +77,7 @@ describe('agent browser driver', () => {
     expect(calls.every((call) => !call.args.includes('--headed'))).toBe(true);
   });
 
-  test('a sign-in page stays in the headless session and points the agent at request_takeover', async () => {
+  test('a sign-in page stays in the headless session', async () => {
     const { exec, calls } = fake((args) =>
       args.includes('eval')
         ? args.at(-1)?.includes('title')
@@ -123,7 +123,7 @@ describe('agent browser driver', () => {
         'thread-p',
         exec,
       ),
-    ).rejects.toThrow(/password or one-time code field; hand .* with request_takeover/);
+    ).rejects.toThrow(/password or one-time code field; tell the owner .* live view/);
     expect(calls.some((call) => call.args.includes('fill'))).toBe(false);
     expect(secretField('text', 'one-time-code')).toBe(true);
     expect(() => agentBrowserActionPlan([{ kind: 'unknown_action', ref: '@e1' }])).toThrow(

@@ -1,5 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { PtySessionManager, type PtyWebSocketLike } from '../src/pty/pty-session-manager.js';
@@ -71,6 +71,13 @@ describe('PtySessionManager.attach concurrency and disposeAll race', () => {
     managers.push(mgr);
     return mgr;
   }
+
+  test("a shell asked for ~ starts in this user's home folder", async () => {
+    const socket = makeFakeSocket();
+    const shell = await createManager().attach({ sessionKey: 'home', cwd: '~' }, socket);
+    shell.handleMessage('pwd -P\n', false);
+    await expect.poll(() => socket.sent.map(String).join('')).toContain(realpathSync(homedir()));
+  });
 
   test('concurrent attach on the same sessionKey serializes without spawning duplicate orphan PTYs', async () => {
     const mgr = createManager();

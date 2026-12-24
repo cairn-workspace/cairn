@@ -4,6 +4,7 @@ import type { Duplex } from 'node:stream';
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { afterAll, describe, expect, test } from 'vitest';
 import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { runAgentBrowserTool } from '../src/browser/agent-browser.js';
 import {
   type AgentBrowserSocket,
   agentBrowserSocketDir,
@@ -117,6 +118,56 @@ describe('agent browser stream relay', () => {
       '{"type":"frame","seq":1,"data":"AAAA"}',
       '{"type":"cairn","state":"closed"}',
     ]);
+  });
+
+  test('what the agent does reaches the viewer as a place, never as text', async () => {
+    let socket: FakeSocket | undefined;
+    const calls: string[][] = [];
+    const act = (kind: string, text?: string) =>
+      runAgentBrowserTool(
+        'browser_act',
+        { actions: [{ kind, ref: '@e4', ...(text === undefined ? {} : { text }) }] },
+        {
+          install: { binary: '/ab', chrome: '/chrome', profilesRoot: '/profiles' },
+          signal: new AbortController().signal,
+          deadlineAt: Date.now() + 60_000,
+          session: 'chief:chief-9',
+          cairnOrigins: [],
+          exec: async (_install, args) => {
+            calls.push([...args]);
+            const data = args.includes('box')
+              ? { x: 100, y: 40, width: 60, height: 20 }
+              : { result: { url: 'https://a.test/', title: 'A', type: 'text' } };
+            return { stdout: JSON.stringify({ success: true, data }), stderr: '', exitCode: 0 };
+          },
+        },
+      );
+    await act('click');
+    expect(calls.some((args) => args.includes('box'))).toBe(false);
+    const connection = await connectAgentBrowserScreen(
+      { scopeKey: 'browser:chief-9', kind: 'view', signal: new AbortController().signal },
+      {
+        socketDir: sessionDir('chief:chief-9', 4329),
+        open: (url) => {
+          socket = new FakeSocket(url);
+          return socket;
+        },
+      },
+    );
+    const lines = readLines(connection.stream);
+    await act('click');
+    await act('fill', 'private words');
+    socket?.emit('message', { data: '{"type":"command","action":"fill","value":"private words"}' });
+    socket?.emit('close', {});
+    const seen = await lines;
+    expect(seen.slice(0, 2).map((line) => JSON.parse(line))).toEqual([
+      { type: 'cairn', act: 'click', x: 130, y: 50 },
+      { type: 'cairn', act: 'text', x: 130, y: 50 },
+    ]);
+    expect(seen.join()).not.toContain('private words');
+    calls.length = 0;
+    await act('click');
+    expect(calls.some((args) => args.includes('box'))).toBe(false);
   });
 
   test('no running session answers closed without starting a browser', async () => {

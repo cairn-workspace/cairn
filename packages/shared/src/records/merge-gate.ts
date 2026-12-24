@@ -1,11 +1,5 @@
 import { z } from 'zod';
 import gatePaths from '../../merge-gate-paths.json' with { type: 'json' };
-import {
-  MOTION_TOKEN_PATHS,
-  RECORDING_EXTENSIONS,
-  RECORDING_MAX_BYTES,
-  recordingRequirements,
-} from './recording-trigger.js';
 
 export const MERGE_GATE_STATUS_CONTEXT = 'cairn/merge-gate';
 
@@ -17,8 +11,6 @@ export const GATE_LIMITS = {
   perspectiveDeadlineMs: 3_600_000,
   perspectiveRetries: 1,
 } as const;
-
-export { MOTION_TOKEN_PATHS, RECORDING_EXTENSIONS, RECORDING_MAX_BYTES, recordingRequirements };
 
 export const EVIDENCE_EXECUTABLE_EXTENSIONS = [
   '.mjs',
@@ -67,7 +59,6 @@ export const compareFileSchema = z.object({
   sha: z.string().nullable(),
   additions: z.number().int().nonnegative(),
   deletions: z.number().int().nonnegative(),
-  recordingRequired: z.boolean().optional(),
   patchSha: z
     .string()
     .regex(/^[0-9a-f]{64}$/)
@@ -180,7 +171,6 @@ export const mergeReadinessSchema = z.object({
 export type MergeReadiness = z.infer<typeof mergeReadinessSchema>;
 
 for (const value of [
-  MOTION_TOKEN_PATHS,
   GATE_LIMITS,
   EVIDENCE_EXECUTABLE_EXTENSIONS,
   AUTO_MERGE_PATH_GLOBS,
