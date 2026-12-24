@@ -1,5 +1,6 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
 const made = (id: string, result: unknown, at: number) =>
@@ -52,7 +53,7 @@ const start = (extraNetwork: Record<string, Route> = {}) =>
     width: 1280,
     height: 820,
     colorScheme: "light",
-    storage: { "cairn.nsh.onboarding.done": "1", "cairn.appearance": "light" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

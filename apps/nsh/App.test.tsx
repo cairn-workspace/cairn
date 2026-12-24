@@ -20,6 +20,7 @@ import {
   dataUrlToPngBytes,
   maskPrivacyLabel,
 } from "./src/lib/usage-share-card";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const MOCK_BOOTSTRAP = {
   teamId: "team-demo",
@@ -880,7 +881,7 @@ test("the owner's shortcuts zoom the whole window, go back and forward, and star
   expect(laidOutWidth()).toBe(1280);
   await app.keyboard.press("mod+plus");
   expect(laidOutWidth()).toBe(Math.round(1280 / 1.1));
-  expect(app.storage()["cairn.zoom"]).toBe("1.1");
+  expect(app.storage()[STORAGE_KEYS.ZOOM]).toBe("1.1");
   await app.keyboard.press("mod+0");
   expect(laidOutWidth()).toBe(1280);
 
@@ -1138,7 +1139,7 @@ test("the model picker lists only usable providers, puts recently used models on
   expect(app.texts()).toContain("39.5K / 960K");
   expect(app.texts().join(" ")).toContain("会自动压缩");
   await app.keyboard.press("escape");
-  expect(app.storage()["cairn.recent-models"]).toContain("deepseek-v4.1-flash");
+  expect(app.storage()[STORAGE_KEYS.RECENT_MODELS]).toContain("deepseek-v4.1-flash");
 });
 
 
@@ -1675,7 +1676,7 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
     platform: "macos",
     width: 1200,
     height: 800,
-    storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
+    storage: { [STORAGE_KEYS.HOST]: JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
       "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
@@ -1750,7 +1751,7 @@ test("add-machine sheet hides loopback install commands and routes to remote set
     platform: "macos",
     width: 1200,
     height: 800,
-    storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
+    storage: { [STORAGE_KEYS.HOST]: JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
       "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },

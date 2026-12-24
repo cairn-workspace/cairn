@@ -25,6 +25,7 @@ import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outp
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { ensureOnboardingIfPending, openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
@@ -566,8 +567,6 @@ function showView(view: ActiveView) {
   }
 }
 
-const SAVED_HOST_KEY = "cairn.host.v1";
-const SAVED_HOSTS_KEY = "cairn.hosts.v1";
 
 function normalizeHostEntry(parsed: Partial<HostConfig>): HostConfig | null {
   if (parsed.source === "this-computer") return savedThisComputer;
@@ -601,13 +600,13 @@ function mergeHostIntoList(list: readonly HostConfig[], entry: HostConfig): Host
 
 async function persistSavedHosts(list: readonly HostConfig[]): Promise<void> {
   savedHosts.set([...list]);
-  await Storage.setItem(SAVED_HOSTS_KEY, JSON.stringify(list)).catch(() => {});
+  await Storage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify(list)).catch(() => {});
 }
 
 export async function loadSavedHosts(): Promise<HostConfig[]> {
   let list: HostConfig[] = [];
   try {
-    const raw = await Storage.getItem(SAVED_HOSTS_KEY);
+    const raw = await Storage.getItem(STORAGE_KEYS.HOSTS);
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (Array.isArray(parsed)) {
@@ -663,7 +662,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
     const resolved = target.source === "this-computer" ? await startThisComputer() : target;
     await fetchBootstrap(resolved);
     const toStore = target.source === "this-computer" ? savedThisComputer : resolved;
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
     if (prev?.source === "this-computer" && toStore.source !== "this-computer" && !toStore.runsTasksHere) {
       resetLocalHostState();
@@ -684,7 +683,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
 
 async function loadSavedHost(): Promise<HostConfig | null> {
   try {
-    const raw = await Storage.getItem(SAVED_HOST_KEY);
+    const raw = await Storage.getItem(STORAGE_KEYS.HOST);
     if (!raw) return null;
     return normalizeHostEntry(JSON.parse(raw) as Partial<HostConfig>);
   } catch {
@@ -700,7 +699,7 @@ async function connectWith(request: () => Promise<HostConfig | null>): Promise<b
     const cfg = await request();
     if (!cfg) return false;
     const toStore = cfg.source === "this-computer" ? savedThisComputer : cfg;
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
     needsPairing.set(false);
     if (cfg.source !== "this-computer" && !cfg.runsTasksHere) {
@@ -793,7 +792,7 @@ export async function setRunsTasksHere(on: boolean) {
     else await stopThisComputer();
     const next = { ...host, runsTasksHere: on };
     hostConfig.set(next);
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(next));
+    await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(next));
     await upsertSavedHost(next);
     if (on) {
       startHostEventStream();
@@ -822,7 +821,7 @@ export async function signOutHost() {
     if (activeHost.runsTasksHere) await stopThisComputer().catch(() => {});
     await signOutDevice(activeHost).catch(() => {});
   }
-  await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
+  await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
   if (activeHost && activeHost.source !== "this-computer") {
     await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
   }

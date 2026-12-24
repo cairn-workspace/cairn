@@ -1,5 +1,6 @@
 import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { draftStorageKey, STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const HEIGHT = 728;
 
@@ -8,7 +9,7 @@ async function openStart(options: { height?: number; coordinator?: boolean; todo
     platform: "macos",
     width: 1106,
     height: options.height ?? HEIGHT,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -162,5 +163,5 @@ test("words typed while a message is on its way are kept", async () => {
   await app.type("composer-input", "再看看注册");
   await app.wait(1200);
   expect(app.value("composer-input")).toBe("再看看注册");
-  expect(JSON.parse(app.storage()["cairn.draft.v1.chief"]).content).toBe("再看看注册");
+  expect(JSON.parse(app.storage()[draftStorageKey("chief")]).content).toBe("再看看注册");
 });

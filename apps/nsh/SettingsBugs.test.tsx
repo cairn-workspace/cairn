@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BASE_BOOTSTRAP = {
   teamId: "team-demo",
@@ -23,7 +24,7 @@ async function openSettingsApp(extraNetwork: Record<string, unknown> = {}) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: BASE_BOOTSTRAP },
       "GET *api/teams/team-demo/projects*": { status: 200, body: BASE_BOOTSTRAP.projects },

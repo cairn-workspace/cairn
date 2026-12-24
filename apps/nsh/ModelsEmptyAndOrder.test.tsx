@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { providerOrderBodySchema } from "../../packages/shared/src/provider-order";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 function modelsBootstrap(overrides: Record<string, unknown> = {}) {
   return {
@@ -24,7 +25,7 @@ async function openModelsSection(
     platform: "macos",
     width: 1200,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },

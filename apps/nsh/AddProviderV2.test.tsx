@@ -1,5 +1,6 @@
 import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -48,7 +49,7 @@ async function openAddProvider(machines: unknown[], network: Network = {}) {
     platform: "macos",
     width: 1200,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

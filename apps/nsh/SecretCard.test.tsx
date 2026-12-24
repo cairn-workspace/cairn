@@ -1,6 +1,7 @@
 import { keyIn } from "./src/lib/secret-card";
 import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const KEY = "tvly-aaaaaaaa-11111111";
 const TAVILY = { name: "TAVILY_API_KEY", label: "Tavily", engine: "tavily", description: "用来联网搜索，在 app.tavily.com 领取", projectId: null };
@@ -59,7 +60,7 @@ const start = (
       return { status: 200, delay: server.slow ? 300 : 0, body: { outcome: "settled", card: card() } };
     },
   };
-  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.nsh.onboarding.done": "1" }, network });
+  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" }, network });
 };
 
 type App = Awaited<ReturnType<typeof start>>;
