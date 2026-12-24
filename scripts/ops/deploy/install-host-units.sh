@@ -48,7 +48,10 @@ for group in "${groups[@]}"; do
   while IFS= read -r template; do
     name="$(basename "$template")"
     rendered="$(mktemp "$UNIT_DIR/.$name.XXXXXX")"
-    sed "s#@ENV_FILE@#$ENV_FILE#g" "$template" >"$rendered"
+    {
+      printf '# Managed-by: cairn-host-units group=%s\n' "$group"
+      sed "s#@ENV_FILE@#$ENV_FILE#g" "$template"
+    } >"$rendered"
     chmod "$mode" "$rendered"
     case "$name" in *.timer) timers+=("$name") ;; esac
     if [ -f "$UNIT_DIR/$name" ] && cmp -s "$rendered" "$UNIT_DIR/$name"; then
@@ -59,10 +62,22 @@ for group in "${groups[@]}"; do
     changed=1
     echo "wrote $UNIT_DIR/$name"
   done < <(node "$HERE/host-units.mjs" list "$group" "$TREE")
+  while IFS= read -r stale; do
+    [ -n "$stale" ] || continue
+    if [ "$NO_LOAD" = 0 ]; then
+      systemctl --user disable --now "$stale" 2>/dev/null || true
+    fi
+    rm -f "$UNIT_DIR/$stale"
+    changed=1
+    echo "removed $UNIT_DIR/$stale"
+  done < <(node "$HERE/host-units.mjs" prune-list "$group" "$UNIT_DIR" "$TREE")
 done
 if [ "$NO_LOAD" = 0 ]; then
-  [ "$changed" = 0 ] || systemctl --user daemon-reload
-  for timer in "${timers[@]}"; do
+  if [ "$changed" != 0 ]; then
+    systemctl --user daemon-reload
+    systemctl --user reset-failed 2>/dev/null || true
+  fi
+  for timer in ${timers[@]+"${timers[@]}"}; do
     systemctl --user is-enabled --quiet "$timer" 2>/dev/null || systemctl --user enable --now "$timer"
   done
 fi

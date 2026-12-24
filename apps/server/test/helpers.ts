@@ -99,8 +99,6 @@ function removeRecreatedTempDirs(): void {
   }
 }
 
-// The self-use eval (eval/self-use/run.ts) boots this stack from a plain Node process, where
-// vitest has no runner and registering a hook throws; it disposes its servers itself.
 if (process.env.VITEST !== undefined) {
   registerServerFileHooks({
     beforeEach: () => {

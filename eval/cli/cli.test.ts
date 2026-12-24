@@ -32,10 +32,8 @@ describe('cairn-eval CLI', () => {
       'behavior',
       'memory',
       'proactivity',
-      'self-use',
       'suggest-replies',
     ]);
-    expect(audit.suites.selfUse.codeExamCases).toBe(50);
     expect(audit.suites.suggestReplies.count).toBe(8);
   });
 
