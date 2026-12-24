@@ -35,7 +35,12 @@ This is the simplest supported setup. Do not restart or reconfigure an already w
 
 1. Install Tailscale on the other device, sign in to the same tailnet, and connect. Tailnet access rules must allow access to the server's HTTPS port.
 2. On the server computer, open **Settings → Remote access** and scan the code under **Pair a new device** with the phone's camera, or use **Copy link**. A code works once and for 5 minutes. You can also open the HTTPS address from Serve with `/app` appended and enter the sign-in password.
-3. On iPhone, optionally use Safari's Add to Home Screen. iOS web push requires the installed web app, not an ordinary browser tab.
+3. On iPhone, install the native Cairn iOS app via [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) (initial USB install via `iloader` on macOS/Windows/Linux, enable **Developer Mode** and reboot once, then refresh every 7 days over Wi-Fi with `LocalDevVPN` — no computer needed). For automatic refresh, use [`NRG-Wardog/sidestore-auto-refresh`](https://github.com/NRG-Wardog/sidestore-auto-refresh) or the RoutineHub `@dlshad` **SideStore refresh** shortcut. (If you also run Shadowrocket or Tailscale, disconnect it only during the ~10s refresh.)
+
+   To let an Agent help set up your iPhone over USB from your Mac or Windows PC:
+   ```text
+   Help me install SideStore and Cairn Mobile on my iPhone over USB using iloader, enable Developer Mode, and set up LocalDevVPN auto-refresh.
+   ```
 
 Being on the tailnet does not sign a device in, but it does let it reach the sign-in page, so use Tailscale access rules to narrow who can. A paired device can use your whole Cairn; **Signed-in devices** on the same page revokes one. If you are locked out, run `cairn password` on the server computer for a new password.
 

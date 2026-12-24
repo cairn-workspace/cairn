@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How can I monitor coding agents and approve merges from my iPhone?","acceptedAnswer":{"@type":"Answer","text":"Put Tailscale Serve in front of your Mac Cairn server for private HTTPS web access (supporting iOS Add to Home Screen and Web Push), or connect Slack or WeChat under Settings -> Chat apps to receive decision cards and reply remotely."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How can I monitor coding agents and approve merges from my iPhone?","acceptedAnswer":{"@type":"Answer","text":"Install the native Cairn iOS app via SideStore over Tailscale Serve, or connect Slack or WeChat under Settings -> Chat apps to receive decision cards and instant approval notifications remotely."}}]}'
 ---
 
 You can monitor running tasks and approve merges from your iPhone either by opening the Cairn web app privately over **Tailscale Serve** or by receiving approval cards in **Slack** or **WeChat**. In both cases, your Mac or home server stays behind NAT with zero public ports exposed, and your phone interacts with the exact same Coordinator conversation.
@@ -26,7 +26,7 @@ Tailscale Serve gives your iPhone encrypted HTTPS access to `https://<machine>.<
 
 1. Check the local loopback port shown in the Cairn Mac desktop menu bar menu (the Mac app picks a free loopback port dynamically, while a standalone `pnpm start` server defaults to `8787`), enable MagicDNS and HTTPS certificates in the Tailscale admin console, and run `tailscale serve --bg http://127.0.0.1:<port>` on your Mac or server host (never use Funnel, which exposes the service publicly).
 2. Generate a single-use pairing code in Cairn under **Settings -> Remote access**.
-3. Open the Serve HTTPS URL on your iPhone, enter the pairing code, and use Safari's **Add to Home Screen** if you want iOS Web Push alerts when a decision needs your approval.
+3. Connect your iPhone over Tailscale Serve and install the native Cairn app via [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) (initial USB setup with `iloader`, **Developer Mode**, and `LocalDevVPN` refresh). Use Slack or WeChat for instant push notifications.
 
 Follow the full checklist in [Setup Tailscale mobile access](/guides/setup-tailscale-mobile-access/).
 
