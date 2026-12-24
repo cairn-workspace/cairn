@@ -19,6 +19,7 @@ export const MENU_ROW = {
   heightPx: 28,
   shape: "h-7 flex-row items-center rounded-small px-2",
   dividerPx: 9,
+  endRadiusPx: 14,
   divider: "my-1 h-px bg-line",
 } as const;
 

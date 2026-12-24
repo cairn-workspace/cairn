@@ -18,6 +18,11 @@ export interface MenuEntry {
 
 const PADDING = 8;
 
+const menuCorners = (first: boolean, last: boolean) => ({
+  ...(first ? { borderTopLeftRadius: MENU_ROW.endRadiusPx, borderTopRightRadius: MENU_ROW.endRadiusPx } : {}),
+  ...(last ? { borderBottomLeftRadius: MENU_ROW.endRadiusPx, borderBottomRightRadius: MENU_ROW.endRadiusPx } : {}),
+});
+
 export function MenuPopover(props: {
   testID: string;
   width: number;
@@ -49,13 +54,14 @@ export function MenuPopover(props: {
     >
       <View class="p-1" onMouseLeave={() => highlighted.set(null)}>
         <Each of={entries()} key={(item) => item.id}>
-          {(item) => (
+          {(item, index) => (
             <>
               <OptionRow
                 testID={`${props.testID}-${item().id}`}
                 icon={<If when={item().icon}>{(name) => <Icon name={name()} size={OPTION_ROW.iconPx} tone="fg" />}</If>}
                 label={item().label}
                 shape={MENU_ROW.shape}
+                corners={menuCorners(index() === 0, index() === entries().length - 1)}
                 selected={highlighted() === item().id}
                 onMouseMove={() => highlighted.set(item().id)}
                 onPress={() => {

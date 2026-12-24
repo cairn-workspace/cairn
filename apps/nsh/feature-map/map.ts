@@ -245,7 +245,15 @@ export const FEATURES: readonly Feature[] = [
     use: "The menu bar icon opens it too: computers, accounts, keep awake, run tasks here.", code: ["src/components/TrayPopover.tsx", "src/lib/tray-status.ts"],
   },
   {
-    id: "new-project", title: "新建项目", enter: [{ press: "new-project-btn" }], shows: "create-project-sheet",
+    id: "rename-project", title: "重命名项目", enter: [{ rightClick: "project-row-p1" }, { choose: "重命名" }], shows: "project-name-p1",
+    use: "Also by double-clicking the name. ↩ or a click elsewhere saves, Esc keeps the old name.", code: ["src/components/SidebarNames.tsx", "src/store/sidebar-names.ts"],
+  },
+  {
+    id: "new-group", title: "新建分组", enter: [{ rightClick: "project-row-p1" }, { choose: "移到分组 > 新建分组…" }], shows: "new-group-sheet",
+    use: "移到分组 also lists the groups there are; a project can be dragged onto a group too. Right-click a group's name to rename or dissolve it, its projects stay.", code: ["src/components/SidebarNames.tsx", "src/store/sidebar-names.ts"],
+  },
+  {
+    id: "new-project", title: "新建项目", enter: [{ hover: "project-group-项目" }, { press: "new-project-btn" }], shows: "create-project-sheet",
     use: "Name, then no repository, a folder on a computer, or GitHub. ⌘↩ creates.", code: ["src/components/CreateProjectSheet.tsx"],
   },
   {

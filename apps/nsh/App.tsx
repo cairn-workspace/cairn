@@ -1,3 +1,4 @@
+import { NewGroupSheet } from "./src/components/SidebarNames";
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
@@ -333,6 +334,7 @@ function Workspace() {
 
       <CreateProjectSheet />
       <RenameTaskSheet />
+      <NewGroupSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />

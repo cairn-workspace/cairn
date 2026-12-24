@@ -192,7 +192,7 @@ export function groupedProjects(): { name: string; projects: CairnProject[] }[] 
     list.push(project);
     buckets.set(key, list);
   }
-  if (buckets.size === 0) return [{ name: DEFAULT_PROJECT_GROUP, projects: [] }];
+  if (!buckets.has(DEFAULT_PROJECT_GROUP)) buckets.set(DEFAULT_PROJECT_GROUP, []);
   const entries = Array.from(buckets.entries()).map(([name, projects]) => ({ name, projects }));
   entries.sort((a, b) => {
     if (a.name === DEFAULT_PROJECT_GROUP) return -1;
