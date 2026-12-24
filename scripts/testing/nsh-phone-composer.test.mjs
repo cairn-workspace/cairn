@@ -55,7 +55,6 @@ test('builds two-level native model menu (provider -> model) plus sibling reason
     },
   });
 
-  // 2 provider submenus + 1 separator + 1 reasoning effort submenu
   assert.equal(menu.length, 4);
   assert.equal(menu[0].kind, 'submenu');
   assert.equal(menu[0].label, 'Anthropic');

@@ -58,11 +58,6 @@ export interface BuildPhoneModelMenuInput {
   onSelectReasoningEffort?: (effort: string) => void;
 }
 
-/**
- * Resolves the unified single-row phone composer layout shared by both the
- * Coordinator and worker tasks (#6672): slim 1-row bar, light plus button,
- * finger-sized 44 pt voice button, compact icon model menu, and no context ring.
- */
 export function resolvePhoneComposerLayout(
   input: PhoneComposerLayoutInput,
 ): PhoneComposerLayout {
@@ -85,11 +80,6 @@ export function resolvePhoneComposerLayout(
   };
 }
 
-/**
- * Builds the two-level native `UIMenu` structure for the slim phone model icon
- * trigger: each provider expands to its models, followed by a sibling reasoning
- * effort submenu when available.
- */
 export function buildPhoneModelMenu(input: BuildPhoneModelMenuInput): PhoneModelMenuNode[] {
   const nodes: PhoneModelMenuNode[] = [];
 
