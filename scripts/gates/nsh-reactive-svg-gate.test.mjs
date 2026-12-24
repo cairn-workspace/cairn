@@ -15,7 +15,14 @@ const STATIC_DATA_FILES = new Set([
 ]);
 
 const ALLOWED_SVG_URI_FUNCTIONS = {
-  'ui/icons.tsx': new Set(['svgUri', 'Icon', 'CheckSeal', 'SendArrow', 'DocumentShape', 'CairnMark']),
+  'ui/icons.tsx': new Set([
+    'svgUri',
+    'Icon',
+    'CheckSeal',
+    'SendArrow',
+    'DocumentShape',
+    'CairnMark',
+  ]),
   'ui/loading.tsx': new Set(['spinnerUri']),
   'ui/primitives.tsx': new Set(['treeConnectorUri']),
   'components/FileDropOverlay.tsx': new Set(['fanIconsUri']),
@@ -39,9 +46,8 @@ function collectSources(dir) {
 function findEnclosingFunction(source, index) {
   const before = source.slice(0, index);
   const re = /^(?:export\s+)?function\s+([A-Za-z0-9_]+)\s*\(/gm;
-  let match;
   let last = null;
-  while ((match = re.exec(before)) !== null) {
+  for (const match of before.matchAll(re)) {
     last = { name: match[1], start: match.index };
   }
   return last;
@@ -70,8 +76,7 @@ test('reactive progress and animation components do not rebuild svg data URIs', 
     const source = readFileSync(file, 'utf8');
     const seen = new Set();
     const re = /data:image\/svg\+xml|\bsvgUri\s*\(/g;
-    let match;
-    while ((match = re.exec(source)) !== null) {
+    for (const match of source.matchAll(re)) {
       if (source.slice(Math.max(0, match.index - 20), match.index).includes('function ')) continue;
       const fn = findEnclosingFunction(source, match.index);
       const fnName = fn?.name ?? '<module>';
@@ -80,7 +85,7 @@ test('reactive progress and animation components do not rebuild svg data URIs', 
       seen.add(key);
 
       const allowed = ALLOWED_SVG_URI_FUNCTIONS[rel];
-      if (!allowed || !allowed.has(fnName)) {
+      if (!allowed?.has(fnName)) {
         hits.push(`${key} uses svg data URI outside static allowlist`);
         continue;
       }
