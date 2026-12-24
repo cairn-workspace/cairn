@@ -32,6 +32,8 @@ export const BRAND_SLOTS = {
   },
 } as const;
 
+export const MACOS_APP_BUNDLE_ID = 'dev.cairn.nsh';
+
 export const BRAND = {
   cliCommandName: 'cairn',
   runnerCommandName: 'cairn-runner',

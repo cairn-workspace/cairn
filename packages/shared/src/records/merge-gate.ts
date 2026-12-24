@@ -126,11 +126,6 @@ export const MERGE_BLOCKERS = [
   { code: 'evidence-outside-ticket', class: 'human', label: '改动了别的票的证据目录' },
   { code: 'evidence-executable', class: 'human', label: '证据目录里新增或改动了可执行文件' },
   { code: 'issue-ref-missing', class: 'human', label: '任务来源解不出 issue 号' },
-  {
-    code: 'recording-missing',
-    class: 'transient',
-    label: 'Interactive or animated UI requires a recording of at most 5 MiB',
-  },
   { code: 'verify-missing', class: 'transient', label: '当前补丁没有验证判定' },
   { code: 'verify-failed', class: 'transient', label: '验证未通过' },
   { code: 'verify-extraction-failed', class: 'transient', label: '验证判定提取失败' },

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
@@ -297,6 +297,16 @@ esac`,
     expect(source).toContain('loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true');
     expect(source).toContain(
       'elif [ "$os" = Darwin ] && command -v launchctl >/dev/null 2>&1; then',
+    );
+  });
+
+  test('embeds AssociatedBundleIdentifiers matching apps/nsh/nsh.json in the launchd plist', () => {
+    const nsh = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, '../../nsh/nsh.json'), 'utf8'),
+    ) as { id: string };
+    const source = script();
+    expect(source).toContain(
+      `<key>AssociatedBundleIdentifiers</key><array><string>${nsh.id}</string></array>`,
     );
   });
 });

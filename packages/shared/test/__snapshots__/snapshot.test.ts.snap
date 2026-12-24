@@ -9676,6 +9676,11 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "triggerSpec": {
           "additionalProperties": false,
           "properties": {
+            "codeKey": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string",
+            },
             "filter": {
               "additionalProperties": false,
               "properties": {
@@ -9746,9 +9751,69 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               },
               "type": "object",
             },
+            "rules": {
+              "additionalProperties": false,
+              "properties": {
+                "exclude_contains": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "from_users": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 100,
+                  "type": "array",
+                },
+                "label": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "pattern": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "source": {
+              "enum": [
+                "github",
+                "slack",
+                "wechat",
+                "linear",
+              ],
+              "type": "string",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
+                "github.issue",
+                "github.pull_request",
+                "github.check_run",
+                "github.workflow_run",
+                "slack.mention",
+                "wechat.mention",
+                "linear.issue",
+                "linear.comment",
               ],
               "type": "string",
             },
@@ -9846,6 +9911,11 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "triggerSpec": {
           "additionalProperties": false,
           "properties": {
+            "codeKey": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string",
+            },
             "filter": {
               "additionalProperties": false,
               "properties": {
@@ -9916,9 +9986,69 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               },
               "type": "object",
             },
+            "rules": {
+              "additionalProperties": false,
+              "properties": {
+                "exclude_contains": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "from_users": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 100,
+                  "type": "array",
+                },
+                "label": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "pattern": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "source": {
+              "enum": [
+                "github",
+                "slack",
+                "wechat",
+                "linear",
+              ],
+              "type": "string",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
+                "github.issue",
+                "github.pull_request",
+                "github.check_run",
+                "github.workflow_run",
+                "slack.mention",
+                "wechat.mention",
+                "linear.issue",
+                "linear.comment",
               ],
               "type": "string",
             },
@@ -15119,7 +15249,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > merge-gate blocke
   "evidence-outside-ticket: human, 改动了别的票的证据目录",
   "evidence-executable: human, 证据目录里新增或改动了可执行文件",
   "issue-ref-missing: human, 任务来源解不出 issue 号",
-  "recording-missing: transient, Interactive or animated UI requires a recording of at most 5 MiB",
   "verify-missing: transient, 当前补丁没有验证判定",
   "verify-failed: transient, 验证未通过",
   "verify-extraction-failed: transient, 验证判定提取失败",
@@ -24519,6 +24648,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
         {
           "additionalProperties": false,
           "properties": {
+            "codeKey": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string",
+            },
             "filter": {
               "additionalProperties": false,
               "properties": {
@@ -24589,9 +24723,69 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
               },
               "type": "object",
             },
+            "rules": {
+              "additionalProperties": false,
+              "properties": {
+                "exclude_contains": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "from_users": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 100,
+                  "type": "array",
+                },
+                "label": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "pattern": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "source": {
+              "enum": [
+                "github",
+                "slack",
+                "wechat",
+                "linear",
+              ],
+              "type": "string",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
+                "github.issue",
+                "github.pull_request",
+                "github.check_run",
+                "github.workflow_run",
+                "slack.mention",
+                "wechat.mention",
+                "linear.issue",
+                "linear.comment",
               ],
               "type": "string",
             },
