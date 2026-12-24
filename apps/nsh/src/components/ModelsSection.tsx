@@ -49,7 +49,7 @@ import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
-import { MacButton, NativePressButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
@@ -163,60 +163,41 @@ function DefaultModel(props: { onAddProvider: () => void }) {
         }
       >
         <View class="flex-row items-center gap-2">
-          <If when={needsSetup()}>
-            <NativePressButton
-              testID="route-model"
-              accessibilityLabel="待接入模型"
-              onPress={props.onAddProvider}
-              class="h-[30px] shrink-0 rounded-full bg-foreground/[0.06] px-2.5 flex-row items-center gap-1.5"
-            >
-              <Icon name="plus" size={12} tone="muted" />
-              <Text class="shrink-0 text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                待接入模型
-              </Text>
-            </NativePressButton>
+          <If when={!needsSetup() && fallback()}>
+            {(fb) => (
+              <MacButton
+                testID="route-model-switch-fallback"
+                label={`一键切换为 ${fb().label}`}
+                disabled={pending() !== null}
+                onPress={() => void save({ provider: fb().provider, modelId: fb().modelId, level: fb().thinkingDefault ?? null })}
+              />
+            )}
           </If>
-          <If when={!needsSetup()}>
-            <If when={fallback()}>
-              {(fb) => (
-                <MacButton
-                  testID="route-model-switch-fallback"
-                  label={`一键切换为 ${fb().label}`}
-                  disabled={pending() !== null}
-                  onPress={() =>
-                    void save({
-                      provider: fb().provider,
-                      modelId: fb().modelId,
-                      level: fb().thinkingDefault ?? null,
-                    })
-                  }
-                />
-              )}
-            </If>
-            <ModelPickerControl
-              open={pickerOpen()}
-              onOpenChange={(open) => pickerOpen.set(open)}
-              unset={!route()}
-              selectedProvider={route()?.provider}
-              selectedModelId={route()?.modelId}
-              selectedLabel={label()}
-              selectedEffort={route()?.level ?? null}
-              thinkingLevels={entry()?.thinkingLevels}
-              placement="bottom"
-              align="end"
-              zoom={1}
-              offset={8}
-              popoverTestID="default-model-picker"
-              triggerTestID="route-model"
-              onChooseModel={(m) => {
-                void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
-              }}
-              onChooseEffort={(level) => {
-                const to = route();
-                if (to) void save({ ...to, level });
-              }}
-            />
-          </If>
+          <ModelPickerControl
+            open={pickerOpen()}
+            onOpenChange={(open) => pickerOpen.set(open)}
+            unset={!route()}
+            selectedProvider={route()?.provider}
+            selectedModelId={route()?.modelId}
+            selectedLabel={label()}
+            selectedEffort={route()?.level ?? null}
+            thinkingLevels={entry()?.thinkingLevels}
+            placement="bottom"
+            align="end"
+            zoom={1}
+            offset={8}
+            popoverTestID="default-model-picker"
+            triggerTestID="route-model"
+            emptyLabel="接入模型"
+            onSetupModel={props.onAddProvider}
+            onChooseModel={(m) => {
+              void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
+            }}
+            onChooseEffort={(level) => {
+              const to = route();
+              if (to) void save({ ...to, level });
+            }}
+          />
         </View>
       </SettingsRow>
     </SettingsGroup>

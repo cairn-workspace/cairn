@@ -1,6 +1,7 @@
 import { signal, Storage } from "nsh";
+import { STORAGE_KEYS } from "./storage-keys";
 
-export const VOICE_PREFS_STORE = "cairn.voice.prefs.v1";
+export const VOICE_PREFS_STORE = STORAGE_KEYS.VOICE_PREFS;
 
 export type VoiceEnginePref = "auto" | "system" | (string & {});
 export type VoiceLanguagePref = "zh-CN" | "en-US";

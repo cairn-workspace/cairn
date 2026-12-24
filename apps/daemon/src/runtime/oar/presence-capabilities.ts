@@ -544,19 +544,17 @@ async function probeDevin(runtime: SessionlessRuntime, ctx: ProbeCtx): Promise<D
 async function probeAcp(
   runtime: NonNullable<OarPresenceCapabilitiesOptions['acp']>,
   ctx: ProbeCtx,
-  previousAcp?: AcpReport,
+  prev?: AcpReport,
 ): Promise<AcpReport | undefined> {
   ctx.recordSpawn();
   if (ctx.forceRefresh) runtime.invalidate?.();
   const snapshot = await withAbortableTimeout(
-    async () => await runtime.catalog(),
+    () => runtime.catalog(),
     ctx.timeoutMs,
     ctx.signal,
     (error) => ctx.log(`presence acp catalog probe failed: ${formatError(error)}`),
   );
-  if (snapshot === undefined) return previousAcp;
-  if (snapshot.agents.length === 0) return undefined;
-  return acpPresenceReport(snapshot.agents);
+  return !snapshot ? prev : snapshot.agents.length ? acpPresenceReport(snapshot.agents) : undefined;
 }
 
 async function probeInstalledSkills(

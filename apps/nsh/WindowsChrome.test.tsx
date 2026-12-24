@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { colorSchemeTheme } from "./src/lib/color-schemes";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {
   teamId: "team-demo",
@@ -16,7 +17,7 @@ test("windows sign-in form defaults device name to Cairn Windows", async () => {
     platform: "windows",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: { os: { homedir: () => "/nobody" } },
     network: {
       "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } },
@@ -32,8 +33,8 @@ test("windows sidebar toggle sits at the left edge without macOS traffic-light p
     width: 1280,
     height: 820,
     storage: {
-      "cairn.nsh.onboarding.done": "1",
-      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }),
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }),
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },

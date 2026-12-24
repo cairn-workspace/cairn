@@ -25,6 +25,7 @@ function createFakeHostHome(): string {
   mkdirSync(join(hostHome, '.devin'), { recursive: true });
   mkdirSync(join(hostHome, '.config', 'opencode'), { recursive: true });
   mkdirSync(join(hostHome, '.codebuddy'), { recursive: true });
+  mkdirSync(join(hostHome, '.grok'), { recursive: true });
   return hostHome;
 }
 
@@ -79,6 +80,13 @@ function resolveEffectiveSurface(
     }
     case 'codebuddy': {
       const base = env.CODEBUDDY_CONFIG_DIR ?? join(fakeHostHome, '.codebuddy');
+      return {
+        skillDirs: [join(base, 'skills')],
+        instructionPaths: [join(base, 'AGENTS.md')],
+      };
+    }
+    case 'grok': {
+      const base = env.GROK_HOME ?? join(fakeHostHome, '.grok');
       return {
         skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'AGENTS.md')],
@@ -185,6 +193,16 @@ function seedAccountCredentialAndSettings(
         },
       };
     }
+    case 'grok': {
+      const authPath = join(acctDir, 'auth.json');
+      writeFileSync(authPath, JSON.stringify({ accessToken: secretMarker }));
+      return {
+        filePath: authPath,
+        verifyPreserved: () => {
+          expect(readFileSync(authPath, 'utf8')).toContain(secretMarker);
+        },
+      };
+    }
     case 'opencode': {
       const authPath = join(acctDir, 'data', 'opencode', 'auth.json');
       mkdirSync(dirname(authPath), { recursive: true });
@@ -255,6 +273,10 @@ function readIsolatedAccountCredentialTarget(
       const p = join(acctDir, 'settings.json');
       return existsSync(p) ? readFileSync(p, 'utf8') : null;
     }
+    case 'grok': {
+      const p = join(acctDir, 'auth.json');
+      return existsSync(p) ? readFileSync(p, 'utf8') : null;
+    }
     case 'opencode': {
       const p = join(acctDir, 'data', 'opencode', 'auth.json');
       return existsSync(p) ? readFileSync(p, 'utf8') : null;
@@ -299,6 +321,10 @@ function readHostCredentialTarget(
     }
     case 'codebuddy': {
       const p = join(fakeHostHome, '.codebuddy', 'settings.json');
+      return existsSync(p) ? readFileSync(p, 'utf8') : null;
+    }
+    case 'grok': {
+      const p = join(fakeHostHome, '.grok', 'auth.json');
       return existsSync(p) ? readFileSync(p, 'utf8') : null;
     }
     case 'opencode': {

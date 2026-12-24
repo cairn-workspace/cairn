@@ -1,5 +1,6 @@
 import { type App, expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -41,7 +42,7 @@ async function openApp(network: Network = {}) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: MICROPHONE,
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP_WITH_RUNNER },
@@ -147,8 +148,8 @@ test("Claude Duet voice bar shows waveform and voice-send finishes and sends", a
     width: 1280,
     height: 820,
     storage: {
-      "cairn.nsh.onboarding.done": "1",
-      "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }),
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }),
     },
     modules: MICROPHONE,
     network: {

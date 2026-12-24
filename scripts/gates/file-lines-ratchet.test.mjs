@@ -43,19 +43,25 @@ describe('file-lines-ratchet', () => {
     assert.match(res.stderr, /apps\/server\/src\/big\.ts: 11 lines > ceiling 10 \(\+1\)/);
   });
 
-  it('warns without failing for files between 601 and 800 lines', () => {
-    const repo = tempRepo({ 'apps/server/src/mid.ts': lines(650) }, {});
+  it('fails with exit 1 when a brand-new unbaselined production file exceeds 600 lines', () => {
+    const repo = tempRepo({ 'apps/server/src/mid.ts': lines(601) }, {});
     const res = run(['--root', repo]);
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /apps\/server\/src\/mid\.ts: 601 lines > ceiling 600 \(\+1\)/);
+  });
+
+  it('passes for a brand-new unbaselined production file at exactly 600 lines', () => {
+    const repo = tempRepo({ 'apps/server/src/exact.ts': lines(600) }, {});
+    const res = run(['--root', repo]);
+    assert.equal(res.status, 0);
+  });
+
+  it('warns without failing for files between 601 and 800 lines when explicitly passed --max-lines 800', () => {
+    const repo = tempRepo({ 'apps/server/src/mid.ts': lines(650) }, {});
+    const res = run(['--root', repo, '--max-lines', '800']);
     assert.equal(res.status, 0);
     assert.match(res.stdout, /WARN: 1 file\(s\) between 601-800 lines/);
     assert.match(res.stdout, /apps\/server\/src\/mid\.ts: 650 lines/);
-  });
-
-  it('fails with exit 1 when a brand-new unbaselined production file exceeds 800 lines', () => {
-    const repo = tempRepo({ 'apps/server/src/huge.ts': lines(801) }, {});
-    const res = run(['--root', repo]);
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /apps\/server\/src\/huge\.ts: 801 lines > ceiling 800 \(\+1\)/);
   });
 
   it('passes at the ceiling and when the file shrinks, and --update-baseline lowers the ceiling', () => {

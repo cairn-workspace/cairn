@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const RECAP = {
   windowHours: 5,
@@ -199,7 +200,7 @@ function startWith(
     platform: "macos",
     width: opts?.width ?? 1280,
     height: opts?.height ?? 820,
-    storage: { "cairn.nsh.onboarding.done": "1", "cairn.appearance": "light" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrapBody },
       "GET *api/conversations/*": { status: 200, body: { messages } },

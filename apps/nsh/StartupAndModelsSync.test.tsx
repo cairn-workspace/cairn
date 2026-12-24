@@ -231,7 +231,7 @@ test("unimported detected Doubao shows 待接入模型 consistently across compo
   await app.waitFor("models-empty-sources");
   await app.waitFor("provider-sheet");
   expect(app.shows("default-model-picker")).toBe(false);
-  expect(app.accessibility("route-model")?.label).toBe("待接入模型");
+  expect(app.accessibility("route-model")?.label).toBe("接入模型");
 
   await app.press("provider-sheet-close");
   await app.waitUntil(() => !app.shows("provider-sheet"));
@@ -291,7 +291,7 @@ test("empty DefaultModel route-model shows 待接入模型 CTA and opens AddProv
   await app.waitFor("settings-nav-models");
   await app.press("settings-nav-models");
   await app.waitFor("route-model");
-  expect(app.accessibility("route-model")?.label).toBe("待接入模型");
+  expect(app.accessibility("route-model")?.label).toBe("接入模型");
 
   await app.press("route-model");
   expect(app.shows("default-model-picker")).toBe(false);

@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { buildSearchItems } from "./src/lib/search-items";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {
   teamId: "team-demo",
@@ -16,7 +17,7 @@ const launch = (appInfo?: { development: boolean }) =>
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     ...(appInfo
       ? {
           modules: {
@@ -79,8 +80,8 @@ test("uncompleted onboarding opens after connecting on a post-update launch", as
     width: 1280,
     height: 820,
     storage: {
-      "cairn.app-version": "0.1.9",
-      "cairn.nsh.onboarding.done": "",
+      [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+      [STORAGE_KEYS.ONBOARDING_DONE]: "",
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },

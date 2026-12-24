@@ -12,9 +12,12 @@ import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
-import { batch, computed, signal, Storage } from "nsh";
+import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
+import { loadRecentModels, type RecentModel, recentModels, rememberRecentModel } from "./recent-models";
+
+export { loadRecentModels, type RecentModel, recentModels };
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -473,43 +476,6 @@ export function currentModelMeta(): ModelCatalogItem | null {
     if (hit) return hit;
   }
   return null;
-}
-
-export interface RecentModel {
-  provider: string;
-  modelId: string;
-  label: string;
-}
-
-const RECENT_MODELS_KEY = "cairn.recent-models";
-
-const RECENT_MODELS_MAX = 3;
-
-export const recentModels = signal<RecentModel[]>([]);
-
-export async function loadRecentModels() {
-  try {
-    const parsed: unknown = JSON.parse((await Storage.getItem(RECENT_MODELS_KEY)) ?? "[]");
-    if (Array.isArray(parsed)) {
-      recentModels.set(
-        parsed.filter(
-          (m): m is RecentModel =>
-            typeof m?.provider === "string" && typeof m?.modelId === "string" && typeof m?.label === "string",
-        ),
-      );
-    }
-  } catch {
-    recentModels.set([]);
-  }
-}
-
-function rememberRecentModel(model: RecentModel) {
-  const next = [
-    model,
-    ...recentModels().filter((m) => !(m.provider === model.provider && m.modelId === model.modelId)),
-  ].slice(0, RECENT_MODELS_MAX);
-  recentModels.set(next);
-  void Storage.setItem(RECENT_MODELS_KEY, JSON.stringify(next)).catch(() => {});
 }
 
 export function pickableModelGroups(): ProviderModelGroup[] {
