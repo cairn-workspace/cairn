@@ -2,35 +2,27 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   chiefMessage,
-  machine as machineTable,
   notification,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWaitSignalOf } from '../src/services/oar/oar-stream-tail-cache.js';
 import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
-import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  postProject,
+  req,
+  type TestServer,
+} from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
 
 async function createWorkerSession(s: TestServer, token: string, machineId: string) {
   const response = await s.app.request('/api/machine/oar/sessions', {

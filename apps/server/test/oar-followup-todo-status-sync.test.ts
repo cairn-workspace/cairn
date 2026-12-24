@@ -4,11 +4,9 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   chief,
   chiefThread,
-  machine as machineTable,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
@@ -16,7 +14,13 @@ import {
   forwardOarQuestion,
 } from '../src/services/oar/oar-control-plane-hooks.js';
 import { reopenTodoForFollowup } from '../src/services/oar/oar-worker-dispatch.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -43,20 +47,6 @@ function seedCoordinatorThread(s: TestServer): void {
       sessionOpenedAt: now,
     })
     .run();
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function ownerHeaders(authToken: string) {

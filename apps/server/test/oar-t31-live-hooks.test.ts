@@ -1,12 +1,17 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AppContext } from '../src/context.js';
-import { chiefMessage, machine as machineTable, notification, project } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
+import { chiefMessage, notification, project } from '../src/db/schema.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { buildWorkerHelperInstructions } from '../src/services/oar/hierarchical-workers.js';
 import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/oar/worker-hand-back.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const hookFaults = vi.hoisted(() => ({ question: false, lifecycle: false }));
 
@@ -66,20 +71,6 @@ function captureLogger(): {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}` };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 async function createSession(s: TestServer, token: string, machineId: string) {

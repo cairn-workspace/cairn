@@ -1,32 +1,19 @@
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine as machineTable } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { projectCoordinatorEntriesToStreamRecords } from '../src/routes/oar-streams.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  ownerHeaders,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-stream-routes';
 const disposables: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
-
-function ownerHeaders() {
-  return { authorization: `Bearer ${OWNER_TOKEN}` };
-}
 
 async function createSession(s: TestServer, token: string, machineId: string) {
   const response = await s.app.request('/api/machine/oar/sessions', {
@@ -77,7 +64,7 @@ describe('OAR stream routes', () => {
     const read = await s.app.request(
       `/api/oar/sessions/${session.id}/records?viewKind=worker&afterSeq=0&limit=10`,
       {
-        headers: ownerHeaders(),
+        headers: ownerHeaders(OWNER_TOKEN),
       },
     );
     expect(read.status).toBe(200);
@@ -176,7 +163,7 @@ describe('OAR stream routes', () => {
     const read = await s.app.request(
       `/api/oar/sessions/${session.id}/records?viewKind=worker&limit=200`,
       {
-        headers: ownerHeaders(),
+        headers: ownerHeaders(OWNER_TOKEN),
       },
     );
     expect(read.status).toBe(200);
@@ -214,5 +201,28 @@ describe('OAR stream routes', () => {
       }),
     });
     expect(response.status).toBe(409);
+  });
+  test('projects coordinator stream records with expected defaults', () => {
+    const projected = projectCoordinatorEntriesToStreamRecords(
+      [
+        {
+          sessionId: 'old',
+          runEpoch: 9,
+          globalSeq: 99,
+          oarSeq: 0,
+          at: 1000,
+          kind: 'assistant',
+          payload: { text: 'hello' },
+        },
+      ],
+      { sessionId: 'coord-1' },
+    );
+    expect(projected).toHaveLength(1);
+    expect(projected[0]).toMatchObject({
+      sessionId: 'coord-1',
+      runEpoch: 1,
+      globalSeq: 1,
+      oarSeq: 0,
+    });
   });
 });

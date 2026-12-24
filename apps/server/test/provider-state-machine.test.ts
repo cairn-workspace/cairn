@@ -15,12 +15,10 @@ import { openMemoryDb } from '../src/db/client.js';
 import {
   chief,
   chiefThread,
-  machine as machineTable,
   providerCredentialState,
   provider as providerTable,
   session as sessionTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
@@ -28,7 +26,7 @@ import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oa
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { providerQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
-import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-provider-state-machine';
 const disposables: Array<() => Promise<void> | void> = [];
@@ -171,16 +169,6 @@ function failingCoordinatorRuntime(): Runtime {
       };
     },
   } as unknown as Runtime;
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function dispatchWorker(

@@ -20,7 +20,6 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
@@ -49,7 +48,7 @@ import { sendOarWorkerControl } from '../src/services/tasks/queued-send.js';
 import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
 import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
 import { getTodo } from '../src/services/tasks/todos.js';
-import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, machineToken, req, type TestServer } from './helpers.js';
 
 function insertOarTask(
   s: TestServer,
@@ -144,16 +143,6 @@ function insertOarTask(
 
 function sessionRow(s: TestServer, id: string) {
   return s.db.select().from(sessionTable).where(eq(sessionTable.id, id)).get();
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function postRunnerStatus(
