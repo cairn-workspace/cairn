@@ -16,7 +16,7 @@ import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveT
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
@@ -239,6 +239,7 @@ export async function refreshBootstrapQuiet() {
   try {
     const data = await fetchBootstrap(host);
     setWorkspaceData(data);
+    writeCachedBootstrap(hostCacheKey(host), data);
   } catch {
   }
 }
@@ -1098,6 +1099,7 @@ export async function loadCurrentMessages() {
     void writeCachedMessages(convId, res.messages);
   } catch (err) {
     activeRun.set(null);
+    messagesKept.set(shownConversation === convId);
     messagesError.set(errorText(err));
   } finally {
     activeFetchBuffers.delete(fetchBuf);
@@ -1335,8 +1337,7 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
     return true;
   } catch (err) {
     if (needsModel(err)) {
-      showToast("先接入一个模型，再发送这条消息");
-      openOnboarding();
+      modelNeededOpen.set(true);
     } else {
       showToast(`发送失败：${errorText(err)}`);
     }

@@ -643,12 +643,10 @@ function LocalModelsTab(props: {
 
 export function ProviderChoices(props: {
   window: LoginSheetWindow;
-  initialTab?: ChoiceId;
-  focusDetected?: boolean;
   onClose?: () => void;
   onDone?: (providerId?: string) => void;
 }) {
-  const tab = signal<ChoiceId>(props.initialTab ?? "subscription");
+  const tab = signal<ChoiceId>("subscription");
   const done = (providerId?: string) => {
     props.onDone?.(providerId);
   };
@@ -689,10 +687,10 @@ export function ProviderChoices(props: {
 
 export function AddProviderSheet(props: {
   open: boolean;
-  initialTab?: ChoiceId;
-  focusDetected?: boolean;
+  window?: LoginSheetWindow;
+  title?: string;
   onClose: () => void;
-  onAdded: (providerId: string) => void;
+  onAdded?: (providerId: string) => void;
 }) {
   return (
     <FormSheet
@@ -701,17 +699,15 @@ export function AddProviderSheet(props: {
       width={580}
       closeOnBackdropPress
       ownFooter
-      title={t("addProvider.title")}
+      title={props.title ?? t("addProvider.title")}
       onClose={props.onClose}
     >
       <ProviderChoices
-        window="settings"
-        initialTab={props.initialTab ?? (props.focusDetected ? "subscription" : "subscription")}
-        focusDetected={props.focusDetected}
+        window={props.window ?? "settings"}
         onClose={props.onClose}
         onDone={(providerId) => {
           props.onClose();
-          if (providerId) props.onAdded(providerId);
+          if (providerId) props.onAdded?.(providerId);
         }}
       />
     </FormSheet>

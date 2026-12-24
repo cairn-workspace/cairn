@@ -8,6 +8,7 @@ import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
 import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
+import { AddProviderSheet } from "./src/components/ProviderChoices";
 import { stopThisComputer } from "./src/api/this-computer";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
@@ -76,6 +77,7 @@ import {
   shortcutsOpen,
   resetZoom,
   stepZoom,
+  modelNeededOpen,
   needsPairing,
   openNewTab,
   onboardingDue,
@@ -330,6 +332,15 @@ function Workspace() {
       <ToastBanner />
 
       <CreateProjectSheet />
+      <AddProviderSheet
+        window="main"
+        title="先接入一个模型，再发送这条消息"
+        open={modelNeededOpen()}
+        onClose={() => {
+          modelNeededOpen.set(false);
+          focusComposer();
+        }}
+      />
       <RenameTaskSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />

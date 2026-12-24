@@ -346,15 +346,15 @@ export function todosForProject(projectId: string): CairnTodo[] {
 export async function createNewProject(
   input: CreateProjectInput | string,
   icon?: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   const req: CreateProjectInput = typeof input === "string" ? { name: input, icon } : input;
   const clean = req.name.trim();
-  if (!host || !teamId || !clean) return false;
+  if (!host || !teamId || !clean) return null;
   try {
     const created = await createProject(host, teamId, { ...req, name: clean });
-    if (created?.id && (req.icon || req.color || req.group || req.description)) {
+    if (req.icon || req.color || req.group || req.description) {
       await patchProject(host, created.id, {
         ...(req.icon ? { icon: req.icon } : {}),
         ...(req.color ? { color: req.color } : {}),
@@ -363,10 +363,10 @@ export async function createNewProject(
       }).catch((err) => showToast(`项目已创建，但图标没有保存：${errorText(err)}`));
     }
     await sessionBridge.refreshBootstrapQuiet();
-    return true;
+    return created.id;
   } catch (err) {
     showToast(`创建项目失败：${errorText(err)}`);
-    return false;
+    return null;
   }
 }
 

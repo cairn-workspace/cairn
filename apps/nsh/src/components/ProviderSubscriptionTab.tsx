@@ -394,7 +394,7 @@ export function createSubscriptionState(props: {
       hint:
         partitioned().ready.length > 0
           ? t("addProvider.footerWebOnly")
-          : t("addProvider.noOnlineMachines"),
+          : "",
       primary: null,
     };
   };

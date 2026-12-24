@@ -62,7 +62,7 @@ jobs:
           fi
 
           native_client=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|\.github/workflows/ci\.yml$)'; then
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|\.agents/skills/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|\.github/workflows/ci\.yml$)'; then
             native_client=true
           fi
 
@@ -151,7 +151,7 @@ jobs:
       - name: Native client reactive SVG gate
         run: node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
       - name: Native client feature map
-        run: node --test scripts/gates/nsh-feature-map.test.mjs
+        run: node --test scripts/gates/nsh-feature-map.test.mjs scripts/testing/verify-cairn-nsh.test.mjs
       - name: Native client desktop picture decoder
         run: node --test scripts/testing/nsh-desktop-screen.test.mjs
       - name: OAR zero-stale scan (strict)
@@ -332,6 +332,9 @@ jobs:
       - name: Headless tests
         run: nsh test --jobs 2 < /dev/null
         working-directory: apps/nsh
+      - name: A new user's first ten minutes on a real empty server
+        if: matrix.shard == 1
+        run: node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native first-run
 
   check:
     needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, pack-smoke, native-client]
