@@ -1,0 +1,247 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { afterEach, describe, expect, test } from 'vitest';
+import { isTaskCliInvocation, runTaskCliCommand } from '../src/node/task-cli/index.js';
+import { parseOutputSchema, validateAgainstSchema } from '../src/node/task-cli/schema.js';
+import { resolveTaskTarget } from '../src/node/task-cli/target.js';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = join(tmpdir(), `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`);
+  mkdirSync(dir, { recursive: true });
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('isTaskCliInvocation', () => {
+  test('recognizes Paseo-aligned task commands with or without leading global target flags', () => {
+    expect(isTaskCliInvocation(['run', 'hello'])).toBe(true);
+    expect(isTaskCliInvocation(['--host', '127.0.0.1:8787', 'ls', '--json'])).toBe(true);
+    expect(isTaskCliInvocation(['--home=/tmp/cairn', 'wait', 'todo_1'])).toBe(true);
+    expect(isTaskCliInvocation(['logs', 'todo_1', '-f', '--json'])).toBe(true);
+    expect(isTaskCliInvocation(['attach', 'todo_1'])).toBe(true);
+    expect(isTaskCliInvocation(['send', 'todo_1', 'continue'])).toBe(true);
+    expect(isTaskCliInvocation(['status', '--json'])).toBe(true);
+    expect(isTaskCliInvocation(['open', '.'])).toBe(true);
+    expect(isTaskCliInvocation(['start'])).toBe(false);
+    expect(isTaskCliInvocation(['token'])).toBe(false);
+    expect(isTaskCliInvocation([])).toBe(false);
+  });
+});
+
+describe('resolveTaskTarget', () => {
+  test('rejects conflicting --home and --host combinations with TARGET_AMBIGUOUS', () => {
+    expect(() =>
+      resolveTaskTarget({ homeFlag: '/tmp/a', hostFlag: '127.0.0.1:8787', env: {} }),
+    ).toThrow(/TARGET_AMBIGUOUS/);
+    expect(() =>
+      resolveTaskTarget({ env: { CAIRN_HOME: '/tmp/a', CAIRN_HOST: '127.0.0.1:8787' } }),
+    ).toThrow(/TARGET_AMBIGUOUS/);
+    expect(() =>
+      resolveTaskTarget({ homeFlag: '/tmp/a', env: { CAIRN_HOST: '127.0.0.1:8787' } }),
+    ).toThrow(/TARGET_AMBIGUOUS/);
+  });
+
+  test('parses host:port, ws://, wss://, unix socket, Windows pipe, ssh://, and relay pairing URLs', () => {
+    expect(resolveTaskTarget({ hostFlag: '127.0.0.1:8787', env: {} })).toMatchObject({
+      transport: 'http',
+      baseUrl: 'http://127.0.0.1:8787',
+    });
+    expect(resolveTaskTarget({ hostFlag: 'ws://10.0.0.5:9000/ws', env: {} })).toMatchObject({
+      transport: 'http',
+      baseUrl: 'http://10.0.0.5:9000',
+    });
+    expect(resolveTaskTarget({ hostFlag: 'wss://cairn.example.com', env: {} })).toMatchObject({
+      transport: 'http',
+      baseUrl: 'https://cairn.example.com',
+    });
+    expect(resolveTaskTarget({ hostFlag: 'unix:///tmp/cairn.sock', env: {} })).toMatchObject({
+      transport: 'socket',
+      socketPath: '/tmp/cairn.sock',
+    });
+    expect(resolveTaskTarget({ hostFlag: '\\\\.\\pipe\\cairn-server', env: {} })).toMatchObject({
+      transport: 'socket',
+      socketPath: '\\\\.\\pipe\\cairn-server',
+    });
+    expect(
+      resolveTaskTarget({ hostFlag: 'ssh://alice@box.example.com:2222?serverPort=9191', env: {} }),
+    ).toMatchObject({
+      transport: 'ssh',
+      ssh: { user: 'alice', host: 'box.example.com', port: 2222, serverPort: 9191 },
+    });
+    expect(
+      resolveTaskTarget({
+        hostFlag:
+          'cairn://pair?server=https://relay.example.com&token=tok_pair_123&relayKey=pub_abc',
+        env: {},
+      }),
+    ).toMatchObject({
+      transport: 'http',
+      baseUrl: 'https://relay.example.com',
+      token: 'tok_pair_123',
+      relayKey: 'pub_abc',
+    });
+  });
+});
+
+describe('output-schema validation', () => {
+  test('loads inline JSON and file path schemas and validates structured outputs', () => {
+    const dir = makeTempDir('cairn-schema');
+    const schemaPath = join(dir, 'result.schema.json');
+    writeFileSync(
+      schemaPath,
+      JSON.stringify({
+        type: 'object',
+        required: ['verdict', 'score'],
+        properties: {
+          verdict: { enum: ['pass', 'fail'] },
+          score: { type: 'number', minimum: 0, maximum: 100 },
+        },
+        additionalProperties: false,
+      }),
+    );
+    const fromFile = parseOutputSchema(schemaPath);
+    const ok = validateAgainstSchema(
+      fromFile,
+      'Result:\n```json\n{"verdict":"pass","score":95}\n```',
+    );
+    expect(ok.valid).toBe(true);
+    expect(ok.parsed).toEqual({ verdict: 'pass', score: 95 });
+    expect(validateAgainstSchema(fromFile, '{"verdict":"maybe","score":120}').valid).toBe(false);
+    const inline = parseOutputSchema(
+      '{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}}',
+    );
+    expect(validateAgainstSchema(inline, '{"ok":true}').valid).toBe(true);
+  });
+});
+
+describe('runTaskCliCommand unit flows', () => {
+  test('rejects conflicting target flags with exit code 2 and TARGET_AMBIGUOUS', async () => {
+    let out = '';
+    const code = await runTaskCliCommand(
+      ['--home', '/tmp/h', '--host', '127.0.0.1:8787', 'ls', '--json'],
+      {
+        command: 'cairn',
+        env: {},
+        writeOut: (s) => {
+          out += s;
+        },
+        writeErr: () => {},
+      },
+    );
+    expect(code).toBe(2);
+    expect(JSON.parse(out).code).toBe('TARGET_AMBIGUOUS');
+  });
+
+  test('supports stdin piping for run --no-wait -q and strict NDJSON for logs --json', async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/projects/proj_1/todos') && init?.method === 'POST') {
+        const parsedBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+        capturedBodies.push(parsedBody);
+        return new Response(
+          JSON.stringify({
+            id: 'todo_42',
+            projectId: 'proj_1',
+            title: parsedBody.title,
+            phase: 'queued',
+            conversationId: 'conv_42',
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/todos/todo_42')) {
+        return new Response(
+          JSON.stringify({
+            id: 'todo_42',
+            projectId: 'proj_1',
+            title: 'Review diff',
+            phase: 'done',
+            conversationId: 'conv_42',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/conversations/conv_42/messages')) {
+        return new Response(
+          JSON.stringify({
+            messages: [
+              { id: 'm1', role: 'user', content: 'diff', createdAt: 1000 },
+              { id: 'm2', role: 'assistant', content: 'LGTM', createdAt: 2000 },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ error: `unexpected ${url}` }), { status: 404 });
+    };
+
+    let runOut = '';
+    const runCode = await runTaskCliCommand(
+      [
+        '--host',
+        '127.0.0.1:8787',
+        'run',
+        '--workspace',
+        'proj_1',
+        '--title',
+        'Review diff',
+        '--no-wait',
+        '-q',
+        'Summarize changes',
+      ],
+      {
+        command: 'cairn',
+        env: {},
+        stdin: Readable.from(['diff --git a/a.ts b/a.ts\n+const x = 1;\n']),
+        stdinIsTty: false,
+        fetchImpl: fakeFetch,
+        writeOut: (s) => {
+          runOut += s;
+        },
+        writeErr: () => {},
+      },
+    );
+    expect(runCode).toBe(0);
+    expect(runOut.trim()).toBe('todo_42');
+    expect(String(capturedBodies[0]?.spec ?? '')).toContain('Summarize changes');
+    expect(String(capturedBodies[0]?.spec ?? '')).toContain('diff --git a/a.ts b/a.ts');
+
+    let logsOut = '';
+    let logsErr = '';
+    const logsCode = await runTaskCliCommand(
+      ['--host', '127.0.0.1:8787', 'logs', 'todo_42', '--tail', '1', '--json'],
+      {
+        command: 'cairn',
+        env: {},
+        fetchImpl: fakeFetch,
+        writeOut: (s) => {
+          logsOut += s;
+        },
+        writeErr: (s) => {
+          logsErr += s;
+        },
+      },
+    );
+    expect(logsCode).toBe(0);
+    const ndjsonLines = logsOut
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(ndjsonLines).toHaveLength(1);
+    expect(ndjsonLines[0]).toMatchObject({ id: 'm2', role: 'assistant', content: 'LGTM' });
+    expect(logsErr).toBe('');
+  });
+});

@@ -4,6 +4,7 @@ import {
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
   oarRuntimeModelSchema,
+  toHarnessRuntime,
 } from '../src/oar-harnesses.js';
 
 describe('OAR_HARNESS_CATALOG s245 runtimes', () => {
@@ -102,5 +103,18 @@ describe('acpPlatformKey', () => {
     expect(acpPlatformKey('darwin', 'arm64')).toBe('darwin-aarch64');
     expect(acpPlatformKey('win32', 'x64')).toBe('windows-x86_64');
     expect(acpPlatformKey('linux', 'arm64')).toBe('linux-aarch64');
+  });
+});
+
+describe('toHarnessRuntime', () => {
+  it('maps P1 coding plan and CLI binary aliases to canonical harness runtimes', () => {
+    expect(toHarnessRuntime('kimi-coding')).toBe('kimi');
+    expect(toHarnessRuntime('qwen-token-plan')).toBe('qwen');
+    expect(toHarnessRuntime('qwen-token-plan-cn')).toBe('qwen');
+    expect(toHarnessRuntime('qwen-token-plan-individual')).toBe('qwen');
+    expect(toHarnessRuntime('mcode')).toBe('minimax-code');
+    expect(toHarnessRuntime('qodercli')).toBe('qoder');
+    expect(toHarnessRuntime('droid')).toBe('factory');
+    expect(toHarnessRuntime('unknown-harness')).toBeNull();
   });
 });

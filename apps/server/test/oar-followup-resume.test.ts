@@ -16,7 +16,7 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
 import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, machineHeaders, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-followup-resume';
 const unsubscribers: Array<() => void> = [];
@@ -26,10 +26,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function registerMachine(s: TestServer, machineId: string): string {
@@ -126,11 +122,16 @@ async function postFollowup(
   sessionId: string,
   text: string,
   clientMessageId?: string,
+  arrival?: 'interrupt' | 'queue',
 ) {
   const res = await s.app.request(`/api/oar/sessions/${sessionId}/input`, {
     method: 'POST',
     headers: ownerHeaders(),
-    body: JSON.stringify({ text, ...(clientMessageId ? { clientMessageId } : {}) }),
+    body: JSON.stringify({
+      text,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      ...(arrival ? { arrival } : {}),
+    }),
   });
   const body = (await res.json()) as { ok?: boolean; queued?: boolean; error?: string };
   return { status: res.status, body };
@@ -276,6 +277,101 @@ describe('oar follow-up resume lifecycle', () => {
       expect(userRecords).toHaveLength(1);
     },
   );
+
+  describe('a message sent while the worker is answering', () => {
+    async function answeringWorker() {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      const machineId = 'm-arrival';
+      const token = registerMachine(s, machineId);
+      const { events } = connectMachine(s, machineId);
+      const sessionId = await createWorkerSession(s, machineId, token);
+      const { todoId } = seedProjectTodo(s, sessionId, machineId, 'arrival');
+      s.db
+        .update(sessionTable)
+        .set({ status: 'active', runEpoch: 1 })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+      s.db.update(todoTable).set({ phase: 'building' }).where(eq(todoTable.id, todoId)).run();
+      const inputs = () => events.filter((e) => e.type === 'oar.worker.input');
+      const waiting = async () => {
+        const res = await s.app.request(`/api/oar/sessions/${sessionId}`, {
+          headers: ownerHeaders(),
+        });
+        const body = (await res.json()) as {
+          session: { queuedInputs: { clientMessageId: string; text: string }[] };
+        };
+        return body.session.queuedInputs.map((item) => item.text);
+      };
+      const phase = () =>
+        s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase;
+      return { s, token, events, sessionId, inputs, waiting, phase };
+    }
+
+    test('interrupts the answer when asked to', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'use the other branch', 'cm-now', 'interrupt');
+      expect(w.inputs()).toEqual([
+        expect.objectContaining({ clientMessageId: 'cm-now', interrupt: true }),
+      ]);
+    });
+
+    test('waits for the answer to end, one queued message a turn, without calling the task done', async () => {
+      const w = await answeringWorker();
+      const wakes = () => w.s.db.select().from(coordinatorInputTable).all().length;
+      const before = wakes();
+      expect((await postFollowup(w.s, w.sessionId, 'first', 'cm-1', 'queue')).body.queued).toBe(
+        true,
+      );
+      await postFollowup(w.s, w.sessionId, 'second', 'cm-2', 'queue');
+      await setStatus(w.s, w.sessionId, w.token, 'active', 1);
+      expect(w.inputs()).toEqual([]);
+      expect(await w.waiting()).toEqual(['first', 'second']);
+
+      await setStatus(w.s, w.sessionId, w.token, 'completed', 1);
+
+      expect(w.phase()).toBe('building');
+      expect(wakes()).toBe(before);
+      expect(await w.waiting()).toEqual(['second']);
+      expect(w.events.filter((e) => e.type === 'oar.worker').map((e) => e.prompt)).toEqual([
+        'first',
+      ]);
+    });
+
+    test('a message that interrupts goes ahead of the queued ones', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'queue');
+      await postFollowup(w.s, w.sessionId, 'now', 'cm-now', 'interrupt');
+      expect(w.inputs()).toEqual([
+        expect.objectContaining({ clientMessageId: 'cm-now', interrupt: true }),
+      ]);
+      expect(await w.waiting()).toEqual(['later']);
+    });
+
+    test('a queued message can be sent now', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'queue');
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'interrupt');
+      expect(w.inputs()).toEqual([
+        expect.objectContaining({ clientMessageId: 'cm-later', interrupt: true }),
+      ]);
+      expect(await w.waiting()).toEqual([]);
+    });
+
+    test('a queued message can be withdrawn, and only until it is sent', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'queue');
+      const withdraw = () =>
+        w.s.app.request(`/api/oar/sessions/${w.sessionId}/input/cm-later`, {
+          method: 'DELETE',
+          headers: ownerHeaders(),
+        });
+      expect((await withdraw()).status).toBe(200);
+      expect(await w.waiting()).toEqual([]);
+      expect((await withdraw()).status).toBe(409);
+      await setStatus(w.s, w.sessionId, w.token, 'completed', 1);
+      expect(w.events.filter((e) => e.type === 'oar.worker')).toEqual([]);
+    });
+  });
 
   test.each(['opening', 'active', 'warm_idle', 'waiting_question', 'waiting_approval'] as const)(
     'relays in-place without epoch bump when session is live in %s',

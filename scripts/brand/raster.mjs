@@ -80,30 +80,3 @@ export function decodePng(buffer) {
     for (let c = 0; c < channels; c += 1) pixels[p * 4 + c] = rows[(p * channels + c) * bytes];
   return { width, height, pixels };
 }
-
-export function encodeIcns(entries) {
-  const parts = entries.map(([type, png]) => {
-    const head = Buffer.alloc(8);
-    head.write(type, 0, 'ascii');
-    head.writeUInt32BE(png.length + 8, 4);
-    return Buffer.concat([head, png]);
-  });
-  const head = Buffer.alloc(8);
-  head.write('icns', 0, 'ascii');
-  head.writeUInt32BE(8 + parts.reduce((sum, part) => sum + part.length, 0), 4);
-  return Buffer.concat([head, ...parts]);
-}
-
-export function decodeIcns(buffer) {
-  if (buffer.toString('ascii', 0, 4) !== 'icns') throw new Error('not an icns file');
-  const entries = [];
-  for (let offset = 8; offset < buffer.length; ) {
-    const length = buffer.readUInt32BE(offset + 4);
-    entries.push([
-      buffer.toString('ascii', offset, offset + 4),
-      buffer.subarray(offset + 8, offset + length),
-    ]);
-    offset += length;
-  }
-  return entries;
-}

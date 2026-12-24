@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, test } from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
@@ -25,7 +18,6 @@ import {
   otlpTraceIdOfBuild,
   parseAccessTokenContent,
   parseArgs,
-  parseBrowserSessionOutput,
   RUNNER_RECLAIM_FAILURE_LIMIT,
   readRunnerProtocolFloor,
   redactReport,
@@ -102,7 +94,7 @@ test('parseArgs rejects invalid commands, targets, and missing flag values', () 
   assert.throws(() => parseArgs(['health', 'extra-arg']), /Unexpected arguments/);
 });
 
-test('parseArgs accepts api METHOD path with a JSON body and browser-session page options', () => {
+test('parseArgs accepts api METHOD path with a JSON body', () => {
   const api = parseArgs([
     'api',
     '--target',
@@ -119,26 +111,12 @@ test('parseArgs accepts api METHOD path with a JSON body and browser-session pag
   assert.deepEqual(api.body, { name: 'probe' });
   assert.equal(api.json, false);
 
-  const browser = parseArgs([
-    'browser-session',
-    '--target',
-    'local',
-    '--page',
-    '/app/todos',
-    '--out',
-    '/tmp/evidence',
-  ]);
-  assert.equal(browser.command, 'browser-session');
-  assert.equal(browser.pagePath, '/app/todos');
-  assert.equal(browser.outDir, '/tmp/evidence');
-
   assert.throws(() => parseArgs(['api', 'GET']), /requires a path/);
   assert.throws(() => parseArgs(['api', 'GET', 'api/teams']), /starting with/);
   assert.throws(
     () => parseArgs(['api', 'GET', '/api/teams', '--json', '{oops}']),
     /Invalid --json/,
   );
-  assert.throws(() => parseArgs(['browser-session', '--page', 'app']), /Invalid --page/);
 });
 
 test('OTel trace IDs match packages/shared/src/otel.ts derivation', () => {
@@ -1188,7 +1166,6 @@ test('local client changedPaths uses repo git with runner pathspecs', async () =
       worktree: repoRoot,
       stackId: 'agent-passage-test',
       serverPort: 1,
-      webPort: 2,
       homeDir: join(runDir, 'home'),
     }),
   );
@@ -1933,77 +1910,6 @@ test('api passes method, path and JSON body through and exits non-zero on an HTT
   assert.equal(failed.command, 'api');
 });
 
-test('browser-session writes the screenshot, reports checks, and never exposes the cookie', async () => {
-  const outDir = makeTempDir('agent-passage-browser-');
-  const png = Buffer.from('89504e470d0a1a0a0000', 'hex');
-  const client = {
-    target: 'prod',
-    async openBrowserSession(config) {
-      assert.equal(config.pagePath, '/app');
-      return {
-        ok: true,
-        sessionChecked: true,
-        pageStatus: 200,
-        url: 'http://127.0.0.1:8787/app',
-        title: 'Cairn',
-        gateVisible: false,
-        screenshotBase64: png.toString('base64'),
-        cookie: 'cairn_auth=should-never-appear',
-      };
-    },
-    async cleanup() {},
-  };
-
-  const { exitCode, report } = await runCli(
-    ['browser-session', '--target', 'local', '--out', outDir],
-    { createClient: async () => client },
-  );
-  assert.equal(exitCode, 0);
-  assert.equal(report.ok, true);
-  assert.equal(report.screenshot, join(outDir, 'browser-session.png'));
-  assert.equal(existsSync(join(outDir, 'browser-session.png')), true);
-  assert.equal(readFileSync(join(outDir, 'browser-session.png')).equals(png), true);
-  assert.equal('screenshotBase64' in report, false);
-  assert.equal(String(report.screenshot).includes('cairn_auth'), false);
-  assert.deepEqual(
-    report.checks.map((c) => [c.id, c.ok]),
-    [
-      ['page-load', true],
-      ['no-auth-gate', true],
-    ],
-  );
-
-  const written = JSON.parse(readFileSync(join(outDir, 'result.json'), 'utf8'));
-  assert.equal(JSON.stringify(written).includes('cairn_auth'), false);
-});
-
-test('browser-session fails when the auth gate is visible', async () => {
-  const outDir = makeTempDir('agent-passage-browser-fail-');
-  const client = {
-    target: 'prod',
-    async openBrowserSession() {
-      return {
-        ok: true,
-        sessionChecked: false,
-        pageStatus: 200,
-        url: 'http://127.0.0.1:8787/app',
-        title: 'Bearer leaking-title-value-123',
-        gateVisible: true,
-        screenshotBase64: Buffer.from('8950', 'hex').toString('base64'),
-      };
-    },
-    async cleanup() {},
-  };
-  const { exitCode, report } = await runCli(
-    ['browser-session', '--target', 'local', '--out', outDir],
-    { createClient: async () => client },
-  );
-  assert.equal(exitCode, 1);
-  assert.equal(report.ok, false);
-  assert.equal(report.checks.find((c) => c.id === 'no-auth-gate').ok, false);
-  assert.equal(report.title.includes('leaking-title-value-123'), false);
-});
-
 test('--target prod reaches only health and api GET, so a verification run never writes to the owner server', async () => {
   for (const argv of [
     ['top-journeys', '--target', 'prod', '--live'],
@@ -2011,8 +1917,6 @@ test('--target prod reaches only health and api GET, so a verification run never
     ['computer-run', '--target', 'prod'],
     ['chat-result', '--target', 'prod'],
     ['diagnose', '--target', 'prod'],
-    ['browser-session', '--target', 'prod'],
-    ['chat-latency', '--target', 'prod', '--message', 'hi', '--project', 'p1'],
     ['api', '--target', 'prod', 'POST', '/api/projects', '--json', '{"name":"probe"}'],
     ['api', '--target', 'prod', 'DELETE', '/api/projects/p1'],
   ]) {
@@ -2036,19 +1940,6 @@ test('--target prod reaches only health and api GET, so a verification run never
   }
   assert.equal(parseArgs(['health', '--target', 'prod']).command, 'health');
   assert.equal(parseArgs(['api', '--target', 'prod', 'GET', '/api/user/me']).method, 'GET');
-});
-
-test('parseBrowserSessionOutput tolerates host text before the JSON result and redacts errors', () => {
-  const parsed = parseBrowserSessionOutput(
-    'Using Node v24.22.3\n{"ok":true,"pageStatus":200,"screenshotBase64":"AA=="}\n',
-  );
-  assert.equal(parsed.pageStatus, 200);
-  assert.throws(
-    () => parseBrowserSessionOutput('failed with Authorization: Bearer leaked_value_12345'),
-    (error) =>
-      !String(error.message).includes('leaked_value_12345') &&
-      /\[REDACTED\]/.test(String(error.message)),
-  );
 });
 
 test('prod remote failures and non-JSON output are redacted before they surface', async () => {

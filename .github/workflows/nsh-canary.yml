@@ -17,6 +17,7 @@ on:
       - 'scripts/release/stage-local-host.mjs'
       - 'scripts/release/nsh-bundle-local-host.mjs'
       - 'scripts/ops/release/nsh-preview-decide.mjs'
+      - 'scripts/ops/release/prune-rolling-release-assets.mjs'
       - 'scripts/testing/install-nsh.mjs'
   workflow_dispatch:
     inputs:
@@ -437,6 +438,7 @@ jobs:
           NSH_CHANNEL: canary
           RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-canary' }}
           CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_DIR: dist/nsh-previous
         run: |
           set -euo pipefail
@@ -452,7 +454,13 @@ jobs:
           trap 'rm -f "$KEY_FILE" "$NOTES_FILE"' EXIT
           printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
-          printf 'Cairn nsh %s build %s from main commit %s.\n' "$NSH_CHANNEL" "$BUILD_VERSION" "$BUILD_SHA" > "$NOTES_FILE"
+          node scripts/ops/release/generate-release-notes.mjs \
+            --channel "$NSH_CHANNEL" \
+            --version "$BUILD_VERSION" \
+            --sha "$BUILD_SHA" \
+            --repo "${{ github.repository }}" \
+            --no-ai \
+            --in-app-out "$NOTES_FILE" > /dev/null
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "2"
           for archive in "$PREVIOUS_DIR"/*; do
@@ -490,25 +498,15 @@ jobs:
           TITLE="Cairn Native ${NSH_CHANNEL} (${BUILD_VERSION})"
           NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
           trap 'rm -f "$NOTES_FILE"' EXIT
-          cat > "$NOTES_FILE" <<EOF
-          Native ${NSH_CHANNEL} build (${BUILD_VERSION}, commit ${BUILD_SHA}): ad-hoc signed macOS arm64 app and unsigned Windows x64 app.
-
-          Installed canary apps update themselves from this release's signed manifest: the app checks it in the background, downloads what changed, and installs it when you quit.
-
-          ## First Launch (macOS Gatekeeper)
-          1. Open the \`.dmg\` for Apple silicon (\`darwin-arm64\`) and drag **Cairn.app** into **Applications**.
-          2. Because the build is ad-hoc signed and not notarized, macOS will block the first launch. Either allow it in **System Settings > Privacy & Security > Open Anyway**, or run:
-          \`\`\`bash
-          xattr -dr com.apple.quarantine /Applications/Cairn.app
-          open /Applications/Cairn.app
-          \`\`\`
-          See \`docs/ops/nsh-macos-install.md\` for full installation notes.
-
-          ## First Launch (Windows SmartScreen)
-          1. Extract \`Cairn-<version>-windows-x86_64.zip\` into a directory you can write to and open \`Cairn.exe\`.
-          2. Because the build is unsigned, SmartScreen shows "Windows protected your PC": choose **More info > Run anyway**.
-          See \`docs/ops/nsh-windows-install.md\` for full installation notes.
-          EOF
+          RELEASE_NOTES_API_KEY="${{ secrets.RELEASE_NOTES_API_KEY }}" \
+          RELEASE_NOTES_AI_URL="${{ vars.RELEASE_NOTES_AI_URL }}" \
+          RELEASE_NOTES_AI_MODEL="${{ vars.RELEASE_NOTES_AI_MODEL }}" \
+          node scripts/ops/release/generate-release-notes.mjs \
+            --channel "$NSH_CHANNEL" \
+            --version "$BUILD_VERSION" \
+            --sha "$BUILD_SHA" \
+            --repo "${{ github.repository }}" \
+            --out "$NOTES_FILE"
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
@@ -535,3 +533,9 @@ jobs:
             dist/nsh-manifest/latest.json.sig \
             --repo "${{ github.repository }}" \
             --clobber
+          node scripts/ops/release/prune-rolling-release-assets.mjs \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG" \
+            --manifest dist/nsh-manifest/latest.json \
+            --pin "$BUILD_VERSION" \
+            --keep 5

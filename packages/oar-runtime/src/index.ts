@@ -3,6 +3,7 @@ export * from './acp/index.js';
 export * from './adapter.js';
 export * from './codebuddy-usage.js';
 export * from './credentials.js';
+export * from './cut-in.js';
 export * from './doubao-binary.js';
 export * from './doubao-runtime.js';
 export * from './fake-login-matrix.js';

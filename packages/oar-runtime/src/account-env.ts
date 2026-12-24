@@ -497,23 +497,23 @@ export function ensureAccountInheritedSurfaceLinks(
       ensureDir0700(dataDir);
       ensureDir0700(stateDir);
       ensureDir0700(configDir);
-      if (vendor === 'opencode' && withinHostHome) {
-        const ocConfigDir = join(configDir, 'opencode');
-        ensureDir0700(ocConfigDir);
+      if (vendor !== 'devin' && withinHostHome) {
+        const vendorConfigDir = join(configDir, vendor);
+        ensureDir0700(vendorConfigDir);
         linkFirstExisting(
           [
             join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
-            join(effectiveHostHome, '.config', 'opencode', 'skills'),
+            join(effectiveHostHome, '.config', vendor, 'skills'),
           ],
-          join(ocConfigDir, 'skills'),
+          join(vendorConfigDir, 'skills'),
           'dir',
         );
         linkFirstExisting(
           [
             join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
-            join(effectiveHostHome, '.config', 'opencode', 'AGENTS.md'),
+            join(effectiveHostHome, '.config', vendor, 'AGENTS.md'),
           ],
-          join(ocConfigDir, 'AGENTS.md'),
+          join(vendorConfigDir, 'AGENTS.md'),
           'file',
         );
       }

@@ -12,7 +12,7 @@ Exercise GitHub-facing features without GitHub credentials. This case runs the P
 
 ## How to get to it (user POV)
 
-For backend evidence, run the registered case below. For a separate verify-cairn web stack, start the emulator in a terminal first:
+For backend evidence, run the registered case below. For a separate verify-cairn stack, start the emulator in a terminal first:
 
 ```sh
 printf '%s\n' '{"github":{"users":[{"login":"octo"}],"repos":[{"owner":"octo","name":"demo"}]}}' > /tmp/cairn-github-seed.json
@@ -23,7 +23,7 @@ Check the port is free first; choose another if occupied. Start an isolated stac
 
 ## Driving it with verify-cairn
 
-Preconditions: Node 24, npx, installed workspace dependencies and Playwright Chromium. No running verify stack is needed; the case owns its emulator process and in-memory SQLite database. The first npx run downloads a pinned package outside the repository with scripts disabled; subsequent offline runs need a warm npm cache. No manifest or lockfile changes.
+Preconditions: Node 24, npx and installed workspace dependencies. No running verify stack is needed; the case owns its emulator process and in-memory SQLite database. The first npx run downloads a pinned package outside the repository with scripts disabled; subsequent offline runs need a warm npm cache. No manifest or lockfile changes.
 
 ```sh
 cairn-heavy node .claude/skills/verify-cairn/scripts/vp.mjs drive github-emulator pr-watch

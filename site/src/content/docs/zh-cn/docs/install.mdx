@@ -5,18 +5,52 @@ description: 安装桌面应用，或自己跑 Cairn 服务端，并弄清数据
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-能用桌面应用就先用它，网页应用、Coordinator、数据库和一台执行机都在里面。想让服务端住在 Linux 机器上，或没有桌面也一直开着，再自己跑。
+能用原生桌面应用就先用它，客户端、Coordinator、数据库和一台执行机都在里面。想让服务端住在 Linux 机器上，或没有桌面也一直开着，再自己跑。
 
-## 桌面应用（推荐）
+## 让 Agent 帮你安装（最快）
+
+把下面这句话发给 Claude Code、Codex、Cursor 或 Antigravity：
+
+```text
+请帮我在这台电脑上安装 Cairn（如需可先检查脚本内容）：
+- macOS：运行 https://cairne.org/install.sh，装完后打开 Cairn.app 并确认启动正常。
+- Windows（PowerShell）：运行 https://cairne.org/install.ps1，装完后从开始菜单启动 Cairn.exe 并确认打开正常。
+```
+
+## 一行命令安装
+
+**macOS（免拦截弹窗）：**
+
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
+
+脚本会自动读取 `latest.json` 下载最新包、校验 SHA-256、安装 `Cairn.app` 到 `/Applications`、清除隔离标记（`xattr -cr`）并按需做本地 ad-hoc 签名。
+
+**macOS（Homebrew Tap，每 6 小时自动与 `nsh-preview` 同步）：**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows（PowerShell 5.1+ / 7+）：**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+脚本会自动读取 `latest.json`、校验 `windows-x86_64` 的 SHA-256、解压到 `%LOCALAPPDATA%\Cairn`、创建开始菜单快捷方式（加 `-CreateDesktopShortcut` 可同时创建桌面快捷方式），并打印启动指引。
+
+## 桌面应用（直接下载）
 
 到 [preview 发布页](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview)下载。
 
 | 系统 | 文件 | 怎么装 |
 |---|---|---|
-| **macOS 13+**，Apple 芯片 | `-darwin-arm64.dmg` | 拖进“应用程序”，再从那里打开。 |
+| **macOS 13+**，Apple 芯片 / Intel | `-darwin-arm64.dmg` / `-darwin-x64.dmg` | 拖进“应用程序”，再从那里打开。 |
 | **Windows**，x64 | `-windows-x86_64.zip` | 解压后运行 Cairn。 |
 
-Mac 上应用还没有公证，第一次打开可能被拦。到 **系统设置 → 隐私与安全性** 点 **仍要打开**；macOS 14 及更早，右键应用选 **打开**。
+Mac 应用尚未公证，浏览器直接下载的 DMG 在 macOS Sequoia 及以上首次打开会被拦下。可执行 `xattr -cr /Applications/Cairn.app`，或到 **系统设置 → 隐私与安全性** 点 **仍要打开**。
 
 不需要 Node.js，不需要另装 agent 程序，也不用注册我们的账号。应用会让你以所有者身份登录，并自己更新，见[桌面应用](/zh-cn/docs/desktop-app/)。
 

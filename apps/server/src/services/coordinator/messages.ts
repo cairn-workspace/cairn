@@ -3,6 +3,7 @@ import type {
   AskUserQuestionContent,
   ChiefThread,
   MergeConfirmation,
+  MessageArrival,
   TurnOrigin,
 } from '@cairn/shared';
 import {
@@ -46,7 +47,12 @@ import {
   ensureChief,
   type ThreadRow,
 } from './coordinator-store.js';
-import { addTurnOwnerMessage, endDeadChiefTurn, steerChiefMessage } from './coordinator-turns.js';
+import {
+  addTurnOwnerMessage,
+  endDeadChiefTurn,
+  liveChiefSteps,
+  steerChiefMessage,
+} from './coordinator-turns.js';
 import {
   directThreadMessagesSinceLastTurn,
   getChiefThread,
@@ -68,6 +74,7 @@ export interface ChiefSendBody {
   projectId?: string | null | undefined;
   clientMessageId?: string | undefined;
   tz?: string | undefined;
+  arrival?: MessageArrival | undefined;
 }
 
 export interface ChiefSendResult {
@@ -177,6 +184,7 @@ export function submitChiefMessage(
   if (picked !== null) requireUnarchivedProject(deps.db, picked.id);
   const now = nowMs();
   const directNote = directThreadMessagesSinceLastTurn(deps.db, threadRow.id);
+  const answering = liveChiefSteps(deps.db, threadRow.id).length > 0;
 
   const origin = opts.ownerWords === false ? ('synthetic' as const) : ('user' as const);
   const sanitizedContent = String(redactPostContent(body.content));
@@ -203,6 +211,7 @@ export function submitChiefMessage(
           origin,
           sentByAgent: deps.sentByAgent ?? null,
           clientMessageId: body.clientMessageId ?? null,
+          delivery: answering ? (body.arrival ?? null) : null,
           createdAt: now,
         })
         .run();
@@ -271,12 +280,13 @@ export function sendChiefMessageFromComposer(
 ): { result: ChiefSendResult; replayed: boolean } {
   if (body.threadId !== null) endDeadChiefTurn(deps, teamId, body.threadId);
   const sent = submitChiefMessage(deps, teamId, body, opts);
-  if (sent.replayed) return sent;
+  if (sent.replayed || body.arrival === 'queue') return sent;
   const { steered } = steerChiefMessage(
     deps,
     teamId,
     sent.result.thread.id,
     sent.result.message.id,
+    body.arrival === 'interrupt' ? 'interrupt' : 'steer',
   );
   if (steered) {
     const fresh = getChiefThread(deps, sent.result.thread.id);

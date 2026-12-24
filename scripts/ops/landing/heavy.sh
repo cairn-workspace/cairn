@@ -88,25 +88,10 @@ has_disallowed_local_path() {
   return 1
 }
 
-is_single_spec_playwright() {
-  local has_pw=0 spec_count=0 arg
-  for arg in "$@"; do
-    case "$arg" in
-      *playwright*) has_pw=1 ;;
-      *e2e-affected*) return 1 ;;
-      *.spec.ts|*.spec.tsx|*.spec.js|*.spec.mjs) spec_count=$((spec_count + 1)) ;;
-    esac
-  done
-  [ "$has_pw" -eq 1 ] && [ "$spec_count" -eq 1 ]
-}
-
 spillable() {
   [ -n "$MINI_RUN" ] && [ -x "$MINI_RUN" ] || return 1
   is_cairn_checkout || return 1
   has_disallowed_local_path "$@" && return 1
-  if is_single_spec_playwright "$@"; then
-    return 0
-  fi
   case " $* " in
     *vitest*|*" tsc "*|*typecheck*|*biome*|*" --test "*|*slice-check*|*"pnpm build"*|*"vite build"*|*"pnpm "*" build"*)
       return 0

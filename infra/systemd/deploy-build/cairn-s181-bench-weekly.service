@@ -1,7 +1,0 @@
-[Unit]
-Description=Cairn s181/s220 Weekly Multi-Part Orchestration Regression Benchmark
-
-[Service]
-Type=oneshot
-WorkingDirectory=%h/deploy-build/eval/orchestration-bench
-ExecStart=%h/deploy-build/eval/orchestration-bench/.venv/bin/python runner.py --repo %h/deploy-build --tasks-dir tasks --out %h/.local/state/cairn/s181-bench/latest.json --pilot --throughput 3 --model opencode-go/iceman-contributor-free --check-regression %h/deploy-build/eval/orchestration-bench/baseline.json --open-issue

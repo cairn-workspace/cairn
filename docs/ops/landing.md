@@ -19,7 +19,7 @@ A pull request that leaves the merge queue (a failed check or a conflict with `m
 
 ## Cairn task commits
 
-`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. Where the task title (`CAIRN_TASK_TITLE`) and identity (`GIT_AUTHOR_*`) are in the worker env and the branch is linear, the script first rewrites such commits itself in the task worktree (it never pushes the task branch); otherwise it refuses and names each commit. It then runs the heavy local gates through `integrate-slice.mjs`, which lands through `land.mjs`; when the local multi-spec e2e is refused on a non-CI host, the queue's run is the evidence and `gate-e2e.json` records producer `merge-queue-ci`.
+`ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. Where the task title (`CAIRN_TASK_TITLE`) and identity (`GIT_AUTHOR_*`) are in the worker env and the branch is linear, the script first rewrites such commits itself in the task worktree (it never pushes the task branch); otherwise it refuses and names each commit. It then runs the quality gates through `integrate-slice.mjs`, which records them in `gate-checks.json` and lands through `land.mjs`.
 
 ## Pull requests
 

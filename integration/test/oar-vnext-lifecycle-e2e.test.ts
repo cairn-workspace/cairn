@@ -85,7 +85,7 @@ class MockOarSession implements OarRuntimeSession {
   readonly log: RawEvent[] = [];
   disposed = false;
   disposeCalls = 0;
-  private status: 'idle' | 'running' = 'idle';
+  private turn: 'idle' | 'running' = 'idle';
   private observer: ((record: RawEvent) => void) | undefined;
   private nextSeq = 0;
 
@@ -117,7 +117,7 @@ class MockOarSession implements OarRuntimeSession {
       kind: 'prompt',
       input,
     });
-    if (this.status === 'running') {
+    if (this.turn === 'running') {
       this.respond(request.id, {
         kind: 'rejected',
         code: 'busy',
@@ -129,7 +129,7 @@ class MockOarSession implements OarRuntimeSession {
         reason: 'a turn is already running',
       };
     }
-    this.status = 'running';
+    this.turn = 'running';
     this.respond(request.id, { kind: 'accepted' });
     return { kind: 'accepted' };
   }
@@ -137,7 +137,7 @@ class MockOarSession implements OarRuntimeSession {
   async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
     const inputId = options?.inputId ?? `deliver-${this.deliverCalls.length + 1}`;
     this.deliverCalls.push({ input, inputId: options?.inputId });
-    if (this.status !== 'running') {
+    if (this.turn !== 'running') {
       const outcome = await this.prompt(input);
       return outcome.kind === 'rejected'
         ? {
@@ -178,7 +178,7 @@ class MockOarSession implements OarRuntimeSession {
   }
 
   completeTurn(): void {
-    this.status = 'idle';
+    this.turn = 'idle';
     this.frame([{ kind: 'turn_ended', outcome: { kind: 'completed' } }]);
   }
 

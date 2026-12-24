@@ -21,7 +21,7 @@ PREINSTALLED="${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}"
 [ "$PREINSTALLED" = "$ALIAS_DIR" ] && PREINSTALLED=/opt/pw-browsers
 BROWSERS_JSON="$(node -e '
   const { createRequire } = require("node:module");
-  const req = createRequire(require.resolve("@playwright/test/package.json", { paths: ["apps/web"] }));
+  const req = createRequire(require.resolve("@playwright/test/package.json"));
   process.stdout.write(require("node:path").join(require("node:path").dirname(req.resolve("playwright-core/package.json")), "browsers.json"));
 ' 2>/dev/null || true)"
 if [ -d "$PREINSTALLED" ] && [ -f "$BROWSERS_JSON" ]; then

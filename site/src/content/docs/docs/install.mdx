@@ -5,18 +5,52 @@ description: Install the desktop app, or run the Cairn server yourself, and know
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Start with the desktop app if you can. It contains everything: the web app, the Coordinator, the database and a Runner. Run the server yourself when it should live on a Linux machine, or stay on without a desktop.
+Start with the native desktop app if you can. It contains the client, the Coordinator, the database, and a Runner. Run the server yourself when it should live on a Linux machine or stay on without a desktop.
 
-## Desktop app (recommended)
+## Let your agent install Cairn (fastest)
+
+Paste this into Claude Code, Codex, Cursor, or Antigravity:
+
+```text
+Install Cairn for me on this computer:
+- On macOS: run https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+- On Windows (PowerShell): run https://cairne.org/install.ps1 (inspect the script first if you want), then launch Cairn.exe from the Start Menu and confirm it opens.
+```
+
+## One-line install
+
+**macOS (no Gatekeeper popup):**
+
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
+
+The script fetches `latest.json` from `nsh-preview`, verifies SHA-256, extracts `Cairn.app` to `/Applications`, clears the quarantine flag (`xattr -cr`), and applies a local ad-hoc signature when needed.
+
+**macOS (Homebrew Tap, auto-syncs every 6h with `nsh-preview`):**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows (PowerShell 5.1+ / 7+):**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+The script fetches `latest.json` from `nsh-preview`, verifies SHA-256 for `windows-x86_64`, extracts Cairn to `%LOCALAPPDATA%\Cairn`, creates a Start Menu shortcut (pass `-CreateDesktopShortcut` for a Desktop shortcut), and prints launch instructions.
+
+## Desktop app (direct download)
 
 Download it from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview).
 
 | System | File | Install |
 |---|---|---|
-| **macOS 13+**, Apple silicon | `-darwin-arm64.dmg` | Drag Cairn to Applications and open it from there. |
+| **macOS 13+**, Apple silicon / Intel | `-darwin-arm64.dmg` / `-darwin-x64.dmg` | Drag Cairn to Applications and open it from there. |
 | **Windows**, x64 | `-windows-x86_64.zip` | Unzip it and run Cairn. |
 
-On a Mac the app is not notarized, so macOS may block the first launch. Go to **System Settings → Privacy & Security** and choose **Open Anyway**. On macOS 14 and earlier, right-click the app and choose **Open**.
+On a Mac the app is not notarized yet, so macOS Sequoia and later may block the first launch of a browser-downloaded DMG. Run `xattr -cr /Applications/Cairn.app` in Terminal, or go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 You do not need Node.js, an agent program or an account with us. The app signs you in as the owner and updates itself; see [Desktop app](/docs/desktop-app/).
 

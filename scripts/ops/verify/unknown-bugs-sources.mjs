@@ -7,7 +7,6 @@ import { computeFingerprint, normalizeFailureText } from './self-use-failure-int
 
 export const UNKNOWN_BUG_SOURCES = [
   'log_intake',
-  'invariant_monkey',
   'assumption_matrix',
   'differential_runs',
   'class_sweep',
@@ -73,125 +72,6 @@ export function parseStructuredLogEvents(jsonlPaths = [], rawLogPaths = [], { si
   }
 
   return events;
-}
-
-export const RAW_ERROR_LEAK_PATTERNS = [
-  /\b(?:TypeError|ReferenceError|SyntaxError|RangeError|URIError):/,
-  /\bECONNREFUSED\b|\bENOENT\b|\bETIMEDOUT\b|\bSQLITE_[A-Z_]+\b/,
-  /^\s*at\s+\S+\s+\([^)]+:\d+:\d+\)/m,
-  /\{"error"\s*:\s*"[^"]+"\s*,\s*"stack"\s*:/,
-];
-
-export const MULTILINGUAL_ROUNDTRIP_PROBES = [
-  '修复中文搜索与邮件发送',
-  'Mixed 中文 + English 123',
-  'Emoji round-trip 🚀✅📧🔥',
-];
-
-export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function checkMonkeyInvariants(snapshot, { maxLoadingMs = 15_000 } = {}) {
-  const violations = [];
-  if (Array.isArray(snapshot.consoleErrors) && snapshot.consoleErrors.length > 0) {
-    violations.push({
-      invariant: 'no_console_error',
-      detail: redactString(snapshot.consoleErrors[0]),
-    });
-  }
-  if (Array.isArray(snapshot.pageErrors) && snapshot.pageErrors.length > 0) {
-    violations.push({
-      invariant: 'no_uncaught_exception',
-      detail: redactString(snapshot.pageErrors[0]),
-    });
-  }
-  const visibleText = String(snapshot.visibleText ?? '');
-  for (const re of RAW_ERROR_LEAK_PATTERNS) {
-    const m = visibleText.match(re);
-    if (m) {
-      violations.push({
-        invariant: 'no_raw_error_text_c5',
-        detail: `raw error text leaked into UI: ${redactString(m[0])}`,
-      });
-      break;
-    }
-  }
-  if (typeof snapshot.loadingDurationMs === 'number' && snapshot.loadingDurationMs > maxLoadingMs) {
-    violations.push({
-      invariant: 'bounded_loading_time',
-      detail: `loading indicator stuck for ${snapshot.loadingDurationMs}ms (> ${maxLoadingMs}ms)`,
-    });
-  }
-  if (
-    typeof snapshot.viewportWidth === 'number' &&
-    snapshot.viewportWidth <= 800 &&
-    typeof snapshot.scrollWidth === 'number' &&
-    snapshot.scrollWidth > snapshot.viewportWidth
-  ) {
-    violations.push({
-      invariant: 'no_overflow_800px',
-      detail: `horizontal overflow at ${snapshot.viewportWidth}px (scrollWidth=${snapshot.scrollWidth})`,
-    });
-  }
-  if (snapshot.roundTripInput !== undefined && snapshot.roundTripOutput !== undefined) {
-    const expected = String(snapshot.roundTripInput).normalize('NFC');
-    const actual = String(snapshot.roundTripOutput).normalize('NFC');
-    if (expected !== actual) {
-      violations.push({
-        invariant: 'unicode_round_trip',
-        detail: `input round-trip mismatch: expected "${expected}" got "${actual}"`,
-      });
-    }
-  }
-  return violations;
-}
-
-export async function runInvariantMonkey({
-  seed = 18501,
-  steps = 20,
-  stepExecutor,
-  maxLoadingMs = 15_000,
-}) {
-  const rng = mulberry32(seed);
-  const actions = [
-    'open_chief',
-    'open_board',
-    'open_settings',
-    'send_unicode_probe',
-    'switch_viewport_800',
-    'reload_current_route',
-  ];
-  const violations = [];
-  for (let i = 0; i < steps; i += 1) {
-    const action = actions[Math.floor(rng() * actions.length)];
-    const probe =
-      action === 'send_unicode_probe'
-        ? MULTILINGUAL_ROUNDTRIP_PROBES[Math.floor(rng() * MULTILINGUAL_ROUNDTRIP_PROBES.length)]
-        : undefined;
-    const snapshot = await stepExecutor({ step: i, action, probe, seed });
-    const stepViolations = checkMonkeyInvariants(snapshot, { maxLoadingMs });
-    for (const v of stepViolations) {
-      const normalized = normalizeFailureText(`${v.invariant}:${v.detail}`);
-      violations.push({
-        source: 'invariant_monkey',
-        seed,
-        step: i,
-        action,
-        invariant: v.invariant,
-        detail: v.detail,
-        fingerprint: computeFingerprint('invariant_monkey', normalized),
-        replayCommand: `node scripts/ops/verify/unknown-bugs-runner.mjs --source invariant_monkey --seed ${seed}`,
-      });
-    }
-  }
-  return { seed, steps, violations };
 }
 
 export const ENVIRONMENTAL_ASSUMPTIONS = [

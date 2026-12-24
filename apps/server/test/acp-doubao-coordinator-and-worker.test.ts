@@ -38,10 +38,7 @@ import {
   resolveTeamModelEntry,
 } from '../src/services/providers/model-catalog.js';
 import { getModelSources, taskModelCandidates } from '../src/services/providers/providers.js';
-import {
-  listRoutingSettings,
-  subscriptionModelUsable,
-} from '../src/services/providers/routing-rules.js';
+import { listRoutingSettings } from '../src/services/providers/routing-rules.js';
 import {
   harnessRuntimeForProvider,
   missingCapabilityItems,
@@ -376,9 +373,6 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
       .where(eq(machineTable.id, mId))
       .run();
 
-    expect(subscriptionModelUsable(s.db, s.team.id, 'acp:doubao')).toBe(true);
-    expect(subscriptionModelUsable(s.db, s.team.id, 'acp')).toBe(false);
-
     const defaults = listRoutingSettings(s.db, s.team.id);
     expect(defaults.coordinatorDefault).toEqual({
       reason: 'acp',
@@ -452,7 +446,6 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: registry,
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());

@@ -10,7 +10,7 @@ import {
   type StepPromptOrigin,
   stripTurnContext,
 } from '@cairn/shared';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   type agentMemory,
@@ -207,6 +207,7 @@ function chiefTurnIsUnclear(tx: Tx, turn: StepRow, said: readonly Said[]): boole
           eq(chiefMessage.threadId, turn.buildId),
           inArray(chiefMessage.id, ownerIds),
           isNotNull(chiefMessage.delivery),
+          ne(chiefMessage.delivery, 'queue'),
         ),
       )
       .limit(1)

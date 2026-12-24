@@ -62,41 +62,38 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     assert.ok(result.durationMs < 60_000);
   });
 
-  it('feature-inventory-gate fails on seeded unmapped route, orphan row, and uncovered touched feature', () => {
+  it('feature-inventory-gate fails on seeded unmapped tool, orphan row, and uncovered touched feature', () => {
     const baseMap = {
       features: [
         {
           id: 'threads',
           name: 'Threads',
-          webRoutes: ['/app'],
-          checks: { e2e: ['e2e/threads.spec.ts'], eval: [], journeys: [], vp: [], unit: [] },
+          coordinatorTools: ['list_threads'],
+          checks: { eval: [], vp: [], unit: ['test/threads.test.ts'] },
         },
         {
           id: 'ghost-removed-feature',
           name: 'Removed Feature',
-          webRoutes: ['/app/ghost'],
-          checks: { e2e: ['e2e/ghost.spec.ts'], eval: [], journeys: [], vp: [], unit: [] },
+          coordinatorTools: ['ghost_tool'],
+          checks: { eval: [], vp: [], unit: ['test/ghost.test.ts'] },
         },
         {
           id: 'uncovered-feature',
           name: 'Uncovered Feature',
-          webRoutes: ['/app/uncovered'],
-          checks: { e2e: [], eval: [], journeys: [], vp: [], unit: [] },
+          coordinatorTools: ['uncovered_tool'],
+          checks: { eval: [], vp: [], unit: [] },
         },
       ],
     };
     const inventory = {
-      webRoutes: ['/app', '/app/uncovered', '/app/brand-new-unmapped'],
-      settingsSections: [],
-      coordinatorTools: [],
-      desktopItems: [],
+      coordinatorTools: ['list_threads', 'uncovered_tool', 'brand_new_tool'],
       runtimes: [],
       connectors: [],
       sources: {
-        webRoutes: {
-          '/app': ['apps/web/src/router.tsx'],
-          '/app/uncovered': ['apps/web/src/uncovered.tsx'],
-          '/app/brand-new-unmapped': ['apps/web/src/new-page.tsx'],
+        coordinatorTools: {
+          list_threads: ['apps/server/src/threads.ts'],
+          uncovered_tool: ['apps/server/src/uncovered.ts'],
+          brand_new_tool: ['apps/server/src/new-tool.ts'],
         },
       },
     };
@@ -104,10 +101,10 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     const res = evaluateFeatureInventory({
       featureMap: baseMap,
       inventory,
-      changedFiles: ['apps/web/src/uncovered.tsx'],
+      changedFiles: ['apps/server/src/uncovered.ts'],
     });
     assert.equal(res.ok, false);
-    assert.ok(res.unmappedItems.some((i) => i.value === '/app/brand-new-unmapped'));
+    assert.ok(res.unmappedItems.some((i) => i.value === 'brand_new_tool'));
     assert.ok(res.orphanRows.some((r) => r.id === 'ghost-removed-feature'));
     assert.ok(res.uncoveredTouchedFeatures.some((r) => r.id === 'uncovered-feature'));
   });
@@ -124,7 +121,7 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     const diff = [
       '+++ b/apps/server/src/services/tasks/task-ship.ts',
       '@@ -10,0 +11,4 @@',
-      '+++ b/apps/web/src/pages/home.tsx',
+      '+++ b/apps/nsh/src/pages/home.tsx',
       '@@ -1,1 +1,2 @@',
     ].join('\n');
     const ranges = parseChangedLineRanges(diff);
@@ -177,15 +174,15 @@ describe('s175-tests-that-find-real-bugs gates', () => {
 
     const summary = summarizeBugCatchResults([
       { sha: 'a', caught: true },
-      { sha: 'b', caught: false, escapedKind: 'web-ui' },
+      { sha: 'b', caught: false, escapedKind: 'native-client' },
     ]);
     assert.equal(summary.total, 2);
     assert.equal(summary.caught, 1);
     assert.equal(summary.catchRatePct, 50);
-    assert.deepEqual(summary.escapedByKind, { 'web-ui': 1 });
+    assert.deepEqual(summary.escapedByKind, { 'native-client': 1 });
   });
 
-  it('feature-inventory-gate passes on live repo (47/47 features, 0 unmapped, 0 orphan, no fixture path false positives)', () => {
+  it('feature-inventory-gate passes on live repo with 0 unmapped and 0 orphan rows', () => {
     const featureMap = generateFeatureMap(REPO_ROOT);
     const inventory = deriveCodeInventory(REPO_ROOT);
     const res = evaluateFeatureInventory({
@@ -197,10 +194,6 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     assert.equal(res.ok, true);
     assert.equal(res.unmappedItems.length, 0);
     assert.equal(res.orphanRows.length, 0);
-    assert.equal(
-      inventory.webRoutes.some((r) => r.includes('/Users/')),
-      false,
-    );
   });
 
   it('mutation-gate handles >1 MiB non-mutatable diffs without git ENOBUFS', () => {

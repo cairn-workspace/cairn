@@ -1,7 +1,15 @@
 import { expect, test } from "nsh/test";
 import {
   createAppUpdateController,
+  formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
+  parseReleaseMeta,
+  parseReleaseNotesLines,
+  parseStructuredReleaseNotes,
+  RELEASE_CANARY_URL,
+  RELEASE_PREVIEW_URL,
+  resolveReleaseChannelLabel,
+  resolveReleasePageUrl,
   type AppUpdateApi,
   type AppUpdateState,
 } from "../src/lib/app-update";
@@ -168,4 +176,83 @@ test("a second check while one is running does nothing", async () => {
   release();
   await first;
   expect(checks).toBe(1);
+});
+
+test("release channel label and URL follow updater manifest URL", () => {
+  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe("Canary");
+  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe(RELEASE_CANARY_URL);
+  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe("Preview");
+  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe(RELEASE_PREVIEW_URL);
+  expect(resolveReleaseChannelLabel(null)).toBe("Preview");
+  expect(resolveReleasePageUrl(undefined)).toBe(RELEASE_PREVIEW_URL);
+});
+
+test("parseReleaseNotesLines strips bullet prefixes and blank lines", () => {
+  expect(parseReleaseNotesLines("- 修复进度环闪烁\n\n* 新增应用内更新说明\n• 优化冷启动\n")).toEqual([
+    "修复进度环闪烁",
+    "新增应用内更新说明",
+    "优化冷启动",
+  ]);
+  expect(parseReleaseNotesLines(null)).toEqual([]);
+  expect(parseReleaseNotesLines("   \n  ")).toEqual([]);
+});
+
+test("parseStructuredReleaseNotes parses bilingual categories, strips details, and splits PR numbers", () => {
+  const md = [
+    "# Cairn Canary 0.1.9290",
+    "> Published automatically",
+    "## English",
+    "### New",
+    "- add canvas rings (#6596)",
+    "### Fixed",
+    "- avoid flicker (#6597)",
+    "## 中文说明",
+    "### 新增",
+    "- 进度环迁移至原生 Canvas (#6596)",
+    "### 修复",
+    "- 消除下载闪烁 (#6597)",
+    "<details>",
+    "<summary>Internal</summary>",
+    "- chore: internal",
+    "</details>",
+    "## Install / 安装",
+    "- curl example",
+  ].join("\n");
+
+  expect(parseStructuredReleaseNotes(md, "zh")).toEqual([
+    { kind: "new", label: "新增", items: [{ text: "进度环迁移至原生 Canvas", pr: "#6596" }] },
+    { kind: "fixed", label: "修复", items: [{ text: "消除下载闪烁", pr: "#6597" }] },
+  ]);
+  expect(parseStructuredReleaseNotes(md, "en")).toEqual([
+    { kind: "new", label: "New", items: [{ text: "add canvas rings", pr: "#6596" }] },
+    { kind: "fixed", label: "Fixes", items: [{ text: "avoid flicker", pr: "#6597" }] },
+  ]);
+  expect(parseStructuredReleaseNotes("Cairn Canary (金丝雀版) 0.1.9290: 0 user-facing update(s), 0 internal change(s).", "zh")).toEqual([]);
+});
+
+test("parseStructuredReleaseNotes parses topic prefixes, Improvements/Fixes, and inline code", () => {
+  const md = [
+    "# Multiple Claude and ChatGPT accounts",
+    "2026-12-24",
+    "## English",
+    "### New",
+    "- **Chat:** Type `/side` to open a side chat",
+    "### Improvements",
+    "- Updater: Show download progress in toast (#6572)",
+    "### Fixes",
+    "- Files: Fixed links breaking after moving folders",
+  ].join("\n");
+
+  expect(parseReleaseMeta(md)).toEqual({
+    headline: "Multiple Claude and ChatGPT accounts",
+    date: "2026-12-24",
+  });
+  const sections = parseStructuredReleaseNotes(md, "en");
+  expect(sections).toEqual([
+    { kind: "new", label: "New", items: [{ topic: "Chat", separator: ":", text: "Type `/side` to open a side chat" }] },
+    { kind: "improved", label: "Improvements", items: [{ topic: "Updater", separator: ":", text: "Show download progress in toast", pr: "#6572" }] },
+    { kind: "fixed", label: "Fixes", items: [{ topic: "Files", separator: ":", text: "Fixed links breaking after moving folders" }] },
+  ]);
+  expect(formatReleaseNoteItemMarkdown(sections[0]!.items[0]!)).toBe("**Chat:** Type `/side` to open a side chat");
+  expect(formatReleaseNoteItemMarkdown(sections[1]!.items[0]!)).toBe("**Updater:** Show download progress in toast #6572");
 });

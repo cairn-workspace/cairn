@@ -9,17 +9,13 @@
       "kind": "infra",
       "purpose": "Read-only health check: it confirms the process group is alive, the ports answer, and the auth session, teams and projects endpoints return 200."
     },
-    "drive.mjs": {
-      "kind": "infra",
-      "purpose": "Multi-probe dispatcher for board, new-task, api-key, search and theme; registered per probe under its feature."
-    },
     "enroll-machine.mjs": {
       "kind": "infra",
       "purpose": "Shared verify-cairn helper that enrolls a machine via /api/machine/enroll/start and /api/machine/enroll/confirm and writes daemon machine.json."
     },
     "launch.mjs": {
       "kind": "infra",
-      "purpose": "Starts an isolated verify stack: free server and vite ports recorded, with a scratch CAIRN_HOME and skills dir. It writes pid files and ports.json with the stack id, launch team id and worktree path."
+      "purpose": "Starts an isolated verify stack: a free server port recorded, with a scratch CAIRN_HOME and skills dir. It writes pid files and ports.json with the stack id, launch team id and worktree path."
     },
     "hc-terminal-reaper.mjs": {
       "kind": "infra",
@@ -33,13 +29,9 @@
       "kind": "infra",
       "purpose": "Registers the step writer generation scalar on a probe's own SQLite handle when the migrated file carries the write fence, so seeds can still write step rows."
     },
-    "setup-review-seed.mjs": {
-      "kind": "seed",
-      "purpose": "Seeds provider/agent/project/todo and a machine driving plan to confirm phase; prints ids JSON."
-    },
     "vp.mjs": {
       "kind": "infra",
-      "purpose": "Single entry point: launch, doctor, list, drive, capture, archive, links, cleanup."
+      "purpose": "Single entry point: launch, doctor, list, drive, archive, links, cleanup."
     },
     "vp-selftest.mjs": {
       "kind": "test",
@@ -52,14 +44,6 @@
     "api-card-table.mjs": {
       "kind": "infra",
       "purpose": "Renders the Requests table rows of the PR evidence card with pipes escaped; api-evidence-card.mjs writes the card with it and scripts/pr-evidence-gate.test.py round-trips its output through the gate."
-    },
-    "setup-failed-todo-seed.mjs": {
-      "kind": "seed",
-      "purpose": "Creates a project/todo over the API, then constructs a permanent-class failed round directly in SQLite (failed build, failed session step, user message rows, todo phase=failed) and proves the state stays stable for 12s; prints ids JSON."
-    },
-    "setup-confirm-todo-seed.mjs": {
-      "kind": "seed",
-      "purpose": "Creates a project/todo over the API, then constructs a confirm-phase round directly in SQLite (done plan step, plan row, transcript rows, todo phase=confirm/latestBuildId) and proves the state stays stable for 12s; prints ids JSON."
     }
   },
   "features": {
@@ -92,21 +76,6 @@
         }
       }
     },
-    "ansi-error-display": {
-      "recipe": null,
-      "cases": {
-        "ansi-error": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1262-ansi-error.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Seeds a failed build whose errorMessage is a real ANSI-polluted row, then proves the failure row and run history show it with no ESC or OSC8 sequences.",
-          "usage": "env SERVER, WEB, POLLUTED_ROW_FILE, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
     "api-evidence-card": {
       "recipe": "features/api-evidence-card.md",
       "cases": {
@@ -120,261 +89,6 @@
           "status": "current",
           "purpose": "Runs a spec of HTTP steps against the isolated stack, reads SQLite rows before and after each step read-only, and writes the transcript, a screenshot of it, live JSON screenshots and the Requests table for the PR evidence card.",
           "usage": "<spec.json>; env VERIFY_RUN_DIR, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "attachments": {
-      "recipe": "features/attachments.md",
-      "cases": {
-        "clipboard-paste": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-paste.mjs",
-          "args": [],
-          "needsArgs": true,
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Pasting an image into the confirm-phase detail composer runs the grant/upload chain, renders the ready attachment chip without putting the token in the editable text, stores a SQLite row plus disk/readback bytes matching the sample, and pressing send serializes the attachment token into the outgoing POST /api/todos/:id/messages body",
-          "usage": "<todoId> in confirm phase (from setup-confirm-todo-seed.mjs); env VERIFY_REPO_ROOT",
-          "note": "Repaired 2026-12-06 for the hc-dispatch plane: the case seeds confirm phase directly in SQLite using product-shaped rows (UUIDv7 build, enrolled-machine claimed/done plan step, build.planDocId, user-<stepId> task-prompt transcript). It now presses send and asserts token carriage in the outgoing message request only; it does not assert legacy revision semantics or hc execution."
-        },
-        "new-task-and-composer-upload": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-attachments.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Attachment upload via the new-task dialog (and optionally the composer) puts a token in the spec, writes the SQLite row and file on disk, and reads back through GET /api/attachments/:id",
-          "usage": "[todoId] (optional; adds the composer path, seed via setup-review-seed.mjs); that seed cannot reach confirm phase under hc dispatch (machine claim answers step:null), so only the new-task path runs today"
-        }
-      }
-    },
-    "board-new-task": {
-      "recipe": "features/board-new-task.md",
-      "cases": {
-        "new-task": {
-          "script": ".claude/skills/verify-cairn/scripts/drive.mjs",
-          "args": [
-            "new-task"
-          ],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "A task saved through POST /api/projects/:id/todos (start false) shows under the Details 接下来 fold of the drawer, with its GET /api/todos row and SQLite row; seeds one hosted project."
-        }
-      }
-    },
-    "board-sidebar": {
-      "recipe": null,
-      "cases": {
-        "board-sidebar-render-contrast": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-943-board-sidebar.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Board/sidebar geometry, button migration, interaction paths, removed board.css rules, and dual-theme WCAG contrast",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; drive.mjs new-task must run first"
-        }
-      }
-    },
-    "board-zoom-fit": {
-      "recipe": null,
-      "cases": {
-        "zoom-fit": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1035-zoom-fit.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "At each simulated zoom width the board columns fit without horizontal overflow, the column floor is 200px normally and 280px with chief docked (Cmd+J), and Escape returns it to normal.",
-          "usage": "--expect=new|old; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "chief-segments": {
-      "recipe": "features/chief-segments.md",
-      "cases": {
-        "segment-sealing": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-chief-segments.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "current",
-          "purpose": "Chief turn text segments are sealed when a tool arrives (DB order, single-type content, SSE order, frame-arrival DB readability plus a SQLite write-lock persist-before-broadcast probe, in-flight buffer kept, idempotent upload); the current Coordinator surface shows sealed body text while thinking/tool internals stay out of standalone rows",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; uses the global Coordinator thread, so run on a fresh stack",
-          "note": "The 2026-12-06 fix round makes persist-before-broadcast falsifiable as a documented client-side approximation: every live SSE message frame is checked against SQLite when parsed, and a BEGIN IMMEDIATE write lock is held while a unique transcript row is posted. Any frame for that row before the locked write lands fails the case; frame order versus the final DB snapshot remains a separate order-consistency check."
-        },
-        "stream-catchup": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-chief-catchup.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "current",
-          "purpose": "A chief conversation SSE subscriber that joins mid-turn gets a replayed text_delta snapshot with no duplicate or missing text, reconnects to the same prefix, clears after finish, and the current Coordinator surface converges without leaking unsealed text",
-          "usage": "optional --expect=old; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; uses the global Coordinator thread, so run on a fresh stack"
-        }
-      }
-    },
-    "chief-unread": {
-      "recipe": null,
-      "cases": {
-        "unread-badge": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1303-chief-unread.mjs",
-          "args": [
-            "--expect=new"
-          ],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "current",
-          "purpose": "The chief unread badge counts unread threads. Wake turns are excluded, threads idle for 8 days become read after a tick, and the badge shows 99+ with a tooltip giving the true count.",
-          "usage": "--expect=old|new; fresh DB required; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "detail-right-pane": {
-      "recipe": "features/detail-right-pane.md",
-      "cases": {
-        "detail-css-live": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-945-detail.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "daemon",
-            "stub-llm"
-          ],
-          "status": "current",
-          "purpose": "After the detail.css removal, the live detail page keeps composer textarea styles, the disclosure button box, task-meta, the status chip tone, the stop button and readable contrast.",
-          "usage": "[--skip-build]; env RUNNING_ID, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "failed-run-error": {
-      "recipe": null,
-      "cases": {
-        "fail-raw-error-dialog": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1258-fail-links.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Failed todo row's view raw error opens dialog with full build.errorMessage, no guide link, X closes.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "failed-send": {
-      "recipe": "features/failed-send.md",
-      "cases": {
-        "restart-with-feedback": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-failed-send.mjs",
-          "args": [],
-          "needsArgs": true,
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Sending from the composer in failed phase restarts the round: POST /api/todos/:id/messages 201 delivered=restart, new build prevPhase=failed, restart receipt in client_message, feedback reaches the new round terminal argv; superseded-build restart returns 409",
-          "usage": "<todoId> <failedBuildId> (a failed todo from setup-failed-todo-seed.mjs, features/failed-send.md)"
-        }
-      }
-    },
-    "github-oauth-picker": {
-      "recipe": "features/github-oauth-picker.md",
-      "cases": {
-        "oauth-and-manual-repo": {
-          "script": ".claude/skills/verify-cairn/scripts/probe-github-oauth.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "GitHub connection status/authorize/disconnect/repos endpoints and the UI manual fallback that creates a github project",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; proxy env unset"
-        }
-      }
-    },
-    "hotkeys": {
-      "recipe": "features/hotkeys.md",
-      "cases": {
-        "hotkeys-chain": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-hotkeys.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "The C new-task hotkey, the ⌘J tooltip and chief drawer focus, ⌘K negative cases and C on schedules each create real todos."
-        },
-        "newtask-key-c": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-newtask-key.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Pressing c opens New Task on the board, project page and global sidebar while the old key n does not; the input-focus guard and sidebar entry are checked; evidence is screenshots, API rows and SQLite rows.",
-          "usage": "[oldKey default n] [--expect=old]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR"
-        }
-      }
-    },
-    "local-daemon-executor": {
-      "recipe": "features/local-daemon-executor.md",
-      "cases": {
-        "mea-live-claude-code": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1259-mea-live.mjs",
-          "args": [],
-          "needs": [
-            "remote-host",
-            "daemon",
-            "real-llm"
-          ],
-          "status": "host-bound",
-          "purpose": "On the mea host, creates an agent through the three-level cascade in the browser, then a real claude-code task edits the README.",
-          "usage": "env MEA_WEB (default 127.0.0.1:5274), MEA_SERVER (default 127.0.0.1:8792)",
-          "note": "static spot-check by the #1402 inventory, not executed: runs only against a named remote host"
-        }
-      }
-    },
-    "local-repo-api": {
-      "recipe": "features/local-repo-api.md",
-      "cases": {
-        "local-repo-api": {
-          "script": ".claude/skills/verify-cairn/scripts/probe-local-repos.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "POST /api/projects with kind=local returns 400 not_found, 400 not_git or 201 as appropriate; hosted projects are not broken; GitHub repos return 404 when not connected; the SQLite shape is correct.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; proxy env unset"
-        }
-      }
-    },
-    "machine-binding": {
-      "recipe": null,
-      "cases": {
-        "agent-machine-binding": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1259-1260-binding.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "current",
-          "purpose": "Agent steps and chief turns go only to the agent's home machine; the chief holds a concurrency slot; rebinding is validated; machine deletion is protected and agents can be migrated; sweep keeps steps pending; UI shows machine details and the chief model as read-only.",
-          "usage": "env VERIFY_REPO_ROOT (VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR optional); needs a fresh DB"
         }
       }
     },
@@ -395,92 +109,6 @@
         }
       }
     },
-    "machines-local-row": {
-      "recipe": "features/machines-local-row.md",
-      "cases": {
-        "local-row": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-machines-local.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Machines page pins the local row with runtime brand marks and a shell toggle that persists across reload"
-        },
-        "enroll-origin": {
-          "script": ".claude/skills/verify-cairn/scripts/probe-enroll-origin.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "The authorize URL minted by /api/machine/enroll/start serves the web app — on a split-origin stack it must point at the web origin (CAIRN_WEB_ORIGIN), not the API origin which 404s.",
-          "usage": "env VERIFY_RUN_DIR or VERIFY_REPO_ROOT (reads ports.json); writes enroll-origin.json into VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "overlay-registry": {
-      "recipe": null,
-      "cases": {
-        "overlay-registry": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1008-overlay-registry.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Popover, Dialog, AlertDialog, Tooltip and DropdownMenu overlays across new-task, detail, account, schedules and theme run on the registry components, and saving still writes matching API and SQLite rows.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "overlays": {
-      "recipe": null,
-      "cases": {
-        "overlays-contrast": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-949-overlays.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Cmd-K panel and chip popover overlay styling, overlays.css retirement and contrast in both themes.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; requires drive.mjs new-task run first"
-        }
-      }
-    },
-    "paper-sidebar": {
-      "recipe": null,
-      "cases": {
-        "grouped-sidebar": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-paper-sidebar.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Paper Grouped sidebar counts match the board columns, and the expanded, resources, needs-me filter and collapsed-rail states are correct in the URL and aria attributes.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; run with the proxy env unset"
-        }
-      }
-    },
-    "phase-chip-words": {
-      "recipe": null,
-      "cases": {
-        "chip-word": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1400-chip-word.mjs",
-          "args": [
-            "--expect=new"
-          ],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "#1400: the phase chip word on every surface (board columns, detail header for todo / queued / confirm, Cmd-K search rows, schedule card, project task row). --expect=new wants 待开始 for todo and 排队中 for queued, and 待处理 only for the needs-you column; --expect=old records the base build. Seeds over REST and a direct UPDATE on the scratch SQLite; rerun needs a fresh stack.",
-          "usage": "[--expect=new|--expect=old]"
-        }
-      }
-    },
     "pi-convergence": {
       "recipe": null,
       "cases": {
@@ -494,154 +122,6 @@
           "purpose": "Runtime proof for #926: pi reads the daemon retry settings back, a real pi AgentSession against a stub LLM emits agent_settled after agent_end, and the daemon maps only agent_settled to done. Writes convergence-evidence.json into the evidence directory.",
           "runner": "tsx",
           "cwd": "apps/daemon"
-        }
-      }
-    },
-    "project-identity": {
-      "recipe": null,
-      "cases": {
-        "identity-patch-and-convert": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1242-project-identity.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack",
-            "github"
-          ],
-          "status": "current",
-          "purpose": "Project identity PATCH (rename/description), local-to-github conversion with in-flight build 409, board note, and new steps resolve the new repo shape",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; needs a fresh DB"
-        }
-      }
-    },
-    "project-new-form": {
-      "recipe": "features/project-new-form.md",
-      "cases": {
-        "new-form": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-project-new-form.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Covers the new-project form: repo menu rows, name auto-fill, focus ring, local path errors, the submit gate, and three create flows checked in both the API and SQLite.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; proxy env must be unset"
-        }
-      }
-    },
-    "provider-picker": {
-      "recipe": "features/provider-picker.md",
-      "cases": {
-        "picker-dialog": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-provider-picker.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "The add-provider picker dialog is checked end to end: search, preset key forms, oauth labels, the disabled codex row and the custom gateway disclosure. Creating a provider is confirmed through the API and SQLite.",
-          "usage": "run after drive-providers-tabs.mjs; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "providers-tabs": {
-      "recipe": "features/providers-tabs.md",
-      "cases": {
-        "claude-bin-detection": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1050-claude-bin.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "daemon"
-          ],
-          "status": "current",
-          "purpose": "Daemon detects the local claude binary version/auth and reports it via enroll; providers page shows version line and login badge, and shows not-installed when the binary is missing",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, SERVER, WEB, DB, VERIFY_EVIDENCE_DIR, STUB_VERSION"
-        },
-        "runtime-tabs": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-providers-tabs.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "current",
-          "purpose": "Providers page pi/Claude Code runtime tabs: empty state, model rows after seeding a provider, ?runtime= sync, header card matches model-sources API and machine report",
-          "usage": "needs a fresh DB; run before drive-provider-picker"
-        }
-      }
-    },
-    "registry-select": {
-      "recipe": null,
-      "cases": {
-        "schedule-time-select": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1010-select.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Registry compound select on the schedule dialog's hour/minute pickers: open, pick and echo back on the real user path, ARIA structure, and light/dark contrast.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "review-modal": {
-      "recipe": "features/review-modal.md",
-      "cases": {
-        "empty-review": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1313-empty-review.mjs",
-          "args": [
-            "--expect=after"
-          ],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "A review with an empty diff hides the merge row and can be completed without merge permission, while a review with file changes still requires it.",
-          "usage": "--expect=before|after [--focus=hunkless]"
-        }
-      }
-    },
-    "schedules-dialog": {
-      "recipe": null,
-      "cases": {
-        "schedule-dialog-and-settings-cards": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1007-pages.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Schedules new-schedule Dialog saves (POST /api/schedules + SQLite row) with Esc/backdrop/X close paths, and project settings page renders registry Card structure",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; proxy env unset"
-        }
-      }
-    },
-    "search": {
-      "recipe": "features/search.md",
-      "cases": {
-        "search": {
-          "script": ".claude/skills/verify-cairn/scripts/drive.mjs",
-          "args": [
-            "search"
-          ],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "Sidebar search panel: Cmd+K, type the title, the matching task row shows."
-        },
-        "project-line": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-search-project-line.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "current",
-          "purpose": "⌘K search rows show their own project as the second line on the live stack: before /api/search answers (client-side rows), after it, and none while /api/projects is still loading; never the fixture project r3-lifecycle.",
-          "usage": "fresh stack for each run (it seeds two todos and expects exactly two result rows); env VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
         }
       }
     },
@@ -659,57 +139,6 @@
           "status": "current",
           "purpose": "When skill-sources.json registration fails, imported skill is rolled back (new) or left behind (old).",
           "usage": "--expect=old | --expect=new; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
-        },
-        "local-and-github-import": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1170-skill-import.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "github"
-          ],
-          "status": "current",
-          "purpose": "Skill import via localPath and GitHub URL, refresh re-pull, machine manifest digest, audit rows, and SSRF/path/binary rejections"
-        }
-      }
-    },
-    "theme": {
-      "recipe": "features/theme.md",
-      "cases": {
-        "persist": {
-          "script": ".claude/skills/verify-cairn/scripts/drive.mjs",
-          "args": [
-            "theme"
-          ],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "cairn-theme persistence in localStorage, light and dark both survive a reload."
-        },
-        "sealed-tokens-audit": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-953-sealed.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "In dark and light mode, retired CSS rules are absent, selected-row colors and contrast match the tokens, screenshots cover four surfaces, and cross-surface token contrast passes WCAG",
-          "usage": "env VERIFY_RUN_DIR, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "thinking-delta": {
-      "recipe": null,
-      "cases": {
-        "live-thinking-text": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1308-thinking-delta.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "current",
-          "purpose": "thinking_delta activity is accepted, reaches the conversation stream, and the detail page shows the reasoning text once",
-          "usage": "--expect=old|new (default new); env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
         }
       }
     },
@@ -742,6 +171,21 @@
           ],
           "status": "current",
           "purpose": "Team GitHub device sign-in, profile adoption, repo list, refresh rotation and revocation against the in-repo githubAuthFake over loopback HTTP through CAIRN_GITHUB_OAUTH_BASE_URL; a real Chromium leg approves the code on the fake /login/device page."
+        }
+      }
+    },
+    "nsh-native": {
+      "recipe": "features/nsh-native.md",
+      "cases": {
+        "live": {
+          "script": ".claude/skills/verify-cairn/scripts/drive-nsh-live.mjs",
+          "args": [],
+          "needs": [
+            "stack"
+          ],
+          "status": "current",
+          "purpose": "Drives native apps/nsh against the isolated live backend via nsh test --target macos (without --foreground) using testID selectors and captures real AppKit Light-mode screenshots.",
+          "usage": "[-- --target=macos|headless --scheme=light|dark --screens=coordinator,settings]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
         }
       }
     }

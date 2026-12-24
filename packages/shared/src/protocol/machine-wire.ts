@@ -249,10 +249,32 @@ export const machinePresenceActionSchema = z.discriminatedUnion('type', [
 ]);
 export type MachinePresenceAction = z.infer<typeof machinePresenceActionSchema>;
 
+export const runnerUpdatePolicySchema = z.enum(['drain', 'background']);
+export type RunnerUpdatePolicy = z.infer<typeof runnerUpdatePolicySchema>;
+
+export const runnerUpdateRequestBodySchema = z.object({
+  targetVersion: z.string().min(1).max(64).optional(),
+  updatePolicy: runnerUpdatePolicySchema.optional(),
+  keepTerminals: z.boolean().optional(),
+});
+
+export const runnerUpdateAllRequestBodySchema = z.object({
+  machineIds: z.array(recordId).max(64).optional(),
+  maxConcurrency: z.number().int().min(1).max(8).optional(),
+  targetVersion: z.string().min(1).max(64).optional(),
+  updatePolicy: runnerUpdatePolicySchema.optional(),
+  keepTerminals: z.boolean().optional(),
+  stopOnFailure: z.boolean().optional(),
+});
+
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   githubRepos: z.array(z.string().min(3).max(200)).max(GITHUB_PUSH_MAX_REPOS).optional(),
   update: z
-    .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })
+    .object({
+      targetVersion: z.string().min(1).max(64),
+      required: z.boolean().optional(),
+      updatePolicy: runnerUpdatePolicySchema.optional(),
+    })
     .optional(),
   desiredHarnessVersions: desiredHarnessVersionsSchema.optional(),
   syncRevision: z.string().min(1).max(128).optional(),
@@ -595,6 +617,13 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     files: z.array(browserFileChooserFileSchema).max(MAX_BROWSER_FILECHOOSER_FILES).optional(),
   }),
   z.object({ type: z.literal('runtime.update'), runtime: managedUpdateRuntimeSchema }),
+  z.object({
+    type: z.literal('runner.update'),
+    targetVersion: z.string().min(1).max(64),
+    updatePolicy: runnerUpdatePolicySchema.optional(),
+    batchId: z.string().min(1).max(64).optional(),
+    keepTerminals: z.boolean().optional(),
+  }),
   z.object({
     type: z.literal('runtime.check-updates'),
     runtime: managedUpdateRuntimeSchema.optional(),

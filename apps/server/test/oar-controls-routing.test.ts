@@ -9,7 +9,6 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
@@ -17,7 +16,15 @@ import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.j
 import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
-import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  postProject,
+  req,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-controls-routing';
 const SECRET = ['sk', 'test', '8f9a2c1b8d7e6f5a4b3c2d1e'].join('-');
@@ -28,20 +35,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 async function createSession(s: TestServer, token: string, machineId: string) {

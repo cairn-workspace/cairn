@@ -35,6 +35,7 @@ import {
   drainOarSessionFollowups,
   hasPendingQuestionFollowup,
   isDeterministicDispatchError,
+  listFollowupsWaitingTheirTurn,
   markOarFollowupsDeliveredForEpoch,
   recordDeterministicDispatchFailure,
   resumeRelayedFollowupsOnTerminalStatus,
@@ -405,8 +406,14 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         teamId: updated.teamId,
         parentChiefThreadId: updated.parentChiefThreadId,
       });
+    const answersNextMessage =
+      !parkedForQuestion &&
+      updated.kind === 'worker' &&
+      updated.status === 'completed' &&
+      listFollowupsWaitingTheirTurn(ctx.db, updated.id).length > 0;
     if (
       !parkedForQuestion &&
+      !answersNextMessage &&
       updated.kind === 'worker' &&
       row.status !== updated.status &&
       (updated.status === 'completed' || updated.status === 'failed')
@@ -470,6 +477,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       (updated.status === 'completed' || updated.status === 'failed');
     if (
       !parkedForQuestion &&
+      !answersNextMessage &&
       !automationQuiet &&
       !scheduledFailureRecorded &&
       !suppressWatchedTerminalNotification &&
@@ -530,6 +538,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         );
       }
     } else if (
+      !answersNextMessage &&
       updated.kind === 'worker' &&
       (row.status !== updated.status || updated.status === 'active') &&
       todoPhaseForWorkerSessionStatus(updated.status) !== null

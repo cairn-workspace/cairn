@@ -51,14 +51,10 @@ export function soakSection(runs, limit = RECENT_LIMIT) {
       faultKindsCovered: Array.isArray(run.faultKindsCovered) ? run.faultKindsCovered : [],
       findingsCount: findings.length,
       findings,
-      maxTauriIdleRssMb: run.maxTauriIdleRssMb ?? null,
       maxServerRssMb: run.maxServerRssMb ?? null,
       serverRssGrowthRatio: run.serverRssGrowthRatio ?? null,
       orphanCount: typeof run.orphanCount === 'number' ? run.orphanCount : null,
-      blankScreenCount: typeof run.blankScreenCount === 'number' ? run.blankScreenCount : null,
       stuckTaskCount: typeof run.stuckTaskCount === 'number' ? run.stuckTaskCount : null,
-      splitPaneAnomalyCount:
-        typeof run.splitPaneAnomalyCount === 'number' ? run.splitPaneAnomalyCount : null,
       crashCount: typeof run.crashCount === 'number' ? run.crashCount : null,
       issueSync: run.issueSync
         ? {
@@ -100,9 +96,6 @@ export function formatSoakSection(section) {
     .join(' ');
   const latest = section.recent.at(-1);
   const extras = [];
-  if (latest && latest.maxTauriIdleRssMb !== null) {
-    extras.push(`latest max Tauri idle RSS ${latest.maxTauriIdleRssMb.toFixed(1)} MB`);
-  }
   if (latest && latest.serverRssGrowthRatio !== null) {
     const peak =
       latest.maxServerRssMb !== null ? ` (peak ${latest.maxServerRssMb.toFixed(1)} MB)` : '';

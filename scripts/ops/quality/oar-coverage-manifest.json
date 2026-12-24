@@ -51,11 +51,11 @@
     },
     "root-export:runtimeBrandIcon": {
       "status": "exempt",
-      "reason": "Cairn renders runtime marks from the bundled offline icon set in apps/web/src/icons/oar-brands.ts; the web no longer calls the package brands API"
+      "reason": "Cairn renders runtime marks from the bundled offline icon set in apps/nsh/src/ui/harness-icons.ts"
     },
     "root-export:runtimeBrands": {
       "status": "exempt",
-      "reason": "Cairn renders runtime marks from the bundled offline icon set in apps/web/src/icons/oar-brands.ts; the web no longer calls the package brands API"
+      "reason": "Cairn renders runtime marks from the bundled offline icon set in apps/nsh/src/ui/harness-icons.ts"
     },
     "root-export:serveMcpTools": {
       "status": "used"

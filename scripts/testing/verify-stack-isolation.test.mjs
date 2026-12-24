@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -14,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  allocateStackPorts,
+  allocateStackPort,
   assertLiveStack,
   callerRoot,
   refusePortPin,
@@ -50,7 +49,6 @@ function fakeWorktree(name) {
   mkdirSync(skillScripts, { recursive: true });
   mkdirSync(fakeBin, { recursive: true });
   mkdirSync(join(root, 'apps', 'server'), { recursive: true });
-  mkdirSync(join(root, 'apps', 'web', 'node_modules', 'vite', 'bin'), { recursive: true });
   writeFileSync(join(root, 'README.md'), '# fake worktree\n');
   spawnSync('git', ['init', '-q'], { cwd: root });
   spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', 'README.md'], {
@@ -78,7 +76,6 @@ function fakeWorktree(name) {
   cpSync(STACK_RECORD, join(skillScripts, 'stack-record.mjs'));
   cpSync(HC_REAPER, join(skillScripts, 'hc-terminal-reaper.mjs'));
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
-  writeFileSync(join(root, 'apps', 'web', 'package.json'), '{}\n');
 
   writeFileSync(
     join(fakeBin, 'pnpm'),
@@ -97,26 +94,12 @@ server.listen(Number(process.env.PORT), '127.0.0.1');
 `,
     { mode: 0o755 },
   );
-  writeFileSync(
-    join(root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'),
-    `const http = require('node:http');
-const args = process.argv.slice(2);
-const port = Number(args[args.indexOf('--port') + 1]);
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<html><body>fake</body></html>');
-  })
-  .listen(port, '127.0.0.1');
-`,
-  );
-  chmodSync(join(root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'), 0o755);
   return { root, fakeBin, runDir: join(root, '.claude', 'verify-run') };
 }
 
 function launchEnv(worktree, slots) {
   const env = { ...process.env };
-  for (const key of ['VERIFY_PORT', 'VERIFY_WEB_PORT', 'VERIFY_REPO_ROOT', 'VERIFY_RUN_DIR']) {
+  for (const key of ['VERIFY_PORT', 'VERIFY_REPO_ROOT', 'VERIFY_RUN_DIR']) {
     delete env[key];
   }
   return {
@@ -139,13 +122,13 @@ function physical(path) {
   }
 }
 
-function startStack(worktree, slots, extraEnv = {}) {
+function startStack(worktree, slots) {
   const child = spawn(
     process.execPath,
     [join(worktree.root, '.claude', 'skills', 'verify-cairn', 'scripts', 'launch.mjs')],
     {
       cwd: worktree.root,
-      env: { ...launchEnv(worktree, slots), ...extraEnv },
+      env: launchEnv(worktree, slots),
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -196,23 +179,16 @@ function runDoctor(worktree, env) {
   );
 }
 
-test('allocateStackPorts hands two worktrees different free ports', async () => {
-  const first = await allocateStackPorts();
-  const second = await allocateStackPorts();
-  assert.notEqual(first.serverPort, first.webPort);
-  assert.notEqual(second.serverPort, second.webPort);
-  assert.notDeepEqual(first, second);
-  for (const port of [first.serverPort, first.webPort, second.serverPort, second.webPort]) {
+test('allocateStackPort hands two worktrees different free ports', async () => {
+  const [first, second] = await Promise.all([allocateStackPort(), allocateStackPort()]);
+  assert.notEqual(first, second);
+  for (const port of [first, second]) {
     assert.ok(port > 0 && port < 65_536, `not a TCP port: ${port}`);
   }
 });
 
 test('a port pin is refused instead of reaching a default', () => {
   assert.throws(() => refusePortPin({ VERIFY_PORT: '8791' }), /VERIFY_PORT=8791 is no longer read/);
-  assert.throws(
-    () => refusePortPin({ VERIFY_WEB_PORT: '5273' }),
-    /VERIFY_WEB_PORT=5273 is no longer read/,
-  );
   assert.doesNotThrow(() => refusePortPin({ VERIFY_PORT: '' }));
 });
 
@@ -258,7 +234,6 @@ server.listen(0, '127.0.0.1', () => console.log(server.address().port));`,
       stackId: token,
       worktree: physical(worktree.root),
       serverPort: port,
-      webPort: port,
     };
     assert.doesNotThrow(() => assertLiveStack(record, worktree.runDir));
     assert.throws(
@@ -283,7 +258,6 @@ test('two stacks from two worktrees get different ports and a foreign drive fail
 
   try {
     assert.notEqual(firstRecord.serverPort, secondRecord.serverPort);
-    assert.notEqual(firstRecord.webPort, secondRecord.webPort);
     assert.notEqual(firstRecord.stackId, secondRecord.stackId);
     assert.equal(firstRecord.teamId, 'team-1');
     assert.equal(secondRecord.teamId, 'team-1');
@@ -315,34 +289,4 @@ test('two stacks from two worktrees get different ports and a foreign drive fail
   }
   assert.match(firstStack.output, /hc terminals: reaped 0\/0/);
   assert.doesNotMatch(firstStack.output, /hc terminals: reap skipped/);
-});
-
-test('VERIFY_WEB_ROOT serves the web process from a split checkout while the stack stays owned by the server worktree', async () => {
-  const slots = join(sandbox(), 'slots');
-  const serverWorktree = fakeWorktree('split-server');
-  const webWorktree = fakeWorktree('split-web');
-  writeFileSync(
-    join(webWorktree.root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'),
-    `const http = require('node:http');
-const args = process.argv.slice(2);
-const port = Number(args[args.indexOf('--port') + 1]);
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<html><body>split-web-marker</body></html>');
-  })
-  .listen(port, '127.0.0.1');
-`,
-  );
-  const stack = startStack(serverWorktree, slots, { VERIFY_WEB_ROOT: webWorktree.root });
-  try {
-    const record = await waitForRecord(serverWorktree);
-    assert.equal(record.worktree, physical(serverWorktree.root));
-    assert.equal(record.webRoot, physical(webWorktree.root));
-    const html = await fetch(`http://127.0.0.1:${record.webPort}/app`).then((res) => res.text());
-    assert.match(html, /split-web-marker/);
-  } finally {
-    stack.kill('SIGTERM');
-    await new Promise((done) => stack.once('exit', done));
-  }
 });

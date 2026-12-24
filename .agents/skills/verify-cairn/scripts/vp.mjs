@@ -9,14 +9,10 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
-  unlinkSync,
   statSync,
-  writeFileSync,
 } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { chromium } from '@playwright/test';
 import { isRecordingPath, RECORDING_MAX_BYTES } from '../../../../packages/shared/src/records/recording-trigger.ts';
 import { hcBindingSnapshot, reapRecordedStackHcTerminals, spawnedHcTargets } from './hc-terminal-reaper.mjs';
 import {
@@ -70,9 +66,8 @@ const USAGE = `verify-cairn: node .claude/skills/verify-cairn/scripts/vp.mjs <co
                                  names required arguments needs one; arguments after -- replace the
                                  defaults they name (same option before '=', same probe name), the
                                  rest stay; a case that needs the
-                                 stack gets the server and web ports from the stack record in VERIFY_RUN_DIR
-                                  (launch.mjs allocates free ports per worktree); a VERIFY_PORT /
-                                  VERIFY_WEB_PORT pin is refused;
+                                 stack gets the server port from the stack record in VERIFY_RUN_DIR
+                                  (launch.mjs allocates a free port per worktree); a VERIFY_PORT pin is refused;
                                  without VERIFY_EVIDENCE_DIR the case writes to a new
                                  .claude/verify-evidence/<time>-<feature>-<case>/ in the main checkout,
                                  created once doctor passes (a probe with its own output option gets
@@ -81,12 +76,6 @@ const USAGE = `verify-cairn: node .claude/skills/verify-cairn/scripts/vp.mjs <co
                                  inside docs/verify (VERIFY_EVIDENCE_DIR, or the output option's
                                  directory) is refused before anything runs, also with --dry-run;
                                  --dry-run prints what would run
-  capture <path> [--name <label>] [--wait <ms>] [--video]
-                                 screenshot a live route, record console errors and failed requests
-                                 --video records navigation and the wait interval as WebM (max 5 MiB)
-                                 (exit 0 when the page loaded; errors are recorded, not judged;
-                                 with VERIFY_EVIDENCE_DIR set it writes into a new capture-<label>/,
-                                 refused when that directory is inside docs/verify)
   archive <ticket> [--from <dir>]... [--latest <n>]
                                  copy evidence into docs/verify/<ticket>/<dir>/ (never overwrites);
                                  the source is --from, else VERIFY_EVIDENCE_DIR, else --latest <n>
@@ -277,7 +266,7 @@ async function driveCommand(argv) {
   if (up !== undefined) {
     fail(
       `${feature}/${name} starts and stops its own stack in ${RUN_DIR}, where a stack is up ` +
-        `(server ${up.serverPort}, web ${up.webPort}); stop it with vp.mjs cleanup first.`,
+        `(server ${up.serverPort}); stop it with vp.mjs cleanup first.`,
     );
   }
 
@@ -357,7 +346,7 @@ async function driveCommand(argv) {
     if (given !== undefined) console.log(`    evidence ${given} (given with ${evidence.flag})`);
     if (planned !== undefined) console.log(`    ${envName}=${planned}`);
     if (stack !== undefined) {
-      console.log(`    stack ${stack.serverPort}/${stack.webPort} from ${stack.runDir}`);
+      console.log(`    stack ${stack.serverPort} from ${stack.runDir}`);
     }
     console.log(`    VERIFY_RUN_DIR=${process.env.VERIFY_RUN_DIR ?? ''}`);
     return 0;
@@ -430,85 +419,6 @@ async function driveCommand(argv) {
     }
   }
   return status;
-}
-
-async function captureCommand(argv) {
-  const videoRequested = takeFlag(argv, '--video');
-  const label = takeOption(argv, '--name')[0] ?? 'page';
-  const waitText = takeOption(argv, '--wait')[0] ?? '1500';
-  if (!/^[0-9]+$/.test(waitText)) fail('--wait needs a whole number of milliseconds');
-  const waitMs = Number(waitText);
-  const path = argv[0];
-  if (path === undefined || !path.startsWith('/')) fail('usage: vp.mjs capture </app/route> [--name <label>] [--wait <ms>]');
-  if (!/^[A-Za-z0-9-]+$/.test(label)) fail('--name must be letters, digits and dashes');
-  if (process.env.VERIFY_EVIDENCE_DIR) refuseCommitted(process.env.VERIFY_EVIDENCE_DIR, `VERIFY_EVIDENCE_DIR=${process.env.VERIFY_EVIDENCE_DIR}`);
-  const stack = readStack();
-  if (stack === undefined) fail('vp: no stack coordinates, run `vp.mjs launch` first', 1);
-  const { webPort } = stack;
-  const url = `http://127.0.0.1:${webPort}${path}`;
-
-  const envDir = process.env.VERIFY_EVIDENCE_DIR;
-  const dir = freshDir(envDir ? join(envDir, `capture-${label}`) : join(EVIDENCE_ROOT, `${localStamp()}-capture-${label}`));
-
-  const consoleErrors = [];
-  const failedRequests = [];
-  let navigation = 'ok';
-  let screenshot = `${label}.png`;
-  let title = '';
-
-  let browser;
-  let context;
-  let recording = null;
-  try {
-    browser = await chromium.launch();
-    context = await browser.newContext({
-      viewport: { width: 1440, height: 732 }, colorScheme: 'dark',
-      ...(videoRequested ? { recordVideo: { dir, size: { width: 1440, height: 732 } } } : {}),
-    });
-    const page = await context.newPage();
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
-    });
-    page.on('requestfailed', (req) => failedRequests.push({ url: req.url(), error: req.failure()?.errorText ?? 'failed' }));
-    page.on('response', (res) => {
-      if (res.status() >= 400) failedRequests.push({ url: res.url(), status: res.status() });
-    });
-    try {
-      await page.goto(url, { waitUntil: 'networkidle', timeout: 30_000 });
-      await page.waitForTimeout(waitMs);
-    } catch (err) {
-      navigation = firstLine(err);
-    }
-    await page.screenshot({ path: join(dir, screenshot) });
-    title = await page.title().catch(() => '');
-    const video = page.video();
-    await context.close();
-    if (videoRequested) {
-      if (video === null) throw new Error('recording was not created');
-      const videoPath = await video.path();
-      const size = statSync(videoPath).size;
-      if (size === 0 || size > RECORDING_MAX_BYTES) {
-        unlinkSync(videoPath);
-        throw new Error('recording must be nonempty and at most 5 MiB; reduce --wait');
-      }
-      recording = `${label}.webm`;
-      renameSync(videoPath, join(dir, recording));
-    }
-  } catch (err) {
-
-    if (navigation === 'ok') navigation = firstLine(err);
-    screenshot = null;
-  } finally {
-    await context?.close();
-    await browser?.close();
-  }
-
-  const result = { url, title, navigation, screenshot, ...(videoRequested ? { recording } : {}), consoleErrors, failedRequests };
-  writeFileSync(join(dir, 'result.json'), `${JSON.stringify(result, null, 2)}\n`);
-  console.log(`vp: captured ${url}`);
-  console.log(`    navigation ${navigation}, ${consoleErrors.length} console error(s), ${failedRequests.length} failed request(s)`);
-  console.log(`    evidence ${dir}`);
-  return navigation === 'ok' ? 0 : 1;
 }
 
 function newestEvidenceDirs(count) {
@@ -627,9 +537,6 @@ switch (command) {
     break;
   case 'drive':
     code = await driveCommand(argv);
-    break;
-  case 'capture':
-    code = await captureCommand(argv);
     break;
   case 'archive':
     code = archiveCommand(argv);

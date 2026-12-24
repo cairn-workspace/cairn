@@ -1,5 +1,9 @@
 import { isLoopbackHost } from './loopback.js';
 
+export const CAIRN_MDNS_TYPE = 'cairn';
+export const CAIRN_MDNS_PROTOCOL = 'tcp' as const;
+export const CAIRN_MDNS_FQDN_TYPE = '_cairn._tcp.local.';
+
 export interface DiscoveredLanHost {
   instanceId: string;
   hostName: string;
@@ -134,4 +138,31 @@ export function parseDiscoveredLanHost(service: MdnsServiceLike): DiscoveredLanH
     version,
     source: 'lan',
   };
+}
+
+export function deduplicateLanHosts(
+  hosts: readonly DiscoveredLanHost[],
+  options?: {
+    selfInstanceId?: string | null;
+    excludeInstanceIds?: Iterable<string>;
+  },
+): DiscoveredLanHost[] {
+  const excluded = new Set<string>(options?.excludeInstanceIds ?? []);
+  if (options?.selfInstanceId) excluded.add(options.selfInstanceId);
+
+  const byId = new Map<string, DiscoveredLanHost>();
+  for (const host of hosts) {
+    if (!host.instanceId || excluded.has(host.instanceId)) continue;
+    const existing = byId.get(host.instanceId);
+    if (!existing) {
+      byId.set(host.instanceId, host);
+      continue;
+    }
+    const existingIsV4 = parseIpv4(existing.address) !== null;
+    const candidateIsV4 = parseIpv4(host.address) !== null;
+    if (!existingIsV4 && candidateIsV4) {
+      byId.set(host.instanceId, host);
+    }
+  }
+  return Array.from(byId.values());
 }

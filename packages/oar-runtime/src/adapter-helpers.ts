@@ -16,6 +16,7 @@ import {
   runtimeInputIdForClientMessage,
   VERIFIER_DISALLOWED_TOOLS,
 } from './adapter-control.js';
+import { cutIn } from './cut-in.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import type {
   OarBufferedRecord,
@@ -34,9 +35,6 @@ import {
 } from './record-pump.js';
 import {
   type AvailableInstallation,
-  type DeliverMergeInput,
-  type DeliverMergeResult,
-  type DeliverOptions,
   type InputImage,
   type InstallationSnapshot,
   type McpStartupStatus,
@@ -340,32 +338,6 @@ export function classifyOarSessionError(error: unknown): OarSessionErrorClassifi
   };
 }
 
-export const DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS = 5_000;
-
-export function mergeDeliveredInputs(inputs: readonly DeliverMergeInput[]): DeliverMergeResult {
-  const combinedText = inputs.map((item) => item.input).join('\n\n');
-  const images = inputs.flatMap((item) => item.images ?? []);
-  return {
-    input: combinedText,
-    ...(images.length > 0 ? { images } : {}),
-  };
-}
-
-export function buildInterruptDeliverOptions(args?: {
-  readonly inputId?: string;
-  readonly images?: readonly InputImage[];
-  readonly maxWaitMs?: number;
-  readonly merge?: (inputs: readonly DeliverMergeInput[]) => DeliverMergeResult;
-}): DeliverOptions {
-  return {
-    when: 'interrupt',
-    maxWaitMs: args?.maxWaitMs ?? DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS,
-    merge: args?.merge ?? mergeDeliveredInputs,
-    ...(args?.inputId !== undefined ? { inputId: args.inputId } : {}),
-    ...(args?.images !== undefined && args.images.length > 0 ? { images: args.images } : {}),
-  };
-}
-
 export type OarSessionForkResult =
   | {
       readonly ok: true;
@@ -583,17 +555,10 @@ export async function forwardOarWorkerInputs(args: {
       input.clientMessageId !== undefined
         ? runtimeInputIdForClientMessage(input.clientMessageId)
         : undefined;
-    const deliverOptions: DeliverOptions =
-      input.interrupt === true
-        ? buildInterruptDeliverOptions({
-            ...(deliverInputId !== undefined ? { inputId: deliverInputId } : {}),
-            ...(inputImages !== undefined ? { images: inputImages } : {}),
-            ...(input.maxWaitMs !== undefined ? { maxWaitMs: input.maxWaitMs } : {}),
-          })
-        : {
-            ...(deliverInputId !== undefined ? { inputId: deliverInputId } : {}),
-            ...(inputImages !== undefined ? { images: inputImages } : {}),
-          };
+    const deliverOptions = {
+      ...(deliverInputId !== undefined ? { inputId: deliverInputId } : {}),
+      ...(inputImages !== undefined ? { images: inputImages } : {}),
+    };
     const isInterrupt = input.interrupt === true;
     if (isInterrupt) args.onBeginInterruptDeliver?.();
     let deliveredResult:
@@ -601,7 +566,12 @@ export async function forwardOarWorkerInputs(args: {
       | undefined;
     try {
       deliveredResult = await raceTerminal(
-        args.session.deliver(input.text, deliverOptions),
+        isInterrupt
+          ? cutIn(args.session, input.text, {
+              ...deliverOptions,
+              ...(input.maxWaitMs !== undefined ? { maxWaitMs: input.maxWaitMs } : {}),
+            })
+          : args.session.deliver(input.text, deliverOptions),
         args.terminalSeen,
       );
     } catch (error) {

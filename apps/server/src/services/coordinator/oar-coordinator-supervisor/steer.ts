@@ -270,7 +270,17 @@ export async function stopTurn(
   return { delegated: true };
 }
 
-/** Deliver pending steer inputs into the currently running OAR Coordinator turn. */
+function cutsIn(state: SupervisorState, ownerIds: readonly string[]): boolean {
+  if (ownerIds.length === 0) return false;
+  return (
+    state.deps.db
+      .select({ id: chiefMessage.id })
+      .from(chiefMessage)
+      .where(and(inArray(chiefMessage.id, [...ownerIds]), eq(chiefMessage.delivery, 'interrupt')))
+      .limit(1)
+      .get() !== undefined
+  );
+}
 
 export async function deliverPendingSteers(
   state: SupervisorState,
@@ -308,101 +318,103 @@ export async function deliverPendingSteers(
         .get();
       if (current?.state !== 'pending') continue;
       managed.inFlight?.beginInterruptDelivery?.();
-      let landed: 'prompted' | 'queued' | 'steered' | 'rejected' = 'rejected';
-      let deliveredRejected = false;
       try {
-        const result = await managed.live.deliver(
-          row.content,
-          buildInterruptDeliverOptions({
-            inputId: runtimeInputIdForClientMessage(row.id),
-          }),
-        );
-        landed = result.landed;
-        deliveredRejected = result.landed === 'rejected';
-      } finally {
-        managed.inFlight?.endInterruptDelivery?.({
-          landed,
-          promptText: row.content,
-        });
-      }
-      if (deliveredRejected) continue;
-      try {
-        consumeCoordinatorInput(state.deps.db, inputRequestId(row));
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 409) continue;
-        throw error;
-      }
-      steered = true;
-      if (!stillRunning()) break;
-      const ownerIds = row.ownerMessageIds ?? [];
-      if (ownerIds.length > 0) {
-        managed.inFlight?.unsuppressStream?.();
-        const merged = new Set(managed.turnOwnerMessageIdsRef.current);
-        for (const id of ownerIds) merged.add(id);
-        managed.turnOwnerMessageIdsRef.current = [...merged];
-      }
-      const earliestOwner =
-        ownerIds.length > 0
-          ? state.deps.db
-              .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
-              .from(chiefMessage)
-              .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
-              .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
-              .get()
-          : undefined;
-      const earliestOwnerAt = earliestOwner?.createdAt ?? row.createdAt;
-      const priorRow =
-        ownerIds.length > 0
-          ? state.deps.db
-              .select({ createdAt: chiefMessage.createdAt })
-              .from(chiefMessage)
-              .where(
-                and(
-                  eq(chiefMessage.threadId, threadId),
-                  notInArray(chiefMessage.id, ownerIds),
-                  lt(chiefMessage.createdAt, earliestOwnerAt + 1),
-                ),
-              )
-              .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
-              .limit(1)
-              .get()
-          : undefined;
-      const priorAt = priorRow?.createdAt;
-      const priorSealedAt = managed.inFlight?.maxSealedAt?.() ?? null;
-      const baseSealAt =
-        priorAt !== undefined
-          ? Math.max(priorAt, earliestOwnerAt - 1)
-          : Math.max(1, earliestOwnerAt - 1);
-      const sealAt = priorSealedAt !== null ? Math.max(baseSealAt, priorSealedAt) : baseSealAt;
-      const bumpedOwners = ownerIds.length > 0 && sealAt >= earliestOwnerAt;
-      if (bumpedOwners) {
-        const bumpedAt = sealAt + 1;
-        state.deps.db
-          .update(chiefMessage)
-          .set({ createdAt: bumpedAt })
-          .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
-          .run();
-        managed.inFlight?.noteMinNextCreatedAt?.(bumpedAt + 1);
-      }
-      const sealedNow = managed.inFlight?.sealPreSteerText?.(sealAt, row.id) === true;
-      if (bumpedOwners && !sealedNow) {
-        const updatedOwners = state.deps.db
-          .select({
-            id: chiefMessage.id,
-            role: chiefMessage.role,
-            content: chiefMessage.content,
-            createdAt: chiefMessage.createdAt,
-            projectId: chiefMessage.projectId,
-            clientMessageId: chiefMessage.clientMessageId,
-            origin: chiefMessage.origin,
-          })
-          .from(chiefMessage)
-          .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
-          .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
-          .all();
-        for (const ownerRow of updatedOwners) {
-          state.deps.convHub?.publishMessage(threadId, ownerRow);
+        let landed: 'prompted' | 'queued' | 'steered' | 'rejected' = 'rejected';
+        let deliveredRejected = false;
+        try {
+          const input = { inputId: runtimeInputIdForClientMessage(row.id) };
+          const result = cutsIn(state, row.ownerMessageIds ?? [])
+            ? await managed.live.cutIn(row.content, input)
+            : await managed.live.deliver(row.content, buildInterruptDeliverOptions(input));
+          landed = result.landed;
+          deliveredRejected = result.landed === 'rejected';
+        } finally {
+          managed.inFlight?.endInterruptDelivery?.({
+            landed,
+            promptText: row.content,
+          });
         }
+        if (deliveredRejected) continue;
+        try {
+          consumeCoordinatorInput(state.deps.db, inputRequestId(row));
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) continue;
+          throw error;
+        }
+        steered = true;
+        if (!stillRunning()) break;
+        const ownerIds = row.ownerMessageIds ?? [];
+        if (ownerIds.length > 0) {
+          managed.inFlight?.unsuppressStream?.();
+          const merged = new Set(managed.turnOwnerMessageIdsRef.current);
+          for (const id of ownerIds) merged.add(id);
+          managed.turnOwnerMessageIdsRef.current = [...merged];
+        }
+        const earliestOwner =
+          ownerIds.length > 0
+            ? state.deps.db
+                .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
+                .from(chiefMessage)
+                .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
+                .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+                .get()
+            : undefined;
+        const earliestOwnerAt = earliestOwner?.createdAt ?? row.createdAt;
+        const priorRow =
+          ownerIds.length > 0
+            ? state.deps.db
+                .select({ createdAt: chiefMessage.createdAt })
+                .from(chiefMessage)
+                .where(
+                  and(
+                    eq(chiefMessage.threadId, threadId),
+                    notInArray(chiefMessage.id, ownerIds),
+                    lt(chiefMessage.createdAt, earliestOwnerAt + 1),
+                  ),
+                )
+                .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+                .limit(1)
+                .get()
+            : undefined;
+        const priorAt = priorRow?.createdAt;
+        const priorSealedAt = managed.inFlight?.maxSealedAt?.() ?? null;
+        const baseSealAt =
+          priorAt !== undefined
+            ? Math.max(priorAt, earliestOwnerAt - 1)
+            : Math.max(1, earliestOwnerAt - 1);
+        const sealAt = priorSealedAt !== null ? Math.max(baseSealAt, priorSealedAt) : baseSealAt;
+        const bumpedOwners = ownerIds.length > 0 && sealAt >= earliestOwnerAt;
+        if (bumpedOwners) {
+          const bumpedAt = sealAt + 1;
+          state.deps.db
+            .update(chiefMessage)
+            .set({ createdAt: bumpedAt })
+            .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
+            .run();
+          managed.inFlight?.noteMinNextCreatedAt?.(bumpedAt + 1);
+        }
+        const sealedNow = managed.inFlight?.sealPreSteerText?.(sealAt, row.id) === true;
+        if (bumpedOwners && !sealedNow) {
+          const updatedOwners = state.deps.db
+            .select({
+              id: chiefMessage.id,
+              role: chiefMessage.role,
+              content: chiefMessage.content,
+              createdAt: chiefMessage.createdAt,
+              projectId: chiefMessage.projectId,
+              clientMessageId: chiefMessage.clientMessageId,
+              origin: chiefMessage.origin,
+            })
+            .from(chiefMessage)
+            .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
+            .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+            .all();
+          for (const ownerRow of updatedOwners) {
+            state.deps.convHub?.publishMessage(threadId, ownerRow);
+          }
+        }
+      } finally {
+        managed.inFlight?.replayHeldSinceCut?.();
       }
     }
     if (steered) {

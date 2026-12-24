@@ -35,7 +35,9 @@ import {
 import {
   cancelPendingOarSessionFollowups,
   dispatchOarWorker,
+  listFollowupsWaitingTheirTurn,
   relayOarWorkerInput,
+  withdrawQueuedFollowup,
 } from '../../services/oar/oar-worker-dispatch.js';
 import {
   oarHandoffDepsOf,
@@ -86,6 +88,17 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
       const sessionId = c.req.param('id');
       const body = parseWith(oarWorkerInputRequestSchema, await jsonBody(c), 'body');
       return c.json(await relayOarWorkerInput(oarWorkerDispatchOf(ctx), sessionId, body));
+    })
+
+    .delete('/api/oar/sessions/:id/input/:clientMessageId', (c) => {
+      const sessionId = c.req.param('id');
+      const row = sessionRow(ctx, sessionId);
+      if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+      if (!withdrawQueuedFollowup(ctx.db, sessionId, c.req.param('clientMessageId'))) {
+        throw new HttpError(409, 'The task has already received this message.');
+      }
+      ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+      return c.json({ ok: true });
     })
 
     .post('/api/oar/sessions/:id/ship', async (c) => {
@@ -199,7 +212,14 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
       return c.json(
         streamCreateSessionResponseSchema.parse({
-          session: withOarSessionAccount(oarStreamStoreOf(ctx), row),
+          session: {
+            ...withOarSessionAccount(oarStreamStoreOf(ctx), row),
+            queuedInputs: listFollowupsWaitingTheirTurn(ctx.db, sessionId).map((waiting) => ({
+              clientMessageId: waiting.clientMessageId,
+              text: waiting.text,
+              at: waiting.createdAt,
+            })),
+          },
         }),
       );
     })

@@ -25,7 +25,6 @@ import {
   ruleRow,
   servingProviders,
   storedRuleRow,
-  subscriptionModelUsable,
   type TeamRoutingSnapshot,
 } from './routing-defaults.js';
 import { defaultWorkPolicy, storedWorkPolicy, type WorkPolicyValues } from './routing-migration.js';
@@ -45,7 +44,6 @@ export {
   keylessEndpoint,
   listRoutingSettings,
   resolveRuleProvider,
-  subscriptionModelUsable,
   type TeamRoutingSnapshot,
   upsertRoutingRule,
   upsertWorkPolicy,
@@ -209,19 +207,6 @@ export function coordinatorRuleRow(
   return (
     ruleRow(db, teamId, 'coordinator', snapshot) ?? defaultCoordinatorRule(db, teamId, snapshot)
   );
-}
-
-export function coordinatorRuleFor(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-  projectId: string | null,
-  threadId: string | null = null,
-  snapshot?: TeamRoutingSnapshot,
-): RoutingRuleRow | null {
-  const route = coordinatorRuleRow(db, teamId, snapshot);
-  return route === null
-    ? null
-    : withProjectCoordinatorModel(db, route, projectId, threadId, snapshot);
 }
 
 export function coordinatorProfile(

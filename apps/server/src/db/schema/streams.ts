@@ -94,6 +94,14 @@ export const streamCheckpoint = sqliteTable(
   ],
 );
 
+export const PENDING_FOLLOWUP_STATES = [
+  'queued_offline',
+  'queued_turn',
+  'relayed',
+  'resuming',
+] as const;
+export type FollowupState = (typeof PENDING_FOLLOWUP_STATES)[number] | 'delivered';
+
 export const oarSessionFollowup = sqliteTable(
   'oar_session_followup',
   {
@@ -103,7 +111,7 @@ export const oarSessionFollowup = sqliteTable(
     machineId: text('machine_id').notNull(),
     clientMessageId: text('client_message_id').notNull(),
     text: text('text').notNull(),
-    state: text('state').$type<'queued_offline' | 'relayed' | 'resuming' | 'delivered'>().notNull(),
+    state: text('state').$type<FollowupState>().notNull(),
     targetEpoch: integer('target_epoch'),
     userRecordEmitted: integer('user_record_emitted').notNull().default(0),
     failureStreak: integer('failure_streak').notNull().default(0),
