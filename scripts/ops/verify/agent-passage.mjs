@@ -48,6 +48,8 @@ const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
 const DEPLOY_POLL_MS = 60_000;
+const DEPLOY_RECORD_SETTLE_POLL_MS = 3_000;
+const DEPLOY_RECORD_SETTLE_WINDOW_MS = 30_000;
 export const RUNNER_SELF_UPDATE_WINDOW_MS = 45 * 60_000;
 export const RUNNER_RECLAIM_FAILURE_LIMIT = 20;
 const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
@@ -1606,6 +1608,27 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
   };
 }
 
+function isOnlyDeployRecordLag(report) {
+  if (report.ok) return false;
+  const failed = report.checks.filter((c) => !c.ok);
+  return failed.length === 1 && failed[0].id === 'deploy-record-match';
+}
+
+async function runHealthWithDeployRecordSettle(client, opts, deps = {}) {
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+  let report = await runHealth(client, opts, { now });
+  if (client.target !== 'prod' || !isOnlyDeployRecordLag(report)) return report;
+  const deadline = now() + DEPLOY_RECORD_SETTLE_WINDOW_MS;
+  while (now() < deadline && isOnlyDeployRecordLag(report)) {
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    await sleep(Math.min(DEPLOY_RECORD_SETTLE_POLL_MS, remaining));
+    report = await runHealth(client, opts, { now });
+  }
+  return report;
+}
+
 async function waitForDeploy(client, opts, deps = {}) {
   if (!opts.expectSha) throw new Error('--wait-deploy needs --expect-sha <sha>');
   const now = deps.now ?? Date.now;
@@ -2272,7 +2295,7 @@ export async function runCli(argv, deps = {}) {
       case 'health':
         rawReport = opts.waitDeploy
           ? await waitForDeploy(client, opts, deps)
-          : await runHealth(client, opts);
+          : await runHealthWithDeployRecordSettle(client, opts, deps);
         break;
       case 'coordinator-task':
         rawReport = await runCoordinatorTask(client, opts);
