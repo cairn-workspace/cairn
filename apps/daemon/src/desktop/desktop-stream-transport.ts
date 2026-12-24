@@ -22,6 +22,7 @@ import {
   type WarmDesktopStreamPool,
   type WarmVncEntry,
 } from './desktop-stream-types.js';
+import { negotiateMacScreenCapture } from './mac-screen-capture.js';
 import { loadMacUnlockCredentials } from './mac-vnc-credentials.js';
 import {
   connectMacVncStream,
@@ -352,15 +353,23 @@ export async function connectDesktopScreen(
       explicitArdUsername !== undefined && explicitArdUsername !== ''
         ? explicitArdUsername
         : unlockCreds?.username;
-    const openSocket = deps.openSocket;
-    return await connectMacVncStream({
-      host: deps.macVncHost ?? MAC_SCREEN_SHARING_HOST,
-      port: deps.macVncPort ?? MAC_SCREEN_SHARING_PORT,
-      ...(password !== undefined ? { password } : {}),
-      ...(ardUsername !== undefined && ardUsername !== '' ? { ardUsername } : {}),
-      signal: request.signal,
-      ...(openSocket !== undefined ? { openSocket: (targetPort) => openSocket(targetPort) } : {}),
+    const streamMode = negotiateMacScreenCapture({
+      platform,
+      screencapturekitAvailable: false,
+      screenRecordingGranted: true,
+      viewerSupportsWebCodecs: false,
     });
+    const openSocket = deps.openSocket;
+    if (streamMode.pictureBackend === 'vnc') {
+      return await connectMacVncStream({
+        host: deps.macVncHost ?? MAC_SCREEN_SHARING_HOST,
+        port: deps.macVncPort ?? MAC_SCREEN_SHARING_PORT,
+        ...(password !== undefined ? { password } : {}),
+        ...(ardUsername !== undefined && ardUsername !== '' ? { ardUsername } : {}),
+        signal: request.signal,
+        ...(openSocket !== undefined ? { openSocket: (targetPort) => openSocket(targetPort) } : {}),
+      });
+    }
   }
 
   throw new Error(`the desktop stream is unavailable on ${platform}`);
