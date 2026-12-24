@@ -40,7 +40,6 @@ export interface SidecarPaths {
   readonly nodeBin: string;
   readonly serverDir: string;
   readonly serverEntry: string;
-  readonly webDir: string;
   readonly runnerDir: string;
   readonly runnerEntry: string;
   readonly otelEnvFile: string | null;
@@ -149,7 +148,6 @@ export interface SidecarLifecycleOptions {
   readonly fallbackNodeBin?: string;
   readonly serverEntry?: string;
   readonly runnerEntry?: string;
-  readonly webDir?: string;
   readonly adapters?: SidecarAdapters;
   readonly healthMaxAttempts?: number;
   readonly healthIntervalMs?: number;
@@ -216,7 +214,6 @@ export function resolveSidecarPaths(options: {
   readonly fallbackNodeBin?: string;
   readonly serverEntry?: string;
   readonly runnerEntry?: string;
-  readonly webDir?: string;
 }): SidecarPaths {
   const platform = resolvePlatform(options.platform);
   const pathLib = pathLibForPlatform(platform);
@@ -235,7 +232,6 @@ export function resolveSidecarPaths(options: {
   const serverDir = options.serverEntry
     ? pathLib.dirname(pathLib.dirname(options.serverEntry))
     : pathLib.join(options.resourcesRoot, 'server');
-  const webDir = options.webDir ?? pathLib.join(serverDir, 'web');
   const runnerEntry =
     options.runnerEntry ?? pathLib.join(options.resourcesRoot, 'runner', 'dist', 'cli.mjs');
   const runnerDir = options.runnerEntry
@@ -250,7 +246,6 @@ export function resolveSidecarPaths(options: {
     nodeBin,
     serverDir,
     serverEntry,
-    webDir,
     runnerDir,
     runnerEntry,
     otelEnvFile,
@@ -845,7 +840,6 @@ export function createSidecarLifecycleManager(
         fallbackNodeBin: options.fallbackNodeBin,
         serverEntry: options.serverEntry,
         runnerEntry: options.runnerEntry,
-        webDir: options.webDir,
       });
       const port = await adapters.process.allocateLoopbackPort();
       const localOrigin = `http://127.0.0.1:${port}`;
@@ -854,7 +848,6 @@ export function createSidecarLifecycleManager(
         PORT: String(port),
         [ENV_VARS.home]: paths.homeDir,
         [ENV_VARS.auth]: 'off',
-        [ENV_VARS.webDir]: paths.webDir,
         CAIRN_DESKTOP_BUNDLED: '1',
         [ENV_VARS.parentPid]: String(adapters.process.currentPid()),
       };
@@ -921,7 +914,6 @@ export function createSidecarLifecycleManager(
       fallbackNodeBin: options.fallbackNodeBin,
       serverEntry: options.serverEntry,
       runnerEntry: options.runnerEntry,
-      webDir: options.webDir,
     });
     const home =
       subdir === null ? paths.homeDir : pathLibForPlatform(platform).join(paths.homeDir, subdir);

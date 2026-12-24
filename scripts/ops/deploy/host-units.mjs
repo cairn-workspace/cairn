@@ -23,8 +23,6 @@ export const EVAL_UNITS = [
   'cairn-agent-soak.timer',
   'cairn-code-exam-harvest-weekly.service',
   'cairn-code-exam-harvest-weekly.timer',
-  'cairn-desktop-idle.service',
-  'cairn-desktop-idle.timer',
   'cairn-self-use-checkout.service',
   'cairn-self-use-scorecard.service',
   'cairn-self-use-scorecard.timer',

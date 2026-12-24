@@ -294,7 +294,6 @@ export function createDesktopHostController(
     platform,
     serverEntry: paths.serverEntry,
     runnerEntry: paths.runnerEntry,
-    ...(paths.webDir !== undefined ? { webDir: paths.webDir } : {}),
     ...(options.localOnly ? { soleOwnerWaitMs: PREVIOUS_APP_EXIT_MS } : {}),
     adapters,
   });

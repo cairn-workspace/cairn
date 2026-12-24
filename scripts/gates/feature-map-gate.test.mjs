@@ -14,14 +14,6 @@ function makeTempRepo() {
     fs.writeFileSync(abs, content, 'utf8');
   };
   write(
-    'apps/web/src/App.tsx',
-    `const PAGE_ROUTES = [{ path: '/app' }, { path: '/app/resources/providers' }, { path: '/tray' }];\n`,
-  );
-  write(
-    'apps/web/src/coordinator/sample-panel.tsx',
-    `export const Panel = () => <div data-testid="chief-panel" />;\n`,
-  );
-  write(
     'apps/server/src/routes-sample.ts',
     `app.get('/api/health', () => {});\napp.post('/api/teams/:teamId/tasks', () => {});\n`,
   );
@@ -37,14 +29,10 @@ function makeTempRepo() {
     'packages/shared/src/records/stream.ts',
     `export const harnessRuntimeSchema = z.enum(['pi', 'claude-code', 'codex']);\n`,
   );
-  write(
-    '.claude/skills/verify-cairn/packaged-journeys.json',
-    JSON.stringify({ journeys: { 'j-core': { features: ['threads', 'providers'] } } }),
-  );
   return dir;
 }
 
-test('generates a complete feature map from the real repo covering routes, tools, runtimes, and journeys', () => {
+test('generates a complete feature map from the real repo covering routes, tools and runtimes', () => {
   const map = generateFeatureMap(process.cwd());
   assert.ok(map.stats.apiRoutes > 20);
   assert.ok(map.stats.coordinatorTools > 5);
@@ -85,16 +73,16 @@ test('maps verified server test anchors without feature-map drift', () => {
   assert.deepEqual(strict.uncovered, []);
 });
 
-test('gate needs no committed map: a lane adding a spec file passes with no map edit', () => {
+test('gate needs no committed map: a lane adding a test file passes with no map edit', () => {
   const dir = makeTempRepo();
   try {
     const mapErrors = (result) => result.errors.filter((e) => /feature map|drift/i.test(e));
     assert.deepEqual(mapErrors(evaluateFeatureMap(dir)), []);
 
-    fs.mkdirSync(path.join(dir, 'apps/web/e2e'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'apps/server/test'), { recursive: true });
     fs.writeFileSync(
-      path.join(dir, 'apps/web/e2e/brand-new.spec.ts'),
-      `import { test } from '@playwright/test';\ntest('x', async () => {});\n`,
+      path.join(dir, 'apps/server/test/brand-new.test.ts'),
+      `import { test } from 'vitest';\ntest('x', async () => {});\n`,
       'utf8',
     );
     assert.deepEqual(mapErrors(evaluateFeatureMap(dir)), []);

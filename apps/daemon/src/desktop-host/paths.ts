@@ -12,7 +12,6 @@ export interface DesktopHostPaths {
   readonly serverDir: string;
   readonly runnerEntry: string;
   readonly runnerDir: string;
-  readonly webDir: string | undefined;
 }
 
 export function resolveDesktopAppDataDir(
@@ -38,7 +37,6 @@ export function resolveDesktopHostPaths(options?: {
   readonly repoRoot?: string;
   readonly serverEntry?: string;
   readonly runnerEntry?: string;
-  readonly webDir?: string;
 }): DesktopHostPaths {
   const env = options?.env ?? process.env;
   const platform = options?.platform ?? process.platform;
@@ -56,7 +54,6 @@ export function resolveDesktopHostPaths(options?: {
     join(repoRoot, 'apps', 'daemon', 'src', 'cli.ts');
   const serverDir = dirname(dirname(serverEntry));
   const runnerDir = dirname(dirname(runnerEntry));
-  const webDir = options?.webDir ?? (env.CAIRN_WEB_DIR?.trim() || join(serverDir, 'web'));
 
   return {
     appDataDir,
@@ -68,6 +65,5 @@ export function resolveDesktopHostPaths(options?: {
     serverDir,
     runnerEntry,
     runnerDir,
-    webDir,
   };
 }
