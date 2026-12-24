@@ -186,10 +186,10 @@ function Subscriptions(props: { window: LoginSheetWindow; onStart: () => void })
         </Each>
       </View>
       <If when={!anyReady()}>
-        <Text class="text-[11.5px] text-muted-foreground">没有在线的执行机可以登录账号，先在执行机安装并启动 Runner</Text>
+        <Text class="text-[11.5px] text-muted-foreground">没有在线的电脑可以登录账号，请先添加一台电脑</Text>
       </If>
       <If when={anyReady()}>
-        <Text class="text-[11.5px] text-muted-foreground">灰显的服务商需先在在线执行机安装对应 CLI 后即可登录</Text>
+        <Text class="text-[11.5px] text-muted-foreground">灰显的服务商：先在在线的电脑上安装对应的 CLI，再来登录</Text>
       </If>
     </>
   );
@@ -426,7 +426,7 @@ function probeProblem(preset: LocalPreset, address: string, probe: LocalProbe): 
 
 function whereTasksRun(): string | null {
   const others = (bootstrapData()?.machines ?? []).filter((m) => m.id !== selfMachineId()).map(deviceName);
-  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台机器` : "", "上执行");
+  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台电脑` : "", "上执行");
   return hostConfig()?.source === "this-computer" ? null : "主对话在 Cairn 服务器上执行";
 }
 

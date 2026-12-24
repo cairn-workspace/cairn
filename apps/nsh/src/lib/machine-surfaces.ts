@@ -10,7 +10,7 @@ export interface MachineSurface {
 }
 
 const DESKTOP_REASONS: Record<string, string> = {
-  "unsupported-platform": "这台机器不支持",
+  "unsupported-platform": "这台电脑不支持",
   "no-display": "没有接显示器",
   "not-installed": "还没装桌面组件",
   installing: "正在安装桌面组件",
@@ -21,7 +21,7 @@ const DESKTOP_REASONS: Record<string, string> = {
 
 function desktopDetail(machine: CairnMachine): { available: boolean; detail: string } {
   const desktop = machine.capabilities?.desktop;
-  if (!desktop) return { available: false, detail: "需要更新这台机器上的 Cairn" };
+  if (!desktop) return { available: false, detail: "需要更新这台电脑上的 Cairn" };
   if (!desktop.ready) return { available: false, detail: DESKTOP_REASONS[desktop.reason ?? ""] ?? "暂时打不开" };
   return { available: true, detail: desktop.screenLocked ? "已锁屏" : "" };
 }

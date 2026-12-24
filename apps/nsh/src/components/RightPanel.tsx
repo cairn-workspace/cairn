@@ -39,7 +39,6 @@ import {
   rightExpanded,
   rightOpen,
   rightTabs,
-  runTodoAction,
   setRightTab,
   tasksBySection,
   toggleComputerControl,
@@ -67,7 +66,7 @@ import {
 } from "../ui/primitives";
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
-import { copyThreadLink, openTask, openTaskMenu, renamingTask } from "../ui/task-menu";
+import { openTask, openTaskMenu, taskMenuItems } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
@@ -374,7 +373,7 @@ function ComputersTab() {
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={machines().length === 0}>
-        <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
+        <EmptyState title="还没有连接电脑" detail="在设置的「电脑」里添加一台。" />
       </If>
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
@@ -562,7 +561,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       : undefined;
   const tabTitle = () => taskTodo()?.title ?? props.tab.title;
   const taskRuntime = () => taskTodo()?.execution?.runtime;
-  const tabMenu = (): MenuItem[] => {
+  const tabMenu = (): (MenuItem | null)[] => {
     const todo = taskTodo();
     return [
       { label: "关闭", symbol: "xmark", onSelect: () => closeRightTab(props.tab.id) },
@@ -573,15 +572,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           for (const t of rightTabs()) if (t.id !== props.tab.id) closeRightTab(t.id);
         },
       },
-      ...(todo
-        ? [
-            { type: "separator" as const },
-            { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
-            { label: "停止并完成", symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
-            { label: "归档任务", symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
-            { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "task", todoId: todo.id }) },
-          ]
-        : []),
+      ...(todo ? [{ type: "separator" as const }, ...taskMenuItems(todo)] : []),
     ];
   };
   return (
@@ -622,7 +613,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
         accessibilityLabel={tabTitle()}
         onPress={() => activateRightTab(props.tab.id)}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${props.iconOnly ? "" : "pl-6 pr-3"} ${dimmedBehind()}`}
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${props.iconOnly ? "" : "px-2.5"} ${dimmedBehind()}`}
       >
         <If when={hasEngineMark(taskRuntime())}>
           <EngineMark runtime={taskRuntime()} size={14} />

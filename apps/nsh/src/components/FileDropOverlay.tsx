@@ -1,9 +1,7 @@
-import { colorScheme, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, View } from "nsh";
+import { colorScheme, createAnimatedValue, Easing, effect, reduceMotion, Text, View } from "nsh";
 import { GLYPHS } from "../ui/glyph-registry";
 import { Mark } from "../ui/icons";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
-
-export const fileDropActive = signal(false);
 
 function fanIconsUri(dark: boolean): string {
   const ink = dark ? "#E4E4E7" : "#4B5563";

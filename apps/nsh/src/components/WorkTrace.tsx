@@ -14,6 +14,7 @@ import { READING } from "../ui/surface-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
+export const helperState = (status = "") => traceText().helperStates[status] ?? status;
 
 function TraceDisclosure(props: {
   testID: string;

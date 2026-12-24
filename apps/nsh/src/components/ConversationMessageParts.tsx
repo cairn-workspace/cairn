@@ -1,9 +1,11 @@
-import { computed, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { Clipboard, computed, signal, Text, View } from "nsh";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnArtifact, CairnMessage } from "../api/types";
+import { collectOutputs } from "../lib/outputs";
+import { questionCardOf, settledCard } from "../lib/pending-question";
 import {
+  extractMessageText,
   extractRunnerOfflineNotice,
   formatMessageTime,
   formatRelativeAge,
@@ -16,25 +18,35 @@ import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
-import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
+import {
+  extractMessageWorkSteps,
+  messageDuration,
+  type PlacedWork,
+  type StepTokenUsage,
+  type TraceItem,
+  usageText,
+  visibleReply,
+  type WorkStep,
+} from "../lib/work-trace";
 import {
   activeTodos,
   type ModelSwitchMark,
-  openArtifact,
-  quotedSnippet,
+  openNativeMenu,
   retryingTurn,
   retryLastTurn,
+  settledQuestions,
 } from "../store/app-store";
 import { openTask } from "../ui/task-menu";
 import { MessageActions } from "../ui/copy-button";
-import { Icon, ModelMark } from "../ui/icons";
+import { ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
 import { FindableText, markdownText, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
-import { draftInComposer } from "./ConversationComposer";
-import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { DeskHere } from "./ComposerDesk";
+import { AttachmentImage, OutputCard, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
@@ -44,6 +56,8 @@ const TEXTVIEW_MENU = [
   { id: "copy", label: "复制" },
   { id: "quote", label: "引用追问" },
 ] as const;
+
+const QUOTED_CHARS = 200;
 
 const findKeyOf = (msgId: string, part: string) => `${msgId}:${part}`;
 
@@ -62,7 +76,8 @@ export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
       : [],
   );
 
-function ReplyText(props: { text: string; msgId: string; findKey: string; streaming?: boolean }) {
+function ReplyText(props: { text: string; findKey: string; streaming?: boolean }) {
+  const desk = DeskHere();
   return (
     <FindableText
       findKey={props.findKey}
@@ -70,9 +85,9 @@ function ReplyText(props: { text: string; msgId: string; findKey: string; stream
       options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
       links="open"
       selectable
-      contextMenu={[...TEXTVIEW_MENU]}
+      contextMenu={TEXTVIEW_MENU.filter((item) => item.id !== "quote" || desk)}
       onContextMenuSelect={(e) => {
-        if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
+        if (e.id === "quote") desk?.quote.set({ text: props.text.slice(0, QUOTED_CHARS) });
       }}
       class={`${READING} text-foreground/85`}
     />
@@ -92,14 +107,14 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} />}</If>
+      <If when={text()}>{(value) => <ReplyText text={value()} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} />}</If>
       <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
       <If when={page()}>{(value) => <LivePage part={value()} />}</If>
       <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
       <If when={source() !== null && !drawing()}>
-        <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />
+        <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} findKey={findKeyOf(props.msgId, props.part.key)} />
       </If>
     </View>
   );
@@ -119,7 +134,8 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
 function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
   const reply = computed(() => readReply(props.text));
   let running = false;
-  const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
+  const desk = DeskHere();
+  const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, (text) => desk?.draft(text));
   const scope = computed(() => {
     const { parts, scripts } = reply();
     if (scripts.length === 0 && !parts.some((part) => part.kind === "ui")) return null;
@@ -149,8 +165,26 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
 }
 
 export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+  const desk = DeskHere();
+  const openMenu = (at: { x: number; y: number }) => {
+    const words = readableReply(props.text);
+    openNativeMenu(
+      [
+        { label: "复制全文", symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(words) },
+        desk && {
+          label: "引用追问",
+          symbol: "quote.bubble",
+          onSelect: () => {
+            desk.quote.set({ text: words.slice(0, QUOTED_CHARS) });
+            desk.focus();
+          },
+        },
+      ],
+      at,
+    );
+  };
   return (
-    <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
+    <View testID="assistant-bubble" class="group w-full pr-6 gap-3" onContextMenu={(e) => openMenu(e.pagePosition)}>
       <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
       <If when={!props.startsTasks}>
         <MessageActions
@@ -209,34 +243,82 @@ export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: Readonl
   );
 }
 
-export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
+const OUTPUT_CARD_PX = 260;
+
+export function OutputCards(props: { items: CairnArtifact[] }) {
+  const outputs = computed(() => collectOutputs(props.items, []));
   return (
-    <If when={props.items.length > 0}>
-      <View class="w-full max-w-[540px] rounded-2xl border border-hairline bg-card/60 p-3 gap-2">
-        <Text class="text-[13px] font-semibold text-muted-foreground px-1">网页成果</Text>
-        <Each of={props.items.slice(0, 4)} key={(a) => a.id}>
-          {(art) => (
-            <Button
-              testID={`output-card-${art().id}`}
-              onPress={() => void openArtifact(art())}
-              class="flex-row items-center gap-3 rounded-xl px-1.5 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-            >
-              <View class="h-10 w-10 rounded-xl bg-muted/80 items-center justify-center shrink-0">
-                <Icon name="code" size={16} tone="muted" />
-              </View>
-              <View class="flex-1 min-w-0">
-                <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                  {art().fileName}
-                </Text>
-                <Text class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  版本 {art().seq}
-                </Text>
-              </View>
-            </Button>
-          )}
+    <If when={outputs().length > 0}>
+      <View testID="output-cards" class="w-full flex-row flex-wrap gap-3">
+        <Each of={outputs()} key={(output) => output.key}>
+          {(output) => <OutputCard output={output()} among={outputs()} width={OUTPUT_CARD_PX} thumbnail />}
         </Each>
       </View>
     </If>
+  );
+}
+
+export function ConversationMessage(props: {
+  message: CairnMessage;
+  latest: boolean;
+  workState?: (steps: WorkStep[]) => TraceItem["state"];
+  startsTasks?: boolean;
+  livePageId?: string | null;
+  onSwapModel: () => void;
+}) {
+  const isUser = () => props.message.role === "user";
+  const text = () => extractMessageText(isUser() ? props.message.content : visibleReply(props.message.content));
+  const steps = () => (isUser() ? [] : extractMessageWorkSteps(props.message));
+  const question = () => {
+    const card = questionCardOf(props.message.content);
+    return card && settledCard(card, settledQuestions().get(card.requestId));
+  };
+  return (
+    <View class={isUser() ? "items-end" : "items-start gap-2"}>
+      <TurnFailureRow message={props.message} latest={props.latest} onSwapModel={props.onSwapModel} />
+      <If when={extractRunnerOfflineNotice(props.message.content)}>{(notice) => <RunnerOfflineNoticeCard notice={notice()} />}</If>
+      <If when={isUser()}>
+        <UserBubble text={text()} at={props.message.createdAt} findKey={props.message.id} />
+      </If>
+      <If when={steps().length > 0}>
+        <WorkTraceDisclosure
+          testID="message-work"
+          steps={steps()}
+          state={props.workState?.(steps())}
+          durationMs={messageDuration(props.message.content)}
+        />
+      </If>
+      <If when={question()}>{(card) => <QuestionInConversation card={card()} />}</If>
+      <If when={!isUser() && !question() && text().length > 0}>
+        <AssistantReply
+          text={text()}
+          msgId={props.message.id}
+          at={props.message.createdAt}
+          startsTasks={props.startsTasks}
+          tokenUsage={props.message.tokenUsage ?? undefined}
+          livePageId={props.livePageId}
+        />
+      </If>
+    </View>
+  );
+}
+
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  sendNow: () => Promise<unknown>;
+  withdraw: () => Promise<unknown>;
+}
+
+export function QueuedMessages(props: { messages: readonly QueuedMessage[] }) {
+  return (
+    <Each of={props.messages} key={(message) => message.id}>
+      {(message) => (
+        <View class="items-end">
+          <UserBubble text={message().text} queued={{ sendNow: message().sendNow, withdraw: message().withdraw }} />
+        </View>
+      )}
+    </Each>
   );
 }
 

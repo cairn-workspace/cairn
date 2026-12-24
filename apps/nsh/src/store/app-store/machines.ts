@@ -1,10 +1,11 @@
 import { phrase } from "../../lib/phrase";
+import { resolveTaskAccountState, type TaskAccountState } from "../../lib/task-account";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
 import { fetchSelfMachineId, switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
-import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
+import type { AccountLoginStatus, CairnTodo, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, switchingSessionAccount, errorText, serverAccounts, selfMachineId, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
-import { updateTaskThreadSession } from "./task-threads";
+import { taskThreadOf, updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
 const ACCOUNT_LOGIN_POLL_MS = 1_000;
@@ -41,7 +42,7 @@ export async function switchMachineAccount(hostId: string, vendor: string, accou
 }
 
 export async function removeMachine(machineId: string, name: string): Promise<boolean> {
-  return withHost("移除执行机失败", async (host) => {
+  return withHost("移除电脑失败", async (host) => {
     await deleteMachine(host, machineId);
     bootstrapData.update((boot) =>
       boot ? { ...boot, machines: boot.machines.filter((m) => m.id !== machineId) } : boot,
@@ -62,7 +63,7 @@ export async function checkMachineRuntimeUpdates(machineId?: string, runtime?: s
 export async function updateMachineRuntime(machineId: string, runtime: string): Promise<boolean> {
   return withHost(`更新 ${runtime} 失败`, async (host, teamId) => {
     await triggerRuntimeUpdate(host, teamId, runtime, machineId);
-    showToast(`已向执行机发送 ${runtime} 更新指令`);
+    showToast(`已向电脑发送 ${runtime} 更新指令`);
     await sessionBridge.refreshBootstrapQuiet();
   });
 }
@@ -76,7 +77,7 @@ export async function updateAllMachineRuntimes(machineId: string, runtimes: read
     const ok = results.filter((r) => r.status === "fulfilled").length;
     const fail = results.length - ok;
     if (fail === 0) {
-      showToast(`已向执行机发送 ${ok} 个运行环境的更新指令`);
+      showToast(`已向电脑发送 ${ok} 个运行环境的更新指令`);
     } else if (ok === 0) {
       throw new Error(`${fail} 个运行环境更新指令发送失败`);
     } else {
@@ -121,6 +122,11 @@ export async function reorderMachineAccounts(
 }
 
 export type LoginSheetWindow = "main" | "settings";
+
+export function taskAccountOf(todo: CairnTodo): TaskAccountState {
+  const { session, records } = taskThreadOf(todo.id);
+  return resolveTaskAccountState({ session, todo, machines: bootstrapData()?.machines ?? [], serverHost: serverAccountHost(), records });
+}
 
 export async function switchTaskSessionAccount(
   sessionId: string,

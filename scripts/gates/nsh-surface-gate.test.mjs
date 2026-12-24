@@ -38,16 +38,14 @@ test('shadow, glass, popup windows, press effects and copy buttons come from the
 });
 
 test('the composer keeps its glass and nothing opaque sits behind it', () => {
-  const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
+  const read = (name) => readFileSync(join(APP, `src/components/${name}.tsx`), 'utf8');
+  const view = read('ConversationView');
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(tokens, /const GLASS: ViewStyle = \{ glassEffect: "regular interactive"/);
-  const dock = pane.slice(
-    pane.indexOf('composerHeight.set('),
-    pane.indexOf('testID="composer-bar"'),
-  );
-  assert.ok(dock.length > 0);
-  assert.match(dock, /preset="composer"/);
-  assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
+  const dock = view.slice(view.indexOf('follow.onDock('));
+  assert.match(dock, /<Composer /);
+  assert.doesNotMatch(dock, /bg-background/);
+  assert.match(read('Composer'), /preset="composer"\s+testID=\{id\("bar"\)\}/);
 });
 
 test('every floating surface shares the composer glass, with no fill under it', () => {
@@ -79,7 +77,7 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
     own.map((path) => relative(APP, path)),
     [],
   );
-  for (const page of ['ConversationPane', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
+  for (const page of ['ConversationView', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
     assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
   }
 });

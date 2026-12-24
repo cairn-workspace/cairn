@@ -211,7 +211,7 @@ export function ConversationFind(props: { conversation: string; blocks: () => Fi
   );
 }
 
-export function LatestButton(props: { shown: boolean; bottom: number; onPress: () => void }) {
+export function LatestButton(props: { testID: string; shown: boolean; bottom: number; onPress: () => void }) {
   return (
     <View
       style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }}
@@ -220,7 +220,7 @@ export function LatestButton(props: { shown: boolean; bottom: number; onPress: (
       <If when={props.shown}>
         <FloatingSurface preset="capsule">
           <Button
-            testID="scroll-to-latest"
+            testID={props.testID}
             accessibilityLabel="回到最新消息"
             onPress={props.onPress}
             class="h-[34px] w-[34px] items-center justify-center rounded-full hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"

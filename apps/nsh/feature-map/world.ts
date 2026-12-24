@@ -291,6 +291,7 @@ const recordsPage = (url: string) => {
   return ok({ records, summary: {}, latestGlobalSeq: records.at(-1)?.globalSeq ?? 0 });
 };
 
+const workSession = (id: string, status: string) => ({ id: `oar-${id}`, runtime: "claude", status, machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } });
 const HELPER = { id: "agent-123456", parentSessionId: "oar-t-merge", kind: "helper", runtime: "pi", status: "completed" };
 
 const PROJECT_TALK = [
@@ -350,6 +351,8 @@ export const NETWORK: Network = {
   "GET *api/oar/sessions?kind=helper*": ok({ sessions: [HELPER] }),
   "GET *api/oar/sessions?*": ok({ sessions: [] }),
   "GET *api/oar/sessions/*/records*": (request) => recordsPage(request.url),
+  "GET *api/oar/sessions/oar-t-merge": ok({ session: workSession("t-merge", "active") }),
+  "GET *api/oar/sessions/oar-t-run": ok({ session: workSession("t-run", "active") }),
   "GET *api/oar/sessions/*/events*": stream,
   "GET *api/teams/team-demo/stream*": stream,
   "GET *api/teams/team-demo/drafts/*": ok({ content: "", updatedAt: 1 }),
@@ -478,7 +481,7 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
     },
   },
   "task-account-at-its-limit": {
-    network: { ...changed({ todos: TODOS.map((one) => (one.id === "t-merge" ? { ...one, quotaWait: { kind: "quota", providerId: "claude", label: null, retryAfterMs: 2 * HOUR, probeAt: NOW + 2 * HOUR, userResumeAt: NOW + 2 * HOUR } } : one)) }), "GET *api/oar/sessions/oar-t-merge": ok({ session: { id: "oar-t-merge", runtime: "claude", status: "rate_limited", machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } } }) },
+    network: { ...changed({ todos: TODOS.map((one) => (one.id === "t-merge" ? { ...one, quotaWait: { kind: "quota", providerId: "claude", label: null, retryAfterMs: 2 * HOUR, probeAt: NOW + 2 * HOUR, userResumeAt: NOW + 2 * HOUR } } : one)) }), "GET *api/oar/sessions/oar-t-merge": ok({ session: workSession("t-merge", "rate_limited") }) },
   },
   "every-account-at-its-limit": {
     network: {
@@ -496,6 +499,7 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
     network: {
       ...changed({ chiefThreads: BOOTSTRAP.chiefThreads.map((one) => (one.id === "coord-1" ? { ...one, pending: [{ messageId: "u-new", state: "queued" }] } : one)) }),
       "GET *api/conversations/coord-1/messages*": ok({ messages: [...COORDINATOR, said("u-new", "user", "等等，先别合并，我想看一眼截图。", MIN / 2)], activeRun: { phase: "chief" } }),
+      "GET *api/oar/sessions/oar-t-run": ok({ session: { ...workSession("t-run", "active"), queuedInputs: [{ clientMessageId: "w-1", text: "高亮颜色用浅黄，别用红色。", at: NOW }] } }),
     },
   },
   "long-conversation": {

@@ -102,7 +102,7 @@ function heldStanding(wait: Held): string {
 }
 
 export function taskStanding(todo: CairnTodo): string {
-  if (todo.waitingOn?.on === "machine") return "等待执行机上线";
+  if (todo.waitingOn?.on === "machine") return "等待电脑上线";
   if (todo.quotaWait) return heldStanding(todo.quotaWait);
   const merge = mergeStanding(todo);
   if (merge) return merge;
@@ -112,7 +112,7 @@ export function taskStanding(todo: CairnTodo): string {
     if (preparing) return preparing;
   }
   if (todo.phase === "queued") return todo.section === "up_next" ? "等前置任务完成" : "准备开工";
-  return todo.hasChanges && todo.phase !== "waiting_merge" ? `${phaseLabel(todo.phase)} · 有改动` : phaseLabel(todo.phase);
+  return todo.hasChanges ? `${phaseLabel(todo.phase)} · 有改动` : phaseLabel(todo.phase);
 }
 
 const SAID_BY_HEADING = new Set(["working:运行中", "failed:失败", "resolved:已完成"]);

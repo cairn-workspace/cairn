@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { taskTabMenu } from "./test/task-tab-menu";
 import type { DailyUsageDay } from "./src/api/types";
 import { computeTooltipBounds } from "./src/ui/native-tooltip";
 import { shouldMovePopup } from "./src/ui/floating-primitives";
@@ -245,11 +246,9 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   await app.press("work-tool-row");
   await app.waitFor("/project");
   await app.press("worker-row-t1");
-  await app.waitFor("助手 1 · 内置 1");
-  await app.press("show-helpers");
-  await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
-  await app.chooseMenuItem("pi · Done · 123456");
+  await app.waitFor("task-thread-composer-input");
+  expect((await taskTabMenu(app, "t1", "助手")).map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
+  await app.chooseMenuItem("助手 > pi · Done · 123456");
   await app.waitFor("已核对助手目录");
   expect(app.shows("task-thread-composer-input")).toBe(false);
   await app.press("id:helper-inspector >> work-tool-row");
@@ -1085,14 +1084,14 @@ test("the model picker lists only usable providers, puts recently used models on
   });
   await app.waitFor("composer-plus-btn");
   const rowGap = () => app.layout("composer-input")!.y - app.layout("composer-plus-btn")!.y;
-  const twoRows = rowGap();
-  expect(twoRows).toBeLessThan(-20);
+  await app.waitUntil(() => Math.abs(rowGap()) < 12);
+  const oneRow = rowGap();
   await app.type("composer-input", "第一行");
   await app.keyboard.press("shift+enter");
   await app.type("composer-input", "第二行");
   await app.waitUntil(() => rowGap() < -20);
   await app.clear("composer-input");
-  await app.waitUntil(() => rowGap() === twoRows);
+  await app.waitUntil(() => rowGap() === oneRow);
 
   await app.press("composer-plus-btn");
   await app.waitFor("composer-plus-popover");
@@ -1409,7 +1408,7 @@ test("machine popover drills in without switching default machine and keeps unma
   await app.press("place-option-m2");
   await app.waitFor("place-set-default-m2");
   await app.press("place-set-default-m2");
-  await app.waitFor("默认执行机");
+  await app.waitFor("默认电脑");
 });
 
 test("partial usage cost hides misleading tiny totals on huge token volumes", () => {

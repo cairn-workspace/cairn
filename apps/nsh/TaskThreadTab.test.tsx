@@ -180,27 +180,11 @@ test("sending a follow-up inside TaskThreadTab posts to that task without mutati
   await app.waitFor("task-thread-composer-input");
 
   await app.type("task-thread-composer-input", "顺便补一条单元测试");
-  await app.press("task-thread-send-btn");
+  await app.press("task-thread-composer-send-btn");
 
   await app.waitUntil(() => sent.length === 1);
   expect(String(sent[0]!.body)).toContain("顺便补一条单元测试");
   expect(app.shows("主对话保持在线，两个任务已经并行派发。")).toBe(true);
-});
-
-test("a long task keeps its state and its menu in reach at the end of the record", async () => {
-  const app = await start({
-    "GET *api/oar/sessions/oar-t1/records*": page(
-      rec("oar-t1", 1, "user", { text: "修复 OAuth 登录完成后未跳回原页面。" }),
-      rec("oar-t1", 2, "assistant", { text: Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 段说明。`).join("\n\n") }),
-    ),
-  });
-  await app.press("started-task-t1");
-  await app.waitFor("第 60 段说明。");
-  await app.wait(900);
-  const tab = app.layout("task-thread-tab-t1")!;
-  const menu = app.layout("task-thread-menu-btn")!;
-  expect(menu.y).toBeGreaterThan(tab.y - 1);
-  expect(menu.y + menu.height).toBeLessThan(tab.y + 60);
 });
 
 const uploads: Record<string, Route> = {
@@ -264,7 +248,7 @@ test("a file dropped on a task waits in that task's box and is sent there", asyn
   await app.waitFor("text:Markdown");
   expect(app.layout("file-tile")!.x).toBeGreaterThan(app.layout("task-thread-tab-t1")!.x - 1);
   await app.waitUntil(() => !app.texts().includes("上传中…"));
-  await app.press("task-thread-send-btn");
+  await app.press("task-thread-composer-send-btn");
   await app.waitUntil(() => sent.length === 1);
   expect(sent[0]!).toContain("task-notes.md");
   await app.waitUntil(() => !app.shows("pending-attachments"));

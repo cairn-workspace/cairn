@@ -1,4 +1,4 @@
-import { WaitingMessage } from "./WaitingMessage";
+import { type QueuedActions, QueuedMessageActions } from "./QueuedMessageActions";
 import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
@@ -575,7 +575,7 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; onWithdraw?: () => Promise<unknown> }) {
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; queued?: QueuedActions }) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -596,25 +596,32 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
         <AttachmentStack items={parts().attachments} />
       </If>
       <If when={parts().text.length > 0 || parts().attachments.length === 0}>
-        <View testID="user-bubble" class="gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5" style={{ borderCurve: "continuous" }}>
+        <View
+          testID={props.queued ? "queued-message" : "user-bubble"}
+          class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-50" : ""}`}
+          style={{ borderCurve: "continuous" }}
+        >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
             <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
           </If>
         </View>
       </If>
-      <View class="-mb-2 flex-row items-center pr-1.5">
-        <If when={parts().text.length > 0}>
-          <MessageActions
-            testID="copy-message"
-            text={() => parts().text}
-            label={traceText().copyMessage}
-            copiedLabel={traceText().copied}
-            time={formatMessageTime(props.at)}
-          />
-        </If>
-        <If when={props.onWithdraw}>{(withdraw) => <WaitingMessage onWithdraw={withdraw()} />}</If>
-      </View>
+      <If when={props.queued} else={
+        <View class="-mb-2 flex-row items-center pr-1.5">
+          <If when={parts().text.length > 0}>
+            <MessageActions
+              testID="copy-message"
+              text={() => parts().text}
+              label={traceText().copyMessage}
+              copiedLabel={traceText().copied}
+              time={formatMessageTime(props.at)}
+            />
+          </If>
+        </View>
+      }>
+        {(queued) => <QueuedMessageActions actions={queued()} />}
+      </If>
     </View>
   );
 }

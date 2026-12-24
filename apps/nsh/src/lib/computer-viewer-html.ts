@@ -342,7 +342,7 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
       }
     };
     ws.onerror = () => {
-      setStatus("画面连接异常", "请确认目标执行机在线并支持画面通道。", true);
+      setStatus("画面连接异常", "请确认目标电脑在线并支持画面通道。", true);
     };
     ws.onclose = (ev) => {
       if (closed) return;

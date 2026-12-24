@@ -20,7 +20,7 @@ export function MachineEnrollmentSheet() {
       open={current() !== null}
       width={460}
       icon={<Icon name="laptop" size={20} tone="fg" />}
-      title="允许新执行机加入？"
+      title="允许新电脑加入？"
       onClose={() => {
         const entry = current();
         if (entry && !enrollmentActionBusy()) dismissMachineEnrollment(entry.enrollId);

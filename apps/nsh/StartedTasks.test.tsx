@@ -61,7 +61,7 @@ test("tasks started in one step form one group where they were started, before t
   const app = await start([...TWO, say("b", "assistant", "都派出去了。", 5000)], [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);
   await app.waitFor("started-task-t2");
   expect(app.count("task-group")).toBe(1);
-  expect(app.shows("chief-work-group")).toBe(false);
+  expect(app.shows("message-work")).toBe(false);
   const y = app.layout("task-group")!.y;
   const plan = app.layout("text:分成两个任务做。")!;
   expect(y - plan.y - plan.height).toBeLessThan(24);
@@ -115,7 +115,7 @@ test("each row says what the task needs from the owner, and opens the task", asy
     todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
     todo("t2", "写更新日志", { phase: "done" }),
   ]);
-  await app.waitFor("text:待合并");
+  await app.waitFor("text:等你确认 · 有改动");
   expect(app.texts()).toContain("已完成");
   expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
@@ -152,7 +152,7 @@ test("a task that is held up says by what, and never shows a bare queue or numbe
   const merging = (ship: Record<string, unknown>) => says({ phase: "waiting_merge", hasChanges: true, ship: { at: 1, ...ship } });
   expect(says({ phase: "queued" })).toBe("准备开工");
   expect(says({ phase: "queued", section: "up_next" })).toBe("等前置任务完成");
-  expect(says({ waitingOn: { on: "machine" } })).toBe("等待执行机上线");
+  expect(says({ waitingOn: { on: "machine" } })).toBe("等待电脑上线");
   const soon = Date.now() + 3_600_000;
   expect(says({ quotaWait: { kind: "quota", probeAt: soon, userResumeAt: soon } })).toBe(`额度用完，${formatResetMoment(soon)} 自动继续`);
   expect(says({ quotaWait: { kind: "quota", probeAt: 1, userResumeAt: 1 } })).toBe("额度用完，恢复后自动继续");
@@ -179,9 +179,7 @@ test("the task panel and the open task say the same as the row in the conversati
   await app.press("task-row-t2");
   await app.waitFor("task-thread-tab-t2");
   expect(app.shows("started-task-t2")).toBe(true);
-  expect(times("排队合并，前面还有 2 个")).toBe(2);
-  expect(app.shows("排队合并，前面还有 2 个")).toBe(true);
-  expect(app.shows("task-state")).toBe(true);
+  expect(times("排队合并，前面还有 2 个")).toBe(1);
 });
 
 test("only tasks that were really created and still exist are listed, each once", () => {

@@ -195,7 +195,7 @@ test("a conversation being opened is known to be opening until its messages are 
       while (messages().length === 0) {
         looksEmpty.push(!openingConversation() && !messagesLoading());
         await Promise.resolve();
-        if (looksEmpty.length % 50 === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+        if (looksEmpty.length % 50 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
       }
       expect(looksEmpty.filter(Boolean)).toHaveLength(0);
       expect(openingConversation()).toBe(false);

@@ -13,7 +13,7 @@ import { FILL } from "../ui/surface-tokens";
 const HOLD_THRESHOLD_MS = 300;
 const BAR_MAX_HEIGHT = 20;
 
-export function VoiceButton(props: { voice: VoiceInput }) {
+export function VoiceButton(props: { testID: string; voice: VoiceInput }) {
   let pressDownAt = 0;
   let holdStarted = false;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -86,7 +86,7 @@ export function VoiceButton(props: { voice: VoiceInput }) {
       }
     >
       <Button
-        testID="composer-mic-btn"
+        testID={props.testID}
         accessibilityLabel="语音输入"
         onPressDown={handleMouseDown}
         onPressUp={handleMouseUp}
@@ -259,7 +259,7 @@ export function UnderVoice(props: { voice: VoiceInput; children?: JSX.Element })
   });
   return (
     <View
-      style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "none" : "auto" }}
+      style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "none" : "box-none" }}
       class="h-7 flex-row items-center gap-0.5"
     >
       <If when={!covered()}>{props.children}</If>

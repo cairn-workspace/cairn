@@ -152,7 +152,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: "AI 与执行",
     items: [
       { id: "models", label: "模型与账号", icon: "models" },
-      { id: "machines", label: "执行机", icon: "monitor" },
+      { id: "machines", label: "电脑", icon: "monitor" },
       { id: "voice", label: "语音输入", icon: "microphone" },
       { id: "automations", label: "自动化", icon: "clock" },
       { id: "skills", label: "技能", icon: "layers" },
@@ -387,7 +387,7 @@ function GeneralSection() {
     const mode = keepAwakeMode();
     if (mode === "off") return "按系统设置休眠";
     if (keepAwakeActive()) return "已生效";
-    return "执行机运行后生效";
+    return "有任务运行后生效";
   };
   const unlockSummary = () => {
     const st = unlockStatus();
@@ -608,12 +608,12 @@ function GeneralSection() {
             </If>
             <If when={localRunnerManaged()}>
               <SettingsRow
-                label="本机执行机"
+                label="在这台电脑上执行任务"
                 description={`当前状态：${runnerStateLabel(hostTrayState()?.runner)}`}
               >
                 <ToggleSwitch
                   testID="local-runner-toggle"
-                  accessibilityLabel="开关本机执行机"
+                  accessibilityLabel="在这台电脑上执行任务"
                   checked={localRunnerChecked()}
                   disabled={togglingLocalRunner()}
                   onChange={(on) => void toggleLocalRunner(on)}
@@ -1206,7 +1206,7 @@ export function SettingsWindow() {
       projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
-      machines: "执行机 runner 电脑 ubuntu arch linux 运行环境 更新 移除 machines",
+      machines: "电脑 runner 执行任务 ubuntu arch linux 运行环境 更新 移除 machines",
       voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",

@@ -101,13 +101,6 @@ export const computerScreenSessions = signal<
   >
 >({});
 
-export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null);
-
-export const selectionQuote = signal<{
-  text: string;
-  pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
-} | null>(null);
-
 export const artifacts = signal<CairnArtifact[]>([]);
 
 export const artifactStatus = signal<"loading" | "failed" | "ready">("ready");

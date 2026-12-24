@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { taskTabMenu } from "./test/task-tab-menu";
 
 function workerBootstrap(options: {
   online?: boolean;
@@ -88,9 +89,15 @@ async function openWorkerTask(
   });
   await app.waitFor("Refactor worker");
   await app.press("Refactor worker");
-  await app.waitFor("task-account-trigger");
+  await app.waitFor("task-thread-composer-input");
   return app;
 }
+
+type OpenApp = Awaited<ReturnType<typeof open>>;
+
+const accountMenu = (app: OpenApp) => taskTabMenu(app, "t1", "账号");
+
+const currentAccount = async (app: OpenApp) => (await accountMenu(app)).find((item) => item.checked)?.label;
 
 test("switches account mid-task on the original machine and updates current account", async () => {
   const app = await openWorkerTask(workerBootstrap(), {
@@ -110,14 +117,13 @@ test("switches account mid-task on the original machine and updates current acco
     },
   });
 
-  await app.waitFor("Work A");
-  await app.press("task-account-trigger");
-  await app.waitFor("task-account-option-acc-2");
-  await app.press("task-account-option-acc-2");
+  expect(await currentAccount(app)).toBe("Work A");
+  await app.chooseMenuItem("账号 > Work B");
 
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
   expect(sent(app, "PUT", "/api/oar/sessions/sess-1/account")[0]).toEqual({ accountId: "acc-2" });
-  await app.waitFor("Work B");
+  await app.waitFor("已切换到 Work B，正在原工作区继续任务");
+  expect(await currentAccount(app)).toBe("Work B");
 });
 
 test("shows available accounts in the rate-limit notice and switches on one click", async () => {
@@ -156,7 +162,8 @@ test("shows available accounts in the rate-limit notice and switches on one clic
 
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
   expect(sent(app, "PUT", "/api/oar/sessions/sess-1/account")[0]).toEqual({ accountId: "acc-2" });
-  await app.waitFor("Work B");
+  await app.waitFor("已切换到 Work B，正在原工作区继续任务");
+  expect(await currentAccount(app)).toBe("Work B");
 });
 
 test("explains when no other account exists on the machine and offers login on that machine", async () => {
@@ -176,10 +183,8 @@ test("explains when no other account exists on the machine and offers login on t
     },
   );
 
-  await app.press("task-account-trigger");
-  await app.waitFor("task-account-empty");
-  await app.waitFor("task-account-login-btn");
-  await app.press("task-account-login-btn");
+  expect((await accountMenu(app)).map((item) => item.label)).toEqual(["Work A", "在 Studio Mac 上登录账号…"]);
+  await app.chooseMenuItem("账号 > 在 Studio Mac 上登录账号…");
 
   await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/machines/m1/accounts/claude/login").length === 1);
 });
@@ -187,10 +192,11 @@ test("explains when no other account exists on the machine and offers login on t
 test("explains when the execution machine is offline and leaves the account unchanged", async () => {
   const app = await openWorkerTask(workerBootstrap({ online: false }));
 
-  await app.press("task-account-trigger");
-  await app.waitFor("task-account-offline");
+  const items = await accountMenu(app);
+  expect(items.find((item) => item.label === "Work B")?.disabled).toBe(true);
+  expect(items.some((item) => item.label === "Studio Mac 离线，暂时不能切换")).toBe(true);
   expect(sent(app, "PUT", "/api/oar/sessions/sess-1/account").length).toBe(0);
-  await app.waitFor("Work A");
+  expect(await currentAccount(app)).toBe("Work A");
 });
 
 test("keeps the current account unchanged and reports an error when switching fails", async () => {
@@ -201,12 +207,11 @@ test("keeps the current account unchanged and reports an error when switching fa
     },
   });
 
-  await app.press("task-account-trigger");
-  await app.waitFor("task-account-option-acc-2");
-  await app.press("task-account-option-acc-2");
+  await accountMenu(app);
+  await app.chooseMenuItem("账号 > Work B");
 
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
   await app.waitFor("切换账号失败：Runner is offline.");
-  await app.waitFor("Work A");
+  expect(await currentAccount(app)).toBe("Work A");
 });
 

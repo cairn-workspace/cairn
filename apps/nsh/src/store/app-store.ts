@@ -39,8 +39,6 @@ export {
   rightTabs,
   activeRightTabId,
   computerScreenSessions,
-  quotedSnippet,
-  selectionQuote,
   artifacts,
   artifactStatus,
   memories,
@@ -167,6 +165,7 @@ export type {
 export {
   SERVER_HOST_ID,
   serverAccountHost,
+  taskAccountOf,
   loadServerAccounts,
   switchMachineAccount,
   removeMachine,
@@ -300,7 +299,11 @@ export {
   loadTaskThreadHandoffTargets,
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
+  queuedTaskInputs,
+  sendQueuedTaskInputNow,
   sendTaskThreadMessage,
+  sentTaskInputs,
+  withdrawTaskInput,
   stopTaskThreadRun,
   type TaskThreadState,
   type TaskThreadHelperView,
@@ -379,7 +382,7 @@ export {
   uploadPastedFiles,
 } from "./app-store/attachments";
 export { conversationUnread, loadUnread, readWhatIsOpen } from "./app-store/unread";
-export { isWaitingToBeRead, withdraw } from "./app-store/waiting-messages";
+export { isQueued, sendNow, withdraw } from "./app-store/waiting-messages";
 export { attachAgain } from "./app-store/attachments";
 export { earlierMessagesLoading, hasEarlierMessages, loadBackTo, loadEarlierMessages, readConversation, searchMessages, soughtMessage, viewOfConversation } from "./app-store/message-history";
 export { chooseTaskModel, loadTaskModel, modelMetaOf, taskModelOf } from "./app-store/models";

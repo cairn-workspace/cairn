@@ -328,7 +328,7 @@ function AutomaticSwitching() {
       <SettingsGroup>
         <SettingsRow
           label="额度用完自动切换"
-          description="某个账号额度用完时，等当前这一轮结束，再换到同一台执行机上同一服务商的下一个账号。"
+          description="某个账号额度用完时，等当前这一轮结束，再换到同一台电脑上同一服务商的下一个账号。"
         >
           <ToggleSwitch
             testID="auto-switch-toggle"
@@ -364,7 +364,7 @@ function AutomaticSwitching() {
         }
       >
         <Text class="text-[13px] leading-[20px] text-muted-foreground">
-          某个账号额度用完时，Cairn 在同一台执行机上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。
+          某个账号额度用完时，Cairn 在同一台电脑上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。
         </Text>
       </FormSheet>
     </If>
@@ -419,7 +419,7 @@ function VendorAccounts(props: { vendor: string }) {
                 {(found) => (
                   <View class="min-h-[38px] flex-row items-center gap-2">
                     <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                      {found().identity ?? "这台机器上已有登录"}
+                      {found().identity ?? "这台电脑上已有登录"}
                     </Text>
                     <MacButton
                       testID={`account-import-${h().host.id}-${props.vendor}`}

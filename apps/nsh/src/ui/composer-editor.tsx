@@ -1,4 +1,4 @@
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, View, type ViewStyle } from "nsh";
 import {
   createRichEditor,
   defineExtension,
@@ -14,10 +14,11 @@ import {
   suggestion,
 } from "nsh/base";
 import { composerDocText, composerTextDoc } from "../lib/composer-doc";
+import type { MessageArrival } from "../api/types";
 import type { Mention } from "../lib/mentions";
 import { Icon } from "./icons";
 
-const LINE_PX = 22;
+export const EDITOR_LINE_PX = 22;
 const MAX_TEXT_PX = 220;
 const LIST_CLASS = "my-0 mb-2 gap-1 pl-7 last:mb-0";
 
@@ -46,6 +47,7 @@ const LISTS_ONLY = StarterKit.configure({
 export const SUGGESTION_KEYS = ["mention", "command"] as const;
 export type SuggestionKey = (typeof SUGGESTION_KEYS)[number];
 
+const ARRIVAL_KEYS: Record<string, MessageArrival> = { Enter: "interrupt", "Mod-Enter": "queue" };
 const LIST_KEYS = ["ArrowUp", "ArrowDown", "Enter", "Tab"];
 export const MENTION_ICONS: Record<Mention["kind"], string> = { project: "folder", skill: "layers", machine: "monitor", agent: "sparkles" };
 
@@ -84,13 +86,13 @@ export interface ComposerEditorSession {
   recallFrom: (sent: () => readonly string[]) => void;
 }
 
-export function createComposerEditor(
-  onSubmit: () => void,
-  onUserChange?: (text: string) => void,
-  mentionIcon: MentionIcon = (mention) => MENTION_ICONS[mention.kind],
-): ComposerEditorSession {
+export function createComposerEditor(input: {
+  onSubmit: (arrival: MessageArrival) => void;
+  onUserChange: (text: string) => void;
+  mentionIcon: MentionIcon;
+}): ComposerEditorSession {
   const text = signal("");
-  const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter"], () => onSubmit());
+  const submit = new RichEditorPlugin("composer-submit").captureKeys(Object.keys(ARRIVAL_KEYS), (key) => input.onSubmit(ARRIVAL_KEYS[key]!));
   submit.capturing = true;
   let sent: () => readonly string[] = () => [];
   const recalled = signal<{ back: number; words: string } | null>(null);
@@ -100,7 +102,7 @@ export function createComposerEditor(
     const words = back < 0 ? "" : said[said.length - 1 - back]!;
     setText(words);
     recalled.set(back < 0 ? null : { back, words: text() });
-    onUserChange?.(text());
+    input.onUserChange(text());
   });
   const keys = defineExtension({
     name: "composerKeys",
@@ -115,7 +117,7 @@ export function createComposerEditor(
       submit,
     ],
   });
-  const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode(mentionIcon)] });
+  const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode(input.mentionIcon)] });
   let settingContent = false;
   const syncDoc = () => {
     const next = composerDocText(editor.doc);
@@ -143,7 +145,7 @@ export function createComposerEditor(
     },
     sync: () => {
       const next = syncDoc();
-      if (!settingContent) onUserChange?.(next);
+      if (!settingContent) input.onUserChange(next);
     },
     setText: (next) => {
       recalled.set(null);
@@ -152,8 +154,8 @@ export function createComposerEditor(
   };
 }
 
-export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; minHeight?: number; class?: string; onPasteFiles: (paste: RichEditorPastedFiles) => void }) {
-  const contentHeight = signal(LINE_PX);
+export function ComposerEditor(props: { testID: string; session: ComposerEditorSession; placeholder: string; class?: string; style?: ViewStyle; onPasteFiles: (paste: RichEditorPastedFiles) => void; onHeight: (height: number) => void; onFocused: (on: boolean) => void }) {
+  const contentHeight = signal(EDITOR_LINE_PX);
   return (
     <RichEditor
       testID={props.testID}
@@ -162,8 +164,14 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       accessibilityLabel="消息"
       onChange={props.session.sync}
       onPasteFiles={(e) => props.onPasteFiles(e.paste)}
-      onContentSizeChange={(e) => contentHeight.set(Math.ceil(e.contentSize.height))}
-      style={{ height: Math.min(MAX_TEXT_PX, Math.max(props.minHeight ?? LINE_PX, contentHeight())) }}
+      onContentSizeChange={(e) => {
+        const height = Math.ceil(e.contentSize.height);
+        contentHeight.set(height);
+        props.onHeight(height);
+      }}
+      onFocus={() => props.onFocused(true)}
+      onBlur={() => props.onFocused(false)}
+      style={{ ...props.style, height: Math.min(MAX_TEXT_PX, Math.max(EDITOR_LINE_PX, contentHeight())) }}
       class={props.class}
       classes={{
         content: "p-0 text-[14px] leading-[22px] text-foreground",

@@ -193,15 +193,15 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
           <AppScroll fadeEdges style={{ maxHeight: 520 }}>
             <TraySection
               testID="tray-section-machines"
-              label="执行机"
+              label="电脑"
               meta={machinesMeta()}
-              empty={status().machines.length === 0 && !localRunnerManaged() ? "还没有连接执行机" : undefined}
+              empty={status().machines.length === 0 && !localRunnerManaged() ? "暂无电脑" : undefined}
             >
               <If when={localRunnerManaged() && !hasSelfMachine()}>
                 <TrayRow
                   testID="tray-local-runner-row"
                   mark={<SfSymbol name="desktopcomputer" size={14} fallback="monitor" />}
-                  title="本机执行机"
+                  title="本机"
                   detail={togglingLocalRunner() ? "正在切换…" : "点击开启或关闭"}
                   own
                   tone={localRunnerTone()}

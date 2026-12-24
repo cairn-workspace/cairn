@@ -70,7 +70,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/WorkTrace.tsx", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/WorkTrace.tsx", "src/components/MessageAttachments.tsx", "src/components/ConversationView.tsx", "src/components/Sidebar.tsx"],
   },
   {
     id: "earlier-messages", title: "更早的消息", given: "long-conversation", enter: [{ press: "nav-coordinator" }], shows: "load-earlier-messages",
@@ -93,9 +93,14 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/BrowserSetupCard.tsx"],
   },
   {
-    id: "waiting-message", title: "还没读到的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "waiting-message",
-    use: "A message sent while the Coordinator is busy. `withdraw-message` takes it back into the message box until it has been read. ↑ in an empty box brings back messages already sent.",
-    code: ["src/components/WaitingMessage.tsx", "src/store/app-store/waiting-messages.ts", "src/ui/composer-editor.tsx"],
+    id: "queued-message", title: "排队的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "queued-message",
+    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it, `queued-withdraw` takes it back into the message box. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
+    code: ["src/components/QueuedMessageActions.tsx", "src/store/app-store/waiting-messages.ts", "src/ui/composer-editor.tsx"],
+  },
+  {
+    id: "composer-long", title: "输入框写长以后", enter: [{ type: "把付款页的按钮改成蓝色，顺便检查一下深色模式里的对比度，再把截图发给我看，最后把改动写进更新日志里，周五之前要用", into: "composer-input" }], shows: "composer-send-btn",
+    use: "The message box is one line while the words have room, and a box with the tools underneath when they do not, or with files, a quote, a question or speech.",
+    code: ["src/lib/composer-shape.ts", "src/components/Composer.tsx", "src/components/ComposerDesk.tsx"],
   },
   {
     id: "found-message", title: "搜到的消息", given: "long-conversation", enter: [{ key: "mod+k" }, { type: "退款", into: "label:搜索内容" }, { press: "text:退款按原路返回，三天内到账。" }], shows: "find-bar",
@@ -156,19 +161,23 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
-    also: ["task-state"], use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-attach-btn` adds files, `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/components/TaskThreadTab.tsx", "src/ui/task-menu.ts"],
+    use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; the message box is the Coordinator's. Right-click the tab (`right-task-tab-<id>`) to rename, change the account, open a helper, copy the link, archive.",
+    code: ["src/components/TaskThreadTab.tsx", "src/components/ConversationView.tsx", "src/ui/task-menu.ts", "src/ui/task-account-menu.ts"],
   },
   {
     id: "task-model", title: "任务的模型与推理强度", after: "task", enter: [{ press: "task-model-trigger" }], shows: "task-model-browser",
     use: "Changes this task only; the Coordinator keeps its own model.", code: ["src/components/ModelPickerControl.tsx", "src/store/app-store/models.ts"],
   },
   {
+    id: "task-queued-message", title: "任务里排队的消息", given: "message-waiting", enter: [{ press: "worker-row-t-run" }], shows: "id:task-thread-tab-t-run >> queued-message",
+    use: "The same as in the Coordinator's conversation.", code: ["src/components/QueuedMessageActions.tsx", "src/store/app-store/task-threads.ts"],
+  },
+  {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-group" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
     use: "Pressing a step shows its command, output or diff; pressing again closes it.", code: ["src/components/WorkTrace.tsx"],
   },
   {
-    id: "helper", title: "任务里的助手", after: "task", enter: [{ press: "show-helpers" }, { choose: "pi · 已完成 · 123456" }], shows: "helper-inspector",
+    id: "helper", title: "任务里的助手", after: "task", enter: [{ rightClick: "right-task-tab-t-merge" }, { choose: "助手 > pi · 已完成 · 123456" }], shows: "helper-inspector",
     use: "Read only: what a helper of this task did. `close-helper` returns to the task.", code: ["src/components/TaskThreadTab.tsx"],
   },
   {
@@ -177,7 +186,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-account-limit-notice",
-    use: "One button per account that still has room; pressing one moves the task there.", code: ["src/components/TaskAccountControls.tsx"],
+    use: "One button per account that still has room; pressing one moves the task there.", code: ["src/components/TaskAccountLimitNotice.tsx"],
   },
   {
     id: "task-auto-continue", title: "额度恢复后自动继续", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-auto-continue",
@@ -191,10 +200,6 @@ export const FEATURES: readonly Feature[] = [
     id: "question", title: "问题卡", enter: [{ press: "project-open-p2" }], shows: "question-panel",
     use: "Pick with 1–9 or a click, or type another answer in the message box. ↩ goes to the next question and sends after the last; Esc dismisses.",
     code: ["src/components/QuestionPanel.tsx", "src/lib/pending-question.ts"],
-  },
-  {
-    id: "task-account", title: "任务使用的账号", after: "task", enter: [{ press: "task-account-trigger" }], shows: "task-account-popover",
-    use: "Moves a running task to another account of the same vendor on its computer.", code: ["src/components/TaskAccountControls.tsx", "src/lib/task-account.ts"],
   },
   {
     id: "rename-task", title: "重命名任务", after: "task", enter: [{ key: "mod+alt+r" }], shows: "rename-task-sheet",

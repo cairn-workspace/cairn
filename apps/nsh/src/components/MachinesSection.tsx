@@ -65,7 +65,7 @@ function machineSpecLine(machine: CairnMachine): string {
 async function confirmRemoveMachine(machine: CairnMachine, onDone: () => void) {
   const name = deviceName(machine);
   const answer = await AlertDialog.show({
-    title: `移除执行机「${name}」？`,
+    title: `移除电脑「${name}」？`,
     description: "移除后它不再接收任务，需要重新配对才能再连接。",
     actions: [
       { id: "cancel", label: "取消", role: "cancel" },
@@ -96,11 +96,11 @@ export function MachinesPageActions() {
       <GlassIconButton
         testID="machines-refresh"
         icon="refresh"
-        accessibilityLabel="刷新执行机"
+        accessibilityLabel="刷新电脑"
         loading={refreshing()}
         onPress={() => void refreshAll()}
       />
-      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel="添加执行机" onPress={() => addOpen.set(true)} />
+      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel="添加电脑" onPress={() => addOpen.set(true)} />
     </GlassPillGroup>
   );
 }
@@ -194,7 +194,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     try {
       await confirmMachineEnrollment(host, { code: cleaned });
       approveCode.set("");
-      showToast("已批准，执行机即将上线");
+      showToast("已批准，电脑即将上线");
       void refreshBootstrapQuiet();
     } catch (err) {
       showToast(`批准失败：${err instanceof Error ? err.message : String(err)}`);
@@ -260,11 +260,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <SettingsGroup>
             <View class="py-8 items-center gap-2.5">
               <Icon name="monitor" size={20} tone="muted" />
-              <Text class="text-[13px] font-medium text-foreground">暂无执行机</Text>
+              <Text class="text-[13px] font-medium text-foreground">暂无电脑</Text>
               <Text class="text-[12px] text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
               <MacButton
                 testID="machines-empty-add-btn"
-                label="添加执行机…"
+                label="添加电脑…"
                 variant="primary"
                 onPress={() => addOpen.set(true)}
               />
@@ -311,7 +311,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           { label: "查看详情", onSelect: () => settingsMachineId.set(m().id) },
                           { type: "separator" },
                           {
-                            label: "移除执行机…",
+                            label: "移除电脑…",
                             destructive: true,
                             onSelect: () => void confirmRemoveMachine(m(), () => {}),
                           },
@@ -339,7 +339,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           return (
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
               <View class="flex-row items-center gap-2.5">
-                <BackButton testID="machine-detail-back" label="执行机" onPress={() => settingsMachineId.set("")} />
+                <BackButton testID="machine-detail-back" label="电脑" onPress={() => settingsMachineId.set("")} />
               </View>
 
               <SettingsGroup>
@@ -518,7 +518,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <SettingsGroup title="危险操作">
                 <View class="min-h-[48px] flex-row items-center justify-between gap-3 py-2">
                   <View class="flex-1 min-w-0 gap-0.5">
-                    <Text class="text-[13px] text-foreground">移除这台执行机</Text>
+                    <Text class="text-[13px] text-foreground">移除这台电脑</Text>
                     <Text class="text-[12px] text-muted-foreground">从当前团队断开配对，不再接收任务</Text>
                   </View>
                   <MacButton
@@ -538,7 +538,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         open={addOpen()}
         width={600}
         icon={<Icon name="monitor" size={18} tone="fg" />}
-        title="添加执行机"
+        title="添加电脑"
         settled
         confirm="完成"
         onConfirm={() => addOpen.set(false)}
@@ -582,7 +582,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <View class="flex-1 gap-1">
                     <Text class="text-[13px] font-medium text-foreground">未检测到可用的远程地址</Text>
                     <Text class="text-[12px] text-muted-foreground">
-                      当前服务器仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
+                      当前服务器仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加电脑。
                     </Text>
                   </View>
                 </View>
@@ -653,7 +653,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     />
                   </View>
                   <Text class="text-[11.5px] text-muted-foreground">
-                    在那台电脑的 Cairn 登录页填入这个地址并登录，它会自动作为执行机上线。
+                    在那台电脑的 Cairn 登录页填入这个地址并登录，它会自动出现在这里。
                   </Text>
                 </View>
               </SheetCard>
@@ -781,7 +781,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   </View>
                 </View>
                 <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
-                  <Text class="text-[12px] font-medium text-muted-foreground">2. 启动执行机</Text>
+                  <Text class="text-[12px] font-medium text-muted-foreground">2. 启动 Cairn</Text>
                   <View class="flex-row items-center gap-2">
                     <Text
                       testID="cli-start-cmd"

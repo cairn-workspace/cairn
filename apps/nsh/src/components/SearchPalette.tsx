@@ -45,7 +45,8 @@ import { FloatingSurface } from "../ui/floating-primitives";
 import { CairnMark, Icon, projectIconName } from "../ui/icons";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
-import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
+import { openModelPicker, toggleVoiceInput } from "./ComposerDesk";
+import { copyConversation, copyLatestReply } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
 import { KeyCap } from "../ui/key-cap";
 import { StatusDot } from "../ui/primitives";
@@ -74,7 +75,7 @@ const ACTIONS: Record<string, () => void> = {
   "copy-conversation": () => copyConversation(),
   "add-files": () => void pickAndUploadFiles(MAIN_COMPOSER),
   rename: () => renameCurrentTask(),
-  model: () => modelPickerOpen.set(true),
+  model: () => openModelPicker(),
   voice: () => toggleVoiceInput(),
   "mark-done": () => onCurrentTask("stop-and-done"),
   archive: () => onCurrentTask("archive"),

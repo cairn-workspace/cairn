@@ -11,19 +11,19 @@ import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCac
 import { batch, Notifications, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, setTodoAutoContinue, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, stopAndDoneTodo, stopChiefThread } from "../../api/cairn-client";
-import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
+import type { ActiveView, CairnMessage, HostConfig, MessageArrival } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, openingConversation, messagesError, sendingMessage, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, openingConversation, messagesError, sendingMessage, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeCoordinatorStream, loadCoordinatorRecords } from "./oar-streams";
 import { clearAttachments, MAIN_COMPOSER, messageWithAttachments } from "./attachments";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
-import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { disposeAllTaskThreads, refreshOpenTaskThreads, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { loadUnread, noteUnread } from "./unread";
-import { wasWithdrawn } from "./waiting-messages";
+import { noteQueued, wasWithdrawn } from "./waiting-messages";
 import { hasEarlierMessages, MESSAGE_PAGE, readConversation } from "./message-history";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
@@ -444,7 +444,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onTeamEvent: (event) => {
       if (event.type === SSE_EVENT_TYPES.sessionUpdated) {
-        refreshOpenTaskThreadChildren(host, openTaskTabIds());
+        refreshOpenTaskThreads(host, openTaskTabIds());
       }
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       const oauthOutcome = parseOAuthCallbackEvent(event);
@@ -510,7 +510,6 @@ function showView(view: ActiveView) {
     liveStreamThinking.set(false);
     liveActivity.set("");
     activeRun.set(null);
-    selectionQuote.set(null);
   });
   void syncFollowedConversation();
   void loadCurrentMessages();
@@ -1021,7 +1020,7 @@ export async function retryLastTurn() {
   }
 }
 
-export async function submitMessage(raw: string): Promise<boolean> {
+export async function submitMessage(raw: string, arrival: MessageArrival = "interrupt"): Promise<boolean> {
   const content = messageWithAttachments(MAIN_COMPOSER, raw);
   if (!content) return false;
   const host = hostConfig();
@@ -1035,15 +1034,18 @@ export async function submitMessage(raw: string): Promise<boolean> {
     if (!teamId) return false;
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
+    const listed = arrival === "queue" && activeRun() ? noteQueued(clientMessageId) : null;
     messages.update((prev) => [...prev, { id: localId, role: "user", content, createdAt: Date.now() }]);
     try {
-      const message = { content, clientMessageId, projectId: v.kind === "project" ? v.projectId : null };
+      const message = { content, clientMessageId, arrival, projectId: v.kind === "project" ? v.projectId : null };
       if (convId) await sendConversationMessage(host, convId, message);
       else await startConversation(host, teamId, message);
     } catch (err) {
       messages.update((prev) => prev.filter((m) => m.id !== localId));
+      listed?.();
       throw err;
     }
+    if (listed) void refreshBootstrapQuiet().finally(listed);
     clearAttachments(MAIN_COMPOSER);
     if (convId) scheduleBootstrapRefresh();
     if (!convId) {

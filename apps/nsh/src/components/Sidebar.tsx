@@ -204,7 +204,7 @@ export function TopActionsCapsule() {
             active={open()}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel="查看执行机与账号"
+            accessibilityLabel="查看电脑与账号"
             class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
           >
             {measure}
@@ -229,7 +229,7 @@ export function TopActionsCapsule() {
         <If when={drilledMachine() === null}>
           <View testID="place-popover-list" class="gap-1">
             <View class="flex-row items-center justify-between px-2.5 pt-1 pb-1.5">
-              <Text class="text-[13px] font-semibold text-foreground">执行机</Text>
+              <Text class="text-[13px] font-semibold text-foreground">电脑</Text>
               <Text class="text-[12px] text-muted-foreground">
                 {machines().filter((m) => m.online).length}/{machines().length} 在线
               </Text>
@@ -249,7 +249,7 @@ export function TopActionsCapsule() {
                 return (
                   <Button
                     testID={`place-option-${m().id}`}
-                    accessibilityLabel={`查看执行机账号 ${deviceName(m())}`}
+                    accessibilityLabel={`查看电脑账号 ${deviceName(m())}`}
                     onPress={() => openDrill(m().id)}
                     style={{ borderCurve: "continuous" }}
                     class={`flex-row items-center gap-2.5 rounded-[11px] px-2.5 py-2 ${
@@ -302,7 +302,7 @@ export function TopActionsCapsule() {
             <MenuActionRow
               testID="place-connect-more-btn"
               icon="settings"
-              label="管理执行机…"
+              label="管理电脑…"
               onPress={() => {
                 open.set(false);
                 openSettings("machines");
@@ -352,7 +352,7 @@ export function TopActionsCapsule() {
                       </Text>
                     </Button>
                     <If when={isDefault()}>
-                      <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
+                      <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">默认电脑</Text>
                     </If>
                     <If when={!isDefault()}>
                       <MacButton
@@ -370,7 +370,7 @@ export function TopActionsCapsule() {
 
                 <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
-                    <EmptyLine testID="sidebar-empty-machine-accounts" text="这台执行机还没有账号" align="center" class="py-4" />
+                    <EmptyLine testID="sidebar-empty-machine-accounts" text="这台电脑还没有账号" align="center" class="py-4" />
                   </If>
                   <Each of={parts().managed} key={(entry) => entry[0]}>
                     {(entry) => {

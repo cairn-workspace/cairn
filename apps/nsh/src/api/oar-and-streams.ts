@@ -4,6 +4,7 @@ import type {
   CairnConversationModel,
   CairnOarSession,
   HostConfig,
+  MessageArrival,
   OarHandoffResponse,
   OarHandoffTarget,
   OarStreamRecord,
@@ -37,10 +38,17 @@ export function sendOarInput(
   sessionId: string,
   text: string,
   clientMessageId: string,
+  arrival: MessageArrival,
 ): Promise<unknown> {
   return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/input`, {
     method: "POST",
-    body: { text, clientMessageId },
+    body: { text, clientMessageId, arrival },
+  });
+}
+
+export function withdrawOarInput(host: HostConfig, sessionId: string, clientMessageId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/input/${encodeURIComponent(clientMessageId)}`, {
+    method: "DELETE",
   });
 }
 

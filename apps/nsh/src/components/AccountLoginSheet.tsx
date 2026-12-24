@@ -29,7 +29,7 @@ const WAITING = {
 
 const OUTCOME = {
   added: "已添加",
-  "already-there": "重复登录：这台机器上已经有这个账号，没有再加一份。要加别的账号，请先在网页里换一个账号登录。",
+  "already-there": "重复登录：这台电脑上已经有这个账号，没有再加一份。要加别的账号，请先在网页里换一个账号登录。",
   "signed-in-again": "已重新登录",
 } as const;
 

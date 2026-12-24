@@ -70,7 +70,7 @@ test("taskStanding reports active preparing step and falls back when null or sup
         execution: { runtime: "claude", preparing: { step: "dependencies", since: Date.now() - 10_000 } },
       }),
     ),
-  ).toBe("等待执行机上线");
+  ).toBe("等待电脑上线");
   expect(
     taskStanding(
       makeTodo({

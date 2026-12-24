@@ -1,4 +1,5 @@
 import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
+export type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type { ArchivedSkill, SkillRecord } from "../../../../packages/shared/src/records/skill";
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
 import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
@@ -691,6 +692,7 @@ export interface CairnOarSession {
   machineId?: string | null;
   account?: CairnOarSessionAccount | null;
   runEpoch?: number;
+  queuedInputs?: { clientMessageId: string; text: string; at: number }[];
 }
 
 export interface AccountLoginStatus {

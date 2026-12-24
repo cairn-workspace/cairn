@@ -6,7 +6,8 @@ import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
+import { composerInUse, focusComposer, toggleModelPicker, toggleVoiceInput } from "./src/components/ComposerDesk";
+import { ConversationPane, copyConversation, copyLatestReply } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { stopThisComputer } from "./src/api/this-computer";
 import { PairingView } from "./src/components/PairingView";
@@ -210,9 +211,9 @@ function Workspace() {
     "mod+]": goForward,
     "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
     "mod+shift+c": copyLatestReply,
-    "mod+shift+k": () => void pickAndUploadFiles(MAIN_COMPOSER),
+    "mod+shift+k": () => void pickAndUploadFiles(composerInUse()?.files ?? MAIN_COMPOSER),
     "mod+shift+d": toggleVoiceInput,
-    "mod+shift+m": () => modelPickerOpen.update((v) => !v),
+    "mod+shift+m": toggleModelPicker,
     "mod+shift+s": () => toggleTrayPopover(null),
     "mod+\\": () => toggleSidebar(),
     "mod+.": () => toggleRightPanel(),
@@ -370,7 +371,7 @@ function syncTray() {
         machines: boot?.machines ?? [],
         userName: boot?.user?.displayName ?? boot?.user?.name ?? null,
         localRunnerLabel: localRunnerManaged()
-          ? `本机执行机：${runnerStateLabel(hostTrayState()?.runner)}`
+          ? `本机：${runnerStateLabel(hostTrayState()?.runner)}`
           : null,
       },
       {

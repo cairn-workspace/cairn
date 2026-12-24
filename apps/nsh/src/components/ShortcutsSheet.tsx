@@ -34,6 +34,10 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "对话与模型",
     items: [
+      { label: "发送；对方正在回复时直接打断", keys: ["↵"] },
+      { label: "排队，等这一轮回复结束再发", keys: ["⌘", "↵"] },
+      { label: "换行", keys: ["⇧", "↵"] },
+      { label: "输入框为空时，发送第一条建议回复", keys: ["⌘", "↵"] },
       { label: "复制最新回复", keys: ["⇧", "⌘", "C"] },
       { label: "输入框为空时，找回上一条消息", keys: ["↑"] },
       { label: "添加文件", keys: ["⇧", "⌘", "K"] },

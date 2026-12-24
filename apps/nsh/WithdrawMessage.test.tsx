@@ -33,16 +33,16 @@ async function start(answer: StubResponse) {
       },
     },
   });
-  await app.waitFor("withdraw-message");
+  await app.waitFor("queued-withdraw");
   return { app, asked: () => asked };
 }
 
 test("a message that was not read yet can be taken back into the message box, with its picture", async () => {
   const { app, asked } = await start({ status: 200, body: { ok: true } });
-  expect(app.count("waiting-message")).toBe(1);
+  expect(app.count("queued-message")).toBe(1);
   await app.type("composer-input", "补一句");
-  await app.press("withdraw-message");
-  await app.waitUntil(() => !app.shows("waiting-message"));
+  await app.press("queued-withdraw");
+  await app.waitUntil(() => !app.shows("queued-message"));
   expect(asked()).toBe(1);
   expect(app.count("user-bubble")).toBe(1);
   expect(app.value("composer-input")).toBe("等等，先别发布\n\n补一句");
@@ -51,9 +51,9 @@ test("a message that was not read yet can be taken back into the message box, wi
 
 test("a message read in the meantime stays and says why", async () => {
   const { app } = await start({ status: 409, body: { error: "already read", code: "chief-message-read" } });
-  await app.press("withdraw-message");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("已经读到了，不能撤回")));
+  await app.press("queued-withdraw");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("已经发出去了，不能撤回")));
   expect(app.count("user-bubble")).toBe(2);
   expect(app.value("composer-input")).toBe("");
-  await app.waitUntil(() => !app.shows("waiting-message"));
+  await app.waitUntil(() => !app.shows("queued-message"));
 });

@@ -79,7 +79,7 @@ export function awakeModeLabel(mode: LocalAwakeMode): string {
     case "always":
       return "始终开启";
     case "when_runner_active":
-      return "执行机运行时";
+      return "有任务运行时";
     case "off":
       return "关闭";
   }
@@ -130,7 +130,7 @@ export async function toggleLocalRunner(enabled?: boolean): Promise<boolean> {
     hostTrayState.set(prev);
     const msg = errorText(err);
     localRunnerError.set(msg);
-    showToast(`切换本机执行机失败：${msg}`, { tone: "error" });
+    showToast(`本机开关没有切换成功：${msg}`, { tone: "error" });
     return false;
   } finally {
     togglingLocalRunner.set(false);

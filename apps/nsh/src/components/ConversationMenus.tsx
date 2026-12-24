@@ -7,7 +7,6 @@ import {
   currentConversationId,
   currentProject,
   loadCurrentMessages,
-  MAIN_COMPOSER,
   openNativeMenu,
   openSettings,
   pickAndUploadFiles,
@@ -31,6 +30,7 @@ import { NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
+import type { ComposerDesk } from "./ComposerDesk";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
 
 interface ComposerAction {
@@ -50,7 +50,8 @@ function ArrowKeys(props: { onMove: (by: number) => void }) {
   return null;
 }
 
-export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; composer: () => ViewRef | undefined }) {
+export function ComposerPlusMenu(props: { desk: ComposerDesk; popupWidth: number; composer: () => ViewRef | undefined }) {
+  const id = (name: string) => `${props.desk.prefix}composer-${name}`;
   const open = signal(false);
   const query = signal("");
   const highlighted = signal(0);
@@ -80,8 +81,8 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
 
   const actions = (): ComposerAction[] => {
     const list: ComposerAction[] = [
-      { id: "files", label: "文件", icon: "file", run: () => void pickAndUploadFiles(MAIN_COMPOSER) },
-      { id: "images", label: "图片", icon: "image", run: () => void pickAndUploadImages(MAIN_COMPOSER) },
+      { id: "files", label: "文件", icon: "file", run: () => void pickAndUploadFiles(props.desk.files) },
+      { id: "images", label: "图片", icon: "image", run: () => void pickAndUploadImages(props.desk.files) },
       { id: "computers", label: "远程桌面与浏览器", icon: "monitor", run: () => setRightTab("computers") },
       {
         id: "mcp",
@@ -103,7 +104,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
 
   return (
     <NativePopover
-      testID="composer-plus-popover"
+      testID={id("plus-popover")}
       zoom={appZoom()}
       placeAgainst={props.composer}
       open={open()}
@@ -117,9 +118,9 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
       align="start"
       offset={10}
       trigger={({ measure, toggle, warmAnchor }) => (
-        <NativeTooltip text="添加" disabled={open()} testID="tooltip-composer-plus">
+        <NativeTooltip text="添加" disabled={open()} testID={`tooltip-${id("plus")}`}>
           <NativePressButton
-            testID="composer-plus-btn"
+            testID={id("plus-btn")}
             active={open()}
             onHover={warmAnchor}
             onPressDown={toggle}
@@ -127,14 +128,14 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
             class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
           >
             {measure}
-            <View testID="composer-plus-glyph" style={{ transform: glyph.transform }}>
-              <Icon name="plus-20" size={20} tone={props.quiet ? "muted" : "fg"} />
+            <View testID={id("plus-glyph")} style={{ transform: glyph.transform }}>
+              <Icon name="plus-20" size={20} tone={props.desk.question() ? "muted" : "fg"} />
             </View>
           </NativePressButton>
         </NativeTooltip>
       )}
     >
-      <View testID="composer-plus-popover-body" class="w-full">
+      <View testID={id("plus-popover-body")} class="w-full">
         <ArrowKeys onMove={move} />
         <View class="p-2">
           <If when={actions().length === 0}>
@@ -143,7 +144,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
           <Each of={actions()} key={(a) => a.id}>
             {(a, index) => (
               <OptionRow
-                testID={`composer-action-${a().id}`}
+                testID={id(`action-${a().id}`)}
                 icon={<Icon name={a().icon} size={OPTION_ROW.iconPx} tone="fg" />}
                 label={a().label}
                 selected={highlighted() === index()}
@@ -161,7 +162,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
         <View class="border-t-[0.5px] border-foreground/[0.08]">
           <SearchField
             bare
-            testID="composer-plus-search"
+            testID={id("plus-search")}
             autoFocus
             value={query()}
             onChange={(v) => query.set(v)}

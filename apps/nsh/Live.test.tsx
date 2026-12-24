@@ -1,5 +1,6 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
 import { open } from "./test/open-app";
+import { taskTabMenu } from "./test/task-tab-menu";
 
 const todo = (id: string, oarSessionId: string, title: string) => ({
   id,
@@ -192,10 +193,9 @@ test("an open helper keeps updating, and its status follows the server", async (
   });
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
-  await app.waitFor("show-helpers");
-  await app.press("show-helpers");
-  await app.waitUntil(() => app.menu() !== null);
-  await app.chooseMenuItem("pi · Working · 123456");
+  await app.waitFor("task-thread-composer-input");
+  await taskTabMenu(app, "t1", "助手");
+  await app.chooseMenuItem("助手 > pi · Working · 123456");
   await app.waitFor("助手已完成");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Helper · pi · Done")));
   await app.press("close-helper");
@@ -230,9 +230,9 @@ test("a message sent to a running worker shows once, before and after the worker
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("进行中");
-  expect(app.shows("task-thread-stop-btn")).toBe(true);
+  expect(app.shows("task-thread-composer-stop-btn")).toBe(true);
   await app.type("task-thread-composer-input", "补充说明");
-  await app.press("task-thread-send-btn");
+  await app.press("task-thread-composer-send-btn");
   await app.waitFor("text:补充说明");
   expect(app.count("user-bubble")).toBe(1);
   await app.waitFor("收到补充");
@@ -302,7 +302,7 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("Running command");
-  await app.press("task-thread-stop-btn");
+  await app.press("task-thread-composer-stop-btn");
   expect(stops).toBe(1);
   await app.waitFor("Command stopped");
   expect(app.shows("Running command")).toBe(false);
@@ -487,7 +487,7 @@ test("the Coordinator's conversation keeps a turn's steps and passing words in o
   );
   await app.waitFor("coordinator-work");
   expect(app.count("coordinator-work")).toBe(1);
-  expect(app.shows("chief-work-group")).toBe(false);
+  expect(app.shows("message-work")).toBe(false);
   const top = (id: string) => app.layout(id)!.y;
   expect(top("text:去修登录") < top("coordinator-work")).toBe(true);
   expect(top("coordinator-work") < top("started-task-t1") && top("started-task-t1") < top("text:已派发。")).toBe(true);

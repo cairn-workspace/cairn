@@ -47,10 +47,10 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
         <SettingsRow label="文件夹" description={props.source} />
       </If>
       <If when={!props.project.repositories && props.project.repoKind === "local" && machines().length > 0}>
-        <SettingsRow label="执行机" description="本地文件夹所在的执行机。">
+        <SettingsRow label="电脑" description="本地文件夹所在的电脑。">
           <PopUpButton
             testID={`git-local-machine-${props.project.id}`}
-            accessibilityLabel={`${props.project.name} 执行机`}
+            accessibilityLabel={`${props.project.name} 电脑`}
             value={machineLabel()}
             disabled={busy()}
             items={() => [
