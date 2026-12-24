@@ -1,4 +1,6 @@
 import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/git-settings";
+import type { ComputerRecord as SharedComputerRecord } from "../../../../packages/shared/src/protocol/computer";
+import type { PendingMachineEnrollment } from "../../../../packages/shared/src/protocol/machine-wire";
 import type { MachineWorktree } from "../../../../packages/shared/src/protocol/worktrees-wire";
 import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
 export type { MessageArrival } from "../../../../packages/shared/src/records/common";
@@ -13,8 +15,11 @@ import type {
   DailyUsageModel,
 } from "../../../../packages/shared/src/records/daily-usage";
 import type {
+  MachineAccountEntry as SharedMachineAccountEntry,
+  MachineAccountUsageWindow as SharedMachineAccountUsageWindow,
   MachineCleanupGroup,
   MachineSpeechModel,
+  MachineVendorAccounts as SharedMachineVendorAccounts,
 } from "../../../../packages/shared/src/records/machine-capabilities";
 import type {
   ProjectBranchesResponse,
@@ -136,31 +141,24 @@ export interface CairnTodo {
   quotaWait?: QuotaWait | null;
 }
 
-export interface MachineAccountWindow {
-  name?: string;
-  id?: string;
-  durationMs?: number;
-  usedPercent?: number;
-  resetsAt?: string;
+export type MachineAccountWindow = Partial<Omit<SharedMachineAccountUsageWindow, "scope">> & {
   scope?: { kind?: string; name?: string };
-}
+};
 
-export interface MachineAccountEntry {
-  id: string;
-  label?: string;
+export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
+  label?: SharedMachineAccountEntry["label"];
   identity?: string | null;
   state?: string;
   plan?: string | null;
   hostLogin?: boolean;
   usage?: { windows?: MachineAccountWindow[] } | null;
-}
+};
 
-export interface MachineVendorAccounts {
+export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn"> & {
   activeAccountId?: string | null;
   accounts: MachineAccountEntry[];
   detected?: { identity?: string | null } | null;
-  canSignIn?: boolean;
-}
+};
 
 export type CleanupGroup = MachineCleanupGroup;
 
@@ -416,10 +414,9 @@ export type DailyUsageResponse = Omit<DailyUsage, "days" | "models" | "projects"
 
 export type ConversationUsageResponse = ConversationUsage;
 
-export interface ComputerRecord {
-  id: string;
+export type ComputerRecord = Pick<SharedComputerRecord, "id"> & {
   kind: string;
-  scopeKey?: string;
+  scopeKey?: SharedComputerRecord["scopeKey"];
   state?: string;
   activity?: { title?: string | null; url?: string | null } | null;
   machine?: {
@@ -427,7 +424,7 @@ export interface ComputerRecord {
     name?: string | null;
     online?: boolean;
   } | null;
-}
+};
 
 export type ActiveView =
   | { kind: "coordinator" }
@@ -604,13 +601,7 @@ export interface AccountLoginStatus {
   error?: string;
 }
 
-export interface PendingMachineEnrollment {
-  enrollId: string;
-  name?: string;
-  code: string;
-  createdAt: number;
-  expiresAt: number;
-}
+export type { PendingMachineEnrollment };
 
 export interface OarHandoffTarget {
   machineId: string;
