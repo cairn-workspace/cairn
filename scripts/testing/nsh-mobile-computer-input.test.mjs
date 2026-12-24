@@ -74,11 +74,23 @@ test('classifies 1-finger tap, long-press, pan, 2-finger pinch, and 2-finger scr
     'pan',
   );
   assert.equal(
-    classifyTouchGesture({ fingerCount: 2, durationMs: 200, movePx: 30, pinchRatio: 1.35, scale: 1 }),
+    classifyTouchGesture({
+      fingerCount: 2,
+      durationMs: 200,
+      movePx: 30,
+      pinchRatio: 1.35,
+      scale: 1,
+    }),
     'pinch',
   );
   assert.equal(
-    classifyTouchGesture({ fingerCount: 2, durationMs: 200, movePx: 35, pinchRatio: 1.01, scale: 1 }),
+    classifyTouchGesture({
+      fingerCount: 2,
+      durationMs: 200,
+      movePx: 35,
+      pinchRatio: 1.01,
+      scale: 1,
+    }),
     'scroll',
   );
 });
@@ -106,7 +118,15 @@ test('computes landscape recommendation for tall phone viewing wide desktop', ()
 
 test('provides runner terminal key row (Esc, Tab, Ctrl, arrows), Ctrl+C sequence, and 80-col sizing', () => {
   const ids = MOBILE_KEY_ROW_KEYS.map((k) => k.id);
-  for (const required of ['Escape', 'Tab', 'Control', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+  for (const required of [
+    'Escape',
+    'Tab',
+    'Control',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+  ]) {
     assert.ok(ids.includes(required), `missing key ${required}`);
   }
   assert.equal(resolveMobileKeySequence('Escape'), '\x1b');
