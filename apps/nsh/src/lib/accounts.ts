@@ -4,6 +4,7 @@ import {
   accountVendorReportsQuota,
   idOfAccountIdIdentity,
   isAccountVendor,
+  PROVIDER_SOLD_BY,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { formatTimeShort } from "./format";
@@ -42,6 +43,28 @@ export function connectedAccountsOnHosts(hosts: readonly CairnMachine[], vendor:
     const slot = host.capabilities?.accounts?.[vendor];
     return slot && slot.accounts.length > 0 ? [{ host, slot }] : [];
   });
+}
+
+export function configuredProviderKeySet(
+  providers: readonly { id?: string; providerId?: string }[] | null | undefined,
+): Set<string> {
+  const keys = new Set<string>();
+  for (const provider of providers ?? []) {
+    if (provider.providerId) keys.add(provider.providerId);
+    if (provider.id) keys.add(provider.id);
+  }
+  return keys;
+}
+
+export function isUnconnectedVendorSource(
+  sourceKey: string,
+  configuredProviderKeys: ReadonlySet<string>,
+  hosts: readonly CairnMachine[],
+): boolean {
+  const canonical = PROVIDER_SOLD_BY[sourceKey] ?? sourceKey;
+  const vendor = accountVendorOf(canonical);
+  if (!vendor || configuredProviderKeys.has(sourceKey)) return false;
+  return accountsOnHosts(hosts, vendor).length > 0 && connectedAccountsOnHosts(hosts, vendor).length === 0;
 }
 
 export const canSignIn = (host: CairnMachine, vendor: string) => {

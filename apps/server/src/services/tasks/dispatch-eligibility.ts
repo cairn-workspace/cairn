@@ -5,6 +5,7 @@ import {
   accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
   type HarnessRuntime,
+  isAccountVendor,
   isAcpProviderId,
   isBackendRuntimeId,
   isHarnessRuntime,
@@ -122,6 +123,16 @@ export function runnerCannotConnect(
   return sandboxBlocksTls && runsLegacyMacSandbox(capabilities);
 }
 
+export function acpAgentAccountReady(
+  machineRow: { capabilities?: MachineCapabilities | null },
+  agentId: string,
+): boolean {
+  if (!isAccountVendor(agentId)) return true;
+  const slot = machineRow.capabilities?.accounts?.[agentId];
+  if (slot === undefined) return true;
+  return slot.accounts.some((entry) => entry.state === 'signed-in' || entry.state === 'limited');
+}
+
 export function runnerVendorSignedIn(
   machineRow: {
     claudeCodeReport?: ClaudeCodeReport | null;
@@ -130,7 +141,7 @@ export function runnerVendorSignedIn(
   vendor: HarnessRuntime | AccountVendor | MachineRuntime,
 ): boolean {
   const harness = toHarnessRuntime(vendor);
-  const accountVendor = accountVendorOfHarnessRuntime(vendor);
+  const accountVendor = isAccountVendor(vendor) ? vendor : accountVendorOfHarnessRuntime(vendor);
   if (accountVendor !== null) {
     const vendorAccounts = machineRow.capabilities?.accounts?.[accountVendor];
     if (vendorAccounts !== undefined) {
