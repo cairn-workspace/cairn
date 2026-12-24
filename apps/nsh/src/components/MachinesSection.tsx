@@ -15,6 +15,7 @@ import {
 import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
+import { machineSubtitleLine } from "../lib/machine-subtitle";
 import {
   buildStdioConnectorBody,
   describeBrowserCapability,

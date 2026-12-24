@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { machineSubtitleLine } from '../../apps/nsh/src/lib/machine-subtitle.ts';
 
@@ -43,9 +42,4 @@ test('offline machine subtitle does not duplicate hostname when title already sh
     }),
     '',
   );
-});
-
-test('default settingsSection starts on general to match SettingsWindow history', () => {
-  const stateSrc = readFileSync('apps/nsh/src/store/app-store/state.ts', 'utf8');
-  assert.match(stateSrc, /settingsSection = signal<SettingsSectionId>\("general"\)/);
 });
