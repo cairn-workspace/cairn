@@ -34,6 +34,9 @@ test("returns null when original machine is online, missing, or todo is finished
   ).toBe(null);
   expect(findOfflineWorkerMachine({ ...baseTodo, oarSessionId: null }, machines)).toBe(null);
   expect(findOfflineWorkerMachine({ ...baseTodo, phase: "done" }, machines)).toBe(null);
+  expect(findOfflineWorkerMachine({ ...baseTodo, phase: "stopped" }, machines)).toBe(null);
+  expect(findOfflineWorkerMachine({ ...baseTodo, phase: "closed" }, machines)).toBe(null);
+  expect(findOfflineWorkerMachine({ ...baseTodo, phase: "failed" }, machines)).toBe(null);
   expect(findOfflineWorkerMachine({ ...baseTodo, archivedAt: 1700000000 }, machines)).toBe(null);
   expect(findOfflineWorkerMachine({ ...baseTodo, execution: { machineId: "m-unknown" } }, machines)).toBe(null);
 });
