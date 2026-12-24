@@ -59,10 +59,10 @@ describe('CodeBuddy Windows compatibility in @cairn/oar-runtime', () => {
     expect(env.PATH).toBe('C:\\Program Files\\nodejs;C:\\Users\\Alice\\AppData\\Roaming\\npm');
   });
 
-  test('defaultRuntimeProbeTimeoutMs doubles timeout budget on Windows', () => {
-    expect(defaultRuntimeProbeTimeoutMs('win32')).toBe(20_000);
-    expect(defaultRuntimeProbeTimeoutMs('linux')).toBe(10_000);
-    expect(defaultRuntimeProbeTimeoutMs('darwin')).toBe(10_000);
+  test('defaultRuntimeProbeTimeoutMs uses 25s timeout budget across platforms', () => {
+    expect(defaultRuntimeProbeTimeoutMs('win32')).toBe(25_000);
+    expect(defaultRuntimeProbeTimeoutMs('linux')).toBe(25_000);
+    expect(defaultRuntimeProbeTimeoutMs('darwin')).toBe(25_000);
   });
 
   test('readEnvValue and hasEnvKey perform case-insensitive lookups only on win32', () => {
@@ -138,7 +138,7 @@ describe('CodeBuddy Windows compatibility in @cairn/oar-runtime', () => {
       }),
     ]);
 
-    expect(seenTimeouts.every((ms) => ms === 20_000)).toBe(true);
+    expect(seenTimeouts.every((ms) => ms === 25_000)).toBe(true);
     expect(entryA.installState).toBe('available');
     expect(entryA.authState).toBe('logged_in');
     expect(entryA.accountLabel).toBe('alice-a@example.com');
@@ -149,8 +149,8 @@ describe('CodeBuddy Windows compatibility in @cairn/oar-runtime', () => {
 
     expect(authCalls).toHaveLength(2);
     expect(modelCalls).toHaveLength(2);
-    expect(authCalls.every((c) => c.timeoutMs === 20_000)).toBe(true);
-    expect(modelCalls.every((c) => c.timeoutMs === 20_000)).toBe(true);
+    expect(authCalls.every((c) => c.timeoutMs === 25_000)).toBe(true);
+    expect(modelCalls.every((c) => c.timeoutMs === 25_000)).toBe(true);
   });
 
   test('installManagedRuntime skips macOS quarantine clearing on Windows and forwards timeoutMs', async () => {
@@ -191,7 +191,7 @@ describe('CodeBuddy Windows compatibility in @cairn/oar-runtime', () => {
 
     expect(outcome.ok).toBe(true);
     expect(xattrCalled).toBe(0);
-    expect(installTimeouts.every((ms) => ms === 20_000)).toBe(true);
+    expect(installTimeouts.every((ms) => ms === 25_000)).toBe(true);
   });
 
   test('host-tools bridge uses Windows named pipes and accepts them in MCP server specs', () => {

@@ -47,7 +47,9 @@ export function resolveDoubaoBinary(opts: DoubaoLocationOptions = {}): string | 
     env,
     platform,
     homeDir,
-    ...(opts.exists !== undefined ? { isExecutableFile: opts.exists, fileExists: opts.exists } : {}),
+    ...(opts.exists !== undefined
+      ? { isExecutableFile: opts.exists, fileExists: opts.exists }
+      : {}),
   });
   return resolved?.resolvedPath ?? null;
 }

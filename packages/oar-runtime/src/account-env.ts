@@ -128,8 +128,16 @@ function linkDotDirSkillsAndAgents(
 ): void {
   const agents = join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir);
   const vendorHome = join(effectiveHostHome, dotDir);
-  linkFirstExisting([join(agents, 'skills'), join(vendorHome, 'skills')], join(targetDir, 'skills'), 'dir');
-  linkFirstExisting([join(agents, 'AGENTS.md'), join(vendorHome, 'AGENTS.md')], join(targetDir, 'AGENTS.md'), 'file');
+  linkFirstExisting(
+    [join(agents, 'skills'), join(vendorHome, 'skills')],
+    join(targetDir, 'skills'),
+    'dir',
+  );
+  linkFirstExisting(
+    [join(agents, 'AGENTS.md'), join(vendorHome, 'AGENTS.md')],
+    join(targetDir, 'AGENTS.md'),
+    'file',
+  );
 }
 
 function linkSharedHistorySubdir(sharedRoot: string, linkPath: string): void {
