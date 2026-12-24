@@ -122,3 +122,4 @@ export const RECORD_SCHEMAS = {
 export type RecordTableName = keyof typeof RECORD_SCHEMAS;
 export * from './stream.js';
 export * from './stream-summary.js';
+export * from './stream-workspace-checkout.js';

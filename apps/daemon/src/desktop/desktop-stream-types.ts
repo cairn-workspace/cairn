@@ -15,6 +15,7 @@ import { ensurePrivateDir } from '../private-fs.js';
 import type { CuaDriverMcpClient } from './cua-driver-mcp.js';
 import { type LinuxDesktopDeps, resolveLinuxDisplay } from './linux-desktop-install.js';
 import type { MacLockscreenState } from './mac-lockscreen.js';
+import type { FrameH264AccessUnitInput } from './mac-screen-capture.js';
 
 export function toolInstallRoot(cairnHome: string, name: string): string {
   return join(cairnHome, 'tools', name);
@@ -22,6 +23,8 @@ export function toolInstallRoot(cairnHome: string, name: string): string {
 
 export const VNC_BINARY = 'x11vnc';
 export const CUA_BINARY_NAME = 'cua-driver';
+export const CUA_WINDOWS_BINARY_NAME = 'cua-driver.exe';
+export const CUA_WINDOWS_INSTALL_COMMAND = 'irm https://cua.ai/driver/install.ps1 | iex';
 export const READY_TIMEOUT_MS = 5_000;
 export const READY_POLL_MS = 100;
 export const MAC_PERMISSIONS_GRANTED_TTL_MS = 30_000;
@@ -207,6 +210,7 @@ export interface DesktopStreamDeps {
   };
   warmIdleTtlMs?: number;
   warmPool?: WarmDesktopStreamPool;
+  windowsCaptureSource?: () => Promise<FrameH264AccessUnitInput | null>;
 }
 
 export const DEFAULT_WARM_VNC_IDLE_TTL_MS = 180_000;

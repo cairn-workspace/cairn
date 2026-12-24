@@ -91,7 +91,7 @@ describe('CodeBuddy binary discovery and version probes on Windows', () => {
     expect(cmdCalls[0]?.args[3]).toContain('--version');
     expect(cmdCalls[0]?.windowsVerbatimArguments).toBe(true);
     expect(cmdCalls[0]?.windowsHide).toBe(true);
-    expect(cmdCalls[0]?.timeout).toBe(20_000);
+    expect(cmdCalls[0]?.timeout).toBe(25_000);
 
     const exeCalls: Array<{ file: string; args: readonly string[]; verbatim?: boolean }> = [];
     const exeResult = await verifyHarnessBinary(exeBin, {

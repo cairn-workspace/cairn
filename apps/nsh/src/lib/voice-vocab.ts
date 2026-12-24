@@ -1,6 +1,7 @@
 import { signal, Storage } from "nsh";
+import { STORAGE_KEYS } from "./storage-keys";
 
-export const VOICE_VOCAB_KEY = "cairn.voice.learned-vocab.v1";
+export const VOICE_VOCAB_KEY = STORAGE_KEYS.VOICE_LEARNED_VOCAB;
 
 export interface VoiceVocabState {
   autoLearn: boolean;

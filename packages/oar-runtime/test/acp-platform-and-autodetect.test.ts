@@ -168,7 +168,15 @@ describe('ACP platform helpers, Windows shim unwrapping, and Doubao auto-detecti
         env: { PATH: userBin },
         homeDir: home,
       }),
-    ).toEqual([]);
+    ).toEqual([
+      {
+        id: 'doubao',
+        name: '豆包 (Doubao)',
+        command: join(userBin, 'doubao'),
+        args: ['acp', 'serve'],
+        source: 'auto',
+      },
+    ]);
 
     mkdirSync(binDir, { recursive: true });
     const doubaoBin = join(binDir, 'doubao');

@@ -12,6 +12,7 @@ Live-stack verification for the native `apps/nsh` client against the isolated `v
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live`: run the default Coordinator Light-mode live check against the isolated stack.
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live -- --screens=coordinator,settings`: drive both Coordinator and Settings windows.
 - Static/mocked page catalog: `node scripts/testing/nsh-feature-map.mjs list|show <id>|shots <id> --light`.
+- Windows: the `nsh-windows-look` check of a pull request shows the pages it changes on a real desktop, before and after, with a film. `gh run download <run> -n windows-look`, look at them, put them in the report. Other pages: `gh workflow run nsh-windows-look.yml --ref <branch> -f pages="<id> <id>"`.
 
 ## Driving it with verify-cairn
 

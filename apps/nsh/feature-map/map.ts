@@ -388,3 +388,13 @@ export function pathTo(id: string): readonly Feature[] {
   if (!feature) throw new Error(`no feature called ${id}`);
   return feature.after ? [...pathTo(feature.after), feature] : [feature];
 }
+
+const SEEN_EVERYWHERE = ["coordinator", "settings-general"];
+
+export function pagesOf(files: readonly string[]): string[] {
+  const own = files.filter((file) => /^apps\/nsh\/(src\/|native\/|App\.tsx$)/.test(file)).map((file) => file.slice("apps/nsh/".length));
+  if (own.length === 0) return [];
+  const mapped = new Set(FEATURES.flatMap((feature) => feature.code));
+  const touched = FEATURES.filter((feature) => feature.code.some((file) => own.includes(file))).map((feature) => feature.id);
+  return [...new Set([...(own.some((file) => !mapped.has(file)) ? SEEN_EVERYWHERE : []), ...touched])];
+}

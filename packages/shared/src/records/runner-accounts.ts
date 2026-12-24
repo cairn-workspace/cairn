@@ -9,6 +9,7 @@ export const ACCOUNT_VENDORS = [
   'antigravity',
   'codebuddy',
   'xai',
+  'grok',
   'copilot',
   'doubao',
   'cursor',
@@ -37,6 +38,7 @@ export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
   'qoder',
   'z-ai',
   'factory',
+  'grok',
 ];
 
 export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
@@ -69,6 +71,7 @@ export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'doubao',
   'cursor',
   'kimi',
+  'grok',
   'factory',
 ];
 
@@ -103,6 +106,7 @@ export const ACCOUNT_COPY_MODE: Record<AccountVendor, AccountCopyMode> = {
   antigravity: 'sign-in',
   codebuddy: 'sign-in',
   xai: 'sign-in',
+  grok: 'sign-in',
   copilot: 'sign-in',
   doubao: 'sign-in',
   cursor: 'sign-in',
@@ -180,6 +184,7 @@ export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
   antigravity: 'Antigravity',
   codebuddy: 'CodeBuddy',
   xai: 'xAI',
+  grok: 'Grok',
   copilot: 'GitHub Copilot',
   doubao: '豆包',
   cursor: 'Cursor',

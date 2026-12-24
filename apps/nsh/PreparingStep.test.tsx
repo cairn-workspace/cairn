@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { CairnTodo } from "./src/api/types";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const start = (todo: CairnTodo, records: unknown[] = []) =>
   open("./App.tsx", {
@@ -8,7 +9,7 @@ const start = (todo: CairnTodo, records: unknown[] = []) =>
     width: 1280,
     height: 820,
     colorScheme: "light",
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

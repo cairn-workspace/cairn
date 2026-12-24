@@ -1,1 +1,0 @@
-{"version":"2.7","ok":false,"command":"type","error":{"code":"ACTION_FAILED","message":"Text was not accepted by the target in the background; the field value did not change","suggestion":"Retry with set-value, or use --headed to type with the real keyboard","disposition":{"delivery":"not_delivered","retry":"safe"}}}

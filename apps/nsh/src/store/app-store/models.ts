@@ -11,6 +11,7 @@ import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, put
 import { batch, computed, signal, Storage } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
+import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -446,7 +447,7 @@ export interface RecentModel {
   label: string;
 }
 
-const RECENT_MODELS_KEY = "cairn.recent-models";
+const RECENT_MODELS_KEY = STORAGE_KEYS.RECENT_MODELS;
 
 const RECENT_MODELS_MAX = 3;
 

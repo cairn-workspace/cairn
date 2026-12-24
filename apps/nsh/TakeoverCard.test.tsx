@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { TAKEOVER_HANDED_BACK } from "../../packages/shared/src/protocol/computer-tool-constants";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 async function startWithTakeover(call: Record<string, unknown>) {
   let acquired = 0;
@@ -22,7 +23,7 @@ async function startWithTakeover(call: Record<string, unknown>) {
     colorScheme: "light",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

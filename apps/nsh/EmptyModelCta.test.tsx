@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const EMPTY_BOOTSTRAP = {
   teamId: "team-demo",
@@ -66,7 +67,7 @@ function startApp(bootstrap: unknown) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
@@ -124,4 +125,22 @@ test("preserves normal model picker behavior once a usable model provider exists
   await app.waitFor("model-option-gpt-5.4");
   await app.press("model-option-gpt-5.4");
   await app.waitFor("text:GPT-5.4");
+});
+
+test("shows 接入模型 instead of 未选择 in Settings default model row on empty catalog and opens AddProviderSheet", async () => {
+  const app = await startApp(EMPTY_BOOTSTRAP);
+  await app.waitFor("model-picker-trigger");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-models");
+  await app.press("settings-nav-models");
+  await app.waitFor("models-split-card");
+  await app.waitFor("route-model");
+
+  expect(app.texts()).toContain("接入模型");
+  expect(app.texts()).not.toContain("未选择");
+  expect(app.accessibility("route-model")?.label).toBe("接入模型");
+
+  await app.press("route-model");
+  await app.waitFor("provider-sheet");
+  expect(app.shows("default-model-picker")).toBe(false);
 });

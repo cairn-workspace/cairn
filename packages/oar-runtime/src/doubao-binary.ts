@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { posix, win32 } from 'node:path';
+import { resolveAcpSpawnCommand } from './acp/platform.js';
 
 export const DOUBAO_BIN_ENV = 'OAR_DOUBAO_BIN';
 export const DOUBAO_NPM_PACKAGE = '@bytedance/doubao-cli';
@@ -34,9 +35,21 @@ export function doubaoManagedBinary(opts: DoubaoLocationOptions = {}): string {
 }
 
 export function resolveDoubaoBinary(opts: DoubaoLocationOptions = {}): string | null {
+  const env = opts.env ?? process.env;
   const exists = opts.exists ?? existsSync;
-  const pinned = (opts.env ?? process.env)[DOUBAO_BIN_ENV]?.trim();
+  const pinned = env[DOUBAO_BIN_ENV]?.trim();
   if (pinned !== undefined && pinned !== '') return exists(pinned) ? pinned : null;
   const managed = doubaoManagedBinary(opts);
-  return exists(managed) ? managed : null;
+  if (exists(managed)) return managed;
+  const platform = opts.platform ?? process.platform;
+  const homeDir = homeOf(opts);
+  const resolved = resolveAcpSpawnCommand('doubao', [], {
+    env,
+    platform,
+    homeDir,
+    ...(opts.exists !== undefined
+      ? { isExecutableFile: opts.exists, fileExists: opts.exists }
+      : {}),
+  });
+  return resolved?.resolvedPath ?? null;
 }
