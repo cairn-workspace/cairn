@@ -217,13 +217,16 @@ Cairn learned from products we studied and used ourselves (no code copied; bundl
 - Server framework [Hono](https://hono.dev) — MIT License
 - Database [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) — MIT License & [Drizzle ORM](https://orm.drizzle.team) — Apache-2.0
 - Execution engine [pi SDK](https://github.com/badlogic/pi-mono) — MIT License
+- Agent runtime & desktop control [@botiverse/oar](https://github.com/botiverse/oar) & [cua-driver](https://github.com/trycua/cua) — MIT License
 - Agent & tool protocols [MCP SDK](https://modelcontextprotocol.io) & [ACP SDK](https://agentclientprotocol.com)
 - Terminal & browser automation [node-pty](https://github.com/microsoft/node-pty), [xterm.js](https://xtermjs.org), and [Playwright](https://playwright.dev) — MIT / Apache-2.0
 - Website & docs [Astro](https://astro.build) & [Starlight](https://starlight.astro.build) — MIT License
 - Icons [lucide](https://lucide.dev) — ISC License
-- Avatar font [Lorelei](https://www.figma.com/community/file/1198749693280469639) — © Lisa Wischofsky, CC0 1.0
 - Fonts Instrument Sans / Source Serif 4 / JetBrains Mono — SIL Open Font License 1.1
-- Emoji curation data [gitmoji](https://gitmoji.dev) — MIT License
+
+## Support
+
+If Cairn saves you time, consider starring the repository on GitHub — or run `gh repo star cairn-workspace/cairn`.
 
 ## License
 

@@ -217,13 +217,16 @@ Cairn 借鉴了以下我们读过源码或文档、也亲手用过的产品（�
 - 服务端框架 [Hono](https://hono.dev) — MIT License
 - 数据库 [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) — MIT License & [Drizzle ORM](https://orm.drizzle.team) — Apache-2.0
 - 执行引擎 [pi SDK](https://github.com/badlogic/pi-mono) — MIT License
+- 运行时与桌面操控 [@botiverse/oar](https://github.com/botiverse/oar) & [cua-driver](https://github.com/trycua/cua) — MIT License
 - Agent 与工具协议 [MCP SDK](https://modelcontextprotocol.io) & [ACP SDK](https://agentclientprotocol.com)
 - 终端与浏览器自动化 [node-pty](https://github.com/microsoft/node-pty)、[xterm.js](https://xtermjs.org) 与 [Playwright](https://playwright.dev) — MIT / Apache-2.0
 - 官网与文档 [Astro](https://astro.build) & [Starlight](https://starlight.astro.build) — MIT License
 - 图标 [lucide](https://lucide.dev) — ISC License
-- 头像字体 [Lorelei](https://www.figma.com/community/file/1198749693280469639) — © Lisa Wischofsky, CC0 1.0
 - 字体 Instrument Sans / Source Serif 4 / JetBrains Mono — SIL Open Font License 1.1
-- emoji 策展数据 [gitmoji](https://gitmoji.dev) — MIT License
+
+## 支持
+
+如果 Cairn 帮到了你，欢迎在 GitHub 点个 Star —— 也可以直接运行 `gh repo star cairn-workspace/cairn`。
 
 ## 许可
 
