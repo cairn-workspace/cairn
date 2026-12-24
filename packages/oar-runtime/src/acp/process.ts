@@ -273,7 +273,18 @@ export class AcpProcess {
     const writeSafely = (write: () => void): void => {
       try {
         write();
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+            ? err.code
+            : undefined;
+        if (code !== 'EPIPE' && code !== 'ERR_STREAM_DESTROYED') {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.warn(
+            `[oar-runtime/acp-process] write agent response (${request.method}) failed: ${msg}`,
+          );
+        }
+      }
     };
     const handler = this.handlers.onRequest;
     if (handler === undefined) {
