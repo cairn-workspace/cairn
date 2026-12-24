@@ -73,7 +73,6 @@ export function SegmentButton(props: {
   testID?: string;
   label: string;
   icon?: string;
-  badge?: string;
   selected: boolean;
   sharedFill?: boolean;
   fullWidth?: boolean;
@@ -100,15 +99,6 @@ export function SegmentButton(props: {
       >
         {props.label}
       </Text>
-      <If when={props.badge}>
-        {(badge) => (
-          <View class="rounded-full bg-status-running-soft px-1.5 py-[0.5px]">
-            <Text class="text-[10.5px] font-medium text-status-running" style={{ numberOfLines: 1 }}>
-              {badge()}
-            </Text>
-          </View>
-        )}
-      </If>
     </Button>
   );
 }

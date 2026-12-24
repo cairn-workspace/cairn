@@ -184,16 +184,9 @@ function DetectedAccountsSection(props: {
                 </View>
                 <SourceMark provider={sourceOfVendor(item().vendor)} size={18} />
                 <View class="min-w-0 flex-1 gap-0.5">
-                  <View class="flex-row items-center gap-1.5">
-                    <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                      {providerName(item().vendor)}
-                    </Text>
-                    <View class="rounded-full bg-status-running-soft px-1.5 py-[1px]">
-                      <Text class="text-[10.5px] font-medium text-status-running">
-                        {t("addProvider.tagDetected")}
-                      </Text>
-                    </View>
-                  </View>
+                  <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    {providerName(item().vendor)}
+                  </Text>
                   <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {item().identity ?? t("addProvider.detectedFallback")}
                   </Text>
@@ -220,15 +213,12 @@ function ReadyVendorTile(props: { item: ReadyVendorItem; onPress: () => void }) 
         {providerName(props.item.vendor)}
       </Text>
       <If when={props.item.webOnly}>
-        <View
+        <Text
           testID={`provider-vendor-web-badge-${props.item.vendor}`}
-          class="shrink-0 rounded-full bg-accent-soft px-1.5 py-[1px]"
+          class="shrink-0 text-[11px] text-muted-foreground"
         >
-          <Text class="text-[10.5px] font-medium text-accent">{t("addProvider.webLogin")}</Text>
-        </View>
-      </If>
-      <If when={!props.item.webOnly && props.item.hasCli}>
-        <Text class="shrink-0 text-[11px] text-status-running">{t("addProvider.tagAvailable")}</Text>
+          {t("addProvider.webLogin")}
+        </Text>
       </If>
     </Button>
   );

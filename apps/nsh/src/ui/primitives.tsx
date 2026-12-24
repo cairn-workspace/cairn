@@ -441,7 +441,7 @@ const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300,
 
 export function SegmentedControl(props: {
   value: string;
-  options: readonly { id: string; label: string; icon?: string; badge?: string }[];
+  options: readonly { id: string; label: string; icon?: string }[];
   testIDPrefix?: string;
   fullWidth?: boolean;
   onChange: (id: string) => void;
@@ -474,7 +474,6 @@ export function SegmentedControl(props: {
             testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
             label={opt().label}
             icon={opt().icon}
-            badge={opt().badge}
             selected={props.value === opt().id}
             sharedFill
             fullWidth={props.fullWidth}

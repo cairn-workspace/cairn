@@ -105,9 +105,13 @@ test("detected accounts sort first with selective checkboxes and import only che
   const otherVendorBox = app.layout("provider-vendor-codebuddy")!;
   expect(detectedBox.y).toBeLessThan(otherVendorBox.y);
 
-  expect(app.texts().join(" ")).toContain("导入已选（3）");
-  expect(app.texts().join(" ")).not.toContain("Cairn 服务器");
-  expect(app.texts().join(" ")).not.toContain("全部 9 个服务商");
+  const texts = app.texts();
+  expect(texts.join(" ")).toContain("导入已选（3）");
+  expect(texts.join(" ")).not.toContain("Cairn 服务器");
+  expect(texts.join(" ")).not.toContain("全部 9 个服务商");
+  expect(texts).not.toContain("已检测到");
+  expect(texts).not.toContain("可用");
+  expect(texts).not.toContain("3");
 
   await app.press("provider-detected-antigravity");
   await app.waitUntil(() => app.texts().join(" ").includes("导入已选（2）"));
@@ -170,8 +174,13 @@ test("2 real online machines show inline selector without ghost server and switc
   await app.waitFor("provider-machine-bar");
   expect(app.shows("provider-machine-mba")).toBe(true);
   expect(app.shows("provider-machine-mini")).toBe(true);
-  expect(app.texts().join(" ")).not.toContain("Cairn 服务器");
-  expect(app.texts().join(" ")).toContain("ian@cairn.dev");
+  const multiText = app.texts().join(" ");
+  expect(multiText).toContain("登录到设备");
+  expect(multiText).toContain("目标设备：MacBook Air");
+  expect(multiText).not.toContain("登录到执行机");
+  expect(multiText).not.toContain("目标执行机");
+  expect(multiText).not.toContain("Cairn 服务器");
+  expect(multiText).toContain("ian@cairn.dev");
 
   await app.press("provider-machine-mini");
   await app.waitUntil(() => app.texts().join(" ").includes("work@cairn.dev"));

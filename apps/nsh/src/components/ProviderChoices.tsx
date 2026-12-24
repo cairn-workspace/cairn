@@ -653,12 +653,8 @@ export function ProviderChoices(props: {
     props.onDone?.(providerId);
   };
   const subState = createSubscriptionState({ window: props.window, onDone: done });
-  const detectedBadge = () => {
-    const count = subState.partitioned().detected.length;
-    return count > 0 ? String(count) : undefined;
-  };
   const tabs = () => [
-    { id: "subscription", icon: "user", label: t("addProvider.tab.subscription"), badge: detectedBadge() },
+    { id: "subscription", icon: "user", label: t("addProvider.tab.subscription") },
     { id: "api", icon: "key", label: t("addProvider.tab.api") },
     { id: "ollama", icon: "monitor", label: t("addProvider.tab.local") },
   ];
