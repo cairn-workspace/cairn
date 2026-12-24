@@ -125,21 +125,10 @@ Open the printed pairing URL in Cairn to approve the machine. On Linux, `cairn-r
 
 ## Architecture at a Glance
 
-```text
-  macOS / Windows / Browser / Phone (Tailscale, WeChat, Slack)
-                               │
-                 ┌─────────────▼─────────────┐
-                 │  Control Plane (Server)   │   apps/server · Hono + SSE + SQLite
-                 │  Coordinator · Tasks ·    │
-                 │  Memory · Approvals       │
-                 └──────┬─────────────┬──────┘
-                        │ outbound    │ outbound
-          ┌─────────────▼──┐       ┌──▼──────────────┐
-          │ Runner: Mac    │       │ Runner: Linux   │   apps/daemon · git worktrees
-          │ Claude / Codex │       │ OpenCode / Pi / │   managed runtimes & tools
-          │ Antigravity    │       │ Devin / ACP     │
-          └────────────────┘       └─────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-en-dark.svg" />
+  <img src="./docs/assets/architecture-en-light.svg" alt="Cairn system architecture diagram" width="688" />
+</picture>
 
 ## "Wait, what are you selling?"
 

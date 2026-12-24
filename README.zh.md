@@ -125,21 +125,10 @@ cairn-runner start --server http://127.0.0.1:8787
 
 ## 架构一览
 
-```text
-  macOS / Windows / 浏览器 / 手机（Tailscale、微信、Slack）
-                              │
-                ┌─────────────▼─────────────┐
-                │   控制平面（Server）       │   apps/server · Hono + SSE + SQLite
-                │   Coordinator · 任务 ·     │
-                │   记忆 · 审批门控          │
-                └──────┬─────────────┬──────┘
-                       │ 主动出站     │ 主动出站
-         ┌─────────────▼──┐       ┌──▼──────────────┐
-         │ Runner: Mac    │       │ Runner: Linux   │   apps/daemon · git worktrees
-         │ Claude / Codex │       │ OpenCode / Pi / │   托管运行时与本地工具
-         │ Antigravity    │       │ Devin / ACP     │
-         └────────────────┘       └─────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/architecture-zh-dark.svg" />
+  <img src="./docs/assets/architecture-zh-light.svg" alt="Cairn 系统架构图" width="643" />
+</picture>
 
 ## 「等等，你们卖什么？」
 
