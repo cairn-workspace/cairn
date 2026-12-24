@@ -11,6 +11,7 @@ const BASE_BOOTSTRAP = {
   },
   projects: [
     { id: "p1", name: "网店", icon: "globe", color: null, githubRepo: "acme/shop", repoKind: "github", baseBranch: "main" },
+    { id: "p3", name: "读书笔记", icon: "folder", color: null },
   ],
   chiefThreads: [{ id: "c1", projectId: null, title: "Main" }],
   todos: [],
@@ -65,6 +66,9 @@ test("projects settings exposes a plus button that opens the create project shee
   });
   await app.press("settings-nav-projects");
   await app.waitFor("settings-project-row-p1");
+  await app.waitFor("settings-project-row-p3");
+  expect(app.shows("读书笔记")).toBe(true);
+  expect(app.texts().join(" ")).not.toContain("未关联代码仓库");
   await app.waitFor("projects-new");
   await app.press("projects-new");
   await app.waitFor("create-project-sheet");
