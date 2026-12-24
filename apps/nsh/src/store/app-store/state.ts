@@ -173,7 +173,7 @@ export const composioToolkits = signal<readonly RawComposioToolkit[] | null>(nul
 
 export const selectedMachineId = signal<string | null>(null);
 
-export const selectedModelLabel = signal<string>("自动路由");
+export const selectedModelLabel = signal<string>("");
 
 export interface ModelChoiceView {
   provider: string;
@@ -191,6 +191,8 @@ export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen"
 export const settingsOpen = signal(false);
 
 export const settingsSection = signal<SettingsSectionId>("account");
+
+export const pendingAddProvider = signal(false);
 
 export const settingsProjectId = signal<string>("");
 
