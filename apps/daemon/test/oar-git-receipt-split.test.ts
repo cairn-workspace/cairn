@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import * as receipt from '../src/oar-git-receipt.js';
 
 const daemonSrcDir = resolve(import.meta.dirname, '../src');
 const receiptSubDir = join(daemonSrcDir, 'oar-git-receipt');
-
 
 describe('oar-git-receipt split contract (#6256)', () => {
   test('keeps oar-git-receipt.ts thin and bounds each responsibility sub-module', () => {

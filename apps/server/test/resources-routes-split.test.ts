@@ -1,14 +1,13 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
+import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import { createResourceRoutes } from '../src/routes/resources.js';
 import { bootServer } from './helpers.js';
 
 const routesDir = resolve(import.meta.dirname, '../src/routes');
 const resourcesEntryPath = join(routesDir, 'resources.ts');
 const resourcesSubDir = join(routesDir, 'resources');
-
 
 describe('resources route split contract (#6125)', () => {
   test('keeps resources.ts as a thin facade and bounds each domain sub-module', () => {

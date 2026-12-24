@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import * as todoSync from '../src/services/oar/oar-worker-todo-sync.js';
 import * as todoSyncState from '../src/services/oar/worker-todo-sync-state.js';
 
 const oarDir = resolve(import.meta.dirname, '../src/services/oar');
-
 
 describe('oar-worker-todo-sync split contract (#6218)', () => {
   test('keeps oar-worker-todo-sync.ts as a thin facade and bounds each sub-module', () => {

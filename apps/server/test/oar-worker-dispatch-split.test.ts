@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import * as dispatch from '../src/services/oar/oar-worker-dispatch.js';
 
 const oarDir = resolve(import.meta.dirname, '../src/services/oar');
-
 
 describe('oar-worker-dispatch split contract (#6116)', () => {
   test('keeps oar-worker-dispatch.ts as a thin facade and bounds each sub-module', () => {

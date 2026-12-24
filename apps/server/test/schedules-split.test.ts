@@ -1,11 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { countLines } from '../../../scripts/testing/split-contract-helper.mjs';
 import * as schedules from '../src/services/schedules/schedules.js';
 
 const schedulesDir = resolve(import.meta.dirname, '../src/services/schedules');
-
 
 describe('schedules service split contract (#6216)', () => {
   test('keeps schedules.ts as a thin facade and bounds each domain sub-module', () => {
