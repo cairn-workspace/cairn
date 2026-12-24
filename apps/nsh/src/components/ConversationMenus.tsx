@@ -364,7 +364,7 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
                 <Button
                   testID="task-origin-breadcrumb"
                   onPress={() => selectView(origin().view)}
-                  class="rounded-md px-1.5 py-1 hover:bg-foreground/[0.06] active:bg-foreground/[0.14]"
+                  class="rounded-md px-1.5 py-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                 >
                   <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {origin().title}
