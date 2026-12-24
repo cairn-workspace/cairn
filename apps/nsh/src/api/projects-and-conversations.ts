@@ -157,7 +157,7 @@ export function createProject(
   host: HostConfig,
   teamId: string,
   body: CreateProjectInput,
-): Promise<{ id?: string; name?: string }> {
+): Promise<{ id: string; name?: string }> {
   const payload: Record<string, unknown> = { name: body.name };
   if (body.repoKind === "local") {
     payload.kind = "local";

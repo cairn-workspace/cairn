@@ -44,6 +44,7 @@ export const messages = signal<CairnMessage[]>([]);
 export const messagesLoading = signal(false);
 
 export const messagesError = signal<string | null>(null);
+export const messagesKept = signal(false);
 
 export const sendingMessage = signal(false);
 
@@ -112,6 +113,7 @@ export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
 export const searchOpen = signal<false | "all" | "tasks" | "tabs">(false);
 
 export const createProjectOpen = signal(false);
+export const modelNeededOpen = signal(false);
 
 export const rightOpen = signal(false);
 

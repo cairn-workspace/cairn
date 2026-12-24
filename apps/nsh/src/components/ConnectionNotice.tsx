@@ -1,5 +1,5 @@
 import { View } from "nsh";
-import { toastRoom } from "../lib/toast";
+import { toastMessage, toastRoom } from "../lib/toast";
 import { connectionError, connectionState, loginExpired, reconnect, reconnecting, signInAgain } from "../store/app-store";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 import { StatusGlassPill } from "../ui/status-glass-pill";
@@ -7,8 +7,10 @@ import { findBarRoom } from "./ConversationFind";
 
 const GAP = 4;
 
+const reason = () => (connectionError() ?? "").split("，")[0] || "连不上服务器";
+const alreadySaid = () => toastMessage()?.includes(reason()) ?? false;
+
 function ConnectionPill() {
-  const reason = () => (connectionError() ?? "").split("，")[0] || "连不上服务器";
   return (
     <View
       style={{ position: "absolute", top: Math.max(TOP_BAR_HEIGHT + findBarRoom(), toastRoom()) + GAP, left: 0, right: 0, pointerEvents: "box-none" }}
@@ -33,7 +35,7 @@ function ConnectionPill() {
 
 export function ConnectionNotice() {
   return (
-    <If when={connectionState() === "error"}>
+    <If when={connectionState() === "error" && !alreadySaid()}>
       <ConnectionPill />
     </If>
   );

@@ -73,8 +73,8 @@
 
 ## Gates
 - No new source comments (`comment-source-gate.mjs`).
-- Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
-- CI runs `nsh check` and headless `*.test.tsx` on Linux (`native-client`, including the Rust crate) using the `nsh` pin in `scripts/testing/install-nsh.mjs`; raise both together.
+- Run `nsh check` and `nsh test` on each `*.test.tsx` after edits. CI runs `nsh check` and headless `*.test.tsx` on Linux (`native-client`, including the Rust crate) using the `nsh` pin in `scripts/testing/install-nsh.mjs`; raise both together.
 - Composer mentions are `[label](kind:id)` in text (`src/lib/mentions.ts`), as on the web; show owner text through `mentionsAsText`.
 - Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
+- **Use it as a new user**: before handing over a change people see, run `vp.mjs drive nsh-native first-run` (`verify-cairn` skill; real windows, empty server), look at its pictures, then try your own flow with a wrong value, a small window and no connection. New steps and problems found go into `journeys/first-run.ts`, which CI walks. Say in the pull request what you tried and what not.
 - UI acceptance and its HTML report: `ui-acceptance-report` skill.

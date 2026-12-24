@@ -266,11 +266,9 @@ test("the first message on a new server asks for a model, then opens the Coordin
   await app.waitFor("text:梳理今日待办");
   await app.press("text:梳理今日待办");
   await app.press("composer-send-btn");
-  await app.waitFor("text:接入你的模型");
-  while (app.count("onboard-next-btn") > 0) {
-    await app.press("onboard-next-btn");
-    await app.wait(400);
-  }
+  await app.waitFor("provider-sheet");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("provider-sheet"));
   expect(app.shows("梳理今日待办")).toBe(true);
   modelReady = true;
   await app.press("composer-send-btn");
