@@ -1,3 +1,4 @@
+import { placeMessage } from "../../lib/message-order";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired, needsModel, RequestError } from "../../lib/request-error";
@@ -162,10 +163,8 @@ function keepLoadedMessages(shown: CairnMessage[], latest: CairnMessage[]): Cair
 }
 
 function mergeArrivedMessages(server: CairnMessage[], arrived: readonly CairnMessage[]): CairnMessage[] {
-  if (arrived.length === 0) return server;
   const seen = new Set(server.map((m) => m.id));
-  const extra = arrived.filter((m) => !seen.has(m.id));
-  return extra.length > 0 ? [...server, ...extra] : server;
+  return arrived.filter((m) => !seen.has(m.id)).reduce(placeMessage, server);
 }
 
 function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncConversation?: boolean }) {
@@ -406,20 +405,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
           if (buf.convId === conversationId) buf.items.push(incoming);
         }
         const incomingText = extractMessageText(incoming.content);
-        messages.update((prev) => {
-          const withoutDup = prev.filter((m) => {
-            if (m.id === incoming.id) return false;
-            if (
-              incoming.role === "user" &&
-              m.id.startsWith("local-") &&
-              extractMessageText(m.content) === incomingText
-            ) {
-              return false;
-            }
-            return true;
-          });
-          return [...withoutDup, incoming];
-        });
+        messages.update((prev) => placeMessage(prev, incoming));
         if (incoming.role === "assistant" && incomingText.trim().length > 0) {
           liveActivity.set("");
           liveStreamThinking.set(false);
