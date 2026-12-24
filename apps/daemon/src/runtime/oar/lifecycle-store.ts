@@ -106,13 +106,21 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
         const raw = readFileSync(path, 'utf8');
         const records: OarBufferedRecord[] = [];
         let nonEmptyLines = 0;
+        let corruptedLines = 0;
         for (const line of raw.split('\n')) {
           if (line === '') continue;
           nonEmptyLines += 1;
           try {
             const parsed: unknown = JSON.parse(line);
             if (isBufferedRecord(parsed)) records.push(parsed);
-          } catch {}
+          } catch {
+            corruptedLines += 1;
+          }
+        }
+        if (corruptedLines > 0) {
+          console.warn(
+            `[cairn-daemon] lifecycle-store: skipped ${corruptedLines} corrupted spool line(s) for session ${sessionId}`,
+          );
         }
         if (raw.length === 0 || raw.endsWith('\n')) {
           spoolLines.set(sessionId, nonEmptyLines);
@@ -125,7 +133,11 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
         const parsed: unknown = JSON.parse(readFileSync(legacy, 'utf8'));
         return Array.isArray(parsed) ? parsed.filter(isBufferedRecord) : [];
       }
-    } catch {}
+    } catch (error) {
+      console.warn(
+        `[cairn-daemon] lifecycle-store: failed to read spool for session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     return [];
   };
   const removeSpool = (sessionId: string): void => {
