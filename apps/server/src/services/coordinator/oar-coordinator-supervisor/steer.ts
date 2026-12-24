@@ -270,7 +270,17 @@ export async function stopTurn(
   return { delegated: true };
 }
 
-/** Deliver pending steer inputs into the currently running OAR Coordinator turn. */
+function cutsIn(state: SupervisorState, ownerIds: readonly string[]): boolean {
+  if (ownerIds.length === 0) return false;
+  return (
+    state.deps.db
+      .select({ id: chiefMessage.id })
+      .from(chiefMessage)
+      .where(and(inArray(chiefMessage.id, [...ownerIds]), eq(chiefMessage.delivery, 'interrupt')))
+      .limit(1)
+      .get() !== undefined
+  );
+}
 
 export async function deliverPendingSteers(
   state: SupervisorState,
@@ -311,12 +321,10 @@ export async function deliverPendingSteers(
       let landed: 'prompted' | 'queued' | 'steered' | 'rejected' = 'rejected';
       let deliveredRejected = false;
       try {
-        const result = await managed.live.deliver(
-          row.content,
-          buildInterruptDeliverOptions({
-            inputId: runtimeInputIdForClientMessage(row.id),
-          }),
-        );
+        const input = { inputId: runtimeInputIdForClientMessage(row.id) };
+        const result = cutsIn(state, row.ownerMessageIds ?? [])
+          ? await managed.live.cutIn(row.content, input)
+          : await managed.live.deliver(row.content, buildInterruptDeliverOptions(input));
         landed = result.landed;
         deliveredRejected = result.landed === 'rejected';
       } finally {

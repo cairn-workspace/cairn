@@ -58,15 +58,14 @@ describe('OarWorkerInputQueue', () => {
 describe('OarWorkerSessionDispatcher', () => {
   it('enqueues work, delivers live input, and reports terminal status', async () => {
     const statuses: MachineOarSessionStatusBody[] = [];
-    let seenInput: string | null = null;
+    const seenInputs: unknown[] = [];
     const dispatcher = new OarWorkerSessionDispatcher({
       append: async (req) => okAppend(req.sessionId, req.runEpoch),
       reportStatus: async (body) => {
         statuses.push(body);
       },
       runSession: async (_input, options) => {
-        const msg = await options.inputs?.next();
-        seenInput = msg?.text ?? null;
+        seenInputs.push(await options.inputs?.next(), await options.inputs?.next());
         await options.reportStatus({
           sessionId: 'sess-1',
           runEpoch: 1,
@@ -84,9 +83,20 @@ describe('OarWorkerSessionDispatcher', () => {
       text: 'follow-up',
       clientMessageId: 'cm-1',
     });
+    dispatcher.input({
+      type: 'oar.worker.input',
+      sessionId: 'sess-1',
+      runEpoch: 1,
+      text: 'use the other branch',
+      clientMessageId: 'cm-2',
+      interrupt: true,
+    });
 
     await dispatcher.dispose();
-    expect(seenInput).toBe('follow-up');
+    expect(seenInputs).toEqual([
+      { text: 'follow-up', clientMessageId: 'cm-1' },
+      { text: 'use the other branch', clientMessageId: 'cm-2', interrupt: true },
+    ]);
     expect(statuses.some((s) => s.status === 'completed')).toBe(true);
   });
 

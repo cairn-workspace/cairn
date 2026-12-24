@@ -439,7 +439,7 @@ test('steering a queued owner message signals the running in-server turn', () =>
   const signal = vi.fn();
   setCoordinatorSignal(signal);
 
-  expect(steerChiefMessage(H.s.svc, H.teamId, H.threadId, sent.message.id)).toEqual({
+  expect(steerChiefMessage(H.s.svc, H.teamId, H.threadId, sent.message.id, 'steer')).toEqual({
     steered: true,
   });
   expect(signal).toHaveBeenCalledWith(H.threadId, 'steer');

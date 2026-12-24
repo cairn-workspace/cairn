@@ -9,7 +9,7 @@ import {
   toolResultValue,
   unwrapCairnToolCall,
 } from '@cairn/shared';
-import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, max, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
@@ -94,10 +94,48 @@ function inputToStepRow(
   };
 }
 
-function liveChiefSteps(db: Db, threadId: string): StepRow[] {
+export function liveChiefSteps(db: Db, threadId: string): StepRow[] {
   return liveCoordinatorInputs(db, threadId).map(({ input, active, claimedAt }) =>
     inputToStepRow(input, active, claimedAt),
   );
+}
+
+export function placeWaitedMessagesLast(
+  deps: { db: Db; convHub?: ConversationStreamHub },
+  threadId: string,
+  ownerMessageIds: readonly string[],
+): void {
+  const waited = deps.db
+    .select()
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        inArray(chiefMessage.id, [...ownerMessageIds]),
+        eq(chiefMessage.delivery, 'queue'),
+      ),
+    )
+    .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+    .all();
+  const newest = deps.db
+    .select({ at: max(chiefMessage.createdAt) })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, threadId))
+    .get()?.at;
+  let createdAt = Math.max(nowMs(), newest ?? 0);
+  for (const message of waited) {
+    createdAt += 1;
+    deps.db.update(chiefMessage).set({ createdAt }).where(eq(chiefMessage.id, message.id)).run();
+    deps.convHub?.publishMessage(threadId, {
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      createdAt,
+      projectId: message.projectId,
+      clientMessageId: message.clientMessageId,
+      origin: message.origin,
+    });
+  }
 }
 
 export function hasRunningChiefTurn(db: Db, threadId: string): boolean {
@@ -284,6 +322,7 @@ export function steerChiefMessage(
   teamId: string,
   threadId: string,
   messageId: string,
+  how: 'steer' | 'interrupt',
 ): { steered: boolean } {
   const thread = requireThread(deps.db, teamId, threadId);
   requireWritableThread(deps.db, thread);
@@ -295,7 +334,7 @@ export function steerChiefMessage(
   if (waiting === undefined) return { steered: false };
   // A newly queued owner turn has to become a steer of the running turn before the
   // runtime's steer drain can see it; `pullCoordinatorInput` only admits `steer` rows.
-  steerQueuedCoordinatorTurns(deps.db, threadId, running.id);
+  steerQueuedCoordinatorTurns(deps.db, threadId, running.id, { messageId, how });
   signalCoordinator(threadId, 'steer');
   return { steered: true };
 }

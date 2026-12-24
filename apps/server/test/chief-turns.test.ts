@@ -457,12 +457,16 @@ describe('waitingStepOf, withdrawChiefMessage & steerChiefMessage', () => {
       ownerMessageIds: [queuedMsg],
     });
 
-    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg)).toEqual({ steered: false });
+    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg, 'steer')).toEqual({
+      steered: false,
+    });
 
     const running = insertCoordinatorInput({ state: 'consumed', kind: 'initial' });
     setActiveRun({ phase: 'thinking', stepId: running.stepId });
 
-    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg)).toEqual({ steered: true });
+    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg, 'steer')).toEqual({
+      steered: true,
+    });
     expect(
       H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, queued.id)).get()?.kind,
     ).toBe('steer');

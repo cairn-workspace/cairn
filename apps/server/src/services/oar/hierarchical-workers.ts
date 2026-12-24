@@ -17,7 +17,12 @@ import {
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../../db/client.js';
-import { helperReport, oarSessionFollowup, session } from '../../db/schema.js';
+import {
+  helperReport,
+  oarSessionFollowup,
+  PENDING_FOLLOWUP_STATES,
+  session,
+} from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 
 export const DEFAULT_MAX_RUNNING_HELPERS = 4;
@@ -507,7 +512,7 @@ export function cascadeStopHelpersForParent(
       .where(
         and(
           inArray(oarSessionFollowup.sessionId, stoppedHelperIds),
-          inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+          inArray(oarSessionFollowup.state, [...PENDING_FOLLOWUP_STATES]),
         ),
       )
       .run();

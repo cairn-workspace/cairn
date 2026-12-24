@@ -40,9 +40,11 @@ export {
   isLiveOarInputStatus,
   LIVE_OAR_INPUT_STATUSES,
   type LiveOarInputStatus,
+  listFollowupsWaitingTheirTurn,
   markOarFollowupsDeliveredForEpoch,
   type OarFollowupEpochRestart,
   resolveFollowupEpochRestartInTransaction,
+  withdrawQueuedFollowup,
 } from './worker-dispatch-followup-store.js';
 export {
   type PresenceReconcileResult,
