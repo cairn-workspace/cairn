@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 
 export const STACK_ID_ENV = 'CAIRN_VERIFY_STACK_ID';
 
-const PORT_ENV = ['VERIFY_PORT', 'VERIFY_WEB_PORT'];
+const PORT_ENV = ['VERIFY_PORT'];
 
 export function physicalPath(path) {
   try {
@@ -88,12 +88,10 @@ export function assertRecordOwner(record, { root, runDir }) {
         `Run vp.mjs cleanup, then vp.mjs launch, in ${root}.`,
     );
   }
-  for (const key of ['serverPort', 'webPort']) {
-    if (!Number.isInteger(record[key]) || record[key] <= 0) {
-      throw new Error(
-        `the stack recorded in ${recordPathOf(runDir)} has no usable ${key}; run vp.mjs cleanup, then vp.mjs launch`,
-      );
-    }
+  if (!Number.isInteger(record.serverPort) || record.serverPort <= 0) {
+    throw new Error(
+      `the stack recorded in ${recordPathOf(runDir)} has no usable serverPort; run vp.mjs cleanup, then vp.mjs launch`,
+    );
   }
 }
 
@@ -175,14 +173,12 @@ export function requireStack({ scriptRoot, env = process.env, live = true } = {}
     runDir,
     record,
     serverPort: record.serverPort,
-    webPort: record.webPort,
     api: `http://127.0.0.1:${record.serverPort}`,
-    web: `http://127.0.0.1:${record.webPort}`,
     homeDir: record.homeDir ?? join(runDir, 'home'),
   };
 }
 
-function ephemeralPort() {
+export function allocateStackPort() {
   return new Promise((done, reject) => {
     const server = createServer();
     server.unref();
@@ -192,13 +188,4 @@ function ephemeralPort() {
       server.close(() => done(port));
     });
   });
-}
-
-export async function allocateStackPorts({ askPort = ephemeralPort } = {}) {
-  const ports = [];
-  while (ports.length < 2) {
-    const port = await askPort();
-    if (!ports.includes(port)) ports.push(port);
-  }
-  return { serverPort: ports[0], webPort: ports[1] };
 }

@@ -11,7 +11,6 @@ Zero-secret agent verification on the isolated local stack, plus read-only check
 - `top-journeys`: chains `health` -> `coordinator-task` -> `computer-run` -> `chat-result`, writes redacted `result.json` to `--out` or `VERIFY_EVIDENCE_DIR` (never inside `docs/verify/`), and automatically runs `diagnose` on any failure.
 - `diagnose`: inspects the worker session of `--session` or `--todo`, or the latest failed worker sessions, alongside `/api/teams/:id/chief/diagnostics`, OTel `traceId`, and server/daemon log tails.
 - `api`: calls `<METHOD> <path>` on the target with the owner credential injected on the server host (`--json <body>` sends a JSON body); prints redacted `{status, data}` and exits 1 on HTTP 4xx/5xx. On `--target prod` only `GET` is accepted.
-- `browser-session`: opens `--page` (default `/app`) in headless Chromium on the local stack, screenshots it to `--out/browser-session.png`, and returns `PASS/FAIL` checks; `--script <module>` runs a journey on that page. The `verify-journey.yml` workflow runs it on a GitHub runner at a given SHA.
 
 ## How to drive with verify-cairn
 
@@ -30,7 +29,6 @@ node .claude/skills/verify-cairn/scripts/vp.mjs drive agent-passages top-journey
 
 ```sh
 node scripts/ops/verify/agent-passage.mjs top-journeys --target local --own-stack --live --out /tmp/passage-evidence
-node scripts/ops/verify/agent-passage.mjs browser-session --target local --own-stack --page /app --out /tmp/passage-evidence
 node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha HEAD
 node scripts/ops/verify/agent-passage.mjs api --target prod GET /api/user/me
 ```

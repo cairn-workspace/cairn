@@ -12,14 +12,12 @@ import {
   readUnknownBugLedger,
   runAssumptionMatrix,
   runClassSweep,
-  runInvariantMonkey,
   summarizeUnknownBugsSources,
   UNKNOWN_BUG_SOURCES,
 } from './unknown-bugs-sources.mjs';
 import {
   runRealAssumptionMatrix,
   runRealDifferentialRuns,
-  runRealPlaywrightMonkey,
   startEphemeralVerifyStack,
 } from './unknown-bugs-verify-harness.mjs';
 
@@ -49,27 +47,6 @@ export async function runSeededVerification(_repoRoot) {
       caught: events.length === 1 && !events[0].message.includes('sk-secret1234567890'),
       count: events.length,
       sample: events[0]?.fingerprint ?? null,
-    };
-
-    const monkey = await runInvariantMonkey({
-      seed: 18599,
-      steps: 6,
-      stepExecutor: async ({ step, probe }) => ({
-        consoleErrors: step === 1 ? ['Uncaught TypeError: seeded failure'] : [],
-        pageErrors: [],
-        visibleText: step === 2 ? 'Error: ECONNREFUSED 127.0.0.1:8787' : '正常界面',
-        loadingDurationMs: 120,
-        viewportWidth: 800,
-        scrollWidth: step === 3 ? 840 : 800,
-        roundTripInput: probe,
-        roundTripOutput: probe ? probe.replace(/[\u4e00-\u9fff]/g, '') : undefined,
-      }),
-    });
-    results.invariant_monkey = {
-      caught: monkey.violations.length >= 3,
-      count: monkey.violations.length,
-      seed: monkey.seed,
-      invariants: [...new Set(monkey.violations.map((v) => v.invariant))],
     };
 
     const matrix = buildPairwiseAssumptionMatrix();
@@ -137,8 +114,6 @@ export async function runSeededVerification(_repoRoot) {
 export async function runUnattendedSuite({
   repoRoot = process.cwd(),
   ledgerPath = DEFAULT_LEDGER_PATH,
-  seed = Number(process.env.CAIRN_MONKEY_SEED || 18501),
-  steps = Number(process.env.CAIRN_MONKEY_STEPS || 12),
   onlySource = null,
   includeHostLogs = true,
   recordLedger = true,
@@ -149,15 +124,10 @@ export async function runUnattendedSuite({
   const shouldRun = (name) => !onlySource || onlySource === name;
 
   const needsStack =
-    shouldRun('log_intake') ||
-    shouldRun('invariant_monkey') ||
-    shouldRun('assumption_matrix') ||
-    shouldRun('differential_runs');
-  const needsWeb = shouldRun('invariant_monkey');
+    shouldRun('log_intake') || shouldRun('assumption_matrix') || shouldRun('differential_runs');
 
   let logEvents = [];
   let uniqueLogFps = [];
-  let monkey = { seed, steps, violations: [], realBrowser: false };
   let matrixResult = { totalCases: 0, findings: [], realVerifyStack: false };
   let diffRuns = [];
   let diffFindings = [];
@@ -166,11 +136,7 @@ export async function runUnattendedSuite({
   let stack = null;
   try {
     if (needsStack) {
-      stack = await startEphemeralVerifyStack({ repoRoot, withWeb: needsWeb });
-    }
-
-    if (shouldRun('invariant_monkey') && stack) {
-      monkey = await runRealPlaywrightMonkey({ repoRoot, stack, seed, steps });
+      stack = await startEphemeralVerifyStack({ repoRoot });
     }
 
     if (shouldRun('assumption_matrix') && stack) {
@@ -219,16 +185,6 @@ export async function runUnattendedSuite({
             },
           ]
         : []),
-      ...(shouldRun('invariant_monkey')
-        ? [
-            {
-              source: 'invariant_monkey',
-              bugsFound: monkey.violations.length,
-              seededCaught: seeded?.invariant_monkey?.caught ? 1 : 0,
-              fingerprints: monkey.violations.map((v) => v.fingerprint),
-            },
-          ]
-        : []),
       ...(shouldRun('assumption_matrix')
         ? [
             {
@@ -270,13 +226,6 @@ export async function runUnattendedSuite({
       uniqueCauses: uniqueLogFps.length,
       samples: logEvents.slice(0, 5).map((e) => ({ level: e.level, message: e.message })),
     },
-    invariantMonkey: {
-      seed: monkey.seed,
-      steps: monkey.steps,
-      realBrowser: monkey.realBrowser,
-      violations: monkey.violations.length,
-      details: monkey.violations.slice(0, 5),
-    },
     assumptionMatrix: {
       totalCases: matrixResult.totalCases,
       realVerifyStack: matrixResult.realVerifyStack,
@@ -303,8 +252,6 @@ async function main() {
     options: {
       'repo-root': { type: 'string', default: process.cwd() },
       ledger: { type: 'string', default: DEFAULT_LEDGER_PATH },
-      seed: { type: 'string', default: '18501' },
-      steps: { type: 'string', default: '12' },
       source: { type: 'string' },
       'no-host-logs': { type: 'boolean', default: false },
       'seed-check': { type: 'boolean', default: false },
@@ -324,8 +271,6 @@ async function main() {
   const out = await runUnattendedSuite({
     repoRoot: resolve(values['repo-root']),
     ledgerPath: resolve(values.ledger),
-    seed: Number(values.seed) || 18501,
-    steps: Number(values.steps) || 12,
     onlySource,
     includeHostLogs: !values['no-host-logs'],
     recordLedger: !values['no-record'],
@@ -336,7 +281,7 @@ async function main() {
     console.log(JSON.stringify(out, null, 2));
   } else {
     console.log(
-      `[unknown-bugs] log_intake=${out.logIntake.uniqueCauses} monkey=${out.invariantMonkey.violations} matrix=${out.assumptionMatrix.findings}/${out.assumptionMatrix.totalCases} diff=${out.differentialRuns.diffs} sweep=${out.classSweep.findings}`,
+      `[unknown-bugs] log_intake=${out.logIntake.uniqueCauses} matrix=${out.assumptionMatrix.findings}/${out.assumptionMatrix.totalCases} diff=${out.differentialRuns.diffs} sweep=${out.classSweep.findings}`,
     );
   }
 }

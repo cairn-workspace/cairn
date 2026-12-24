@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '../../../..');
-const DEV_HUB = join(__dirname, 'dev-hub.mjs');
 const DEV_RUNNER_SYNC = join(__dirname, 'dev-runner-sync.mjs');
 const MARKER_KEY = 'CAIRN_DEV_OWNED_PROBE';
 
@@ -69,14 +68,6 @@ async function waitFor(predicate, timeoutMs = 12_000) {
   }
   return predicate();
 }
-
-test('dev-hub and dev-runner-sync route child lifecycle exclusively through spawnOwned', () => {
-  for (const file of [DEV_HUB, DEV_RUNNER_SYNC]) {
-    const src = readFileSync(file, 'utf8');
-    assert.match(src, /from\s+['"]\.\.\/owned-process\.mjs['"]/);
-    assert.doesNotMatch(src, /\bdetached\s*:(?!\s*false\b)/);
-  }
-});
 
 test('SIGKILLing dev-runner-sync reaps its spawned daemon process tree without leaking orphans', async (t) => {
   const tempRoot = mkdtempSync(join(tmpdir(), 'dev-owned-sync-'));

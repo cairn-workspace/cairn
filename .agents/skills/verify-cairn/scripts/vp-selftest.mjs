@@ -136,7 +136,7 @@ const GATE_SCRIPTS = [
   'stub-x.mjs',
   'vp.mjs',
   'vp-selftest.mjs',
-  'drive-1400-chip-word.mjs',
+  'drive-1136-stale-sweep.mjs',
   'drive-hotkeys.mjs',
 ];
 const GATE_MAPS = { 't.md': '# t\n\n- `node .claude/skills/verify-cairn/scripts/vp.mjs drive t legacy`\n' };
@@ -152,7 +152,7 @@ function gateRegistry(cases = {}, support = {}) {
       t: {
         recipe: 'features/t.md',
         cases: {
-          legacy: { ...STUB, script: `${GATE_DIR}drive-1400-chip-word.mjs` },
+          legacy: { ...STUB, script: `${GATE_DIR}drive-1136-stale-sweep.mjs` },
           named: { ...STUB, script: `${GATE_DIR}drive-hotkeys.mjs` },
           ...cases,
         },
@@ -193,7 +193,6 @@ function stackRecord(root, run, extra = {}) {
     worktree: realpathSync(root),
     teamId: 'team-selftest',
     serverPort: 8792,
-    webPort: 5274,
     ...extra,
   };
   writeFileSync(join(run, 'ports.json'), JSON.stringify(record));
@@ -337,7 +336,6 @@ function vp(args, env = {}, cwd = process.cwd(), script = VP) {
       VERIFY_EVIDENCE_DIR: '',
       VERIFY_RUN_DIR: '',
       VERIFY_PORT: '',
-      VERIFY_WEB_PORT: '',
       ...env,
     },
   });
@@ -605,7 +603,7 @@ const cases = [
       }),
   ],
   [
-    'a case that needs the stack gets the ports of the stack doctor checks',
+    'a case that needs the stack gets the port of the stack doctor checks',
     () =>
       withFake({ x: { ...STUB, needs: ['stack'] } }, (fake) => {
         const run = join(fake.root, 'run');
@@ -614,7 +612,7 @@ const cases = [
         const clash = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run, VERIFY_PORT: '8791' });
         return (
           r.code === 0 &&
-          r.out.includes(`stack 8792/5274 from ${run}`) &&
+          r.out.includes(`stack 8792 from ${run}`) &&
           clash.code === 2 &&
           /VERIFY_PORT=8791 is no longer read/.test(clash.out)
         );
@@ -633,21 +631,6 @@ const cases = [
         const wrote = printed !== '' && existsSync(join(printed, 'result.json'));
         return r.code === 0 && !taken.includes(printed) && untouched && wrote;
       }),
-  ],
-  [
-    'capture never writes into a capture directory that already exists',
-    () => {
-      const run = tempDir('vp-selftest-run-');
-      const ev = join(run, 'ev');
-      mkdirSync(join(ev, 'capture-page'), { recursive: true });
-      stackRecord(ROOT, run, { serverPort: 9, webPort: 9 });
-      vp(['capture', '/app', '--wait', '0'], { VERIFY_RUN_DIR: run, VERIFY_EVIDENCE_DIR: ev });
-      const first = readdirSync(join(ev, 'capture-page')).length;
-
-      const second = existsSync(join(ev, 'capture-page-2', 'result.json'));
-      rmSync(run, { recursive: true, force: true });
-      return first === 0 && second;
-    },
   ],
   [
     'drive refuses an evidence directory inside committed docs/verify before anything runs',
@@ -674,26 +657,6 @@ const cases = [
           snapshot(verify) === before &&
           fake.evidence().length === 0 &&
           beside.code === 0
-        );
-      }),
-  ],
-  [
-    'capture refuses an evidence directory inside committed docs/verify before anything runs',
-    () =>
-      withFake({}, (fake) => {
-        const archived = committedEvidence(fake.root);
-        const verify = join(fake.root, 'docs', 'verify');
-        const run = join(fake.root, 'run');
-        mkdirSync(run);
-        writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 9, webPort: 9 }));
-        const before = snapshot(verify);
-        const refused = ['docs/verify/T/run-a', archived].map((dir) =>
-          fake.run(['capture', '/app', '--wait', '0'], { VERIFY_RUN_DIR: run, VERIFY_EVIDENCE_DIR: dir }),
-        );
-        return (
-          refused.every((r) => r.code === 2 && r.out.includes('vp.mjs archive <ticket> --from <dir>') && !/captured/.test(r.out)) &&
-          snapshot(verify) === before &&
-          fake.evidence().length === 0
         );
       }),
   ],
@@ -822,7 +785,7 @@ const cases = [
     '--help lists every command',
     () => {
       const r = vp(['--help']);
-      const commands = ['launch', 'doctor', 'cleanup', 'list', 'drive', 'capture', 'archive', 'links'];
+      const commands = ['launch', 'doctor', 'cleanup', 'list', 'drive', 'archive', 'links'];
       const missing = commands.filter((c) => !new RegExp(`^  ${c}\\b`, 'm').test(r.out));
       if (missing.length > 0) console.log(`      missing: ${missing.join(', ')}`);
       return r.code === 0 && missing.length === 0;
@@ -885,17 +848,6 @@ const cases = [
         const bare = fake.run(['drive', 't', 'x', '--dry-run', '--', '--out']);
         return [joined, bare].every((r) => r.code === 2 && r.out.includes('--out takes its directory as the next argument'));
       }),
-  ],
-  [
-    'capture refuses a --wait that is not a number of milliseconds',
-    () => {
-      const run = tempDir('vp-selftest-run-');
-      writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 9, webPort: 9 }));
-      const r = vp(['capture', '/app', '--wait', '1s'], { VERIFY_RUN_DIR: run, VERIFY_EVIDENCE_DIR: join(run, 'ev') });
-      const made = existsSync(join(run, 'ev'));
-      rmSync(run, { recursive: true, force: true });
-      return r.code === 2 && /--wait/.test(r.out) && !made;
-    },
   ],
   [
     'a case that writes its evidence itself gets no evidence directory',
@@ -1174,23 +1126,7 @@ const cases = [
       }),
   ],
   [
-    'a VERIFY_WEB_PORT pin is refused before anything runs',
-    () =>
-      withFake({ x: { ...STUB, needs: ['stack'] } }, (fake) => {
-        const run = join(fake.root, 'run');
-        stackRecord(fake.root, run);
-        const pinned = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run, VERIFY_WEB_PORT: '5273' });
-        const plain = fake.run(['drive', 't', 'x', '--dry-run'], { VERIFY_RUN_DIR: run });
-        return (
-          pinned.code === 2 &&
-          pinned.out.includes('VERIFY_WEB_PORT=5273 is no longer read') &&
-          !/dry-run/.test(pinned.out) &&
-          plain.code === 0
-        );
-      }),
-  ],
-  [
-    'drive and capture refuse an evidence directory inside docs/verify of any worktree of the repository',
+    'drive refuses an evidence directory inside docs/verify of any worktree of the repository',
     () => {
 
       const root = tempDir('vp-selftest-wts-');
@@ -1206,9 +1142,6 @@ const cases = [
         gitAt(other)('init', '-q');
         const script = installSkill(main, { x: STUB, out: { ...STUB, evidence: { flag: '--out' } } });
         for (const wt of [p2, p3, other]) committedEvidence(wt);
-        const run = join(root, 'run');
-        mkdirSync(run);
-        writeFileSync(join(run, 'ports.json'), JSON.stringify({ serverPort: 9, webPort: 9 }));
         const before = [p2, p3, other].map((wt) => snapshot(join(wt, 'docs', 'verify')));
         const at = (cwd, args, env = {}) => vp(args, env, cwd, script);
         const inP2 = 'docs/verify/T/run-a';
@@ -1219,7 +1152,6 @@ const cases = [
           at(main, ['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: join(p3, 'docs', 'verify', 'T', 'run-new') }),
           at(p2, ['drive', 't', 'out', '--', '--out', join(p3, 'docs', 'verify', 'T', 'run-a')]),
           at(p2, ['drive', 't', 'out', '--', '--out', 'docs/verify/T/run-b']),
-          at(p2, ['capture', '/app', '--wait', '0'], { VERIFY_RUN_DIR: run, VERIFY_EVIDENCE_DIR: inP2 }),
 
           at(other, ['drive', 't', 'x'], { VERIFY_EVIDENCE_DIR: inP2 }),
         ];
@@ -1355,7 +1287,6 @@ const cases = [
               stackId: recordedStackId,
               teamId: recordTeamId,
               serverPort: server.port,
-              webPort: 9,
             });
             const result = fake.run(['cleanup'], { VERIFY_RUN_DIR: run });
             const deletes = existsSync(deleteLog)

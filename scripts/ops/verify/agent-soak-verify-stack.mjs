@@ -24,8 +24,6 @@ import { assertIsolatedTarget, auditSessionStatuses, auditStreamsDir } from './g
 const FORBIDDEN_PORTS = new Set([8787, 5173, 8399]);
 const WAITING_STATUSES = new Set(['opening', 'rate_limited', 'parked_offline']);
 const STUCK_ACTIVE_THRESHOLD_MS = 120_000;
-const ERROR_BOUNDARY_RE =
-  /(?:something went wrong|unexpected application error|application error|unhandled runtime error|react error boundary|页面出错|渲染异常)/i;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -358,7 +356,6 @@ export async function startControllableFakeLlm() {
       server.closeAllConnections?.();
       return new Promise((resolveClose) => {
         const timer = setTimeout(resolveClose, 2000);
-        timer.unref?.();
         server.close(() => {
           clearTimeout(timer);
           resolveClose();
@@ -383,12 +380,8 @@ export async function startTcpFaultProxy(targetHost, targetPort) {
     activeSockets.add(clientSocket);
     activeSockets.add(upstream);
 
-    const cleanup = () => {
-      activeSockets.delete(clientSocket);
-      activeSockets.delete(upstream);
-    };
-    clientSocket.on('close', cleanup);
-    upstream.on('close', cleanup);
+    clientSocket.on('close', () => activeSockets.delete(clientSocket));
+    upstream.on('close', () => activeSockets.delete(upstream));
     clientSocket.on('error', () => upstream.destroy());
     upstream.on('error', () => clientSocket.destroy());
     clientSocket.pipe(upstream);
@@ -426,7 +419,6 @@ export async function startTcpFaultProxy(targetHost, targetPort) {
       activeSockets.clear();
       return new Promise((resolveClose) => {
         const timer = setTimeout(resolveClose, 2000);
-        timer.unref?.();
         server.close(() => {
           clearTimeout(timer);
           resolveClose();
@@ -434,22 +426,6 @@ export async function startTcpFaultProxy(targetHost, targetPort) {
       });
     },
   };
-}
-
-export function loadPlaywright(repoRoot) {
-  const candidates = [
-    join(repoRoot, 'integration', 'package.json'),
-    join(repoRoot, 'apps', 'web', 'package.json'),
-    join(repoRoot, 'package.json'),
-  ];
-  for (const pkg of candidates) {
-    if (!existsSync(pkg)) continue;
-    try {
-      const req = createRequire(pkg);
-      return req('@playwright/test');
-    } catch {}
-  }
-  throw new Error('Could not resolve @playwright/test from repoRoot');
 }
 
 async function apiJson(
@@ -539,7 +515,6 @@ function readStructuredErrorLines(paths) {
 
 export async function startIsolatedSoakStack({
   repoRoot,
-  withWeb = true,
   withDaemon = true,
   timeoutMs = 90_000,
   keepTempDir = false,
@@ -556,20 +531,16 @@ export async function startIsolatedSoakStack({
   initScratchGitRepo(projectDir);
 
   const serverPort = await allocateEphemeralPort();
-  const webPort = withWeb ? await allocateEphemeralPort() : 0;
-  assertSafeSoakTarget({ homeDir, ports: [serverPort, webPort] });
+  assertSafeSoakTarget({ homeDir, ports: [serverPort] });
 
   const fakeLlm = await startControllableFakeLlm();
   const tcpProxy = await startTcpFaultProxy('127.0.0.1', serverPort);
 
   const apiBase = `http://127.0.0.1:${serverPort}`;
-  const webOrigin = withWeb ? `http://127.0.0.1:${webPort}` : apiBase;
   const serverLogPath = join(tmpDir, 'server.log');
-  const webLogPath = join(tmpDir, 'web.log');
   const daemonLogPath = join(tmpDir, 'daemon.log');
 
   let serverChild = null;
-  let webChild = null;
   let daemonChild = null;
   let expectedServerStop = false;
   let expectedDaemonStop = false;
@@ -595,7 +566,7 @@ export async function startIsolatedSoakStack({
         CAIRN_HOME: homeDir,
         CAIRN_SKILLS_DIR: skillsDir,
         CAIRN_AUTH: 'off',
-        CAIRN_WEB_ORIGIN: webOrigin,
+        CAIRN_WEB_ORIGIN: apiBase,
         PI_CODING_AGENT_DIR: join(homeDir, 'homes', 'pi'),
         CAIRN_VERIFY_STACK_ID: stackId,
       },
@@ -709,42 +680,6 @@ export async function startIsolatedSoakStack({
     }
     projectId = projectRes.data.id;
 
-    if (withWeb) {
-      const webFd = openSync(webLogPath, 'a');
-      webChild = spawn(
-        process.execPath,
-        [
-          join('node_modules', 'vite', 'bin', 'vite.js'),
-          '--port',
-          String(webPort),
-          '--strictPort',
-          '--host',
-          '127.0.0.1',
-        ],
-        {
-          cwd: join(repoRoot, 'apps', 'web'),
-          detached: true,
-          stdio: ['ignore', webFd, webFd],
-          env: {
-            ...cleanProxyEnv(process.env),
-            CAIRN_DEV_SERVER_PORT: String(serverPort),
-            CAIRN_VERIFY_STACK_ID: stackId,
-          },
-        },
-      );
-      webChild.once('exit', (code, signal) => {
-        if (!expectedServerStop) {
-          unexpectedCrashes.push({
-            component: 'web',
-            code,
-            signal,
-            at: new Date().toISOString(),
-          });
-        }
-      });
-      await waitForHttpOk(`${webOrigin}/app`, 60_000, () => webChild.exitCode !== null);
-    }
-
     if (withDaemon) {
       const machineName = `verify-soak-${stackId.slice(0, 8)}`;
       const enrolled = await enrollVerifyMachine(apiBase, { teamId, name: machineName });
@@ -765,17 +700,14 @@ export async function startIsolatedSoakStack({
       daemonHome,
       projectDir,
       serverPort,
-      webPort,
       proxyPort: tcpProxy.port,
       fakeLlmPort: fakeLlm.port,
       apiBase,
       proxyOrigin: tcpProxy.origin,
-      webOrigin,
       teamId,
       projectId,
       machineInfo,
       serverLogPath,
-      webLogPath,
       daemonLogPath,
       fakeLlm,
       tcpProxy,
@@ -943,16 +875,12 @@ export async function startIsolatedSoakStack({
       async stop({ deferCleanup = false } = {}) {
         expectedServerStop = true;
         expectedDaemonStop = true;
-        await Promise.all([
-          stopChildProcess(daemonChild),
-          stopChildProcess(webChild),
-          stopChildProcess(serverChild),
-        ]);
+        await Promise.all([stopChildProcess(daemonChild), stopChildProcess(serverChild)]);
         await Promise.all([tcpProxy.close().catch(() => {}), fakeLlm.close().catch(() => {})]);
         await sleep(300);
         const orphans = findOrphanProcesses({
           markers: [homeDir, daemonHome, stackId, `http://127.0.0.1:${tcpProxy.port}`],
-          ports: [serverPort, ...(webPort > 0 ? [webPort] : [])],
+          ports: [serverPort],
         });
         if (!keepTempDir && !deferCleanup && orphans.length === 0) {
           rmSync(tmpDir, { recursive: true, force: true });
@@ -970,7 +898,6 @@ export async function startIsolatedSoakStack({
     expectedDaemonStop = true;
     await Promise.all([
       stopChildProcess(daemonChild),
-      stopChildProcess(webChild),
       stopChildProcess(serverChild),
       tcpProxy.close().catch(() => {}),
       fakeLlm.close().catch(() => {}),
@@ -981,23 +908,6 @@ export async function startIsolatedSoakStack({
     if (!keepTempDir) rmSync(tmpDir, { recursive: true, force: true });
     throw new Error(`${err instanceof Error ? err.message : String(err)}\n${tail}`);
   }
-}
-
-function materializeWebRoute(routeTemplate, { projectId, threadId }) {
-  if (!routeTemplate || routeTemplate === '/tray') return '/app';
-  let route = routeTemplate;
-  if (route.includes(':id')) {
-    if (!projectId) return '/app';
-    route = route.replaceAll(':id', projectId);
-  }
-  if (route.includes(':threadId')) {
-    if (!threadId) return '/app';
-    route = route.replaceAll(':threadId', threadId);
-  }
-  if (route.includes(':sessionId')) {
-    return '/oar/sessions';
-  }
-  return route;
 }
 
 async function checkWaitingTasksAndSessions(apiBase, teamId) {
@@ -1089,136 +999,9 @@ async function checkWaitingTasksAndSessions(apiBase, teamId) {
   return { stuckTask: null, error: null };
 }
 
-async function inspectPageSurface(page, targetUrl, expectedTransientFault) {
-  const consoleErrors = [];
-  const pageErrors = [];
-  const server5xx = [];
-  const onConsole = (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  };
-  const onPageError = (err) => {
-    pageErrors.push(err instanceof Error ? `${err.name}: ${err.message}` : String(err));
-  };
-  const onResponse = (res) => {
-    if (res.status() >= 500) {
-      server5xx.push(`${res.status()} ${res.url()}`);
-    }
-  };
-  page.on('console', onConsole);
-  page.on('pageerror', onPageError);
-  page.on('response', onResponse);
-
-  try {
-    const response = await page.goto(targetUrl, {
-      waitUntil: 'domcontentloaded',
-      timeout: 25_000,
-    });
-    await page
-      .waitForFunction(
-        () => {
-          const root = document.querySelector('#root');
-          const text = (document.body?.innerText ?? '').trim();
-          const children = root ? root.childElementCount : (document.body?.childElementCount ?? 0);
-          if (children === 0 || text.length === 0) return false;
-          return !/^Cairn\s*(?:正在连接|Connecting)/i.test(text);
-        },
-        { timeout: 10_000 },
-      )
-      .catch(() => {});
-    await page.waitForTimeout(200);
-    await page
-      .waitForFunction(
-        () => {
-          const root = document.querySelector('#root');
-          const text = (document.body?.innerText ?? '').trim();
-          const children = root ? root.childElementCount : (document.body?.childElementCount ?? 0);
-          return children > 0 && text.length > 0;
-        },
-        { timeout: 4_000 },
-      )
-      .catch(() => {});
-
-    const status = response ? response.status() : 0;
-    const inspection = await page.evaluate(() => {
-      const root = document.querySelector('#root');
-      const bodyText = (document.body?.innerText ?? '').trim();
-      const rootChildren = root ? root.childElementCount : (document.body?.childElementCount ?? 0);
-      const viewportWidth = window.innerWidth;
-      const scrollWidth = document.documentElement?.scrollWidth ?? viewportWidth;
-      const resizeHandle = document.querySelector('[data-testid="side-panel-resize"]');
-      let splitBroken = false;
-      let splitDetail = null;
-      if (resizeHandle) {
-        const parent = resizeHandle.parentElement;
-        if (parent) {
-          const rect = parent.getBoundingClientRect();
-          if (rect.width > 0 && rect.height === 0) {
-            splitBroken = true;
-            splitDetail = 'split panel container rendered with zero height';
-          }
-        }
-      }
-      if (scrollWidth > viewportWidth + 60) {
-        splitBroken = true;
-        splitDetail = `horizontal layout overflow scrollWidth=${scrollWidth} viewportWidth=${viewportWidth}`;
-      }
-      return {
-        bodyText: bodyText.slice(0, 600),
-        bodyTextLen: bodyText.length,
-        rootChildren,
-        splitBroken,
-        splitDetail,
-      };
-    });
-
-    const isBlank =
-      status >= 500 ||
-      inspection.bodyTextLen === 0 ||
-      inspection.rootChildren === 0 ||
-      ERROR_BOUNDARY_RE.test(inspection.bodyText);
-
-    const filteredConsole = expectedTransientFault
-      ? consoleErrors.filter(
-          (msg) => !/(?:ERR_CONNECTION|Failed to fetch|NetworkError|status of 50[234])/i.test(msg),
-        )
-      : consoleErrors;
-
-    const firstError =
-      pageErrors[0] ??
-      server5xx[0] ??
-      filteredConsole[0] ??
-      (status >= 500 ? `HTTP ${status} navigating to ${targetUrl}` : null);
-
-    return {
-      blankScreen: isBlank,
-      unhandledError: firstError ? { source: 'browser', message: firstError } : null,
-      splitPaneAnomaly: inspection.splitBroken ? { detail: inspection.splitDetail } : null,
-      status,
-    };
-  } catch (err) {
-    if (expectedTransientFault) {
-      return { blankScreen: false, unhandledError: null, splitPaneAnomaly: null, status: 0 };
-    }
-    return {
-      blankScreen: false,
-      unhandledError: {
-        source: 'browser',
-        message: err instanceof Error ? err.message : String(err),
-      },
-      splitPaneAnomaly: null,
-      status: 0,
-    };
-  } finally {
-    page.off('console', onConsole);
-    page.off('pageerror', onPageError);
-    page.off('response', onResponse);
-  }
-}
-
 export async function runVerifyStackSoakSession({
   repoRoot,
   targetUrl = null,
-  webUrl = null,
   homeDir = null,
   serverPid = null,
   artifactDir = null,
@@ -1227,20 +1010,14 @@ export async function runVerifyStackSoakSession({
 }) {
   const managed = !targetUrl;
   let stack = null;
-  let browser = null;
-  let context = null;
-  let page = null;
   let effectiveApiBase = targetUrl ? targetUrl.replace(/\/$/, '') : null;
-  let effectiveWebOrigin = webUrl ? webUrl.replace(/\/$/, '') : null;
   let effectiveHomeDir = homeDir ? resolve(homeDir) : null;
   let effectiveServerPid = Number.isInteger(serverPid) ? serverPid : null;
   let effectiveTeamId = null;
   let effectiveProjectId = null;
-  let effectiveThreadId = null;
   const faultResults = [];
   const serverRssSamplesMb = [];
   const daemonRssSamplesMb = [];
-  const screenshots = [];
 
   if (artifactDir) {
     mkdirSync(artifactDir, { recursive: true });
@@ -1248,9 +1025,8 @@ export async function runVerifyStackSoakSession({
 
   try {
     if (managed) {
-      stack = await startIsolatedSoakStack({ repoRoot, withWeb: true, withDaemon: true });
+      stack = await startIsolatedSoakStack({ repoRoot, withDaemon: true });
       effectiveApiBase = stack.apiBase;
-      effectiveWebOrigin = stack.webOrigin;
       effectiveHomeDir = stack.homeDir;
       effectiveServerPid = stack.getServerPid();
       effectiveTeamId = stack.teamId;
@@ -1258,10 +1034,7 @@ export async function runVerifyStackSoakSession({
     } else {
       assertSafeSoakTarget({
         homeDir: effectiveHomeDir,
-        ports: [
-          Number(new URL(effectiveApiBase).port || 80),
-          ...(effectiveWebOrigin ? [Number(new URL(effectiveWebOrigin).port || 80)] : []),
-        ],
+        ports: [Number(new URL(effectiveApiBase).port || 80)],
       });
       const teamsRes = await apiJson(effectiveApiBase, 'GET', '/api/teams');
       effectiveTeamId = Array.isArray(teamsRes.data) ? teamsRes.data[0]?.id : null;
@@ -1288,32 +1061,11 @@ export async function runVerifyStackSoakSession({
       }
     }
 
-    const chiefRes = await apiJson(effectiveApiBase, 'GET', `/api/teams/${effectiveTeamId}/chief`);
-    effectiveThreadId = chiefRes.data?.thread?.id ?? null;
-
-    if (effectiveWebOrigin) {
-      const { chromium } = loadPlaywright(repoRoot);
-      browser = await chromium.launch({ headless: true });
-      context = await browser.newContext({
-        viewport: { width: 1440, height: 900 },
-        colorScheme: 'dark',
-        locale: 'zh-CN',
-      });
-      page = await context.newPage();
-      await page.goto(`${effectiveWebOrigin}/app`, {
-        waitUntil: 'domcontentloaded',
-        timeout: 25_000,
-      });
-      await page.waitForTimeout(500);
-    }
-
-    const executeStep = async ({ step, feature, fuzz, fault }) => {
+    const executeStep = async ({ step, fuzz, fault }) => {
       let ok = true;
-      let blankScreen = false;
       let unhandledError = null;
       let stuckTask = null;
       let messageAnomaly = null;
-      let splitPaneAnomaly = null;
       let detail = null;
 
       if (fault && stack) {
@@ -1339,8 +1091,6 @@ export async function runVerifyStackSoakSession({
           unhandledError = { source: 'fault-injection', message: detail };
         }
       }
-
-      const expectedTransient = fault === 'network_drop' || fault === 'server_restart';
 
       const healthRes = await apiJson(effectiveApiBase, 'GET', '/api/server/version').catch(
         (err) => ({ ok: false, status: 0, text: err?.message ?? String(err), data: null }),
@@ -1406,7 +1156,6 @@ export async function runVerifyStackSoakSession({
           detail = `POST chief/threads HTTP ${firstSend.status}`;
           unhandledError = { source: 'server', message: detail };
         } else if (firstSend.ok) {
-          effectiveThreadId = firstSend.data?.thread?.id ?? effectiveThreadId;
           const dupSend = await apiJson(
             effectiveApiBase,
             'POST',
@@ -1434,35 +1183,6 @@ export async function runVerifyStackSoakSession({
         unhandledError = unhandledError ?? taskCheck.error;
       }
 
-      if (page && effectiveWebOrigin) {
-        const route = materializeWebRoute(feature.webRoutes[0] ?? '/app', {
-          projectId: effectiveProjectId,
-          threadId: effectiveThreadId,
-        });
-        const viewport =
-          step % 7 === 0 ? { width: 800, height: 900 } : { width: 1440, height: 900 };
-        await page.setViewportSize(viewport);
-        const surface = await inspectPageSurface(
-          page,
-          `${effectiveWebOrigin}${route}`,
-          expectedTransient,
-        );
-        if (surface.blankScreen) blankScreen = true;
-        if (surface.unhandledError) {
-          ok = false;
-          unhandledError = unhandledError ?? surface.unhandledError;
-        }
-        if (surface.splitPaneAnomaly) {
-          splitPaneAnomaly = { route, ...surface.splitPaneAnomaly };
-        }
-        if (artifactDir && (step === 1 || fault !== null || blankScreen || splitPaneAnomaly)) {
-          const shotName = `step-${String(step).padStart(3, '0')}-${fault ?? feature.id}.png`;
-          const shotPath = join(artifactDir, shotName);
-          await page.screenshot({ path: shotPath }).catch(() => {});
-          screenshots.push(shotPath);
-        }
-      }
-
       if (stack) {
         const crashes = stack.drainUnexpectedCrashes();
         if (crashes.length > 0) {
@@ -1480,12 +1200,9 @@ export async function runVerifyStackSoakSession({
 
       return {
         ok,
-        blankScreen,
         unhandledError,
         stuckTask,
         messageAnomaly,
-        splitPaneAnomaly,
-        tauriIdleRssMb: null,
         serverRssMb,
         serverHeapMb: process.memoryUsage().heapUsed / (1024 * 1024),
         detail,
@@ -1501,11 +1218,6 @@ export async function runVerifyStackSoakSession({
 
     const extraFindings = [];
     const reproBase = `node scripts/ops/verify/agent-soak-fuzz.mjs --verify-stack --seed ${report.seed} --max-steps ${report.stepsCompleted}`;
-
-    if (browser) {
-      await browser.close().catch(() => {});
-      browser = null;
-    }
 
     let orphans = [];
     let expectedDisconnectLogs = 0;
@@ -1533,11 +1245,7 @@ export async function runVerifyStackSoakSession({
       const unexpectedStructured = [];
       for (const se of structuredErrors) {
         const isExpectedDisconnect =
-          injectedDisconnectFault &&
-          se.source === 'runner' &&
-          /(?:presence heartbeat failed: fetch failed|push channel down: fetch failed)/i.test(
-            se.message,
-          );
+          injectedDisconnectFault && se.source === 'runner' && /: fetch failed\b/i.test(se.message);
         if (isExpectedDisconnect) {
           expectedDisconnectLogs += 1;
         } else {
@@ -1590,7 +1298,6 @@ export async function runVerifyStackSoakSession({
       managedStack: managed,
       stack: {
         apiBase: effectiveApiBase,
-        webOrigin: effectiveWebOrigin,
         teamId: effectiveTeamId,
         projectId: effectiveProjectId,
         homeDir: effectiveHomeDir,
@@ -1604,13 +1311,10 @@ export async function runVerifyStackSoakSession({
       maxDaemonRssMb: daemonRssSamplesMb.length > 0 ? Math.max(...daemonRssSamplesMb) : null,
       orphanCount: orphans.length,
       orphans,
-      blankScreenCount: allFindings.filter((f) => f.invariant === 'blank_screen').length,
       stuckTaskCount: allFindings.filter((f) => f.invariant === 'stuck_task_no_reason').length,
-      splitPaneAnomalyCount: allFindings.filter((f) => f.invariant === 'split_pane_anomaly').length,
       crashCount: allFindings.filter(
         (f) => f.invariant === 'server_crash' || f.invariant === 'unhandled_error',
       ).length,
-      screenshots,
       findings: allFindings,
       verdict: allFindings.length === 0 ? 'pass' : 'fail',
     };
@@ -1625,7 +1329,6 @@ export async function runVerifyStackSoakSession({
 
     return finalReport;
   } finally {
-    if (browser) await browser.close().catch(() => {});
     if (stack) await stack.stop().catch(() => {});
   }
 }

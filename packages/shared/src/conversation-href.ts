@@ -1,10 +1,5 @@
 import { isChiefConversationId } from './records/chief.js';
 
-/**
- * Relative `/app` deep link for a live conversation (`chief-*` -> `?chief=`,
- * non-chief thread -> `?thread=`), matching `apps/web/src/api/notification-display.ts`
- * and `apps/web/src/chief/chief-root.tsx`.
- */
 export function conversationAppHref(entityId: string, projectId?: string | null): string {
   if (isChiefConversationId(entityId)) {
     return `/app?chief=${encodeURIComponent(entityId)}`;

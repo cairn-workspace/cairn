@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -7,12 +9,12 @@ import { evaluateProductionSlos } from '../quality/coverage-fuzz-sim.mjs';
 import {
   checkSoakInvariants,
   createSeededRng,
-  DEFAULT_TAURI_IDLE_RSS_LIMIT_MB,
   FAULT_KINDS,
   generateFuzzPayload,
   loadFeatureMapModel,
   runSoakSession,
 } from './agent-soak-fuzz.mjs';
+import { startTcpFaultProxy } from './agent-soak-verify-stack.mjs';
 import { formatSoakSection, readSoakHistory, soakSection } from './self-use-soak-section.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
@@ -43,25 +45,20 @@ test('createSeededRng and generateFuzzPayload are deterministic and cover edge i
   assert.ok(kinds.has('rapid_concurrent'));
 });
 
-test('checkSoakInvariants flags all 7 required failure classes with minimal repro', () => {
-  assert.equal(DEFAULT_TAURI_IDLE_RSS_LIMIT_MB, 120);
+test('checkSoakInvariants flags every failure class with minimal repro', () => {
   const findings = checkSoakInvariants({
-    blankScreens: [{ step: 3, route: '/app/tasks' }],
     unhandledErrors: [{ step: 4, source: 'console', message: 'TypeError: boom' }],
     stuckTasks: [{ step: 7, taskId: 'todo-9', waitMs: 180_000, reason: null }],
     messageAnomalies: [{ step: 8, kind: 'duplicate', clientMessageId: 'msg-1' }],
-    tauriIdleRssSamplesMb: [92, 121.4],
     serverHeapSamplesMb: [100, 120, 145, 190],
     featureFailures: [{ step: 11, featureId: 'tasks', detail: 'HTTP 500' }],
     seed: 777,
   });
   const types = new Set(findings.map((f) => f.invariant));
   for (const expected of [
-    'blank_screen',
     'unhandled_error',
     'stuck_task_no_reason',
     'lost_or_duplicated_message',
-    'tauri_idle_rss_exceeded',
     'memory_growth_unbounded',
     'feature_map_check_failed',
   ]) {
@@ -86,17 +83,15 @@ test('runSoakSession walks s167 feature map with scheduled fault injection and w
       maxSteps: 60,
       durationMs: 10_000,
       faultEverySteps: 10,
-      runners: ['tw-dev-linux', 'macmini-tauri', 'temp-home-client'],
+      runners: ['tw-dev-linux', 'macmini', 'temp-home-client'],
       executeStep: async ({ feature, fuzz, fault }) => {
         exercisedFeatures.add(feature.id);
         if (fault) injected.push(fault);
         return {
           ok: true,
-          blankScreen: false,
           unhandledError: null,
           stuckTask: null,
           messageAnomaly: null,
-          tauriIdleRssMb: 88.5,
           serverHeapMb: 112.0,
           fuzzKind: fuzz.kind,
         };
@@ -135,17 +130,15 @@ test('nightly systemd timer and service exist for daily isolated verify-cairn ag
   assert.match(timer, /OnCalendar=/);
 });
 
-test('checkSoakInvariants flags server RSS >1.5x, orphan processes, split-pane anomalies, and server crashes', () => {
+test('checkSoakInvariants flags server RSS >1.5x, orphan processes, and server crashes', () => {
   const findings = checkSoakInvariants({
     unhandledErrors: [{ step: 2, source: 'crash', message: 'server exited code=1' }],
-    splitPaneAnomalies: [{ step: 3, route: '/app/project/p1', detail: 'zero height split pane' }],
     orphanProcesses: [{ step: 4, pid: 99999, source: 'ps', command: 'node stray-daemon' }],
     serverRssSamplesMb: [45, 50, 62, 82],
     seed: 21399,
   });
   const types = new Set(findings.map((f) => f.invariant));
   assert.ok(types.has('server_crash'));
-  assert.ok(types.has('split_pane_anomaly'));
   assert.ok(types.has('orphan_process'));
   assert.ok(types.has('memory_growth_unbounded'));
   assert.ok(
@@ -167,19 +160,16 @@ test('soakSection and evaluateProductionSlos surface daily verify-stack RSS grow
       featuresTotal: 47,
       faultsInjected: 5,
       faultKindsCovered: [...FAULT_KINDS],
-      maxTauriIdleRssMb: null,
       maxServerRssMb: 96.4,
       serverRssGrowthRatio: 1.72,
       orphanCount: 1,
-      blankScreenCount: 1,
       stuckTaskCount: 0,
-      splitPaneAnomalyCount: 0,
       crashCount: 0,
       findings: [
         {
-          invariant: 'blank_screen',
+          invariant: 'unhandled_error',
           step: 5,
-          detail: 'Blank screen on route /app/schedules',
+          detail: 'server: GET /api/schedules HTTP 500',
           reproCommand:
             'node scripts/ops/verify/agent-soak-fuzz.mjs --verify-stack --seed 42 --max-steps 5',
         },
@@ -206,4 +196,22 @@ test('soakSection and evaluateProductionSlos surface daily verify-stack RSS grow
   assert.equal(slos.ok, false);
   assert.ok(slos.breaches.some((b) => b.slo === 'soak_server_rss_growth_ratio'));
   assert.ok(slos.breaches.some((b) => b.slo === 'soak_orphan_processes'));
+});
+
+test('the fault proxy closes even when a client keeps its half of a finished connection open', {
+  timeout: 5_000,
+}, async (t) => {
+  const upstream = createServer((socket) => socket.end());
+  await once(upstream.listen(0, '127.0.0.1'), 'listening');
+  const proxy = await startTcpFaultProxy('127.0.0.1', upstream.address().port);
+  const client = connect({ host: '127.0.0.1', port: proxy.port, allowHalfOpen: true });
+  t.after(() => {
+    client.destroy();
+    upstream.close();
+  });
+  client.resume();
+  await once(client, 'end');
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await proxy.close();
 });
