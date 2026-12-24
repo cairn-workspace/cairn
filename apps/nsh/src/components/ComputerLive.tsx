@@ -30,6 +30,8 @@ const SCREEN_RATIO = 1.6;
 const SEAT_GAP = 8;
 const SAY_GAP = 12;
 const FOOT = SEAT_GAP + SEAT.height + SAY_GAP + 18;
+const FULL_POINTER_FROM = 820;
+const SMALLEST_POINTER = 0.7;
 
 const LANDS_FIRST: ReadonlySet<PointerAct> = new Set(["click", "drag"]);
 
@@ -213,7 +215,7 @@ export function ComputerLive(props: { computerId: string }) {
       {
         x: mix(screen.x + screen.w * spot.x, seat.x + 44, home),
         y: mix(screen.y + screen.h * spot.y, seat.y + 20, home),
-        scale: 1 - 0.75 * home,
+        scale: (1 - 0.75 * home) * clamp(screen.w / FULL_POINTER_FROM, SMALLEST_POINTER),
         opacity: 1 - clamp((home - 0.6) / 0.4),
       },
       doing ? path.act : "idle",
