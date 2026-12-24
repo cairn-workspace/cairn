@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
@@ -11,6 +12,21 @@ import { syncSoakFailureIssues } from './self-use-failure-intake.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const SOAK_SCRIPT = join(REPO_ROOT, 'scripts/ops/verify/agent-soak-fuzz.mjs');
+
+const LEAKING_PROXY_SOURCE = `
+const http = require('node:http');
+const kept = [];
+const server = http.createServer((req, res) => {
+  kept.push(Buffer.alloc(8 * 1024 * 1024, 1));
+  req.pipe(
+    http.request(process.argv[1] + req.url, { method: req.method, headers: req.headers }, (up) => {
+      res.writeHead(up.statusCode, up.headers);
+      up.pipe(res);
+    }),
+  );
+});
+server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+`;
 
 async function startHttpFaultProxy(upstreamOrigin, interceptFn) {
   const server = createHttpServer(async (req, res) => {
@@ -320,18 +336,14 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
       } catch {}
     }
 
-    const leakerProc = spawn(
-      process.execPath,
-      [
-        '-e',
-        'const bufs = []; let n = 0; const t = setInterval(() => { n += 1; if (n >= 4 && n <= 12) { bufs.push(Buffer.alloc(16 * 1024 * 1024, n)); } }, 600); setTimeout(() => { clearInterval(t); console.log(bufs.length); }, 60000);',
-      ],
-      { stdio: 'ignore' },
-    );
+    const leakerProc = spawn(process.execPath, ['-e', LEAKING_PROXY_SOURCE, stack.apiBase], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
     try {
+      const [leakerPort] = await once(leakerProc.stdout.setEncoding('utf8'), 'data');
       const res = await runUnmodifiedSoakCli([
         '--target-url',
-        stack.apiBase,
+        `http://127.0.0.1:${leakerPort.trim()}`,
         '--server-pid',
         String(leakerProc.pid),
         '--max-steps',
@@ -351,7 +363,7 @@ export async function runPlantAndCatchDrill({ repoRoot = REPO_ROOT, outPath = nu
       allCapturedFindings.push(...(res.report?.findings ?? []));
       cases.push({
         name: 'planted_rss_leak',
-        planted: `Spawned real Node process pid=${leakerProc.pid} allocating 144MB live Buffers mid-run`,
+        planted: `Spawned real Node process pid=${leakerProc.pid} keeping 8MB of live Buffers per proxied request`,
         caught,
         exitCode: res.exitCode,
         invariants,

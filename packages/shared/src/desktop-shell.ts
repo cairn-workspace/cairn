@@ -77,7 +77,6 @@ export function resolveUpdateFeedBase(
   };
 }
 
-// Commands a desktop app's menu bar or tray sends to the page (apps/web/src/keymap/bindings.ts runs each one).
 const DESKTOP_MENU_COMMANDS = [
   'settings',
   'new-task',

@@ -97,7 +97,6 @@ export function generateFuzzPayload(rng) {
   }
 }
 
-/** Evaluate the s168 soak invariants and attach minimal repro commands to every finding. */
 export function checkSoakInvariants({
   unhandledErrors = [],
   stuckTasks = [],

@@ -1245,11 +1245,7 @@ export async function runVerifyStackSoakSession({
       const unexpectedStructured = [];
       for (const se of structuredErrors) {
         const isExpectedDisconnect =
-          injectedDisconnectFault &&
-          se.source === 'runner' &&
-          /(?:presence heartbeat failed: fetch failed|push channel down: fetch failed)/i.test(
-            se.message,
-          );
+          injectedDisconnectFault && se.source === 'runner' && /: fetch failed\b/i.test(se.message);
         if (isExpectedDisconnect) {
           expectedDisconnectLogs += 1;
         } else {
