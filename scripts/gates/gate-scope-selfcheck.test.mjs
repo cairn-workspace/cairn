@@ -230,6 +230,7 @@ test('gate scripts consume shared scan constants from scripts/lib/gate-scope.mjs
   const unifiedGates = [
     'comment-source-gate.mjs',
     'type-escape-ratchet.mjs',
+    'test-habits-ratchet.mjs',
     'oar-boundary-gate.mjs',
     'oar-zero-stale-scan.mjs',
   ];
