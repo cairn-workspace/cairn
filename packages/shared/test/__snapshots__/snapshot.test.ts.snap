@@ -14757,6 +14757,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "helperDepth": "CAIRN_HELPER_DEPTH",
     "home": "CAIRN_HOME",
     "hookTimeoutMs": "CAIRN_HOOK_TIMEOUT_MS",
+    "host": "CAIRN_HOST",
     "localApi": "CAIRN_LOCAL_API",
     "localApiDir": "CAIRN_LOCAL_API_DIR",
     "localApiPort": "CAIRN_LOCAL_API_PORT",
