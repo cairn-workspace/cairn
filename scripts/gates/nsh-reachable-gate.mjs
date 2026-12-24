@@ -94,7 +94,11 @@ export function collectReachableNshFiles(rootDir, entryRel = 'apps/nsh/App.tsx')
   return visited;
 }
 
-export function findUnreachableNshFiles(rootDir, entryRel = 'apps/nsh/App.tsx', srcRel = 'apps/nsh/src') {
+export function findUnreachableNshFiles(
+  rootDir,
+  entryRel = 'apps/nsh/App.tsx',
+  srcRel = 'apps/nsh/src',
+) {
   const rootAbs = path.resolve(rootDir);
   const reachable = collectReachableNshFiles(rootAbs, entryRel);
   const allSrc = walkNshSrc(path.join(rootAbs, srcRel), rootAbs).sort();
@@ -117,7 +121,9 @@ function main() {
     console.log(JSON.stringify(unreachable, null, 2));
     return;
   }
-  const baseline = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : [];
+  const baseline = fs.existsSync(baselinePath)
+    ? JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+    : [];
   const res = evaluateReachabilityRatchet(unreachable, baseline);
   if (!res.ok) {
     if (res.added.length > 0) {
@@ -125,12 +131,16 @@ function main() {
       for (const f of res.added) console.error(`  + ${f}`);
     }
     if (res.stale.length > 0) {
-      console.error(`Stale entries in nsh-reachable-baseline.json now reachable or deleted (${res.stale.length}):`);
+      console.error(
+        `Stale entries in nsh-reachable-baseline.json now reachable or deleted (${res.stale.length}):`,
+      );
       for (const f of res.stale) console.error(`  - ${f}`);
     }
     process.exit(1);
   }
-  console.log(`nsh-reachable-gate passed (${unreachable.length} frozen baseline entries, 0 new orphans)`);
+  console.log(
+    `nsh-reachable-gate passed (${unreachable.length} frozen baseline entries, 0 new orphans)`,
+  );
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {

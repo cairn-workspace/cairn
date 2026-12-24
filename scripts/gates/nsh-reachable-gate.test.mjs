@@ -3,10 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {
-  evaluateReachabilityRatchet,
-  findUnreachableNshFiles,
-} from './nsh-reachable-gate.mjs';
+import { evaluateReachabilityRatchet, findUnreachableNshFiles } from './nsh-reachable-gate.mjs';
 
 function makeTempRepo(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nsh-reach-'));
@@ -38,14 +35,20 @@ test('flags orphan apps/nsh/src module imported only by scripts/testing', () => 
 
 test('passes when module is reachable from apps/nsh/App.tsx', () => {
   const dir = makeTempRepo({
-    'apps/nsh/App.tsx': 'import { helper } from "./src/mobile/wired";\nexport function App() { return helper(); }\n',
-    'apps/nsh/src/mobile/wired.ts': 'import { inner } from "./inner";\nexport const helper = () => inner;\n',
+    'apps/nsh/App.tsx':
+      'import { helper } from "./src/mobile/wired";\nexport function App() { return helper(); }\n',
+    'apps/nsh/src/mobile/wired.ts':
+      'import { inner } from "./inner";\nexport const helper = () => inner;\n',
     'apps/nsh/src/mobile/inner.ts': 'export const inner = 42;\n',
   });
   try {
     const unreachable = findUnreachableNshFiles(dir);
     assert.deepEqual(unreachable, []);
-    assert.deepEqual(evaluateReachabilityRatchet(unreachable, []), { ok: true, added: [], stale: [] });
+    assert.deepEqual(evaluateReachabilityRatchet(unreachable, []), {
+      ok: true,
+      added: [],
+      stale: [],
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
