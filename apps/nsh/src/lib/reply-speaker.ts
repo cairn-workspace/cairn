@@ -1,6 +1,7 @@
 import { AudioPlayer, untracked } from "nsh";
 import { mkdir, unlink, writeFile } from "fs/promises";
 import { extractSpokenSummary } from "../../../../packages/shared/src/voice-summary";
+import type { VoiceCloudTtsProvider } from "../../../../packages/shared/src/protocol/voice-wire";
 import { speakReply } from "../api/http";
 import type { HostConfig } from "../api/types";
 import { appCacheFolder } from "./app-identity";
@@ -9,12 +10,13 @@ import { localModelOf, type SpeakerPref, voicePrefs } from "./voice-prefs";
 
 const FOLDER = `${appCacheFolder()}/voice`;
 const EXTENSIONS: Record<string, string> = { "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/aac": "aac", "audio/mp4": "m4a" };
+const KEY_CHECK_MS = 8000;
 const NO_SERVER_VOICE = new Set(["no_tts_backend", "local_model_not_installed"]);
 
-export type Refusal = "failed" | "no-scope" | "used-up";
+export type Refusal = "failed" | "bad-key" | "no-scope" | "used-up";
 export type Spoken = "spoken" | "unspoken" | "stopped" | Refusal;
 
-const REFUSALS: Record<string, Refusal> = { cloud_key_scope: "no-scope", cloud_quota_used: "used-up" };
+const REFUSALS: Record<string, Refusal> = { cloud_auth_failed: "bad-key", cloud_key_scope: "no-scope", cloud_quota_used: "used-up" };
 
 interface Piece {
   sentence: string;
@@ -61,6 +63,20 @@ async function readByServer(
     outcome = "failed";
   });
   return outcome;
+}
+
+export async function refusedKey(at: { host: HostConfig; teamId: string }, provider: VoiceCloudTtsProvider): Promise<"bad-key" | "no-scope" | null> {
+  let refusal: Refusal | undefined;
+  await speakReply(
+    at.host,
+    at.teamId,
+    { text: "好", provider, allowLocalFallback: false },
+    (event) => {
+      if (event.type === "error") refusal = REFUSALS[event.code];
+    },
+    AbortSignal.timeout(KEY_CHECK_MS),
+  ).catch(() => {});
+  return refusal === "bad-key" || refusal === "no-scope" ? refusal : null;
 }
 
 async function readBySystem(text: string, signal: AbortSignal, onPiece: (piece: Piece) => void): Promise<void> {

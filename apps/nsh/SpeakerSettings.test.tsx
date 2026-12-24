@@ -157,7 +157,7 @@ test("a downloaded voice is used without being chosen, and trying it asks for no
   await app.waitUntil(() => app.shows("Matcha 没有读出来，请重试"));
 });
 
-for (const [code, words] of [["cloud_key_scope", "Fish Audio 的密钥没有朗读权限，请新建一个带 TTS 权限的"], ["cloud_quota_used", "Fish Audio 的免费次数用完了，请稍后再试"]] as const) {
+for (const [code, words] of [["cloud_auth_failed", "Fish Audio 不认这个密钥，请重新填写"], ["cloud_key_scope", "Fish Audio 的密钥没有朗读权限，请新建一个带 TTS 权限的"], ["cloud_quota_used", "Fish Audio 的免费次数用完了，请稍后再试"]] as const) {
   test(`trying a voice says why it stayed silent: ${code}`, async () => {
     const app = await start({
       "GET *api/teams/team-demo/voice/status": { status: 200, body: voiceStatus(["fish-audio"]) },
@@ -175,3 +175,32 @@ test("a Fish Audio voice is picked by name, not typed as an ID", async () => {
   await app.chooseMenuItem("梓轩（男声）");
   await app.waitUntil(() => app.shows("梓轩（男声）"));
 });
+
+for (const [code, words] of [["cloud_auth_failed", "Fish Audio 不认这个密钥"], ["cloud_key_scope", "这个密钥没有朗读（TTS）权限"]] as const) {
+  test(`a key the service refuses is not kept, and the sheet says why: ${code}`, async () => {
+    let kept: { id: string; name: string }[] = [];
+    const app = await start({
+      "GET *api/teams/team-demo/voice/status": () => ({ status: 200, body: voiceStatus(kept.length > 0 ? ["fish-audio"] : []) }),
+      "GET *api/teams/team-demo/secrets": () => ({ status: 200, body: kept }),
+      "POST *api/teams/team-demo/secrets": (request) => {
+        kept = [{ id: "s1", name: bodyOf(request).name }];
+        return { status: 201, body: { id: "s1" } };
+      },
+      "DELETE *api/teams/team-demo/secrets/s1": () => {
+        kept = [];
+        return { status: 200, body: { ok: true } };
+      },
+      "POST *api/teams/team-demo/voice/speak": { ...SPOKEN, body: SPOKEN.body.replace("provider_error", code) },
+    }, { "SystemVoice.voices": TWO_VOICES });
+    await app.press("speaker-config-fish-audio");
+    await app.waitFor("speaker-sheet");
+    await app.type("speaker-key-input", "wrong");
+    await app.press("speaker-sheet-confirm");
+    await app.waitFor("speaker-save-error");
+    expect(app.texts().some((text) => text.includes(words))).toBe(true);
+    await app.waitUntil(() => kept.length === 0);
+    expect(app.shows("speaker-sheet")).toBe(true);
+    expect(app.shows("speaker-in-use-system")).toBe(true);
+    expect(saved(app).speaker ?? "auto").toBe("auto");
+  });
+}

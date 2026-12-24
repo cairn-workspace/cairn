@@ -6,7 +6,7 @@ import { fetchVoiceStatus } from "../api/http";
 import { createSecret, deleteSecret, fetchSettingsSectionData, updateSecretValue } from "../api/settings-and-integrations";
 import type { CairnMachine } from "../api/types";
 import { formatBytes } from "../lib/format";
-import { createReplySpeaker } from "../lib/reply-speaker";
+import { createReplySpeaker, refusedKey } from "../lib/reply-speaker";
 import { systemVoiceFor, systemVoices } from "../lib/system-voice";
 import { localModelOf, type SpeakerPref, updateVoicePrefs, voicePrefs } from "../lib/voice-prefs";
 import { bootstrapData, hostConfig, showToast } from "../store/app-store";
@@ -118,6 +118,12 @@ function KeySheet(props: { cloud: CloudVoice; onClose: () => void; onSaved: () =
         const stored = await storedKey(at, envKey);
         if (stored) await updateSecretValue(at.host, at.teamId, stored.id, typed());
         else await createSecret(at.host, at.teamId, { name: envKey, value: typed(), delivery: "plaintext" });
+        const refusal = await refusedKey(at, provider);
+        if (refusal) {
+          const added = stored ? null : await storedKey(at, envKey);
+          if (added) await deleteSecret(at.host, at.teamId, added.id);
+          throw new Error(refusal === "bad-key" ? `${meta.label} 不认这个密钥，请检查有没有复制完整` : "这个密钥没有朗读（TTS）权限，请新建一个带权限的");
+        }
       }
       setVoice(provider, voice().trim());
       if (!configured) updateVoicePrefs({ speaker: provider });
@@ -219,6 +225,7 @@ export function SpeakerSettings(props: { machine: CairnMachine | null }) {
     if (outcome !== "spoken" && outcome !== "stopped") {
       const why =
         of === "system" ? "系统没有读出来，请换一个声音"
+        : outcome === "bad-key" ? `${labelOf(of)} 不认这个密钥，请重新填写`
         : outcome === "no-scope" ? `${labelOf(of)} 的密钥没有朗读权限，请新建一个带 TTS 权限的`
         : outcome === "used-up" ? `${labelOf(of)} 的免费次数用完了，请稍后再试`
         : localModelOf(of) ? `${labelOf(of)} 没有读出来，请重试`
