@@ -34,6 +34,115 @@ export const IDLE_APP_UPDATE: AppUpdateState = {
   error: null,
 };
 
+export interface AppUpdateSettingsSummary {
+  detail: string | null;
+  actionLabel: string;
+  tone: "muted" | "accent" | "error";
+  busy: boolean;
+  primary: boolean;
+  canRelaunch: boolean;
+  showProgress: boolean;
+}
+
+export function formatUpdatePercent(progress: number | null): string | null {
+  if (progress === null || !Number.isFinite(progress)) return null;
+  return `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
+}
+
+export function appUpdateTooltip(state: AppUpdateState): string {
+  const version = state.version;
+  const pct = formatUpdatePercent(state.progress);
+  switch (state.phase) {
+    case "downloading":
+      if (version && pct) return `正在下载 ${version} · ${pct}`;
+      if (version) return `正在下载 ${version}…`;
+      return pct ? `正在下载更新 · ${pct}` : "正在下载更新…";
+    case "ready":
+      return version ? `重启并更新到 ${version}` : "重启并更新";
+    case "installing":
+      return version ? `正在重启并更新到 ${version}…` : "正在重启并更新…";
+    case "failed":
+      return state.error ? `更新失败：${state.error}（点击重试）` : "更新失败，点击重试";
+    case "checking":
+      return "正在检查更新…";
+    case "idle":
+      return "检查更新";
+  }
+}
+
+export function appUpdateSettingsSummary(state: AppUpdateState): AppUpdateSettingsSummary {
+  const version = state.version;
+  const pct = formatUpdatePercent(state.progress);
+  switch (state.phase) {
+    case "checking":
+      return {
+        detail: "正在检查新版本…",
+        actionLabel: "检查中…",
+        tone: "muted",
+        busy: true,
+        primary: false,
+        canRelaunch: false,
+        showProgress: false,
+      };
+    case "downloading":
+      return {
+        detail: version
+          ? pct
+            ? `正在下载新版本 ${version}（${pct}）`
+            : `正在下载新版本 ${version}…`
+          : pct
+            ? `正在下载新版本（${pct}）`
+            : "正在下载新版本…",
+        actionLabel: pct ? `下载中 ${pct}` : "下载中…",
+        tone: "accent",
+        busy: true,
+        primary: false,
+        canRelaunch: false,
+        showProgress: true,
+      };
+    case "ready":
+      return {
+        detail: version ? `新版本 ${version} 已就绪，重启后立即生效` : "新版本已就绪，重启后立即生效",
+        actionLabel: "重启并更新",
+        tone: "accent",
+        busy: false,
+        primary: true,
+        canRelaunch: true,
+        showProgress: false,
+      };
+    case "installing":
+      return {
+        detail: version ? `正在重启并更新到 ${version}…` : "正在重启并更新…",
+        actionLabel: "重启中…",
+        tone: "accent",
+        busy: true,
+        primary: true,
+        canRelaunch: false,
+        showProgress: false,
+      };
+    case "failed":
+      return {
+        detail: state.error ? `更新失败：${state.error}` : "更新失败",
+        actionLabel: "重试",
+        tone: "error",
+        busy: false,
+        primary: false,
+        canRelaunch: false,
+        showProgress: false,
+      };
+    case "idle":
+      return {
+        detail: null,
+        actionLabel: "检查更新…",
+        tone: "muted",
+        busy: false,
+        primary: false,
+        canRelaunch: false,
+        showProgress: false,
+      };
+  }
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -67,12 +176,13 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
         return;
       }
       if (found.version === waiting) return;
-      set({ phase: "downloading", version: found.version, notes: found.notes ?? null, progress: null });
+      set({ phase: "downloading", version: found.version, notes: found.notes ?? null, progress: null, error: null });
       const controller = new AbortController();
       download = controller;
       try {
         await api.download(
-          ({ received, total }) => set({ progress: total ? Math.min(1, received / total) : null }),
+          ({ received, total }) =>
+            set({ progress: total && total > 0 ? Math.max(0, Math.min(1, received / total)) : null }),
           controller.signal,
         );
       } catch (err) {
@@ -85,7 +195,7 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
         download = null;
       }
       await api.installOnQuit();
-      set({ phase: "ready", progress: 1 });
+      set({ phase: "ready", progress: 1, error: null });
     } catch (err) {
       if (!waiting || state.phase !== "ready") set({ phase: "failed", error: errorText(err) });
     } finally {
@@ -96,7 +206,7 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
   async function relaunch(): Promise<void> {
     if (busy || state.phase !== "ready") return;
     busy = true;
-    set({ phase: "installing" });
+    set({ phase: "installing", error: null });
     try {
       await api.installAndRestart();
     } catch (err) {

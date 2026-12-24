@@ -4,7 +4,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
+import { createAppUpdateController, formatUpdatePercent, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
 import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
@@ -179,6 +179,7 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
 }
 
 const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
+const appUpdateManualFailure = signal(false);
 const appUpdate = createAppUpdateController(
   {
     check: () => checkForUpdate(),
@@ -189,22 +190,57 @@ const appUpdate = createAppUpdateController(
     },
     installOnQuit: () => installOnQuit(),
   },
-  (next) => appUpdateState.set(next),
+  (next) => {
+    if (next.phase !== "failed") appUpdateManualFailure.set(false);
+    appUpdateState.set(next);
+  },
 );
 
+export const appUpdateSnapshot = () => appUpdateState();
 export const appUpdatePhase = () => appUpdateState().phase;
 export const appUpdateVersion = () => appUpdateState().version;
+export const appUpdateProgress = () => appUpdateState().progress;
+export const appUpdateError = () => appUpdateState().error;
+export const appUpdateSidebarFailed = () =>
+  appUpdateState().phase === "failed" && (appUpdateState().version !== null || appUpdateManualFailure());
 
 export async function checkAppUpdate(manual: boolean) {
+  const before = appUpdateState();
+  if (before.phase === "checking" || before.phase === "downloading" || before.phase === "installing") {
+    if (manual) {
+      if (before.phase === "downloading") {
+        const pct = formatUpdatePercent(before.progress);
+        showToast(`正在下载 ${before.version ?? "新版本"}${pct ? `（${pct}）` : "…"}`);
+      } else if (before.phase === "installing") {
+        showToast("正在重启并更新…");
+      }
+    }
+    return;
+  }
   await appUpdate.check();
   if (!manual) return;
   const state = appUpdateState();
-  if (state.phase === "failed") showToast("检查更新失败：" + state.error);
-  else if (state.phase === "idle") showToast("已是最新版本");
-  else if (state.phase === "ready") showToast(`${state.version} 已经下载好，退出再打开就是新版本`, { tone: "ok" });
+  if (state.phase === "failed") {
+    appUpdateManualFailure.set(true);
+    showToast("检查更新失败：" + state.error, { tone: "error" });
+  } else if (state.phase === "idle") {
+    showToast("已是最新版本");
+  } else if (state.phase === "ready") {
+    showToast(`${state.version} 已经下载好，退出再打开就是新版本`, {
+      tone: "ok",
+      action: { label: "立即重启", testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
+    });
+  }
 }
 
-export const relaunchIntoUpdate = () => appUpdate.relaunch();
+export async function relaunchIntoUpdate() {
+  await appUpdate.relaunch();
+  const state = appUpdateState();
+  if (state.phase === "failed") {
+    appUpdateManualFailure.set(true);
+    showToast("重启更新失败：" + state.error, { tone: "error" });
+  }
+}
 
 const APP_UPDATE_FIRST_CHECK_MS = 5000;
 const APP_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
