@@ -42,7 +42,7 @@ export function takeoverReceipt(card: TakeoverCardContent): {
 }
 
 export function takeoverTargetTitle(computer: ComputerRecord): string {
-  const machineName = computer.machine.name.trim();
+  const machineName = computer.machine?.name?.trim() ?? "";
   if (computer.kind === "browser") {
     return machineName ? `${machineName} · 浏览器` : "应用浏览器";
   }

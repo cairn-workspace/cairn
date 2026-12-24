@@ -19,7 +19,8 @@ export type Situation =
   | "system-speech"
   | "nothing-connected"
   | "desktop-app"
-  | "agent-asks-for-a-key";
+  | "agent-asks-for-a-key"
+  | "agent-asks-for-takeover";
 
 export interface Feature {
   id: string;
@@ -83,6 +84,11 @@ export const FEATURES: readonly Feature[] = [
     id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
     use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
     code: ["src/components/SecretCard.tsx", "src/lib/secret-card.ts"],
+  },
+  {
+    id: "takeover-card", title: "接管电脑", given: "agent-asks-for-takeover", after: "coordinator", enter: [], shows: "takeover-card-tk-1", also: ["takeover-open"],
+    use: "Press `takeover-open` to open the computer screen and take control directly.",
+    code: ["src/components/TakeoverCard.tsx", "src/lib/takeover-card.ts"],
   },
   {
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",

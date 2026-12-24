@@ -51,7 +51,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
     try {
       if (computers().length === 0) await loadComputers();
       const target = takeoverComputer(computers());
-      if (!target || !target.machine.online || target.state === "failed") return;
+      if (!target || target.machine?.online !== true || target.state === "failed") return;
       launchComputerScreen(target.id, takeoverTargetTitle(target), true);
     } finally {
       busy.set(false);
@@ -70,7 +70,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
 
   const computer = () => takeoverComputer(computers());
   const browser = () => computer()?.kind === "browser";
-  const online = () => computer()?.machine.online === true && computer()?.state !== "failed";
+  const online = () => computer()?.machine?.online === true && computer()?.state !== "failed";
   const held = () => {
     const target = computer();
     if (!target) return false;

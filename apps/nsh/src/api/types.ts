@@ -414,6 +414,8 @@ export type ComputerRecord = Pick<SharedComputerRecord, "id"> & {
   kind: string;
   scopeKey?: SharedComputerRecord["scopeKey"];
   state?: string;
+  controlHolder?: SharedComputerRecord["controlHolder"];
+  handoffReason?: SharedComputerRecord["handoffReason"];
   activity?: { title?: string | null; url?: string | null } | null;
   machine?: {
     id: string;

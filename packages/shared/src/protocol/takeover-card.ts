@@ -1,6 +1,5 @@
 import { unwrapCairnToolCall } from '../tool-call.js';
 import { toolResultText } from '../tool-result.js';
-import type { ComputerRecord } from './computer.js';
 import { COMPUTER_HANDOFF_TIMEOUT_MS, TAKEOVER_HANDED_BACK } from './computer-tool-constants.js';
 import { TOOL_NAMES } from './tool-names.js';
 
@@ -64,7 +63,9 @@ export function takeoverMinutesLeft(startedAt: number | null, now: number): numb
   return Math.max(0, Math.ceil((startedAt + COMPUTER_HANDOFF_TIMEOUT_MS - now) / 60_000));
 }
 
-export function takeoverComputer(computers: readonly ComputerRecord[]): ComputerRecord | null {
+export function takeoverComputer<
+  T extends { readonly kind: string; readonly handoffReason?: string | null },
+>(computers: readonly T[]): T | null {
   const own = computers.filter((computer) => computer.kind !== 'machine');
   return (
     own.find((computer) => computer.handoffReason != null) ??
