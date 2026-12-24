@@ -36,7 +36,7 @@ import { storeQuickReplies } from './coordinator-quick-replies.js';
 import { coordinatorRouteVerdict } from './coordinator-route.js';
 import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
-import { hasQueuedChiefInput } from './coordinator-turns.js';
+import { hasQueuedChiefInput, placeWaitedMessagesLast } from './coordinator-turns.js';
 import { scrubProviderError } from './credentials.js';
 import { coordinatorRuntimeBlock } from './host-runtime-block.js';
 import {
@@ -233,6 +233,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       const kind = turnKindForStep(row);
       const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
       const turnProjectId = stepScopeProjectId(row) ?? projectId;
+      placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
       const result = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,

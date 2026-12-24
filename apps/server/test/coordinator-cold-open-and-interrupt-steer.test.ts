@@ -8,7 +8,7 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   chief,
@@ -755,6 +755,21 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
       await c.coordinator.idle();
       expect(c.log).toEqual(['prompt:count', 'prompt:next']);
       expect(c.replies()).toEqual(['Ninety-two stairs.', 'The attic is empty.']);
+      expect(
+        c.s.db
+          .select()
+          .from(chiefMessage)
+          .where(eq(chiefMessage.threadId, c.threadId))
+          .orderBy(asc(chiefMessage.createdAt))
+          .all()
+          .filter((row) => row.role === 'user' || row.role === 'assistant')
+          .map((row) => extractText(row.content)),
+      ).toEqual([
+        'count the stairs',
+        'Ninety-two stairs.',
+        'then the attic',
+        'The attic is empty.',
+      ]);
     });
 
     test('sending one queued message now leaves the other queued', async () => {
