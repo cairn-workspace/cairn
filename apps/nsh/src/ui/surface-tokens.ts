@@ -15,6 +15,13 @@ export const OPTION_ROW = {
   divider: "mx-2 my-2 h-px bg-fill-strong",
 } as const;
 
+export const MENU_ROW = {
+  heightPx: 32,
+  shape: "h-8 flex-row items-center rounded-row px-2",
+  dividerPx: 9,
+  divider: "mx-2 my-1 h-px bg-fill-strong",
+} as const;
+
 export const READING = "text-read leading-[23px]";
 
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";

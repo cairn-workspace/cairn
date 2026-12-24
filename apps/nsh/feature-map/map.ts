@@ -216,6 +216,10 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/SearchPalette.tsx", "src/lib/search-items.ts"],
   },
   {
+    id: "account-menu", title: "账号菜单", enter: [{ press: "open-settings-btn" }], shows: "account-menu-settings", also: ["account-menu-changelog"],
+    use: "Your name at the sidebar's foot: settings, manual, feedback, community and what is new.", code: ["src/components/Sidebar.tsx", "src/ui/menu-popover.tsx"],
+  },
+  {
     id: "machine-popover", title: "执行电脑", enter: [{ press: "place-menu-trigger" }], shows: "place-popover-window", also: ["place-popover-list"],
     use: "Where new tasks run: 自动 or one computer. Its foot connects another computer and opens the accounts.", code: ["src/components/Sidebar.tsx", "src/lib/machine-popover.ts"],
   },

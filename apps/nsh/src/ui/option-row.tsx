@@ -30,6 +30,7 @@ export function OptionRow(props: {
   detail?: string;
   trailing?: JSX.Element;
   selected: boolean;
+  shape?: string;
   onPress?: () => void;
   onPressDown?: () => void;
   onMouseMove?: () => void;
@@ -42,7 +43,7 @@ export function OptionRow(props: {
       onPressDown={props.onPressDown}
       onMouseMove={() => props.onMouseMove?.()}
       style={{ borderCurve: "continuous" }}
-      class={`${OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
+      class={`${props.shape ?? OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
     >
       <OptionContent icon={props.icon} label={props.label} detail={props.detail} trailing={props.trailing} />
     </Button>

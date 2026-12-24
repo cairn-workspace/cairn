@@ -1,13 +1,15 @@
 import { DiskCard } from "./DiskCard";
 import { UpdatedNotice } from "./UpdatedNotice";
-import { Clipboard, colorScheme, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { Clipboard, colorScheme, createMotion, Easing, effect, openUrl, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
   CairnMachine,
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
+import { showToast } from "../lib/toast";
 import { projectColorValue } from "../lib/project-colors";
+import { CAIRN_LINKS } from "../lib/links";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
@@ -24,11 +26,10 @@ import {
   foldedProjects,
   groupedProjects,
   openNativeMenu,
-  openOnboarding,
-  isDevelopmentBuild,
   openProjectSettings,
   openSettings,
   searchOpen,
+  appReleasePageUrl,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSidebarFailed,
@@ -52,6 +53,7 @@ import {
 import { archiveProject } from "../store/project-settings";
 import { FoldChevron } from "../ui/fold-chevron";
 import { dimmedBehind } from "../ui/app-focus";
+import { MenuPopover } from "../ui/menu-popover";
 import {
   CairnMark,
   EngineMark,
@@ -718,43 +720,37 @@ function AccountMenu() {
     return u?.displayName ?? u?.name ?? u?.email ?? "Cairn";
   };
 
+  const web = (url: string) => () => void openUrl(url).catch(() => showToast("无法打开链接"));
+
   return (
-    <Button
-      testID="open-settings-btn"
-      accessibilityLabel="账号与设置菜单"
-      onPress={() =>
-        openNativeMenu([
-          {
-            label: "设置…",
-            symbol: "gearshape",
-            shortcut: "mod+,",
-            onSelect: () => openSettings("account"),
-          },
-          ...(isDevelopmentBuild()
-            ? [
-                {
-                  label: "引导流程",
-                  symbol: "sparkles",
-                  onSelect: () => openOnboarding(),
-                },
-              ]
-            : []),
-          {
-            label: "刷新数据",
-            symbol: "arrow.clockwise",
-            onSelect: () => {
-              void connectAndBootstrap();
-            },
-          },
-        ])
-      }
-      class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-fill active:bg-fill-press"
-    >
-      <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
-      <Text class="shrink min-w-0 text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
-        {userName()}
-      </Text>
-    </Button>
+    <MenuPopover
+      testID="account-menu"
+      width={226}
+      placement="top"
+      items={() => [
+        { id: "settings", label: "设置…", icon: "settings", keys: ["⌘", ","], onSelect: () => openSettings("account") },
+        { id: "manual", label: "使用手册", icon: "book-open", onSelect: web(CAIRN_LINKS.manual) },
+        { id: "feedback", label: "发送反馈…", icon: "message", onSelect: web(CAIRN_LINKS.feedback) },
+        { id: "community", label: "加入社区", icon: "people", after: "divider", onSelect: web(CAIRN_LINKS.community) },
+        { id: "changelog", label: "更新日志", icon: "megaphone", onSelect: web(appReleasePageUrl()) },
+      ]}
+      trigger={({ measure, toggle, warmAnchor, open }) => (
+        <NativePressButton
+          testID="open-settings-btn"
+          accessibilityLabel="账号与设置菜单"
+          active={open}
+          onHover={warmAnchor}
+          onPressDown={toggle}
+          class="h-8 min-w-0 shrink flex-row items-center gap-2 rounded-full pl-1 pr-3"
+        >
+          {measure}
+          <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
+          <Text class="min-w-0 shrink text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
+            {userName()}
+          </Text>
+        </NativePressButton>
+      )}
+    />
   );
 }
 

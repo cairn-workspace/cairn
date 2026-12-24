@@ -66,6 +66,7 @@ import {
 } from "../ui/primitives";
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
+import { MenuPopover } from "../ui/menu-popover";
 import { openTask, openTaskMenu, taskMenuItems } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
@@ -253,23 +254,33 @@ function OutputsTab() {
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!empty()}>
-        <NativePressButton
-          testID="output-type"
-          accessibilityLabel={`成果类型：${label()}`}
-          onPressDown={() =>
-            openNativeMenu(
-              (["all", ...types()] as const).map((type) => ({
-                label: type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type],
-                checked: chosen() === type,
-                onSelect: () => outputType.set(type),
-              })),
-            )
+        <MenuPopover
+          testID="output-type-menu"
+          width={180}
+          placement="bottom"
+          items={() =>
+            (["all", ...types()] as const).map((type) => ({
+              id: type,
+              label: type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type],
+              checked: chosen() === type,
+              onSelect: () => outputType.set(type),
+            }))
           }
-          class={`h-7 flex-row items-center gap-1 self-start rounded-small px-2 ${FILL.idle}`}
-        >
-          <Text class="text-body text-muted-foreground">{label()}</Text>
-          <Icon name="chevron-down" size={16} tone="muted" />
-        </NativePressButton>
+          trigger={({ measure, toggle, warmAnchor, open }) => (
+            <NativePressButton
+              testID="output-type"
+              accessibilityLabel={`成果类型：${label()}`}
+              active={open}
+              onHover={warmAnchor}
+              onPressDown={toggle}
+              class="h-7 flex-row items-center gap-1 self-start rounded-small px-2"
+            >
+              {measure}
+              <Text class="text-body text-muted-foreground">{label()}</Text>
+              <Icon name="chevron-down" size={16} tone="muted" />
+            </NativePressButton>
+          )}
+        />
       </If>
       <If when={artifactStatus() === "loading" && empty()}>
         <SkeletonRows label="正在加载成果" />
@@ -704,22 +715,33 @@ export function RightToolbar(props: { width: number }) {
             </Each>
           </View>
           <If when={overflow()}>
-            <NativePressButton
-              testID="right-tab-list"
-              accessibilityLabel="所有标签页"
-              onPress={() =>
-                openNativeMenu(
-                  rightTabs().map((t) => ({
-                    label: t.title,
-                    checked: t.id === activeRightTabId(),
-                    onSelect: () => activateRightTab(t.id),
-                  })),
-                )
+            <MenuPopover
+              testID="right-tab-menu"
+              width={232}
+              placement="bottom"
+              align="end"
+              items={() =>
+                rightTabs().map((t) => ({
+                  id: t.id,
+                  label: t.title,
+                  checked: t.id === activeRightTabId(),
+                  onSelect: () => activateRightTab(t.id),
+                }))
               }
-              class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
-            >
-              <Icon name="chevron-down" size={16} tone="fg" />
-            </NativePressButton>
+              trigger={({ measure, toggle, warmAnchor, open }) => (
+                <NativePressButton
+                  testID="right-tab-list"
+                  accessibilityLabel="所有标签页"
+                  active={open}
+                  onHover={warmAnchor}
+                  onPressDown={toggle}
+                  class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
+                >
+                  {measure}
+                  <Icon name="chevron-down" size={16} tone="fg" />
+                </NativePressButton>
+              )}
+            />
           </If>
           <View class={dimmedBehind()}>
             <NewTabMenu />
