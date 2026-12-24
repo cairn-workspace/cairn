@@ -1,10 +1,13 @@
 import type {
   AutomationRunStatus,
   AutomationTriggerKind,
+  EventDeliveryStatus,
+  EventTriggerSource,
   NotificationType,
   ScheduleKind,
   ScheduleTriggerSpec,
   ServerNotice,
+  UnroutedDeliveryReason,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
@@ -100,6 +103,44 @@ export const automationRun = sqliteTable(
     check(
       'automation_run_status',
       sql`${t.status} in ('accepted', 'skipped_precheck', 'skipped_filter', 'skipped_running', 'duplicate', 'started', 'no_update', 'completed', 'failed', 'paused_retry_cap', 'paused_human_takeover', 'timed_out')`,
+    ),
+  ],
+);
+
+export const automationDeliveryLog = sqliteTable(
+  'automation_delivery_log',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    projectId: text('projectId'),
+    scheduleId: text('scheduleId'),
+    source: text('source').$type<EventTriggerSource>().notNull(),
+    topic: text('topic'),
+    deliveryId: text('deliveryId').notNull(),
+    status: text('status').$type<EventDeliveryStatus>().notNull(),
+    reason: text('reason').$type<UnroutedDeliveryReason>(),
+    actor: text('actor'),
+    repository: text('repository'),
+    summary: text('summary'),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    index('automation_delivery_log_team_created_idx').on(t.teamId, t.createdAt),
+    index('automation_delivery_log_project_created_idx').on(t.projectId, t.createdAt),
+    index('automation_delivery_log_status_created_idx').on(t.status, t.createdAt),
+    check(
+      'automation_delivery_log_source',
+      sql`${t.source} in ('github', 'slack', 'wechat', 'linear')`,
+    ),
+    check(
+      'automation_delivery_log_status',
+      sql`${t.status} in ('routed', 'unrouted', 'duplicate')`,
+    ),
+    check(
+      'automation_delivery_log_reason',
+      sql`${t.reason} is null or ${t.reason} in ('no_project_route', 'no_trigger_for_source', 'trigger_filters_rejected', 'configuration_unavailable')`,
     ),
   ],
 );

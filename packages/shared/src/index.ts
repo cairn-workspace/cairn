@@ -39,6 +39,7 @@ export * from './desktop-shell.js';
 export * from './devin-local.js';
 export * from './devin-subscription.js';
 export * from './error-codes.js';
+export * from './event-triggers.js';
 export * from './external-url.js';
 export * from './git-ops.js';
 export * from './git-refs.js';

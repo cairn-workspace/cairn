@@ -1,6 +1,8 @@
 import {
   capabilitiesResponseSchema,
   createScheduleBodySchema,
+  eventDeliveryStatusSchema,
+  eventTriggerSourceSchema,
   isDeprecatedPresetModel,
   machineDiskCleanupRequestBodySchema,
   PHASE_VALUES,
@@ -36,6 +38,10 @@ import { probeGuiSession } from '../../services/projects/fs-pick.js';
 import { outsideArchivedProject } from '../../services/projects/project-visibility.js';
 import { clearTeamRuleMachinePins } from '../../services/providers/routing-rules.js';
 import { listAutomationRuns } from '../../services/schedules/automation-pipeline.js';
+import {
+  listEventDeliveryLogs,
+  listTeamAutomationActivity,
+} from '../../services/schedules/event-triggers.js';
 import { runScheduleNow } from '../../services/schedules/schedule-run.js';
 import {
   createSchedule,
@@ -44,6 +50,7 @@ import {
   setScheduleEnabled,
   updateSchedule,
 } from '../../services/schedules/schedules.js';
+import { syncProjectTriggersFromRepo } from '../../services/schedules/triggers-as-code.js';
 import { listTeamMachines } from '../../services/system/bootstrap.js';
 import type { MachinePresenceFacet } from '../../services/system/events.js';
 import { planDocumentDiff } from '../../services/tasks/documents.js';
@@ -78,6 +85,71 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
     .get('/api/schedules', zodQuery(z.object({ team: z.string().optional() })), (c) => {
       const teamId = requireTeam(ctx, c.req.valid('query').team ?? ctx.team.id);
       return c.json(listSchedules(svc, teamId));
+    })
+
+    .get(
+      '/api/schedules/deliveries',
+      zodQuery(
+        z.object({
+          projectId: z.string().optional(),
+          status: eventDeliveryStatusSchema.optional(),
+          source: eventTriggerSourceSchema.optional(),
+          limit: integerQuery({ min: 1, max: 200 }),
+        }),
+      ),
+      (c) => {
+        const q = c.req.valid('query');
+        return c.json(
+          listEventDeliveryLogs(ctx.db, {
+            teamId: ctx.team.id,
+            projectId: q.projectId,
+            status: q.status,
+            source: q.source,
+            limit: optionalNumber(q.limit) ?? 50,
+          }),
+        );
+      },
+    )
+
+    .get(
+      '/api/schedules/activity',
+      zodQuery(
+        z.object({
+          projectId: z.string().optional(),
+          status: eventDeliveryStatusSchema.optional(),
+          source: eventTriggerSourceSchema.optional(),
+          limit: integerQuery({ min: 1, max: 200 }),
+        }),
+      ),
+      (c) => {
+        const q = c.req.valid('query');
+        return c.json(
+          listTeamAutomationActivity(ctx.db, {
+            teamId: ctx.team.id,
+            projectId: q.projectId,
+            status: q.status,
+            source: q.source,
+            limit: optionalNumber(q.limit) ?? 50,
+          }),
+        );
+      },
+    )
+
+    .post('/api/projects/:id/triggers/sync', (c) => {
+      const result = syncProjectTriggersFromRepo(
+        {
+          db: ctx.db,
+          hub: ctx.hub,
+          reposDir: ctx.reposDir,
+          workspacesDir: ctx.workspacesDir,
+        },
+        {
+          teamId: ctx.team.id,
+          projectId: c.req.param('id'),
+          createdBy: ctx.user.id,
+        },
+      );
+      return c.json(result);
     })
 
     .post('/api/schedules', zodJson(createScheduleBodySchema), (c) => {

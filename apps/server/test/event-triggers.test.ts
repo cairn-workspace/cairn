@@ -66,8 +66,8 @@ function insertProjectCoordinatorThread(s: TestServer, projectId: string, id = '
     .values({
       id,
       chiefId: `chief-${id}`,
-      userId: s.userId,
-      teamId: s.teamId,
+      userId: s.user.id,
+      teamId: s.team.id,
       projectId,
       title: 'Project Coordinator',
       createdAt: now,
@@ -221,7 +221,7 @@ describe('event triggers: GitHub, Slack, WeChat, Linear routing and filters', ()
     const configUnavailable = ingestExternalEventTrigger(
       { db: s.db, hub: s.hub },
       {
-        teamId: s.teamId,
+        teamId: s.team.id,
         projectId,
         source: 'slack',
         deliveryId: 'slack-bad-json',
@@ -232,7 +232,7 @@ describe('event triggers: GitHub, Slack, WeChat, Linear routing and filters', ()
     expect(configUnavailable.status).toBe('unrouted');
     expect(configUnavailable.reason).toBe('configuration_unavailable');
 
-    const logs = listEventDeliveryLogs(s.db, { teamId: s.teamId, limit: 10 });
+    const logs = listEventDeliveryLogs(s.db, { teamId: s.team.id, limit: 10 });
     const reasons = logs.map((entry) => entry.reason);
     expect(reasons).toContain('no_project_route');
     expect(reasons).toContain('no_trigger_for_source');
@@ -374,7 +374,7 @@ describe('triggers-as-code (.cairn/triggers/*.yml)', () => {
 
     const first = syncProjectTriggersFromRepo(
       { db: s.db, hub: s.hub },
-      { teamId: s.teamId, projectId, createdBy: s.userId },
+      { teamId: s.team.id, projectId, createdBy: s.user.id },
     );
     expect(first.created).toBe(1);
     expect(first.updated).toBe(0);
@@ -394,7 +394,7 @@ describe('triggers-as-code (.cairn/triggers/*.yml)', () => {
 
     const second = syncProjectTriggersFromRepo(
       { db: s.db, hub: s.hub },
-      { teamId: s.teamId, projectId, createdBy: s.userId },
+      { teamId: s.team.id, projectId, createdBy: s.user.id },
     );
     expect(second.created).toBe(0);
     expect(second.updated).toBe(1);
