@@ -533,3 +533,9 @@ jobs:
             dist/nsh-manifest/latest.json.sig \
             --repo "${{ github.repository }}" \
             --clobber
+          node scripts/ops/release/prune-rolling-release-assets.mjs \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG" \
+            --manifest dist/nsh-manifest/latest.json \
+            --pin "$BUILD_VERSION" \
+            --keep 5
