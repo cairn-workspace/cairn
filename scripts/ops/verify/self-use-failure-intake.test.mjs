@@ -76,7 +76,6 @@ const BASE_SUMMARY = {
   window: { since: '2026-12-10T12:00:00.000Z', until: '2026-12-13T12:00:00.000Z' },
   target: 'prod',
   topFailures: [],
-  acceptanceEvals: { runsRecorded: 0, scenarios: [], canaryOnly: [] },
   productionSlos: { ok: true, breaches: [] },
 };
 
@@ -96,31 +95,9 @@ describe('s174 failure intake normalization & extraction', () => {
     );
   });
 
-  it('extracts prod failures, eval failures (excluding infra), and SLO breaches sorted by impact', () => {
+  it('extracts prod failures and SLO breaches sorted by impact', () => {
     const summary = {
       ...BASE_SUMMARY,
-      acceptanceEvals: {
-        runsRecorded: 3,
-        scenarios: [
-          {
-            scenario: 'code-task',
-            last: [{ at: '2026-12-13T09:00:00Z', mode: 'weekly', verdict: 'fail' }],
-          },
-          {
-            scenario: 'computer',
-            last: [{ at: '2026-12-13T09:00:00Z', mode: 'weekly', verdict: 'no-verdict' }],
-          },
-          {
-            scenario: 'mail',
-            last: [{ at: '2026-12-13T09:00:00Z', mode: 'weekly', verdict: 'infra:credentials' }],
-          },
-          {
-            scenario: 'digest',
-            last: [{ at: '2026-12-13T09:00:00Z', mode: 'weekly', verdict: 'pass' }],
-          },
-        ],
-        canaryOnly: [],
-      },
       productionSlos: {
         ok: false,
         breaches: [{ slo: 'task_success_rate', actual: '66.7%', threshold: '>= 90.0%' }],
@@ -142,7 +119,7 @@ describe('s174 failure intake normalization & extraction', () => {
     const causes = extractFailureCauses({ summary, rawData, nowMs: NOW });
     assert.deepEqual(
       causes.map((c) => c.kind),
-      ['slo_breach', 'eval_failure', 'task_failure'],
+      ['slo_breach', 'task_failure'],
     );
   });
 });
