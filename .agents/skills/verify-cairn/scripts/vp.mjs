@@ -13,7 +13,6 @@ import {
 } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { isRecordingPath, RECORDING_MAX_BYTES } from '../../../../packages/shared/src/records/recording-trigger.ts';
 import { hcBindingSnapshot, reapRecordedStackHcTerminals, spawnedHcTargets } from './hc-terminal-reaper.mjs';
 import {
   assertRecordOwner,
@@ -48,6 +47,10 @@ const FORCE_NEEDS = {
 const REGISTRY_FILE = join(SKILL_DIR, 'vp-registry.json');
 const TICKET_RE = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg)$/i;
+const RECORDING_EXTENSIONS = ['.gif', '.webm', '.mp4'];
+const RECORDING_MAX_BYTES = 5 * 1024 * 1024;
+const isRecordingPath = (path) =>
+  RECORDING_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension));
 
 const USAGE = `verify-cairn: node .claude/skills/verify-cairn/scripts/vp.mjs <command>
 
