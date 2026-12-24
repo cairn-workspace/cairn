@@ -20,13 +20,13 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #484a4d; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #484a4d; }
-  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #fff; }
+  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #484a4d; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #fff; touch-action: none; transform-origin: center center; }
   canvas.live { display: block; transform: scale(1.004); }
   #keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
   .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #484a4d; opacity: 1; transition: opacity 220ms ease-out; }
@@ -41,12 +41,27 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
   .sub { font-size: 11px; color: rgba(255,255,255,0.58); max-width: 320px; word-break: break-word; }
   button { margin-top: 4px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.14); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; }
   button:hover { background: rgba(255,255,255,0.24); }
+  #touch-keys { display: none; position: fixed; left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0px); z-index: 20; padding: 6px 8px; gap: 6px; align-items: center; justify-content: center; flex-wrap: nowrap; overflow-x: auto; background: rgba(24,24,27,0.86); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid rgba(255,255,255,0.12); }
+  #touch-keys button { margin-top: 0; padding: 6px 10px; border-radius: 8px; font-size: 12px; flex: 0 0 auto; }
+  #touch-keys button.active { background: rgba(59,130,246,0.65); border-color: rgba(147,197,253,0.7); }
+  @media (pointer: coarse) { #touch-keys.visible { display: flex; } }
 </style>
 </head>
 <body>
 <div class="stage">
   <canvas id="screen" tabindex="0"></canvas>
   <textarea id="keys" aria-label="在网页里输入" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+  <div id="touch-keys" role="toolbar" aria-label="触控快捷按键">
+    <button type="button" data-key="Escape">Esc</button>
+    <button type="button" data-key="Tab">Tab</button>
+    <button type="button" data-key="Control" data-sticky="1">Ctrl</button>
+    <button type="button" data-key="ArrowLeft">←</button>
+    <button type="button" data-key="ArrowUp">↑</button>
+    <button type="button" data-key="ArrowDown">↓</button>
+    <button type="button" data-key="ArrowRight">→</button>
+    <button type="button" id="kb-toggle">键盘</button>
+    <button type="button" id="zoom-reset">1×</button>
+  </div>
   <div id="status" class="status">
     <div id="dot" class="dots"><span></span><span></span><span></span></div>
     <div id="msg" class="msg">正在连接画面…</div>
@@ -83,6 +98,8 @@ ${DESKTOP_SCREEN_SCRIPT}
     swapping = false;
     canvas.classList.add("live");
     statusEl.classList.add("hidden");
+    const touchKeys = document.getElementById("touch-keys");
+    if (touchKeys) touchKeys.classList.toggle("visible", Boolean(cfg.interactive));
     if (shown === width + "x" + height) return;
     shown = width + "x" + height;
     tell({ type: "size", width, height });
