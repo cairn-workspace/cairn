@@ -70,6 +70,7 @@ import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./Conversation
 import { UserBubble } from "./MessageAttachments";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
+import { taskOriginConversation } from "../lib/task-origin";
 import { TaskOriginLink } from "./TaskOriginLink";
 import { signOf } from "./TaskGroup";
 import { CheckoutBranchRow, TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
@@ -203,6 +204,8 @@ export function TaskThreadTab(props: { todoId: string }) {
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
   const groupedOar = () => groupOarRecords(thread().records, running());
+  const checkoutBranch = () => taskCheckoutBranch(thread().records);
+  const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
   const unechoedInputs = () =>
     thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
   const queuedOarInputs = () => {

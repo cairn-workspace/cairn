@@ -104,8 +104,8 @@ test("mixed steps read as a sentence, toolSummary carries description + duration
       projects: [],
       todos: [],
       machines: [],
-      chiefThreads: [{ id: "chief_release-prep", projectId: null, title: "Release Prep" }],
-      coordinatorChief: { threadId: "chief_release-prep" },
+      chiefThreads: [{ id: "chief-release-prep", projectId: null, title: "Release Prep" }],
+      coordinatorChief: { threadId: "chief-release-prep" },
     },
     "en",
   );
@@ -167,11 +167,11 @@ test("conversation renders reported-back task cards and pressing opens the task 
             { id: "t2", title: "Update docs", projectId: "p1", phase: "review", oarSessionId: "oar-t2", sourceRef: "chief:release-prep" },
           ],
           machines: [],
-          chiefThreads: [{ id: "chief_release-prep", projectId: null, title: "Release Prep" }],
-          coordinatorChief: { threadId: "chief_release-prep" },
+          chiefThreads: [{ id: "chief-release-prep", projectId: null, title: "Release Prep" }],
+          coordinatorChief: { threadId: "chief-release-prep" },
         },
       },
-      "GET *conversations/chief_release-prep/messages*": {
+      "GET *conversations/chief-release-prep/messages*": {
         status: 200,
         body: {
           messages: [
@@ -182,7 +182,8 @@ test("conversation renders reported-back task cards and pressing opens the task 
           ],
         },
       },
-      "GET *api/oar/sessions/oar-t1/records*": { status: 200, body: { records: oarRecords } },
+      "GET *api/oar/sessions/oar-t1/records*": { status: 200, body: { records: oarRecords, summary: {}, latestGlobalSeq: oarRecords.length } },
+      "GET *api/oar/sessions/oar-t1/stream*": { status: 200, headers: { "content-type": "text/event-stream" }, body: ": open\n\n", open: true },
       "GET *api/oar/sessions/oar-t1": { status: 200, body: { id: "oar-t1", status: "completed" } },
     },
   });
@@ -245,6 +246,18 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
     { sessionId: "oar-t1", runEpoch: 1, oarSeq: 3, globalSeq: 3, at: 3000, kind: "assistant", payload: { text: "All parser tests pass." } },
   ];
 
+  const standaloneBootstrap = {
+    teamId: "team-demo",
+    user: { id: "u1", name: "Alex Chen", locale: "en" },
+    projects: [{ id: "p1", name: "cairn" }],
+    todos: [
+      { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:release-prep" },
+    ],
+    machines: [],
+    chiefThreads: [{ id: "chief-release-prep", projectId: null, title: "Release Prep" }],
+    coordinatorChief: { threadId: "chief-release-prep" },
+  };
+
   const app = await open("./App.tsx", {
     platform: "macos",
     colorScheme: "light",
@@ -252,24 +265,15 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
     height: 820,
     storage: {
       "cairn.onboarded.v1": "1",
+      "cairn.cache.bootstrap": JSON.stringify({ cacheKey: "https://cairn.test", hostUrl: "https://cairn.test", data: standaloneBootstrap }),
       "cairn.active-view.v1": JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t1", projectId: "p1" } }),
     },
     network: {
       "GET *api/bootstrap": {
         status: 200,
-        body: {
-          teamId: "team-demo",
-          user: { id: "u1", name: "Alex Chen", locale: "en" },
-          projects: [{ id: "p1", name: "cairn" }],
-          todos: [
-            { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:release-prep" },
-          ],
-          machines: [],
-          chiefThreads: [{ id: "chief_release-prep", projectId: null, title: "Release Prep" }],
-          coordinatorChief: { threadId: "chief_release-prep" },
-        },
+        body: standaloneBootstrap,
       },
-      "GET *conversations/chief_release-prep/messages*": {
+      "GET *conversations/chief-release-prep/messages*": {
         status: 200,
         body: {
           messages: [
@@ -278,7 +282,8 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
           ],
         },
       },
-      "GET *api/oar/sessions/oar-t1/records*": { status: 200, body: { records: oarRecords } },
+      "GET *api/oar/sessions/oar-t1/records*": { status: 200, body: { records: oarRecords, summary: {}, latestGlobalSeq: oarRecords.length } },
+      "GET *api/oar/sessions/oar-t1/stream*": { status: 200, headers: { "content-type": "text/event-stream" }, body: ": open\n\n", open: true },
       "GET *api/oar/sessions/oar-t1": { status: 200, body: { id: "oar-t1", status: "completed" } },
     },
   });

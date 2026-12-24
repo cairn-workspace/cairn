@@ -1,5 +1,4 @@
 import type { CairnMessage } from "../api/types";
-import type { TraceLocale } from "./trace-text";
 import { obj, str } from "./work-trace";
 
 export type ThreadReportPhase = "done" | "failed" | "review" | "needs-you";
@@ -80,9 +79,4 @@ export function placeReportedTasks(messages: CairnMessage[]): PlacedReports {
   return { before, trailing: dedupeReports(waiting), ids };
 }
 
-export function reportedBackHeading(count: number, locale: TraceLocale): string {
-  if (locale === "en") {
-    return count === 1 ? "1 task reported back" : `${count} tasks reported back`;
-  }
-  return `${count} 个任务回报了结果`;
-}
+export { reportedBackHeading } from "./trace-text";
