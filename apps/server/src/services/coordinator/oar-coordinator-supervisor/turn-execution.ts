@@ -355,6 +355,11 @@ export async function executeTurn(
           } else {
             publishActivity('awaiting_model');
           }
+        } else if (event.kind === 'retry') {
+          assistantText = '';
+          repliesTail.reset();
+          pendingParagraphBreak = false;
+          publishActivity('awaiting_model', undefined, true);
         } else if (event.kind === 'reasoning') {
           if (interruptReplacementRef.current !== null) {
             interruptReplacementRef.current.madeProgress = true;
