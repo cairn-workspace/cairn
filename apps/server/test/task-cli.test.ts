@@ -50,6 +50,9 @@ async function startLiveServer() {
     else server.once('listening', () => resolve());
   });
   cleanups.push(async () => {
+    if ('closeAllConnections' in server && typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections();
+    }
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
   const addr = server.address() as AddressInfo;
@@ -261,6 +264,9 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
       .split('\n')
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(lines.some((ev) => ev.type === 'done')).toBe(true);
+    await vi.waitFor(() => {
+      expect(s.convHub.subscriberCount(convId)).toBe(0);
+    });
 
     const attachPromise = runCli(['--host', host, 'attach', created.taskId, '--json'], { env });
     await vi.waitFor(() => {

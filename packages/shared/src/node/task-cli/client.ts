@@ -143,12 +143,18 @@ export async function streamTaskSse(
 ): Promise<void> {
   const fetchFn = opts.fetchImpl ?? fetch;
   const headers = buildHeaders(opts.target, false, 'text/event-stream');
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (signal !== undefined) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   let response: Response;
   try {
     response = await fetchFn(`${opts.target.baseUrl}${path}`, {
       method: 'GET',
       headers,
-      ...(signal !== undefined ? { signal } : {}),
+      signal: controller.signal,
     });
   } catch (error) {
     if (signal?.aborted) return;
@@ -192,6 +198,7 @@ export async function streamTaskSse(
             parsed = { raw: rawData };
           }
           if (onEvent(parsed) === false) {
+            controller.abort();
             await reader.cancel().catch(() => undefined);
             return;
           }
@@ -200,6 +207,7 @@ export async function streamTaskSse(
       }
     }
   } finally {
+    signal?.removeEventListener('abort', onExternalAbort);
     reader.releaseLock();
   }
 }
