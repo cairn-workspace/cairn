@@ -1,4 +1,10 @@
 import { LocalHost, type LocalHostAddress } from "cairn/native";
+import {
+  buildDiscoverLanPath,
+  type DiscoveredLanHost,
+  type DiscoverLanQueryOptions,
+  normalizeDiscoveredLanHosts,
+} from "../../../../packages/shared/src/mdns";
 import { HOME_IN_USE } from "../../../../packages/shared/src/protocol/local-host";
 import type { HostConfig } from "./types";
 
@@ -193,4 +199,12 @@ export async function subscribeHostEvents(
     } catch {
     }
   }
+}
+
+export { buildDiscoverLanPath, normalizeDiscoveredLanHosts };
+export type { DiscoveredLanHost, DiscoverLanQueryOptions };
+
+export async function discoverLanHosts(options?: DiscoverLanQueryOptions): Promise<DiscoveredLanHost[]> {
+  const res = await requestBridge<{ hosts?: DiscoveredLanHost[] }>("GET", buildDiscoverLanPath(options));
+  return normalizeDiscoveredLanHosts(Array.isArray(res.hosts) ? res.hosts : []);
 }

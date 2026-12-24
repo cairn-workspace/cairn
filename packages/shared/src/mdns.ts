@@ -166,3 +166,57 @@ export function deduplicateLanHosts(
   }
   return Array.from(byId.values());
 }
+
+export interface DiscoverLanQueryOptions {
+  readonly timeoutMs?: number;
+  readonly refresh?: boolean;
+  readonly excludeInstanceIds?: readonly string[];
+}
+
+export function buildDiscoverLanPath(options?: DiscoverLanQueryOptions): string {
+  const params = new URLSearchParams();
+  if (
+    options?.timeoutMs !== undefined &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+  ) {
+    params.set('timeoutMs', String(Math.floor(options.timeoutMs)));
+  }
+  if (options?.refresh === true) {
+    params.set('refresh', '1');
+  }
+  if (options?.excludeInstanceIds) {
+    for (const rawId of options.excludeInstanceIds) {
+      const id = rawId.trim();
+      if (id !== '') params.append('excludeInstanceId', id);
+    }
+  }
+  const qs = params.toString();
+  return qs === '' ? '/host/discover-lan' : `/host/discover-lan?${qs}`;
+}
+
+export function normalizeDiscoveredLanHosts(
+  hosts: readonly DiscoveredLanHost[],
+  options?: {
+    selfInstanceId?: string | null;
+    excludeInstanceIds?: Iterable<string>;
+  },
+): DiscoveredLanHost[] {
+  const cleaned: DiscoveredLanHost[] = [];
+  const seenUrls = new Set<string>();
+  for (const host of hosts) {
+    const instanceId = host.instanceId.trim();
+    const normalizedUrl = host.url.trim().replace(/\/+$/, '');
+    if (instanceId === '' || normalizedUrl === '') continue;
+    if (seenUrls.has(normalizedUrl)) continue;
+    seenUrls.add(normalizedUrl);
+    cleaned.push({
+      ...host,
+      instanceId,
+      hostName: host.hostName.trim() || host.address.trim() || normalizedUrl,
+      url: normalizedUrl,
+      source: 'lan',
+    });
+  }
+  return deduplicateLanHosts(cleaned, options);
+}
