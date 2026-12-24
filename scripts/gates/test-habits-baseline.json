@@ -195,9 +195,6 @@
   "apps/server/test/coordinator-schedule-tool-guidance.test.ts": {
     "sourceText": 1
   },
-  "apps/server/test/coordinator-suggested-replies-route.test.ts": {
-    "fixedWait": 1
-  },
   "apps/server/test/coordinator-task-links.test.ts": {
     "sourceText": 1
   },
@@ -324,9 +321,6 @@
   "apps/server/test/runner-bootstrap-retry.test.ts": {
     "fixedWait": 1
   },
-  "apps/server/test/runner-bootstrap.test.ts": {
-    "fixedWait": 1
-  },
   "apps/server/test/s123-account-login-relay.test.ts": {
     "fixedWait": 4
   },
@@ -360,26 +354,14 @@
   "apps/server/test/scheduler-fire-race.test.ts": {
     "fixedWait": 2
   },
-  "apps/server/test/shutdown-sequence.test.ts": {
-    "fixedWait": 7
-  },
   "apps/server/test/skills-home.test.ts": {
     "sourceText": 1
-  },
-  "apps/server/test/sse.test.ts": {
-    "fixedWait": 1
-  },
-  "apps/server/test/stream-multiplex.test.ts": {
-    "fixedWait": 1
   },
   "apps/server/test/task-ship-stale-fence.test.ts": {
     "fixedWait": 2
   },
   "apps/server/test/team-stream-socket.test.ts": {
     "fixedWait": 6
-  },
-  "apps/server/test/wait-signal.test.ts": {
-    "fixedWait": 2
   },
   "apps/server/test/worker-attachment-grants.test.ts": {
     "fixedWait": 4
@@ -458,12 +440,6 @@
   },
   "scripts/ops/quality/mutation-gate.test.mjs": {
     "fixedWait": 2
-  },
-  "scripts/ops/verify/remote-playwright-browser.test.mjs": {
-    "fixedWait": 1
-  },
-  "scripts/testing/e2e-affected.test.mjs": {
-    "sourceText": 1
   },
   "scripts/testing/heavy-slots.test.mjs": {
     "fixedWait": 4
