@@ -1,6 +1,7 @@
 import type { DesktopController } from '../desktop/desktop-stream.js';
 import type { MachineClient } from '../machine-client.js';
 import type { MachineToolService } from '../machine-tools/service.js';
+import type { MobileBridge } from '../mobile/mobile-bridge.js';
 import type { PtySessionManager } from '../pty/pty-session-manager.js';
 import type { OarWorkerMachineStreamHandle } from '../runtime/oar/worker-stream.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
@@ -21,6 +22,7 @@ export function createRunnerLifecycle(options: {
   readonly keepAwakeStop: () => void;
   readonly ptySessions: PtySessionManager;
   readonly desktop: DesktopController;
+  readonly mobileBridge?: MobileBridge;
   readonly machineTools: MachineToolService;
   readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   readonly isRelaysIdle: () => boolean;
@@ -84,6 +86,7 @@ export function createRunnerLifecycle(options: {
         }
         await options.presence.closeLanDirect();
         await options.desktop.close().catch(() => {});
+        await options.mobileBridge?.close().catch(() => {});
         await options.machineTools.close?.().catch(() => {});
         stopAccess();
       })();

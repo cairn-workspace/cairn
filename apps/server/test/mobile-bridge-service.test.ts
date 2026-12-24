@@ -47,4 +47,25 @@ describe('server mobile bridge session and lock coordinator', () => {
     svc.closeSession(session.sessionId);
     expect(svc.getSession(session.sessionId)).toBeUndefined();
   });
+
+  it('closes sessions for a disconnected machine and clears all sessions on close', () => {
+    const svc = createMobileBridgeService();
+    const s1 = svc.openSession({
+      teamId: 'team-1',
+      machineId: 'machine-1',
+      deviceId: 'iphone-1',
+      deviceKind: 'ios-device',
+    });
+    const s2 = svc.openSession({
+      teamId: 'team-1',
+      machineId: 'machine-2',
+      deviceId: 'android-1',
+      deviceKind: 'android-emulator',
+    });
+    svc.closeMachineSessions('machine-1');
+    expect(svc.getSession(s1.sessionId)).toBeUndefined();
+    expect(svc.getSession(s2.sessionId)).toBeDefined();
+    svc.close();
+    expect(svc.getSession(s2.sessionId)).toBeUndefined();
+  });
 });

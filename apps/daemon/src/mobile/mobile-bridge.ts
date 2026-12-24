@@ -227,6 +227,10 @@ export function createMobileBridge(deps: {
     return session ? toInfo(session) : undefined;
   }
 
+  async function close(): Promise<void> {
+    await Promise.all([...sessions.keys()].map((sessionId) => stopSession(sessionId)));
+  }
+
   return {
     startSession,
     acquireControl,
@@ -235,5 +239,8 @@ export function createMobileBridge(deps: {
     stopSession,
     handleDisconnect,
     getSession,
+    close,
   };
 }
+
+export type MobileBridge = ReturnType<typeof createMobileBridge>;

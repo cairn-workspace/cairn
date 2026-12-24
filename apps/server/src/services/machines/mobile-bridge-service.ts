@@ -148,6 +148,21 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
     sessions.delete(sessionId);
   }
 
+  function closeMachineSessions(machineId: string): void {
+    for (const [sessionId, session] of sessions) {
+      if (session.machineId !== machineId) continue;
+      session.subscribers.clear();
+      sessions.delete(sessionId);
+    }
+  }
+
+  function close(): void {
+    for (const session of sessions.values()) {
+      session.subscribers.clear();
+    }
+    sessions.clear();
+  }
+
   function getSession(sessionId: string): MobileServerSession | undefined {
     const session = sessions.get(sessionId);
     return session ? toPublic(session) : undefined;
@@ -162,6 +177,8 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
     acquireControl,
     releaseControl,
     closeSession,
+    closeMachineSessions,
+    close,
     getSession,
   };
 }

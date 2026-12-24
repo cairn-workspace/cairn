@@ -212,4 +212,28 @@ describe('daemon mobile live stream and control bridge', () => {
     await bridge.stopSession(android.sessionId);
     await bridge.stopSession(sim.sessionId);
   });
+
+  it('closes all active sessions during runner shutdown', async () => {
+    let closed = 0;
+    const bridge = createMobileBridge({
+      adapters: {
+        'iphone-use-mcp': createIphoneUseAdapter({
+          callMcp: async () => ({ ok: true }),
+          openH264Stream: async () => ({
+            stop: async () => {
+              closed += 1;
+            },
+          }),
+        }),
+      },
+    });
+    const session = await bridge.startSession({
+      deviceId: 'iphone-udid-2',
+      deviceKind: 'ios-device',
+      hostOs: 'macos',
+    });
+    await bridge.close();
+    expect(closed).toBe(1);
+    expect(bridge.getSession(session.sessionId)).toBeUndefined();
+  });
 });
