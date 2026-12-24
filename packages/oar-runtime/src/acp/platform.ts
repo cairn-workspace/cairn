@@ -365,17 +365,35 @@ function defaultRunTaskkill(pid: number): Promise<void> {
   });
 }
 
+function errorCodeOf(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
+  return typeof err.code === 'string' ? err.code : undefined;
+}
+
+function warnPlatformError(action: string, err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.warn(`[oar-runtime/acp-platform] ${action} failed: ${msg}`);
+}
+
 function signalPosixTree(child: ChildProcess, signal: NodeJS.Signals): void {
   const pid = child.pid;
   if (pid !== undefined && pid > 0) {
     try {
       process.kill(-pid, signal);
       return;
-    } catch {}
+    } catch (err) {
+      if (errorCodeOf(err) !== 'ESRCH') {
+        warnPlatformError(`signal process group -${pid} (${signal})`, err);
+      }
+    }
   }
   try {
     child.kill(signal);
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ESRCH') {
+      warnPlatformError(`signal child process (${signal})`, err);
+    }
+  }
 }
 
 export async function terminateChildProcessTree(
@@ -390,7 +408,12 @@ export async function terminateChildProcessTree(
 
   try {
     child.stdin?.end();
-  } catch {}
+  } catch (err) {
+    const code = errorCodeOf(err);
+    if (code !== 'EPIPE' && code !== 'ERR_STREAM_DESTROYED') {
+      warnPlatformError('close child stdin during termination', err);
+    }
+  }
 
   if (platform === 'win32') {
     const pid = child.pid;
@@ -401,12 +424,20 @@ export async function terminateChildProcessTree(
       } catch {
         try {
           child.kill();
-        } catch {}
+        } catch (err) {
+          if (errorCodeOf(err) !== 'ESRCH') {
+            warnPlatformError('fallback kill child process after taskkill failure', err);
+          }
+        }
       }
     } else {
       try {
         child.kill();
-      } catch {}
+      } catch (err) {
+        if (errorCodeOf(err) !== 'ESRCH') {
+          warnPlatformError('kill child process without pid', err);
+        }
+      }
     }
     if (opts.onExited !== undefined && !alreadyExited()) {
       let timer: ReturnType<typeof setTimeout> | undefined;

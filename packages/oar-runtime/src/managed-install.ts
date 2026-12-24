@@ -150,7 +150,16 @@ export function collectMacOsQuarantineTargets(
           expanded.add(caskRoot);
         }
       }
-    } catch {}
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : undefined;
+      if (code !== 'ENOENT') {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[oar-runtime/managed-install] resolve realpath (${target}) failed: ${msg}`);
+      }
+    }
   }
   return Array.from(expanded);
 }
@@ -184,7 +193,12 @@ export async function stripMacOsQuarantine(
     try {
       await runXattr(target);
       cleared.push(target);
-    } catch {}
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[oar-runtime/managed-install] strip macOS quarantine (${target}) failed: ${msg}`,
+      );
+    }
   }
   return cleared;
 }
