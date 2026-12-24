@@ -2,6 +2,11 @@ import { expect, test } from "nsh/test";
 import {
   createAppUpdateController,
   IDLE_APP_UPDATE,
+  parseReleaseNotesLines,
+  RELEASE_CANARY_URL,
+  RELEASE_PREVIEW_URL,
+  resolveReleaseChannelLabel,
+  resolveReleasePageUrl,
   type AppUpdateApi,
   type AppUpdateState,
 } from "../src/lib/app-update";
@@ -168,4 +173,23 @@ test("a second check while one is running does nothing", async () => {
   release();
   await first;
   expect(checks).toBe(1);
+});
+
+test("release channel label and URL follow updater manifest URL", () => {
+  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe("Canary");
+  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json")).toBe(RELEASE_CANARY_URL);
+  expect(resolveReleaseChannelLabel("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe("Preview");
+  expect(resolveReleasePageUrl("https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json")).toBe(RELEASE_PREVIEW_URL);
+  expect(resolveReleaseChannelLabel(null)).toBe("Preview");
+  expect(resolveReleasePageUrl(undefined)).toBe(RELEASE_PREVIEW_URL);
+});
+
+test("parseReleaseNotesLines strips bullet prefixes and blank lines", () => {
+  expect(parseReleaseNotesLines("- 修复进度环闪烁\n\n* 新增应用内更新说明\n• 优化冷启动\n")).toEqual([
+    "修复进度环闪烁",
+    "新增应用内更新说明",
+    "优化冷启动",
+  ]);
+  expect(parseReleaseNotesLines(null)).toEqual([]);
+  expect(parseReleaseNotesLines("   \n  ")).toEqual([]);
 });
