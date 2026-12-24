@@ -391,6 +391,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      models: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -453,7 +454,13 @@ jobs:
           trap 'rm -f "$KEY_FILE" "$NOTES_FILE"' EXIT
           printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
-          printf 'Cairn nsh %s build %s from main commit %s.\n' "$NSH_CHANNEL" "$BUILD_VERSION" "$BUILD_SHA" > "$NOTES_FILE"
+          node scripts/ops/release/generate-release-notes.mjs \
+            --channel "$NSH_CHANNEL" \
+            --version "$BUILD_VERSION" \
+            --sha "$BUILD_SHA" \
+            --repo "${{ github.repository }}" \
+            --no-ai \
+            --summary-out "$NOTES_FILE" > /dev/null
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "2"
           for archive in "$PREVIOUS_DIR"/*; do
@@ -491,25 +498,12 @@ jobs:
           TITLE="Cairn Native ${NSH_CHANNEL} (${BUILD_VERSION})"
           NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
           trap 'rm -f "$NOTES_FILE"' EXIT
-          cat > "$NOTES_FILE" <<EOF
-          Native ${NSH_CHANNEL} build (${BUILD_VERSION}, commit ${BUILD_SHA}): ad-hoc signed macOS arm64 app and unsigned Windows x64 app.
-
-          Installed canary apps update themselves from this release's signed manifest: the app checks it in the background, downloads what changed, and installs it when you quit.
-
-          ## First Launch (macOS Gatekeeper)
-          1. Open the \`.dmg\` for Apple silicon (\`darwin-arm64\`) and drag **Cairn.app** into **Applications**.
-          2. Because the build is ad-hoc signed and not notarized, macOS will block the first launch. Either allow it in **System Settings > Privacy & Security > Open Anyway**, or run:
-          \`\`\`bash
-          xattr -dr com.apple.quarantine /Applications/Cairn.app
-          open /Applications/Cairn.app
-          \`\`\`
-          See \`docs/ops/nsh-macos-install.md\` for full installation notes.
-
-          ## First Launch (Windows SmartScreen)
-          1. Extract \`Cairn-<version>-windows-x86_64.zip\` into a directory you can write to and open \`Cairn.exe\`.
-          2. Because the build is unsigned, SmartScreen shows "Windows protected your PC": choose **More info > Run anyway**.
-          See \`docs/ops/nsh-windows-install.md\` for full installation notes.
-          EOF
+          node scripts/ops/release/generate-release-notes.mjs \
+            --channel "$NSH_CHANNEL" \
+            --version "$BUILD_VERSION" \
+            --sha "$BUILD_SHA" \
+            --repo "${{ github.repository }}" \
+            --out "$NOTES_FILE"
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
