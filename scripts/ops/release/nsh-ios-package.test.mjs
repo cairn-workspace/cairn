@@ -4,11 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import {
-  buildUnsignedIpa,
-  resolveIosArtifactName,
-  stampIosVersion,
-} from './nsh-ios-package.mjs';
+import { buildUnsignedIpa, resolveIosArtifactName, stampIosVersion } from './nsh-ios-package.mjs';
 
 test('resolveIosArtifactName produces SideStore-compatible unsigned and signed IPA filenames', () => {
   assert.equal(resolveIosArtifactName('0.1.9200'), 'Cairn-0.1.9200-ios-unsigned.ipa');
@@ -20,7 +16,10 @@ test('stampIosVersion updates nsh.json version and ios build number deterministi
   const dir = mkdtempSync(join(tmpdir(), 'cairn-ios-stamp-'));
   try {
     const manifestPath = join(dir, 'nsh.json');
-    writeFileSync(manifestPath, JSON.stringify({ name: 'Cairn', version: '0.1.0', ios: {} }, null, 2));
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ name: 'Cairn', version: '0.1.0', ios: {} }, null, 2),
+    );
     const stamped = stampIosVersion({
       nshJsonPath: manifestPath,
       version: '0.1.9200',

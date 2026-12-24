@@ -65,15 +65,12 @@ export function buildUnsignedIpa({ appBundleDir, outputDir, version, appName = '
     try {
       execFileSync('zip', ['-qr', ipaPath, 'Payload'], { cwd: staging });
     } catch {
-      execFileSync(
-        'python3',
-        [
-          '-c',
-          'import os, sys, zipfile; out, root = sys.argv[1], sys.argv[2]; z = zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED)\nfor dp, _, fs in os.walk(root):\n for f in fs:\n  p = os.path.join(dp, f); z.write(p, os.path.relpath(p, root))\nz.close()',
-          ipaPath,
-          staging,
-        ],
-      );
+      execFileSync('python3', [
+        '-c',
+        'import os, sys, zipfile; out, root = sys.argv[1], sys.argv[2]; z = zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED)\nfor dp, _, fs in os.walk(root):\n for f in fs:\n  p = os.path.join(dp, f); z.write(p, os.path.relpath(p, root))\nz.close()',
+        ipaPath,
+        staging,
+      ]);
     }
     return { ipaPath, fileName };
   } finally {
@@ -102,7 +99,9 @@ function main() {
       version: flags.version,
       buildNumber: Number(flags.build || '1'),
     });
-    console.log(JSON.stringify({ ok: true, version: res.version, buildNumber: res.ios.buildNumber }));
+    console.log(
+      JSON.stringify({ ok: true, version: res.version, buildNumber: res.ios.buildNumber }),
+    );
     return;
   }
   if (subcmd === 'ipa') {
