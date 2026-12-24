@@ -8,6 +8,7 @@ import {
   getLocalMcpPreset,
   isMobileOrSimulatorMachine,
   LOCAL_MCP_PRESETS,
+  localMcpPresetsForOs,
   parseConnectedLocalMcps,
   parseStdioArgs,
 } from "./src/lib/local-capabilities";
@@ -18,17 +19,32 @@ test("RIGHT_TAB_LABELS.computers is upgraded to 设备", () => {
   expect(RIGHT_TAB_LABELS.computers).toBe("设备");
 });
 
-test("LOCAL_MCP_PRESETS defines Mobile MCP and iPhone Use stdio presets", () => {
+test("LOCAL_MCP_PRESETS defines OS-aware Mobile MCP and macOS-only iPhone Use presets", () => {
   expect(LOCAL_MCP_PRESETS.map((p) => p.id)).toEqual(["mobile-mcp", "iphone-use"]);
   const mobile = getLocalMcpPreset("mobile-mcp");
   expect(mobile.command).toBe("npx");
   expect(mobile.args).toEqual(["-y", "@mobilenext/mobile-mcp@latest"]);
-  expect(mobile.docsUrl).toContain("github.com/");
+  expect(mobile.docsUrl).toBe("https://github.com/mobile-next/mobile-mcp");
 
   const iphone = getLocalMcpPreset("iphone-use");
   expect(iphone.command).toBe("uvx");
   expect(iphone.args).toEqual(["iphone-use"]);
-  expect(iphone.docsUrl).toContain("github.com/");
+  expect(iphone.docsUrl).toBe("https://github.com/leeguooooo/iphone-use");
+  expect(iphone.installCommand).toBe("curl -fsSL https://raw.githubusercontent.com/leeguooooo/iphone-use/main/install.sh | sh");
+
+  const macPresets = localMcpPresetsForOs("macos");
+  expect(macPresets.map((p) => p.id)).toEqual(["mobile-mcp", "iphone-use"]);
+  expect(macPresets[0]!.description).toContain("iOS / Android");
+
+  const winPresets = localMcpPresetsForOs("windows");
+  expect(winPresets.map((p) => p.id)).toEqual(["mobile-mcp"]);
+  expect(winPresets[0]!.description).toContain("Android");
+  expect(winPresets[0]!.description).not.toContain("iOS");
+
+  const linuxPresets = localMcpPresetsForOs("linux");
+  expect(linuxPresets.map((p) => p.id)).toEqual(["mobile-mcp"]);
+  expect(linuxPresets[0]!.description).toContain("Android");
+  expect(linuxPresets[0]!.description).not.toContain("iOS");
 });
 
 test("stdio args parsing, formatting, and payload builder handle spaces and quotes", () => {
@@ -134,6 +150,13 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
               online: true,
               capabilities: { osPlatform: "ios" },
             },
+            {
+              id: "m-android",
+              name: "Pixel 9 Emulator",
+              kind: "emulator",
+              online: true,
+              capabilities: { osPlatform: "android" },
+            },
           ],
         },
       },
@@ -165,13 +188,23 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
   expect(app.texts().join(" ")).toContain("设备");
   expect(app.shows("computer-machine-m-self")).toBe(true);
   expect(app.shows("computer-machine-m-ios")).toBe(true);
+  expect(app.shows("computer-machine-m-android")).toBe(true);
+  expect(app.shows("device-mark-iphone")).toBe(true);
+  expect(app.shows("device-mark-android")).toBe(true);
+  expect(app.shows("device-icon-smartphone-m-ios")).toBe(false);
 
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-machines");
+  expect(app.texts().join(" ")).toContain("设备");
+  await app.type("settings-global-search", "执行机");
+  expect(app.shows("settings-nav-machines")).toBe(true);
+  await app.type("settings-global-search", "");
   await app.press("settings-nav-machines");
   await app.waitFor("settings-machines-section");
   await app.waitFor("cua-permissions-card");
   await app.waitFor("browser-control-section");
+  expect(app.texts().join(" ")).not.toContain("应用浏览器");
+  expect(app.texts().join(" ")).toContain("Browser MCP");
   await app.waitFor("local-mcp-setup-mobile-mcp");
   await app.waitFor("local-mcp-setup-iphone-use");
   expect(app.shows("cua-grant-screen")).toBe(true);

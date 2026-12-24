@@ -1,3 +1,4 @@
+import { platform } from "nsh";
 import { OWN_BROWSER_EXTENSION_URL } from "../../../../packages/shared/src/protocol/own-browser";
 import type { CreateStdioMcpInput } from "../api/settings-and-integrations";
 import type { CairnMachine, ComputerRecord } from "../api/types";
@@ -5,6 +6,8 @@ import { t } from "../i18n";
 import { appBrowsers, isSelfMachine } from "./machine-surfaces";
 
 export type LocalMcpPresetId = "mobile-mcp" | "iphone-use";
+
+export type LocalMcpPlatform = "macos" | "windows" | "linux";
 
 export interface LocalMcpPreset {
   readonly id: LocalMcpPresetId;
@@ -17,6 +20,8 @@ export interface LocalMcpPreset {
   readonly docsUrl: string;
   readonly githubLabel: string;
   readonly hint: string;
+  readonly installCommand?: string;
+  readonly platforms?: readonly LocalMcpPlatform[];
   readonly matchTokens: readonly string[];
 }
 
@@ -45,9 +50,27 @@ export const LOCAL_MCP_PRESETS: readonly LocalMcpPreset[] = [
     docsUrl: "https://github.com/leeguooooo/iphone-use",
     githubLabel: t("devices.mcp.iphoneUseGithub"),
     hint: t("devices.mcp.iphoneUseHint"),
+    installCommand: "curl -fsSL https://raw.githubusercontent.com/leeguooooo/iphone-use/main/install.sh | sh",
+    platforms: ["macos"],
     matchTokens: ["iphone-use", "iphone-use-mcp"],
   },
 ];
+
+export function localMcpPresetsForOs(os: string = platform.os): LocalMcpPreset[] {
+  const isMac = os === "macos";
+  return LOCAL_MCP_PRESETS.filter(
+    (preset) => !preset.platforms || preset.platforms.includes(os as LocalMcpPlatform),
+  ).map((preset) =>
+    preset.id === "mobile-mcp"
+      ? {
+          ...preset,
+          description: isMac
+            ? t("devices.mcp.mobileMcpDescription")
+            : t("devices.mcp.mobileMcpAndroidDescription"),
+        }
+      : preset,
+  );
+}
 
 export function getLocalMcpPreset(id: LocalMcpPresetId): LocalMcpPreset {
   const found = LOCAL_MCP_PRESETS.find((preset) => preset.id === id);

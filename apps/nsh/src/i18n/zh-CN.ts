@@ -41,11 +41,12 @@ export const zhCN = {
   "devices.cua.grantAction": "前往授权",
   "devices.cua.openSettingsFallback": "请手动在系统设置 → 隐私与安全性中开启「{label}」",
   "devices.mcp.mobileMcpDescription": "控制连接的 iOS / Android 真机与模拟器（点击、输入、截屏）",
+  "devices.mcp.mobileMcpAndroidDescription": "控制连接的 Android 真机与模拟器（点击、输入、截屏）",
   "devices.mcp.mobileMcpGithub": "在 GitHub 查看 Mobile MCP",
   "devices.mcp.mobileMcpHint": "通过 npx 启动，需本机已安装 Node.js 及对应平台工具（Xcode / adb）。",
-  "devices.mcp.iphoneUseDescription": "面向 iOS 真机与模拟器的原生 UI 自动化控制",
+  "devices.mcp.iphoneUseDescription": "面向 iOS 真机与模拟器的原生 UI 自动化控制（仅 macOS）",
   "devices.mcp.iphoneUseGithub": "在 GitHub 查看 iPhone Use",
-  "devices.mcp.iphoneUseHint": "通过 uvx 启动，需本机已安装 uv（Python）及 Xcode / WebDriverAgent。",
+  "devices.mcp.iphoneUseHint": "仅支持 macOS；如需自动安装依赖与 WebDriverAgent，可在终端运行上方一键安装命令。",
 } as const;
 
 export type I18nKey = keyof typeof zhCN;

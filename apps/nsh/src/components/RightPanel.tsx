@@ -4,6 +4,8 @@ import { spawn, type ChildProcess } from "process";
 import { cleanup, effect, lifecycle, signal, Text, View } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { currentWindow, type MenuItem } from "nsh/desktop";
+import iphoneUseIcon from "../../assets/iphone-use.png";
+import mobileMcpIcon from "../../assets/mobile-mcp.svg";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
@@ -19,7 +21,7 @@ import {
   deviceEntryIconName,
   findConnectedPreset,
   isMobileOrSimulatorMachine,
-  LOCAL_MCP_PRESETS,
+  localMcpPresetsForOs,
   parseConnectedLocalMcps,
 } from "../lib/local-capabilities";
 import { deviceName } from "../lib/format";
@@ -68,7 +70,7 @@ import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FoldChevron } from "../ui/fold-chevron";
-import { EngineMark, hasEngineMark, Icon, MachineMark } from "../ui/icons";
+import { EngineMark, hasEngineMark, Icon, MachineMark, Mark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
 import { KeyCaps } from "../ui/key-cap";
@@ -369,7 +371,7 @@ function ComputersTab() {
   const offlineDesktopMachines = () => desktopMachines().filter((m) => !m.online);
   const connectedMobileMcps = () => {
     const connectors = parseConnectedLocalMcps(settingsCache().apps?.data);
-    return LOCAL_MCP_PRESETS.filter((preset) => Boolean(findConnectedPreset(connectors, preset)));
+    return localMcpPresetsForOs().filter((preset) => Boolean(findConnectedPreset(connectors, preset)));
   };
   const loadingFirst = () => computersLoading() && computers().length === 0;
   type MachineItem = ReturnType<typeof allMachines>[number];
@@ -424,18 +426,7 @@ function ComputersTab() {
         style={{ borderCurve: "continuous" }}
         class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${m.online ? FILL.idle : "opacity-60"}`}
       >
-        <If
-          when={mobile()}
-          else={<MachineMark machine={m} size={22} />}
-        >
-          <View
-            testID={`device-icon-smartphone-${m.id}`}
-            style={{ borderCurve: "continuous" }}
-            class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
-          >
-            <Icon name="smartphone" size={16} tone="fg" />
-          </View>
-        </If>
+        <MachineMark machine={m} size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5">
             <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
@@ -549,12 +540,24 @@ function ComputersTab() {
               style={{ borderCurve: "continuous" }}
               class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${FILL.idle}`}
             >
-              <View
-                style={{ borderCurve: "continuous" }}
-                class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
+              <If
+                when={preset().id === "iphone-use"}
+                else={
+                  <View
+                    style={{ borderCurve: "continuous" }}
+                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[0.5px] border-hairline bg-white"
+                  >
+                    <Mark src={mobileMcpIcon} style={{ width: 14, height: 14 }} />
+                  </View>
+                }
               >
-                <Icon name="smartphone" size={16} tone="fg" />
-              </View>
+                <View
+                  style={{ borderCurve: "continuous" }}
+                  class="h-[22px] w-[22px] shrink-0 items-center justify-center overflow-hidden rounded-[6px]"
+                >
+                  <Mark src={iphoneUseIcon} style={{ width: 22, height: 22 }} />
+                </View>
+              </If>
               <View class="min-w-0 flex-1 gap-0.5">
                 <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                   {preset().name}

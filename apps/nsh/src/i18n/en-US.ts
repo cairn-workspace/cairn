@@ -43,9 +43,10 @@ export const enUS: Record<I18nKey, string> = {
   "devices.cua.grantAction": "Grant",
   "devices.cua.openSettingsFallback": "Enable \"{label}\" manually in System Settings → Privacy & Security",
   "devices.mcp.mobileMcpDescription": "Control connected iOS / Android devices and simulators (tap, type, screenshot)",
+  "devices.mcp.mobileMcpAndroidDescription": "Control connected Android devices and emulators (tap, type, screenshot)",
   "devices.mcp.mobileMcpGithub": "View Mobile MCP on GitHub",
   "devices.mcp.mobileMcpHint": "Runs via npx; requires Node.js and platform tools (Xcode / adb) on this machine.",
-  "devices.mcp.iphoneUseDescription": "Native UI automation for iOS physical devices and simulators",
+  "devices.mcp.iphoneUseDescription": "Native UI automation for iOS physical devices and simulators (macOS only)",
   "devices.mcp.iphoneUseGithub": "View iPhone Use on GitHub",
-  "devices.mcp.iphoneUseHint": "Runs via uvx; requires uv (Python) and Xcode / WebDriverAgent on this machine.",
+  "devices.mcp.iphoneUseHint": "macOS only; run the one-line install command above in Terminal to set up dependencies and WebDriverAgent.",
 };

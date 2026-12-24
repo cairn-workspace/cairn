@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="and-frame" x1="8" y1="2" x2="28" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6e737b"/>
+      <stop offset="0.5" stop-color="#3a3e45"/>
+      <stop offset="1" stop-color="#60656d"/>
+    </linearGradient>
+    <linearGradient id="and-wall" x1="11" y1="4" x2="25" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0f3d3e"/>
+      <stop offset="0.55" stop-color="#149f73"/>
+      <stop offset="1" stop-color="#7ce5bd"/>
+    </linearGradient>
+    <linearGradient id="and-glow" x1="10" y1="5" x2="24" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#081c1a" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+  <rect x="27.5" y="10.4" width="1.1" height="4.4" rx="0.55" fill="#686d75"/>
+  <rect x="27.5" y="16.2" width="1.1" height="2.8" rx="0.55" fill="#686d75"/>
+  <rect x="8.5" y="2.5" width="19" height="31" rx="3.2" fill="url(#and-frame)" stroke="#8e949c" stroke-opacity="0.5" stroke-width="0.6"/>
+  <rect x="9.5" y="3.5" width="17" height="29" rx="2.3" fill="#0d0f12"/>
+  <rect x="10.2" y="4.2" width="15.6" height="27.6" rx="1.8" fill="url(#and-wall)"/>
+  <rect x="10.2" y="4.2" width="15.6" height="27.6" rx="1.8" fill="url(#and-glow)"/>
+  <circle cx="18" cy="5.9" r="0.95" fill="#0a0c0e"/>
+  <circle cx="18.25" cy="5.7" r="0.3" fill="#2c534c"/>
+  <rect x="15.4" y="30.1" width="5.2" height="0.75" rx="0.38" fill="#ffffff" fill-opacity="0.74"/>
+</svg>
