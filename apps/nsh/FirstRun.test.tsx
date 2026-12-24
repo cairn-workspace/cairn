@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { expect, open, test } from "nsh/test";
 
 const BRIDGE = "http://127.0.0.1:4100";
@@ -44,12 +45,12 @@ async function firstRun(answer: Permission = "granted", start: Permission = "def
     network: {
       [`GET ${BRIDGE}/host/boot`]: { status: 200, body: { origin: "http://127.0.0.1:5001", serverRunning: true, lastBootError: null } },
       "GET *api/bootstrap": () => {
-        if (storage["cairn.host.v1"]) return { status: 200, body: BOOTSTRAP, delay: 300 };
+        if (storage[STORAGE_KEYS.HOST]) return { status: 200, body: BOOTSTRAP, delay: 300 };
         for (const id of ["welcome", "sidebar", "onboarding-overlay"]) if (app.shows(id)) seen.push(id);
         return { status: 200, body: BOOTSTRAP };
       },
       "GET *api/conversations/*": () => {
-        if (!storage["cairn.host.v1"] && app.shows("sidebar")) seen.push("sidebar");
+        if (!storage[STORAGE_KEYS.HOST] && app.shows("sidebar")) seen.push("sidebar");
         return { status: 200, body: { messages: [] } };
       },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
@@ -77,7 +78,7 @@ test("starting goes from the first page straight to the guide, never past the ma
 });
 
 test("a guide left unfinished comes back without the main window before it", async () => {
-  const { app } = await firstRun("granted", "default", { "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "t" }) });
+  const { app } = await firstRun("granted", "default", { [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t" }) });
   expect(app.shows("first-run-wait")).toBe(true);
   expect(app.shows("sidebar")).toBe(false);
   await app.waitFor("onboarding-overlay");
