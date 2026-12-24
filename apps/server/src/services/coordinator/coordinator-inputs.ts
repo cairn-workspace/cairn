@@ -301,7 +301,12 @@ export function steerQueuedCoordinatorTurns(
       const owners = row.ownerMessageIds ?? [];
       if (owners.length > 0)
         db.update(chiefMessage)
-          .set({ delivery: isChosen(owners) ? (chosen?.how ?? 'steer') : 'steer' })
+          .set({
+            delivery:
+              chosen !== undefined && isChosen(owners)
+                ? chosen.how
+                : sql`case when ${chiefMessage.delivery} = 'interrupt' then 'interrupt' else 'steer' end`,
+          })
           .where(inArray(chiefMessage.id, owners))
           .run();
     }

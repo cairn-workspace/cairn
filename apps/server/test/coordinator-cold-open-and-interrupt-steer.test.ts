@@ -18,6 +18,7 @@ import {
   provider as providerTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
 import {
   chiefPendingMessages,
@@ -43,6 +44,7 @@ const disposables: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
   setCoordinatorSignal(() => {});
+  setCoordinatorWake(() => {});
   for (const dispose of disposables.splice(0)) {
     await dispose();
   }
@@ -681,6 +683,7 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
       setCoordinatorSignal((id, kind) =>
         kind === 'steer' ? coordinator.signalSteer(id) : coordinator.signalStop(id),
       );
+      setCoordinatorWake(coordinator.wake);
       disposables.push(() => coordinator.close());
       const say = async (content: string, arrival?: 'interrupt' | 'queue') => {
         const sent = await req(s.app, 'POST', `/api/conversations/${threadId}/messages`, {
@@ -689,7 +692,6 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
           ...(arrival !== undefined ? { arrival } : {}),
         });
         expect(sent.status).toBe(201);
-        coordinator.wake(threadId);
         return ((await sent.json()) as { message: { id: string } }).message.id;
       };
       const finish = (text: string) => {
