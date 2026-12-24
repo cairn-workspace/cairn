@@ -15,9 +15,10 @@ const SOAK_SCRIPT = join(REPO_ROOT, 'scripts/ops/verify/agent-soak-fuzz.mjs');
 
 const LEAKING_PROXY_SOURCE = `
 const http = require('node:http');
+const { randomBytes } = require('node:crypto');
 const kept = [];
 const server = http.createServer((req, res) => {
-  kept.push(Buffer.alloc(8 * 1024 * 1024, 1));
+  kept.push(randomBytes(8 * 1024 * 1024));
   req.pipe(
     http.request(process.argv[1] + req.url, { method: req.method, headers: req.headers }, (up) => {
       res.writeHead(up.statusCode, up.headers);
