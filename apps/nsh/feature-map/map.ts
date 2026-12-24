@@ -222,6 +222,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
   },
   {
+    id: "mobile-live", title: "手机与模拟器实时画面", after: "panel-computers", enter: [{ press: "mobile-device-row-m-ios-sim" }], shows: "mobile-live-view", also: ["mobile-bezel-canvas", "mobile-control-toggle"],
+    use: "2D phone bezel viewport for iOS and Android devices with Home, Back, Screenshot actions and single-holder Human/Agent control toggle.",
+    code: ["src/components/MobileLiveView.tsx", "src/lib/mobile-bezel.ts", "src/lib/mobile-device.ts"],
+  },
+  {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",
     use: "A shell in this conversation's folder on the computer that runs it.", code: ["src/components/RightPanel.tsx"],
   },

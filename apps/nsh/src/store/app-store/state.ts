@@ -287,7 +287,7 @@ export const serverAccounts = signal<Record<string, MachineVendorAccounts> | nul
 
 export const shortcutsOpen = signal(false);
 
-type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null };
+type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
 
 export const recentlyClosed: ClosedTab[] = [];
 

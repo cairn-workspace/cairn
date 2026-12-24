@@ -71,6 +71,38 @@ export const TAKEOVER_COLORS = {
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
+export const MOBILE_BEZEL_SHADOW = "0 12px 32px #0f172a28, 0 2px 8px #0f172a14";
+export const MOBILE_BEZEL_COLORS = {
+  chassisTop: "#3d3f45",
+  chassisMid: "#232429",
+  chassisBottom: "#17181c",
+  rimLight: "#ffffff44",
+  rimMid: "#ffffff18",
+  rimDark: "#00000080",
+  innerBezel: "#0b0b0e",
+  innerRing: "#ffffff16",
+  antenna: "#ffffff1e",
+  buttonTop: "#4b4d54",
+  buttonBottom: "#26282e",
+  buttonRim: "#ffffff30",
+  screenGround: "#0c0d11",
+  screenGlowTop: "#1f2533",
+  screenGlowBottom: "#090a0e",
+  screenPillBg: "#ffffff14",
+  screenPillBorder: "#ffffff1f",
+  cutoutFill: "#050507",
+  cutoutBorder: "#ffffff16",
+  lensOuter: "#151b2b",
+  lensCore: "#2b4270",
+  lensGlint: "#93c5fd66",
+  statusInk: "#ffffff",
+  statusMuted: "#ffffff88",
+  statusSubtle: "#ffffff5c",
+  batteryFill: "#34d399",
+  homeIndicator: "#ffffff88",
+  humanLockRim: "#38bdf8a6",
+  agentLockRim: "#ffffff24",
+} as const;
 export type NoticeTone = ToastTone;
 
 export const NOTICE_INK: Record<NoticeTone, { glow: string; dot: string; darkDot: string }> = {

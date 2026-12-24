@@ -16,6 +16,8 @@ import {
   orderMachines,
 } from "../lib/machine-surfaces";
 import { deviceName } from "../lib/format";
+import { t } from "../i18n";
+import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../lib/mobile-device";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
@@ -40,6 +42,7 @@ import {
   loadArtifactsForActiveView,
   loadComputers,
   moveRightTab,
+  openMobileLiveTab,
   openNativeMenu,
   rightExpanded,
   rightOpen,
@@ -53,6 +56,7 @@ import {
   toggleRightPanel,
 } from "../store/app-store";
 import { ComputerLive } from "./ComputerLive";
+import { MobileLiveView } from "./MobileLiveView";
 import { OutputCard } from "./MessageAttachments";
 import { PageView } from "./LiveBlocks";
 import { TaskThreadTab } from "./TaskThreadTab";
@@ -100,6 +104,8 @@ function tabIconName(kind: RightPanelTabKind): string {
     case "computers":
     case "computer-live":
       return "monitor";
+    case "mobile-live":
+      return "smartphone";
     case "terminal":
       return "terminal";
     case "memory":
@@ -354,8 +360,10 @@ function BrowserTab() {
 function ComputersTab() {
   const offlineExpanded = signal(false);
   const allMachines = () => orderMachines(bootstrapData()?.machines ?? []);
-  const onlineMachines = () => allMachines().filter((m) => Boolean(m.online));
-  const offlineMachines = () => allMachines().filter((m) => !m.online);
+  const desktopMachines = () => allMachines().filter((m) => !isMobileDevice(m));
+  const mobileMachines = () => allMachines().filter((m) => isMobileDevice(m));
+  const onlineMachines = () => desktopMachines().filter((m) => Boolean(m.online));
+  const offlineMachines = () => desktopMachines().filter((m) => !m.online);
   const loadingFirst = () => computersLoading() && computers().length === 0;
   type MachineItem = ReturnType<typeof allMachines>[number];
 
@@ -460,7 +468,7 @@ function ComputersTab() {
           <Text class="text-[12px] font-medium text-muted-foreground">执行机</Text>
           <Text class="text-[11px] text-muted-foreground">{onlineMachines().length} 台在线</Text>
         </View>
-        <If when={allMachines().length === 0}>
+        <If when={desktopMachines().length === 0 && mobileMachines().length === 0}>
           <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
         </If>
         <Each of={onlineMachines()} key={(m) => m.id}>
@@ -485,6 +493,48 @@ function ComputersTab() {
           </View>
         </If>
       </View>
+
+      <If when={mobileMachines().length > 0}>
+        <View testID="computers-mobile-section" class="gap-1.5">
+          <View class="flex-row items-center justify-between px-2 pb-0.5">
+            <Text class="text-[12px] font-medium text-muted-foreground">{t("mobile.sectionTitle")}</Text>
+            <Text class="text-[11px] text-muted-foreground">
+              {t("mobile.sectionCount", { count: mobileMachines().length })}
+            </Text>
+          </View>
+          <Each of={mobileMachines()} key={(m) => m.id}>
+            {(m) => {
+              const target = () => toMobileDeviceTarget(m());
+              return (
+                <Button
+                  testID={`mobile-device-row-${m().id}`}
+                  accessibilityLabel={target().name}
+                  onPress={() => openMobileLiveTab(target())}
+                  style={{ borderCurve: "continuous" }}
+                  class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${target().online ? FILL.idle : "opacity-60"}`}
+                >
+                  <View
+                    style={{ borderCurve: "continuous" }}
+                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
+                  >
+                    <Icon name="smartphone" size={15} tone="fg" />
+                  </View>
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                      {target().name}
+                    </Text>
+                    <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                      {mobileDeviceMetaLine(target())}
+                    </Text>
+                  </View>
+                  <StatusDot tone={target().online ? "running" : "neutral"} size={6} />
+                  <Icon name="chevron-right" size={12} tone="muted" />
+                </Button>
+              );
+            }}
+          </Each>
+        </View>
+      </If>
     </TopBarScroll>
   );
 }
@@ -877,6 +927,9 @@ export function RightPanel() {
         </If>
         <Each of={kindIs("computer-live") ? [activeTab()!] : []} key={(t) => t.id}>
           {(tab) => <ComputerLiveTab tab={tab()} />}
+        </Each>
+        <Each of={kindIs("mobile-live") && activeTab()?.mobileDevice ? [activeTab()!] : []} key={(t) => t.id}>
+          {(tab) => <MobileLiveView device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
         </Each>
         <Each of={terminals()} key={(t) => t.id}>
           {(tab) => (

@@ -23,6 +23,27 @@ export const zhCN = {
   "localHost.toast.unlockSaveFailed": "保存解锁凭据失败：{message}",
   "localHost.toast.unlockCleared": "已清除解锁凭据",
   "localHost.toast.unlockClearFailed": "清除解锁凭据失败：{message}",
+
+  "mobile.sectionTitle": "手机与模拟器",
+  "mobile.sectionCount": "{count} 台",
+  "mobile.os.ios": "iOS",
+  "mobile.os.android": "Android",
+  "mobile.form.simulator": "模拟器",
+  "mobile.form.device": "真机",
+  "mobile.state.online": "在线 · 待机",
+  "mobile.state.live": "实时画面",
+  "mobile.state.offline": "已离线",
+  "mobile.action.back": "返回",
+  "mobile.action.home": "主屏幕",
+  "mobile.action.screenshot": "截屏",
+  "mobile.action.bridgePending": "已触发「{action}」，等待设备实时桥接接入",
+  "mobile.control.agent": "Agent 操控",
+  "mobile.control.human": "人工操控",
+  "mobile.control.groupLabel": "设备控制权",
+  "mobile.control.statusHuman": "当前由人工操控 · Agent 输入已锁定",
+  "mobile.control.statusAgent": "当前由 Agent 操控 · 切换「人工操控」即可接管",
+  "mobile.standby.bridgeHint": "等待实时画面流接入",
+  "mobile.standby.offlineHint": "设备离线，重新连接后可查看画面",
 } as const;
 
 export type I18nKey = keyof typeof zhCN;
