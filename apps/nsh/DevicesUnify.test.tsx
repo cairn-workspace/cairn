@@ -198,8 +198,8 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
   await app.waitFor("computers-machines-section");
   expect(app.texts().join(" ")).toContain("设备");
   expect(app.shows("computer-machine-m-self")).toBe(true);
-  expect(app.shows("computer-machine-m-ios")).toBe(true);
-  expect(app.shows("computer-machine-m-android")).toBe(true);
+  expect(app.shows("mobile-device-row-m-ios")).toBe(true);
+  expect(app.shows("mobile-device-row-m-android")).toBe(true);
   expect(app.shows("device-mark-iphone")).toBe(true);
   expect(app.shows("device-mark-android")).toBe(true);
   expect(app.shows("device-icon-smartphone-m-ios")).toBe(false);
