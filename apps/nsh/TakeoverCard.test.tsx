@@ -56,8 +56,8 @@ async function startWithTakeover(call: Record<string, unknown>) {
         return { status: 200, body: { leaseId: `lease-${acquired}` } };
       },
       "POST *api/teams/team-demo/computers/*/screen": (request) => {
-        const parsed = JSON.parse(String(request.body)) as { mode?: string };
-        screenMode = parsed.mode ?? null;
+        const parsed = JSON.parse(String(request.body)) as { kind?: string };
+        screenMode = parsed.kind ?? null;
         return { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } };
       },
       "DELETE *api/teams/team-demo/computers/*/control": { status: 200, body: { ok: true } },
@@ -79,6 +79,7 @@ test("waiting takeover card shows reason and countdown and opens live screen wit
   expect(before).toContain("还剩");
   await app.press("takeover-open");
   await app.waitFor("computer-live-container");
+  await app.waitUntil(() => stats().screenMode === "control");
   expect(stats().acquired).toBe(1);
   expect(stats().screenMode).toBe("control");
 });
