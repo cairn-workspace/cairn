@@ -74,9 +74,10 @@ jobs:
         env:
           PAGES: ${{ steps.pages.outputs.pages }}
         run: |
+          trap 'git checkout -q HEAD -- apps/nsh' EXIT
           git checkout -q HEAD^1 -- apps/nsh
-          node scripts/testing/nsh-feature-map.mjs shots $PAGES --target windows --out "$LOOK/before" || true
-          git checkout -q HEAD -- apps/nsh
+          git checkout -q HEAD -- apps/nsh/feature-map
+          node scripts/testing/nsh-feature-map.mjs shots $PAGES --target windows --out "$LOOK/before"
       - name: Show the pages after the change, and film the screen
         env:
           PAGES: ${{ steps.pages.outputs.pages }}
