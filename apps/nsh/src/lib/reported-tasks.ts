@@ -1,5 +1,9 @@
 import type { CairnMessage } from "../api/types";
-import { obj, str } from "./work-trace";
+const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const str = (...vals: unknown[]): string => {
+  for (const v of vals) if (typeof v === "string" && v.trim()) return v.trim();
+  return "";
+};
 
 export type ThreadReportPhase = "done" | "failed" | "review" | "needs-you";
 
@@ -79,4 +83,3 @@ export function placeReportedTasks(messages: CairnMessage[]): PlacedReports {
   return { before, trailing: dedupeReports(waiting), ids };
 }
 
-export { reportedBackHeading } from "./trace-text";

@@ -63,7 +63,7 @@ export function TaskBeforeLogSection(props: {
   show: () => boolean;
   request: () => string;
   origin: () => TaskOrigin | null;
-  todo: () => CairnTodo | undefined;
+  todo: () => CairnTodo | null | undefined;
 }) {
   return (
     <If when={props.show()}>

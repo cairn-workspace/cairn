@@ -2,9 +2,9 @@ import { expect, test } from "nsh/test";
 import { GIT_RECEIPT_STREAM_TYPE } from "../../packages/shared/src/records/stream";
 import type { CairnMessage, OarStreamRecord } from "./src/api/types";
 import { isPureSystemNoise } from "./src/lib/format";
-import { placeReportedTasks, reportedBackHeading } from "./src/lib/reported-tasks";
+import { placeReportedTasks } from "./src/lib/reported-tasks";
 import { taskOriginConversation } from "./src/lib/task-origin";
-import { groupTitle, stepDuration } from "./src/lib/trace-text";
+import { groupTitle, reportedBackHeading, stepDuration } from "./src/lib/trace-text";
 import { groupOarRecords, taskCheckoutBranch, type WorkStep } from "./src/lib/work-trace";
 import { open } from "./test/open-app";
 
