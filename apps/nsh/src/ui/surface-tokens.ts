@@ -6,7 +6,7 @@ const isMac = platform.os === "macos";
 export const OPTION_ROW = {
   heightPx: 36,
   iconPx: 16,
-  shape: "h-9 flex-row items-center rounded-[10px] px-2",
+  shape: "h-9 flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2",
   label: "text-[13.5px] font-normal text-foreground",
   detail: "text-[13px] text-muted-foreground",
   heading: "text-[12px] text-muted-foreground",

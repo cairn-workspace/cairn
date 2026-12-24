@@ -95,7 +95,7 @@ export function MenuActionRow(props: { testID: string; icon: string; label: stri
       testID={props.testID}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle} ${props.class ?? ""}`}
+      class={`h-8 flex-row items-center gap-2 rounded-[9px] first:rounded-t-[12px] last:rounded-b-[12px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle} ${props.class ?? ""}`}
     >
       <Icon name={props.icon} size={16} tone="muted" />
       <Text class="text-[13px] text-foreground">{props.label}</Text>
