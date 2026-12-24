@@ -5,7 +5,7 @@ Cairn supports multiple remote access transports on the same host record and aut
 1. **LAN Direct / mDNS**: Fastest path when on the same local network.
 2. **Tailscale P2P (`tailnet`)**: Direct encrypted WireGuard peer-to-peer connection when both devices share a tailnet.
 3. **SSH Tunnel (`ssh://user@host[:port]?serverPort=8787`)**: Reuses your local OpenSSH `~/.ssh/config` and `ssh-agent` to forward `127.0.0.1:<localPort>` to the remote Cairn server without opening public ports.
-4. **Built-in E2EE Relay (`Noise_NK_25519_ChaChaPoly_SHA256`)**: Zero-port-forwarding blind WebSocket relay with 64-bit monotonic anti-replay counters and 65KB frame chunking. Self-hostable via `deploy/relay-worker` (`wrangler deploy`).
+4. **Built-in E2EE Relay (`Noise_NK_25519_ChaChaPoly_SHA256`)**: Zero-port-forwarding blind WebSocket relay with 64-bit monotonic anti-replay counters and 65KB frame chunking. Self-hostable via `infra/workers/relay-worker` (`wrangler deploy`).
 
 ## Optional Public HTTPS Tunnels
 

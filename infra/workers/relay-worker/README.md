@@ -8,7 +8,7 @@ This package deploys a blind WebSocket relay for Cairn's `Noise_NK_25519_ChaChaP
 ## Deploy with Wrangler
 
 ```bash
-cd deploy/relay-worker
+cd infra/workers/relay-worker
 npx wrangler deploy
 ```
 
