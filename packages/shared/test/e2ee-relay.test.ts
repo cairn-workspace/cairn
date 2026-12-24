@@ -241,4 +241,18 @@ describe('Multi-transport Happy-Eyeballs racing & failover', () => {
     });
     expect(multi.endpoints).toHaveLength(3);
   });
+
+  it('rejects malformed ssh:// URIs, invalid users, and out-of-range ports', () => {
+    expect(parseSshTunnelUri('https://devbox.local').ok).toBe(false);
+    expect(parseSshTunnelUri('ssh://[invalid').ok).toBe(false);
+    expect(parseSshTunnelUri('ssh://bad!user@devbox.local').ok).toBe(false);
+    expect(parseSshTunnelUri('ssh://alice@devbox.local?serverPort=0').ok).toBe(false);
+    expect(parseSshTunnelUri('ssh://alice@devbox.local?serverPort=70000').ok).toBe(false);
+    const noUser = parseSshTunnelUri('ssh://devbox.local');
+    expect(noUser.ok).toBe(true);
+    if (noUser.ok) {
+      expect(noUser.value.user).toBeUndefined();
+      expect(noUser.value.host).toBe('devbox.local');
+    }
+  });
 });
