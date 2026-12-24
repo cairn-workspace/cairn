@@ -318,6 +318,7 @@ export {
   connectComputer,
   disconnectComputer,
   launchComputerScreen,
+  openMobileLiveTab,
 } from "./app-store/panels";
 export {
   taskThreads,

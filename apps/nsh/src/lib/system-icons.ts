@@ -110,7 +110,13 @@ const KIND_BY_NAME: readonly (readonly [DeviceKind, RegExp])[] = [
   ["imac", /imac/i],
 ];
 
-const KIND_BY_PLATFORM: Record<string, DeviceKind> = { darwin: "mac", linux: "linux", win32: "windows" };
+const KIND_BY_PLATFORM: Record<string, DeviceKind> = {
+  darwin: "mac",
+  linux: "linux",
+  win32: "windows",
+  ios: "iphone",
+  android: "android",
+};
 
 const APPLE_COMPUTERS: readonly DeviceKind[] = ["mac-mini", "mac-studio", "mac-pro", "macbook-air", "macbook-pro", "imac"];
 
@@ -140,6 +146,7 @@ export function deviceKind(
   if (system === "linux") {
     return distro ?? DISTRO_BY_NAME.find(([, pattern]) => pattern.test(name))?.[0] ?? "linux";
   }
+  if (system === "iphone" && named === "ipad") return "ipad";
   if (system && system !== "mac") return system;
   if (system === "mac") return named && APPLE_COMPUTERS.includes(named) ? named : "mac";
   if (named) return named;
