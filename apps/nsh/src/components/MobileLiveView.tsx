@@ -1,6 +1,7 @@
-import { Canvas, computed, Image, signal, Text, token, View } from "nsh";
+import { Canvas, cleanup, colorScheme, computed, effect, Image, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
+import { clamp } from "../lib/curves";
 import {
   computePhoneStage,
   paintCutoutLens,
@@ -14,10 +15,12 @@ import {
   type MobileToolbarAction,
   mobileDeviceMetaLine,
 } from "../lib/mobile-device";
+import { paintTakeover, pillLift, TAKEOVER_MS } from "../lib/takeover-motion";
 import { showToast } from "../store/app-store";
 import { Icon } from "../ui/icons";
-import { CONTROL_FILL, StatusDot } from "../ui/primitives";
-import { FILL, MOBILE_BEZEL_COLORS, MOBILE_BEZEL_SHADOW } from "../ui/surface-tokens";
+import { StatusDot } from "../ui/primitives";
+import { DOT_VIEWPORT_SHADOW, FILL, MOBILE_BEZEL_COLORS, TAKEOVER_COLORS } from "../ui/surface-tokens";
+import { TakeoverHint, TakeoverSwitch } from "../ui/takeover-seat";
 
 export interface MobileLiveViewProps {
   device: MobileDeviceTarget;
@@ -37,47 +40,52 @@ function actionLabel(action: MobileToolbarAction): string {
   }
 }
 
-function ControlSegment(props: {
-  who: MobileControlHolder;
-  label: string;
-  icon: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Button
-      testID={`mobile-control-${props.who}`}
-      role="radio"
-      accessibilityLabel={props.label}
-      accessibilityState={{ checked: props.active }}
-      onPress={props.onPress}
-      style={{ borderCurve: "continuous" }}
-      class={`h-[24px] flex-row items-center gap-1 rounded-full px-2.5 ${
-        props.active ? "bg-primary" : FILL.idle
-      }`}
-    >
-      <Icon name={props.icon} size={12} tone={props.active ? "primary-fg" : "muted"} />
-      <Text
-        class={`text-[11.5px] ${
-          props.active ? "font-medium text-primary-foreground" : "text-muted-foreground"
-        }`}
-        style={{ numberOfLines: 1 }}
-      >
-        {props.label}
-      </Text>
-    </Button>
-  );
-}
-
 export function MobileLiveView(props: MobileLiveViewProps) {
-  const holder = signal<MobileControlHolder>(props.initialControl ?? "agent");
-  const stageBox = signal({ width: 320, height: 620 });
-  const stage = computed(() => computePhoneStage(stageBox().width, stageBox().height));
+  const controlling = signal<boolean>(props.initialControl === "human");
+  const stageBox = signal({ width: 336, height: 700 });
+  const stage = computed(() => computePhoneStage(stageBox().width, stageBox().height, props.device.os));
+  const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
-  const switchHolder = (next: MobileControlHolder) => {
-    if (holder() === next) return;
-    holder.set(next);
-    props.onControlChange?.(next);
+  const moved = signal(untracked(controlling) ? TAKEOVER_MS : 0);
+  let frame: number | undefined;
+  let last = 0;
+
+  const step = () => {
+    frame = undefined;
+    const now = Date.now();
+    const target = controlling() ? TAKEOVER_MS : 0;
+    const by = Math.min(50, now - last);
+    last = now;
+    const at = untracked(moved);
+    if (at !== target) {
+      moved.set(reduceMotion() ? target : clamp(at + (target > at ? by : -by), 0, TAKEOVER_MS));
+    }
+    if (untracked(moved) !== target) run();
+  };
+
+  const run = () => {
+    if (frame === undefined) frame = requestAnimationFrame(step);
+  };
+
+  const wake = () => {
+    if (frame !== undefined) return;
+    last = Date.now();
+    run();
+  };
+
+  cleanup(() => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+  });
+
+  effect(() => {
+    void controlling();
+    untracked(wake);
+  });
+
+  const setControl = (next: boolean) => {
+    if (controlling() === next) return;
+    controlling.set(next);
+    props.onControlChange?.(next ? "human" : "agent");
   };
 
   const triggerAction = (action: MobileToolbarAction) => {
@@ -99,62 +107,47 @@ export function MobileLiveView(props: MobileLiveViewProps) {
     <View testID="mobile-live-view" class="flex-1">
       <View
         testID="mobile-live-toolbar"
-        class="flex-row items-center justify-between gap-2 border-b-[0.5px] border-hairline px-3 py-2"
+        class="h-10 flex-row items-center justify-center gap-1 px-3"
       >
-        <View class="flex-row items-center gap-1">
-          <Button
-            testID="mobile-action-back"
-            accessibilityLabel={t("mobile.action.back")}
-            onPress={() => triggerAction("back")}
-            style={{ borderCurve: "continuous" }}
-            class={`h-[28px] w-[28px] items-center justify-center rounded-[7px] ${CONTROL_FILL}`}
-          >
-            <Icon name="arrow-left" size={15} tone="fg" />
-          </Button>
-          <Button
-            testID="mobile-action-home"
-            accessibilityLabel={t("mobile.action.home")}
-            onPress={() => triggerAction("home")}
-            style={{ borderCurve: "continuous" }}
-            class={`h-[28px] w-[28px] items-center justify-center rounded-[7px] ${CONTROL_FILL}`}
-          >
-            <Canvas
-              style={{ width: 15, height: 15 }}
-              draw={(cx, size) => paintHomeActionIcon(cx, size, token("foreground"))}
-            />
-          </Button>
-          <Button
-            testID="mobile-action-screenshot"
-            accessibilityLabel={t("mobile.action.screenshot")}
-            onPress={() => triggerAction("screenshot")}
-            style={{ borderCurve: "continuous" }}
-            class={`h-[28px] w-[28px] items-center justify-center rounded-[7px] ${CONTROL_FILL}`}
-          >
-            <Icon name="camera" size={15} tone="fg" />
-          </Button>
-        </View>
-
-        <View
-          testID="mobile-control-toggle"
-          role="radiogroup"
-          accessibilityLabel={t("mobile.control.groupLabel")}
-          class="h-[28px] flex-row items-center gap-0.5 rounded-full bg-foreground/[0.06] p-[2px]"
+        <Button
+          testID="mobile-action-back"
+          accessibilityLabel={t("mobile.action.back")}
+          onPress={() => triggerAction("back")}
+          style={{ borderCurve: "continuous" }}
+          class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] px-2.5 ${FILL.idle}`}
         >
-          <ControlSegment
-            who="agent"
-            label={t("mobile.control.agent")}
-            icon="bot"
-            active={holder() === "agent"}
-            onPress={() => switchHolder("agent")}
+          <Icon name="arrow-left" size={12} tone="muted" />
+          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {t("mobile.action.back")}
+          </Text>
+        </Button>
+        <Button
+          testID="mobile-action-home"
+          accessibilityLabel={t("mobile.action.home")}
+          onPress={() => triggerAction("home")}
+          style={{ borderCurve: "continuous" }}
+          class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] px-2.5 ${FILL.idle}`}
+        >
+          <Canvas
+            style={{ width: 13, height: 13 }}
+            draw={(cx, size) => paintHomeActionIcon(cx, size, token("muted-foreground"))}
           />
-          <ControlSegment
-            who="human"
-            label={t("mobile.control.human")}
-            icon="user"
-            active={holder() === "human"}
-            onPress={() => switchHolder("human")}
-          />
-        </View>
+          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {t("mobile.action.home")}
+          </Text>
+        </Button>
+        <Button
+          testID="mobile-action-screenshot"
+          accessibilityLabel={t("mobile.action.screenshot")}
+          onPress={() => triggerAction("screenshot")}
+          style={{ borderCurve: "continuous" }}
+          class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] px-2.5 ${FILL.idle}`}
+        >
+          <Icon name="camera" size={12} tone="muted" />
+          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {t("mobile.action.screenshot")}
+          </Text>
+        </Button>
       </View>
 
       <View
@@ -163,243 +156,270 @@ export function MobileLiveView(props: MobileLiveViewProps) {
           const { width, height } = e.bounds.size;
           if (width > 0 && height > 0) stageBox.set({ width, height });
         }}
-        class="flex-1 items-center justify-center px-3 py-3"
+        class="flex-1"
       >
-        <View style={{ width: stage().canvas.w, height: stage().canvas.h, position: "relative" }}>
-          <View
-            style={{
-              position: "absolute",
-              left: stage().frame.x,
-              top: stage().frame.y,
-              width: stage().frame.w,
-              height: stage().frame.h,
-              borderRadius: stage().frame.r,
-              borderCurve: "continuous",
-              boxShadow: MOBILE_BEZEL_SHADOW,
-              pointerEvents: "none",
-            }}
-          />
-
-          <Canvas
-            testID="mobile-bezel-canvas"
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              width: stage().canvas.w,
-              height: stage().canvas.h,
-              pointerEvents: "none",
-            }}
-            draw={(cx) =>
-              paintPhoneBezel(cx, stage(), {
-                os: props.device.os,
-                controlHolder: holder(),
-              })
-            }
-          />
-
-          <View
-            testID="mobile-screen-viewport"
-            style={{
-              position: "absolute",
-              left: stage().screen.x,
-              top: stage().screen.y,
-              width: stage().screen.w,
-              height: stage().screen.h,
-              borderRadius: stage().screen.r,
-              borderCurve: "continuous",
-              overflow: "hidden",
-              backgroundColor: MOBILE_BEZEL_COLORS.screenGround,
-            }}
+        <If when={controlling()}>
+          <Button
+            testID="mobile-live-backdrop"
+            accessibilityLabel={t("takeover.backdropLabel")}
+            onPress={() => setControl(false)}
+            class="absolute inset-0"
           >
-            <If when={hasFrame()}>
-              <Image
-                testID="mobile-live-frame"
-                src={props.device.frameUri!}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            </If>
+            <View class="flex-1" />
+          </Button>
+        </If>
 
-            <If when={!hasFrame()}>
-              <View
-                testID="mobile-standby-screen"
-                class="flex-1 items-center justify-center px-5"
-                style={{
-                  backgroundImage: `radial-gradient(ellipse at 50% 24%, ${MOBILE_BEZEL_COLORS.screenGlowTop}, ${MOBILE_BEZEL_COLORS.screenGlowBottom} 78%)`,
-                }}
-              >
-                <View class="items-center gap-3">
-                  <View
-                    style={{
-                      width: 46,
-                      height: 46,
-                      borderRadius: 14,
-                      borderCurve: "continuous",
-                      backgroundColor: MOBILE_BEZEL_COLORS.screenPillBg,
-                      borderWidth: 0.5,
-                      borderColor: MOBILE_BEZEL_COLORS.screenPillBorder,
-                    }}
-                    class="items-center justify-center"
-                  >
-                    <Icon name="smartphone" size={20} color={MOBILE_BEZEL_COLORS.statusInk} />
-                  </View>
+        <Canvas
+          testID="mobile-takeover-canvas"
+          class="absolute inset-0"
+          style={{ pointerEvents: "none" }}
+          draw={(cx) => paintTakeover(cx, stage().takeover, moved(), palette())}
+        />
 
-                  <View class="items-center gap-1">
-                    <Text
-                      class="text-center text-[14.5px] font-semibold"
-                      style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 2 }}
-                    >
-                      {props.device.name}
-                    </Text>
-                    <Text
-                      class="text-center text-[11.5px]"
-                      style={{ color: MOBILE_BEZEL_COLORS.statusMuted, numberOfLines: 1 }}
-                    >
-                      {metaLine()}
-                    </Text>
-                  </View>
+        <View
+          style={{
+            position: "absolute",
+            left: stage().frame.x,
+            top: stage().frame.y,
+            width: stage().frame.w,
+            height: stage().frame.h,
+            borderRadius: stage().frame.r,
+            borderCurve: "continuous",
+            boxShadow: DOT_VIEWPORT_SHADOW,
+            pointerEvents: "none",
+          }}
+        />
 
-                  <View
-                    style={{
-                      borderRadius: 999,
-                      backgroundColor: MOBILE_BEZEL_COLORS.screenPillBg,
-                      borderWidth: 0.5,
-                      borderColor: MOBILE_BEZEL_COLORS.screenPillBorder,
-                    }}
-                    class="flex-row items-center gap-1.5 px-2.5 py-1"
-                  >
-                    <StatusDot tone={props.device.online ? "running" : "neutral"} size={6} />
-                    <Text
-                      class="text-[11px] font-medium"
-                      style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 1 }}
-                    >
-                      {connectionLabel()}
-                    </Text>
-                  </View>
+        <Canvas
+          testID="mobile-bezel-canvas"
+          style={{
+            position: "absolute",
+            left: stage().canvas.x,
+            top: stage().canvas.y,
+            width: stage().canvas.w,
+            height: stage().canvas.h,
+            pointerEvents: "none",
+          }}
+          draw={(cx) => paintPhoneBezel(cx, stage(), { os: props.device.os })}
+        />
 
-                  <Text
-                    class="mt-1 text-center text-[10.5px]"
-                    style={{ color: MOBILE_BEZEL_COLORS.statusSubtle, numberOfLines: 2 }}
-                  >
-                    {props.device.online ? t("mobile.standby.bridgeHint") : t("mobile.standby.offlineHint")}
-                  </Text>
-                </View>
-              </View>
-            </If>
+        <View
+          testID="mobile-screen-viewport"
+          style={{
+            position: "absolute",
+            left: stage().screen.x,
+            top: stage().screen.y,
+            width: stage().screen.w,
+            height: stage().screen.h,
+            borderRadius: stage().screen.r,
+            borderCurve: "continuous",
+            overflow: "hidden",
+            backgroundColor: MOBILE_BEZEL_COLORS.screenGround,
+          }}
+        >
+          <If when={hasFrame()}>
+            <Image
+              testID="mobile-live-frame"
+              src={props.device.frameUri!}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+          </If>
 
+          <If when={!hasFrame()}>
             <View
-              testID="mobile-status-bar"
+              testID="mobile-standby-screen"
+              class="flex-1 items-center justify-center px-5"
               style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                height: stage().statusBarH,
-                pointerEvents: "none",
+                backgroundImage: `radial-gradient(ellipse at 50% 24%, ${MOBILE_BEZEL_COLORS.screenGlowTop}, ${MOBILE_BEZEL_COLORS.screenGlowBottom} 78%)`,
               }}
             >
-              <View
-                style={{
-                  position: "absolute",
-                  left: 16,
-                  top: stage().island.y + Math.round((stage().island.h - 13) / 2),
-                }}
-              >
-                <Text
-                  class="text-[10.5px] font-semibold"
-                  style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 1 }}
+              <View class="items-center gap-3">
+                <View
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 13,
+                    borderCurve: "continuous",
+                    backgroundColor: MOBILE_BEZEL_COLORS.screenPillBg,
+                    borderWidth: 0.5,
+                    borderColor: MOBILE_BEZEL_COLORS.screenPillBorder,
+                  }}
+                  class="items-center justify-center"
                 >
-                  9:41
+                  <Icon name="smartphone" size={20} color={MOBILE_BEZEL_COLORS.statusInk} />
+                </View>
+
+                <View class="items-center gap-1">
+                  <Text
+                    class="text-center text-[14.5px] font-semibold"
+                    style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 2 }}
+                  >
+                    {props.device.name}
+                  </Text>
+                  <Text
+                    class="text-center text-[11.5px]"
+                    style={{ color: MOBILE_BEZEL_COLORS.statusMuted, numberOfLines: 1 }}
+                  >
+                    {metaLine()}
+                  </Text>
+                </View>
+
+                <View
+                  style={{
+                    borderRadius: 999,
+                    backgroundColor: MOBILE_BEZEL_COLORS.screenPillBg,
+                    borderWidth: 0.5,
+                    borderColor: MOBILE_BEZEL_COLORS.screenPillBorder,
+                  }}
+                  class="flex-row items-center gap-1.5 px-2.5 py-1"
+                >
+                  <StatusDot tone={props.device.online ? "running" : "neutral"} size={6} />
+                  <Text
+                    class="text-[11px] font-medium"
+                    style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 1 }}
+                  >
+                    {connectionLabel()}
+                  </Text>
+                </View>
+
+                <Text
+                  class="mt-1 text-center text-[10.5px]"
+                  style={{ color: MOBILE_BEZEL_COLORS.statusSubtle, numberOfLines: 2 }}
+                >
+                  {props.device.online ? t("mobile.standby.bridgeHint") : t("mobile.standby.offlineHint")}
                 </Text>
               </View>
+            </View>
+          </If>
 
-              <If when={props.device.os === "ios"}>
-                <View
-                  testID="mobile-cutout-dynamic-island"
-                  style={{
-                    position: "absolute",
-                    left: stage().island.x,
-                    top: stage().island.y,
-                    width: stage().island.w,
-                    height: stage().island.h,
-                    borderRadius: 999,
-                    backgroundColor: MOBILE_BEZEL_COLORS.cutoutFill,
-                    borderWidth: 0.5,
-                    borderColor: MOBILE_BEZEL_COLORS.cutoutBorder,
-                    overflow: "hidden",
-                  }}
-                >
-                  <Canvas
-                    style={{ width: stage().island.w, height: stage().island.h }}
-                    draw={(cx, size) => paintCutoutLens(cx, size, "ios")}
-                  />
-                </View>
-              </If>
+          <If when={!controlling()}>
+            <Button
+              testID="mobile-live-takeover-overlay"
+              accessibilityLabel={t("takeover.overlayLabel")}
+              onPress={() => setControl(true)}
+              class="absolute inset-0"
+            >
+              <View class="flex-1" />
+            </Button>
+          </If>
 
-              <If when={props.device.os === "android"}>
-                <View
-                  testID="mobile-cutout-punch-hole"
-                  style={{
-                    position: "absolute",
-                    left: Math.round(stage().punchHole.cx - stage().punchHole.r),
-                    top: Math.round(stage().punchHole.cy - stage().punchHole.r),
-                    width: Math.round(stage().punchHole.r * 2),
-                    height: Math.round(stage().punchHole.r * 2),
-                    borderRadius: 999,
-                    backgroundColor: MOBILE_BEZEL_COLORS.cutoutFill,
-                    borderWidth: 0.5,
-                    borderColor: MOBILE_BEZEL_COLORS.cutoutBorder,
-                    overflow: "hidden",
-                  }}
-                >
-                  <Canvas
-                    style={{
-                      width: Math.round(stage().punchHole.r * 2),
-                      height: Math.round(stage().punchHole.r * 2),
-                    }}
-                    draw={(cx, size) => paintCutoutLens(cx, size, "android")}
-                  />
-                </View>
-              </If>
+          <View
+            testID="mobile-status-bar"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: stage().statusBarH,
+              pointerEvents: "none",
+            }}
+          >
+            <View
+              style={{
+                position: "absolute",
+                left: 16,
+                top: stage().island.y + Math.round((stage().island.h - 12) / 2),
+              }}
+            >
+              <Text
+                class="text-[10px] font-semibold"
+                style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 1 }}
+              >
+                9:41
+              </Text>
+            </View>
 
+            <If when={props.device.os === "ios"}>
               <View
+                testID="mobile-cutout-dynamic-island"
                 style={{
                   position: "absolute",
-                  right: 13,
-                  top: stage().island.y + Math.round((stage().island.h - 11) / 2),
+                  left: stage().island.x,
+                  top: stage().island.y,
+                  width: stage().island.w,
+                  height: stage().island.h,
+                  borderRadius: 999,
+                  backgroundColor: MOBILE_BEZEL_COLORS.cutoutFill,
+                  borderWidth: 0.5,
+                  borderColor: MOBILE_BEZEL_COLORS.cutoutBorder,
+                  overflow: "hidden",
                 }}
               >
                 <Canvas
-                  style={{ width: 50, height: 11 }}
-                  draw={(cx, size) => paintStatusBarIcons(cx, size)}
+                  style={{ width: stage().island.w, height: stage().island.h }}
+                  draw={(cx, size) => paintCutoutLens(cx, size, "ios")}
                 />
               </View>
-            </View>
+            </If>
+
+            <If when={props.device.os === "android"}>
+              <View
+                testID="mobile-cutout-punch-hole"
+                style={{
+                  position: "absolute",
+                  left: Math.round(stage().punchHole.cx - stage().punchHole.r),
+                  top: Math.round(stage().punchHole.cy - stage().punchHole.r),
+                  width: Math.round(stage().punchHole.r * 2),
+                  height: Math.round(stage().punchHole.r * 2),
+                  borderRadius: 999,
+                  backgroundColor: MOBILE_BEZEL_COLORS.cutoutFill,
+                  borderWidth: 0.5,
+                  borderColor: MOBILE_BEZEL_COLORS.cutoutBorder,
+                  overflow: "hidden",
+                }}
+              >
+                <Canvas
+                  style={{
+                    width: Math.round(stage().punchHole.r * 2),
+                    height: Math.round(stage().punchHole.r * 2),
+                  }}
+                  draw={(cx, size) => paintCutoutLens(cx, size, "android")}
+                />
+              </View>
+            </If>
 
             <View
               style={{
                 position: "absolute",
-                bottom: 7,
-                left: Math.round(stage().screen.w * 0.33),
-                width: Math.round(stage().screen.w * 0.34),
-                height: 4,
-                borderRadius: 999,
-                backgroundColor: MOBILE_BEZEL_COLORS.homeIndicator,
-                pointerEvents: "none",
+                right: 14,
+                top: stage().island.y + Math.round((stage().island.h - 10) / 2),
               }}
-            />
+            >
+              <Canvas
+                style={{ width: 46, height: 10 }}
+                draw={(cx, size) => paintStatusBarIcons(cx, size)}
+              />
+            </View>
           </View>
-        </View>
-      </View>
 
-      <View
-        testID={`mobile-control-badge-${holder()}`}
-        class="flex-row items-center justify-center gap-1.5 border-t-[0.5px] border-hairline px-3 py-2"
-      >
-        <StatusDot tone={holder() === "human" ? "accent" : "running"} size={6} />
-        <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {holder() === "human" ? t("mobile.control.statusHuman") : t("mobile.control.statusAgent")}
-        </Text>
+          <View
+            style={{
+              position: "absolute",
+              bottom: 6,
+              left: Math.round(stage().screen.w * 0.33),
+              width: Math.round(stage().screen.w * 0.34),
+              height: 3.5,
+              borderRadius: 999,
+              backgroundColor: MOBILE_BEZEL_COLORS.homeIndicator,
+              pointerEvents: "none",
+            }}
+          />
+        </View>
+
+        <TakeoverSwitch
+          testIDPrefix="mobile-live"
+          seat={stage().seat}
+          lift={pillLift(moved())}
+          moved={moved()}
+          controlling={controlling()}
+          palette={palette()}
+          onSelect={setControl}
+        />
+        <TakeoverHint
+          testID="mobile-live-say"
+          top={stage().hintTop}
+          controlling={controlling()}
+        />
       </View>
     </View>
   );

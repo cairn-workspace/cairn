@@ -17,6 +17,8 @@ export interface Stage {
   screen: Frame;
   seat: Frame;
   narrow: boolean;
+  corner?: number;
+  dock?: "fused" | "pill";
 }
 type Rgb = readonly [number, number, number];
 export interface TakeoverPalette {
@@ -35,6 +37,7 @@ export const css = (color: Rgb) => `rgb(${color.join(",")})`;
 
 export const pointerHome = (t: number) => gentle(span(t, 0, 240));
 export const thumbAt = (t: number) => gentle(span(t, 30, 300));
+export const pillLift = (t: number) => mix(0, 4, gentle(span(t, 40, 150)));
 const inverted = (t: number) => span(t, 35, 80);
 
 export function seatInk(t: number, seat: "cairn" | "owner", palette: TakeoverPalette): string {
@@ -44,7 +47,25 @@ export function seatInk(t: number, seat: "cairn" | "owner", palette: TakeoverPal
   return css(shade(idle, shade(palette.paper, palette.ink, g), clamp(chosen * 1.6 - 0.3)));
 }
 
-function base({ screen, seat, narrow }: Stage, m: number) {
+function base({ screen, seat, narrow, dock }: Stage, m: number) {
+  if (dock === "pill") {
+    const lift = mix(0, 4, m);
+    const x0 = seat.x;
+    const x1 = seat.x + seat.w;
+    const y0 = seat.y - lift;
+    const y1 = seat.y + seat.h - lift;
+    const path = new Path2D();
+    path.moveTo(x0 + HALF, y0);
+    path.quadraticCurveTo(x0, y0, x0, y0 + HALF);
+    path.lineTo(x0, y1 - HALF);
+    path.quadraticCurveTo(x0, y1, x0 + HALF, y1);
+    path.lineTo(x1 - HALF, y1);
+    path.quadraticCurveTo(x1, y1, x1, y1 - HALF);
+    path.lineTo(x1, y0 + HALF);
+    path.quadraticCurveTo(x1, y0, x1 - HALF, y0);
+    path.closePath();
+    return { path, x0, x1, y0, y1 };
+  }
   const left = screen.x - STROKE;
   const right = screen.x + screen.w + STROKE;
   const bottom = screen.y + screen.h;
@@ -91,22 +112,23 @@ function poured({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: nu
   return path;
 }
 
-function halfFrame({ screen }: Stage, side: -1 | 1) {
+function halfFrame({ screen, corner: customCorner }: Stage, side: -1 | 1) {
+  const corner = customCorner ?? CORNER;
   const half = STROKE / 2;
   const middle = screen.x + screen.w / 2;
   const x = side < 0 ? screen.x - half : screen.x + screen.w + half;
   const top = screen.y - half;
   const bottom = screen.y + screen.h + half;
-  const turn = side * CORNER;
+  const turn = side * corner;
   const path = new Path2D();
   path.moveTo(middle, bottom);
   path.lineTo(x - turn, bottom);
-  path.arcTo(x, bottom, x, bottom - CORNER, CORNER);
-  path.lineTo(x, top + CORNER);
-  path.arcTo(x, top, x - turn, top, CORNER);
+  path.arcTo(x, bottom, x, bottom - corner, corner);
+  path.lineTo(x, top + corner);
+  path.arcTo(x, top, x - turn, top, corner);
   path.lineTo(middle, top);
-  const straight = (screen.w + STROKE - CORNER * 2) + (screen.h + STROKE - CORNER * 2);
-  return { path, length: straight + Math.PI * CORNER };
+  const straight = (screen.w + STROKE - corner * 2) + (screen.h + STROKE - corner * 2);
+  return { path, length: straight + Math.PI * corner };
 }
 
 export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: number, palette: TakeoverPalette) {
@@ -136,10 +158,11 @@ export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: num
     }
   }
   const slid = thumbAt(t);
+  const lift = stage.dock === "pill" ? pillLift(t) : 0;
   const squeeze = SEAT.thumb * (1 - 0.06 * Math.sin(Math.PI * slid));
   const x = seat.x + SEAT.inset + SEAT.thumb * slid + (SEAT.thumb - squeeze) / 2;
   const r = HALF - SEAT.inset;
-  const y = seat.y + SEAT.inset;
+  const y = seat.y + SEAT.inset - lift;
   cx.fillStyle = css(shade(palette.ink, palette.paper, inverted(t)));
   cx.beginPath();
   cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);

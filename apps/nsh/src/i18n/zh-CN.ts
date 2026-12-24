@@ -37,13 +37,17 @@ export const zhCN = {
   "mobile.action.home": "主屏幕",
   "mobile.action.screenshot": "截屏",
   "mobile.action.bridgePending": "已触发「{action}」，等待设备实时桥接接入",
-  "mobile.control.agent": "Agent 操控",
-  "mobile.control.human": "人工操控",
-  "mobile.control.groupLabel": "设备控制权",
-  "mobile.control.statusHuman": "当前由人工操控 · Agent 输入已锁定",
-  "mobile.control.statusAgent": "当前由 Agent 操控 · 切换「人工操控」即可接管",
   "mobile.standby.bridgeHint": "等待实时画面流接入",
   "mobile.standby.offlineHint": "设备离线，重新连接后可查看画面",
+  "takeover.groupLabel": "谁来操作",
+  "takeover.seat.cairn": "Cairn",
+  "takeover.seat.owner": "你",
+  "takeover.seat.cairnLabel": "Cairn 来操作",
+  "takeover.seat.ownerLabel": "你来操作",
+  "takeover.hint.idle": "要自己操作，点「你」或直接点画面",
+  "takeover.hint.controlling": "Cairn 已暂停。点画面外或「Cairn」交还",
+  "takeover.overlayLabel": "点画面接管",
+  "takeover.backdropLabel": "点画面外交还控制权",
 } as const;
 
 export type I18nKey = keyof typeof zhCN;

@@ -99,21 +99,22 @@ test("detects mobile devices and simulators while excluding desktop hosts", () =
   expect(androidTarget.online).toBe(true);
 });
 
-test("computes proportional 2D phone bezel geometry for narrow and wide panels", () => {
-  const narrow = computePhoneStage(320, 620);
-  expect(narrow.frame.w).toBeGreaterThan(160);
-  expect(narrow.frame.w).toBeLessThanOrEqual(300);
-  expect(narrow.screen.w).toBeLessThan(narrow.frame.w);
-  expect(narrow.screen.h).toBeLessThan(narrow.frame.h);
-  expect(narrow.screen.x).toBeGreaterThan(narrow.frame.x);
-  expect(narrow.screen.y).toBeGreaterThan(narrow.frame.y);
-  expect(narrow.island.w).toBeGreaterThan(36);
-  expect(narrow.punchHole.r).toBeGreaterThan(3);
+test("computes ultra-thin iPhone 16 Pro and Android 2D bezel geometry with takeover seat below", () => {
+  const iosNarrow = computePhoneStage(336, 700, "ios");
+  expect(iosNarrow.bezel).toBeLessThanOrEqual(6);
+  expect(iosNarrow.frame.w).toBeGreaterThan(200);
+  expect(iosNarrow.frame.w).toBeLessThanOrEqual(276);
+  expect(iosNarrow.screen.w).toBe(Math.round(iosNarrow.frame.w - iosNarrow.bezel * 2));
+  expect(iosNarrow.island.h).toBeLessThanOrEqual(17);
+  expect(iosNarrow.seat.y).toBeGreaterThan(iosNarrow.frame.y + iosNarrow.frame.h);
+  expect(iosNarrow.hintTop).toBeGreaterThan(iosNarrow.seat.y + iosNarrow.seat.h);
 
-  const wide = computePhoneStage(680, 740);
-  expect(wide.frame.h).toBeGreaterThan(narrow.frame.h);
-  expect(wide.frame.w / wide.frame.h).toBeGreaterThan(0.45);
-  expect(wide.frame.w / wide.frame.h).toBeLessThan(0.52);
+  const androidWide = computePhoneStage(680, 740, "android");
+  expect(androidWide.bezel).toBeLessThanOrEqual(5.5);
+  expect(androidWide.punchHole.r).toBeLessThanOrEqual(5);
+  expect(androidWide.frame.r).toBeLessThan(iosNarrow.frame.r);
+  expect(androidWide.frame.w / androidWide.frame.h).toBeGreaterThan(0.45);
+  expect(androidWide.frame.w / androidWide.frame.h).toBeLessThan(0.5);
 });
 
 test("clicking an iOS simulator row opens a dedicated MobileLiveView tab with Dynamic Island and standby info", async () => {
@@ -125,6 +126,7 @@ test("clicking an iOS simulator row opens a dedicated MobileLiveView tab with Dy
   await app.press("mobile-device-row-m-ios-sim");
   await app.waitFor("mobile-live-view");
   expect(app.shows("mobile-bezel-canvas")).toBe(true);
+  expect(app.shows("mobile-takeover-canvas")).toBe(true);
   expect(app.shows("mobile-cutout-dynamic-island")).toBe(true);
   expect(app.shows("mobile-cutout-punch-hole")).toBe(false);
   expect(app.shows("mobile-standby-screen")).toBe(true);
@@ -134,6 +136,7 @@ test("clicking an iOS simulator row opens a dedicated MobileLiveView tab with Dy
   const visibleText = app.texts().join(" ");
   expect(visibleText).toContain("iPhone 16 Pro");
   expect(visibleText).toContain("iOS");
+  expect(visibleText).toContain("要自己操作，点「你」或直接点画面");
 });
 
 test("clicking an Android device row renders camera punch-hole bezel and deduplicates reopening", async () => {
@@ -157,31 +160,38 @@ test("clicking an Android device row renders camera punch-hole bezel and dedupli
   expect(app.count("right-pill-mobile-live")).toBe(1);
 });
 
-test("toolbar actions show toast feedback and Human/Agent toggle enforces single-holder control", async () => {
+test("shares Cairn/你 takeover flow (click-screen takeover, click-backdrop handback, seat switch) and quiet toolbar actions", async () => {
   const app = await openWithMobileDevices();
   await app.keyboard.press("alt+shift+mod+c");
   await app.waitFor("mobile-device-row-m-ios-sim");
   await app.press("mobile-device-row-m-ios-sim");
-  await app.waitFor("mobile-control-toggle");
+  await app.waitFor("mobile-live-switch");
 
   expect(app.shows("mobile-action-back")).toBe(true);
   expect(app.shows("mobile-action-home")).toBe(true);
   expect(app.shows("mobile-action-screenshot")).toBe(true);
-  expect(app.shows("mobile-control-agent")).toBe(true);
-  expect(app.shows("mobile-control-human")).toBe(true);
-  expect(app.texts().join(" ")).toContain("Agent 操控");
-  expect(app.texts().join(" ")).toContain("人工操控");
+  expect(app.shows("mobile-live-seat-cairn")).toBe(true);
+  expect(app.shows("mobile-live-seat-owner")).toBe(true);
+  expect(app.shows("mobile-live-takeover-overlay")).toBe(true);
+  expect(app.shows("mobile-live-backdrop")).toBe(false);
 
-  await app.press("mobile-control-human");
-  await app.waitFor("mobile-control-badge-human");
-  expect(app.texts().join(" ")).toContain("当前由人工操控 · Agent 输入已锁定");
+  await app.press("mobile-live-takeover-overlay");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  expect(app.shows("mobile-live-backdrop")).toBe(true);
+  expect(app.shows("mobile-live-takeover-overlay")).toBe(false);
 
-  await app.press("mobile-control-human");
-  expect(app.shows("mobile-control-badge-human")).toBe(true);
+  await app.press("mobile-live-backdrop", { position: { x: 8, y: 8 } });
+  await app.waitFor("要自己操作，点「你」或直接点画面");
+  expect(app.shows("mobile-live-backdrop")).toBe(false);
+  expect(app.shows("mobile-live-takeover-overlay")).toBe(true);
 
-  await app.press("mobile-control-agent");
-  await app.waitFor("mobile-control-badge-agent");
-  expect(app.texts().join(" ")).toContain("当前由 Agent 操控");
+  await app.press("mobile-live-seat-owner");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.press("mobile-live-seat-owner");
+  expect(app.shows("mobile-live-backdrop")).toBe(true);
+
+  await app.press("mobile-live-seat-cairn");
+  await app.waitFor("要自己操作，点「你」或直接点画面");
 
   await app.press("mobile-action-home");
   await app.waitFor("toast-banner");
