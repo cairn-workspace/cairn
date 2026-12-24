@@ -19,7 +19,6 @@ import { EXTERNALS } from '../../apps/daemon/externals.mjs';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const serverDir = join(repoRoot, 'apps', 'server');
 const daemonDir = join(repoRoot, 'apps', 'daemon');
-const webDistDir = join(repoRoot, 'apps', 'web', 'dist');
 
 function toPosix(filePath) {
   return filePath.replaceAll('\\', '/');
@@ -128,11 +127,10 @@ function parseOut(argv) {
   return resolve(raw);
 }
 
-function assertBuildArtifacts(withWeb) {
+function assertBuildArtifacts() {
   const required = [
     [join(serverDir, 'dist', 'index.mjs'), 'pnpm --filter @xiechimon/cairn build'],
     [join(serverDir, 'drizzle', 'meta', '_journal.json'), 'restore apps/server/drizzle'],
-    ...(withWeb ? [[join(webDistDir, 'index.html'), 'pnpm --filter @cairn/web build']] : []),
     [join(daemonDir, 'dist', 'cli.mjs'), 'pnpm --filter @xiechimon/cairn-cli build'],
   ];
   for (const [path, fix] of required) {
@@ -152,7 +150,6 @@ export function stageServer(platform, arch, opts) {
     filter: isServerDistRuntimeFile,
   });
   minifyStagedScripts(join(target, 'dist'));
-  if (opts.webDistDir) cpSync(opts.webDistDir, join(target, 'web'), { recursive: true });
   cpSync(join(srcServerDir, 'drizzle'), join(target, 'drizzle'), {
     recursive: true,
     filter: isDrizzleRuntimeFile,
@@ -179,7 +176,7 @@ export function stageServer(platform, arch, opts) {
   }
   const summary = summarizeStagedDir(target);
   console.log(
-    `staged server${opts.webDistDir ? ' + web' : ''} + better-sqlite3 (${platform}-${arch}) into ${target}: ${summary.files} files (${(summary.bytes / 1048576).toFixed(2)} MB)`,
+    `staged server + better-sqlite3 (${platform}-${arch}) into ${target}: ${summary.files} files (${(summary.bytes / 1048576).toFixed(2)} MB)`,
   );
   return summary;
 }
@@ -309,11 +306,10 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const platform = parsePlatform(argv);
   const arch = parseArch(argv);
   const resourcesDir = parseOut(argv);
-  const withWeb = argv.includes('--with-web');
-  assertBuildArtifacts(withWeb);
+  assertBuildArtifacts();
   rmSync(resourcesDir, { recursive: true, force: true });
   mkdirSync(resourcesDir, { recursive: true });
-  stageServer(platform, arch, { resourcesDir, webDistDir: withWeb ? webDistDir : undefined });
+  stageServer(platform, arch, { resourcesDir });
   stageRunner(platform, arch, { resourcesDir });
   stageNodeBinary(platform, arch, resourcesDir);
   if (platform === 'darwin') stripMacNode(join(resourcesDir, 'node'));
