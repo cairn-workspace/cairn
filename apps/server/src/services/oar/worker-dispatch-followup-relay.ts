@@ -45,6 +45,7 @@ import {
   disposeWarmIdleForShip,
   epochHasExecutionEvidence,
   epochHasRecords,
+  type FollowupDrainOptions,
   type FollowupRow,
   getFollowup,
   insertFollowup,
@@ -58,9 +59,12 @@ import {
   markFollowupDelivered,
   pendingShipForFollowup,
   queueFollowupOffline,
+  recordOwnerInput,
+  releaseQueuedFollowup,
   shipFollowupOwningEpoch,
   shipSpecForClientMessage,
   trackPendingOarWorkerInput,
+  turnIsOver,
   updateFollowup,
 } from './worker-dispatch-followup-store.js';
 import { pickedWorkerModel, workerRunModel } from './worker-dispatch-routing.js';
@@ -499,25 +503,10 @@ async function relayFollowupToLiveSession(
   return { ok: true };
 }
 
-function turnIsOver(status: string): boolean {
-  return status === 'warm_idle' || isSettledOarFollowupStatus(status);
-}
-
-function recordOwnerInput(deps: OarWorkerDispatchDeps, sessionId: string, text: string): void {
-  const meta = deps.store.readSessionMetadata(sessionId);
-  const ownerInputs = [...(meta?.ownerInputs ?? []), { text, at: nowMs() }].slice(-100);
-  deps.store.writeSessionMetadata(sessionId, { ...(meta ?? {}), ownerInputs });
-}
-
 export async function drainOarSessionFollowups(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-  options: {
-    resendInFlight?: boolean;
-    reopenTodo?: boolean;
-    allowTerminalRetry?: boolean;
-    interruptWith?: string;
-  } = {},
+  options: FollowupDrainOptions = {},
 ): Promise<void> {
   const initialRow = sessionRow(deps.db, sessionId);
   if (
@@ -532,9 +521,7 @@ export async function drainOarSessionFollowups(
     if (!row || row.teamId !== deps.teamId) return;
     if (followup.state === 'queued_turn') {
       if (!turnIsOver(row.status)) continue;
-      recordOwnerInput(deps, sessionId, followup.text);
-      updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
-      deps.hub?.publish?.(row.teamId, () => ({ type: 'session.updated' }));
+      releaseQueuedFollowup(deps, row.teamId, followup);
       await drainOarSessionFollowups(deps, sessionId, options);
       return;
     }
@@ -1042,13 +1029,8 @@ export async function relayOarWorkerInput(
   const interruptWith = body.arrival === 'interrupt' ? clientMessageId : undefined;
   const existing = getFollowup(deps.db, sessionId, clientMessageId);
   if (existing?.state === 'queued_turn') {
-    recordOwnerInput(deps, sessionId, existing.text);
-    updateFollowup(deps.db, existing.id, { state: 'queued_offline', targetEpoch: null });
-    deps.hub?.publish?.(row.teamId, () => ({ type: 'session.updated' }));
-    await drainOarSessionFollowups(deps, sessionId, {
-      allowTerminalRetry: true,
-      ...(interruptWith !== undefined ? { interruptWith } : {}),
-    });
+    releaseQueuedFollowup(deps, row.teamId, existing);
+    await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true, interruptWith });
     return { ok: true };
   }
   if (existing) {
@@ -1105,11 +1087,7 @@ export async function relayOarWorkerInput(
 
   if (listPendingFollowupsForSession(deps.db, sessionId).length > 0) {
     const followup = insertNewFollowup('queued_offline', null);
-    await drainOarSessionFollowups(
-      deps,
-      sessionId,
-      interruptWith !== undefined ? { interruptWith } : {},
-    );
+    await drainOarSessionFollowups(deps, sessionId, { interruptWith });
     const drained = getFollowup(deps.db, sessionId, followup.clientMessageId);
     return { ok: true, ...(drained?.state === 'queued_offline' ? { queued: true } : {}) };
   }
