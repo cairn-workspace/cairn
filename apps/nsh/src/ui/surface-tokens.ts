@@ -185,3 +185,13 @@ export const HEATMAP_BG_CLASSES = [
   "bg-heat-3",
   "bg-heat-4",
 ] as const;
+
+export const APP_SHEET_SHADOW = `0 0 0 0.5px #0000001f, ${FLOATING_SHADOW}`;
+export const SWITCH_THUMB_SHADOW = "0 1px 2px #00000033";
+export const SHIMMER_MASK = "linear-gradient(90deg, #0000 0%, #000 50%, #0000 100%)";
+export const THEME_PREVIEW_SHADOW = "0 1px 6px #00000033";
+export const TRAFFIC_LIGHT_DOTS = ["#ff5f57", "#febc2e", "#28c840"] as const;
+export const THEME_PREVIEW_LOOKS = {
+  light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
+  dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
+} as const;

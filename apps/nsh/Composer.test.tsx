@@ -144,7 +144,7 @@ test("a message sent while nothing runs is never shown as waiting", async () => 
   expect(calls[0]!.body.arrival).toBe("queue");
 });
 
-test("a task queues, sends now and takes back the same way", async () => {
+test("a task queues and sends now the same way", async () => {
   const { app, calls } = await start();
   await app.press("worker-row-t1");
   await app.waitFor("任务正在进行。");
@@ -158,12 +158,4 @@ test("a task queues, sends now and takes back the same way", async () => {
   await app.waitUntil(() => !app.shows("queued-message"));
   expect(calls[1]).toMatchObject({ what: "task send", body: { arrival: "interrupt", clientMessageId: calls[0]!.body.clientMessageId } });
   expect(app.shows("再补一条测试")).toBe(true);
-
-  await app.type("task-thread-composer-input", "这条先不发");
-  await app.keyboard.press("mod+enter");
-  await app.waitFor("queued-withdraw");
-  await app.press("queued-withdraw");
-  await app.waitUntil(() => !app.shows("queued-message"));
-  expect(calls.at(-1)!.what).toBe("task withdraw");
-  expect(app.value("task-thread-composer-input")).toBe("这条先不发");
 });

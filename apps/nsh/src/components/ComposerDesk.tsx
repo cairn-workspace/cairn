@@ -7,10 +7,12 @@ import { ComposerDraftManager } from "../lib/composer-drafts";
 import { type ComposerShape, composerShape, type Overflow, textUnits } from "../lib/composer-shape";
 import { wordsSent } from "../lib/message-attachments";
 import { createVoiceInput } from "../lib/voice-input";
+import { createVoiceConversation, type SpokenReply } from "../lib/voice-conversation";
 import { learnCorrections } from "../lib/voice-vocab";
 import { attachAgain, attachmentsOf, bootstrapData, hasReadyAttachment, hostConfig, showToast } from "../store/app-store";
 import { createComposerEditor, EDITOR_LINE_PX } from "../ui/composer-editor";
 import { mentionIcon } from "../ui/mention-icon";
+import { traceText } from "./WorkTrace";
 import type { QuestionSession } from "./QuestionPanel";
 
 export interface Quote {
@@ -27,6 +29,7 @@ interface DeskInput {
   send: (text: string, arrival: MessageArrival) => Promise<boolean>;
   stop: () => Promise<unknown>;
   said: () => readonly string[];
+  reply: () => SpokenReply | null;
   question?: () => QuestionSession | null;
   roomy?: () => boolean;
   onSend?: () => void;
@@ -84,7 +87,8 @@ export function createComposerDesk(input: DeskInput) {
 
   const editor = createComposerEditor({
     onSubmit: (arrival) => {
-      if (untracked(voice.active)) voice.finish();
+      if (untracked(talk.active) && untracked(voice.active)) talk.saidIt();
+      else if (untracked(voice.active)) voice.finish();
       else void sendDraft(arrival);
     },
     onUserChange: (next) => {
@@ -121,14 +125,35 @@ export function createComposerDesk(input: DeskInput) {
           : undefined,
       }),
   });
-  effect(() => {
-    void input.draftScope();
-    untracked(voice.leave);
+  const talk = createVoiceConversation({
+    voice,
+    words: text,
+    send: () => sendDraft("interrupt"),
+    stop: input.stop,
+    running: input.running,
+    reply: input.reply,
+    host: () => {
+      const host = untracked(hostConfig);
+      const teamId = untracked(bootstrapData)?.teamId;
+      return host && teamId ? { host, teamId } : null;
+    },
+    onUnspoken: () => showToast(traceText().voiceUnspoken, { tone: "warn" }),
   });
   effect(() => {
-    if (!voice.active()) return;
+    void input.draftScope();
     untracked(() => {
-      for (const other of desks) if (other !== desk) other.voice.leave();
+      talk.end();
+      voice.leave();
+    });
+  });
+  effect(() => {
+    if (!voice.active() && !talk.active()) return;
+    untracked(() => {
+      for (const other of desks) {
+        if (other === desk) continue;
+        other.talk.end();
+        other.voice.leave();
+      }
     });
   });
 
@@ -200,6 +225,7 @@ export function createComposerDesk(input: DeskInput) {
     editor,
     text,
     voice,
+    talk,
     pickingModel,
     quote,
     selection,

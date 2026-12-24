@@ -4,7 +4,8 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { createAppUpdateController, formatUpdatePercent, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
+import { createAppUpdateController, formatUpdatePercent, IDLE_APP_UPDATE, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState } from "../../lib/app-update";
+import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
 import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
@@ -168,13 +169,55 @@ export function getAppVersionInfo() {
 }
 
 const APP_VERSION_KEY = "cairn.app-version";
+const UPDATED_META_KEY = "cairn.updated-meta.v1";
+
+export interface UpdatedReleaseMeta {
+  version: string;
+  notes: string | null;
+}
+
 export const updatedTo = signal<string | null>(null);
+export const updatedMeta = signal<UpdatedReleaseMeta | null>(null);
+
+const configuredUpdaterUrl = () => {
+  const raw = (nshConfig as { updater?: { url?: string } }).updater?.url;
+  return typeof raw === "string" ? raw : null;
+};
+
+export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
+export const appReleasePageUrl = (): string => resolveReleasePageUrl(configuredUpdaterUrl());
+
+function saveUpdatedMeta(meta: UpdatedReleaseMeta) {
+  void Storage.setItem(UPDATED_META_KEY, JSON.stringify(meta)).catch(() => {});
+}
+
+async function readUpdatedMeta(): Promise<UpdatedReleaseMeta | null> {
+  try {
+    const raw = await Storage.getItem(UPDATED_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UpdatedReleaseMeta>;
+    if (typeof parsed.version !== "string" || !parsed.version) return null;
+    return { version: parsed.version, notes: typeof parsed.notes === "string" ? parsed.notes : null };
+  } catch {
+    return null;
+  }
+}
+
+export function clearUpdatedNotice() {
+  updatedTo.set(null);
+  updatedMeta.set(null);
+}
 
 export async function noteAppVersion(version = getAppVersionInfo().version) {
   if (!version) return;
   const last = await Storage.getItem(APP_VERSION_KEY).catch(() => null);
   if (last === version) return;
-  if (last) updatedTo.set(version);
+  if (last) {
+    const meta = await readUpdatedMeta();
+    const matched = meta && meta.version === version ? meta : { version, notes: null };
+    updatedMeta.set(matched);
+    updatedTo.set(version);
+  }
   void Storage.setItem(APP_VERSION_KEY, version).catch(() => {});
 }
 
@@ -192,6 +235,9 @@ const appUpdate = createAppUpdateController(
   },
   (next) => {
     if (next.phase !== "failed") appUpdateManualFailure.set(false);
+    if ((next.phase === "downloading" || next.phase === "ready") && next.version) {
+      saveUpdatedMeta({ version: next.version, notes: next.notes ?? null });
+    }
     appUpdateState.set(next);
   },
 );
@@ -240,6 +286,10 @@ export async function relaunchIntoUpdate() {
     appUpdateManualFailure.set(true);
     showToast("重启更新失败：" + state.error, { tone: "error" });
   }
+}
+
+export function cancelAppUpdate() {
+  appUpdate.cancel();
 }
 
 const APP_UPDATE_FIRST_CHECK_MS = 5000;

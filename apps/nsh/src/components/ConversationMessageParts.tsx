@@ -307,7 +307,6 @@ export interface QueuedMessage {
   id: string;
   text: string;
   sendNow: () => Promise<unknown>;
-  withdraw: () => Promise<unknown>;
 }
 
 export function QueuedMessages(props: { messages: readonly QueuedMessage[] }) {
@@ -315,7 +314,7 @@ export function QueuedMessages(props: { messages: readonly QueuedMessage[] }) {
     <Each of={props.messages} key={(message) => message.id}>
       {(message) => (
         <View class="items-end">
-          <UserBubble text={message().text} queued={{ sendNow: message().sendNow, withdraw: message().withdraw }} />
+          <UserBubble text={message().text} onSendQueued={message().sendNow} />
         </View>
       )}
     </Each>

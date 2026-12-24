@@ -632,6 +632,17 @@ export function toHarnessRuntime(value: string | null | undefined): HarnessRunti
   if (norm === 'claude-code' || norm === 'claude code') return 'claude';
   if (norm === 'cairn') return 'pi';
   if (norm === 'opencode-go') return 'opencode';
+  if (norm === 'kimi-coding') return 'kimi';
+  if (
+    norm === 'qwen-token-plan' ||
+    norm === 'qwen-token-plan-cn' ||
+    norm === 'qwen-token-plan-individual'
+  ) {
+    return 'qwen';
+  }
+  if (norm === 'mcode') return 'minimax-code';
+  if (norm === 'qodercli') return 'qoder';
+  if (norm === 'droid') return 'factory';
   if (isAcpProviderId(norm)) return 'acp';
   return isHarnessRuntime(norm) ? norm : null;
 }

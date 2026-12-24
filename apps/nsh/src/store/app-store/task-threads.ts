@@ -11,7 +11,6 @@ import {
   sendOarInput,
   sendTodoMessage,
   stopOarSession,
-  withdrawOarInput,
 } from "../../api/cairn-client";
 import type {
   CairnArtifact,
@@ -23,7 +22,7 @@ import type {
   OarStreamRecord,
 } from "../../api/types";
 import { phaseTone } from "../../lib/format";
-import { isConflict } from "../../lib/request-error";
+
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
 import { phrase } from "../../lib/phrase";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
@@ -534,22 +533,6 @@ export async function sendQueuedTaskInputNow(todoId: string, input: { id: string
     }));
   } catch (err) {
     showToast(`发送失败：${errorText(err)}`);
-  } finally {
-    await refreshThreadSession(host, todoId, sessionId);
-  }
-}
-
-export async function withdrawTaskInput(todoId: string, id: string): Promise<boolean> {
-  const host = hostConfig();
-  const sessionId = taskThreads()[todoId]?.sessionId;
-  if (!host || !sessionId) return false;
-  try {
-    await withdrawOarInput(host, sessionId, id);
-    setPendingInput(todoId, id, null);
-    return true;
-  } catch (err) {
-    showToast(isConflict(err) ? "这条消息已经发出去了，不能撤回" : `撤回失败：${errorText(err)}`);
-    return false;
   } finally {
     await refreshThreadSession(host, todoId, sessionId);
   }

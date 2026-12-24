@@ -332,3 +332,80 @@ test('the glass-on-glass check sees a nested shell and leaves flat, triggering a
     [],
   );
 });
+
+const RAW_HEX_ALLOWLIST = new Set([
+  'src/ui/surface-tokens.ts',
+  'src/ui/search-engine-marks.ts',
+  'src/ui/badge-glyphs.ts',
+  'src/ui/scroll-edge.ts',
+]);
+
+const RAW_HEX_PATTERN =
+  /(?<!url\()(?<!\w)#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![0-9a-fA-F\w])|(?<=["'[:,\s])#[0-9a-fA-F]{4}(?=["'\],;)])/g;
+
+function rawHexLines(source) {
+  const found = [];
+  const lines = source.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const matches = lines[i].match(RAW_HEX_PATTERN);
+    if (matches) found.push(`L${i + 1}: ${matches.join(', ')}`);
+  }
+  return found;
+}
+
+test('no raw hex colors in apps/nsh/src/components or apps/nsh/src/ui outside token/brand registries', () => {
+  const roots = [join(APP, 'src/components'), join(APP, 'src/ui')];
+  const found = roots
+    .flatMap((dir) => sources(dir))
+    .map((filePath) => [relative(APP, filePath), filePath])
+    .filter(([rel]) => !RAW_HEX_ALLOWLIST.has(rel))
+    .map(([rel, filePath]) => [rel, rawHexLines(readFileSync(filePath, 'utf8'))])
+    .filter(([, hits]) => hits.length > 0);
+  assert.deepEqual(found, []);
+});
+
+test('raw hex detector flags hex colors and ignores non-color hashes', () => {
+  assert.deepEqual(rawHexLines('class="bg-[#0a6cff]"'), ['L1: #0a6cff']);
+  assert.deepEqual(rawHexLines('fill="#fff" backgroundColor: "#ffb34059"'), [
+    'L1: #fff, #ffb34059',
+  ]);
+  assert.deepEqual(rawHexLines('Refs #6559 url(#face) id="#top"'), []);
+});
+
+test('apps/nsh/src/api/types.ts imports shared record contracts instead of hand-mirroring them', () => {
+  const src = readFileSync(join(APP, 'src/api/types.ts'), 'utf8');
+  const requiredSharedImports = [
+    'packages/shared/src/git-settings',
+    'packages/shared/src/protocol/worktrees-wire',
+    'packages/shared/src/records/conversation-usage',
+    'packages/shared/src/records/daily-usage',
+    'packages/shared/src/records/machine-capabilities',
+    'packages/shared/src/records/project',
+    'packages/shared/src/records/stream',
+    'packages/shared/src/records/thread-pr',
+    'packages/shared/src/records/token-usage',
+  ];
+  for (const mod of requiredSharedImports) {
+    assert.ok(src.includes(mod), `expected apps/nsh/src/api/types.ts to import from ${mod}`);
+  }
+  const forbiddenHandMirrors = [
+    /^export interface ProjectRepository\b/m,
+    /^export interface ProjectBranchesResponse\b/m,
+    /^export interface MachineWorktree\b/m,
+    /^export interface CairnThreadPr\b/m,
+    /^export interface CleanupGroup\b/m,
+    /^export interface SpeechModelState\b/m,
+    /^export interface DailyUsageModel\b/m,
+    /^export interface ConversationUsageModel\b/m,
+    /^export interface ConversationUsageEntry\b/m,
+    /^export interface ConversationUsageResponse\b/m,
+    /^export type OarStreamRecordKind\s*=\s*\n\s*\|/m,
+  ];
+  for (const re of forbiddenHandMirrors) {
+    assert.equal(
+      re.test(src),
+      false,
+      `expected hand-mirrored declaration ${re} to be replaced by @cairn/shared import`,
+    );
+  }
+});

@@ -13,6 +13,7 @@ import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
+import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
 import { deviceName, formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
@@ -21,8 +22,9 @@ import {
   formatSecretKind,
   type ImChannelRow,
 } from "../lib/settings-presenters";
-import { appUpdateSettingsSummary } from "../lib/app-update";
+import { formatUpdatePercent } from "../lib/app-update";
 import {
+  appReleaseChannel,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSnapshot,
@@ -34,6 +36,7 @@ import {
   applyAppearance,
   applyColorScheme,
   bootstrapData,
+  cancelAppUpdate,
   checkAppUpdate,
   relaunchIntoUpdate,
   clearUnlockCredentials,
@@ -98,12 +101,13 @@ import {
 } from "../store/app-store";
 import { confirmed } from "../ui/confirm";
 import { FoldChevron } from "../ui/fold-chevron";
-import { AppBrandTile, DeviceMark, Icon } from "../ui/icons";
+import { AppBrandTile, DeviceMark, Icon, UpdateProgressRing } from "../ui/icons";
 import { AccountFace } from "../ui/account-face";
 import { SearchField } from "../ui/search-field";
 import { CopyButton } from "../ui/copy-button";
 import { InlineError } from "../ui/feedback";
-import { SkeletonRows } from "../ui/loading";
+import { SkeletonRows, Spinner } from "../ui/loading";
+import { NativePressButton } from "../ui/floating-primitives";
 import { TooltipZoom } from "../ui/native-tooltip";
 import {
   GlassCircleButton,
@@ -196,13 +200,8 @@ function loadDataForSection(id: SettingsSectionId) {
   }
 }
 
-const THEME_LOOKS = {
-  light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
-  dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
-} as const;
-
-function ThemePicture(props: { look: keyof typeof THEME_LOOKS; half?: boolean }) {
-  const look = () => THEME_LOOKS[props.look];
+function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: boolean }) {
+  const look = () => THEME_PREVIEW_LOOKS[props.look];
   return (
     <View
       class="overflow-hidden"
@@ -215,10 +214,10 @@ function ThemePicture(props: { look: keyof typeof THEME_LOOKS; half?: boolean })
     >
       <View
         class="flex-row overflow-hidden rounded-tl-small"
-        style={{ position: "absolute", left: 12, top: 10, width: 70, height: 46, backgroundColor: look().main, boxShadow: "0 1px 6px #00000033" }}
+        style={{ position: "absolute", left: 12, top: 10, width: 70, height: 46, backgroundColor: look().main, boxShadow: THEME_PREVIEW_SHADOW }}
       >
         <View class="flex-row gap-[2px] p-[4px]" style={{ width: 22, backgroundColor: look().side }}>
-          <Each of={["#ff5f57", "#febc2e", "#28c840"]}>
+          <Each of={TRAFFIC_LIGHT_DOTS}>
             {(dot) => <View class="h-[3px] w-[3px] rounded-full" style={{ backgroundColor: dot() }} />}
           </Each>
         </View>
@@ -407,9 +406,6 @@ function GeneralSection() {
     return state === "on" || state === "starting";
   };
   const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
-  const updateSummary = () => appUpdateSettingsSummary(appUpdateSnapshot());
-  const updateProgressWidth = (): `${number}%` =>
-    `${Math.round(Math.max(0, Math.min(1, appUpdateProgress() ?? 0)) * 100)}%`;
 
   return (
     <View class="gap-5">
@@ -692,32 +688,7 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="应用">
-        <View class="border-b-[0.5px] border-hairline last:border-b-0">
-          <SettingsRow
-            label="当前版本"
-            description={updateSummary().tone !== "error" ? (updateSummary().detail ?? undefined) : undefined}
-            problem={updateSummary().tone === "error" ? updateSummary().detail : null}
-            bordered={false}
-          >
-            <View class="flex-row items-center gap-2">
-              <Text class="text-body text-muted-foreground">{getAppVersionInfo().version ?? "开发版本"}</Text>
-              <MacButton
-                testID="check-update-btn"
-                label={updateSummary().actionLabel}
-                variant={updateSummary().primary ? "primary" : "default"}
-                busy={updateSummary().busy}
-                onPress={() => void (updateSummary().canRelaunch ? relaunchIntoUpdate() : checkAppUpdate(true))}
-              />
-            </View>
-          </SettingsRow>
-          <If when={appUpdatePhase() === "downloading" && appUpdateProgress() !== null}>
-            <View testID="settings-update-progress" class="pb-3 pt-0.5">
-              <View class="h-[3px] w-full overflow-hidden rounded-full bg-fill-strong">
-                <View class="h-full rounded-full bg-[#0a6cff]" style={{ width: updateProgressWidth() }} />
-              </View>
-            </View>
-          </If>
-        </View>
+        <GeneralUpdateRow />
         <If when={isDevelopmentBuild()}>
           <SettingsRow label="引导流程" description="模型、工具与权限设置">
             <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
@@ -728,6 +699,135 @@ function GeneralSection() {
         </SettingsRow>
       </SettingsGroup>
     </View>
+  );
+}
+
+function GeneralUpdateRow() {
+  const open = signal(false);
+  const state = () => appUpdateSnapshot();
+  const phase = () => appUpdatePhase();
+  const pct = () => formatUpdatePercent(appUpdateProgress());
+  const progressWidth = (): `${number}%` => `${Math.round(Math.max(0, Math.min(1, appUpdateProgress() ?? 0)) * 100)}%`;
+  const triggerLabel = () => {
+    switch (phase()) {
+      case "checking":
+        return "检查中…";
+      case "downloading":
+        return pct() ? `下载中 ${pct()}` : "下载中…";
+      case "ready":
+        return state().version ? `新版本 ${state().version}` : "有新版本";
+      case "installing":
+        return "更新中…";
+      case "failed":
+        return "更新失败";
+      case "idle":
+        return "检查更新…";
+    }
+  };
+  const statusText = () => {
+    switch (phase()) {
+      case "checking":
+        return "正在检查新版本…";
+      case "downloading":
+        return pct() ? `正在下载新版本（${pct()}）` : "正在下载新版本…";
+      case "ready":
+        return "已下载完成，重启后即可使用新版本";
+      case "installing":
+        return "正在重启并更新 Cairn…";
+      case "failed":
+        return state().error ? `更新失败：${state().error}` : "检查或下载失败";
+      case "idle":
+        return "已是最新版本，将在后台自动检查";
+    }
+  };
+  const singleAction = () => {
+    switch (phase()) {
+      case "checking":
+        return { label: "检查中…", primary: false, busy: true, onPress: () => {} };
+      case "downloading":
+        return { label: "取消下载", primary: false, busy: false, onPress: () => cancelAppUpdate() };
+      case "ready":
+        return { label: "重启并更新", primary: true, busy: false, onPress: () => void relaunchIntoUpdate() };
+      case "installing":
+        return { label: "正在重启…", primary: true, busy: true, onPress: () => {} };
+      case "failed":
+        return { label: "重试", primary: false, busy: false, onPress: () => void checkAppUpdate(true) };
+      case "idle":
+        return { label: "检查更新", primary: false, busy: false, onPress: () => void checkAppUpdate(true) };
+    }
+  };
+  const currentVersion = () => getAppVersionInfo().version ?? "开发版本";
+
+  return (
+    <SettingsRow label="当前版本">
+      <View class="flex-row items-center gap-2">
+        <Text testID="settings-current-version" class="text-body text-muted-foreground">
+          {`${currentVersion()} · ${appReleaseChannel()}`}
+        </Text>
+        <NativePopover
+          testID="settings-update-popover"
+          open={open()}
+          onOpenChange={(next) => open.set(next)}
+          zoom={appZoom()}
+          width={264}
+          estimatedHeight={phase() === "downloading" ? 132 : 118}
+          placement="bottom"
+          align="end"
+          offset={6}
+          trigger={({ measure, toggle, warmAnchor }) => (
+            <NativePressButton
+              testID="check-update-btn"
+              active={open()}
+              onHover={warmAnchor}
+              onPressDown={toggle}
+              class="h-[28px] flex-row items-center gap-1.5 rounded-small bg-fill px-2.5"
+            >
+              {measure}
+              <If when={phase() === "downloading" && appUpdateProgress() !== null}>
+                <UpdateProgressRing progress={appUpdateProgress()!} size={14} />
+              </If>
+              <If when={phase() === "checking" || phase() === "installing" || (phase() === "downloading" && appUpdateProgress() === null)}>
+                <Spinner size={12} />
+              </If>
+              <If when={phase() === "failed"}>
+                <Icon name="x-circle" size={12} tone="error" />
+              </If>
+              <Text class={`text-note font-medium ${phase() === "failed" ? "text-status-error" : "text-foreground"}`}>
+                {triggerLabel()}
+              </Text>
+            </NativePressButton>
+          )}
+        >
+          <View class="gap-3 p-3.5">
+            <View class="flex-row items-center justify-between gap-2">
+              <Text class="text-body font-semibold text-foreground">
+                {state().version ? `Cairn ${state().version}` : `Cairn ${currentVersion()}`}
+              </Text>
+              <Text class="text-mini font-medium text-muted-foreground">{appReleaseChannel()}</Text>
+            </View>
+            <View class="gap-2">
+              <Text class={`text-note leading-4 ${phase() === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
+                {statusText()}
+              </Text>
+              <If when={phase() === "downloading" && appUpdateProgress() !== null}>
+                <View testID="settings-update-progress" class="h-[3px] w-full overflow-hidden rounded-full bg-fill-strong">
+                  <View class="h-full rounded-full bg-update-accent" style={{ width: progressWidth() }} />
+                </View>
+              </If>
+            </View>
+            <View class="flex-row justify-end">
+              <MacButton
+                testID="settings-update-action"
+                label={singleAction().label}
+                variant={singleAction().primary ? "primary" : "default"}
+                busy={singleAction().busy}
+                onPress={singleAction().onPress}
+              />
+            </View>
+          </View>
+        </NativePopover>
+      </View>
+    </SettingsRow>
   );
 }
 

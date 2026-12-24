@@ -1,4 +1,3 @@
-import { type QueuedActions, QueuedMessageActions } from "./QueuedMessageActions";
 import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
@@ -15,8 +14,9 @@ import { MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
+import { SendQueuedNow } from "./QueuedMessageActions";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
@@ -575,7 +575,7 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; queued?: QueuedActions }) {
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; onSendQueued?: () => Promise<unknown> }) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -597,17 +597,17 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
       </If>
       <If when={parts().text.length > 0 || parts().attachments.length === 0}>
         <View
-          testID={props.queued ? "queued-message" : "user-bubble"}
-          class={`gap-2 rounded-card bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-50" : ""}`}
+          testID={props.onSendQueued ? "queued-message" : "user-bubble"}
+          class={`gap-2 rounded-card bg-bubble-user px-3 py-[6.5px] ${props.onSendQueued ? "opacity-50" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
-            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
+            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class="text-read leading-[21px] text-bubble-user-foreground/85" />
           </If>
         </View>
       </If>
-      <If when={props.queued} else={
+      <If when={props.onSendQueued} else={
         <View class="-mb-2 flex-row items-center pr-1.5">
           <If when={parts().text.length > 0}>
             <MessageActions
@@ -620,7 +620,7 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
           </If>
         </View>
       }>
-        {(queued) => <QueuedMessageActions actions={queued()} />}
+        {(send) => <SendQueuedNow onSend={send()} />}
       </If>
     </View>
   );
@@ -700,7 +700,7 @@ export function MediaViewer(props: { width: number; height: number }) {
       }}
       class={`h-11 w-11 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
     >
-      <Icon name={side === "left" ? "back" : "forward"} size={20} color="#FFFFFF" />
+      <Icon name={side === "left" ? "back" : "forward"} size={20} tone="viewer" />
     </Button>
   );
   return (
@@ -758,7 +758,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               style={VIEWER_CONTROL.style}
               class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
-              <Icon name="external-link" size={15} color="#FFFFFF" />
+              <Icon name="external-link" size={15} tone="viewer" />
               <Text class="text-body font-medium text-white">用默认应用打开</Text>
             </Button>
             <Button
@@ -768,7 +768,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               style={VIEWER_CONTROL.style}
               class={`h-9 w-9 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
             >
-              <Icon name="close" size={18} color="#FFFFFF" />
+              <Icon name="close" size={18} tone="viewer" />
             </Button>
           </View>
         </View>

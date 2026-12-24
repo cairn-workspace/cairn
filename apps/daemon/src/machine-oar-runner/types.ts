@@ -33,6 +33,7 @@ export interface OarRunnerRelease {
 
 export interface OarRunnerSelfUpdateControls {
   readonly isIdle: () => boolean;
+  readonly activeTaskCount?: () => number;
   readonly pauseClaims: () => void;
   readonly resumeClaims: () => void;
   readonly exitForSwap: (code: number) => void;

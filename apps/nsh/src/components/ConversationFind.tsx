@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, keymap, signal, Text, token, untracked, View } from "nsh";
 import { Button, Input, TextView, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
@@ -11,10 +11,10 @@ const query = signal("");
 const index = signal(0);
 const blocksOf = signal<() => FindBlock[]>(() => []);
 const searched = signal(false);
-const MATCH_STYLES = {
-  searchMatch: { backgroundColor: "#ffb34059" },
-  currentSearchMatch: { backgroundColor: "#ff9f0a" },
-};
+const matchStyles = () => ({
+  searchMatch: { backgroundColor: token("search-match") },
+  currentSearchMatch: { backgroundColor: token("search-match-current") },
+});
 const BAR_PX = 36;
 const BAR_GAP_PX = 8;
 const views = new Map<string, TextViewRef>();
@@ -122,7 +122,7 @@ export function FindableText(props: { findKey?: string; markdown?: string; plain
           onContextMenuSelect={props.onContextMenuSelect}
           searchMatches={own()}
           currentSearchMatch={at()}
-          styles={MATCH_STYLES}
+          styles={matchStyles()}
           class={props.class}
         />
       </If>

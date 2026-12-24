@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { type DiscoveredLanHost, REMOTE_RUNNER_SUBDIR, stripTrailingSlashes } from '@cairn/shared';
+import { browseLanCairnHosts } from '../mdns-discovery.js';
 
 const DESKTOP_HOST_HEALTH_TIMEOUT_MS = 4_000;
 const DESKTOP_HOST_PROBE_TIMEOUT_MS = 2_500;
@@ -69,7 +70,11 @@ export interface DesktopHostServiceOptions {
   readonly awakeController?: AwakeController;
   readonly macosUnlock?: MacosUnlockAdapter;
   readonly keychainRunner?: KeychainRunner;
-  readonly discoverLan?: (timeoutMs?: number) => Promise<readonly DiscoveredLanHost[]>;
+  readonly discoverLan?: (
+    timeoutMs?: number,
+    options?: { refresh?: boolean; excludeInstanceIds?: Iterable<string> },
+  ) => Promise<readonly DiscoveredLanHost[]>;
+  readonly bonjourBrowse?: (timeoutMs: number) => Promise<readonly DiscoveredLanHost[]>;
 }
 
 export interface DesktopHostController {
@@ -135,7 +140,10 @@ export interface DesktopHostController {
   getDeviceToken(origin: string, environmentId?: string | null): Promise<string | null>;
   saveDeviceToken(origin: string, token: string, environmentId?: string | null): Promise<void>;
   clearDeviceToken(origin: string, environmentId?: string | null): Promise<void>;
-  discoverLan(timeoutMs?: number): Promise<readonly DiscoveredLanHost[]>;
+  discoverLan(
+    timeoutMs?: number,
+    options?: { refresh?: boolean; excludeInstanceIds?: Iterable<string> },
+  ): Promise<readonly DiscoveredLanHost[]>;
   macosUnlock(): MacosUnlockAdapter;
   reportNotificationDeliveryFailed(input: {
     origin?: string;
@@ -274,7 +282,10 @@ export function createDesktopHostController(
   const tokenStore = options.tokenStore ?? createAtomicFileTokenStore(paths.tokenFile);
   const clientId = loadOrCreateDesktopClientId(paths.clientIdFile, platform);
   const awake = options.awakeController ?? createAwakeController({ platform });
-  const mdns = createMdnsDiscoveryCache({ platform });
+  const mdns = createMdnsDiscoveryCache({
+    platform,
+    bonjourBrowse: options.bonjourBrowse ?? ((timeoutMs) => browseLanCairnHosts({ timeoutMs })),
+  });
   const unlock =
     options.macosUnlock ??
     createMacosUnlockAdapter({
@@ -521,8 +532,10 @@ export function createDesktopHostController(
         ...(environmentId ? { environmentId } : {}),
       });
     },
-    discoverLan: async (timeoutMs) =>
-      options.discoverLan ? options.discoverLan(timeoutMs) : mdns.discover(timeoutMs),
+    discoverLan: async (timeoutMs, discoverOpts) =>
+      options.discoverLan
+        ? options.discoverLan(timeoutMs, discoverOpts)
+        : mdns.discover(timeoutMs, discoverOpts),
     macosUnlock: () => unlock,
     reportNotificationDeliveryFailed: async (input) => {
       notifications.emit(input.deliveryId);
@@ -686,8 +699,18 @@ export async function startDesktopHostServer(
       if (method === 'GET' && path === '/host/discover-lan') {
         const rawTimeout = parsedUrl.searchParams.get('timeoutMs');
         const timeoutMs = rawTimeout ? Number.parseInt(rawTimeout, 10) : undefined;
+        const refreshParam = parsedUrl.searchParams.get('refresh');
+        const refresh = refreshParam === '1' || refreshParam === 'true';
+        const excludeIds = parsedUrl.searchParams
+          .getAll('excludeInstanceId')
+          .map((id) => id.trim())
+          .filter((id) => id !== '');
         const hosts = await controller.discoverLan(
           Number.isFinite(timeoutMs) ? timeoutMs : undefined,
+          {
+            refresh,
+            ...(excludeIds.length > 0 ? { excludeInstanceIds: excludeIds } : {}),
+          },
         );
         sendJson(res, 200, { hosts });
         return;

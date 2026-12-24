@@ -28,6 +28,7 @@ import {
 } from './oar-coordinator-mcp-dispatch.js';
 import {
   buildCoordinatorSkillResources,
+  cairnDocsSearchTool,
   coordinatorActionTools,
   createCoordinatorQueryRuntime,
   findThreadTool,
@@ -576,6 +577,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...tieredCore,
     ...coordinatorActionTools(deps),
     searchHistoryTool(deps),
+    cairnDocsSearchTool(),
     findThreadTool(deps),
     readThreadTool(deps),
     ...connectorTools,

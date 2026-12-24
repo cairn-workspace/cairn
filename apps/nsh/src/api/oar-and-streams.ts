@@ -46,12 +46,6 @@ export function sendOarInput(
   });
 }
 
-export function withdrawOarInput(host: HostConfig, sessionId: string, clientMessageId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/input/${encodeURIComponent(clientMessageId)}`, {
-    method: "DELETE",
-  });
-}
-
 export function stopOarSession(host: HostConfig, sessionId: string): Promise<unknown> {
   return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/stop`, {
     method: "POST",

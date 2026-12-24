@@ -145,6 +145,8 @@ jobs:
         run: node scripts/gates/file-lines-ratchet.mjs
       - name: Native client surface gate
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
+      - name: Native client reactive SVG gate
+        run: node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
       - name: Native client feature map
         run: node --test scripts/gates/nsh-feature-map.test.mjs
       - name: OAR zero-stale scan (strict)

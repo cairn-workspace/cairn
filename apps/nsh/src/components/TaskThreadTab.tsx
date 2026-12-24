@@ -29,7 +29,6 @@ import {
   taskAccountOf,
   taskModelOf,
   taskThreadOf,
-  withdrawTaskInput,
 } from "../store/app-store";
 import { EarlierButton } from "../ui/earlier-button";
 import { DividerAction, EventDivider } from "../ui/event-divider";
@@ -268,9 +267,6 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
         messages={queuedTaskInputs(todoId).map((input) => ({
           ...input,
           sendNow: () => sendQueuedTaskInputNow(todoId, input),
-          withdraw: async () => {
-            if (await withdrawTaskInput(todoId, input.id)) props.desk.takeBack(input.text);
-          },
         }))}
       />
     </>
@@ -348,6 +344,12 @@ export function TaskThreadTab(props: { todoId: string }) {
           : thread().messages.flatMap((m) => (m.role === "user" && !isPureSystemNoise(m) ? [extractMessageText(m.content)] : [])),
       ),
     ),
+    reply: () => {
+      const last = isOar()
+        ? groupOarRecords(thread().records).flatMap((row) => (row.kind === "assistant" ? [{ id: row.key, text: row.text }] : [])).at(-1)
+        : thread().messages.flatMap((m) => (m.role === "assistant" ? [{ id: m.id, text: extractMessageText(visibleReply(m.content)) }] : [])).at(-1);
+      return last?.text.trim() ? last : null;
+    },
     onSend: follow.pin,
   });
 

@@ -132,6 +132,10 @@ export {
   isDevelopmentBuild,
   noteAppVersion,
   updatedTo,
+  updatedMeta,
+  clearUpdatedNotice,
+  appReleaseChannel,
+  appReleasePageUrl,
   appUpdateSnapshot,
   appUpdatePhase,
   appUpdateVersion,
@@ -140,6 +144,7 @@ export {
   appUpdateSidebarFailed,
   checkAppUpdate,
   relaunchIntoUpdate,
+  cancelAppUpdate,
   startAppUpdateChecks,
 } from "./app-store/ui-state";
 export {
@@ -306,7 +311,6 @@ export {
   sendQueuedTaskInputNow,
   sendTaskThreadMessage,
   sentTaskInputs,
-  withdrawTaskInput,
   stopTaskThreadRun,
   type TaskThreadState,
   type TaskThreadHelperView,
@@ -386,7 +390,8 @@ export {
   uploadPastedFiles,
 } from "./app-store/attachments";
 export { conversationUnread, loadUnread, readWhatIsOpen } from "./app-store/unread";
-export { isQueued, sendNow, withdraw } from "./app-store/waiting-messages";
+export { keepOpenTask } from "./app-store/open-task";
+export { isQueued, sendNow } from "./app-store/waiting-messages";
 export { attachAgain } from "./app-store/attachments";
 export { earlierMessagesLoading, hasEarlierMessages, loadBackTo, loadEarlierMessages, readConversation, searchMessages, soughtMessage, viewOfConversation } from "./app-store/message-history";
 export { chooseTaskModel, loadTaskModel, modelMetaOf, taskModelOf } from "./app-store/models";

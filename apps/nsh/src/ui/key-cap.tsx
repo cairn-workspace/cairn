@@ -11,7 +11,9 @@ const KEY_ICONS: Record<string, string | undefined> = {
 };
 const KEY_NAMES: Record<string, string | undefined> = isMac ? {} : { "⌘": "Ctrl", "⇧": "Shift", "⌥": "Alt", "⌃": "Ctrl" };
 
-export function KeyGlyph(props: { label: string; tone?: "muted" | "primary-fg" }) {
+type KeyTone = "muted" | "primary-fg";
+
+function KeyGlyph(props: { label: string; tone?: KeyTone }) {
   return (
     <If
       when={KEY_ICONS[props.label]}
@@ -26,13 +28,21 @@ export function KeyGlyph(props: { label: string; tone?: "muted" | "primary-fg" }
   );
 }
 
-export function KeyCap(props: { label: string }) {
+function KeyCap(props: { label: string; tone?: KeyTone }) {
   return (
     <View
       style={{ borderCurve: "continuous" }}
-      class="h-5 min-w-5 shrink-0 items-center justify-center rounded-small border border-line-strong px-1"
+      class={`h-5 min-w-5 shrink-0 items-center justify-center rounded-small px-1 ${props.tone === "primary-fg" ? "bg-primary-foreground/25" : "bg-fill-strong"}`}
     >
-      <KeyGlyph label={props.label} />
+      <KeyGlyph label={props.label} tone={props.tone} />
+    </View>
+  );
+}
+
+export function KeyCaps(props: { keys: readonly string[]; tone?: KeyTone }) {
+  return (
+    <View class="shrink-0 flex-row items-center gap-1">
+      <Each of={props.keys} key={(k, i) => `${i}:${k}`}>{(k) => <KeyCap label={k()} tone={props.tone} />}</Each>
     </View>
   );
 }

@@ -1,5 +1,6 @@
 import { cleanup, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, View } from "nsh";
 import { hasNativeControls, NativeSpinner } from "./native-controls";
+import { SHIMMER_MASK } from "./surface-tokens";
 
 type SpinnerTone = "muted-foreground" | "primary-foreground";
 
@@ -60,7 +61,7 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           class="absolute bottom-0 left-0 top-0 overflow-hidden"
-          style={{ width: GLINT, transform: glint.transform, maskImage: "linear-gradient(90deg, #0000 0%, #000 50%, #0000 100%)", pointerEvents: "none" }}
+          style={{ width: GLINT, transform: glint.transform, maskImage: SHIMMER_MASK, pointerEvents: "none" }}
         >
           <View style={{ width: width(), transform: words.transform }}>
             <Text class={`${props.class} text-foreground`} style={props.style}>

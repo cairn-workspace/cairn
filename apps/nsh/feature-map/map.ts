@@ -94,7 +94,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "queued-message", title: "排队的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "queued-message",
-    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it, `queued-withdraw` takes it back into the message box. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
+    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
     code: ["src/components/QueuedMessageActions.tsx", "src/store/app-store/waiting-messages.ts", "src/ui/composer-editor.tsx"],
   },
   {
@@ -146,6 +146,11 @@ export const FEATURES: readonly Feature[] = [
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",
     use: "Words land in the message box. `voice-done` keeps them, Esc drops them; holding the shortcut set in 设置 → 语音 works too.",
     code: ["src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"],
+  },
+  {
+    id: "talk", title: "语音对话", given: "system-speech", after: "coordinator", enter: [{ press: "composer-talk-btn" }], shows: "talk-controls",
+    use: "Two-way voice. An empty message box shows `composer-talk-btn` where the send arrow is while there are words. A pause (or `talk-say`, ↩) sends what was said, the answer is read out, then it listens again. `talk-break-in` cuts the answer short, `talk-end` or Esc ends it. Without a voice provider on the server the answer is only on screen.",
+    code: ["src/lib/voice-conversation.ts", "src/lib/reply-speaker.ts", "src/components/VoiceControls.tsx"],
   },
   {
     id: "voice-fallback", title: "语音模型没连上", given: "speech-model-unavailable", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-fallback-notice",
@@ -232,7 +237,11 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "updated", title: "已更新到新版本", given: "just-updated", enter: [], shows: "updated-notice",
-    use: "The first start of a new version. `updated-notice-open` opens its release page.", code: ["src/components/UpdatedNotice.tsx"],
+    use: "The first start of a new version. `updated-notice-open` opens `changelog-sheet`.", code: ["src/components/UpdatedNotice.tsx"],
+  },
+  {
+    id: "changelog", title: "更新内容", given: "just-updated", enter: [{ press: "updated-notice-open" }], shows: "changelog-sheet",
+    use: "In-app release notes sheet with the update channel badge, notes list, and a dynamic GitHub Releases link.", code: ["src/components/UpdatedNotice.tsx", "src/lib/app-update.ts"],
   },
   {
     id: "machine-asks-to-join", title: "有电脑请求加入", given: "another-computer-asks-to-join", enter: [], shows: "machine-enrollment-sheet",
@@ -283,6 +292,10 @@ export const FEATURES: readonly Feature[] = [
     use: "A window of its own. `settings-global-search` filters the pages.", code: ["src/components/SettingsWindow.tsx", "src/ui/settings-parts.tsx"],
   },
   settings("general", "通用", "check-update-btn", "Server and account, run tasks on this computer, updates, appearance, notifications, keep awake.", ["src/components/SettingsWindow.tsx"], ["awake-mode-picker"]),
+  {
+    id: "settings-update", title: "应用更新", after: "settings-general", window: "settings", enter: [{ press: "check-update-btn" }], shows: "settings-update-popover",
+    use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/components/SettingsWindow.tsx", "src/lib/app-update.ts"],
+  },
   {
     id: "switch-server", title: "切换服务器", after: "settings-general", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/components/SettingsWindow.tsx", "src/components/SignInForm.tsx"],

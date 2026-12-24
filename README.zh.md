@@ -1,28 +1,23 @@
 <div align="center">
-  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
-  <h1>Cairn</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
+  </picture>
 
-  <p><b>一个桌面工作台，调度你自己的电脑和订阅里的所有编程 Agent。</b></p>
-  <p>Apache-2.0 开源 · 复利记忆 · 独立 git worktree · 不可逆操作必问你拍板</p>
+  <p>开源的个人编程 Agent 工作台。</p>
 
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>下载桌面版</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
-    <a href="https://github.com/cairn-workspace/cairn/discussions">讨论区</a> ·
     <a href="./README.md">English</a> | <b>简体中文</b>
   </p>
 
-  <p>
-    <a href="https://github.com/cairn-workspace/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cairn-workspace/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
-    <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square"></a>
-    <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-self--hosted-173a2f?style=flat-square">
-  </p>
+  <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-zh-dark.webp">
-    <img alt="Cairn macOS 桌面应用界面：Coordinator 对话、并行任务与右侧详情抽屉" src="docs/assets/readme/hero-zh-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
+    <img alt="Cairn 原生 macOS 桌面端：Coordinator 对话、并行任务与右侧面板" src="docs/assets/readme/hero-light.webp" width="100%">
   </picture>
 </div>
 
@@ -63,15 +58,49 @@ Cairn 让你把已有的电脑（Mac、Windows 或 Linux 服务器）和已有�
 
 ## 快速开始
 
-### 桌面客户端（推荐）
+### 让 Agent 帮你安装（最快）
+
+把下面这句话直接发给 Claude Code、Codex、Cursor 或 Antigravity：
+
+```text
+请帮我在这台电脑上安装 Cairn（如需可先检查脚本内容）：
+- macOS：运行 https://cairne.org/install.sh，装完后打开 Cairn.app 并确认启动正常。
+- Windows（PowerShell）：运行 https://cairne.org/install.ps1，装完后从开始菜单启动 Cairn.exe 并确认打开正常。
+```
+
+### 一行命令安装
+
+**macOS（免「无法验证开发者」弹窗）：**
+
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
+
+脚本会自动读取 `latest.json` 下载最新 macOS 预览包、校验 SHA-256、安装 `Cairn.app` 到 `/Applications`、清除隔离标记（`xattr -cr`）并按需做本地 ad-hoc 签名，装完可直接双击打开。
+
+**macOS（Homebrew Tap，每 6 小时自动与 `nsh-preview` 同步）：**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows（PowerShell 5.1+ / 7+）：**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+脚本会自动读取 `latest.json`、校验 `windows-x86_64` 压缩包的 SHA-256、解压到 `%LOCALAPPDATA%\Cairn`、创建开始菜单快捷方式（加 `-CreateDesktopShortcut` 可同时创建桌面快捷方式），并打印启动指引。
+
+### 直接下载安装包（DMG / Windows ZIP）
 
 从 [GitHub Releases (`nsh-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) 下载最新预览版：
 
 | 平台 | 安装包 | 说明 |
 |---|---|---|
-| **macOS（Apple Silicon）** | `Cairn-<version>-darwin-arm64.dmg` | 内置服务端、Runner 与本机自动登录。暂未公证，首次打开若被拦下，前往 **系统设置 → 隐私与安全性 → 仍要打开**。 |
+| **macOS（Apple Silicon / Intel）** | `Cairn-<version>-darwin-{arm64,x64}.dmg` | 内置服务端、Runner 与本机自动登录。暂未公证，若首次打开被拦截，可执行 `xattr -cr /Applications/Cairn.app` 或前往 **系统设置 → 隐私与安全性 → 仍要打开**。 |
 | **Windows（x64）** | `Cairn-<version>-windows-x86_64.zip` | 解压后运行 Cairn。内置服务端、Runner 与本机自动登录，支持原地自动更新。 |
-| **Linux / Intel Mac** | [从源码或 Docker 自托管](#自托管服务端与多机-runner) | 需要 Node.js 24、pnpm 与 Git。 |
+| **Linux** | [从源码或 Docker 自托管](#自托管服务端与多机-runner) | 用 Docker 或 Node.js 24、pnpm 与 Git 部署。 |
 
 内置 Runner 自带 **pi**，用 ChatGPT 订阅或 API key 无需另装 pi / Codex CLI；Claude Code、Devin 等运行时可在 **设置 → 模型** 中按需接入。
 
@@ -168,7 +197,6 @@ cairn-runner start --server http://127.0.0.1:8787
 
 ## 社区
 
-- 提问与展示：[GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions)
 - 缺陷反馈与需求：[GitHub Issues](https://github.com/cairn-workspace/cairn/issues)
 - 安全漏洞：请遵循 [SECURITY.md](./SECURITY.md)（勿在公开 Issue 提交）
 

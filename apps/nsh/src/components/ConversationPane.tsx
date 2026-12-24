@@ -74,7 +74,6 @@ import {
   stopActiveRun,
   submitMessage,
   viewKeyOf,
-  withdraw,
 } from "../store/app-store";
 import { EarlierButton } from "../ui/earlier-button";
 import { createFollow } from "../ui/follow-latest";
@@ -279,6 +278,11 @@ export function ConversationPane() {
     send: submitMessage,
     stop: stopActiveRun,
     said: computed(() => wordsSent(allMessages().filter((m) => m.role === "user").map((m) => extractMessageText(m.content)))),
+    reply: () => {
+      const last = visibleMessages().at(-1);
+      const text = last?.role === "assistant" ? extractMessageText(visibleReply(last.content)).trim() : "";
+      return last && text ? { id: last.id, text } : null;
+    },
     question,
     roomy: starting,
     onSend: () => {
@@ -442,9 +446,6 @@ export function ConversationPane() {
             id: message.id,
             text,
             sendNow: () => sendNow(message.id),
-            withdraw: async () => {
-              if (await withdraw(message.id)) desk.takeBack(text);
-            },
           };
         })}
       />

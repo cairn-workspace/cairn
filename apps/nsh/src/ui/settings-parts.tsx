@@ -3,11 +3,12 @@ import { animateLayout } from "../lib/animate-layout";
 import { Button, Input, Switch } from "nsh/base";
 import { Icon } from "./icons";
 import { Spinner } from "./loading";
-import { KeyGlyph } from "./key-cap";
+import { KeyCaps } from "./key-cap";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
 import { footMask } from "./scroll-edge";
+import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
@@ -121,7 +122,7 @@ function DrawnSwitch(props: ToggleProps) {
           transform: `translateX(${props.checked ? 11 : 0}px)`,
           transitionProperty: "transform",
           transitionDuration: reduceMotion() ? "0ms" : "160ms",
-          boxShadow: "0 1px 2px #00000033",
+          boxShadow: SWITCH_THUMB_SHADOW,
         }}
       />
     </Switch>
@@ -171,7 +172,7 @@ export function SheetButton(props: {
       disabled={props.disabled || props.busy}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`h-[30px] flex-row items-center gap-2 rounded-full ${props.keys ? "pl-3.5 pr-1" : "px-3.5"} ${
+      class={`h-[30px] flex-row items-center gap-2 rounded-full ${props.keys ? "pl-3.5 pr-[5px]" : "px-3.5"} ${
         live()
           ? `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`
           : props.disabled
@@ -183,16 +184,11 @@ export function SheetButton(props: {
         {props.label}
       </Text>
       <If when={props.keys}>
-        <View class={`h-[22px] min-w-[34px] items-center justify-center rounded-full px-2 ${live() ? "bg-white/20" : "border border-line-strong"}`}>
-          <If when={props.busy}>
-            <Spinner size={12} tone="primary-foreground" />
+        {(keys) => (
+          <If when={!props.busy} else={<View class="h-5 w-5 items-center justify-center"><Spinner size={12} tone="primary-foreground" /></View>}>
+            <KeyCaps keys={keys()} tone={live() ? "primary-fg" : "muted"} />
           </If>
-          <If when={!props.busy}>
-            <View class="flex-row items-center gap-0.5">
-              <Each of={props.keys ?? []} key={(k) => k}>{(k) => <KeyGlyph label={k()} tone={live() ? "primary-fg" : "muted"} />}</Each>
-            </View>
-          </If>
-        </View>
+        )}
       </If>
     </Button>
   );

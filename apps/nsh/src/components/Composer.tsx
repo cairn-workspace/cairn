@@ -5,14 +5,14 @@ import { attachmentsOf, uploadPastedFiles } from "../store/app-store";
 import { dimmedBehind } from "../ui/app-focus";
 import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { Icon, SendArrow } from "../ui/icons";
+import { ComposerMark, Icon } from "../ui/icons";
 import { Reveal } from "../ui/reveal";
 import { FILL } from "../ui/surface-tokens";
 import type { ComposerDesk, Quote } from "./ComposerDesk";
 import { ComposerPlusMenu } from "./ConversationMenus";
 import { PendingAttachments } from "./MessageAttachments";
 import { QuestionActions, QuestionPanel } from "./QuestionPanel";
-import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
+import { TalkButton, TalkControls, UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 
 const EDGE = { left: 6, right: 4 };
 const PLUS_PX = 34;
@@ -32,7 +32,7 @@ function SendButton(props: { testID: string; enabled: boolean; busy: boolean; on
       }`}
     >
       <View class={props.enabled ? "" : "opacity-60"}>
-        <SendArrow tone={props.enabled ? "primary-fg" : "muted"} />
+        <ComposerMark name="send" tone={props.enabled ? "primary-fg" : "muted"} />
       </View>
     </Button>
   );
@@ -83,19 +83,22 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
   const id = (name: string) => `${desk.prefix}composer-${name}`;
   const barWidth = signal(0);
   const trailingWidth = signal(0);
-  const voiceBar = signal(false);
+  const voiceBar = signal<"dictation" | "talk" | null>(null);
   let bar: ViewRef | undefined;
   effect(() => {
-    if (desk.voice.active()) voiceBar.set(true);
+    if (desk.talk.active()) voiceBar.set("talk");
+    else if (desk.voice.active()) voiceBar.set("dictation");
   });
   effect(() => {
     if (barWidth() === 0 || trailingWidth() === 0) return;
     desk.slot.set(Math.floor(barWidth() - EDGE.left - EDGE.right - PLUS_PX - TEXT_GAP.left - TEXT_GAP.right - trailingWidth()));
   });
   const pill = () => desk.shape() === "pill";
+  const canTalk = () => !desk.question() && !desk.running() && !desk.canSend() && desk.voice.available();
   const look = () => (pill() ? PILL : BOX);
   const placeholder = () => {
     if (desk.voice.active()) return "请说话…";
+    if (desk.talk.active()) return "";
     const session = desk.question();
     if (!session) return props.placeholder;
     return session.card.questions[session.step()]!.options.length > 0 ? "输入你的回答，或选上面一项…" : "输入你的回答…";
@@ -148,7 +151,7 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
           }}
         />
         <View class={dimmedBehind()} style={{ marginTop: look().rowTop, pointerEvents: "box-none" }}>
-          <UnderVoice voice={desk.voice}>
+          <UnderVoice covered={desk.voice.active() || desk.talk.active()}>
             <ComposerPlusMenu desk={desk} popupWidth={barWidth()} composer={() => bar} />
             <View class="flex-1" style={{ pointerEvents: "none" }} />
             <View class="min-w-0 shrink flex-row items-center gap-0.5" onLayout={(e) => trailingWidth.set(Math.ceil(e.bounds.size.width))}>
@@ -160,7 +163,10 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
               <If when={!desk.question() && desk.running() && !desk.canSend()}>
                 <StopButton testID={id("stop-btn")} onPress={() => void desk.stop()} />
               </If>
-              <If when={!desk.question() && (!desk.running() || desk.canSend())}>
+              <If when={canTalk()}>
+                <TalkButton testID={id("talk-btn")} onPress={desk.talk.start} />
+              </If>
+              <If when={!desk.question() && !canTalk() && (!desk.running() || desk.canSend())}>
                 <SendButton
                   testID={id("send-btn")}
                   enabled={desk.canSend()}
@@ -170,11 +176,14 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
               </If>
             </View>
           </UnderVoice>
-          <If when={voiceBar()}>
+          <If when={voiceBar() === "talk"}>
+            <TalkControls talk={desk.talk} voice={desk.voice} heardWords={desk.text().trim().length > 0} onClosed={() => voiceBar.set(null)} />
+          </If>
+          <If when={voiceBar() === "dictation"}>
             <VoiceControls
               voice={desk.voice}
               onSend={() => desk.voice.finishAndSend(() => void desk.sendDraft("interrupt"))}
-              onClosed={() => voiceBar.set(false)}
+              onClosed={() => voiceBar.set(null)}
             />
           </If>
         </View>
