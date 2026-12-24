@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   connectWithP2pFallback,
   DEFAULT_P2P_FALLBACK_BUDGET_MS,
@@ -23,6 +23,10 @@ const BASE_CONFIG = {
 };
 
 describe('P2P UDP hole-punching and 443 E2EE relay fallback', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('registers p2p_udp in transport priority ahead of ssh and relay', () => {
     expect(hostTransportKindSchema.parse('p2p_udp')).toBe('p2p_udp');
     expect(TRANSPORT_PRIORITY_ORDER.lan).toBeLessThan(TRANSPORT_PRIORITY_ORDER.tailnet);
@@ -61,16 +65,20 @@ describe('P2P UDP hole-punching and 443 E2EE relay fallback', () => {
       BASE_CONFIG,
       {
         probeDirectP2p: async () => {
-          await new Promise((r) => setTimeout(r, 20));
+          await Promise.resolve();
           return { ok: true, latencyMs: 18, remoteAddr: '203.0.113.10:51820' };
         },
-        probeRelay443: async (_url, signal) => {
-          signal.addEventListener('abort', () => {
-            relayAborted = true;
-          });
-          await new Promise((r) => setTimeout(r, 120));
-          return { ok: true, latencyMs: 95 };
-        },
+        probeRelay443: (_url, signal) =>
+          new Promise((resolve) => {
+            signal.addEventListener(
+              'abort',
+              () => {
+                relayAborted = true;
+                resolve({ ok: false, error: 'aborted' });
+              },
+              { once: true },
+            );
+          }),
       },
       { fallbackBudgetMs: 300, totalTimeoutMs: 800 },
     );
@@ -85,27 +93,27 @@ describe('P2P UDP hole-punching and 443 E2EE relay fallback', () => {
   });
 
   it('falls back to 443 WSS E2EE relay in under 1 second when UDP hole-punch stalls', async () => {
+    vi.useFakeTimers();
     const started = Date.now();
-    const result = await connectWithP2pFallback(
+    const pending = connectWithP2pFallback(
       BASE_CONFIG,
       {
-        probeDirectP2p: async (_cfg, signal) => {
-          await new Promise((resolve) => {
-            const t = setTimeout(resolve, 2500);
-            signal.addEventListener('abort', () => {
-              clearTimeout(t);
-              resolve(undefined);
-            });
-          });
-          return { ok: false, error: 'aborted' };
-        },
-        probeRelay443: async () => {
-          await new Promise((r) => setTimeout(r, 30));
-          return { ok: true, latencyMs: 28 };
-        },
+        probeDirectP2p: (_cfg, signal) =>
+          new Promise((resolve) => {
+            signal.addEventListener(
+              'abort',
+              () => {
+                resolve({ ok: false, error: 'aborted' });
+              },
+              { once: true },
+            );
+          }),
+        probeRelay443: async () => ({ ok: true, latencyMs: 28 }),
       },
       { fallbackBudgetMs: 120, totalTimeoutMs: 800 },
     );
+    await vi.advanceTimersByTimeAsync(120);
+    const result = await pending;
     const elapsed = Date.now() - started;
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -146,7 +154,7 @@ describe('P2P UDP hole-punching and 443 E2EE relay fallback', () => {
           throw new Error('EPERM: UDP port blocked');
         },
         probeRelay443: async () => {
-          await new Promise((r) => setTimeout(r, 15));
+          await Promise.resolve();
           return { ok: true, latencyMs: 15 };
         },
       },
