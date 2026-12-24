@@ -119,7 +119,7 @@ const sources = computed<Source[]>(() => {
 
 type Route = { provider: string; modelId: string; level: string | null };
 
-function DefaultModel() {
+function DefaultModel(props: { onAddProvider: () => void }) {
   const pickerOpen = signal(false);
   const pending = signal<Route | null>(null);
   const settings = () => bootstrapData()?.routingSettings;
@@ -193,8 +193,7 @@ function DefaultModel() {
             align="end"
             zoom={1}
             offset={8}
-            popoverTestID="default-model-picker"
-            triggerTestID="route-model"
+            popoverTestID="default-model-picker" triggerTestID="route-model" emptyLabel="接入模型" onSetupModel={props.onAddProvider}
             onChooseModel={(m) => {
               void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
             }}
@@ -712,7 +711,7 @@ export function ModelsSection() {
 
   return (
     <View class="gap-5">
-      <DefaultModel />
+      <DefaultModel onAddProvider={() => adding.set(true)} />
       <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">账号与模型</Text>
