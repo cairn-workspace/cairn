@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  MOBILE_KEY_ROW_KEYS,
   clampZoomScale,
   classifyTouchGesture,
   computeMobileScreenLayout,
   computePinchZoomTransform,
   computeTerminalMobileFontSize,
+  MOBILE_KEY_ROW_KEYS,
   resolveMobileKeySequence,
   screenPointToCanvasPoint,
 } from '../../apps/nsh/src/lib/mobile-computer-input.ts';
