@@ -148,7 +148,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
 
   const maybeAutoProvisionLinuxCua = (): void => {
     if (
-      platform !== 'linux' ||
+      (platform !== 'linux' && platform !== 'win32') ||
       !autoInstallLinuxCua ||
       controllerClosed ||
       installPhase !== 'idle' ||
@@ -156,7 +156,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     ) {
       return;
     }
-    if (!hasLinuxDisplay(env, linuxStreamDeps())) return;
+    if (platform === 'linux' && !hasLinuxDisplay(env, linuxStreamDeps())) return;
     if (resolveBinary() !== null) return;
     const release =
       options.releaseOverride !== undefined
