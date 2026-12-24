@@ -475,6 +475,10 @@ describe('host switch state machine', () => {
     const tokenStore = createAtomicFileTokenStore(join(dir, 'tokens.json'));
     let probeCalls = 0;
     const timeline: string[] = [];
+    let notifyFirstProbeStarted!: () => void;
+    const firstProbeStarted = new Promise<void>((resolve) => {
+      notifyFirstProbeStarted = resolve;
+    });
     let releaseFirstProbe!: () => void;
     const firstProbeGate = new Promise<void>((resolve) => {
       releaseFirstProbe = resolve;
@@ -487,6 +491,7 @@ describe('host switch state machine', () => {
         probeCalls += 1;
         timeline.push(`probe-start:${origin}`);
         if (origin === 'https://first.example.com') {
+          notifyFirstProbeStarted();
           await firstProbeGate;
         }
         timeline.push(`probe-end:${origin}`);
@@ -510,7 +515,7 @@ describe('host switch state machine', () => {
     if (!first.ok || !second.ok) return;
 
     const p1 = controller.switchTo(first.host.id);
-    await new Promise((r) => setTimeout(r, 10));
+    await firstProbeStarted;
 
     const duplicate = await controller.switchTo(first.host.id);
     expect(duplicate.ok).toBe(true);
