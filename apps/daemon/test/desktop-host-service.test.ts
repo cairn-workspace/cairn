@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -172,6 +180,36 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     const tray = await reqJson('GET', '/host/tray');
     expect(tray.status).toBe(200);
     expect(tray.json.activeHostId).toBe(remoteId);
+  });
+
+  test('says which computer the Runner it started enrolled as, here and for a remote server', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-dh-self-'));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const serverEntry = join(dir, 'server.mjs');
+    writeFileSync(
+      serverEntry,
+      `import { createServer } from 'node:http';
+createServer((_req, res) => res.end('{}')).listen(Number(process.env.PORT), '127.0.0.1');`,
+    );
+    mkdirSync(join(dir, 'remote-runner'));
+    writeFileSync(join(dir, 'machine.json'), JSON.stringify({ machineId: 'm-here' }));
+    writeFileSync(
+      join(dir, 'remote-runner', 'machine.json'),
+      JSON.stringify({ machineId: 'm-there' }),
+    );
+    const paths = resolveDesktopHostPaths({
+      env: { CAIRN_DESKTOP_DATA_DIR: dir },
+      serverEntry,
+      runnerEntry: join(dir, 'no-runner.mjs'),
+    });
+    const host = createDesktopHostController({ paths, localOnly: true });
+    cleanups.push(() => host.close());
+
+    expect(host.trayState().machineId).toBe(null);
+    await host.bootActive();
+    expect(host.trayState().machineId).toBe('m-here');
+    await host.runForRemote('https://cairn.example.test', 'token');
+    expect(host.trayState().machineId).toBe('m-there');
   });
 
   test('preserves legacy Tauri hosts and tokens and no longer serves the retired updater routes (#6064, #6192)', async () => {

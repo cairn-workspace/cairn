@@ -1,9 +1,9 @@
 import { phrase } from "../../lib/phrase";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
-import { fetchSelfMachineId, switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
+import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, selfMachineId, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 import { updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
@@ -303,16 +303,6 @@ export function toggleTrayPopover(
     return;
   }
   openTrayPopover(bounds);
-}
-
-export async function refreshSelfMachineId(teamId: string) {
-  const host = hostConfig();
-  if (!host) return;
-  try {
-    const id = await fetchSelfMachineId(host, teamId);
-    if (bootstrapData()?.teamId === teamId) selfMachineId.set(id);
-  } catch {
-  }
 }
 
 export async function toggleMachineAcceptDispatch(machineId: string) {

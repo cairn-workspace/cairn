@@ -1611,7 +1611,6 @@ test("menu bar popover shows providers, machines and accounts with Runner, awake
     height: 820,
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
-      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
       "GET *api/bootstrap": { status: 200, body: boot },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "PATCH *api/machines/*": (req) => {
@@ -1678,7 +1677,6 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
     storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
-      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
       "GET *api/bootstrap": { status: 200, body: boot },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/remote/tailscale": { status: 200, body: { state: "ready", url: "https://mac-mini.tail-demo.ts.net", consentUrl: null } },
@@ -1753,7 +1751,6 @@ test("add-machine sheet hides loopback install commands and routes to remote set
     storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
-      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
       "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
       "GET *api/remote/tailscale": { status: 200, body: { state: "off", url: null, consentUrl: null } },
       "GET *api/remote/routes": { status: 200, body: { environmentId: "env-1", routes: [{ kind: "lan", url: "http://127.0.0.1:4310" }] } },
