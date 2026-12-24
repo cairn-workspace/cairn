@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { allocateStackPorts } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
+import { allocateStackPort } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
 import * as heavySlots from './heavy-slots.mjs';
 import {
   acquireSlot,
@@ -27,7 +27,6 @@ import {
   cpuUsagePercent,
   cpuUtilizationPercent,
   defaultSlotCount,
-  foreignPortHolderReport,
   LIVE_STACK_POOL,
   probeAnswers,
   probePath,
@@ -357,13 +356,11 @@ test('CI takes a slot unless it sets the bypass flag', async () => {
   }
 });
 
-test('each slot owns its own e2e port and build directory', () => {
+test('each slot owns its own port', () => {
   const one = slotResources(1, {});
   const two = slotResources(2, {});
   assert.equal(one.port, 8398);
   assert.notEqual(one.port, two.port);
-  assert.notEqual(one.distDir, two.distDir);
-  assert.match(one.distDir, /cairn-heavy-slot-1/);
   assert.equal(slotResources(2, { E2E_AFFECTED_PORT: '9000' }).port, 9000 + (two.port - one.port));
   assert.equal(slotResources(1, { E2E_PORT: '7777', E2E_AFFECTED_PORT: '9000' }).port, 7777);
   assert.equal(slotResources(2, { E2E_PORT: '7777' }).port, 7777 + (two.port - one.port));
@@ -384,60 +381,6 @@ test('slotPortHolder names the pid, cwd and command of whatever listens on the p
   } finally {
     cleanup();
   }
-});
-
-test('foreignPortHolderReport accepts a free port and a holder from the same checkout', () => {
-  const toplevel = '/repo/.claude/worktrees/mine';
-  assert.equal(foreignPortHolderReport({ port: 8399, toplevel, holderOf: () => null }), null);
-  assert.equal(
-    foreignPortHolderReport({
-      port: 8399,
-      toplevel,
-      holderOf: () => ({ pid: 7, cwd: `${toplevel}/apps/web`, command: 'node vite preview' }),
-      toplevelOf: () => toplevel,
-    }),
-    null,
-  );
-});
-
-test('foreignPortHolderReport names the pid, cwd and command of a holder from another checkout', () => {
-  const report = foreignPortHolderReport({
-    port: 8398,
-    toplevel: '/repo/.claude/worktrees/mine',
-    holderOf: () => ({
-      pid: 4242,
-      cwd: '/repo/.claude/worktrees/nice-faraday-984028/apps/web',
-      command: 'node vite preview --port 8398',
-    }),
-    toplevelOf: () => '/repo/.claude/worktrees/nice-faraday-984028',
-  });
-  assert.match(report, /port 8398/);
-  assert.match(report, /pid 4242/);
-  assert.match(report, /cwd \/repo\/\.claude\/worktrees\/nice-faraday-984028\/apps\/web/);
-  assert.match(report, /command node vite preview --port 8398/);
-});
-
-test('foreignPortHolderReport rejects a holder whose checkout cannot be resolved', () => {
-  const unknownCwd = foreignPortHolderReport({
-    port: 8399,
-    toplevel: '/repo',
-    holderOf: () => ({ pid: 9, cwd: undefined, command: undefined }),
-  });
-  assert.match(unknownCwd, /pid 9, cwd unknown/);
-  const outsideGit = foreignPortHolderReport({
-    port: 8399,
-    toplevel: '/repo',
-    holderOf: () => ({ pid: 9, cwd: '/tmp', command: 'python3 -m http.server' }),
-    toplevelOf: () => undefined,
-  });
-  assert.match(outsideGit, /not a git checkout/);
-  const neitherInGit = foreignPortHolderReport({
-    port: 8399,
-    toplevel: undefined,
-    holderOf: () => ({ pid: 9, cwd: '/tmp', command: 'python3 -m http.server' }),
-    toplevelOf: () => undefined,
-  });
-  assert.match(neitherInGit, /not a git checkout/);
 });
 
 test('waiters see their queue position and are served first-come first-served', async () => {
@@ -949,7 +892,6 @@ test('a run over a few named test files is light and never waits behind heavy wo
   for (const argv of [
     vitest,
     [...vitest, '--project', 'web'],
-    ['node', '/repo/node_modules/@playwright/test/cli.js', 'test', 'apps/web/e2e/one.spec.ts'],
     [...vitest, 'a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts', 'e.test.ts'],
   ])
     assert.equal(lightTestRun(argv), null, argv.join(' '));
@@ -1207,7 +1149,6 @@ function fakeStackRepo(dir, name) {
   mkdirSync(skill, { recursive: true });
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(root, 'apps', 'server'), { recursive: true });
-  mkdirSync(join(root, 'apps', 'web', 'node_modules', 'vite', 'bin'), { recursive: true });
   symlinkSync(resolve('scripts'), join(root, 'scripts'));
   copyFileSync(launchScript, join(skill, 'launch.mjs'));
   copyFileSync(
@@ -1219,7 +1160,6 @@ function fakeStackRepo(dir, name) {
     join(skill, 'hc-terminal-reaper.mjs'),
   );
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
-  writeFileSync(join(root, 'apps', 'web', 'package.json'), '{}\n');
   writeFileSync(
     join(bin, 'pnpm'),
     `#!/usr/bin/env node
@@ -1239,20 +1179,6 @@ server.listen(Number(process.env.PORT), '127.0.0.1', () => {
 `,
     { mode: 0o755 },
   );
-  writeFileSync(
-    join(root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'),
-    `const http = require('node:http');
-const args = process.argv.slice(2);
-const port = Number(args[args.indexOf('--port') + 1]);
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<html></html>');
-  })
-  .listen(port, '127.0.0.1');
-`,
-  );
-  chmodSync(join(root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'), 0o755);
   return {
     root,
     bin,
@@ -1303,7 +1229,6 @@ test('a verify stack launch queues for the shared live-stack slot, refuses a por
       env: stackEnv(env, repo, {
         CAIRN_LIVE_STACK_SLOTS: '1',
         VERIFY_PORT: '8791',
-        VERIFY_WEB_PORT: '5273',
       }),
     });
     assert.equal(await pinned.exited, 1, pinned.out + pinned.err);
@@ -1357,13 +1282,10 @@ second.release();
   }
 });
 
-test('LIVE_STACK_POOL scales with defaultSlotCount and every launch allocates two distinct free ports', async () => {
+test('LIVE_STACK_POOL scales with defaultSlotCount and every launch allocates its own free port', async () => {
   assert.equal(LIVE_STACK_POOL.defaultCount, defaultSlotCount());
-  const first = await allocateStackPorts();
-  const second = await allocateStackPorts();
-  assert.notEqual(first.serverPort, first.webPort);
-  assert.notEqual(second.serverPort, second.webPort);
-  assert.notDeepEqual(first, second);
+  const [first, second] = await Promise.all([allocateStackPort(), allocateStackPort()]);
+  assert.notEqual(first, second);
 });
 
 test('two verify stacks from two worktrees get different free ports, prevent RUN_DIR races, and clean ports.json on crash', async () => {
@@ -1382,7 +1304,6 @@ test('two verify stacks from two worktrees get different free ports, prevent RUN
       recordOf(second.runDir),
     ]);
     assert.notEqual(firstRecord.serverPort, secondRecord.serverPort);
-    assert.notEqual(firstRecord.webPort, secondRecord.webPort);
     assert.notEqual(firstRecord.stackId, secondRecord.stackId);
     assert.equal(firstRecord.teamId, 'team-heavy');
     assert.equal(secondRecord.teamId, 'team-heavy');
@@ -1428,7 +1349,7 @@ test('launch bounds default idle and max lifetimes, waitReady timeout, and clear
   assert.match(source, /VERIFY_IDLE_TIMEOUT_MS \?\? '300000'/);
   assert.match(source, /VERIFY_MAX_AGE_MS \?\? '900000'/);
   assert.match(source, /waitReady\(`\$\{apiBase\}\/api\/user\/me`, 'server', 90_000\)/);
-  assert.match(source, /allocateStackPorts/);
+  assert.match(source, /allocateStackPort/);
   assert.match(source, /rmSync\(portsFile, \{ force: true \}\)/);
   const sweepSource = readFileSync(
     resolve('.agents/skills/verify-cairn/scripts/drive-1136-stale-sweep.mjs'),
@@ -1672,7 +1593,7 @@ setTimeout(() => process.exit(0), 10_000);
   }
 });
 
-test('isSpillableCommand broadens spill to pnpm/vite build, node --test, slice-check, and single-spec playwright', () => {
+test('isSpillableCommand broadens spill to pnpm/vite build, node --test and slice-check', () => {
   const { dir, cleanup } = sandbox(1);
   try {
     const wt = join(dir, '.claude', 'worktrees', 's191-test');
@@ -1697,19 +1618,6 @@ test('isSpillableCommand broadens spill to pnpm/vite build, node --test, slice-c
         wt,
       ),
       true,
-    );
-    assert.equal(
-      heavySlots.isSpillableCommand(
-        ['playwright', 'test', 'apps/web/e2e/threads.spec.ts'],
-        env,
-        wt,
-      ),
-      true,
-    );
-    assert.equal(heavySlots.isSpillableCommand(['playwright', 'test'], env, wt), false);
-    assert.equal(
-      heavySlots.isSpillableCommand(['node', 'scripts/testing/e2e-affected.mjs'], env, wt),
-      false,
     );
   } finally {
     cleanup();

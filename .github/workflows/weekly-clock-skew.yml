@@ -1,0 +1,52 @@
+name: Weekly Clock-Skew Test
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Comma-separated positive day offsets (default: 30,365)'
+        required: false
+        default: '30,365'
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  clock-skew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        days: [30, 365]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run unit tests with +${{ matrix.days }}d clock skew
+        env:
+          CAIRN_LOCAL_HEAVY: '1'
+        run: node scripts/testing/run-clock-skew.mjs --days ${{ matrix.days }} -- pnpm test
+      - name: Open or update tracking issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SKEW_DAYS: ${{ matrix.days }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="[test-governance] Weekly clock-skew check (+${SKEW_DAYS}d) failed"
+          EXISTING=$(gh issue list --state open --search "in:title \"${TITLE}\"" --json number --jq '.[0].number // empty')
+          BODY="The scheduled clock-skew test run failed with \`+${SKEW_DAYS}d\` clock offset.\n\n- Workflow run: ${RUN_URL}\n- Commit: \`${GITHUB_SHA}\`\n- Refs #6504\n\nThis usually indicates a test hardcoded a wall-clock timestamp or expiration date instead of computing dates relative to \`Date.now()\`."
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$(printf '%b' "$BODY")"
+          else
+            gh issue create --title "$TITLE" --body "$(printf '%b' "$BODY")"
+          fi

@@ -23,6 +23,7 @@ export const TOOL_NAMES = Object.freeze({
   secrets: 'secrets',
   mcpServers: 'mcp_servers',
   docs: 'docs',
+  cairnDocsSearch: 'cairn_docs_search',
   usage: 'usage',
   issues: 'issues',
   pullRequests: 'pull_requests',

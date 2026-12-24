@@ -16,6 +16,9 @@ import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
   'GET /api/instance',
+  'GET /api/teams/{id}/voice/status',
+  'POST /api/teams/{id}/voice/speak',
+  'POST /api/teams/{id}/voice/spoken-summary',
   'POST /api/teams',
   'POST /api/teams/{id}/skills/prune',
   'POST /api/teams/{id}/skills/reflexion',
@@ -37,6 +40,7 @@ const INFERRED_ROUTES = [
   'GET /api/oar/sessions/{id}/records',
   'GET /api/oar/sessions/{id}/records/{globalSeq}',
   'POST /api/oar/sessions/{id}/input',
+  'DELETE /api/oar/sessions/{id}/input/{clientMessageId}',
   'PUT /api/oar/sessions/{id}/account',
   'POST /api/oar/worker-sessions',
   'GET /api/local-api',

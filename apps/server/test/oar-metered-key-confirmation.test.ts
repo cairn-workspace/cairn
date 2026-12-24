@@ -6,12 +6,10 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   actionProposal,
   chiefMessage,
-  machine as machineTable,
   provider,
   routingRule,
   session as sessionTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
@@ -21,7 +19,13 @@ import {
 } from '../src/services/oar/oar-worker-dispatch.js';
 import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-metered-key';
 const OAUTH_TOKEN = ['oauth', 'fixture', 'codex'].join('-');
@@ -35,20 +39,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function seedProviders(s: TestServer): void {

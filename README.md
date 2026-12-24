@@ -1,28 +1,23 @@
 <div align="center">
-  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
-  <h1>Cairn</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
+  </picture>
 
-  <p><b>One desktop workspace for all your coding agents — on your own machines and subscriptions.</b></p>
-  <p>Open-source (Apache-2.0) personal agent workspace with compounding memory, isolated git worktrees, and approval gates.</p>
+  <p>The open-source personal workspace for coding agents.</p>
 
   <p>
     <a href="https://cairne.org"><b>Website</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>Download</b></a> ·
     <a href="./docs/getting-started.md">Docs</a> ·
-    <a href="https://github.com/cairn-workspace/cairn/discussions">Discussions</a> ·
     <b>English</b> | <a href="./README.zh.md">简体中文</a>
   </p>
 
-  <p>
-    <a href="https://github.com/cairn-workspace/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cairn-workspace/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
-    <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square"></a>
-    <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-self--hosted-173a2f?style=flat-square">
-  </p>
+  <br>
 
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-en-dark.webp">
-    <img alt="Cairn desktop app showing Coordinator chat, active tasks, and the right-hand details drawer on macOS" src="docs/assets/readme/hero-en-light.webp" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.webp">
+    <img alt="Cairn native macOS desktop app showing Coordinator chat, active tasks, and the right-hand details panel" src="docs/assets/readme/hero-light.webp" width="100%">
   </picture>
 </div>
 
@@ -54,24 +49,51 @@ Cairn coordinates your coding agents across the hardware and AI subscriptions yo
 | **Correct twice** | Points to the saved rule and proposes adding a repository check (waits for your yes) |
 | **Run fails** | Injects the failure lesson into the retry context so the next attempt starts smarter |
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/work-en-dark.webp">
-    <img alt="A Cairn thread researching prior implementations, editing code in an isolated worktree, and running tests" src="docs/assets/readme/work-en-light.webp" width="380">
-  </picture>
-</p>
-
 ## Quick Start
 
-### Desktop App (Recommended)
+### Let Your Agent Install It (Fastest)
+
+Paste this into Claude Code, Codex, Cursor, or Antigravity:
+
+```text
+Install Cairn for me on this computer:
+- On macOS: run https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+- On Windows (PowerShell): run https://cairne.org/install.ps1 (inspect the script first if you want), then launch Cairn.exe from the Start Menu and confirm it opens.
+```
+
+### One-Line Terminal Install
+
+**macOS (no Gatekeeper prompt):**
+
+```sh
+curl -fsSL https://cairne.org/install.sh | sh
+```
+
+The script fetches the latest macOS preview build (`latest.json`), verifies its SHA-256 checksum, installs `Cairn.app` to `/Applications`, clears the quarantine flag (`xattr -cr`), applies a local ad-hoc signature when needed, and prints the launch command.
+
+**macOS (Homebrew Tap, auto-synced every 6h with `nsh-preview`):**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows (PowerShell 5.1+ / 7+):**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+The script fetches `latest.json`, verifies the SHA-256 checksum of `windows-x86_64`, extracts Cairn to `%LOCALAPPDATA%\Cairn`, creates a Start Menu shortcut (pass `-CreateDesktopShortcut` for a Desktop shortcut), and prints launch instructions.
+
+### Direct Download (DMG / Windows ZIP)
 
 Download the latest preview build from [GitHub Releases (`nsh-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview):
 
 | Platform | Package | Notes |
 |---|---|---|
-| **macOS (Apple Silicon)** | `Cairn-<version>-darwin-arm64.dmg` | Bundles server, Runner, and local sign-in. Not notarized yet — on first launch open **System Settings → Privacy & Security → Open Anyway**. |
+| **macOS (Apple Silicon / Intel)** | `Cairn-<version>-darwin-{arm64,x64}.dmg` | Bundles server, Runner, and local sign-in. Not notarized yet — run `xattr -cr /Applications/Cairn.app` or open **System Settings → Privacy & Security → Open Anyway** on first launch. |
 | **Windows (x64)** | `Cairn-<version>-windows-x86_64.zip` | Unzip and run Cairn. Bundles server, Runner, and local sign-in, with in-place auto-updates. |
-| **Linux / Intel Mac** | [Self-host from source or Docker](#self-host-server--extra-runners) | Run with Node.js 24, pnpm, and Git. |
+| **Linux** | [Self-host from source or Docker](#self-host-server--extra-runners) | Run with Docker or Node.js 24, pnpm, and Git. |
 
 The bundled Runner includes **pi**, so you can start with your ChatGPT subscription or an API key without installing pi or Codex CLI separately. Optional runtimes such as Claude Code and Devin can be linked inside **Settings → Model**.
 
@@ -168,7 +190,6 @@ Nothing, for now. All source code is **Apache-2.0** with no paid feature gating 
 
 ## Community
 
-- Questions & showcases: [GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions)
 - Bug reports & tasks: [GitHub Issues](https://github.com/cairn-workspace/cairn/issues)
 - Security disclosures: please follow [SECURITY.md](./SECURITY.md) (never open a public issue)
 

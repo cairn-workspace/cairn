@@ -99,8 +99,6 @@ function removeRecreatedTempDirs(): void {
   }
 }
 
-// The self-use eval (eval/self-use/run.ts) boots this stack from a plain Node process, where
-// vitest has no runner and registering a hook throws; it disposes its servers itself.
 if (process.env.VITEST !== undefined) {
   registerServerFileHooks({
     beforeEach: () => {
@@ -1061,4 +1059,22 @@ export function migrationsBefore(dir: string, tag: string): string {
     copyFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(prior, `${entry.tag}.sql`));
   }
   return prior;
+}
+
+export function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+export function machineHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+}
+
+export function ownerHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` };
 }

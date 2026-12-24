@@ -437,7 +437,11 @@ export function createPresenceController(options: {
       updater?.recordPresenceResult(true);
       if (presence.update?.targetVersion !== undefined && updater !== undefined) {
         void updater
-          .notifyUpdateAvailable(presence.update.targetVersion)
+          .notifyUpdateAvailable(presence.update.targetVersion, {
+            ...(presence.update.updatePolicy !== undefined
+              ? { updatePolicy: presence.update.updatePolicy }
+              : {}),
+          })
           .catch((error: unknown) => {
             options.logger.machine(`self-update offer failed: ${messageOf(error)}`);
           });

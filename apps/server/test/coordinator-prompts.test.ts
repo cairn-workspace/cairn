@@ -86,7 +86,6 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
         'use dispatch_task instead',
       );
     }
-    expect(describeTool('suggest_replies')).toMatch(/never before answering/);
     expect(describeTool('docs')).toMatch(/grant that repository to the Cairn GitHub App/);
     expect(describeTool('show_diff')).toMatch(/not call it just to deliver a file/);
     expect(describeTool('read_attachment')).toMatch(/on its own separate line/);

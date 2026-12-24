@@ -115,7 +115,14 @@ describe('auth, rate-limit, and provider constants', () => {
   });
 
   it('exports PROVIDER_SOLD_BY and handles arbitrary strings in accountVendorSignsInOncePerRunner', () => {
-    expect(PROVIDER_SOLD_BY).toEqual({ 'opencode-go': 'opencode' });
+    expect(PROVIDER_SOLD_BY).toEqual({
+      'opencode-go': 'opencode',
+      'kimi-coding': 'kimi',
+      'qwen-token-plan': 'qwen',
+      'qwen-token-plan-cn': 'qwen',
+      'qwen-token-plan-individual': 'qwen',
+      'z-ai-coding-cn': 'z-ai',
+    });
     expect(accountVendorSignsInOncePerRunner('codebuddy')).toBe(true);
     expect(accountVendorSignsInOncePerRunner('doubao')).toBe(true);
     expect(accountVendorSignsInOncePerRunner('claude')).toBe(false);

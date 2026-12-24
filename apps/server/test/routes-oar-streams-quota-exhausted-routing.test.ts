@@ -24,7 +24,7 @@ import {
   sweepQuotaWaitSteps,
 } from '../src/services/providers/quota-wait.js';
 import { dispatchOarWorkerSession } from '../src/services/tasks/queued-send.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const OWNER_TOKEN = 'owner-token-quota-exhausted-routing';
@@ -111,10 +111,6 @@ function insertGithubProject(s: TestServer, name = 'cairn'): string {
     })
     .run();
   return id;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function ownerHeaders() {

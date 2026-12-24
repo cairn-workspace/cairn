@@ -14,7 +14,6 @@ import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { selectSpecs } from './e2e-affected-select.mjs';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
 const repo = resolve('.');
@@ -31,7 +30,6 @@ function pinSingleSlot(file) {
 }
 const runners = {
   vitest: join(require.resolve('vitest/package.json'), '../vitest.mjs'),
-  playwright: join(require.resolve('@playwright/test/package.json'), '../cli.js'),
   node: undefined,
 };
 function deadPid(env) {
@@ -231,11 +229,7 @@ for (const [dir, config] of [
     const source = join(repo, dir, config);
     if (existsSync(source)) cpSync(source, join(cwd, config));
     writeOwner();
-    const args =
-      config === 'vitest.config.ts'
-        ? vitestArgs
-        : ['exec', 'playwright', 'test', '--list', `--config=${config}`];
-    await until(start(args, {}, cwd));
+    await until(start(vitestArgs, {}, cwd));
   });
 }
 test('parallel configuration module copies share one pending admission', async (t) => {
@@ -312,16 +306,6 @@ lease.release();
   assert.equal(await run.done, 0, run.output);
 });
 
-test('admission helper selects every e2e spec when it changes', () => {
-  const result = selectSpecs({
-    paths: ['scripts/testing/test-admission.mjs'],
-    allSpecs: ['one.spec.ts', 'two.spec.ts'],
-    workspace: () => () => null,
-  });
-  assert.equal(result.full, true);
-  assert.deepEqual(result.selection, ['one.spec.ts', 'two.spec.ts']);
-});
-
 for (const kind of ['slot', 'ticket']) {
   test(`foreign namespace ${kind} stays live through its socket`, async (t) => {
     const { root, env, start } = fixture(t);
@@ -357,78 +341,31 @@ test('local heavy-run guard allows one file, CI, mini-test and the explicit esca
   const mod = await import('./test-admission.mjs?guard');
   const vitestArgv = ['node', '/repo/node_modules/vitest/vitest.mjs', 'run'];
   assert.throws(
-    () => mod.assertLocalTestRunAllowed('vitest', vitestArgv, { CI: '' }),
+    () => mod.assertLocalTestRunAllowed(vitestArgv, { CI: '' }),
     /refuses a multi-file local run/,
   );
   assert.throws(
     () =>
-      mod.assertLocalTestRunAllowed('vitest', [...vitestArgv, 'one.test.ts', 'two.test.ts'], {
+      mod.assertLocalTestRunAllowed([...vitestArgv, 'one.test.ts', 'two.test.ts'], {
         CI: '',
       }),
     /refuses a multi-file local run/,
   );
   assert.doesNotThrow(() =>
-    mod.assertLocalTestRunAllowed('vitest', [...vitestArgv, 'one.test.ts'], { CI: '' }),
+    mod.assertLocalTestRunAllowed([...vitestArgv, 'one.test.ts'], { CI: '' }),
   );
-  assert.doesNotThrow(() => mod.assertLocalTestRunAllowed('vitest', vitestArgv, { CI: 'true' }));
+  assert.doesNotThrow(() => mod.assertLocalTestRunAllowed(vitestArgv, { CI: 'true' }));
   assert.doesNotThrow(() =>
-    mod.assertLocalTestRunAllowed('vitest', vitestArgv, { CI: '', CAIRN_MINI_TEST: '1' }),
-  );
-  assert.doesNotThrow(() =>
-    mod.assertLocalTestRunAllowed('vitest', vitestArgv, { CI: '', CAIRN_LOCAL_HEAVY: '1' }),
-  );
-
-  const playwrightArgv = ['node', '/repo/node_modules/@playwright/test/cli.js', 'test'];
-  assert.throws(
-    () => mod.assertLocalTestRunAllowed('playwright', playwrightArgv, { CI: '' }),
-    /Playwright refuses/,
-  );
-  assert.throws(
-    () =>
-      mod.assertLocalTestRunAllowed('playwright', playwrightArgv, {
-        CI: '',
-        CAIRN_LOCAL_HEAVY: '1',
-      }),
-    /Playwright refuses/,
+    mod.assertLocalTestRunAllowed(vitestArgv, { CI: '', CAIRN_MINI_TEST: '1' }),
   );
   assert.doesNotThrow(() =>
-    mod.assertLocalTestRunAllowed('playwright', playwrightArgv, { CI: 'true' }),
-  );
-  assert.doesNotThrow(() =>
-    mod.assertLocalTestRunAllowed('playwright', [...playwrightArgv, 'e2e/one.spec.ts'], { CI: '' }),
-  );
-  assert.doesNotThrow(() =>
-    mod.assertLocalTestRunAllowed('playwright', [...playwrightArgv, '--list'], { CI: '' }),
+    mod.assertLocalTestRunAllowed(vitestArgv, { CI: '', CAIRN_LOCAL_HEAVY: '1' }),
   );
 });
 
 test('runner detection follows the pnpm shim target paths', async () => {
   const mod = await import('./test-admission.mjs?runner-paths');
-  assert.equal(
-    mod.isPlaywrightRunner(['node', '/repo/node_modules/.bin/../@playwright/test/cli.js']),
-    true,
-  );
   assert.equal(mod.isVitestRunner(['node', '/repo/node_modules/.bin/../vitest/vitest.mjs']), true);
-});
-
-test('a Playwright worker re-loading the config of a one-file run is not judged as a runner', async () => {
-  const mod = await import('./test-admission.mjs?worker');
-  const lib = '/repo/node_modules/.pnpm/playwright@1.63.0/node_modules/playwright/lib';
-  for (const entry of [
-    `${lib}/worker/workerProcessEntry.js`,
-    `${lib}/loader/loaderProcessEntry.js`,
-  ]) {
-    assert.doesNotThrow(() =>
-      mod.assertLocalTestRunAllowed('playwright', ['node', entry], { CI: '' }),
-    );
-  }
-  assert.equal(
-    mod.isPlaywrightRunner([
-      'node',
-      '/repo/node_modules/.pnpm/playwright@1.63.0/node_modules/playwright/cli.js',
-    ]),
-    true,
-  );
 });
 
 test('every vitest project config invokes the local heavy-run guard', () => {
@@ -440,6 +377,6 @@ test('every vitest project config invokes the local heavy-run guard', () => {
     'packages/shared/vitest.config.ts',
     'eval/vitest.config.ts',
   ]) {
-    assert.match(readFileSync(join(repo, file), 'utf8'), /assertLocalTestRunAllowed\('vitest'\)/);
+    assert.match(readFileSync(join(repo, file), 'utf8'), /assertLocalTestRunAllowed\(\)/);
   }
 });

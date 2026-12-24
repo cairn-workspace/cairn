@@ -8,6 +8,7 @@ import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
 import { footMask } from "./scroll-edge";
+import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
@@ -121,7 +122,7 @@ function DrawnSwitch(props: ToggleProps) {
           transform: `translateX(${props.checked ? 11 : 0}px)`,
           transitionProperty: "transform",
           transitionDuration: reduceMotion() ? "0ms" : "160ms",
-          boxShadow: "0 1px 2px #00000033",
+          boxShadow: SWITCH_THUMB_SHADOW,
         }}
       />
     </Switch>

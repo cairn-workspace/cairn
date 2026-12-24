@@ -243,7 +243,6 @@ export function slotResources(slot, env) {
   const base = Number(env.E2E_PORT || env.E2E_AFFECTED_PORT) || DEFAULT_E2E_PORT;
   return {
     port: base + (slot - 1) * PORT_STRIDE,
-    distDir: join(tmpdir(), `cairn-heavy-slot-${slot}`, 'web-dist'),
   };
 }
 
@@ -296,21 +295,6 @@ export function slotPortReport({ slot, env = process.env }) {
 export function gitToplevel(dir) {
   const res = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   return res.error || res.status !== 0 ? undefined : res.stdout.trim();
-}
-
-export function foreignPortHolderReport({
-  port,
-  toplevel,
-  holderOf = slotPortHolder,
-  toplevelOf = gitToplevel,
-}) {
-  const holder = holderOf(port);
-  if (holder === null) return null;
-  const holderToplevel = holder.cwd === undefined ? undefined : toplevelOf(holder.cwd);
-  if (holderToplevel !== undefined && holderToplevel === toplevel) return null;
-  const details = [`pid ${holder.pid}`, `cwd ${holder.cwd ?? 'unknown'}`];
-  if (holder.command !== undefined) details.push(`command ${holder.command}`);
-  return `[e2e] port ${port} is served by another checkout (${holderToplevel ?? 'not a git checkout'}), not ${toplevel}: ${details.join(', ')}. Playwright reused that server, so these specs would test its build. Stop your own stale preview, or pick a free port with E2E_PORT=<port>; leave other lanes' processes running.`;
 }
 
 function isAlive(pid) {
@@ -504,11 +488,6 @@ export function isSpillableCommand(
     }
   }
   const joined = ` ${command.join(' ')} `;
-  if (joined.includes('playwright')) {
-    if (joined.includes('e2e-affected')) return false;
-    const specArgs = command.filter((arg) => /\.spec\.(?:ts|tsx|js|mjs)$/i.test(String(arg)));
-    return specArgs.length === 1;
-  }
   return /vitest|\btsc\b|typecheck|biome|test:changed|test-changed|\blint\b|--test|slice-check|\bpnpm\b.*\bbuild\b|\bvite\b.*\bbuild\b/.test(
     joined,
   );

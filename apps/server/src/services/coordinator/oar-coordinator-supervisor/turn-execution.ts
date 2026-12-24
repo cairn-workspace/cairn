@@ -1,5 +1,10 @@
 import { isContextOverflowError, outputLimitStop, type RawEvent } from '@cairn/oar-runtime';
-import { classifyQuietNoop, isAcpHistoryOnlySessionError, type StepActivity } from '@cairn/shared';
+import {
+  classifyQuietNoop,
+  createRepliesTailReader,
+  isAcpHistoryOnlySessionError,
+  type StepActivity,
+} from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { chiefMessage, chiefTurnUsage, coordinatorInput } from '../../../db/schema.js';
@@ -64,6 +69,7 @@ export async function executeTurn(
   const provider = input.provider ?? managed.runtime;
   const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
   let assistantText = '';
+  const repliesTail = createRepliesTailReader();
   const sealedSegments: string[] = [];
   let segmentIndex = 0;
   let maxSealedAt: number | null = null;
@@ -76,6 +82,7 @@ export async function executeTurn(
   let terminalError: string | undefined;
   let interruptDeliveriesInFlight = 0;
   let interruptAbortedPreSteerTurn = false;
+  let heldSinceCut: RawEvent[] | null = null;
   const interruptReplacementRef: {
     current: {
       promptText: string;
@@ -197,6 +204,7 @@ export async function executeTurn(
     resolveDone = resolve;
   });
   const resetTurn = (): void => {
+    repliesTail.reset();
     assistantText = '';
     sealedSegments.length = 0;
     segmentIndex = 0;
@@ -210,6 +218,7 @@ export async function executeTurn(
     terminalError = undefined;
     interruptDeliveriesInFlight = 0;
     interruptAbortedPreSteerTurn = false;
+    heldSinceCut = null;
     interruptReplacementRef.current = null;
     retrySpuriousInterruptAbortPrompt = null;
     turnStartAt = Date.now();
@@ -225,6 +234,10 @@ export async function executeTurn(
   };
 
   const onRaw = (record: RawEvent): void => {
+    if (heldSinceCut !== null) {
+      heldSinceCut.push(record);
+      return;
+    }
     const outputLimitReason = outputLimitStop(record);
     if (outputLimitReason !== undefined) {
       terminalStatus ??= 'failed';
@@ -246,7 +259,8 @@ export async function executeTurn(
             assistantText = '';
             sawToolCall = false;
           }
-          let delta = event.text;
+          let delta = repliesTail.push(event.text);
+          if (delta === '') continue;
           if (assistantText === '') {
             delta = delta.replace(/^(?:\r?\n)+/, '');
             if (delta === '') continue;
@@ -265,6 +279,8 @@ export async function executeTurn(
           if (interruptReplacementRef.current !== null) {
             interruptReplacementRef.current.madeProgress = true;
           }
+          assistantText += repliesTail.flush();
+          repliesTail.reset();
           if (isHarnessInlineQuestionTool(event.tool)) {
             if (assistantText.trim() !== '') {
               assistantText = assistantText.replace(/(?:\r?\n)+$/, '');
@@ -339,6 +355,11 @@ export async function executeTurn(
           } else {
             publishActivity('awaiting_model');
           }
+        } else if (event.kind === 'retry') {
+          assistantText = '';
+          repliesTail.reset();
+          pendingParagraphBreak = false;
+          publishActivity('awaiting_model', undefined, true);
         } else if (event.kind === 'reasoning') {
           if (interruptReplacementRef.current !== null) {
             interruptReplacementRef.current.madeProgress = true;
@@ -362,6 +383,7 @@ export async function executeTurn(
             };
           }
         } else if (event.kind === 'turn_ended') {
+          assistantText += repliesTail.flush();
           const trimmedAssistant = assistantText.trim();
           if (
             trimmedAssistant !== '' &&
@@ -373,6 +395,8 @@ export async function executeTurn(
           if (event.outcome.kind === 'aborted' && !turnAbortController.signal.aborted) {
             if (interruptDeliveriesInFlight > 0) {
               interruptAbortedPreSteerTurn = true;
+              heldSinceCut = [];
+              repliesTail.reset();
               activeTools.clear();
               continue;
             }
@@ -398,7 +422,7 @@ export async function executeTurn(
             terminalError ??= `${event.outcome.failure}: ${event.outcome.reason}`;
           }
           resolveDone();
-        } else if (event.kind === 'input_dropped') {
+        } else if (event.kind === 'input_dropped' && interruptDeliveriesInFlight === 0) {
           terminalStatus ??= 'failed';
           terminalError ??= event.reason;
           resolveDone();
@@ -455,6 +479,7 @@ export async function executeTurn(
     unsuppressStream: () => {
       if (!suppressTextStream) return;
       suppressTextStream = false;
+      repliesTail.reset();
       assistantText = '';
       sawToolCall = false;
       pendingParagraphBreak = false;
@@ -469,6 +494,11 @@ export async function executeTurn(
       const activeTool = [...activeTools.values()].at(-1);
       if (activeTool !== undefined) publishActivity('tool', activeTool);
       else publishActivity('awaiting_model');
+    },
+    replayHeldSinceCut: () => {
+      const held = heldSinceCut;
+      heldSinceCut = null;
+      for (const record of held ?? []) onRaw(record);
     },
     beginInterruptDelivery: () => {
       interruptDeliveriesInFlight += 1;
@@ -892,6 +922,7 @@ export async function executeTurn(
         completedAt: nowMs(),
       });
     }
+    const suggestedReplies = repliesTail.take();
     const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
     return {
       sessionId: managed.sessionId,
@@ -900,6 +931,7 @@ export async function executeTurn(
       status: finalStatus,
       assistantText: finalAssistantText,
       ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
+      ...(suggestedReplies.length > 0 ? { suggestedReplies } : {}),
       ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
       ...(summaryTokenUsage.total > 0 ? { tokenUsage: summaryTokenUsage } : {}),
       ...(terminalError !== undefined ? { error: terminalError } : {}),

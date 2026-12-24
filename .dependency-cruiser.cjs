@@ -15,12 +15,6 @@ module.exports = {
       },
     },
     {
-      name: 'no-browser-imports-node-shared',
-      severity: 'error',
-      from: { path: '^apps/web/(?:src|fixtures|design)/' },
-      to: { path: '^packages/shared/src/node/' },
-    },
-    {
       name: 'no-browser-shared-imports-node-shared',
       severity: 'error',
       from: { path: '^packages/shared/src/(?!node/)' },

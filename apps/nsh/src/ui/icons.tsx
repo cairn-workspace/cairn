@@ -1,5 +1,5 @@
 import type { CairnMachine } from "../api/types";
-import { cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
 import doubaoMark from "../../assets/doubao.png";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
 import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbols } from "../lib/system-icons";
@@ -54,7 +54,7 @@ export function resolveToneColor(tone: BrandToneKey): string {
     case "accent": return token("accent");
     case "accent-fg": return token("accent-foreground");
     case "field": return token("field");
-    case "viewer": return "#ffffff";
+    case "viewer": return token("viewer-foreground");
     case "running": return token("status-running");
     case "waiting": return token("status-waiting");
     case "error": return token("status-error");
@@ -162,18 +162,28 @@ const GAUGE_FROM_DEG = 194;
 const GAUGE_SWEEP_DEG = 208;
 
 export function DiskGauge(props: { percent: number; tone: BrandToneKey }) {
-  const uri = () => {
+  const draw = (cx: CanvasRenderingContext2D, size: { width: number; height: number }) => {
     const lit = (props.percent / 100) * GAUGE_TICKS;
     const on = resolveToneColor(props.tone);
     const off = resolveToneColor("muted");
-    const ticks = Array.from({ length: GAUGE_TICKS }, (_, i) => {
+    cx.save();
+    cx.scale(size.width / 48, size.height / 32);
+    cx.lineWidth = 2;
+    cx.lineCap = "round";
+    for (let i = 0; i < GAUGE_TICKS; i += 1) {
       const at = ((GAUGE_FROM_DEG - (i * GAUGE_SWEEP_DEG) / (GAUGE_TICKS - 1)) * Math.PI) / 180;
-      const point = (r: number) => `${(24 + r * Math.cos(at)).toFixed(2)} ${(24 - r * Math.sin(at)).toFixed(2)}`;
-      return `<path d="M${point(19.6)}L${point(22.2)}" stroke="${i < lit ? on : off}" stroke-opacity="${i + 1 <= lit ? 1 : i < lit ? Math.max(0.25, lit - i).toFixed(2) : 0.25}" stroke-width="2" stroke-linecap="round"/>`;
-    });
-    return svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32" fill="none">${ticks.join("")}</svg>`);
+      const cos = Math.cos(at);
+      const sin = Math.sin(at);
+      cx.beginPath();
+      cx.moveTo(24 + 19.6 * cos, 24 - 19.6 * sin);
+      cx.lineTo(24 + 22.2 * cos, 24 - 22.2 * sin);
+      cx.strokeStyle = i < lit ? on : off;
+      cx.globalAlpha = i + 1 <= lit ? 1 : i < lit ? Math.max(0.25, lit - i) : 0.25;
+      cx.stroke();
+    }
+    cx.restore();
   };
-  return <Mark src={uri()} style={{ width: 48, height: 32 }} />;
+  return <Canvas style={{ width: 48, height: 32 }} draw={draw} />;
 }
 
 export function CheckSeal(props: { size: number; color: string }) {
@@ -184,6 +194,48 @@ export function CheckSeal(props: { size: number; color: string }) {
   return <Mark src={uri()} style={{ width: props.size, height: props.size }} />;
 }
 
+const UPDATE_RING_R = 6.2;
+
+export function UpdateProgressRing(props: { progress: number; size?: number; color?: string }) {
+  const side = () => props.size ?? 16;
+  const draw = (cx: CanvasRenderingContext2D, size: { width: number; height: number }) => {
+    const clamped = Math.max(0, Math.min(1, props.progress));
+    const ink = props.color ?? token("update-accent");
+    const track = resolveToneColor("muted");
+    cx.save();
+    cx.scale(size.width / 16, size.height / 16);
+    cx.beginPath();
+    cx.arc(8, 8, UPDATE_RING_R, 0, Math.PI * 2);
+    cx.strokeStyle = track;
+    cx.globalAlpha = 0.24;
+    cx.lineWidth = 1.6;
+    cx.stroke();
+    cx.globalAlpha = 1;
+    if (clamped > 0) {
+      cx.beginPath();
+      const start = -Math.PI / 2;
+      cx.arc(8, 8, UPDATE_RING_R, start, clamped >= 1 ? start + Math.PI * 2 : start + Math.PI * 2 * clamped);
+      cx.strokeStyle = ink;
+      cx.lineWidth = 1.6;
+      cx.lineCap = "round";
+      cx.stroke();
+    }
+    cx.beginPath();
+    cx.moveTo(8, 5.2);
+    cx.lineTo(8, 10.3);
+    cx.moveTo(6.1, 8.6);
+    cx.lineTo(8, 10.5);
+    cx.lineTo(9.9, 8.6);
+    cx.strokeStyle = ink;
+    cx.lineWidth = 1.35;
+    cx.lineCap = "round";
+    cx.lineJoin = "round";
+    cx.stroke();
+    cx.restore();
+  };
+  return <Canvas style={{ width: side(), height: side() }} draw={draw} />;
+}
+
 export function SendArrow(props: { tone: BrandToneKey }) {
   const uri = () =>
     svgUri(
@@ -192,14 +244,14 @@ export function SendArrow(props: { tone: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
-const PAPER = {
-  light: { top: "#c9c9c9", bottom: "#a4a4a4", flap: "#e0e0e0", ink: "#ffffffd9" },
-  dark: { top: "#6e6e73", bottom: "#55555a", flap: "#8e8e93", ink: "#ffffffbf" },
-};
-
 export function DocumentShape(props: { height: number; ext?: string }) {
   const letters = () => (props.ext ?? "").toUpperCase().slice(0, 4);
-  const paper = () => PAPER[colorScheme() === "dark" ? "dark" : "light"];
+  const paper = () => ({
+    top: token("paper-top"),
+    bottom: token("paper-bottom"),
+    flap: token("paper-flap"),
+    ink: token("paper-ink"),
+  });
   const width = () => (props.height * 33) / 44;
   const uri = () =>
     svgUri(

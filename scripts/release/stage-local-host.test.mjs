@@ -127,12 +127,10 @@ test('stageRunner stages darwin-arm64 executable spawn-helper without win32 bina
 test('stageServer skips drizzle snapshot json, source maps, cache dirs, and non-target sqlite binaries', () => {
   const tempRoot = mkdtempSync(join(tmpdir(), 'cairn-stage-server-'));
   const fakeServer = join(tempRoot, 'server');
-  const fakeWeb = join(tempRoot, 'web');
   const fakeRes = join(tempRoot, 'resources');
   try {
     mkdirSync(join(fakeServer, 'dist', 'node_modules', '.cache', 'jiti'), { recursive: true });
     mkdirSync(join(fakeServer, 'drizzle', 'meta'), { recursive: true });
-    mkdirSync(fakeWeb, { recursive: true });
     writeFileSync(
       join(fakeServer, 'package.json'),
       readFileSync(join(REPO_ROOT, 'apps', 'server', 'package.json')),
@@ -143,10 +141,8 @@ test('stageServer skips drizzle snapshot json, source maps, cache dirs, and non-
     writeFileSync(join(fakeServer, 'drizzle', '0000_init.sql'), 'CREATE TABLE x (id TEXT);\n');
     writeFileSync(join(fakeServer, 'drizzle', 'meta', '_journal.json'), '{"entries":[]}');
     writeFileSync(join(fakeServer, 'drizzle', 'meta', '0000_snapshot.json'), '{"tables":{}}');
-    writeFileSync(join(fakeWeb, 'index.html'), '<!doctype html>');
     const summary = stageServer('win32', 'x64', {
       serverDir: fakeServer,
-      webDistDir: fakeWeb,
       resourcesDir: fakeRes,
       resolveFromDir: join(REPO_ROOT, 'apps', 'server'),
     });

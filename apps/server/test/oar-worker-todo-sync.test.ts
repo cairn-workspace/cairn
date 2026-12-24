@@ -6,11 +6,9 @@ import {
   chiefMessage,
   chiefThread,
   coordinatorInput,
-  machine as machineTable,
   notification as notificationTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
@@ -32,7 +30,13 @@ import {
   receiptLandedOnBase,
 } from '../src/services/oar/worker-todo-sync-state.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -59,20 +63,6 @@ function seedCoordinatorThread(s: TestServer): void {
       sessionOpenedAt: now,
     })
     .run();
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 async function appendRecords(

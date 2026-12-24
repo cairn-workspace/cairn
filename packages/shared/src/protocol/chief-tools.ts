@@ -10,11 +10,6 @@ import {
   memoryToolParamsSchemas,
   TEAM_MEMORY_MAX_CHARS,
 } from '../records/memory.js';
-import {
-  QUICK_REPLIES_MAX,
-  QUICK_REPLY_MAX_CHARS,
-  SUGGEST_REPLIES_TOOL_NAME,
-} from '../records/quick-replies.js';
 import { TODO_TITLE_MAX_CHARS, todoOutputSchema } from '../records/todo.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
 import { TOOL_NAMES } from './tool-names.js';
@@ -917,19 +912,6 @@ export const CHIEF_ROUTER_TOOLS: readonly RemoteToolDef[] = [
 ];
 
 export const CHIEF_REPLY_TOOLS: readonly RemoteToolDef[] = [
-  {
-    name: SUGGEST_REPLIES_TOOL_NAME,
-    description: `Offer the user up to ${QUICK_REPLIES_MAX} short replies to your reply in this turn; they show as buttons above the input and a click sends that text verbatim as the user's message, so each must be a complete message with no placeholder or slot to fill. Written in the user's language, each one something they would send as is. Never for destructive or irreversible confirmations: use ask_user for those. Each reply is plain text of at most ${QUICK_REPLY_MAX_CHARS} characters; calling it again in the same turn replaces the earlier set. Call it only after a substantive multi-step answer where one to three concrete next actions genuinely help, never before answering; skip it on simple questions, short replies, after ask_user, and when this turn will not reach the user, such as an event turn the user has not written in.`,
-    parameters: obj(
-      {
-        replies: arr(
-          str(`One reply the user can send as is, at most ${QUICK_REPLY_MAX_CHARS} characters.`),
-          `1 to ${QUICK_REPLIES_MAX} replies.`,
-        ),
-      },
-      ['replies'],
-    ),
-  },
   {
     name: SHOW_DIFF_TOOL,
     description: `Show the user one key change of a task inside your reply: the key lines of one file (at most ${GLANCE_MAX_LINES}), with an optional one-sentence note under the lines it explains. Call it where the change belongs in your reply, then keep writing; for a second key change, call it again at that point. Name the lines with focus when you know which part explains the change; without focus the changed lines and one line around them are picked. Do not paste the same diff as text, and do not call it just to deliver a file, an attachment or a finished-task report.`,

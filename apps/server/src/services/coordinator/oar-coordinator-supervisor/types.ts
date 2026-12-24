@@ -1,4 +1,4 @@
-import type { HarnessDegradation, RawEvent, Runtime } from '@cairn/oar-runtime';
+import type { HarnessDegradation, RawEvent } from '@cairn/oar-runtime';
 import type { MessageTokenUsage, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../../../db/client.js';
@@ -48,6 +48,7 @@ export interface CoordinatorTurnResult {
   readonly status: 'completed' | 'failed' | 'aborted';
   readonly assistantText: string;
   readonly sealedSegments?: readonly string[];
+  readonly suggestedReplies?: readonly string[];
   readonly minReplyCreatedAt?: number;
   readonly tokenUsage?: MessageTokenUsage;
   readonly error?: string;
@@ -176,6 +177,7 @@ export interface ManagedThreadSession {
   inFlight: {
     readonly messageId: string | undefined;
     readonly abort: (reason: string) => void;
+    readonly replayHeldSinceCut?: () => void;
     readonly sealPreSteerText?: (createdAt: number, steerId: string) => boolean;
     readonly unsuppressStream?: () => void;
     readonly maxSealedAt?: () => number | null;
@@ -191,31 +193,6 @@ export interface ManagedThreadSession {
   processingQueue: boolean;
   steerDeliveries: Promise<void>;
 }
-
-export interface NoToolsOarTurnOptions {
-  readonly prompt: string;
-  readonly cwd?: string;
-  readonly model?: string;
-  readonly timeoutMs?: number;
-  readonly appendSystemPrompt?: string;
-  readonly runtime?: CoordinatorHarnessRuntime;
-  readonly registry?: CoordinatorRuntimeRegistry;
-  readonly runtimeOverride?: Runtime;
-  readonly env?: Record<string, string>;
-}
-
-export interface NoToolsOarTurnResult {
-  readonly assistantText: string;
-  readonly runtimeSessionId: string;
-  readonly status: 'completed' | 'failed' | 'aborted';
-  readonly error?: string;
-}
-
-/**
- * Stateless, no-tools OAR turn helper for background coordinator turns.
- * Opens a fresh OAR session with `mcpServers: []`, runs one prompt, collects the
- * assistant text, and disposes the session cleanly.
- */
 
 export interface OpeningTurnSlot {
   readonly messageId: string | undefined;

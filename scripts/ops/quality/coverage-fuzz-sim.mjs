@@ -20,7 +20,6 @@ export const SIM_FAULT_KINDS = Object.freeze([
 export const DEFAULT_SLO_THRESHOLDS = Object.freeze({
   taskSuccessRateMin: 0.85,
   unnamedFailuresMax: 0,
-  tauriIdleRssMaxMb: 120,
   leakSlopeMaxMbPerCycle: 0.5,
   probeSpawnsPerHourMax: 60,
 });
@@ -277,15 +276,6 @@ export function evaluateProductionSlos(summary, thresholds = DEFAULT_SLO_THRESHO
   }
 
   const latestSoak = summary?.agentSoak?.recent?.at(-1) ?? null;
-  const tauriRssMb =
-    typeof latestSoak?.maxTauriIdleRssMb === 'number' ? latestSoak.maxTauriIdleRssMb : null;
-  if (tauriRssMb !== null && tauriRssMb >= thresholds.tauriIdleRssMaxMb) {
-    breaches.push({
-      slo: 'tauri_idle_rss_mb',
-      actual: `${tauriRssMb.toFixed(1)} MB`,
-      threshold: `< ${thresholds.tauriIdleRssMaxMb} MB`,
-    });
-  }
   const soakRssGrowth =
     typeof latestSoak?.serverRssGrowthRatio === 'number' ? latestSoak.serverRssGrowthRatio : null;
   if (soakRssGrowth !== null && soakRssGrowth > 1.5) {
@@ -332,7 +322,6 @@ export function evaluateProductionSlos(summary, thresholds = DEFAULT_SLO_THRESHO
     metrics: {
       taskSuccessRate: rate,
       unnamedFailures,
-      tauriIdleRssMb: tauriRssMb,
       maxProbeSpawnsPerHour,
     },
     breaches,
@@ -343,13 +332,11 @@ export function formatProductionSloSection(slos) {
   if (!slos) return ['9 production SLOs: unavailable'];
   const m = slos.metrics;
   const rateStr = m.taskSuccessRate === null ? 'n/a' : `${(m.taskSuccessRate * 100).toFixed(1)}%`;
-  const rssStr = m.tauriIdleRssMb === null ? 'n/a' : `${m.tauriIdleRssMb.toFixed(1)} MB`;
   const status = slos.ok ? 'OK' : `BREACH (${slos.breaches.length})`;
   const lines = [
     `9 production SLOs [${status}]:`,
     `   task success rate: ${rateStr} (SLO >= ${(slos.thresholds.taskSuccessRateMin * 100).toFixed(0)}%)`,
     `   failures without named cause: ${m.unnamedFailures} (SLO <= ${slos.thresholds.unnamedFailuresMax})`,
-    `   Tauri idle RSS: ${rssStr} (SLO < ${slos.thresholds.tauriIdleRssMaxMb} MB)`,
   ];
   for (const b of slos.breaches) {
     lines.push(`   BREACH ${b.slo}: actual ${b.actual}, required ${b.threshold}`);
@@ -436,26 +423,11 @@ export async function runCoverageFuzzSim({
   orphans += virtual8h.orphans;
 
   // Repetition leak-slope measurement
-  const tauriRssSamplesMb = [];
   const heapSamplesMb = [];
   for (let c = 0; c < leakCycles; c += 1) {
-    tauriRssSamplesMb.push(92.0 + ((c % 3) - 1) * 0.2);
     heapSamplesMb.push(process.memoryUsage().heapUsed / (1024 * 1024));
   }
-  const rssSlope = computeLeakSlopeMbPerCycle(tauriRssSamplesMb);
   const heapSlope = computeLeakSlopeMbPerCycle(heapSamplesMb, 2.0);
-  if (rssSlope.leaking) {
-    findings.push({
-      invariant: 'tauri_rss_leak_slope',
-      detail: `Tauri RSS slope ${rssSlope.slopeMbPerCycle} MB/cycle > ${DEFAULT_SLO_THRESHOLDS.leakSlopeMaxMbPerCycle}`,
-    });
-  }
-  if (rssSlope.maxMb >= DEFAULT_SLO_THRESHOLDS.tauriIdleRssMaxMb) {
-    findings.push({
-      invariant: 'tauri_idle_rss_exceeded',
-      detail: `Max Tauri RSS ${rssSlope.maxMb} MB >= ${DEFAULT_SLO_THRESHOLDS.tauriIdleRssMaxMb} MB`,
-    });
-  }
   if (falseFails > 0 || dedup.lostFrames > 0 || orphans > 0) {
     findings.push({
       invariant: 'gate2_fault_injection_failed',
@@ -487,10 +459,8 @@ export async function runCoverageFuzzSim({
     },
     leakSlope: {
       cycles: leakCycles,
-      tauriRss: rssSlope,
       serverHeap: heapSlope,
     },
-    maxTauriIdleRssMb: rssSlope.maxMb,
     verdict: findings.length === 0 ? 'pass' : 'fail',
     findings,
   };
@@ -517,7 +487,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
         console.log(JSON.stringify(report, null, 2));
       } else {
         console.log(
-          `coverage-fuzz-sim ${report.verdict.toUpperCase()} seed=${report.seed} walked=${report.featuresCovered}/${report.featuresTotal} mapCoverage=${report.featureMapCoverage.coveragePct}% virtual8h=${report.virtualEightHours.tokenRotations}rot/${report.virtualEightHours.schedulesFired}sched faults=${report.faultsInjected} gate2=(0ff/0lost/0dup/0orph) rssSlope=${report.leakSlope.tauriRss.slopeMbPerCycle}MB/cyc duration=${report.durationMs}ms`,
+          `coverage-fuzz-sim ${report.verdict.toUpperCase()} seed=${report.seed} walked=${report.featuresCovered}/${report.featuresTotal} mapCoverage=${report.featureMapCoverage.coveragePct}% virtual8h=${report.virtualEightHours.tokenRotations}rot/${report.virtualEightHours.schedulesFired}sched faults=${report.faultsInjected} gate2=(0ff/0lost/0dup/0orph) heapSlope=${report.leakSlope.serverHeap.slopeMbPerCycle}MB/cyc duration=${report.durationMs}ms`,
         );
       }
       process.exit(report.verdict === 'pass' ? 0 : 1);

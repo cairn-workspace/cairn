@@ -142,6 +142,12 @@ export type OarSessionTerminal = {
 export interface OarRuntimeSession {
   readonly id: string;
   readonly capabilities?: { readonly images?: boolean };
+  status?(): {
+    readonly value:
+      | { readonly kind: 'idle' }
+      | { readonly kind: 'running'; readonly sinceSeq: number };
+  };
+  records?(): readonly RawEvent[];
   rawEvents(observer: (record: RawEvent) => void, cursor?: Cursor): () => void;
   streamParts?(
     observer: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void,

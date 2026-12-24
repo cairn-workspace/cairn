@@ -39,8 +39,6 @@ export const COMMANDS = [
   'top-journeys',
   'diagnose',
   'api',
-  'browser-session',
-  'chat-latency',
 ];
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -96,9 +94,6 @@ Commands:
   top-journeys      Run health -> coordinator-task -> computer-run -> chat-result; diagnose on fail
   diagnose          Inspect failed todo/worker session rows, OTel traceId, Langfuse hint, and logs
   api               Call the target API with the owner credential injected on the server host
-  browser-session   Open an authenticated target page in headless Chromium and screenshot it
-                    (--script <file> runs a self-contained Playwright journey on that authenticated page)
-  chat-latency      Send real chat turns from the composer and time the first visible reply
 
 Options:
   --target <local|prod>   Target stack (default: local); prod accepts only health and api GET
@@ -110,13 +105,8 @@ Options:
   --session <id>          OAR worker session id (a task's latestBuildId) to inspect or drive
   --thread <id>           Chief thread id to inspect
   --project <id>          Project id for task creation
-  --out <dir>             Output directory for result.json and the browser screenshot
+  --out <dir>             Output directory for result.json
   --timeout-ms <ms>       Poll timeout in ms (default: 90000)
-  --page <path>           Page path for browser-session (default: /app)
-  --script <file>         Self-contained Playwright journey module for browser-session: it exports
-                          default async ({ page, shot, log, origin }) and does its own goto
-  --message <text>        Message typed by chat-latency on each turn
-  --turns <n>             Turns for chat-latency (default: 3)
   --live                  Send real Coordinator/runner execution requests
   --own-stack             Spawn isolated local stack via launch.mjs and clean up on exit
   --real-mac-runner       Also boot an isolated local Mac daemon connected to the local stack
@@ -132,10 +122,6 @@ const VALUE_FLAGS = new Set([
   '--thread',
   '--project',
   '--out',
-  '--page',
-  '--script',
-  '--message',
-  '--turns',
   '--timeout-ms',
 ]);
 
@@ -163,10 +149,6 @@ export function parseArgs(argv) {
     timeoutMs: DEFAULT_TIMEOUT_MS,
     timeoutSet: false,
     waitDeploy: false,
-    pagePath: '/app',
-    script: undefined,
-    message: undefined,
-    turns: 3,
     method: undefined,
     requestPath: undefined,
     body: undefined,
@@ -259,24 +241,6 @@ export function parseArgs(argv) {
       case '--out':
         opts.outDir = value;
         break;
-      case '--page':
-        if (!value.startsWith('/')) throw new Error(`Invalid --page ${value}; expected /path`);
-        opts.pagePath = value;
-        break;
-      case '--script':
-        opts.script = value;
-        break;
-      case '--message':
-        opts.message = value;
-        break;
-      case '--turns': {
-        const parsed = Number(value);
-        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 10) {
-          throw new Error(`Invalid --turns ${value}; expected 1..10`);
-        }
-        opts.turns = parsed;
-        break;
-      }
       case '--timeout-ms': {
         const parsed = Number(value);
         if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -320,14 +284,6 @@ export function parseArgs(argv) {
       throw new Error(
         `--target prod is read-only: only health and api GET reach the production server, which is a real user's environment. Run ${opts.command === 'api' ? `api ${opts.method}` : opts.command} on an isolated verify-cairn stack at the landed SHA (--target local --own-stack).`,
       );
-    }
-    if (opts.command === 'chat-latency') {
-      if (typeof opts.message !== 'string' || opts.message.trim() === '') {
-        throw new Error('chat-latency requires --message <text>');
-      }
-      if (typeof opts.projectId !== 'string' || opts.projectId === '') {
-        throw new Error('chat-latency requires --project <projectId>');
-      }
     }
   }
   return opts;
@@ -1031,258 +987,6 @@ print(json.dumps({
 `.trim();
 }
 
-export function buildBrowserSessionScript({
-  origin,
-  pagePath = '/app',
-  viewport = { width: 1440, height: 732 },
-  timeoutMs = 45_000,
-  scriptSource = null,
-}) {
-  const config = JSON.stringify({
-    origin,
-    pagePath,
-    viewport,
-    timeoutMs,
-    scriptSource,
-    gateText: '登录 Cairn',
-  });
-  return `
-import { chromium } from '@playwright/test';
-
-const cfg = ${config};
-
-const browser = await chromium.launch({ headless: true });
-try {
-  const context = await browser.newContext({
-    viewport: cfg.viewport,
-    colorScheme: 'dark',
-    locale: 'zh-CN',
-  });
-  const page = await context.newPage();
-  const shots = {};
-  const shot = async (name) => {
-    shots[name] = (await page.screenshot({ type: 'png' })).toString('base64');
-    return name;
-  };
-  const logs = [];
-  let pageStatus = 0;
-  if (cfg.scriptSource === null) {
-    const response = await page.goto(cfg.origin + cfg.pagePath, {
-      waitUntil: 'domcontentloaded',
-      timeout: cfg.timeoutMs,
-    });
-    pageStatus = response?.status() ?? 0;
-    await page.waitForTimeout(1500);
-  } else {
-    const journey = await import(
-      'data:text/javascript;charset=utf-8;base64,' +
-        Buffer.from(cfg.scriptSource, 'utf8').toString('base64')
-    );
-    await journey.default({ page, shot, log: (line) => logs.push(String(line)), origin: cfg.origin });
-  }
-  const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
-  const image = await page.screenshot({ type: 'png' });
-  console.log(JSON.stringify({
-    ok: true,
-    pageStatus,
-    url: page.url(),
-    title: await page.title(),
-    gateVisible: visible.includes(cfg.gateText) || /sign in to cairn/i.test(visible),
-    logs,
-    shots,
-    screenshotBase64: image.toString('base64'),
-  }));
-} finally {
-  await browser.close();
-}
-`.trim();
-}
-
-export function buildChatLatencyScript({
-  origin,
-  pagePath,
-  projectId,
-  viewport = { width: 1440, height: 732 },
-  timeoutMs = 60_000,
-  turns = 3,
-  message,
-}) {
-  const config = JSON.stringify({
-    origin,
-    pagePath,
-    projectId,
-    viewport,
-    timeoutMs,
-    turns,
-    message,
-    gateText: '登录 Cairn',
-  });
-  return `
-import { chromium } from '@playwright/test';
-const cfg = ${config};
-const ACK = /^(?:收到，我来处理|收到你这条|我先核对|On it —|Got it —|Let me check)/;
-
-const browser = await chromium.launch({ headless: true });
-try {
-  const context = await browser.newContext({
-    viewport: cfg.viewport,
-    colorScheme: 'dark',
-    locale: 'zh-CN',
-  });
-  const page = await context.newPage();
-  const posted = [];
-  page.on('request', (request) => {
-    const url = request.url();
-    if (request.method() !== 'POST') return;
-    if (!url.includes('/api/conversations/') || !url.endsWith('/messages')) return;
-    const id = /\\/api\\/conversations\\/([^/]+)\\/messages/.exec(url)?.[1] ?? null;
-    let body = null;
-    try {
-      body = request.postDataJSON();
-    } catch {}
-    posted.push({ id, at: Date.now(), body });
-  });
-  const response = await page.goto(cfg.origin + cfg.pagePath, {
-    waitUntil: 'domcontentloaded',
-    timeout: cfg.timeoutMs,
-  });
-  const input = page.locator('[data-testid=chief-composer-input]');
-  await input.waitFor({ state: 'visible', timeout: cfg.timeoutMs });
-  await page.waitForTimeout(1200);
-  const replies = () =>
-    page.$$eval('[data-testid=chief-reply]', (nodes) =>
-      nodes.map((node) => (node.textContent ?? '').trim()),
-    );
-  const waitIdle = async () => {
-    const deadline = Date.now() + cfg.timeoutMs;
-    while (Date.now() < deadline) {
-      const active = await page.locator('[data-testid=chief-composer-block][data-turn=active]').count();
-      const sending = await page.locator('[data-testid=chief-msg-sending]').count();
-      if (active === 0 && sending === 0) {
-        await page.waitForTimeout(350);
-        if (
-          (await page.locator('[data-testid=chief-composer-block][data-turn=active]').count()) === 0 &&
-          (await page.locator('[data-testid=chief-msg-sending]').count()) === 0
-        )
-          return true;
-        continue;
-      }
-      await page.waitForTimeout(80);
-    }
-    return false;
-  };
-  const results = [];
-  for (let turn = 1; turn <= cfg.turns; turn++) {
-    const idle = await waitIdle();
-    const before = await replies();
-    const t0 = Date.now();
-    await input.click();
-    await input.fill(cfg.message);
-    await input.press('Enter');
-    let userRowMs = null;
-    let firstReplyMs = null;
-    let ackMs = null;
-    let firstModelTextMs = null;
-    let firstReplyText = '';
-    let firstModelText = '';
-    let screenshotBase64 = null;
-    const deadline = t0 + cfg.timeoutMs;
-    while (Date.now() < deadline) {
-      const now = Date.now();
-      if (userRowMs === null) {
-        const seen = await page.locator('[data-testid=chief-msg]').allInnerTexts();
-        const snippet = cfg.message.slice(0, 8);
-        if (seen.some((text) => text.includes(snippet))) userRowMs = now - t0;
-      }
-      const current = await replies();
-      const added = current.slice(before.length);
-      if (firstReplyMs === null && added.length > 0 && added[0] !== '') {
-        firstReplyMs = now - t0;
-        firstReplyText = added[0];
-        if (ACK.test(firstReplyText)) ackMs = firstReplyMs;
-      }
-      const snippet = cfg.message.slice(0, 8);
-      const model = added.find(
-        (text) => text !== '' && !ACK.test(text) && !text.includes(snippet),
-      );
-      if (model !== undefined) {
-        firstModelTextMs = now - t0;
-        firstModelText = model;
-        if (screenshotBase64 === null) {
-          screenshotBase64 = (await page.screenshot({ type: 'png' })).toString('base64');
-        }
-        break;
-      }
-      await page.waitForTimeout(40);
-    }
-    const request = posted.at(-1) ?? null;
-    results.push({
-      turn,
-      at: new Date(t0).toISOString(),
-      idleBefore: idle,
-      userRowMs,
-      firstReplyMs,
-      ackMs,
-      firstModelTextMs,
-      firstReplyText: firstReplyText.slice(0, 160),
-      firstModelText: firstModelText.slice(0, 240),
-      conversationId: request?.id ?? null,
-      screenshotBase64,
-    });
-    await page.waitForTimeout(900);
-  }
-  const visible = await page.evaluate(() => (document.body?.innerText ?? '').slice(0, 600));
-  console.log(JSON.stringify({
-    ok: true,
-    pageStatus: response?.status() ?? 0,
-    url: page.url(),
-    title: await page.title(),
-    gateVisible: visible.includes(cfg.gateText) || /sign in to cairn/i.test(visible),
-    turns: results,
-    requests: posted.map((entry) => ({
-      id: entry.id,
-      at: new Date(entry.at).toISOString(),
-      content: entry.body?.content ?? null,
-    })),
-  }));
-} finally {
-  await browser.close();
-}
-`.trim();
-}
-
-export function parseBrowserSessionOutput(raw) {
-  const lines = String(raw ?? '')
-    .trim()
-    .split('\n')
-    .filter(Boolean);
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    try {
-      const parsed = JSON.parse(lines[index]);
-      if (parsed !== null && typeof parsed === 'object') return parsed;
-    } catch {}
-  }
-  throw new Error(
-    `browser session returned no JSON result: ${redactSecrets(String(raw).slice(0, 400))}`,
-  );
-}
-
-function runLocalNodeScript(script, cwd, spawnFn) {
-  const res = spawnFn(process.execPath, ['--input-type=module', '-'], {
-    cwd,
-    input: script,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-  });
-  if (res.error) throw redactError(res.error);
-  if (res.status !== 0) {
-    throw new Error(
-      `browser session failed (${res.status}): ${redactSecrets((res.stderr || res.stdout || '').trim().slice(-800))}`,
-    );
-  }
-  return res.stdout;
-}
-
 export function isProdLocalHost(env = process.env, host = hostname()) {
   if (env.AGENT_PASSAGE_PROD_LOCAL === '1') return true;
   const shortHost = host.split('.')[0]?.toLowerCase() ?? '';
@@ -1663,30 +1367,6 @@ export async function createTargetClient(
       } catch {}
       return { status: res.status, data, text };
     },
-    async openBrowserSession(config) {
-      const appDir = join(repoRoot, 'apps', 'web');
-      const script = buildBrowserSessionScript({
-        origin: `http://127.0.0.1:${stack.webPort}`,
-        pagePath: config.pagePath,
-        viewport: config.viewport,
-        timeoutMs: config.timeoutMs,
-        scriptSource: config.scriptSource ?? null,
-      });
-      return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
-    },
-    async probeChat(config) {
-      const appDir = join(repoRoot, 'apps', 'web');
-      const script = buildChatLatencyScript({
-        origin: `http://127.0.0.1:${stack.webPort}`,
-        pagePath: config.pagePath,
-        projectId: config.projectId,
-        viewport: config.viewport,
-        timeoutMs: config.timeoutMs,
-        turns: config.turns,
-        message: config.message,
-      });
-      return parseBrowserSessionOutput(runLocalNodeScript(script, appDir, spawnFn));
-    },
     queryDb(sql, params = []) {
       return queryLocalSqlite(dbPath, sql, params, repoRoot);
     },
@@ -1702,7 +1382,7 @@ export async function createTargetClient(
     tailLogs(lines = 40) {
       return {
         serverErr: tailLocalFile(join(runDir, 'server.log'), lines),
-        serverOut: tailLocalFile(join(runDir, 'web.log'), lines),
+        serverOut: null,
         daemonLog:
           tailLocalFile(
             join(stack.daemonHome ?? stack.homeDir ?? join(runDir, 'home'), 'daemon.log'),
@@ -2459,105 +2139,6 @@ export async function runApi(client, opts) {
   };
 }
 
-export async function runBrowserSession(client, opts) {
-  const scriptSource =
-    opts.script === undefined ? null : readFileSync(resolve(opts.script), 'utf8');
-  const result = await client.openBrowserSession({
-    pagePath: opts.pagePath,
-    viewport: { width: 1440, height: 732 },
-    timeoutMs: opts.timeoutMs,
-    scriptSource,
-  });
-  const image = Buffer.from(result.screenshotBase64 ?? '', 'base64');
-  if (image.length === 0) throw new Error('browser session produced no screenshot');
-  const checks = [];
-  const pageStatus = Number(result.pageStatus ?? 0);
-  if (opts.script === undefined) {
-    checks.push({
-      id: 'page-load',
-      ok: pageStatus > 0 && pageStatus < 400,
-      detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
-    });
-  }
-  checks.push({
-    id: 'no-auth-gate',
-    ok: result.gateVisible !== true,
-    detail: result.gateVisible === true ? 'token gate visible' : 'authenticated page content',
-  });
-  return {
-    command: 'browser-session',
-    ok: checks.every((check) => check.ok),
-    target: client.target,
-    url: result.url ?? null,
-    title: result.title ?? null,
-    pageStatus,
-    checks,
-    logs: Array.isArray(result.logs) ? result.logs : [],
-    screenshotsBase64: result.shots ?? {},
-    screenshotBase64: image.toString('base64'),
-  };
-}
-
-function median(values) {
-  const numbers = values.filter((value) => Number.isFinite(value)).sort((a, b) => a - b);
-  if (numbers.length === 0) return null;
-  const middle = Math.floor(numbers.length / 2);
-  return numbers.length % 2 === 0
-    ? Math.round((numbers[middle - 1] + numbers[middle]) / 2)
-    : numbers[middle];
-}
-
-export async function runChatLatency(client, opts) {
-  const result = await client.probeChat({
-    pagePath: opts.pagePath,
-    projectId: opts.projectId,
-    viewport: { width: 1440, height: 732 },
-    timeoutMs: opts.timeoutMs,
-    turns: opts.turns,
-    message: opts.message,
-  });
-  const checks = [];
-  const pageStatus = Number(result.pageStatus ?? 0);
-  checks.push({
-    id: 'page-load',
-    ok: pageStatus > 0 && pageStatus < 400,
-    detail: `status=${pageStatus > 0 ? pageStatus : 'none'}`,
-  });
-  checks.push({
-    id: 'no-auth-gate',
-    ok: result.gateVisible !== true,
-    detail: result.gateVisible === true ? 'token gate visible' : 'authenticated page content',
-  });
-  const turns = (result.turns ?? []).map((turn) => {
-    const { screenshotBase64, ...rest } = turn;
-    return { ...rest, screenshotBase64 };
-  });
-  const measured = turns.filter((turn) => Number.isFinite(turn.firstModelTextMs));
-  checks.push({
-    id: 'model-text-observed',
-    ok: measured.length === turns.length && turns.length > 0,
-    detail: `${measured.length}/${turns.length} turns showed model text`,
-  });
-  return {
-    command: 'chat-latency',
-    ok: checks.every((check) => check.ok),
-    target: client.target,
-    url: result.url ?? null,
-    title: result.title ?? null,
-    pageStatus,
-    message: opts.message,
-    checks,
-    p50: {
-      userRowMs: median(turns.map((turn) => turn.userRowMs)),
-      firstReplyMs: median(turns.map((turn) => turn.firstReplyMs)),
-      ackMs: median(turns.map((turn) => turn.ackMs)),
-      firstModelTextMs: median(turns.map((turn) => turn.firstModelTextMs)),
-    },
-    turns,
-    requests: result.requests ?? [],
-  };
-}
-
 export async function runTopJourneys(client, opts) {
   const stages = [];
   const context = {
@@ -2663,34 +2244,6 @@ function printHumanSummary(report) {
     }
     return;
   }
-  if (report.command === 'chat-latency') {
-    for (const c of report.checks ?? []) {
-      console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
-    }
-    console.log(
-      `p50  user-row ${report.p50?.userRowMs ?? '-'} ms  first-reply ${report.p50?.firstReplyMs ?? '-'} ms  ack ${report.p50?.ackMs ?? '-'} ms  model-text ${report.p50?.firstModelTextMs ?? '-'} ms`,
-    );
-    for (const turn of report.turns ?? []) {
-      console.log(
-        `turn ${turn.turn}  first-reply ${turn.firstReplyMs ?? '-'} ms  model-text ${turn.firstModelTextMs ?? '-'} ms  ${String(
-          turn.firstModelText ?? '',
-        )
-          .replace(/\s+/g, ' ')
-          .slice(0, 60)}`,
-      );
-    }
-    return;
-  }
-  if (report.command === 'browser-session') {
-    for (const c of report.checks ?? []) {
-      console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
-    }
-    console.log(`page  ${report.url ?? 'unknown'}  ${report.title ?? ''}`.trim());
-    console.log(`shot  ${report.screenshot ?? 'not written'}`);
-    for (const shot of report.screenshots ?? []) console.log(`shot  ${shot}`);
-    for (const line of report.logs ?? []) console.log(`log   ${line}`);
-    return;
-  }
   console.log(JSON.stringify(report, null, 2));
 }
 
@@ -2707,17 +2260,7 @@ export async function runCli(argv, deps = {}) {
 
   const repoRoot = deps.repoRoot ?? REPO_ROOT;
   const env = deps.env ?? process.env;
-  const outDirRaw =
-    opts.outDir ??
-    env.VERIFY_EVIDENCE_DIR ??
-    (opts.command === 'browser-session' || opts.command === 'chat-latency'
-      ? join(
-          repoRoot,
-          '.claude',
-          'verify-evidence',
-          `${new Date().toISOString().replace(/[:.]/g, '-')}-${opts.command}`,
-        )
-      : null);
+  const outDirRaw = opts.outDir ?? env.VERIFY_EVIDENCE_DIR ?? null;
   const outDir = assertSafeOutDir(outDirRaw, repoRoot);
 
   const clientFactory = deps.createClient ?? createTargetClient;
@@ -2749,48 +2292,11 @@ export async function runCli(argv, deps = {}) {
       case 'api':
         rawReport = await runApi(client, opts);
         break;
-      case 'browser-session':
-        rawReport = await runBrowserSession(client, opts);
-        break;
-      case 'chat-latency':
-        rawReport = await runChatLatency(client, opts);
-        break;
       default:
         throw new Error(`Unsupported command: ${opts.command}`);
     }
   } finally {
     await client.cleanup();
-  }
-
-  if (rawReport.screenshotBase64 !== undefined) {
-    if (!outDir) throw new Error('browser-session needs an output directory');
-    mkdirSync(outDir, { recursive: true });
-    const screenshot = join(outDir, 'browser-session.png');
-    writeFileSync(screenshot, Buffer.from(rawReport.screenshotBase64, 'base64'));
-    const shots = rawReport.screenshotsBase64 ?? {};
-    const written = Object.entries(shots).map(([name, base64]) => {
-      const path = join(outDir, `${name}.png`);
-      writeFileSync(path, Buffer.from(String(base64), 'base64'));
-      return path;
-    });
-    rawReport = { ...rawReport, screenshot, screenshots: written };
-    delete rawReport.screenshotBase64;
-    delete rawReport.screenshotsBase64;
-  }
-
-  if (Array.isArray(rawReport.turns)) {
-    if (!outDir) throw new Error('chat-latency needs an output directory');
-    mkdirSync(outDir, { recursive: true });
-    rawReport = {
-      ...rawReport,
-      turns: rawReport.turns.map((turn) => {
-        if (typeof turn.screenshotBase64 !== 'string') return turn;
-        const { screenshotBase64, ...rest } = turn;
-        const screenshot = join(outDir, `turn-${turn.turn}.png`);
-        writeFileSync(screenshot, Buffer.from(screenshotBase64, 'base64'));
-        return { ...rest, screenshot };
-      }),
-    };
   }
 
   const report = redactReport(rawReport);

@@ -99,12 +99,6 @@ playwright-report/
 /.codex-probe
 
 .gardener/
-apps/web/.ds-sync/
-apps/web/ds-bundle/
-apps/web/.design-sync-css/
-apps/web/.design-sync/.cache/
-apps/web/.design-sync/learnings/
-apps/web/.design-sync/node_modules
 
 
 # PR screenshot job artefacts

@@ -269,6 +269,8 @@ export const runnerAutoUpdateReportSchema = z
     reason: runnerAutoUpdateReasonSchema.nullable().optional(),
     failedVersion: z.string().min(1).max(64).nullable().optional(),
     restoredVersion: z.string().min(1).max(64).nullable().optional(),
+    activeTaskCount: z.number().int().nonnegative().optional(),
+    keepTerminals: z.boolean().optional(),
   })
   .strict();
 export type RunnerAutoUpdateReport = z.infer<typeof runnerAutoUpdateReportSchema>;
@@ -495,6 +497,23 @@ export const machineTranscribeCapabilitySchema = z.object({
 });
 export type MachineTranscribeCapability = z.infer<typeof machineTranscribeCapabilitySchema>;
 
+export const machineTtsModelSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
+  label: z.string().min(1).max(64),
+  sizeBytes: z.number().int().positive(),
+  state: z.enum(['absent', 'downloading', 'ready', 'failed']),
+  progress: z.number().min(0).max(1).optional(),
+});
+export type MachineTtsModel = z.infer<typeof machineTtsModelSchema>;
+
+export const machineTtsCapabilitySchema = z.object({
+  supported: z.literal(true),
+  available: z.boolean().optional(),
+  idleUnloadMs: z.number().int().positive().optional(),
+  models: z.array(machineTtsModelSchema).max(32).optional(),
+});
+export type MachineTtsCapability = z.infer<typeof machineTtsCapabilitySchema>;
+
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
   osDistribution: z
@@ -557,6 +576,7 @@ export const machineCapabilitiesSchema = z.object({
   probeSpawnsLastHour: z.number().int().nonnegative().max(1_000_000).optional(),
   cachedProjectIds: z.array(z.string().min(1).max(64)).max(256).optional(),
   transcribe: machineTranscribeCapabilitySchema.optional(),
+  tts: machineTtsCapabilitySchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -610,6 +630,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     rec.cachedProjectIds,
   );
   const transcribe = machineTranscribeCapabilitySchema.safeParse(rec.transcribe);
+  const tts = machineTtsCapabilitySchema.safeParse(rec.tts);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -667,6 +688,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
       ? { cachedProjectIds: cachedProjectIds.data }
       : {}),
     ...(transcribe.success ? { transcribe: transcribe.data } : {}),
+    ...(tts.success ? { tts: tts.data } : {}),
   };
 }
 

@@ -1,8 +1,0 @@
-or {
-  `navigator.clipboard`,
-  `navigator?.clipboard`,
-  `$target.writeText($args)`,
-  `$target?.writeText($args)`
-} as $access where {
-  register_diagnostic(span=$access, message="route clipboard writes through lib/clipboard or CopyIconButton", severity="error")
-}
