@@ -17,6 +17,7 @@ on:
       - 'scripts/release/stage-local-host.mjs'
       - 'scripts/release/nsh-bundle-local-host.mjs'
       - 'scripts/ops/release/nsh-preview-decide.mjs'
+      - 'scripts/ops/release/prune-rolling-release-assets.mjs'
       - 'scripts/testing/install-nsh.mjs'
   workflow_dispatch:
     inputs:
@@ -535,3 +536,9 @@ jobs:
             dist/nsh-manifest/latest.json.sig \
             --repo "${{ github.repository }}" \
             --clobber
+          node scripts/ops/release/prune-rolling-release-assets.mjs \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG" \
+            --manifest dist/nsh-manifest/latest.json \
+            --pin "$BUILD_VERSION" \
+            --keep 5
