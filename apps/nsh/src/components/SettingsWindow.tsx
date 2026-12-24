@@ -1,11 +1,4 @@
-import {
-  type ScrollRef,
-  platform,
-  Scroll,
-  signal,
-  Text,
-  View,
-} from "nsh";
+import { type ScrollRef, platform, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { HostContent } from "../api/auth-and-machines";
@@ -13,6 +6,7 @@ import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
+import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
 import { deviceName, formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
@@ -662,7 +656,7 @@ function GeneralSection() {
             </Each>
           </View>
         </SettingsRow>
-        <SettingsRow label="界面缩放" description="⌘+ / ⌘− / ⌘0">
+        <SettingsRow label="界面缩放" description={shortcutText("⌘+ / ⌘− / ⌘0")}>
           <View class="flex-row items-center gap-1.5">
             <MacButton label="−" onPress={() => stepZoom(-1)} />
             <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
@@ -694,7 +688,7 @@ function GeneralSection() {
             <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
           </SettingsRow>
         </If>
-        <SettingsRow label="键盘快捷键" description="⌘/">
+        <SettingsRow label="键盘快捷键" description={shortcutText("⌘/")}>
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
