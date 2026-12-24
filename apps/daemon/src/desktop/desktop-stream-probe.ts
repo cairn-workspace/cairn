@@ -14,6 +14,7 @@ import {
   CUA_BINARY_NAME,
   CUA_DRIVER_INSTALL_COMMAND,
   CUA_DRIVER_MIN_SELF_CHECK_VERSION,
+  CUA_WINDOWS_BINARY_NAME,
   createAbortError,
   cuaReleaseFor,
   DEFAULT_MAC_GRANT_TARGET,
@@ -28,6 +29,7 @@ import {
   sleepMs,
   toolInstallRoot,
   UNPROBED_MAC_PERMISSIONS,
+  win32CuaCandidates,
 } from './desktop-stream-types.js';
 import { probeLinuxDesktop } from './linux-desktop-install.js';
 import { MAC_SCREEN_SHARING_HOST, MAC_SCREEN_SHARING_PORT } from './mac-vnc-stream.js';
@@ -82,10 +84,12 @@ export function resolveCuaDriverBinary(options: {
 }): string | null {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
-  const home = options.home ?? (options.env !== undefined ? options.env.HOME : homedir());
+  const home =
+    options.home ??
+    (options.env !== undefined ? (options.env.HOME ?? options.env.USERPROFILE) : homedir());
   const explicit = env.CUA_DRIVER_BINARY ?? env.CUA_DRIVER_PATH;
   if (explicit !== undefined && explicit !== '') {
-    return isExecutable(explicit) ? explicit : null;
+    return isExecutable(explicit, platform) ? explicit : null;
   }
 
   if (platform === 'darwin') {
@@ -118,6 +122,25 @@ export function resolveCuaDriverBinary(options: {
     const onPathBin = findOnPath(CUA_BINARY_NAME, env);
     if (onPathBin !== null) return onPathBin;
     if (options.hasBinary?.(CUA_BINARY_NAME) === true) return CUA_BINARY_NAME;
+    return null;
+  }
+
+  if (platform === 'win32') {
+    for (const candidate of win32CuaCandidates({
+      cairnHome: options.cairnHome,
+      home,
+      localAppData: env.LOCALAPPDATA,
+    })) {
+      if (isExecutable(candidate, 'win32')) return candidate;
+    }
+    const onPathExe = findOnPath(CUA_WINDOWS_BINARY_NAME, env, 'win32');
+    if (onPathExe !== null) return onPathExe;
+    if (
+      options.hasBinary?.(CUA_WINDOWS_BINARY_NAME) === true ||
+      options.hasBinary?.(CUA_BINARY_NAME) === true
+    ) {
+      return CUA_WINDOWS_BINARY_NAME;
+    }
     return null;
   }
 
@@ -447,7 +470,7 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
   const platform = deps.platform ?? process.platform;
   const arch = deps.arch ?? process.arch;
   const env = deps.env ?? process.env;
-  if (platform !== 'linux' && platform !== 'darwin') {
+  if (platform !== 'linux' && platform !== 'darwin' && platform !== 'win32') {
     return { ready: false, reason: 'unsupported-platform' };
   }
 
@@ -529,6 +552,18 @@ export function probeDesktop(deps: DesktopStreamDeps = {}): MachineDesktop {
       nextStep: null,
       ...lockFields,
     };
+  }
+
+  if (platform === 'win32') {
+    if (cuaBin === null) {
+      return {
+        ready: false,
+        reason: 'not-installed',
+        detail: 'cua-driver is not installed on this computer',
+        install: { auto: autoSupported, command: CUA_DRIVER_INSTALL_COMMAND },
+      };
+    }
+    return { ready: true };
   }
 
   const isWaylandOnly = displayOf(env, deps) === undefined && (env.WAYLAND_DISPLAY ?? '') !== '';

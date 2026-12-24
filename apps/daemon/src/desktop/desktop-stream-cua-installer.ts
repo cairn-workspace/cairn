@@ -16,8 +16,8 @@ import { join } from 'node:path';
 import { DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES, safeFetch } from '../backend/managed-runtime.js';
 import { ensurePrivateDir } from '../private-fs.js';
 import {
-  CUA_BINARY_NAME,
   type CuaReleaseAsset,
+  cuaBinaryNameFor,
   cuaInstallStagingParent,
   findExtractedFile,
   isExecutable,
@@ -63,11 +63,21 @@ export async function downloadAndInstallCuaRelease(input: {
       );
     }
 
-    const tarball = join(staging, 'cua-driver.tar.gz');
+    const isZip =
+      release.archiveFormat === 'zip' || parsedUrl.pathname.toLowerCase().endsWith('.zip');
+    const archivePath = join(staging, isZip ? 'cua-driver.zip' : 'cua-driver.tar.gz');
     const unpacked = join(staging, 'unpacked');
-    writeFileSync(tarball, downloaded.bytes);
+    writeFileSync(archivePath, downloaded.bytes);
     mkdirSync(unpacked, { recursive: true });
-    await execCmd('tar', ['-xzf', tarball, '-C', unpacked]);
+    if (isZip) {
+      if (platform === 'win32') {
+        await execCmd('tar', ['-xf', archivePath, '-C', unpacked]);
+      } else {
+        await execCmd('unzip', ['-q', archivePath, '-d', unpacked]);
+      }
+    } else {
+      await execCmd('tar', ['-xzf', archivePath, '-C', unpacked]);
+    }
 
     await closeMcpClient();
 
@@ -106,9 +116,10 @@ export async function downloadAndInstallCuaRelease(input: {
         throw err;
       }
     } else {
-      const srcBin = findExtractedFile(unpacked, CUA_BINARY_NAME);
+      const binaryName = cuaBinaryNameFor(platform);
+      const srcBin = findExtractedFile(unpacked, binaryName);
       if (srcBin === null) {
-        throw new Error('downloaded archive does not contain cua-driver binary');
+        throw new Error(`downloaded archive does not contain ${binaryName} binary`);
       }
       const root = toolInstallRoot(cairnHome, 'cua-driver');
       ensurePrivateDir(root);
@@ -117,15 +128,16 @@ export async function downloadAndInstallCuaRelease(input: {
       const versionDir = join(releasesDir, `${release.version}-${platform}-${arch}`);
       rmSync(versionDir, { recursive: true, force: true });
       mkdirSync(versionDir, { recursive: true });
-      const destBin = join(versionDir, CUA_BINARY_NAME);
+      const destBin = join(versionDir, binaryName);
       renameSync(srcBin, destBin);
-      chmodSync(destBin, 0o755);
+      if (platform !== 'win32') chmodSync(destBin, 0o755);
 
-      const themeSrc = findExtractedFile(unpacked, 'cua-cursor-theme');
+      const themeName = platform === 'win32' ? 'cua-cursor-theme.exe' : 'cua-cursor-theme';
+      const themeSrc = findExtractedFile(unpacked, themeName);
       if (themeSrc !== null) {
-        const destTheme = join(versionDir, 'cua-cursor-theme');
+        const destTheme = join(versionDir, themeName);
         renameSync(themeSrc, destTheme);
-        chmodSync(destTheme, 0o755);
+        if (platform !== 'win32') chmodSync(destTheme, 0o755);
       }
 
       const { stdout } = await execCmd(destBin, ['--version']);
@@ -136,7 +148,7 @@ export async function downloadAndInstallCuaRelease(input: {
       const currentLink = join(root, 'current');
       const tmpLink = join(root, `.current-${process.pid}`);
       rmSync(tmpLink, { recursive: true, force: true });
-      symlinkSync(versionDir, tmpLink);
+      symlinkSync(versionDir, tmpLink, platform === 'win32' ? 'junction' : 'dir');
       try {
         renameSync(tmpLink, currentLink);
       } catch {

@@ -22,6 +22,34 @@ export function toolInstallRoot(cairnHome: string, name: string): string {
 
 export const VNC_BINARY = 'x11vnc';
 export const CUA_BINARY_NAME = 'cua-driver';
+export const CUA_WINDOWS_BINARY_NAME = 'cua-driver.exe';
+export function cuaBinaryNameFor(platform: NodeJS.Platform): string {
+  return platform === 'win32' ? CUA_WINDOWS_BINARY_NAME : CUA_BINARY_NAME;
+}
+
+export function win32CuaCandidates(input: {
+  readonly cairnHome?: string | undefined;
+  readonly home?: string | undefined;
+  readonly localAppData?: string | undefined;
+}): readonly string[] {
+  return [
+    ...(input.cairnHome !== undefined
+      ? [join(toolInstallRoot(input.cairnHome, 'cua-driver'), 'current', CUA_WINDOWS_BINARY_NAME)]
+      : []),
+    ...(input.home !== undefined && input.home !== ''
+      ? [
+          join(input.home, '.cua-driver', 'packages', 'current', CUA_WINDOWS_BINARY_NAME),
+          join(input.home, '.local', 'bin', CUA_WINDOWS_BINARY_NAME),
+        ]
+      : []),
+    ...(input.localAppData !== undefined && input.localAppData !== ''
+      ? [
+          join(input.localAppData, 'cua-driver', 'packages', 'current', CUA_WINDOWS_BINARY_NAME),
+          join(input.localAppData, 'Programs', 'cua-driver', CUA_WINDOWS_BINARY_NAME),
+        ]
+      : []),
+  ];
+}
 export const READY_TIMEOUT_MS = 5_000;
 export const READY_POLL_MS = 100;
 export const MAC_PERMISSIONS_GRANTED_TTL_MS = 30_000;
@@ -133,6 +161,7 @@ export interface CuaReleaseAsset {
   readonly url: string;
   readonly sha256: string;
   readonly isMacBundle?: boolean;
+  readonly archiveFormat?: 'tar.gz' | 'zip';
 }
 
 export const CUA_DRIVER_RELEASES: Readonly<Record<string, CuaReleaseAsset>> = {
@@ -157,6 +186,18 @@ export const CUA_DRIVER_RELEASES: Readonly<Record<string, CuaReleaseAsset>> = {
     version: CUA_DRIVER_VERSION,
     url: `${CUA_RELEASE_BASE}/cua-driver-rs-${CUA_DRIVER_VERSION}-linux-arm64-binary.tar.gz`,
     sha256: '78fb9aa5808d9957a5d2fa1f6d65bd490ca1a724806760a71d38c51afd26d680',
+  },
+  'win32-x64': {
+    version: CUA_DRIVER_VERSION,
+    url: `${CUA_RELEASE_BASE}/cua-driver-rs-${CUA_DRIVER_VERSION}-windows-x86_64-binary.zip`,
+    sha256: '6c631eabe1504c613d16567a2df245c441a7f37f11ca7818416e5085f9b2d8c3',
+    archiveFormat: 'zip',
+  },
+  'win32-arm64': {
+    version: CUA_DRIVER_VERSION,
+    url: `${CUA_RELEASE_BASE}/cua-driver-rs-${CUA_DRIVER_VERSION}-windows-arm64-binary.zip`,
+    sha256: '61699be20963de8b535d60717da7c5205e416656da2d4e112dd13ccf46590190',
+    archiveFormat: 'zip',
   },
 };
 
@@ -228,21 +269,30 @@ export interface WarmDesktopStreamPool {
 
 export const DEFAULT_VNC_KILL_GRACE_MS = 2_000;
 
-export function isExecutable(filePath: string): boolean {
+export function isExecutable(
+  filePath: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
   if (filePath === '') return false;
   try {
-    accessSync(filePath, constants.X_OK);
+    accessSync(filePath, platform === 'win32' ? constants.F_OK : constants.X_OK);
     return true;
   } catch {
     return false;
   }
 }
 
-export function findOnPath(name: string, env: NodeJS.ProcessEnv): string | null {
-  for (const dir of (env.PATH ?? '').split(delimiter)) {
+export function findOnPath(
+  name: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const rawPath = env.PATH ?? (platform === 'win32' ? env.Path : undefined) ?? '';
+  const sep = platform === 'win32' ? ';' : delimiter;
+  for (const dir of rawPath.split(sep)) {
     if (dir === '') continue;
     const candidate = join(dir, name);
-    if (isExecutable(candidate)) return candidate;
+    if (isExecutable(candidate, platform)) return candidate;
   }
   return null;
 }
