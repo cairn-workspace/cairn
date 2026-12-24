@@ -2,7 +2,7 @@ import { deviceZone } from "../../lib/automation-cadence";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, pendingAddProvider, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
@@ -318,6 +318,17 @@ export async function loginApp(connectorId: string) {
 
 export async function removeApp(connectorId: string) {
   if (await withHost("移除失败", (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
+}
+
+export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<boolean> {
+  const ok = await withHost(`接入 ${input.label} 失败`, (host, teamId) =>
+    createStdioMcpConnector(host, teamId, input),
+  );
+  if (ok) {
+    showToast(`已接入 ${input.label}`);
+    await loadSettingsSection("apps", { force: true });
+  }
+  return ok;
 }
 
 export async function toggleSkill(skillId: string, enabled: boolean) {

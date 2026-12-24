@@ -1,6 +1,7 @@
 import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
 import {
   ACCOUNT_SWITCHED_KIND,
+  ACCOUNT_VENDOR_NAMES,
   QUOTA_EXHAUSTED_KIND,
   type AccountSwitchedContent,
   type AccountVendor,
@@ -508,5 +509,5 @@ const effortNames: Record<string, string> = {
 export const effortName = (level: string | null) => effortNames[level ?? "auto"] ?? level ?? "默认";
 
 export function providerName(key: string, label?: string) {
-  return providerNames[key] ?? label ?? key;
+  return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
 }

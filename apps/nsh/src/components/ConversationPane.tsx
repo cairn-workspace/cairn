@@ -165,7 +165,7 @@ import { preparingLabel } from "../lib/task-standing";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
-import { TaskBranchFallback, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
+import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
 import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
@@ -695,14 +695,7 @@ export function ConversationPane() {
                   );
                 }}
               </Each>
-              <TaskBranchFallback branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} />
-              <Each of={unechoedInputs()} key={(p) => p.id}>
-                {(p) => (
-                  <View class="items-end">
-                    <UserBubble text={p().text} />
-                  </View>
-                )}
-              </Each>
+              <TaskBranchAndPending branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} pending={unechoedInputs} />
               <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
                 {(q) => (
                   <View class="items-end">

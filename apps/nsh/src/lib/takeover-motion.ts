@@ -6,6 +6,10 @@ const STROKE = 3;
 const CORNER = 13;
 const HALF = 21;
 export const SEAT = { width: 240, height: 42, inset: 4, thumb: 116 } as const;
+export const COMPUTER_WIDE_FROM = 500;
+export const COMPUTER_SEAT_GAP = 8;
+export const COMPUTER_SAY_GAP = 12;
+export const COMPUTER_FOOT = COMPUTER_SEAT_GAP + SEAT.height + COMPUTER_SAY_GAP + 18;
 
 export interface Frame {
   x: number;
@@ -17,6 +21,25 @@ export interface Stage {
   screen: Frame;
   seat: Frame;
   narrow: boolean;
+  corner?: number;
+}
+
+export function computeComputerStage(width: number, height: number, ratio: number): Stage {
+  const isWide = width >= COMPUTER_WIDE_FROM;
+  const side = isWide ? 32 : 18;
+  const w = Math.min(
+    Math.max(SEAT.width, width - side * 2),
+    Math.round(Math.max(150, height - COMPUTER_FOOT - 40) * ratio),
+    920,
+  );
+  const h = Math.round(w / ratio);
+  const x = Math.round((width - w) / 2);
+  const y = Math.max(12, Math.round((height - h - COMPUTER_FOOT) / 2));
+  return {
+    screen: { x, y, w, h },
+    seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + COMPUTER_SEAT_GAP, w: SEAT.width, h: SEAT.height },
+    narrow: !isWide,
+  };
 }
 type Rgb = readonly [number, number, number];
 export interface TakeoverPalette {
@@ -44,17 +67,19 @@ export function seatInk(t: number, seat: "cairn" | "owner", palette: TakeoverPal
   return css(shade(idle, shade(palette.paper, palette.ink, g), clamp(chosen * 1.6 - 0.3)));
 }
 
-function base({ screen, seat, narrow }: Stage, m: number) {
+function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number) {
+  const corner = customCorner ?? CORNER;
   const left = screen.x - STROKE;
   const right = screen.x + screen.w + STROKE;
   const bottom = screen.y + screen.h;
   const x0 = mix(seat.x, narrow ? left : seat.x - 6, m);
   const x1 = mix(seat.x + seat.w, narrow ? right : seat.x + seat.w + 6, m);
-  const y0 = mix(seat.y, narrow ? bottom - 14 : bottom, m);
+  const y0 = mix(seat.y, narrow ? bottom - Math.max(14, corner) : bottom, m);
   const y1 = mix(seat.y + seat.h, seat.y + seat.h + 2, m);
   const top = HALF * (1 - span(m, 0, 0.55));
   const ear = narrow ? 0 : 20 * span(m, 0.5, 1);
-  const low = mix(HALF, narrow ? 14 : 20, m);
+  const narrowLow = customCorner ? Math.max(14, Math.min(24, Math.round(corner * 0.62))) : 14;
+  const low = mix(HALF, narrow ? narrowLow : 20, m);
   const path = new Path2D();
   if (ear > 0) {
     path.moveTo(x0 - ear, y0);
@@ -91,22 +116,23 @@ function poured({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: nu
   return path;
 }
 
-function halfFrame({ screen }: Stage, side: -1 | 1) {
+function halfFrame({ screen, corner: customCorner }: Stage, side: -1 | 1) {
+  const corner = customCorner ?? CORNER;
   const half = STROKE / 2;
   const middle = screen.x + screen.w / 2;
   const x = side < 0 ? screen.x - half : screen.x + screen.w + half;
   const top = screen.y - half;
   const bottom = screen.y + screen.h + half;
-  const turn = side * CORNER;
+  const turn = side * corner;
   const path = new Path2D();
   path.moveTo(middle, bottom);
   path.lineTo(x - turn, bottom);
-  path.arcTo(x, bottom, x, bottom - CORNER, CORNER);
-  path.lineTo(x, top + CORNER);
-  path.arcTo(x, top, x - turn, top, CORNER);
+  path.arcTo(x, bottom, x, bottom - corner, corner);
+  path.lineTo(x, top + corner);
+  path.arcTo(x, top, x - turn, top, corner);
   path.lineTo(middle, top);
-  const straight = (screen.w + STROKE - CORNER * 2) + (screen.h + STROKE - CORNER * 2);
-  return { path, length: straight + Math.PI * CORNER };
+  const straight = (screen.w + STROKE - corner * 2) + (screen.h + STROKE - corner * 2);
+  return { path, length: straight + Math.PI * corner };
 }
 
 export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: number, palette: TakeoverPalette) {

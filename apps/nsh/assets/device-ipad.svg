@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="pad-frame" x1="4" y1="6" x2="32" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7c8087"/>
+      <stop offset="0.5" stop-color="#474a50"/>
+      <stop offset="1" stop-color="#6b6f76"/>
+    </linearGradient>
+    <linearGradient id="pad-wall" x1="6" y1="8" x2="30" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#223b68"/>
+      <stop offset="0.55" stop-color="#487ee0"/>
+      <stop offset="1" stop-color="#a5caf9"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="6.5" width="28" height="23" rx="3.4" fill="url(#pad-frame)" stroke="#959aa2" stroke-opacity="0.55" stroke-width="0.6"/>
+  <rect x="5.1" y="7.6" width="25.8" height="20.8" rx="2.4" fill="#0e1014"/>
+  <rect x="6" y="8.5" width="24" height="19" rx="1.7" fill="url(#pad-wall)"/>
+  <circle cx="18" cy="8.05" r="0.35" fill="#3b4554"/>
+  <rect x="14.5" y="26.1" width="7" height="0.75" rx="0.38" fill="#ffffff" fill-opacity="0.72"/>
+</svg>

@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import type { TaskOrigin } from "../lib/task-origin";
 import { selectView } from "../store/app-store";
 import { Icon } from "../ui/icons";
+import { UserBubble } from "./MessageAttachments";
 import { CheckoutBranchRow, traceText } from "./WorkTrace";
 
 export function TaskOriginLink(props: { origin: TaskOrigin }) {
@@ -35,10 +36,23 @@ export function TaskFirstRequestMeta(props: {
   );
 }
 
-export function TaskBranchFallback(props: { branch: () => string | null; hasUser: () => boolean }) {
+export function TaskBranchAndPending(props: {
+  branch: () => string | null;
+  hasUser: () => boolean;
+  pending: () => { id: string; text: string }[];
+}) {
   return (
-    <If when={!props.hasUser() ? props.branch() : null}>
-      {(branch) => <CheckoutBranchRow branch={branch()} />}
-    </If>
+    <>
+      <If when={!props.hasUser() ? props.branch() : null}>
+        {(branch) => <CheckoutBranchRow branch={branch()} />}
+      </If>
+      <Each of={props.pending()} key={(p) => p.id}>
+        {(p) => (
+          <View class="items-end">
+            <UserBubble text={p().text} />
+          </View>
+        )}
+      </Each>
+    </>
   );
 }

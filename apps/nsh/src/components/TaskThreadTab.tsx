@@ -71,7 +71,7 @@ import { UserBubble } from "./MessageAttachments";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { taskOriginConversation } from "../lib/task-origin";
-import { TaskBranchFallback, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
+import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
 import { signOf } from "./TaskGroup";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
@@ -424,14 +424,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                     );
                   }}
                 </Each>
-                <TaskBranchFallback branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} />
-                <Each of={unechoedInputs()} key={(p) => p.id}>
-                  {(p) => (
-                    <View class="items-end">
-                      <UserBubble text={p().text} />
-                    </View>
-                  )}
-                </Each>
+                <TaskBranchAndPending branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} pending={unechoedInputs} />
                 <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
                   {(q) => (
                     <View class="items-end">

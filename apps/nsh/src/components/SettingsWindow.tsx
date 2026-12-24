@@ -162,7 +162,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: "AI 与执行",
     items: [
       { id: "models", label: "模型与账号", icon: "models" },
-      { id: "machines", label: "执行机", icon: "monitor" },
+      { id: "machines", label: "设备", icon: "monitor" },
       { id: "voice", label: "语音输入", icon: "microphone" },
       { id: "automations", label: "自动化", icon: "clock" },
       { id: "skills", label: "技能", icon: "layers" },
@@ -1340,7 +1340,7 @@ export function SettingsWindow() {
       projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
-      machines: "执行机 设备 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
+      machines: "设备 执行机 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
       voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",

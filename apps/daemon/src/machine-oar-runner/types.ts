@@ -4,6 +4,7 @@ import type { DesktopController } from '../desktop/desktop-stream.js';
 import type { DaemonLogger } from '../log.js';
 import type { MachineToolService } from '../machine-tools/service.js';
 import type { StdioMcpChecker } from '../mcp-checks.js';
+import type { MobileBridge } from '../mobile/mobile-bridge.js';
 import type { FetchOarWorkerCredential } from '../oar-runtime-env.js';
 import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
 import type { RunnerAccountsManager } from '../runtime/oar/runner-accounts.js';
@@ -55,6 +56,7 @@ export interface OarMachineRunnerOptions {
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly machineTools: MachineToolService;
   readonly desktop?: DesktopController;
+  readonly mobileBridge?: MobileBridge;
   readonly bindDesktopStateChange?: (onChange: () => void) => void;
   readonly accounts?: RunnerAccountsManager;
   readonly fetchCredential?: FetchOarWorkerCredential;

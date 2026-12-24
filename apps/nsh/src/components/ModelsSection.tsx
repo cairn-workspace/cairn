@@ -50,7 +50,7 @@ import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { accountDisplayHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
 import { AppScroll } from "../ui/app-scroll";
@@ -69,7 +69,7 @@ interface Source extends Offer {
 
 const sources = computed<Source[]>(() => {
   const byKey = new Map<string, Source>();
-  const hosts = accountHosts();
+  const hosts = accountDisplayHosts();
   const configuredProviders = bootstrapData()?.providers?.providers ?? [];
   const configuredProviderKeys = new Set<string>();
   for (const provider of configuredProviders) {
@@ -439,7 +439,7 @@ function AutomaticSwitching() {
 }
 
 function VendorAccounts(props: { vendor: string }) {
-  const held = () => accountsOnHosts(accountHosts(), props.vendor);
+  const held = () => accountsOnHosts(accountDisplayHosts(), props.vendor);
   const offers = () => signInItems(props.vendor, "settings");
   return (
     <View testID="vendor-accounts" class="gap-1">
