@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { StreamAppendRequest, StreamReadResponse, StreamRecord } from '@cairn/shared';
 import {
   oarWorkerDispatchResponseSchema,
+  REPLY_UI_VS_HTML_PROMPT,
   RUNNER_PROTOCOL_VERSION,
   streamReadResponseSchema,
   streamServerEventSchema,
@@ -476,7 +477,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(fakeRuntime.openedOptions).toHaveLength(1);
     expect(fakeRuntime.openedOptions[0]).toMatchObject({
       cwd: WORKER_CWD,
-      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
       endTurnProcessesOnAbort: true,
       nativeMemoryDefault: 'off',
     });

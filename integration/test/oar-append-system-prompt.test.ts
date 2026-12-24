@@ -1,4 +1,4 @@
-import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
+import { REPLY_UI_VS_HTML_PROMPT, RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { MachineClient } from '../../apps/daemon/src/machine-client.js';
 import {
@@ -209,7 +209,7 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
   if (baseAppend === null)
     throw new Error('expected project instructions to produce an append prompt');
   expect(baseAppend).toContain(instructions);
-  const expected = `${baseAppend}\n\n${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`;
+  const expected = `${baseAppend}\n\n${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`;
 
   const fakeSession = new MockOarSession();
   const fakeRuntime = createFakeRuntimeClient(fakeSession);
