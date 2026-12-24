@@ -534,7 +534,8 @@ async function probeMacUnlockRaw(
     try {
       parsed = JSON.parse(raw);
     } catch {
-      return { kind: 'missing' };
+      console.warn('[cairn-daemon] mac-vnc-credentials: corrupted Keychain unlock credential JSON');
+      return { kind: 'error' };
     }
     if (typeof parsed !== 'object' || parsed === null) return { kind: 'missing' };
     const rec = parsed as Record<string, unknown>;
@@ -773,6 +774,5 @@ export async function getMacUnlockStatus(
   options: MacUnlockCredentialOptions = {},
 ): Promise<MacUnlockStatus> {
   const creds = await loadMacUnlockCredentials(options);
-  if (creds === undefined) return { enabled: false };
-  return { enabled: true, username: creds.username };
+  return creds === undefined ? { enabled: false } : { enabled: true, username: creds.username };
 }
