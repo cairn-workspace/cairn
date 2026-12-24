@@ -300,7 +300,7 @@ export function UnderVoice(props: { covered: boolean; children?: JSX.Element }) 
     untracked(() => {
       if (!listening) covered.set(false);
       void fade
-        .play({ keyframes: { opacity: [listening ? 0 : 1] }, duration: listening ? 120 : 200, easing: "easeOut" })
+        .play({ keyframes: { opacity: [listening ? 0 : 1] }, duration: listening ? 120 : 200, delay: listening ? 0 : 120, easing: "easeOut" })
         .then(({ finished }) => {
           if (finished && listening) covered.set(true);
         });
