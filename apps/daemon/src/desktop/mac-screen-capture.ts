@@ -16,10 +16,6 @@ export interface FrameH264AccessUnitInput {
   displayChanged?: boolean;
 }
 
-/**
- * Splits an H.264 Annex-B byte stream into raw NAL unit slices (excluding the
- * 3-byte `00 00 01` or 4-byte `00 00 00 01` start codes).
- */
 export function extractAnnexBNalUnits(stream: Uint8Array): Uint8Array[] {
   const units: Uint8Array[] = [];
   const len = stream.byteLength;
@@ -58,9 +54,6 @@ export function extractAnnexBNalUnits(stream: Uint8Array): Uint8Array[] {
   return units;
 }
 
-/**
- * Classifies a single H.264 NAL unit by its 5-bit `nal_unit_type` header.
- */
 export function classifyAnnexBNalUnit(nalUnit: Uint8Array): AnnexBNalKind {
   if (nalUnit.byteLength === 0) return 'other';
   const nalType = (nalUnit[0] ?? 0) & 0x1f;
@@ -82,10 +75,6 @@ export function classifyAnnexBNalUnit(nalUnit: Uint8Array): AnnexBNalKind {
   }
 }
 
-/**
- * Wraps an H.264 Annex-B access unit produced by ScreenCaptureKit + VideoToolbox
- * into a Cairn `CSH2` wire frame with inferred keyframe/config flags.
- */
 export function frameH264AccessUnit(input: FrameH264AccessUnitInput): Uint8Array {
   const nals = extractAnnexBNalUnits(input.accessUnit);
   let hasIdr = false;
@@ -111,10 +100,6 @@ export function frameH264AccessUnit(input: FrameH264AccessUnitInput): Uint8Array
   });
 }
 
-/**
- * Negotiates whether this runner should serve live-view picture frames via
- * ScreenCaptureKit + VideoToolbox H.264 or fall back to macOS Screen Sharing (VNC).
- */
 export function negotiateMacScreenCapture(
   caps: Omit<ScreenStreamCapabilities, 'platform'> & { platform?: string },
 ): ScreenStreamModeSelection {

@@ -4,7 +4,7 @@ export const SCREEN_VIDEO_FRAME_MAGIC = 'CSH2' as const;
 export const SCREEN_VIDEO_FRAME_VERSION = 1 as const;
 export const SCREEN_VIDEO_HEADER_BYTES = 24 as const;
 
-const MAGIC_BYTES = [0x43, 0x53, 0x48, 0x32] as const; // "CSH2"
+const MAGIC_BYTES = [0x43, 0x53, 0x48, 0x32] as const;
 const FLAG_KEYFRAME = 0x01;
 const FLAG_CONFIG = 0x02;
 const FLAG_DISPLAY_CHANGED = 0x04;

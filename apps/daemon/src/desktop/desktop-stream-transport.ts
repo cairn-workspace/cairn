@@ -353,7 +353,6 @@ export async function connectDesktopScreen(
       explicitArdUsername !== undefined && explicitArdUsername !== ''
         ? explicitArdUsername
         : unlockCreds?.username;
-    // Negotiate picture backend (#6638): falls back to Screen Sharing (VNC) until ScreenCaptureKit helper is available.
     const streamMode = negotiateMacScreenCapture({
       platform,
       screencapturekitAvailable: false,
