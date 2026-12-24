@@ -6,7 +6,6 @@ import {
   machine as machineTable,
   type session as sessionTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { createSecret } from '../src/services/integrations/secrets.js';
 import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
 import {
@@ -17,6 +16,8 @@ import { evaluateSessionAccountSwitchEligibility } from '../src/services/provide
 import {
   bootServer,
   insertMachine,
+  machineHeaders,
+  machineToken,
   runnerConfirmingAccountChanges,
   type TestServer,
 } from './helpers.js';
@@ -31,20 +32,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 async function appendRecords(

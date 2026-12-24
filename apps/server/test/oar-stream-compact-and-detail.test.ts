@@ -3,16 +3,13 @@ import {
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine as machineTable } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   compactWorkerStreamRecord,
   WORKER_TOOL_PREVIEW_MAX_STRING_CHARS,
 } from '../src/services/oar/oar-stream-compact.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-compact-detail';
 const disposables: Array<() => void> = [];
@@ -20,16 +17,6 @@ const disposables: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}` };

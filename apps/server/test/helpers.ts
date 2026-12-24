@@ -1060,3 +1060,21 @@ export function migrationsBefore(dir: string, tag: string): string {
   }
   return prior;
 }
+
+export function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+export function machineHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+}
+
+export function ownerHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` };
+}
