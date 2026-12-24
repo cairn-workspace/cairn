@@ -229,6 +229,113 @@ function createDesktopScreen(host) {
     for (const down of [1, 0]) say(4, down, 0, 0, 0, 0, ...two(key));
   });
 
+
+  const keysEl = document.getElementById("keys");
+  const touchKeysEl = document.getElementById("touch-keys");
+  const kbToggleEl = document.getElementById("kb-toggle");
+  const zoomResetEl = document.getElementById("zoom-reset");
+  const zoom = { scale: 1, tx: 0, ty: 0 };
+  let stickyCtrl = false;
+  let touchState = null;
+
+  function applyZoom() {
+    if (zoom.scale <= 1.001) { zoom.scale = 1; zoom.tx = 0; zoom.ty = 0; canvas.style.transform = ""; return; }
+    const maxTx = ((zoom.scale - 1) * window.innerWidth) / 2;
+    const maxTy = ((zoom.scale - 1) * window.innerHeight) / 2;
+    zoom.tx = Math.max(-maxTx, Math.min(maxTx, zoom.tx));
+    zoom.ty = Math.max(-maxTy, Math.min(maxTy, zoom.ty));
+    canvas.style.transform = "translate(" + zoom.tx.toFixed(1) + "px," + zoom.ty.toFixed(1) + "px) scale(" + zoom.scale.toFixed(3) + ")";
+  }
+
+  function sendKeysym(key) {
+    if (!host.interactive() || !key) return;
+    if (stickyCtrl) say(4, 1, 0, 0, 0, 0, ...two(0xffe3));
+    for (const down of [1, 0]) say(4, down, 0, 0, 0, 0, ...two(key));
+    if (stickyCtrl) {
+      say(4, 0, 0, 0, 0, 0, ...two(0xffe3));
+      stickyCtrl = false;
+      const ctrlBtn = touchKeysEl && touchKeysEl.querySelector("[data-key=Control]");
+      if (ctrlBtn) ctrlBtn.classList.remove("active");
+    }
+  }
+
+  if (keysEl) {
+    keysEl.addEventListener("input", () => {
+      const text = keysEl.value; keysEl.value = "";
+      if (!host.interactive() || !text) return;
+      for (const ch of text) sendKeysym(ch.charCodeAt(0));
+    });
+    keysEl.addEventListener("keydown", (e) => {
+      if (!host.interactive()) return;
+      const key = NAMED[e.key];
+      if (!key) return;
+      e.preventDefault(); sendKeysym(key);
+    });
+  }
+
+  if (touchKeysEl) {
+    touchKeysEl.addEventListener("click", (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (!btn) return;
+      if (btn === kbToggleEl && keysEl) { keysEl.focus(); return; }
+      if (btn === zoomResetEl) { zoom.scale = 1; applyZoom(); return; }
+      const id = btn.getAttribute("data-key");
+      if (id === "Control") { stickyCtrl = !stickyCtrl; btn.classList.toggle("active", stickyCtrl); return; }
+      if (id && NAMED[id]) sendKeysym(NAMED[id]);
+    });
+  }
+
+  const dist2 = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  canvas.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchState = { kind: "one", x0: t.clientX, y0: t.clientY, lastX: t.clientX, lastY: t.clientY, at: Date.now(), moved: 0, dragging: false };
+    } else if (e.touches.length === 2) {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      touchState = { kind: "two", dist0: Math.max(1, dist2(a, b)), scale0: zoom.scale, midY: (a.clientY + b.clientY) / 2 };
+    }
+  }, { passive: true });
+
+  canvas.addEventListener("touchmove", (e) => {
+    if (!touchState) return;
+    if (touchState.kind === "one" && e.touches.length === 1) {
+      const t = e.touches[0];
+      const dx = t.clientX - touchState.lastX, dy = t.clientY - touchState.lastY;
+      touchState.moved = Math.max(touchState.moved, Math.hypot(t.clientX - touchState.x0, t.clientY - touchState.y0));
+      touchState.lastX = t.clientX; touchState.lastY = t.clientY;
+      if (zoom.scale > 1.001) { e.preventDefault(); zoom.tx += dx; zoom.ty += dy; applyZoom(); }
+      else if (host.interactive() && touchState.moved > 12) {
+        e.preventDefault();
+        if (!touchState.dragging) { touchState.dragging = true; point(1, { clientX: touchState.x0, clientY: touchState.y0 }); }
+        point(1, t);
+      }
+    } else if (touchState.kind === "two" && e.touches.length === 2) {
+      e.preventDefault();
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const ratio = dist2(a, b) / touchState.dist0, midY = (a.clientY + b.clientY) / 2;
+      if (Math.abs(ratio - 1) >= 0.06) { zoom.scale = Math.max(1, Math.min(4, touchState.scale0 * ratio)); applyZoom(); }
+      else if (host.interactive() && Math.abs(midY - touchState.midY) >= 18) {
+        const dir = midY < touchState.midY ? 16 : 8;
+        point(dir, { clientX: (a.clientX + b.clientX) / 2, clientY: midY });
+        point(0, { clientX: (a.clientX + b.clientX) / 2, clientY: midY });
+        touchState.midY = midY;
+      }
+    }
+  }, { passive: false });
+
+  canvas.addEventListener("touchend", () => {
+    if (!touchState) return;
+    const st = touchState; touchState = null;
+    if (st.kind !== "one" || !host.interactive()) return;
+    if (st.dragging) point(0, { clientX: st.lastX, clientY: st.lastY });
+    else if (st.moved <= 12) {
+      const btnMask = Date.now() - st.at >= 450 ? 4 : 1;
+      point(btnMask, { clientX: st.x0, clientY: st.y0 });
+      point(0, { clientX: st.x0, clientY: st.y0 });
+    }
+  }, { passive: true });
+  canvas.addEventListener("touchcancel", () => { touchState = null; }, { passive: true });
+
   return {
     open() {
       buttons = 0;

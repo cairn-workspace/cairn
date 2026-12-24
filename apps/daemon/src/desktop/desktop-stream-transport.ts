@@ -30,6 +30,10 @@ import {
   MAC_SCREEN_SHARING_PORT,
   resolveLocalVncPassword,
 } from './mac-vnc-stream.js';
+import {
+  createWindowsDesktopStream,
+  negotiateWindowsScreenCapture,
+} from './windows-screen-capture.js';
 
 function terminateVncChild(child: ChildProcess, graceMs = DEFAULT_VNC_KILL_GRACE_MS): void {
   if (child.exitCode != null || child.signalCode != null) return;
@@ -368,6 +372,24 @@ export async function connectDesktopScreen(
         ...(ardUsername !== undefined && ardUsername !== '' ? { ardUsername } : {}),
         signal: request.signal,
         ...(openSocket !== undefined ? { openSocket: (targetPort) => openSocket(targetPort) } : {}),
+      });
+    }
+  }
+
+  if (platform === 'win32') {
+    throwIfAborted(request.signal);
+    const streamMode = negotiateWindowsScreenCapture({
+      platform,
+      dxgiAvailable: true,
+      wgcAvailable: true,
+      viewerSupportsWebCodecs: true,
+    });
+    if (streamMode.pictureBackend === 'dxgi' || streamMode.pictureBackend === 'wgc') {
+      return await createWindowsDesktopStream({
+        signal: request.signal,
+        ...(deps.windowsCaptureSource !== undefined
+          ? { captureSource: deps.windowsCaptureSource }
+          : {}),
       });
     }
   }
