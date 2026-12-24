@@ -4,7 +4,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, parseStructuredReleaseNotes, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, parseStructuredReleaseNotes, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -188,10 +188,18 @@ export interface UpdatedReleaseMeta {
 export const updatedTo = signal<string | null>(null);
 export const updatedMeta = signal<UpdatedReleaseMeta | null>(null);
 
+const configuredUpdaterConfig = (): UpdaterConfigLike | null => {
+  const raw = (nshConfig as { updater?: UpdaterConfigLike }).updater;
+  return raw ?? null;
+};
+
 const configuredUpdaterUrl = () => {
-  const raw = (nshConfig as { updater?: { url?: string } }).updater?.url;
+  const raw = configuredUpdaterConfig()?.url;
   return typeof raw === "string" ? raw : null;
 };
+
+const configuredUpdaterManifestUrls = (): string[] =>
+  resolveOrderedUpdaterSources(configuredUpdaterConfig()).map((source) => source.url);
 
 export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
 export const appReleasePageUrl = (): string => resolveReleasePageUrl(configuredUpdaterUrl());
@@ -227,7 +235,7 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
     updatedMeta.set(matched);
     updatedTo.set(version);
     if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0) {
-      void fetchReleaseNotesForVersion(configuredUpdaterUrl(), version).then((notes) => {
+      void fetchReleaseNotesForVersion(configuredUpdaterManifestUrls(), version).then((notes) => {
         if (!notes || updatedTo() !== version) return;
         const hydrated = { version, notes };
         saveUpdatedMeta(hydrated);
@@ -240,10 +248,40 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
 
 const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
 const appUpdateManualFailure = signal(false);
+let activeUpdateSource: UpdaterSourceSpec | null = null;
 const appUpdate = createAppUpdateController(
   {
-    check: () => checkForUpdate(),
-    download: (onProgress, signal) => downloadUpdate(onProgress, { signal }),
+    check: async () => {
+      const sources = resolveOrderedUpdaterSources(configuredUpdaterConfig());
+      const res = await checkUpdateWithFallback(
+        (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
+        { sources },
+      );
+      activeUpdateSource = res.source;
+      return res.update;
+    },
+    download: async (onProgress, signal) => {
+      try {
+        await downloadUpdate(onProgress, { signal });
+      } catch (err) {
+        if ((err instanceof Error && err.name === "AbortError") || isSignatureVerificationError(err)) {
+          throw err;
+        }
+        const sources = resolveOrderedUpdaterSources(configuredUpdaterConfig());
+        const currentIndex = activeUpdateSource
+          ? sources.findIndex((source) => source.id === activeUpdateSource?.id)
+          : -1;
+        const fallbacks = currentIndex >= 0 ? sources.slice(currentIndex + 1) : [];
+        if (fallbacks.length === 0) throw err;
+        const fallback = await checkUpdateWithFallback(
+          (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
+          { sources: fallbacks },
+        );
+        if (!fallback.update) throw err;
+        activeUpdateSource = fallback.source;
+        await downloadUpdate(onProgress, { signal });
+      }
+    },
     installAndRestart: async () => {
       await stopThisComputer();
       await installAndRestart();
