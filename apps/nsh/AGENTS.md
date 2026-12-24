@@ -19,8 +19,7 @@
 - Glass on macOS casts the system's own faint shadow, which is all Raycast Agents shows: only the `composer` and `palette` presets add a `boxShadow`. Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt window bar is `TopBar` followed by `TopBarScroll` (`src/ui/top-bar.tsx`): the content scrolls beneath the bar and fades out there. Back links are `BackButton` and icon rows in a popover are `MenuActionRow`, from the same file.
 - Form controls come from `src/ui/fields.tsx`: text fields take `SHEET_INPUT`, a field with an icon or a neighbour is `FieldFrame`, a number is `NumberField` with its unit outside in `FieldNote`, an on/off choice in a row is `ToggleChip`, and a fact beside a sheet's buttons is `FooterFact`. In a form of fields a dropdown is `PopUpButton look="field"`.
-- A page that has not heard from the server shows `SkeletonRows`, never an empty or disconnected state. Cached bootstrap renders `StartPage` and `暂无项目` immediately when messages are cached or absent (`StartupAndModelsSync.test.tsx`).
-- `isUnconnectedVendorSource` (`src/lib/accounts.ts`) is the single gate shared by Settings (`ModelsSection.tsx`), `pickableModelGroups()`, and `modelChoiceOf()` so unimported detected vendor slots never leak into the composer picker or `DefaultModel`.
+- Unloaded pages show `SkeletonRows`; cached bootstrap opens `StartPage`; `isUnconnectedVendorSource` gates unimported vendors.
 - The sidebar and the right panel open and close only through `src/ui/panel-slide.ts` (200 ms, Raycast Agents' two curves). The conversation takes its final layout at once, and whatever sits on the panel's edge (title, toolbar buttons, tabs) moves as its `rider`. Never call `animateLayout()` when a panel opens or closes.
 - Buttons inside a toolbar capsule are `TOOLBAR_BUTTON` (28 pt in a 36 pt capsule): 4 pt on every side, no gap.
 - A form's `PopUpButton` is as wide as its value, at the right edge; the row's hint explains the value.
@@ -68,7 +67,7 @@
 
 ## App Updates
 - The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
-- Checks and downloads run in the background, and an update installs at quit; only the user restarts early.
+- Background checks/downloads install on quit; only the user restarts early.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
 
 ## Gates
