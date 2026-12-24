@@ -25,7 +25,7 @@ import { computeTrayPopoverOrigin, FloatingSurface, FloatingWindow } from "../ui
 import { EmptyLine } from "../ui/feedback";
 import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
 import { LocalBadge, StatusDot } from "../ui/primitives";
-import { accountHosts } from "./AccountParts";
+import { accountDisplayHosts } from "./AccountParts";
 import { FILL } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
@@ -106,7 +106,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
     return buildTrayStatus({
       catalog: modelCatalog(),
       machines: boot?.machines ?? [],
-      hosts: accountHosts(),
+      hosts: accountDisplayHosts(),
       selfMachineId: selfMachineId(),
       defaultMachineId: selectedMachineId(),
       serverHostId: SERVER_HOST_ID,

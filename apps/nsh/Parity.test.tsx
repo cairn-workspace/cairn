@@ -332,7 +332,7 @@ test("accounts are used, removed and added next to their models, server ones inc
   await app.press("account-login-sheet-cancel");
 
   await app.press("account-add");
-  await app.chooseMenuItem("Cairn 服务器");
+  await app.chooseMenuItem("网页登录");
   await app.waitFor("account-login-code");
   expect(app.openedUrls()).toEqual(["https://accounts.google.com/o/oauth2", "https://accounts.google.com/o/oauth2"]);
   await app.press("account-login-sheet-cancel");
@@ -366,7 +366,7 @@ test("a login says what it is doing at every step and ends by showing the accoun
   await app.press("source-antigravity");
   await app.waitFor("account-server-a1");
   await app.press("account-add");
-  await app.chooseMenuItem("Cairn 服务器");
+  await app.chooseMenuItem("网页登录");
   await app.waitFor("account-login-code");
   await app.type("account-login-code", "4/abc");
   await app.press("account-login-sheet-confirm");
@@ -515,7 +515,6 @@ test("a provider is added from the accounts page with the same three choices as 
   await app.press("provider-add");
   await app.press("provider-choice-subscription");
   await app.press("provider-vendor-codex");
-  await app.chooseMenuItem("Office Mac mini");
   await app.waitFor("account-login-sheet");
   expect(app.shows("provider-sheet")).toBe(false);
 });

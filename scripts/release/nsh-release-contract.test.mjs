@@ -199,3 +199,36 @@ test('every Mac release keeps one signing identity, so macOS keeps the permissio
     assert.match(workflow, /delete-keychain/, name);
   }
 });
+
+test('Windows releases ship an Inno Setup per-user .exe installer alongside the updater .zip', () => {
+  const iss = read('scripts/release/cairn-windows.iss');
+  assert.match(iss, /^PrivilegesRequired=lowest$/m);
+  assert.match(iss, /^DefaultDirName=\{autopf\}\\Cairn$/m);
+  assert.match(iss, /^CloseApplications=yes$/m);
+  assert.match(iss, /Root:\s*HKCU;\s*Subkey:\s*"Software\\Classes\\cairn"/);
+  assert.match(iss, /ChineseSimplified\.isl/);
+  assert.match(iss, /FileExists\(/);
+  assert.match(iss, /#ifndef AppVersion/);
+  assert.match(iss, /#ifndef SourceDir/);
+  assert.match(iss, /#ifndef OutputDir/);
+  assert.match(iss, /#ifndef OutputBaseFilename/);
+
+  for (const path of ['.github/workflows/nsh-build.yml', '.github/workflows/nsh-canary.yml']) {
+    const workflow = read(path);
+    const buildWin = workflow.slice(workflow.indexOf('\n  build-windows:\n'));
+    const bundleIdx = buildWin.indexOf('nsh-bundle-local-host.mjs dist/nsh-local-host "$PKG_OUT"');
+    const isccIdx = buildWin.indexOf('cairn-windows.iss');
+    assert.ok(
+      bundleIdx !== -1 && isccIdx > bundleIdx,
+      `${path} must compile installer after bundling local-host`,
+    );
+    assert.match(buildWin, /choco install innosetup --no-progress -y/, path);
+    assert.match(buildWin, /dist\/nsh-release\/\*\.exe/, path);
+    assert.match(buildWin, /dist\/nsh-release\/\*\.zip/, path);
+    assert.match(
+      buildWin,
+      /sha256sum "\$\(basename "\$SETUP_FILE"\)" "\$\(basename "\$UPDATE_ARCHIVE"\)"/,
+      path,
+    );
+  }
+});

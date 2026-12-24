@@ -285,14 +285,14 @@ export const FEATURES: readonly Feature[] = [
   settings("models", "模型与账号", "models-split-card", "Default model, accounts by vendor with their limits, model services, favourites.", ["src/components/ModelsSection.tsx", "src/components/AccountParts.tsx"]),
   {
     id: "add-provider", title: "添加模型来源", after: "settings-models", window: "settings", enter: [{ press: "provider-add" }], shows: "provider-sheet",
-    use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx"],
+    use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],
   },
   {
     id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [{ switchOn: "auto-switch-toggle" }], shows: "auto-switch-confirm-sheet",
     use: "Asks once before it is on. A task then moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
   },
   {
-    id: "account-login", title: "登录账号", after: "add-provider", window: "settings", enter: [{ press: "provider-choice-subscription" }, { press: "provider-vendor-antigravity" }, { choose: "Cairn 服务器" }], shows: "account-login-sheet",
+    id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-codex" }, { press: "account-add" }, { choose: "网页登录" }], shows: "account-login-sheet",
     use: "Opens the vendor's page and waits; a code from that page goes into `account-login-code`.", code: ["src/components/AccountLoginSheet.tsx"],
   },
   {

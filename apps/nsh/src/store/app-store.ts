@@ -202,6 +202,8 @@ export {
   reorderMachineAccounts,
   switchTaskSessionAccount,
   accountLogin,
+  importingAccounts,
+  importDetectedAccounts,
   beginAccountLogin,
   sendAccountLoginCode,
   stopAccountLogin,

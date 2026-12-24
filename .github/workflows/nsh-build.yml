@@ -265,7 +265,7 @@ jobs:
           pnpm --filter @xiechimon/cairn-cli build
           node scripts/release/stage-local-host.mjs --platform win32 --arch x64 --out dist/nsh-local-host
 
-      - name: Package the Windows app with its update archive
+      - name: Package the Windows app with its installer and update archive
         shell: bash
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
@@ -279,13 +279,45 @@ jobs:
           UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-windows-*.zip" | head -n 1)
           test -n "$UPDATE_ARCHIVE"
           cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
-          (cd dist/nsh-release && sha256sum "$(basename "$UPDATE_ARCHIVE")" > "SHA256SUMS-windows-x86_64.txt")
+          APP_DIR=$(find "$PKG_OUT" -mindepth 1 -maxdepth 1 -type d -exec test -f '{}/Cairn.exe' ';' -print | head -n 1)
+          test -n "$APP_DIR"
+          ISCC_BIN=""
+          if command -v iscc >/dev/null 2>&1; then
+            ISCC_BIN="$(command -v iscc)"
+          elif command -v ISCC.exe >/dev/null 2>&1; then
+            ISCC_BIN="$(command -v ISCC.exe)"
+          elif [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+            ISCC_BIN="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          elif [ -x "/c/Program Files/Inno Setup 6/ISCC.exe" ]; then
+            ISCC_BIN="/c/Program Files/Inno Setup 6/ISCC.exe"
+          else
+            choco install innosetup --no-progress -y
+            if command -v iscc >/dev/null 2>&1; then
+              ISCC_BIN="$(command -v iscc)"
+            elif command -v ISCC.exe >/dev/null 2>&1; then
+              ISCC_BIN="$(command -v ISCC.exe)"
+            else
+              ISCC_BIN="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+            fi
+          fi
+          test -x "$ISCC_BIN"
+          SETUP_BASE="Cairn-${BUILD_VERSION}-windows-x86_64-setup"
+          SETUP_FILE="dist/nsh-release/${SETUP_BASE}.exe"
+          MSYS2_ARG_CONV_EXCL='*' "$ISCC_BIN" \
+            "/DAppVersion=${BUILD_VERSION}" \
+            "/DSourceDir=$(cygpath -w "$(realpath "$APP_DIR")")" \
+            "/DOutputDir=$(cygpath -w "$(realpath dist/nsh-release)")" \
+            "/DOutputBaseFilename=${SETUP_BASE}" \
+            "$(cygpath -w "$(realpath scripts/release/cairn-windows.iss)")"
+          test -f "$SETUP_FILE"
+          (cd dist/nsh-release && sha256sum "$(basename "$SETUP_FILE")" "$(basename "$UPDATE_ARCHIVE")" > "SHA256SUMS-windows-x86_64.txt")
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cairn-nsh-${{ inputs.channel || 'preview' }}-windows-x86_64
           path: |
+            dist/nsh-release/*.exe
             dist/nsh-release/*.zip
             dist/nsh-release/SHA256SUMS-*.txt
 
@@ -543,6 +575,7 @@ jobs:
             dist/nsh-manifest/*.patch \
             dist/nsh-release/*.dmg \
             dist/nsh-release/*.tar.gz \
+            dist/nsh-release/*.exe \
             dist/nsh-release/*.zip \
             dist/nsh-release/SHA256SUMS-*.txt \
             dist/nsh-manifest/latest.json \
