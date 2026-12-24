@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "听写和语音对话时，Cairn 用麦克风听你说话。";
+"NSSpeechRecognitionUsageDescription" = "Cairn 用系统的语音识别把你说的话变成文字，声音可能会发给 Apple 处理。";
