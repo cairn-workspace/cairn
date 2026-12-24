@@ -1,3 +1,7 @@
+import { readFile } from "fs/promises";
+import { homedir } from "os";
+import { run as runProcess } from "process";
+import { resolveLocalMachineId } from "../../lib/local-machine-id";
 import { phrase } from "../../lib/phrase";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
@@ -305,14 +309,45 @@ export function toggleTrayPopover(
   openTrayPopover(bounds);
 }
 
+async function readLocalHostname(): Promise<string | null> {
+  try {
+    const res = await runProcess("/bin/zsh", ["-c", "hostname"]);
+    const trimmed = res.stdout.trim();
+    return res.code === 0 && trimmed ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function refreshSelfMachineId(teamId: string) {
   const host = hostConfig();
   if (!host) return;
+  const machines = bootstrapData()?.machines ?? [];
+  const serverSelfId = await fetchSelfMachineId(host, teamId).catch(() => null);
+  let homeDir: string | null = null;
   try {
-    const id = await fetchSelfMachineId(host, teamId);
-    if (bootstrapData()?.teamId === teamId) selfMachineId.set(id);
-  } catch {
+    homeDir = homedir();
+  } catch {}
+  const readText = (path: string) => readFile(path, "utf8").catch(() => null);
+  let resolved = await resolveLocalMachineId({
+    machines,
+    homeDir,
+    serverSelfId,
+    readText,
+  });
+  if (!resolved && machines.length > 0) {
+    const localHostname = await readLocalHostname();
+    if (localHostname) {
+      resolved = await resolveLocalMachineId({
+        machines,
+        homeDir,
+        serverSelfId,
+        localHostname,
+        readText,
+      });
+    }
   }
+  if (bootstrapData()?.teamId === teamId) selfMachineId.set(resolved);
 }
 
 export async function toggleMachineAcceptDispatch(machineId: string) {

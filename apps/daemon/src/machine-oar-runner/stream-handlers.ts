@@ -18,6 +18,7 @@ import { clearBaseBranchGuard } from '../base-branch-guard.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from '../browser/agent-browser.js';
 import { connectAgentBrowserScreen } from '../browser/agent-browser-stream.js';
 import { defaultBrowserFileChooserBridge } from '../browser/filechooser-bridge.js';
+import { connectDesktopActs } from '../desktop/desktop-acts.js';
 import { type DesktopController, writeSystemClipboard } from '../desktop/desktop-stream.js';
 import type { DaemonLogger } from '../log.js';
 import type { MachineClient } from '../machine-client.js';
@@ -241,16 +242,18 @@ export function createRunnerStreamHandlers(options: {
           });
         }
         conn =
-          channel.surface === 'desktop'
-            ? await options.desktop.connectScreen({ kind: channel.kind, signal: options.signal })
-            : await connectAgentBrowserScreen(
-                {
-                  scopeKey: channel.scopeKey,
-                  kind: channel.kind,
-                  signal: options.signal,
-                },
-                { fileChooserBridge: defaultBrowserFileChooserBridge },
-              );
+          channel.kind === 'acts'
+            ? connectDesktopActs(options.signal)
+            : channel.surface === 'desktop'
+              ? await options.desktop.connectScreen({ kind: channel.kind, signal: options.signal })
+              : await connectAgentBrowserScreen(
+                  {
+                    scopeKey: channel.scopeKey,
+                    kind: channel.kind,
+                    signal: options.signal,
+                  },
+                  { fileChooserBridge: defaultBrowserFileChooserBridge },
+                );
         const liveConn = conn;
         const ws = new WebSocket(wsUrl, {
           protocols: ['binary'],

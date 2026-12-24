@@ -14,7 +14,7 @@ if (args[0] === 'cursor-theme') {
 }
 const open = { type: 'object', additionalProperties: true, properties: {} };
 const names = ['click', 'end_session', 'list_apps'];
-if (process.env.FAKE_NO_THEMES !== '1') names.push('set_agent_cursor_theme', 'set_agent_cursor_motion');
+if (process.env.FAKE_NO_THEMES !== '1') names.push('set_agent_cursor_theme', 'set_agent_cursor_motion', 'set_agent_cursor_badge');
 const strict = { type: 'object', additionalProperties: false, properties: {} };
 const tools = names.map((name) => ({ name, inputSchema: name === 'list_apps' ? strict : open }));
 createInterface({ input: process.stdin }).on('line', (line) => {
@@ -24,7 +24,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (method === 'tools/list') result = { tools };
   if (method === 'tools/call') {
     const a = params.arguments;
-    note([params.name, a.session, a.theme_id, a.effects && JSON.stringify(a.effects)].filter(Boolean).join(' '));
+    note([params.name, a.session, a.theme_id, a.effects && JSON.stringify(a.effects), a.glide_duration_ms, a.show_session_label === false && 'no label'].filter(Boolean).join(' '));
     const failed = params.name === 'set_agent_cursor_theme' && process.env.FAKE_INSTALL_FAILS === '1';
     result = { isError: failed, content: [{ type: 'text', text: failed ? 'unknown theme' : 'done' }] };
   }
@@ -49,7 +49,8 @@ describe('the Cairn pointer on cua sessions', () => {
   const log = () => readFileSync(join(dir, 'log'), 'utf8').trim().split('\n');
   const dressed = (session: string) => [
     `set_agent_cursor_theme ${session} org.cairne.cursor`,
-    `set_agent_cursor_motion ${session} {"ripple":"on","squish":"on"}`,
+    `set_agent_cursor_motion ${session} {"ripple":"on","squish":"on"} 240`,
+    `set_agent_cursor_badge ${session} no label`,
   ];
 
   beforeEach(() => {
