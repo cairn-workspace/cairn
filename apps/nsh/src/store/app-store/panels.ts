@@ -38,7 +38,7 @@ export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
   tasks: "任务",
   outputs: "成果",
   browser: "浏览器",
-  computers: "电脑",
+  computers: "设备",
   terminal: "终端",
   memory: "记忆",
 };

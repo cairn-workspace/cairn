@@ -15,6 +15,13 @@ import {
   machineSurfaces,
   orderMachines,
 } from "../lib/machine-surfaces";
+import {
+  deviceEntryIconName,
+  findConnectedPreset,
+  isMobileOrSimulatorMachine,
+  LOCAL_MCP_PRESETS,
+  parseConnectedLocalMcps,
+} from "../lib/local-capabilities";
 import { deviceName } from "../lib/format";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
@@ -41,11 +48,13 @@ import {
   loadComputers,
   moveRightTab,
   openNativeMenu,
+  openSettings,
   rightExpanded,
   rightOpen,
   rightTabs,
   selectView,
   selfMachineId,
+  settingsCache,
   runTodoAction,
   setRightTab,
   tasksBySection,
@@ -354,8 +363,14 @@ function BrowserTab() {
 function ComputersTab() {
   const offlineExpanded = signal(false);
   const allMachines = () => orderMachines(bootstrapData()?.machines ?? []);
-  const onlineMachines = () => allMachines().filter((m) => Boolean(m.online));
-  const offlineMachines = () => allMachines().filter((m) => !m.online);
+  const desktopMachines = () => allMachines().filter((m) => !isMobileOrSimulatorMachine(m));
+  const mobileMachines = () => allMachines().filter((m) => isMobileOrSimulatorMachine(m));
+  const onlineDesktopMachines = () => desktopMachines().filter((m) => Boolean(m.online));
+  const offlineDesktopMachines = () => desktopMachines().filter((m) => !m.online);
+  const connectedMobileMcps = () => {
+    const connectors = parseConnectedLocalMcps(settingsCache().apps?.data);
+    return LOCAL_MCP_PRESETS.filter((preset) => Boolean(findConnectedPreset(connectors, preset)));
+  };
   const loadingFirst = () => computersLoading() && computers().length === 0;
   type MachineItem = ReturnType<typeof allMachines>[number];
 
@@ -366,7 +381,18 @@ function ComputersTab() {
     desktop?: ReturnType<typeof machineSurfaces>[number],
   ): { os: string; state: string } => {
     const os = m.capabilities?.osPlatform?.toLowerCase() ?? "";
-    const osLabel = os === "darwin" ? "macOS" : os === "linux" ? "Linux" : os === "win32" ? "Windows" : "";
+    const osLabel =
+      os === "darwin"
+        ? "macOS"
+        : os === "linux"
+          ? "Linux"
+          : os === "win32"
+            ? "Windows"
+            : os === "ios"
+              ? "iOS"
+              : os === "android"
+                ? "Android"
+                : "";
     const state = !m.online
       ? "离线"
       : self
@@ -384,8 +410,9 @@ function ComputersTab() {
   const renderMachineRow = (m: MachineItem) => {
     const self = () => isSelfMachine(m, selfMachineId());
     const headless = () => isHeadlessDesktop(m);
+    const mobile = () => deviceEntryIconName(m) === "smartphone";
     const desktopSurface = () => {
-      if (loadingFirst() || self() || headless()) return undefined;
+      if (loadingFirst() || self() || headless() || mobile()) return undefined;
       return machineSurfaces(m, computers(), { selfMachineId: selfMachineId() }).find(
         (s) => s.id === "desktop",
       );
@@ -397,7 +424,18 @@ function ComputersTab() {
         style={{ borderCurve: "continuous" }}
         class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${m.online ? FILL.idle : "opacity-60"}`}
       >
-        <MachineMark machine={m} size={22} />
+        <If
+          when={mobile()}
+          else={<MachineMark machine={m} size={22} />}
+        >
+          <View
+            testID={`device-icon-smartphone-${m.id}`}
+            style={{ borderCurve: "continuous" }}
+            class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
+          >
+            <Icon name="smartphone" size={16} tone="fg" />
+          </View>
+        </If>
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5">
             <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
@@ -419,7 +457,7 @@ function ComputersTab() {
             </Text>
           </View>
         </View>
-        <If when={Boolean(m.online)}>
+        <If when={Boolean(m.online) && !mobile()}>
           <View class="flex-row items-center gap-1.5">
             <If when={Boolean(desktopSurface())}>
               <MacButton
@@ -450,23 +488,26 @@ function ComputersTab() {
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground">执行机状态没有加载出来</Text>
+          <Text class="flex-1 text-[12px] text-muted-foreground">设备状态没有加载出来</Text>
           <MacButton label="重试" onPress={() => void loadComputers()} />
         </View>
       </If>
 
       <View testID="computers-machines-section" class="gap-1.5">
         <View class="flex-row items-center justify-between px-2 pb-0.5">
-          <Text class="text-[12px] font-medium text-muted-foreground">执行机</Text>
-          <Text class="text-[11px] text-muted-foreground">{onlineMachines().length} 台在线</Text>
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="monitor" size={12} tone="muted" />
+            <Text class="text-[12px] font-medium text-muted-foreground">电脑</Text>
+          </View>
+          <Text class="text-[11px] text-muted-foreground">{onlineDesktopMachines().length} 台在线</Text>
         </View>
-        <If when={allMachines().length === 0}>
-          <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
+        <If when={desktopMachines().length === 0}>
+          <EmptyState title="还没有连接电脑" detail="在设置的「设备」里添加一台。" />
         </If>
-        <Each of={onlineMachines()} key={(m) => m.id}>
+        <Each of={onlineDesktopMachines()} key={(m) => m.id}>
           {(m) => renderMachineRow(m())}
         </Each>
-        <If when={offlineMachines().length > 0}>
+        <If when={offlineDesktopMachines().length > 0}>
           <View class="gap-1 pt-2">
             <Button
               testID="computers-offline-toggle"
@@ -475,13 +516,73 @@ function ComputersTab() {
               class={`h-8 flex-row items-center gap-1.5 rounded-[9px] px-2 ${FILL.idle}`}
             >
               <FoldChevron open={offlineExpanded()} />
-              <Text class="text-[12px] text-muted-foreground">离线 · {offlineMachines().length}</Text>
+              <Text class="text-[12px] text-muted-foreground">离线 · {offlineDesktopMachines().length}</Text>
             </Button>
             <If when={offlineExpanded()}>
-              <Each of={offlineMachines()} key={(m) => m.id}>
+              <Each of={offlineDesktopMachines()} key={(m) => m.id}>
                 {(m) => renderMachineRow(m())}
               </Each>
             </If>
+          </View>
+        </If>
+      </View>
+
+      <View testID="computers-mobile-section" class="gap-1.5">
+        <View class="flex-row items-center justify-between px-2 pb-0.5">
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="smartphone" size={12} tone="muted" />
+            <Text class="text-[12px] font-medium text-muted-foreground">手机与模拟器</Text>
+          </View>
+          <If when={mobileMachines().length + connectedMobileMcps().length > 0}>
+            <Text class="text-[11px] text-muted-foreground">
+              {mobileMachines().length + connectedMobileMcps().length} 项就绪
+            </Text>
+          </If>
+        </View>
+        <Each of={mobileMachines()} key={(m) => m.id}>
+          {(m) => renderMachineRow(m())}
+        </Each>
+        <Each of={connectedMobileMcps()} key={(p) => p.id}>
+          {(preset) => (
+            <View
+              testID={`computer-mobile-mcp-${preset().id}`}
+              style={{ borderCurve: "continuous" }}
+              class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${FILL.idle}`}
+            >
+              <View
+                style={{ borderCurve: "continuous" }}
+                class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
+              >
+                <Icon name="smartphone" size={16} tone="fg" />
+              </View>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                  {preset().name}
+                </Text>
+                <Text class="shrink font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {`${preset().command} ${preset().args.join(" ")}`}
+                </Text>
+              </View>
+              <MacButton label="管理" onPress={() => openSettings("machines")} />
+              <StatusDot tone="running" size={6} />
+            </View>
+          )}
+        </Each>
+        <If when={mobileMachines().length === 0 && connectedMobileMcps().length === 0}>
+          <View
+            style={{ borderCurve: "continuous" }}
+            class="flex-row items-center gap-2.5 rounded-[12px] bg-foreground/[0.03] px-2.5 py-2"
+          >
+            <View
+              style={{ borderCurve: "continuous" }}
+              class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
+            >
+              <Icon name="smartphone" size={15} tone="muted" />
+            </View>
+            <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              接入 Mobile MCP / iPhone Use
+            </Text>
+            <MacButton testID="computers-mobile-setup" label="去设置" onPress={() => openSettings("machines")} />
           </View>
         </If>
       </View>

@@ -12,6 +12,15 @@ import {
 import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
+import {
+  buildStdioConnectorBody,
+  describeBrowserCapability,
+  findConnectedPreset,
+  formatStdioArgs,
+  LOCAL_MCP_PRESETS,
+  type LocalMcpPreset,
+  parseConnectedLocalMcps,
+} from "../lib/local-capabilities";
 import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
 import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
@@ -19,12 +28,18 @@ import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/records
 import {
   bootstrapData,
   checkMachineRuntimeUpdates,
+  computers,
+  connectLocalMcp,
   refreshBootstrapQuiet,
   dropMachineAccount,
   hostConfig,
+  loadSettingsSection,
   openNativeMenu,
   openSettings,
+  removeApp,
   removeMachine,
+  selfMachineId,
+  settingsCache,
   settingsMachineId,
   renameMachineAccount,
   showToast,
@@ -32,13 +47,14 @@ import {
   updateMachineRuntime,
 } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
+import { CuaDriverPermissionsCard } from "../ui/cua-permissions-card";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { SegmentButton } from "../ui/option-row";
-import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusBadge, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { SHEET_INPUT } from "../ui/fields";
-import { FormSheet, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
+import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
 function machineSpecLine(machine: CairnMachine): string {
   const cap = machine.capabilities;
@@ -50,7 +66,11 @@ function machineSpecLine(machine: CairnMachine): string {
         ? linuxDistroLabel(cap?.osDistribution)
         : cap?.osPlatform === "windows"
           ? "Windows"
-          : cap?.osPlatform;
+          : cap?.osPlatform === "ios"
+            ? "iOS"
+            : cap?.osPlatform === "android"
+              ? "Android"
+              : cap?.osPlatform;
   return [
     os,
     cap?.arch,
@@ -128,6 +148,71 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const approvingCode = signal(false);
   const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
   const renameValue = signal("");
+  const mcpPreset = signal<LocalMcpPreset | null>(null);
+  const mcpLabel = signal("");
+  const mcpCommand = signal("");
+  const mcpArgs = signal("");
+  const mcpSaving = signal(false);
+
+  const connectors = () => parseConnectedLocalMcps(settingsCache().apps?.data);
+  const browserCap = () =>
+    describeBrowserCapability({
+      machines: list(),
+      computers: computers(),
+      selfMachineId: selfMachineId(),
+    });
+
+  effect(() => {
+    const entry = settingsCache().apps;
+    if (!entry?.data && !entry?.loading && !entry?.error) {
+      untracked(() => {
+        void loadSettingsSection("apps");
+      });
+    }
+  });
+
+  const openLocalMcp = (preset: LocalMcpPreset) => {
+    mcpPreset.set(preset);
+    mcpLabel.set(preset.name);
+    mcpCommand.set(preset.command);
+    mcpArgs.set(formatStdioArgs(preset.args));
+  };
+
+  const closeLocalMcp = () => {
+    mcpPreset.set(null);
+    mcpLabel.set("");
+    mcpCommand.set("");
+    mcpArgs.set("");
+    mcpSaving.set(false);
+  };
+
+  const submitLocalMcp = async () => {
+    const preset = mcpPreset();
+    if (!preset || !mcpLabel().trim() || !mcpCommand().trim() || mcpSaving()) return;
+    mcpSaving.set(true);
+    const ok = await connectLocalMcp(
+      buildStdioConnectorBody({
+        slug: preset.slug,
+        label: mcpLabel(),
+        command: mcpCommand(),
+        argsText: mcpArgs(),
+      }),
+    );
+    mcpSaving.set(false);
+    if (ok) closeLocalMcp();
+  };
+
+  const confirmRemoveLocalMcp = async (id: string, label: string) => {
+    const answer = await AlertDialog.show({
+      title: `移除「${label}」？`,
+      description: "移除后 Agent 将无法通过该本机 MCP 控制对应设备，需要时可随时重新接入。",
+      actions: [
+        { id: "cancel", label: "取消", role: "cancel" },
+        { id: "delete", label: "移除", role: "destructive" },
+      ],
+    });
+    if (answer.action === "delete") await removeApp(id);
+  };
 
   const loadTailnet = (showSpinner = true) => {
     const host = hostConfig();
@@ -287,7 +372,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         </If>
 
         <If when={list().length > 0}>
-          <SettingsGroup title="已连接的电脑" note={onlineNote(list())}>
+          <SettingsGroup title="已连接的设备" note={onlineNote(list())}>
             <Each of={list()} key={(m) => m.id}>
               {(m, index) => {
                 const spec = () => machineSpecLine(m());
@@ -339,6 +424,135 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
             </Each>
           </SettingsGroup>
         </If>
+
+        <CuaDriverPermissionsCard variant="settings" testIdPrefix="cua" />
+
+        <View testID="browser-control-section">
+          <SettingsGroup title="浏览器控制">
+            <View class="min-h-[52px] flex-row items-center gap-3 border-b-[0.5px] border-hairline py-2.5">
+              <View
+                class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-foreground/[0.06]"
+                style={{ borderCurve: "continuous" }}
+              >
+                <Icon name="globe" size={16} tone="fg" />
+              </View>
+              <View class="flex-1 min-w-0 gap-0.5">
+                <Text class="text-[13px] font-medium text-foreground">应用浏览器</Text>
+                <Text class="text-[12px] text-muted-foreground">
+                  任务默认使用独立应用浏览器，不干扰你的前台窗口与焦点
+                </Text>
+              </View>
+              <StatusBadge
+                label={
+                  browserCap().activeAppBrowsers > 0
+                    ? `运行中 · ${browserCap().activeAppBrowsers}`
+                    : "内置可用"
+                }
+                tone="running"
+              />
+            </View>
+            <View class="min-h-[52px] flex-row items-center gap-3 py-2.5">
+              <View
+                class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-foreground/[0.06]"
+                style={{ borderCurve: "continuous" }}
+              >
+                <Icon name="compass" size={16} tone="fg" />
+              </View>
+              <View class="flex-1 min-w-0 gap-0.5">
+                <Text class="text-[13px] font-medium text-foreground">我的 Chrome（Browser MCP）</Text>
+                <Text class="text-[12px] text-muted-foreground">
+                  {browserCap().ownChromeReady
+                    ? "已就绪，可在后台标签页操作你已登录的 Chrome 会话"
+                    : "安装 Browser MCP 扩展后，可直接在你已登录的 Chrome 中操作"}
+                </Text>
+              </View>
+              <View class="shrink-0 flex-row items-center gap-2">
+                <StatusBadge
+                  label={browserCap().ownChromeReady ? "已就绪" : "待连接"}
+                  tone={browserCap().ownChromeReady ? "running" : "neutral"}
+                />
+                <MacButton
+                  testID="browser-mcp-install-btn"
+                  label={browserCap().ownChromeReady ? "扩展页" : "安装扩展"}
+                  onPress={() => void openUrl(browserCap().extensionUrl)}
+                />
+              </View>
+            </View>
+          </SettingsGroup>
+        </View>
+
+        <View testID="mobile-control-section">
+          <SettingsGroup title="手机与模拟器控制" note="通过本机 stdio MCP 接入">
+            <Each of={LOCAL_MCP_PRESETS} key={(p) => p.id}>
+              {(preset, index) => {
+                const connected = () => findConnectedPreset(connectors(), preset());
+                const cmdPreview = () => `${preset().command} ${preset().args.join(" ")}`;
+                return (
+                  <View
+                    testID={`local-mcp-row-${preset().id}`}
+                    class={`min-h-[56px] flex-row items-center gap-3 py-2.5 ${
+                      index() === LOCAL_MCP_PRESETS.length - 1 ? "" : "border-b-[0.5px] border-hairline"
+                    }`}
+                  >
+                    <View
+                      class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] bg-foreground/[0.06]"
+                      style={{ borderCurve: "continuous" }}
+                    >
+                      <Icon name={preset().icon} size={16} tone="fg" />
+                    </View>
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <View class="flex-row items-center gap-2">
+                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          {preset().name}
+                        </Text>
+                        <Text class="shrink font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          {cmdPreview()}
+                        </Text>
+                      </View>
+                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {preset().description}
+                      </Text>
+                    </View>
+                    <If
+                      when={connected()}
+                      else={
+                        <MacButton
+                          testID={`local-mcp-setup-${preset().id}`}
+                          label="接入…"
+                          onPress={() => openLocalMcp(preset())}
+                        />
+                      }
+                    >
+                      {(conn) => (
+                        <View testID={`local-mcp-connected-${preset().id}`} class="shrink-0 flex-row items-center gap-1.5">
+                          <StatusBadge label="已接入" tone="running" />
+                          <RowMenuButton
+                            testID={`local-mcp-menu-${preset().id}`}
+                            accessibilityLabel={`${preset().name} 的操作`}
+                            onPress={() =>
+                              openNativeMenu([
+                                {
+                                  label: "在 GitHub 查看文档",
+                                  onSelect: () => void openUrl(preset().docsUrl),
+                                },
+                                { type: "separator" },
+                                {
+                                  label: "移除…",
+                                  destructive: true,
+                                  onSelect: () => void confirmRemoveLocalMcp(conn().id, conn().label),
+                                },
+                              ])
+                            }
+                          />
+                        </View>
+                      )}
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </SettingsGroup>
+        </View>
       </If>
 
       <If when={selected()}>
@@ -840,6 +1054,64 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
             </View>
           </If>
         </View>
+      </FormSheet>
+
+      <FormSheet
+        testID="local-mcp-sheet"
+        open={mcpPreset() !== null}
+        width={580}
+        icon={<Icon name="smartphone" size={18} tone="fg" />}
+        title={`接入 ${mcpPreset()?.name ?? ""}`}
+        confirm={mcpSaving() ? "接入中…" : "接入"}
+        busy={mcpSaving()}
+        disabled={!mcpLabel().trim() || !mcpCommand().trim()}
+        footer={
+          mcpPreset() ? (
+            <GithubLinkButton
+              testID="local-mcp-github-link"
+              url={mcpPreset()!.docsUrl}
+              label={mcpPreset()!.githubLabel}
+            />
+          ) : undefined
+        }
+        onConfirm={() => void submitLocalMcp()}
+        onClose={closeLocalMcp}
+      >
+        <SheetCard>
+          <SheetRow label="名称" hint="显示在团队工具列表中的名称">
+            <Input
+              testID="local-mcp-label"
+              value={mcpLabel()}
+              onChange={(e) => mcpLabel.set(e.value)}
+              class={SHEET_INPUT}
+              style={{ width: 310 }}
+            />
+          </SheetRow>
+          <SheetRow label="启动命令" hint="在本机执行机上运行的命令">
+            <Input
+              testID="local-mcp-command"
+              value={mcpCommand()}
+              onChange={(e) => mcpCommand.set(e.value)}
+              class={`${SHEET_INPUT} font-mono`}
+              style={{ width: 310 }}
+            />
+          </SheetRow>
+          <SheetRow label="启动参数" hint="以空格分隔的参数列表">
+            <Input
+              testID="local-mcp-args"
+              value={mcpArgs()}
+              onChange={(e) => mcpArgs.set(e.value)}
+              onSubmit={() => void submitLocalMcp()}
+              class={`${SHEET_INPUT} font-mono`}
+              style={{ width: 310 }}
+            />
+          </SheetRow>
+        </SheetCard>
+        <If when={mcpPreset()?.hint}>
+          {(hint) => (
+            <Text class="px-1 pt-2.5 text-[12px] text-muted-foreground">{hint()}</Text>
+          )}
+        </If>
       </FormSheet>
 
       <FormSheet
