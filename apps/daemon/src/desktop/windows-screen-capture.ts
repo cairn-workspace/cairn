@@ -345,6 +345,29 @@ export async function createWindowsDesktopStream(
       }
     };
     void pump();
+  } else if (process.platform === 'win32') {
+    const captureFallback = async () => {
+      if (closed) return;
+      try {
+        const captured = await captureWindowsDesktopFrame();
+        if (!closed && captured.pngBytes.byteLength > 0) {
+          stream.write(Buffer.from(captured.pngBytes));
+        }
+      } catch (err) {
+        if (!closed) {
+          stream.destroy(err instanceof Error ? err : new Error(String(err)));
+          stop();
+        }
+        return;
+      }
+      if (!closed) {
+        timer = setTimeout(() => {
+          void captureFallback();
+        }, intervalMs);
+        timer.unref?.();
+      }
+    };
+    void captureFallback();
   }
 
   return { stream, close: stop };
