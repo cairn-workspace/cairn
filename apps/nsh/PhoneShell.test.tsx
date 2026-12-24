@@ -46,7 +46,7 @@ test("iOS phone shell mounts drawer, single-row composer, and settings stack wit
   if (homeShot) await app.screenshot(homeShot);
 
   await app.press("phone-drawer-btn");
-  await app.waitFor("phone-drawer-panel");
+  await app.waitFor("phone-drawer-menu");
   await app.waitFor("phone-drawer-project-p1");
 
   const drawerShot = shotPath("ios-phone-drawer.png");
@@ -56,7 +56,7 @@ test("iOS phone shell mounts drawer, single-row composer, and settings stack wit
   await app.waitFor("phone-nav-title");
 
   await app.press("phone-settings-btn");
-  await app.waitFor("phone-settings-sheet");
+  await app.waitFor("phone-settings-modal");
   await app.waitFor("phone-settings-row-general");
 
   const settingsShot = shotPath("ios-phone-settings.png");

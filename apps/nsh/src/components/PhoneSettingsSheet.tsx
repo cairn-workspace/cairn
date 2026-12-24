@@ -95,7 +95,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
   });
 
         <If when={formMode() !== null}>
-          <View testID="phone-form-sheet" class="flex-1 bg-background p-4 gap-4">
+          <View testID="phone-form-modal" class="flex-1 bg-background p-4 gap-4">
             <View class="flex-row items-center justify-between">
               <Button
                 testID="phone-form-cancel-btn"
@@ -137,7 +137,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
   return (
     <If when={settingsOpen()}>
       <View
-        testID="phone-settings-sheet"
+        testID="phone-settings-modal"
         class="absolute inset-0 bg-background flex-col"
         style={{ zIndex: 40 }}
       >

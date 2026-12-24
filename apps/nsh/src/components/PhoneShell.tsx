@@ -365,9 +365,9 @@ export function PhoneShell() {
       </If>
 
       <If when={drawerOpen()}>
-        <View testID="phone-drawer-overlay" class="absolute inset-0 flex-row" style={{ zIndex: 30 }}>
+        <View testID="phone-drawer-backdrop" class="absolute inset-0 flex-row" style={{ zIndex: 30 }}>
           <View
-            testID="phone-drawer-panel"
+            testID="phone-drawer-menu"
             class="h-full bg-card border-r-[0.5px] border-hairline flex-col"
             style={{ width: drawer().drawerWidth() }}
           >
