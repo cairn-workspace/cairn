@@ -12,16 +12,34 @@ Start with the native desktop app if you can. It contains the client, the Coordi
 Paste this into Claude Code, Codex, Cursor, or Antigravity:
 
 ```text
-Install Cairn for me on this Mac by running https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+Install Cairn for me on this computer:
+- On macOS: run https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
+- On Windows (PowerShell): run https://cairne.org/install.ps1 (inspect the script first if you want), then launch Cairn.exe from the Start Menu and confirm it opens.
 ```
 
-## One-line install on macOS (no Gatekeeper popup)
+## One-line install
+
+**macOS (no Gatekeeper popup):**
 
 ```sh
 curl -fsSL https://cairne.org/install.sh | sh
 ```
 
 The script fetches `latest.json` from `nsh-preview`, verifies SHA-256, extracts `Cairn.app` to `/Applications`, clears the quarantine flag (`xattr -cr`), and applies a local ad-hoc signature when needed.
+
+**macOS (Homebrew Tap, auto-syncs every 6h with `nsh-preview`):**
+
+```sh
+brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
+```
+
+**Windows (PowerShell 5.1+ / 7+):**
+
+```powershell
+irm https://cairne.org/install.ps1 | iex
+```
+
+The script fetches `latest.json` from `nsh-preview`, verifies SHA-256 for `windows-x86_64`, extracts Cairn to `%LOCALAPPDATA%\Cairn`, creates a Start Menu shortcut (pass `-CreateDesktopShortcut` for a Desktop shortcut), and prints launch instructions.
 
 ## Desktop app (direct download)
 
