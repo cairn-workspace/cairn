@@ -1,5 +1,5 @@
-import type { Bounds, JSX } from "nsh";
-import { Text, View } from "nsh";
+import type { Bounds, JSX, LayoutAnimationAnimation, ViewRef } from "nsh";
+import { reduceMotion, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL, OPTION_ROW } from "./surface-tokens";
@@ -75,6 +75,7 @@ export function SegmentButton(props: {
   icon?: string;
   selected: boolean;
   sharedFill?: boolean;
+  fullWidth?: boolean;
   onLayout?: (bounds: Bounds) => void;
   onPressDown: () => void;
   onDragOver?: () => void;
@@ -89,14 +90,75 @@ export function SegmentButton(props: {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
         class={`text-[13px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
+        style={{ numberOfLines: 1 }}
       >
         {props.label}
       </Text>
     </Button>
   );
+}
+
+const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300, bezier: [0.16, 1, 0.3, 1] };
+
+export function SegmentedControl(props: {
+  value: string;
+  options: readonly { id: string; label: string; icon?: string }[];
+  testIDPrefix?: string;
+  fullWidth?: boolean;
+  onChange: (id: string) => void;
+}) {
+  const spans = signal<Record<string, { left: number; width: number }>>({});
+  const chosen = () => spans()[props.value];
+  let fill: ViewRef | undefined;
+  const choose = (id: string) => {
+    if (id === props.value) return;
+    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
+    props.onChange(id);
+  };
+  const track = () => (
+    <View class={`relative h-8 flex-row items-center gap-0.5 ${props.fullWidth ? "w-full" : ""}`}>
+      <If when={chosen()}>
+        {(span) => (
+          <View
+            ref={(ref) => {
+              fill = ref ?? undefined;
+            }}
+            testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
+            style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
+            class={`h-8 rounded-[10px] ${FILL.selected}`}
+          />
+        )}
+      </If>
+      <Each of={props.options} key={(o) => o.id}>
+        {(opt) => (
+          <SegmentButton
+            testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
+            label={opt().label}
+            icon={opt().icon}
+            selected={props.value === opt().id}
+            sharedFill
+            fullWidth={props.fullWidth}
+            onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
+            onPressDown={() => choose(opt().id)}
+          />
+        )}
+      </Each>
+    </View>
+  );
+  if (props.fullWidth) {
+    return (
+      <View
+        class="w-full rounded-[12px] bg-foreground/[0.045] p-[3px]"
+        style={{ borderCurve: "continuous" }}
+      >
+        {track()}
+      </View>
+    );
+  }
+  return track();
 }

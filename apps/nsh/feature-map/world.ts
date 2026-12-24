@@ -412,7 +412,7 @@ export const SIGNED_IN = {
   "cairn.nsh.onboarding.done": "1",
 };
 
-const LOGIN = "POST *api/teams/team-demo/machines/server/accounts/antigravity/login";
+const LOGIN = "POST *api/teams/team-demo/machines/server/accounts/*/login";
 Object.assign(NETWORK, {
   [LOGIN]: { status: 202, body: { loginId: "login-1" } },
   "GET *machines/server/accounts/logins/login-1": ok({ state: "enter-code", url: "https://accounts.google.com/o/oauth2" }),
