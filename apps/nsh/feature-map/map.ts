@@ -16,6 +16,7 @@ export type Situation =
   | "every-account-at-its-limit"
   | "long-conversation"
   | "message-waiting"
+  | "tasks-reported"
   | "browser-not-connected"
   | "browser-pairing"
   | "unread"
@@ -72,6 +73,11 @@ export const FEATURES: readonly Feature[] = [
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
     code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/WorkTrace.tsx", "src/components/MessageAttachments.tsx", "src/components/ConversationView.tsx", "src/components/Sidebar.tsx"],
+  },
+  {
+    id: "task-reports", title: "任务回报", given: "tasks-reported", enter: [{ press: "nav-coordinator" }], shows: "thread-reports",
+    use: "Where tasks came back to the conversation that started them: how many, and per task its closing line. Pressing `task-report-<id>` opens the task.",
+    code: ["src/components/TaskGroup.tsx", "src/lib/thread-reports.ts"],
   },
   {
     id: "earlier-messages", title: "更早的消息", given: "long-conversation", enter: [{ press: "nav-coordinator" }], shows: "load-earlier-messages",
@@ -174,6 +180,11 @@ export const FEATURES: readonly Feature[] = [
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; the message box is the Coordinator's. Right-click the tab (`right-task-tab-<id>`) to rename, change the account, open a helper, copy the link, archive.",
     code: ["src/components/TaskThreadTab.tsx", "src/components/ConversationView.tsx", "src/ui/task-menu.ts", "src/ui/task-account-menu.ts"],
+  },
+  {
+    id: "task-breadcrumb", title: "任务占满窗口", after: "task", enter: [{ press: "right-expand-btn" }], shows: "panel-breadcrumb", also: ["task-origin", "task-checkout"],
+    use: "With the panel over the whole window the title bar says where the task belongs. `breadcrumb-parent` and `task-origin` go back to that conversation, the task stays open beside it.",
+    code: ["src/components/TaskOrigin.tsx"],
   },
   {
     id: "task-model", title: "任务的模型与推理强度", after: "task", enter: [{ press: "task-model-trigger" }], shows: "task-model-browser",

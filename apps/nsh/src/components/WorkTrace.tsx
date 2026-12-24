@@ -2,7 +2,7 @@ import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, sign
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
-import { groupTitle, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { groupTitle, stepTime, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
 import { activeTaskTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
@@ -90,16 +90,17 @@ function ThoughtRow(props: { step: WorkStep }) {
       toggle={() => open.update((v) => !v)}
       content={
         <View testID="work-thought-text" class="flex-row">
-          <View class="ml-2 w-0.5 shrink-0 rounded-full bg-fill-strong" />
+          <View class="ml-[7px] w-0.5 shrink-0 rounded-full bg-fill-strong" />
           <TextView
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
-            class="ml-4 mr-4 flex-1 text-read text-muted-foreground leading-[23px]"
+            class="ml-[15px] mr-4 flex-1 text-read text-muted-foreground leading-[23px]"
           />
         </View>
       }
     >
+      <Icon name={s().icon} size={16} tone="muted" />
       <If when={s().underway}>
         <ShimmerText testID="work-thinking" class="text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
@@ -127,22 +128,15 @@ const MAX_COLORED_COMMAND = 4000;
 function ShellCommand(props: { command: string; cwd?: string }) {
   const colored = () => props.command.length <= MAX_COLORED_COMMAND;
   return (
-    <View class="flex-1 min-w-0">
-      <If when={Boolean(props.cwd)}>
-        <Text class="text-body font-mono text-muted-foreground leading-[20px]">{props.cwd}</Text>
+    <Text class="flex-1 min-w-0 text-body font-mono text-foreground leading-[20px]">
+      <Text class="text-muted-foreground">{props.cwd ? `${props.cwd} $ ` : "$ "}</Text>
+      <If when={colored()}>
+        <Each of={shellTokens(props.command)}>
+          {(token) => <Text class={SHELL_TONE[token().kind]}>{token().text}</Text>}
+        </Each>
       </If>
-      <View class="flex-row gap-1.5">
-        <Text class="text-body font-mono text-muted-foreground leading-[20px]">$</Text>
-        <Text class="flex-1 text-body font-mono text-foreground leading-[20px]">
-          <If when={colored()}>
-            <Each of={shellTokens(props.command)}>
-              {(token) => <Text class={SHELL_TONE[token().kind]}>{token().text}</Text>}
-            </Each>
-          </If>
-          <If when={!colored()}>{props.command}</If>
-        </Text>
-      </View>
-    </View>
+      <If when={!colored()}>{props.command}</If>
+    </Text>
   );
 }
 
@@ -214,10 +208,17 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   );
 }
 
-function ToolStepRow(props: { step: WorkStep; active: boolean }) {
+function ToolStepRow(props: { step: WorkStep; active: boolean; alone?: boolean }) {
   const open = signal(false);
   const s = () => props.step;
   const running = () => props.active && s().status === "running";
+  const told = () => !props.alone && Boolean(s().description);
+  const title = () => {
+    if (told()) return s().description ?? "";
+    if (running() && s().title === "Run Command") return traceText().runningOne;
+    return s().status === "stopped" ? traceText().stopped : toolTitle(s().title, traceLocale());
+  };
+  const aside = () => [told() ? "" : (s().command?.replace(/\s+/g, " ").slice(0, 84) ?? ""), stepTime(s(), traceLocale())].filter(Boolean);
   return (
     <TraceDisclosure
       testID="work-tool-row"
@@ -227,18 +228,26 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
       content={<StepCard step={s()} running={running()} />}
     >
       <Icon name={s().icon} size={16} tone="muted" />
-      <Text class={`shrink-0 ${ROW_LABEL}`}>
-        {running() && s().title === "Run Command"
-          ? traceText().runningOne
-          : s().status === "stopped"
-            ? traceText().stopped
-            : toolTitle(s().title, traceLocale())}
-      </Text>
-      <If when={Boolean(s().command)}>
-        <Text class="text-read text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
-          {s().command?.replace(/\s+/g, " ").slice(0, 84)}
+      <If when={running()}>
+        <ShimmerText testID="work-tool-running" class={`${told() ? "shrink" : "shrink-0"} text-read text-muted-foreground`} style={{ numberOfLines: 1 }}>
+          {title()}
+        </ShimmerText>
+      </If>
+      <If when={!running()}>
+        <Text class={`${told() ? "shrink" : "shrink-0"} ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+          {title()}
         </Text>
       </If>
+      <Each of={aside()}>
+        {(words, index) => (
+          <Text
+            class={`text-read text-muted-foreground/70 ${index() === aside().length - 1 && words() === stepTime(s(), traceLocale()) ? "shrink-0" : "shrink"}`}
+            style={{ numberOfLines: 1 }}
+          >
+            {words()}
+          </Text>
+        )}
+      </Each>
       <If when={s().status === "failed"}>
         <StepFailure />
       </If>
@@ -246,14 +255,14 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
   );
 }
 
-function StepRow(props: { step: WorkStep; active: boolean }) {
+function StepRow(props: { step: WorkStep; active: boolean; alone?: boolean }) {
   return (
     <View class="w-full">
       <If when={props.step.kind === "thinking"}>
         <ThoughtRow step={props.step} />
       </If>
       <If when={props.step.kind !== "thinking"}>
-        <ToolStepRow step={props.step} active={props.active} />
+        <ToolStepRow step={props.step} active={props.active} alone={props.alone} />
       </If>
     </View>
   );
@@ -289,6 +298,8 @@ function ImageStepGrid(props: { paths: string[] }) {
 
 function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
   const inner = signal(false);
+  const working = () => props.active && !props.stopped;
+  const title = () => (props.stopped ? traceText().attempted : groupTitle(props.steps, props.active, traceLocale()));
   return (
     <TraceDisclosure
       testID="trace-group"
@@ -300,18 +311,23 @@ function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolea
           <Each of={props.steps} key={(s) => s.key}>
             {(s) => (
               <Appear fresh={props.live()}>
-                <StepRow step={s()} active={props.active} />
+                <StepRow step={s()} active={props.active} alone={props.steps.filter((step) => step.kind === "tool").length === 1} />
               </Appear>
             )}
           </Each>
         </View>
       }
     >
-      <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
-        {props.stopped
-          ? traceText().attempted
-          : groupTitle(props.steps, props.active, traceLocale())}
-      </Text>
+      <If when={working()}>
+        <ShimmerText testID="trace-group-now" class="shrink text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {title()}
+        </ShimmerText>
+      </If>
+      <If when={!working()}>
+        <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+          {title()}
+        </Text>
+      </If>
     </TraceDisclosure>
   );
 }
@@ -407,7 +423,7 @@ export function WorkTraceDisclosure(props: {
                     <If when={section().steps.length > 1}>
                       <TraceGroupWithImages
                         steps={section().steps}
-                        active={active()}
+                        active={active() && (section().key === sections().at(-1)?.key || section().steps.some((s) => s.status === "running"))}
                         live={live}
                         dedupImageNames={props.dedupImageNames}
                         stopped={

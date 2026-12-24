@@ -20,7 +20,7 @@ import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
-import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
@@ -322,7 +322,7 @@ function Workspace() {
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0)} />
+        <RightToolbar width={railWidth()} />
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />

@@ -2,7 +2,8 @@ import { batch, signal } from "nsh";
 import type { SearchMessageHit } from "../../../../../packages/shared/src/protocol/search";
 import { cairnFetch } from "../../api/http";
 import { fetchMessages } from "../../api/cairn-client";
-import type { ActiveView } from "../../api/types";
+import { parseOrchestrationSourceRef } from "../../../../../packages/shared/src/records/todo";
+import type { ActiveView, CairnTodo } from "../../api/types";
 import { showToast } from "../../lib/toast";
 import { loadCoordinatorRecords } from "./oar-streams";
 import { bootstrapData, currentConversationId, errorText, hostConfig, messages } from "./state";
@@ -52,6 +53,16 @@ export function viewOfConversation(threadId: string): ActiveView | null {
   const projectId = boot.chiefThreads.find((t) => t.id === threadId)?.projectId;
   if (!projectId || boot.chiefThreads.find((t) => t.projectId === projectId)?.id !== threadId) return null;
   return { kind: "project", projectId };
+}
+
+export function conversationName(view: ActiveView): string {
+  if (view.kind === "coordinator") return "Coordinator";
+  return bootstrapData()?.projects.find((p) => p.id === view.projectId)?.name ?? "项目总管";
+}
+
+export function startedIn(todo: CairnTodo): ActiveView | null {
+  const from = todo.sourceRef ? parseOrchestrationSourceRef(todo.sourceRef) : null;
+  return from ? viewOfConversation(from.threadId) : null;
 }
 
 export async function searchMessages(query: string): Promise<SearchMessageHit[]> {

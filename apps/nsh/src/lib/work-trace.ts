@@ -12,6 +12,7 @@ import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
+import { threadReportOf } from "./thread-reports";
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
@@ -27,7 +28,7 @@ export interface WorkStep {
   cwd?: string;
   durationMs?: number;
   underway?: boolean;
-  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
+  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe" | "lightbulb";
 }
 export interface StepTokenUsage {
   input: number;
@@ -223,6 +224,8 @@ export function describeTool(name: string): [string, WorkStep["icon"]] {
       return [name || "Tool", cairnTool(name)?.icon ?? (name.startsWith("git") ? "git-branch" : "plug")];
   }
 }
+const TOOL_MANUAL = /\/antigravity-cli\/mcp\//;
+const began = new WeakMap<WorkStep, number>();
 const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
 
 function tool(
@@ -231,6 +234,7 @@ function tool(
   p: Data,
   scope: string,
   key: string,
+  at?: number,
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
@@ -254,6 +258,7 @@ function tool(
   let s = ref ? calls.get(ref) : undefined;
   if (!s) {
     s = { key: ref || key, kind: "tool", title, detail: "", icon };
+    if (at !== undefined) began.set(s, at);
     steps.push(s);
     if (ref) calls.set(ref, s);
   }
@@ -279,9 +284,13 @@ function tool(
     a.title,
   );
   if (cmd) s.command = cmd;
+  if (TOOL_MANUAL.test(pathOf(a))) {
+    [s.title, s.icon] = describeTool("tool_search");
+    s.command = pathOf(a).split("/").at(-1)?.replace(/\.\w+$/, "");
+  }
   const cwd = str(p.cwd, a.cwd, a.Cwd, a.workdir);
   if (cwd && !/\/\.cairn\/workspaces\/[^/]+\/?$/.test(cwd)) s.cwd = shortPath(cwd);
-  const label = str(p.description, a.description);
+  const label = str(p.description, a.description, a.toolSummary);
   if (label) s.description = label;
   if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? display(input);
   if (output != null) s.detail = display(output);
@@ -311,6 +320,8 @@ function tool(
       s.status = "done";
     else s.status = "running";
   }
+  const start = began.get(s);
+  if (at !== undefined && start !== undefined && s.status !== "running" && at > start) s.durationMs ??= at - start;
   return s;
 }
 export function calledTool(name: string, input: unknown): { name: string; arguments: unknown } {
@@ -401,7 +412,7 @@ function thoughtTracker() {
         current.step.durationMs = Math.max(0, at - current.startedAt);
         return null;
       }
-      const step: WorkStep = { key, kind: "thinking", title: "Thinking", detail: text, icon: "message", durationMs: 0, underway: true };
+      const step: WorkStep = { key, kind: "thinking", title: "Thinking", detail: text, icon: "lightbulb", durationMs: 0, underway: true };
       current = { step, startedAt: at };
       return step;
     },
@@ -412,6 +423,12 @@ function thoughtTracker() {
       current = undefined;
     },
   };
+}
+
+export function checkoutBranch(records: OarStreamRecord[]): string {
+  if ((records[0]?.globalSeq ?? 0) > 1) return "";
+  const receipt = records.find((rec) => rec.kind === "tool" && obj(rec.payload).type === GIT_RECEIPT_STREAM_TYPE);
+  return str(obj(obj(receipt?.payload).output).branch);
 }
 
 const TURN_ENDS = ["turn_ended", "turn_aborted"];
@@ -515,7 +532,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
-      if (rec.kind === "tool") tool(steps, calls, p, scope, key);
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at);
       else {
         const thought = thoughts.add(p, key, at);
         if (thought) steps.push(thought);
@@ -677,7 +694,7 @@ export function placeCoordinatorWork(
     }
     if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
     const added: WorkStep[] = [];
-    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`);
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
     if (added.length > 0) open.push(step);
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }
@@ -694,7 +711,7 @@ export function placeCoordinatorWork(
     return toolStarts.some((span) => span.turn === spokenIn && span.startedAt >= at && span.startedAt < nextAsk);
   };
   const folded = new Set<string>();
-  const rows: { id: string; at: number }[] = [];
+  const rows: { id: string; at: number; report: boolean }[] = [];
   for (const m of messages) {
     const at = momentOf(m.createdAt);
     if (isStoredCall(m) || !Number.isFinite(at)) continue;
@@ -707,10 +724,10 @@ export function placeCoordinatorWork(
         { key: m.id, kind: "note", title: "", detail: words, icon: "search" },
         { turn: spokenIn, startedAt: saidAt, endedAt: saidAt },
       );
-    } else rows.push({ id: m.id, at });
+    } else rows.push({ id: m.id, at, report: threadReportOf(m) !== null });
   }
   const lastRowOfTurn = (n: number) =>
-    rows.findLast((row) => row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
+    rows.findLast((row) => !row.report && row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;

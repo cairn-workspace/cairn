@@ -6,7 +6,7 @@ import { findOfflineWorkerMachine } from "../lib/machine-handoff";
 import { imageFileNameOf, LOCAL_IMAGE, newestLivePage, readReply, wordsSent } from "../lib/message-attachments";
 import { phrase } from "../lib/phrase";
 import { preparingLabel } from "../lib/task-standing";
-import { groupOarRecords, visibleReply } from "../lib/work-trace";
+import { checkoutBranch, groupOarRecords, visibleReply } from "../lib/work-trace";
 import {
   activeTodos,
   appZoom,
@@ -46,6 +46,7 @@ import { ModelPickerControl } from "./ModelPickerControl";
 import { TaskAccountLimitNotice } from "./TaskAccountLimitNotice";
 import { TaskAutoContinue } from "./TaskAutoContinue";
 import { TaskBeforeLog } from "./TaskBeforeLog";
+import { CheckoutRow, TaskOrigin } from "./TaskOrigin";
 import { helperState, TraceReconnecting, traceText } from "./WorkTrace";
 
 function TaskThreadHelperTrace(props: { todoId: string }) {
@@ -208,6 +209,7 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
   const todoId = props.todo.id;
   const thread = () => taskThreadOf(todoId);
   const rows = computed(() => groupOarRecords(thread().records, phaseTone(props.todo.phase) === "running"));
+  const opening = () => ((thread().records[0]?.globalSeq ?? 1) > 1 ? undefined : rows().find((row) => row.kind === "user")?.key);
   const livePage = computed(() => newestLivePage(rows().flatMap((row) => (row.kind === "assistant" ? [row.text] : []))));
   const inlineImagesAfter = (index: number) => {
     const next = rows()[index + 1];
@@ -244,7 +246,13 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
       </If>
       <Each of={rows()} key={(row) => row.key}>
         {(row, index) => (
-          <OarRecordRow item={row()} livePageId={livePage()} dedupImageNames={inlineImagesAfter(index())} tokenUsage={tokensBefore(index())} />
+          <>
+            <OarRecordRow item={row()} livePageId={livePage()} dedupImageNames={inlineImagesAfter(index())} tokenUsage={tokensBefore(index())} />
+            <If when={row().key === opening()}>
+              <TaskOrigin todo={props.todo} />
+              <If when={checkoutBranch(thread().records)}>{(branch) => <CheckoutRow branch={branch()} />}</If>
+            </If>
+          </>
         )}
       </Each>
       <Each of={sentTaskInputs(todoId)} key={(input) => input.id}>
@@ -388,6 +396,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   </View>
                 )}
               </If>
+              <TaskOrigin todo={t()} />
               <TaskBeforeLog todo={t()} />
             </View>
           </If>

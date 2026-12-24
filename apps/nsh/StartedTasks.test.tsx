@@ -73,8 +73,8 @@ test("a running task shows the step it is on and follows it live", async () => {
     "GET *api/oar/sessions/oar-t1/records*": page(bash("oar-t1", 1, "pnpm test auth")),
     "GET *api/oar/sessions/oar-t1/events*": sse([{ body: frame(bash("oar-t1", 2, "git diff --stat")), delay: 300 }]),
   });
-  await app.waitFor("text:\u200e运行命令 pnpm test auth");
-  await app.waitFor("text:\u200e运行命令 git diff --stat");
+  await app.waitFor("text:\u200e正在运行命令 pnpm test auth");
+  await app.waitFor("text:\u200e正在运行命令 git diff --stat");
   expect(app.texts()).toContain("等前置任务完成");
   expect(app.shows("task-ring-turning") && app.shows("task-ring-still")).toBe(true);
 });
@@ -91,7 +91,7 @@ test("each task is a row of its own with the same shape in every state", async (
   for (const [i, row] of rows.entries()) {
     expect([row.width, row.height]).toEqual([361, 55]);
     if (i > 0) expect(row.y - rows[i - 1]!.y).toBe(61);
-    const sign = app.layout(`task-state-${ids[i]}`)!;
+    const sign = app.layout(`started-task-state-${ids[i]}`)!;
     expect([row.x + row.width - sign.x - sign.width, sign.y - row.y]).toEqual([12, 9]);
   }
   expect(app.count("task-ring-turning")).toBe(1);

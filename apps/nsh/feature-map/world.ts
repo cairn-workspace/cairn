@@ -109,6 +109,8 @@ const task = (id: string, title: string, projectId: string, section: string, pha
   seqNum,
   oarSessionId: `oar-${id}`,
   latestBuildId: `b-${id}`,
+  sourceKind: "orchestration",
+  sourceRef: "chief:main",
   lastRunAt: ago(seqNum * MIN),
   spec: title,
   request: { segments: [{ text: title, author: "owner", source: null }] },
@@ -164,12 +166,12 @@ const BOOTSTRAP = {
   ],
   machines: MACHINES,
   chiefThreads: [
-    { id: "coord-1", projectId: null, title: "Coordinator" },
+    { id: "chief-main", projectId: null, title: "Coordinator" },
     { id: "chief-p1", projectId: "p1" },
     { id: "chief-p2", projectId: "p2" },
     { id: "chief-p3", projectId: "p3" },
   ],
-  coordinatorChief: { threadId: "coord-1", chief: { context: { tokens: 39_522, contextWindow: 960_000, compactAt: 367_000 } } },
+  coordinatorChief: { threadId: "chief-main", chief: { context: { tokens: 39_522, contextWindow: 960_000, compactAt: 367_000 } } },
   providers: {
     providers: [
       { id: "prov-1", providerId: "opencode-go", label: "OpenCode Go", baseUrl: "https://opencode.ai/inference/go/openai/v1", enabled: true, models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" }] },
@@ -267,6 +269,7 @@ const worker = (sessionId: string, request: string, reply: string) => [
   ...called(sessionId, 7, "bash", { command: "pnpm test login" }, "312 passed (18.2s)"),
   record(sessionId, 9, "assistant", { text: reply }),
   record(sessionId, 10, "lifecycle", { event: "turn_ended", status: "completed" }),
+  record(sessionId, 11, "tool", { type: "git_receipt", stage: "ended", result: "ok", output: { branch: "cairn/safari-sign-in" } }),
 ];
 
 const recordsOf = (sessionId: string) => {
@@ -276,13 +279,53 @@ const recordsOf = (sessionId: string) => {
   if (sessionId === "oar-t-ask") return worker(sessionId, "登录页改用通行密钥", "通行密钥已经能注册和登录，还差一个决定。");
   return [];
 };
+const reported = (id: string, title: string, phase: string, line: string, before: number) =>
+  said(`report-${id}`, "system", JSON.stringify({ kind: "thread-report", todoId: id, phase, seqNum: 1, title, line }), before);
+
+const ROUND = [
+  said("r-ask", "user", "Safari 的登录按钮和 1.8 的更新日志一起做，做完告诉我。", 40 * MIN),
+  said("r-plan", "assistant", "两件事互不影响，我分成两个任务同时做。", 38 * MIN),
+  dispatched("t-merge", "修复 Safari 里点不动的登录按钮", 37.6 * MIN),
+  dispatched("t-done", "写 1.8 版更新日志", 37.5 * MIN),
+  said("r-sent", "assistant", "都派出去了，回来以后我把结果合在一起告诉你。", 37 * MIN),
+  reported("t-done", "写 1.8 版更新日志", "done", "整理了 14 项改动，按新功能、改进和修复分好了组", 21 * MIN),
+  reported("t-merge", "修复 Safari 里点不动的登录按钮", "review", "加载遮罩加载完后不再挡住点击，312 项测试通过", 20 * MIN),
+  said("r-end", "assistant", "两件都做完了：\n\n- **登录按钮**：Safari 里恢复正常，等你看过就合并。\n- **更新日志**：14 项改动已经分好组。", 18 * MIN),
+];
+const roundRecords = () => {
+  let n = 0;
+  const put = (kind: string, payload: Record<string, unknown>, before: number) => {
+    n++;
+    return { sessionId: "oar-main", runEpoch: 1, oarSeq: n, globalSeq: n, at: ago(before), kind, payload };
+  };
+  const call = (tool: string, input: Record<string, unknown>, output: string, before: number, seconds: number) => {
+    const callId = `r${n}`;
+    return [put("tool", { callId, stage: "started", tool, input }, before), put("tool", { callId, stage: "ended", tool, output, result: "ok" }, before - (seconds / 60) * MIN)];
+  };
+  return [
+    put("user", { text: "Safari 的登录按钮和 1.8 的更新日志一起做" }, 40 * MIN),
+    put("thinking", { content: { kind: "text", text: "登录按钮的问题之前出现过，先查记忆和还开着的任务，别重复派。" } }, 39.9 * MIN),
+    ...call("read_file", { path: "docs/browsers.md" }, "发布前先在 Safari 里实测", 39.8 * MIN, 1),
+    ...call("memory_search", { query: "Safari 登录" }, "发布前先看 Safari", 39.7 * MIN, 1),
+    ...call("list_tasks", {}, "没有重复的任务", 39.6 * MIN, 1),
+    ...call("bash", { command: "git log --oneline v1.7..HEAD | wc -l", description: "数一数 1.7 以来有多少改动" }, "14", 39.4 * MIN, 3),
+    put("assistant", { text: "两件事互不影响，我分成两个任务同时做。" }, 38 * MIN),
+    put("lifecycle", { event: "turn_ended", status: "completed" }, 36.9 * MIN),
+    put("user", { text: "[task reports]" }, 19.9 * MIN),
+    put("thinking", { content: { kind: "text", text: "两个都回来了。登录按钮还等确认，更新日志已经写完，合在一起说清楚就行。" } }, 19.8 * MIN),
+    put("thinking", { content: { kind: "text", text: "" } }, 19.7 * MIN),
+    put("assistant", { text: "两件都做完了" }, 18 * MIN),
+    put("lifecycle", { event: "turn_ended", status: "completed" }, 17.9 * MIN),
+  ];
+};
+
 const browserStop = (state: string) => {
   const records = called("oar-coord", 18, "user_computer_browser", { commands: "goto https://bank.example.com" }, `[own-browser-setup: ${state}]`);
   return {
     network: {
-      "GET *api/oar/sessions?*": ok({ sessions: [{ id: "oar-coord", parentChiefThreadId: "coord-1", kind: "coordinator", status: "completed" }] }),
+      "GET *api/oar/sessions?*": ok({ sessions: [{ id: "oar-coord", parentChiefThreadId: "chief-main", kind: "coordinator", status: "completed" }] }),
       "GET *api/oar/sessions/*/records*": ok({ records, summary: {}, latestGlobalSeq: 19 }),
-      "GET *api/conversations/coord-1/messages*": ok({ messages: [said("own1", "user", "用我的浏览器看看这个月的账单。", 8 * MIN), said("own2", "assistant", "要先连接你的浏览器，按下面的步骤做完就能继续。", 5 * MIN)] }),
+      "GET *api/conversations/chief-main/messages*": ok({ messages: [said("own1", "user", "用我的浏览器看看这个月的账单。", 8 * MIN), said("own2", "assistant", "要先连接你的浏览器，按下面的步骤做完就能继续。", 5 * MIN)] }),
     },
   };
 };
@@ -336,7 +379,7 @@ const SEARCH_ENGINES = [
 
 export const NETWORK: Network = {
   "GET *api/bootstrap": ok(BOOTSTRAP),
-  "GET *api/conversations/coord-1/messages*": ok({ messages: COORDINATOR }),
+  "GET *api/conversations/chief-main/messages*": ok({ messages: COORDINATOR }),
   "GET *api/conversations/chief-p2/messages*": ok({
     messages: [said("qu", "user", "把登录页改用通行密钥", 4 * MIN), said("ask-1", "assistant", JSON.stringify(CARD), 2 * MIN)],
   }),
@@ -399,7 +442,7 @@ export const NETWORK: Network = {
   "POST *api/teams/team-demo/computers/*/screen": ok({ path: "wss://cairn.test/screen", wsProtocols: [] }),
   "GET *api/schedules*": ok([
     { id: "auto-1", projectId: "p1", todoId: null, chiefThreadId: "chief-p1", kind: "cron", cron: "0 9 * * 1-5", prompt: "看一遍昨晚的报错，把新的问题分给助手", enabled: true, at: null, tz: "Asia/Shanghai", nextRunAt: NOW + 14 * HOUR, lastRunAt: ago(10 * HOUR), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "小店", projectName: "小店" } },
-    { id: "auto-2", projectId: null, todoId: null, chiefThreadId: "coord-1", kind: "cron", cron: "0 18 * * 5", prompt: "汇总这周完成的任务", enabled: false, at: null, tz: "Asia/Shanghai", nextRunAt: null, lastRunAt: ago(5 * DAY), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "Coordinator", projectName: "Coordinator" } },
+    { id: "auto-2", projectId: null, todoId: null, chiefThreadId: "chief-main", kind: "cron", cron: "0 18 * * 5", prompt: "汇总这周完成的任务", enabled: false, at: null, tz: "Asia/Shanghai", nextRunAt: null, lastRunAt: ago(5 * DAY), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "Coordinator", projectName: "Coordinator" } },
   ]),
   "GET *api/teams/team-demo/mcp-connectors": ok([{ id: "mcp-1", label: "browsermcp", transport: "stdio", command: "npx browsermcp" }]),
   "GET *api/teams/team-demo/github/connection": ok({ connected: true, login: "alexchen" }),
@@ -450,7 +493,7 @@ const RECAP = {
   ],
   topConsumers: [
     { kind: "task", id: "t-merge", title: "修复 Safari 里点不动的登录按钮", seqNum: 25, model: "claude-opus-5-6", input: 158_000, output: 56_000, cacheRead: 816_000, cacheWrite: 0, totalTokens: 1_030_000, sharePercent: 54 },
-    { kind: "coordinator", id: "coord-1", title: "Coordinator", model: "claude-sonnet-5-5", input: 85_000, output: 36_000, cacheRead: 753_000, cacheWrite: 0, totalTokens: 874_000, sharePercent: 46 },
+    { kind: "coordinator", id: "chief-main", title: "Coordinator", model: "claude-sonnet-5-5", input: 85_000, output: 36_000, cacheRead: 753_000, cacheWrite: 0, totalTokens: 874_000, sharePercent: 46 },
   ],
 };
 
@@ -467,7 +510,7 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
   "server-unreachable": {
     storage: {
       "cairn.cache.bootstrap": JSON.stringify({ hostUrl: "https://cairn.test", data: BOOTSTRAP }),
-      "cairn.cache.messages": JSON.stringify([{ conversationId: "coord-1", messages: COORDINATOR }]),
+      "cairn.cache.messages": JSON.stringify([{ conversationId: "chief-main", messages: COORDINATOR }]),
     },
     network: { "GET *api/bootstrap": { status: 503, body: {} }, "GET *api/conversations/*": { status: 503, body: {} } },
   },
@@ -485,14 +528,14 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
   },
   "every-account-at-its-limit": {
     network: {
-      "GET *api/conversations/coord-1/messages*": ok({
+      "GET *api/conversations/chief-main/messages*": ok({
         messages: [...COORDINATOR, said("ex-1", "system", JSON.stringify({ kind: "quota_exhausted", machineId: "m1", machineName: "Mac Studio", vendor: "claude", pausedTasks: 2, earliestResetAt: iso(NOW + 2 * HOUR), recap: RECAP }), MIN)],
       }),
     },
   },
   "agent-asks-for-a-key": {
     network: {
-      "GET *api/conversations/coord-1/messages*": ok({
+      "GET *api/conversations/chief-main/messages*": ok({
         messages: [...COORDINATOR, said("key-1", "assistant", { kind: "request_secret", requestId: "key-1", status: "waiting", askedFor: [], name: "TAVILY_API_KEY", label: "Tavily", engine: "tavily", projectId: null, description: "用来联网搜索，在 app.tavily.com 领取，有免费额度。" }, MIN)],
       }),
     },
@@ -500,20 +543,27 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
   unread: {
     network: { "GET *api/teams/*/notifications": ok({ unreadThreadIds: ["chief-p1", "chief-p2"] }) },
   },
+  "tasks-reported": {
+    network: {
+      "GET *api/oar/sessions?*": ok({ sessions: [{ id: "oar-main", parentChiefThreadId: "chief-main", kind: "coordinator", status: "completed" }] }),
+      "GET *api/oar/sessions/*/records*": (request) => (request.url.includes("/oar-main/") ? ok({ records: roundRecords(), summary: {}, latestGlobalSeq: 99 }) : recordsPage(request.url)),
+      "GET *api/conversations/chief-main/messages*": ok({ messages: ROUND }),
+    },
+  },
   "browser-not-connected": browserStop("not-connected"),
   "browser-pairing": browserStop("pairing 418 206"),
   "message-waiting": {
     network: {
-      ...changed({ chiefThreads: BOOTSTRAP.chiefThreads.map((one) => (one.id === "coord-1" ? { ...one, pending: [{ messageId: "u-new", state: "queued" }] } : one)) }),
-      "GET *api/conversations/coord-1/messages*": ok({ messages: [...COORDINATOR, said("u-new", "user", "等等，先别合并，我想看一眼截图。", MIN / 2)], activeRun: { phase: "chief" } }),
+      ...changed({ chiefThreads: BOOTSTRAP.chiefThreads.map((one) => (one.id === "chief-main" ? { ...one, pending: [{ messageId: "u-new", state: "queued" }] } : one)) }),
+      "GET *api/conversations/chief-main/messages*": ok({ messages: [...COORDINATOR, said("u-new", "user", "等等，先别合并，我想看一眼截图。", MIN / 2)], activeRun: { phase: "chief" } }),
       "GET *api/oar/sessions/oar-t-run": ok({ session: { ...workSession("t-run", "active"), queuedInputs: [{ clientMessageId: "w-1", text: "高亮颜色用浅黄，别用红色。", at: NOW }] } }),
     },
   },
   "long-conversation": {
     network: {
-      "GET *api/conversations/coord-1/messages*": (request) =>
+      "GET *api/conversations/chief-main/messages*": (request) =>
         request.url.includes("before=") ? ok({ messages: LONG_AGO, nextCursor: null }) : ok({ messages: COORDINATOR, nextCursor: COORDINATOR[0]!.id }),
-      "GET *api/search*": ok({ todos: [], projects: [], messages: [{ id: "old-a1", threadId: "coord-1", projectId: null, projectName: null, role: "assistant", snippet: "退款按原路返回，三天内到账。", createdAt: ago(3 * DAY) }] }),
+      "GET *api/search*": ok({ todos: [], projects: [], messages: [{ id: "old-a1", threadId: "chief-main", projectId: null, projectName: null, role: "assistant", snippet: "退款按原路返回，三天内到账。", createdAt: ago(3 * DAY) }] }),
     },
   },
   "just-updated": { storage: { "cairn.app-version": "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },

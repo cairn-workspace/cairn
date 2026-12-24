@@ -1,3 +1,4 @@
+import { joinWords } from "./task-standing";
 import { cairnTool } from "./tool-words";
 import type { OarStreamRecord } from "../api/types";
 import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-trace";
@@ -9,6 +10,9 @@ export function resolveTraceLocale(chosen: string | null | undefined): TraceLoca
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const andList = (names: string[]) =>
+  names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 
 const en = {
   thinking: "Thinking",
@@ -36,13 +40,21 @@ const en = {
   approval: "Waiting for approval",
   question: "Waiting for an answer",
   runningOne: "Running command",
-  running: (n: number) => (n === 1 ? "Running command" : `Running ${n} commands`),
-  ran: (n: number) => (n === 1 ? "Ran a command" : `Ran ${n} commands`),
-  searching: (n: number) => `Searching ${plural(n, "location")}`,
-  searched: (n: number) => `Searched ${plural(n, "time")}`,
-  reading: (n: number) => `Reading ${plural(n, "file")}`,
-  read: (n: number) => `Read ${plural(n, "file")}`,
-  counted: (names: string, n: number) => `${names} (${n})`,
+  ran: (n: number) => (n === 1 ? "ran a command" : `ran ${n} commands`),
+  read: (n: number, only: string) => `read ${only || plural(n, "file")}`,
+  changed: (n: number, only: string) => `edited ${only || plural(n, "file")}`,
+  searchedFiles: "searched files",
+  searchedWeb: "searched the web",
+  readPages: "read web pages",
+  used: (known: string[], others: string[]) => [`used ${andList([...known, ...others])}`],
+  together: (did: string[]) => andList(did),
+  andMore: (did: string[], _steps: number) => `${did.join(", ")}, and more`,
+  someFailed: (n: number) => ` (${n} failed)`,
+  reported: (n: number) => `${plural(n, "task")} reported back`,
+  reportsFailed: (n: number) => `${n} failed`,
+  reportsNeedYou: (n: number) => `${plural(n, "task")} ${n === 1 ? "needs" : "need"} you`,
+  from: (place: string) => `From ${place}`,
+  workingDirectory: "Working directory created",
   loadEarlier: "Load earlier records",
   loadingEarlier: "Loading earlier records…",
   tools: {} as Record<string, string>,
@@ -106,13 +118,21 @@ const zh: typeof en = {
   approval: "等待审批",
   question: "等待答复",
   runningOne: "正在运行命令",
-  running: (n) => `正在运行 ${n} 条命令`,
-  ran: (n) => `运行了 ${n} 条命令`,
-  searching: (n) => `正在搜索 ${n} 处`,
-  searched: (n) => `搜索 ${n} 次`,
-  reading: (n) => `正在读 ${n} 个文件`,
-  read: (n) => `读了 ${n} 个文件`,
-  counted: (names, n) => `${names}（${n}）`,
+  ran: (n) => `运行 ${n} 条命令`,
+  read: (n, only) => `读取 ${only || `${n} 个文件`}`,
+  changed: (n, only) => `修改 ${only || `${n} 个文件`}`,
+  searchedFiles: "搜索文件",
+  searchedWeb: "搜索网页",
+  readPages: "阅读网页",
+  used: (known, others) => [...known, ...others.map((name) => `使用 ${name}`)],
+  together: (did) => (did.length > 1 ? joinWords(did.slice(0, -1).join("、"), "和", did.at(-1) ?? "") : (did[0] ?? "")),
+  andMore: (did, steps) => joinWords(did.join("、"), `等 ${steps} 步`),
+  someFailed: (n) => `（${n} 步失败）`,
+  reported: (n) => `${n} 个任务已回报`,
+  reportsFailed: (n) => `${n} 个失败`,
+  reportsNeedYou: (n) => `${n} 个任务在等你`,
+  from: (place) => joinWords("来自", place),
+  workingDirectory: "已创建工作目录",
   loadEarlier: "查看更早的记录",
   loadingEarlier: "正在读取更早的记录…",
   tools: {
@@ -168,9 +188,20 @@ const zh: typeof en = {
 
 export const TRACE_TEXT: Record<TraceLocale, typeof en> = { zh, en };
 
-export function toolTitle(title: string, locale: TraceLocale): string {
-  return TRACE_TEXT[locale].tools[title] ?? cairnTool(title)?.[locale] ?? title;
+const knownTitle = (title: string, locale: TraceLocale): string | undefined =>
+  TRACE_TEXT[locale].tools[title] ?? cairnTool(title)?.[locale];
+
+function plainToolName(name: string): string {
+  if (name.includes(" ")) return name;
+  const last = name.split(/__|[./:]/).filter(Boolean).at(-1) ?? name;
+  return last
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s_-]+/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
+
+export const toolTitle = (title: string, locale: TraceLocale): string => knownTitle(title, locale) ?? plainToolName(title);
 
 export function turnTitle(failed: boolean, durationMs: number | undefined, locale: TraceLocale): string {
   const text = TRACE_TEXT[locale];
@@ -193,32 +224,93 @@ export function thoughtTitle(step: WorkStep, locale: TraceLocale): string {
   return sec < 1 ? text.thought : text.thoughtFor(text.minutes(Math.floor(sec / 60), sec % 60));
 }
 
+export function stepTime(step: WorkStep, locale: TraceLocale): string {
+  const sec = Math.round((step.durationMs ?? 0) / 1000);
+  return sec < 1 ? "" : TRACE_TEXT[locale].minutes(Math.floor(sec / 60), sec % 60);
+}
+
+const FILES_READ = ["Read"];
+const FILES_CHANGED = ["Edit", "Write"];
+const FILES_SEARCHED = ["Search", "Find Files"];
+const PHRASES_SHOWN = 3;
+
+function filesPhrase(steps: WorkStep[], say: (n: number, only: string) => string): string {
+  const files = [...new Set(steps.map((s) => s.command ?? ""))];
+  return say(files.length, files.length === 1 ? (files[0]?.split("/").at(-1) ?? "") : "");
+}
+
+function whatWasDone(steps: WorkStep[], locale: TraceLocale): string {
+  const text = TRACE_TEXT[locale];
+  const kinds: { titles: string[]; say: (own: WorkStep[]) => string }[] = [
+    { titles: FILES_READ, say: (own) => filesPhrase(own, text.read) },
+    { titles: FILES_CHANGED, say: (own) => filesPhrase(own, text.changed) },
+    { titles: FILES_SEARCHED, say: () => text.searchedFiles },
+    { titles: ["Run Command"], say: (own) => text.ran(own.length) },
+    { titles: ["Search the Web"], say: () => text.searchedWeb },
+    { titles: ["Open Web Page"], say: () => text.readPages },
+  ];
+  const did: string[] = [];
+  const known = new Set<string>();
+  const others = new Set<string>();
+  const told = new Set<string[]>();
+  for (const step of steps) {
+    const kind = kinds.find((k) => k.titles.includes(step.title));
+    if (!kind) {
+      const title = knownTitle(step.title, locale);
+      if (title) known.add(title);
+      else others.add(plainToolName(step.title));
+    } else if (!told.has(kind.titles)) {
+      told.add(kind.titles);
+      did.push(kind.say(steps.filter((s) => kind.titles.includes(s.title))));
+    }
+  }
+  if (known.size + others.size > 0) did.push(...text.used([...known], [...others]));
+  const all = did.length > PHRASES_SHOWN ? text.andMore(did.slice(0, PHRASES_SHOWN - 1), steps.length) : text.together(did);
+  return all.charAt(0).toUpperCase() + all.slice(1);
+}
+
+export function stepTitle(step: WorkStep, locale: TraceLocale): string {
+  if (step.kind === "thinking") return thoughtTitle(step, locale);
+  if (step.description) return step.description;
+  const text = TRACE_TEXT[locale];
+  const title = step.title === "Run Command" && step.status === "running" ? text.runningOne : toolTitle(step.title, locale);
+  return [title, step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
+}
+
 export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale): string {
   const text = TRACE_TEXT[locale];
   const steps = all.filter((s) => s.kind === "tool");
-  const lastThought = all.at(-1);
-  if (steps.length === 0 && lastThought)
-    return thoughtTitle({ ...lastThought, durationMs: all.reduce((sum, s) => sum + (s.durationMs ?? 0), 0) }, locale);
-  const first = steps[0];
-  const n = steps.length;
-  if (!first) return text.thinking;
-  if (n === 1 && first.description) return first.description;
-  if (steps.every((s) => s.status === "stopped")) return text.stopped;
-  const running = active && steps.some((s) => s.status === "running");
-  if (steps.every((s) => s.title === first.title)) {
-    if (first.title === "Run Command") return running ? text.running(n) : text.ran(n);
-    if (first.title === "Search") return running ? text.searching(n) : text.searched(n);
-    if (first.title === "Read") return running ? text.reading(n) : text.read(n);
+  const lastStep = all.at(-1);
+  if (steps.length === 0 && lastStep)
+    return thoughtTitle({ ...lastStep, durationMs: all.reduce((sum, s) => sum + (s.durationMs ?? 0), 0) }, locale);
+  if (active) {
+    const current = steps.findLast((s) => s.status === "running") ?? (lastStep?.underway ? lastStep : undefined);
+    return current ? stepTitle(current, locale) : text.thinking;
   }
-  if (n === 1) return [toolTitle(first.title, locale), first.command].filter(Boolean).join(" ");
-  return text.counted([...new Set(steps.map((s) => toolTitle(s.title, locale)))].join(" · "), n);
+  const work = steps.filter((s) => s.title !== "Find Tools");
+  const told = work.length > 0 ? work : steps;
+  if (told.length === 1 && told[0]) return stepTitle(told[0], locale);
+  if (steps.every((s) => s.status === "stopped")) return text.stopped;
+  const failed = steps.filter((s) => s.status === "failed").length;
+  return `${whatWasDone(told, locale)}${failed > 0 ? text.someFailed(failed) : ""}`;
+}
+
+export function reportsTitle(counts: { all: number; failed: number; waiting: number }, locale: TraceLocale): string {
+  const text = TRACE_TEXT[locale];
+  const back = counts.all - counts.waiting;
+  return [
+    back > 0 ? text.reported(back) : "",
+    counts.failed > 0 ? text.reportsFailed(counts.failed) : "",
+    counts.waiting > 0 ? text.reportsNeedYou(counts.waiting) : "",
+  ]
+    .filter(Boolean)
+    .join(locale === "zh" ? "，" : ", ");
 }
 
 export function latestStep(records: OarStreamRecord[], locale: TraceLocale): string {
   const step = groupOarRecords(records, true).findLast((item) => item.kind === "work")?.steps?.at(-1);
   if (!step) return "";
-  if (step.kind === "thinking") return thoughtTitle({ ...step, underway: true }, locale);
-  return [toolTitle(step.title, locale), step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
+  return stepTitle(step.kind === "thinking" ? { ...step, underway: true } : step, locale);
 }
 
 export function activityLabel(raw: unknown, locale: TraceLocale) {

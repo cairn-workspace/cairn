@@ -30,6 +30,7 @@ import { readableReply } from "../lib/reply-ui/readable";
 import { secretCardOf } from "../lib/secret-card";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
+import { placeThreadReports, threadReportOf } from "../lib/thread-reports";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
 import { isStoredCall, placeCoordinatorWork, type TraceItem, visibleReply, type WorkStep } from "../lib/work-trace";
@@ -108,7 +109,7 @@ import { createQuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
 import { createWaitingSecret, SecretJump } from "./WaitingSecret";
 import { StartPage, startLift } from "./StartPage";
-import { TaskGroup } from "./TaskGroup";
+import { TaskGroup, ThreadReports } from "./TaskGroup";
 import { traceText } from "./WorkTrace";
 
 let readLines: (() => ThreadLine[]) | undefined;
@@ -204,7 +205,7 @@ export function ConversationPane() {
     placeStartedTasks(inOrder(), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
   const leadsOn = (id: string) => {
-    const shown = visibleMessages();
+    const shown = shownRows();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
     if (next && (secretCardOf(next.content) || questionCardOf(next.content))) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
@@ -230,7 +231,12 @@ export function ConversationPane() {
         !coordinatorWork().folded.has(m.id) &&
         !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
-  const visibleMessages = () => allMessages().filter((m) => !isQueued(m));
+  const settledMessages = () => allMessages().filter((m) => !isQueued(m));
+  const visibleMessages = () => settledMessages().filter((m) => !threadReportOf(m));
+  const reports = computed(() =>
+    placeThreadReports(settledMessages(), (id) => coordinatorWork().before.has(id) || startedTasks().before.has(id)),
+  );
+  const shownRows = () => settledMessages().filter((m) => !reports().joined.has(m.id));
   const queuedMessages = () => allMessages().filter(isQueued);
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
@@ -402,7 +408,7 @@ export function ConversationPane() {
       <Each of={switchMarksAfter(null)} key={(m) => m.id}>
         {(mark) => <ModelSwitchDivider mark={mark()} />}
       </Each>
-      <Each of={visibleMessages()} key={(m) => m.id}>
+      <Each of={shownRows()} key={(m) => m.id}>
         {(msg) => {
           const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
           const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
@@ -412,7 +418,8 @@ export function ConversationPane() {
               <If when={startedTasks().before.get(msg().id)}>{(tasks) => <TaskGroup tasks={tasks()} />}</If>
               <If when={switchedNotice()}>{(notice) => <AccountSwitchedDivider id={msg().id} notice={notice()} />}</If>
               <If when={exhaustedNotice()}>{(notice) => <QuotaExhaustedDivider id={msg().id} notice={notice()} />}</If>
-              <If when={!switchedNotice() && !exhaustedNotice()}>
+              <If when={reports().at.get(msg().id)}>{(back) => <ThreadReports reports={back()} />}</If>
+              <If when={!switchedNotice() && !exhaustedNotice() && !threadReportOf(msg())}>
                 <ConversationMessage
                   message={msg()}
                   latest={visibleMessages().at(-1)?.id === msg().id}

@@ -1,4 +1,5 @@
 import { MemoryPanel } from "./Memories";
+import { PanelBreadcrumb } from "./TaskOrigin";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
 import { cleanup, effect, lifecycle, signal, Text, View } from "nsh";
@@ -634,6 +635,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 const TAB_ICON_ONLY_PX = 32;
 const TAB_LABEL_MIN_PX = 120;
 const TOOLBAR_ACTIONS_PX = 70;
+const CRUMB_SHARE = 0.45;
 const TRACK_CHROME_PX = 40;
 
 type TabDrag = { kind: "right-tab"; id: string };
@@ -747,8 +749,9 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
 }
 
 export function RightToolbar(props: { width: number }) {
+  const width = () => (rightExpanded() ? props.width * (1 - CRUMB_SHARE) : props.width);
   const windowRightInset = () => currentWindow().titleBar().right;
-  const tabSpace = () => props.width - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
+  const tabSpace = () => width() - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
   const overflow = () =>
     rightTabs().length > 1 && (rightTabs().length - 1) * TAB_ICON_ONLY_PX + TAB_LABEL_MIN_PX > tabSpace();
@@ -778,9 +781,9 @@ export function RightToolbar(props: { width: number }) {
             position: "absolute",
             top: 8,
             right: 10 + windowRightInset() + TOOLBAR_ACTIONS_PX,
-            width: Math.max(0, props.width - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX),
+            width: Math.max(0, width() - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX),
             opacity: rightSlide.fade(),
-            ...rightSlide.panel(props.width),
+            ...rightSlide.panel(width()),
           }}
           class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
@@ -867,7 +870,13 @@ export function RightPanel() {
       testID="right-panel"
       class={`flex-1 border-l-[0.5px] border-border ${rightSlide.leaving() ? "" : "bg-panel"}`}
     >
-      <TopBar />
+      <TopBar>
+        <If when={rightExpanded()}>
+          <View class="h-full" style={{ width: `${CRUMB_SHARE * 100}%` }}>
+            <PanelBreadcrumb />
+          </View>
+        </If>
+      </TopBar>
       <View class="flex-1" style={{ opacity: rightSlide.leaving() ? 0 : 1 }}>
         <If when={kindIs("new-tab")}>
           <NewTabPage />
