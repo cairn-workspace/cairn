@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { allocateStackPorts } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
+import { allocateStackPort } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
 import * as heavySlots from './heavy-slots.mjs';
 import {
   acquireSlot,
@@ -1149,7 +1149,6 @@ function fakeStackRepo(dir, name) {
   mkdirSync(skill, { recursive: true });
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(root, 'apps', 'server'), { recursive: true });
-  mkdirSync(join(root, 'apps', 'web', 'node_modules', 'vite', 'bin'), { recursive: true });
   symlinkSync(resolve('scripts'), join(root, 'scripts'));
   copyFileSync(launchScript, join(skill, 'launch.mjs'));
   copyFileSync(
@@ -1161,7 +1160,6 @@ function fakeStackRepo(dir, name) {
     join(skill, 'hc-terminal-reaper.mjs'),
   );
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
-  writeFileSync(join(root, 'apps', 'web', 'package.json'), '{}\n');
   writeFileSync(
     join(bin, 'pnpm'),
     `#!/usr/bin/env node
@@ -1181,20 +1179,6 @@ server.listen(Number(process.env.PORT), '127.0.0.1', () => {
 `,
     { mode: 0o755 },
   );
-  writeFileSync(
-    join(root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'),
-    `const http = require('node:http');
-const args = process.argv.slice(2);
-const port = Number(args[args.indexOf('--port') + 1]);
-http
-  .createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<html></html>');
-  })
-  .listen(port, '127.0.0.1');
-`,
-  );
-  chmodSync(join(root, 'apps', 'web', 'node_modules', 'vite', 'bin', 'vite.js'), 0o755);
   return {
     root,
     bin,
@@ -1245,7 +1229,6 @@ test('a verify stack launch queues for the shared live-stack slot, refuses a por
       env: stackEnv(env, repo, {
         CAIRN_LIVE_STACK_SLOTS: '1',
         VERIFY_PORT: '8791',
-        VERIFY_WEB_PORT: '5273',
       }),
     });
     assert.equal(await pinned.exited, 1, pinned.out + pinned.err);
@@ -1299,13 +1282,10 @@ second.release();
   }
 });
 
-test('LIVE_STACK_POOL scales with defaultSlotCount and every launch allocates two distinct free ports', async () => {
+test('LIVE_STACK_POOL scales with defaultSlotCount and every launch allocates its own free port', async () => {
   assert.equal(LIVE_STACK_POOL.defaultCount, defaultSlotCount());
-  const first = await allocateStackPorts();
-  const second = await allocateStackPorts();
-  assert.notEqual(first.serverPort, first.webPort);
-  assert.notEqual(second.serverPort, second.webPort);
-  assert.notDeepEqual(first, second);
+  const [first, second] = await Promise.all([allocateStackPort(), allocateStackPort()]);
+  assert.notEqual(first, second);
 });
 
 test('two verify stacks from two worktrees get different free ports, prevent RUN_DIR races, and clean ports.json on crash', async () => {
@@ -1324,7 +1304,6 @@ test('two verify stacks from two worktrees get different free ports, prevent RUN
       recordOf(second.runDir),
     ]);
     assert.notEqual(firstRecord.serverPort, secondRecord.serverPort);
-    assert.notEqual(firstRecord.webPort, secondRecord.webPort);
     assert.notEqual(firstRecord.stackId, secondRecord.stackId);
     assert.equal(firstRecord.teamId, 'team-heavy');
     assert.equal(secondRecord.teamId, 'team-heavy');
@@ -1370,7 +1349,7 @@ test('launch bounds default idle and max lifetimes, waitReady timeout, and clear
   assert.match(source, /VERIFY_IDLE_TIMEOUT_MS \?\? '300000'/);
   assert.match(source, /VERIFY_MAX_AGE_MS \?\? '900000'/);
   assert.match(source, /waitReady\(`\$\{apiBase\}\/api\/user\/me`, 'server', 90_000\)/);
-  assert.match(source, /allocateStackPorts/);
+  assert.match(source, /allocateStackPort/);
   assert.match(source, /rmSync\(portsFile, \{ force: true \}\)/);
   const sweepSource = readFileSync(
     resolve('.agents/skills/verify-cairn/scripts/drive-1136-stale-sweep.mjs'),

@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname } from 'node:path';
-import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
+import { dirname, join } from 'node:path';
+import { type DiscoveredLanHost, REMOTE_RUNNER_SUBDIR, stripTrailingSlashes } from '@cairn/shared';
 
 const DESKTOP_HOST_HEALTH_TIMEOUT_MS = 4_000;
 const DESKTOP_HOST_PROBE_TIMEOUT_MS = 2_500;
@@ -93,6 +93,7 @@ export interface DesktopHostController {
     lidClosedAvailable: boolean;
     activeHostId: string;
     activeOrigin: string | null;
+    machineId: string | null;
   };
   awakeStatus(): AwakeStateSnapshot & { keepAwake: string };
   setAwake(input: { mode?: string; enabled?: boolean }): AwakeStateSnapshot & { keepAwake: string };
@@ -253,6 +254,16 @@ async function probeRemote(origin: string, fetchImpl: typeof fetch): Promise<Rem
   }
 }
 
+function enrolledMachineId(runnerHome: string): string | null {
+  try {
+    const saved: unknown = JSON.parse(readFileSync(join(runnerHome, 'machine.json'), 'utf8'));
+    const id = (saved as { machineId?: unknown } | null)?.machineId;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createDesktopHostController(
   options: DesktopHostServiceOptions = {},
 ): DesktopHostController {
@@ -356,6 +367,14 @@ export function createDesktopHostController(
       lidClosedAvailable: platform === 'darwin',
       activeHostId: activeId,
       activeOrigin: snap.origin ?? remoteOrigin,
+      machineId:
+        snap.origin === null
+          ? null
+          : enrolledMachineId(
+              snap.serverPid === null
+                ? join(paths.appDataDir, REMOTE_RUNNER_SUBDIR)
+                : paths.appDataDir,
+            ),
     };
   };
 

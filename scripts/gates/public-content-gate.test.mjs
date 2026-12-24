@@ -119,8 +119,6 @@ test('path allowlist exempts fixture identifiers but not quota disclosures', () 
     'apps/server/test/id.test.ts',
     'apps/web/e2e/fixtures/data.ts',
     'apps/web/e2e/synthetic-id.spec.ts',
-    'apps/web/fixtures/core.ts',
-    'apps/web/design/gallery/screens.tsx',
     'e2e/fixtures/data.json',
   ]) {
     assert.deepEqual(fileViolations(path, `teamId: '${uuid}'`), []);
@@ -474,9 +472,9 @@ test('personal PII rules reject owner name, emails, home paths, tailnet IPs, and
     `https://feedback.${'xmo' + 'n'}.me/submit`,
   ];
   mkdirSync(join(cwd, 'apps/web/test'), { recursive: true });
-  mkdirSync(join(cwd, 'apps/web/fixtures'), { recursive: true });
+  mkdirSync(join(cwd, 'apps/web/e2e/fixtures'), { recursive: true });
   for (const [index, sample] of samples.entries()) {
-    const file = index % 2 === 0 ? 'apps/web/test/pii.test.ts' : 'apps/web/fixtures/pii.ts';
+    const file = index % 2 === 0 ? 'apps/web/test/pii.test.ts' : 'apps/web/e2e/fixtures/pii.ts';
     writeFileSync(join(cwd, file), `export const value = ${JSON.stringify(sample)};\n`);
     git('add', file);
     const res = run('--staged');

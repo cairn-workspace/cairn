@@ -12,30 +12,9 @@ const ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 const COMMITTED = resolve(ROOT, 'docs', 'verify');
 
 const TICKET_NAMED = new Set([
-  'drive-1007-pages.mjs',
-  'drive-1008-overlay-registry.mjs',
-  'drive-1010-select.mjs',
-  'drive-1035-zoom-fit.mjs',
-  'drive-1050-claude-bin.mjs',
   'drive-1136-stale-sweep.mjs',
-  'drive-1137-webhook-tracer.mjs',
-  'drive-1170-skill-import.mjs',
   'drive-1185-import-rollback.mjs',
-  'drive-1242-project-identity.mjs',
-  'drive-1258-fail-links.mjs',
-  'drive-1259-1260-binding.mjs',
-  'drive-1259-mea-live.mjs',
-  'drive-1262-ansi-error.mjs',
-  'drive-1279-restart-combo.mts',
-  'drive-1303-chief-unread.mjs',
-  'drive-1308-thinking-delta.mjs',
-  'drive-1313-empty-review.mjs',
-  'drive-1400-chip-word.mjs',
   'drive-926-convergence.mts',
-  'drive-943-board-sidebar.mjs',
-  'drive-945-detail.mjs',
-  'drive-949-overlays.mjs',
-  'drive-953-sealed.mjs',
 ]);
 const STATUSES = new Set(['current', 'stale', 'host-bound']);
 const NEEDS = new Set([

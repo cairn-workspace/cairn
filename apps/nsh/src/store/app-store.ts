@@ -80,7 +80,6 @@ export {
   currentMachine,
   currentConversationId,
   shortcutsOpen,
-  selfMachineId,
   trayPopoverOpen,
   trayPopoverAnchor,
   togglingMachineDispatch,
@@ -133,8 +132,12 @@ export {
   isDevelopmentBuild,
   noteAppVersion,
   updatedTo,
+  appUpdateSnapshot,
   appUpdatePhase,
   appUpdateVersion,
+  appUpdateProgress,
+  appUpdateError,
+  appUpdateSidebarFailed,
   checkAppUpdate,
   relaunchIntoUpdate,
   startAppUpdateChecks,
@@ -346,6 +349,7 @@ export {
 } from "./app-store/sessions";
 export {
   hostTrayState,
+  selfMachineId,
   togglingLocalRunner,
   localRunnerError,
   localHostBridgeActive,

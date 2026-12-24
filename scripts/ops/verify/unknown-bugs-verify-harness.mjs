@@ -9,7 +9,6 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +18,6 @@ import {
   buildPairwiseAssumptionMatrix,
   compareDifferentialRuns,
   runAssumptionMatrix,
-  runInvariantMonkey,
 } from './unknown-bugs-sources.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -104,7 +102,6 @@ function cleanProxyEnv(base) {
 
 export async function startEphemeralVerifyStack({
   repoRoot,
-  withWeb = false,
   envOverrides = {},
   timeoutMs = 90_000,
 } = {}) {
@@ -115,15 +112,11 @@ export async function startEphemeralVerifyStack({
   mkdirSync(skillsDir, { recursive: true });
 
   const serverPort = await allocateFreePort();
-  const webPort = withWeb ? await allocateFreePort() : 0;
   const apiBase = `http://127.0.0.1:${serverPort}`;
-  const webOrigin = withWeb ? `http://127.0.0.1:${webPort}` : apiBase;
   const serverLogPath = join(tmpDir, 'server.log');
-  const webLogPath = join(tmpDir, 'web.log');
   const structuredErrorLogPath = join(homeDir, 'structured-errors.jsonl');
 
   let serverChild = null;
-  let webChild = null;
 
   const spawnServer = async (extraEnv = {}) => {
     const serverFd = openSync(serverLogPath, 'a');
@@ -137,7 +130,7 @@ export async function startEphemeralVerifyStack({
         CAIRN_HOME: homeDir,
         CAIRN_SKILLS_DIR: skillsDir,
         CAIRN_AUTH: 'off',
-        CAIRN_WEB_ORIGIN: webOrigin,
+        CAIRN_WEB_ORIGIN: apiBase,
         PI_CODING_AGENT_DIR: join(homeDir, 'homes', 'pi'),
         ...envOverrides,
         ...extraEnv,
@@ -157,54 +150,26 @@ export async function startEphemeralVerifyStack({
     const teamId = Array.isArray(teams) ? teams[0]?.id : null;
     if (!teamId) throw new Error('verify stack returned no teamId');
 
-    if (withWeb) {
-      const webFd = openSync(webLogPath, 'a');
-      webChild = spawn(
-        process.execPath,
-        [
-          join('node_modules', 'vite', 'bin', 'vite.js'),
-          '--port',
-          String(webPort),
-          '--strictPort',
-          '--host',
-          '127.0.0.1',
-        ],
-        {
-          cwd: join(repoRoot, 'apps', 'web'),
-          detached: true,
-          stdio: ['ignore', webFd, webFd],
-          env: {
-            ...cleanProxyEnv(process.env),
-            CAIRN_DEV_SERVER_PORT: String(serverPort),
-          },
-        },
-      );
-      await waitForHttp(`${webOrigin}/app`, 60_000, () => webChild.exitCode !== null);
-    }
-
     return {
       repoRoot,
       tmpDir,
       homeDir,
       serverPort,
-      webPort,
       apiBase,
-      webOrigin,
       teamId,
       serverLogPath,
-      webLogPath,
       structuredErrorLogPath,
       async restartServer(extraEnv = {}) {
         await stopChild(serverChild);
         await spawnServer(extraEnv);
       },
       async stop() {
-        await Promise.all([stopChild(webChild), stopChild(serverChild)]);
+        await stopChild(serverChild);
         rmSync(tmpDir, { recursive: true, force: true });
       },
     };
   } catch (err) {
-    await Promise.all([stopChild(webChild), stopChild(serverChild)]);
+    await stopChild(serverChild);
     const tail = existsSync(serverLogPath)
       ? readFileSync(serverLogPath, 'utf8').split('\n').slice(-20).join('\n')
       : '';
@@ -237,163 +202,6 @@ async function apiJson(
     data = text ? JSON.parse(text) : null;
   } catch {}
   return { status: res.status, ok: res.ok, text, data };
-}
-
-function loadPlaywright(repoRoot) {
-  const candidates = [
-    join(repoRoot, 'integration', 'package.json'),
-    join(repoRoot, 'apps', 'web', 'package.json'),
-    join(repoRoot, 'package.json'),
-  ];
-  for (const pkg of candidates) {
-    if (!existsSync(pkg)) continue;
-    try {
-      const req = createRequire(pkg);
-      return req('@playwright/test');
-    } catch {}
-  }
-  throw new Error('Could not resolve @playwright/test from repoRoot');
-}
-
-export async function runRealPlaywrightMonkey({ repoRoot, stack, seed = 18501, steps = 12 } = {}) {
-  const { chromium } = loadPlaywright(repoRoot);
-  const browser = await chromium.launch({ headless: true });
-  const wsDir = mkdtempSync(join(tmpdir(), 'cairn-monkey-ws-'));
-  let projectId = null;
-
-  try {
-    const projRes = await apiJson(stack.apiBase, 'POST', '/api/projects', {
-      teamId: stack.teamId,
-      name: `monkey-${seed}`,
-      kind: 'local',
-      localPath: wsDir,
-    });
-    if (projRes.ok && projRes.data?.id) projectId = projRes.data.id;
-
-    const context = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      colorScheme: 'dark',
-      locale: 'zh-CN',
-    });
-    const page = await context.newPage();
-
-    const monkey = await runInvariantMonkey({
-      seed,
-      steps,
-      stepExecutor: async ({ action, probe }) => {
-        const consoleErrors = [];
-        const pageErrors = [];
-        const onConsole = (msg) => {
-          if (msg.type() === 'error') consoleErrors.push(msg.text());
-        };
-        const onPageError = (err) => {
-          pageErrors.push(err instanceof Error ? `${err.name}: ${err.message}` : String(err));
-        };
-        page.on('console', onConsole);
-        page.on('pageerror', onPageError);
-
-        const t0 = Date.now();
-        let roundTripInput;
-        let roundTripOutput;
-        try {
-          if (action === 'open_chief') {
-            await page.setViewportSize({ width: 1280, height: 800 });
-            await page.goto(`${stack.webOrigin}/app`, {
-              waitUntil: 'domcontentloaded',
-              timeout: 25_000,
-            });
-            await page.waitForTimeout(450);
-          } else if (action === 'open_board') {
-            await page.goto(`${stack.webOrigin}/app/board`, {
-              waitUntil: 'domcontentloaded',
-              timeout: 25_000,
-            });
-            await page.waitForTimeout(450);
-          } else if (action === 'open_settings') {
-            await page.goto(`${stack.webOrigin}/app/settings`, {
-              waitUntil: 'domcontentloaded',
-              timeout: 25_000,
-            });
-            await page.waitForTimeout(450);
-          } else if (action === 'switch_viewport_800') {
-            await page.setViewportSize({ width: 800, height: 900 });
-            if (!page.url().startsWith(stack.webOrigin)) {
-              await page.goto(`${stack.webOrigin}/app`, {
-                waitUntil: 'domcontentloaded',
-                timeout: 25_000,
-              });
-            }
-            await page.waitForTimeout(350);
-          } else if (action === 'reload_current_route') {
-            if (!page.url().startsWith(stack.webOrigin)) {
-              await page.goto(`${stack.webOrigin}/app`, {
-                waitUntil: 'domcontentloaded',
-                timeout: 25_000,
-              });
-            } else {
-              await page.reload({ waitUntil: 'domcontentloaded', timeout: 25_000 });
-            }
-            await page.waitForTimeout(450);
-          } else if (action === 'send_unicode_probe' && probe) {
-            roundTripInput = probe;
-            if (projectId) {
-              const todoRes = await apiJson(
-                stack.apiBase,
-                'POST',
-                `/api/projects/${projectId}/todos`,
-                {
-                  title: probe,
-                  spec: `Monkey probe: ${probe}`,
-                },
-              );
-              if (todoRes.ok && todoRes.data?.title) {
-                const listRes = await apiJson(
-                  stack.apiBase,
-                  'GET',
-                  `/api/todos?teamId=${stack.teamId}`,
-                );
-                const found = Array.isArray(listRes.data)
-                  ? listRes.data.find((t) => t.id === todoRes.data.id)
-                  : null;
-                roundTripOutput = found?.title ?? '';
-              } else {
-                roundTripOutput = '';
-              }
-            } else {
-              roundTripOutput = '';
-            }
-            await page.goto(`${stack.webOrigin}/app/board`, {
-              waitUntil: 'domcontentloaded',
-              timeout: 25_000,
-            });
-            await page.waitForTimeout(350);
-          }
-
-          const metrics = await page.evaluate(() => ({
-            visibleText: (document.body?.innerText ?? '').slice(0, 4000),
-            viewportWidth: window.innerWidth,
-            scrollWidth: document.documentElement?.scrollWidth ?? window.innerWidth,
-          }));
-          return {
-            consoleErrors,
-            pageErrors,
-            visibleText: metrics.visibleText,
-            loadingDurationMs: Date.now() - t0,
-            viewportWidth: metrics.viewportWidth,
-            scrollWidth: metrics.scrollWidth,
-            ...(roundTripInput !== undefined ? { roundTripInput, roundTripOutput } : {}),
-          };
-        } finally {
-          page.off('console', onConsole);
-          page.off('pageerror', onPageError);
-        }
-      },
-    });
-    return { ...monkey, realBrowser: true };
-  } finally {
-    await browser.close();
-    rmSync(wsDir, { recursive: true, force: true });
-  }
 }
 
 export async function runRealAssumptionMatrix({ stack } = {}) {
