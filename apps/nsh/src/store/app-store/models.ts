@@ -325,17 +325,6 @@ export function modelCatalog(): ProviderModelGroup[] {
     }
   }
 
-  if (groups.length === 0) {
-    ensureGroup("auto", "自动路由", "sparkles", true);
-    pushModel("auto", {
-      id: "auto:default",
-      modelId: "auto",
-      provider: "auto",
-      label: "自动路由",
-      runnable: true,
-    });
-  }
-
   const savedOrder =
     providerOrderOverride() ??
     boot?.providerOrder ??
@@ -360,7 +349,7 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
   const top = data.topModels?.models?.[0];
   const provider = ref?.provider ?? top?.provider ?? "";
   const modelId = ref?.modelId ?? top?.modelId ?? top?.id ?? "";
-  if (!provider || !modelId) return null;
+  if (!provider || !modelId || provider === "auto" || modelId === "auto") return null;
   const known = modelCatalog()
     .flatMap((g) => g.models)
     .find((m) => m.provider === provider && m.modelId === modelId);
@@ -467,7 +456,7 @@ function rememberRecentModel(model: RecentModel) {
 
 export function pickableModelGroups(): ProviderModelGroup[] {
   return modelCatalog()
-    .filter((g) => g.key !== "favorites" && g.runnable === true)
+    .filter((g) => g.key !== "favorites" && g.key !== "auto" && g.runnable === true)
     .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
     .filter((g) => g.models.length > 0);
 }

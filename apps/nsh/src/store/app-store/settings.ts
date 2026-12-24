@@ -5,7 +5,7 @@ import { Window } from "nsh/desktop";
 import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, pendingAddProvider, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -16,10 +16,11 @@ export function openMachineSettings(machineId: string) {
   openSettings("machines");
 }
 
-export function openSettings(section?: SettingsSectionId) {
+export function openSettings(section?: SettingsSectionId, options?: { addProvider?: boolean }) {
   const normalized: SettingsSectionId | undefined = section === "account" ? "usage" : section;
   batch(() => {
     if (normalized) settingsSection.set(normalized);
+    if (options?.addProvider) pendingAddProvider.set(true);
     settingsOpen.set(true);
   });
   const win = Window.get("settings");
@@ -37,6 +38,10 @@ export function openSettings(section?: SettingsSectionId) {
   } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
     void loadSettingsSection(sec);
   }
+}
+
+export function openAddProviderSettings() {
+  openSettings("models", { addProvider: true });
 }
 
 export async function loadMemories() {

@@ -1,4 +1,4 @@
-import { computed, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
@@ -24,6 +24,7 @@ import {
   catalogLabel,
   modelCatalog,
   openNativeMenu,
+  pendingAddProvider,
   providerOrderOverride,
   refreshBootstrapQuiet,
   renameMachineAccount,
@@ -670,6 +671,20 @@ function ProjectModelOverrides() {
 export function ModelsSection() {
   const picked = signal("");
   const adding = signal(false);
+  let mounted = true;
+  cleanup(() => {
+    mounted = false;
+  });
+  effect(() => {
+    if (!pendingAddProvider()) return;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!mounted || !pendingAddProvider()) return;
+        pendingAddProvider.set(false);
+        adding.set(true);
+      });
+    });
+  });
   const filter = () => settingsQuery().trim().toLowerCase();
   const shown = computed(() =>
     sources().flatMap((s) => {

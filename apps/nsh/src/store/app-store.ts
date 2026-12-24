@@ -76,6 +76,7 @@ export {
   computerSubTab,
   settingsOpen,
   settingsSection,
+  pendingAddProvider,
   settingsProjectId,
   settingsMachineId,
   pageHeights,
@@ -232,6 +233,7 @@ export {
 } from "./app-store/oar-streams";
 export {
   openSettings,
+  openAddProviderSettings,
   openMachineSettings,
   loadMemories,
   saveMemoryEdit,

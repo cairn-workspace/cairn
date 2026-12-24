@@ -268,7 +268,7 @@ export function ModelPickerControl(props: {
             active={props.open}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel={["切换模型与推理强度", props.selectedLabel, effortDisplayLabel(props.selectedEffort)].filter(Boolean).join("，")}
+            accessibilityLabel={["切换模型与推理强度", props.selectedLabel, !props.unset ? effortDisplayLabel(props.selectedEffort) : ""].filter(Boolean).join("，")}
             class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
           >
             {measure}
