@@ -6,26 +6,20 @@ import { pathToFileURL } from 'node:url';
 
 const CHANNEL_CONFIG = {
   canary: {
-    labelEn: 'Canary',
-    labelZh: '金丝雀版',
-    cadenceEn: 'Published automatically on main changes',
-    cadenceZh: '随主分支变更自动构建',
+    label: 'Canary',
+    cadence: 'Published automatically on main changes',
     maxHighlights: 3,
     maxPerCategory: 5,
   },
   preview: {
-    labelEn: 'Preview',
-    labelZh: '预览版',
-    cadenceEn: 'Built every 6 hours from main',
-    cadenceZh: '每 6 小时从主分支自动构建',
+    label: 'Preview',
+    cadence: 'Built every 6 hours from main',
     maxHighlights: 4,
     maxPerCategory: 10,
   },
   stable: {
-    labelEn: 'Stable',
-    labelZh: '正式版',
-    cadenceEn: 'Curated milestone release',
-    cadenceZh: '阶段性正式发布',
+    label: 'Stable',
+    cadence: 'Curated milestone release',
     maxHighlights: 6,
     maxPerCategory: 20,
   },
@@ -108,13 +102,13 @@ export function groupPrs(prs = []) {
 function firstLaunchSection(channel) {
   if (channel === 'canary') {
     return [
-      '## Install / 安装',
+      '## Install',
       '- **macOS**: `curl -fsSL https://cairne.org/install.sh | sh`',
       '- **Windows**: `irm https://cairne.org/install.ps1 | iex`',
     ].join('\n');
   }
   return [
-    '## Install / 安装',
+    '## Install',
     '- **macOS**: `curl -fsSL https://cairne.org/install.sh | sh`',
     '- **Homebrew**: `brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn`',
     '- **Windows**: `irm https://cairne.org/install.ps1 | iex`',
@@ -126,7 +120,7 @@ function renderInternalBlock(internal) {
   const rows = internal.map((p) => `- ${p.title}${p.number ? ` (#${p.number})` : ''}`).join('\n');
   return [
     `<details>`,
-    `<summary>Internal & Maintenance / 内部与维护 (${internal.length})</summary>`,
+    `<summary>Internal & Maintenance (${internal.length})</summary>`,
     '',
     rows,
     '',
@@ -144,24 +138,20 @@ export function renderFallbackNotes({ channel, version, sha, repo, prs }) {
   const cfg = CHANNEL_CONFIG[channel];
   const g = groupPrs(prs);
   const shortSha = sha ? sha.slice(0, 7) : '';
-  const headerEn = `# Cairn ${cfg.labelEn} ${version}`;
-  const metaLine = shortSha
-    ? `> ${cfg.cadenceEn} · ${cfg.cadenceZh} · \`${shortSha}\``
-    : `> ${cfg.cadenceEn} · ${cfg.cadenceZh}`;
+  const header = `# Cairn ${cfg.label} ${version}`;
+  const metaLine = shortSha ? `> ${cfg.cadence} · \`${shortSha}\`` : `> ${cfg.cadence}`;
 
-  const parts = [headerEn, '', metaLine];
+  const parts = [header, '', metaLine];
 
   if (channel === 'stable') {
     parts.push(
       '',
       `Cairn ${version} brings together verified improvements across the native desktop workspace, Coordinator runtime, and cross-platform installers.`,
-      '',
-      `Cairn ${version} 正式版汇总了近期原生桌面工作区、Coordinator 运行时及跨平台安装链路的稳定改进。`,
     );
   }
 
   const userTotal = g.new.length + g.improved.length + g.fixed.length;
-  parts.push('', '## English');
+  parts.push('', "## What's New");
   if (userTotal === 0) {
     parts.push('- Maintenance rebuild with no user-facing changes.');
   } else {
@@ -169,16 +159,6 @@ export function renderFallbackNotes({ channel, version, sha, repo, prs }) {
     if (g.improved.length)
       parts.push('', '### Improved', formatBulletList(g.improved, cfg.maxPerCategory));
     if (g.fixed.length) parts.push('', '### Fixed', formatBulletList(g.fixed, cfg.maxPerCategory));
-  }
-
-  parts.push('', '## 中文说明');
-  if (userTotal === 0) {
-    parts.push('- 例行维护构建，无面向用户的行为变更。');
-  } else {
-    if (g.new.length) parts.push('', '### 新增', formatBulletList(g.new, cfg.maxPerCategory));
-    if (g.improved.length)
-      parts.push('', '### 优化', formatBulletList(g.improved, cfg.maxPerCategory));
-    if (g.fixed.length) parts.push('', '### 修复', formatBulletList(g.fixed, cfg.maxPerCategory));
   }
 
   const internalBlock = renderInternalBlock(g.internal);
@@ -189,7 +169,7 @@ export function renderFallbackNotes({ channel, version, sha, repo, prs }) {
     parts.push('', `Full history: https://github.com/${repo}/commits/${sha || 'main'}`);
   }
 
-  const summary = `Cairn ${cfg.labelEn} (${cfg.labelZh}) ${version}: ${userTotal} user-facing update(s), ${g.internal.length} internal change(s).`;
+  const summary = `Cairn ${cfg.label} ${version}: ${userTotal} user-facing update(s), ${g.internal.length} internal change(s).`;
   return { markdown: `${parts.join('\n').trim()}\n`, summary };
 }
 
@@ -211,21 +191,21 @@ export async function generateWithAi({
   const endpoint = process.env.RELEASE_NOTES_AI_URL || 'https://api.openai.com/v1/chat/completions';
   const modelId = model || process.env.RELEASE_NOTES_AI_MODEL || 'gpt-4.1-mini';
   const systemPrompt = [
-    'You write Raycast-style bilingual (English and Simplified Chinese) GitHub Release Notes for Cairn, a native desktop workspace for coding agents.',
+    'You write Raycast-style English GitHub Release Notes for Cairn, a native desktop workspace for coding agents.',
     'Rules:',
     '- Be concrete, concise, and user-value oriented. Never invent features not present in the PR list.',
     '- Keep PR numbers like (#6581) on each bullet.',
-    '- Structure clearly with ## English (### Highlights if stable/preview, ### New, ### Improved, ### Fixed) and ## 中文说明 (### 亮点 if stable/preview, ### 新增, ### 优化, ### 修复).',
+    "- Structure clearly with ## What's New (### Highlights if stable/preview, ### New, ### Improved, ### Fixed).",
     '- Omit empty sections. Do NOT list internal chore/ci/test/refactor PRs (the caller appends them collapsed).',
     channel === 'canary'
       ? '- Canary channel: keep it tight and scannable (rolling delta, 1 short sentence per bullet).'
       : channel === 'preview'
         ? '- Preview channel: write a crisp 6-hour rolling summary highlighting what users can try right now.'
-        : '- Stable channel: include a 2-sentence overview paragraph in English and Chinese at the top.',
+        : '- Stable channel: include a 2-sentence overview paragraph at the top.',
   ].join('\n');
 
   const userPrompt = [
-    `Channel: ${channel} (${cfg.labelEn} / ${cfg.labelZh})`,
+    `Channel: ${channel} (${cfg.label})`,
     `Version: ${version}`,
     `Commit: ${sha ? sha.slice(0, 7) : 'unknown'}`,
     `Repo: ${repo}`,
@@ -254,14 +234,14 @@ export async function generateWithAi({
   }
   const data = await res.json();
   const content = data?.choices?.[0]?.message?.content?.trim();
-  if (!content?.includes('## English') || !content.includes('## 中文')) {
-    throw new Error('AI release notes response missing required bilingual sections');
+  if (!content?.includes("## What's New") && !content?.includes('### ')) {
+    throw new Error('AI release notes response missing required release sections');
   }
 
   const header = [
-    `# Cairn ${cfg.labelEn} ${version}`,
+    `# Cairn ${cfg.label} ${version}`,
     '',
-    `> ${cfg.cadenceEn} · ${cfg.cadenceZh}${sha ? ` · \`${sha.slice(0, 7)}\`` : ''}`,
+    `> ${cfg.cadence}${sha ? ` · \`${sha.slice(0, 7)}\`` : ''}`,
     '',
   ].join('\n');
   const internalBlock = renderInternalBlock(g.internal);
@@ -274,7 +254,7 @@ export async function generateWithAi({
     .join('\n')
     .trim();
 
-  const summary = `Cairn ${cfg.labelEn} (${cfg.labelZh}) ${version}: ${userPrs.length} user-facing update(s), ${g.internal.length} internal change(s).`;
+  const summary = `Cairn ${cfg.label} ${version}: ${userPrs.length} user-facing update(s), ${g.internal.length} internal change(s).`;
   return { markdown: `${header}${content}\n\n${tail}\n`, summary };
 }
 
