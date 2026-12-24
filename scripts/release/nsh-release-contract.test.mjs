@@ -174,3 +174,15 @@ test('nsh release workflows cache apps/nsh/target and cargo build-dir for releas
     assert.doesNotMatch(workflow, /apps\/nsh\/\.nsh\/rust\n/, path);
   }
 });
+
+test('nsh release workflows prune old rolling release assets after upload', () => {
+  for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+    const workflow = read(path);
+    const uploadIdx = workflow.indexOf('gh release upload "$RELEASE_TAG"');
+    const pruneIdx = workflow.lastIndexOf('scripts/ops/release/prune-rolling-release-assets.mjs');
+    assert.notEqual(uploadIdx, -1, path);
+    assert.notEqual(pruneIdx, -1, path);
+    assert.ok(pruneIdx > uploadIdx, `${path} must prune after upload`);
+    assert.match(workflow, /--keep 5/, path);
+  }
+});
