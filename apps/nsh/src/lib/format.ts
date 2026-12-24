@@ -10,6 +10,7 @@ import {
   type QuotaUsageRecap,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import { questionCardOf } from "./pending-question";
+import { secretCardOf } from "./secret-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
@@ -198,7 +199,7 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
 }
 
 export function isPureSystemNoise(msg: CairnMessage): boolean {
-  if (turnFailureOf(msg.content) || questionCardOf(msg.content)) return false;
+  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;
   if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
   if (msg.role === "system") return true;

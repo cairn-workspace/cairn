@@ -23,7 +23,8 @@ export type Situation =
   | "speech-model-unavailable"
   | "system-speech"
   | "nothing-connected"
-  | "desktop-app";
+  | "desktop-app"
+  | "agent-asks-for-a-key";
 
 export interface Feature {
   id: string;
@@ -122,6 +123,11 @@ export const FEATURES: readonly Feature[] = [
     id: "composer-mention", title: "@ 和 / 列表", after: "coordinator", enter: [{ type: "/", into: "composer-input" }], shows: "composer-suggestions",
     use: "`/` lists skills, `@` lists projects, tasks and computers. ↑↓ moves, ↩ inserts, Esc closes.",
     code: ["src/components/ComposerSuggestions.tsx", "src/lib/mentions.ts"],
+  },
+  {
+    id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
+    use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
+    code: ["src/components/SecretCard.tsx", "src/components/WaitingSecret.tsx", "src/lib/secret-card.ts"],
   },
   {
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",
@@ -266,6 +272,11 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "panel-computers", title: "右侧面板 → 远程桌面与浏览器", enter: [{ key: "alt+shift+mod+c" }], shows: "computer-machine-m1",
     use: "Live desktops and browsers of each computer; opening one shows its screen in a tab.", code: ["src/components/RightPanel.tsx", "src/lib/machine-surfaces.ts"],
+  },
+  {
+    id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"],
+    use: "The picture is live and shows where Cairn acts. The switch at the foot, or pressing the picture, hands the mouse and keyboard to the user and back.",
+    code: ["src/components/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
   },
   {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",

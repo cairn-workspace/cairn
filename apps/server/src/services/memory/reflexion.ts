@@ -373,7 +373,16 @@ export function pruneReflexionSkillsWithArchiver(
     let fallbackMtime = now;
     try {
       fallbackMtime = statSync(join(skill.dir, SKILL_ENTRY_FILE)).mtimeMs;
-    } catch {}
+    } catch (err) {
+      const code =
+        err instanceof Error && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : undefined;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+        const detail = err instanceof Error ? err.message : String(err);
+        console.warn(`[reflexion] stat skill entry (${skill.id}) failed: ${detail}`);
+      }
+    }
     const lastActivity = row?.lastUsedAt ?? row?.trackedSince ?? fallbackMtime;
     if (now - lastActivity >= staleAfterMs) {
       archiveFn(db, skillsDir, skill, now);

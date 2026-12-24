@@ -30,7 +30,7 @@ flowchart TD
 | GitHub | `github-app-token.ts`, `github-app-registration.ts`, `github-connection.ts`, `github-connection-device.ts`, `infra/app-token-mint/` | Scoped installation tokens minted over Unix socket; URL/header sanitization against option injection |
 | Composio & Connectors | `composio.ts`, `composio-connectors.ts`, `connector-broker.ts`, `connector-url-safety.ts` | SSRF and URL safety checks before brokering external requests |
 | MCP Paste & OAuth | `mcp-paste-parser.ts`, `mcp-paste-normalize.ts`, `mcp-servers-oauth.ts`, `mcp-servers-probe.ts` | Parses common MCP JSON/CLI snippets into validated connectors; relays OAuth cleanly |
-| Secrets & Requests | `secrets.ts`, `secret-requests.ts` | Encrypted at rest via `secretbox.key`; write-only retrieval scoped per step |
+| Secrets & Requests | `secrets.ts`, `apps/server/src/services/coordinator/secret-cards.ts` | Encrypted at rest via `secretbox.key`; write-only retrieval scoped per step; a request is a stored card that never holds the value and can be filled at any later time |
 | Action Proposals | `apps/server/src/services/actions/action-proposals.ts`, `action-registry.ts`, `external-effects.ts`, `proposal-store.ts` | Irreversible external side effects require explicit proposal confirmation |
 
 ## Chat Apps (`apps/server/src/services/im/`)

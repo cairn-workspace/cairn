@@ -1,4 +1,4 @@
-import { Clipboard, computed, signal, Text, View } from "nsh";
+import { Clipboard, computed, signal, Text, View, type ViewRef } from "nsh";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnArtifact, CairnMessage } from "../api/types";
@@ -12,6 +12,7 @@ import {
   turnFailureOf,
   turnFailureText,
 } from "../lib/format";
+import { secretCardOf } from "../lib/secret-card";
 import { readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
 import { phrase } from "../lib/phrase";
 import { fillWords, UiView } from "../lib/reply-ui/element";
@@ -48,6 +49,7 @@ import { DeskHere } from "./ComposerDesk";
 import { AttachmentImage, OutputCard, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
+import { SecretCard } from "./SecretCard";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
@@ -164,7 +166,7 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   const desk = DeskHere();
   const openMenu = (at: { x: number; y: number }) => {
     const words = readableReply(props.text);
@@ -186,7 +188,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3" onContextMenu={(e) => openMenu(e.pagePosition)}>
       <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
-      <If when={!props.startsTasks}>
+      <If when={!props.leadsOn}>
         <MessageActions
           testID="copy-reply"
           text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
@@ -262,7 +264,8 @@ export function ConversationMessage(props: {
   message: CairnMessage;
   latest: boolean;
   workState?: (steps: WorkStep[]) => TraceItem["state"];
-  startsTasks?: boolean;
+  leadsOn?: boolean;
+  onSecretView?: (requestId: string, view: ViewRef | undefined) => void;
   livePageId?: string | null;
   onSwapModel: () => void;
 }) {
@@ -273,6 +276,7 @@ export function ConversationMessage(props: {
     const card = questionCardOf(props.message.content);
     return card && settledCard(card, settledQuestions().get(card.requestId));
   };
+  const secret = () => (isUser() ? null : secretCardOf(props.message.content));
   return (
     <View class={isUser() ? "items-end" : "items-start gap-2"}>
       <TurnFailureRow message={props.message} latest={props.latest} onSwapModel={props.onSwapModel} />
@@ -289,12 +293,13 @@ export function ConversationMessage(props: {
         />
       </If>
       <If when={question()}>{(card) => <QuestionInConversation card={card()} />}</If>
-      <If when={!isUser() && !question() && text().length > 0}>
+      <If when={secret()}>{(card) => <SecretCard card={card()} onView={(view) => props.onSecretView?.(card().requestId, view)} />}</If>
+      <If when={!isUser() && !question() && !secret() && text().length > 0}>
         <AssistantReply
           text={text()}
           msgId={props.message.id}
           at={props.message.createdAt}
-          startsTasks={props.startsTasks}
+          leadsOn={props.leadsOn}
           tokenUsage={props.message.tokenUsage ?? undefined}
           livePageId={props.livePageId}
         />

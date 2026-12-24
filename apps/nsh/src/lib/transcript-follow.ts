@@ -25,3 +25,7 @@ export function afterGrowth(pressed: { at: number; fromEnd: number }, now: numbe
   if (now - pressed.at >= OPENING_MS) return "jump";
   return pressed.fromEnd < LAST_ROW_PX ? "glide" : "stay";
 }
+const PAGE_FOOT = 20;
+export const footUnderDock = (dock: number): number => Math.max(0, dock - 12);
+export const endOffset = (page: { top: number; dock: number; viewport: number }): number =>
+  Math.max(0, page.top + footUnderDock(page.dock) + PAGE_FOOT - page.viewport);

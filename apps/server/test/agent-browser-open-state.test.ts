@@ -1,8 +1,12 @@
-import { createHash } from 'node:crypto';
 import { chiefIdFormat } from '@cairn/shared';
+import {
+  agentBrowserSessionName,
+  agentBrowserSessionOfScreen,
+  workerBrowserScopeKey,
+} from '@cairn/shared/agent-browser-session';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { computer } from '../src/db/schema.js';
+import { computer, session } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
@@ -10,8 +14,7 @@ import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 let s: TestServer;
 afterEach(() => s?.dispose());
 
-const sessionOf = (chiefId: string) =>
-  `cairn-${createHash('sha1').update(`chief:${chiefId}`).digest('hex').slice(0, 10)}`;
+const sessionOf = (chiefId: string) => agentBrowserSessionName(`chief:${chiefId}`);
 
 function seedBrowserComputer(
   db: TestServer['db'],
@@ -109,5 +112,37 @@ describe('the Coordinator browser follows the sessions its runner has open', () 
     expect(await browserState()).toBe('stopped');
     seedBrowserComputer(s.db, s.team.id, chiefId, machineId);
     expect(await browserState()).toBe('running');
+  });
+
+  test('a browser a task opened appears for its machine and leaves when it closes', async () => {
+    const { machineId, presence } = setup();
+    s.db.delete(computer).run();
+    const now = nowMs();
+    s.db
+      .insert(session)
+      .values({
+        id: 'task-session',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'claude',
+        machineId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const name = agentBrowserSessionOfScreen(workerBrowserScopeKey('task-session'));
+    const states = () =>
+      s.db
+        .select()
+        .from(computer)
+        .all()
+        .map((row) => [row.scopeKey, row.state]);
+    presence([name, 'cairn-0123456789']);
+    expect(states()).toEqual([['browser:worker-task-session', 'running']]);
+    presence([name]);
+    expect(states()).toHaveLength(1);
+    presence([]);
+    expect(states()).toEqual([['browser:worker-task-session', 'stopped']]);
   });
 });

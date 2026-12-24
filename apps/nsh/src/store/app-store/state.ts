@@ -2,6 +2,7 @@ import { resolveTraceLocale } from "../../lib/trace-text";
 import type { SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import type { HostContent } from "../../api/auth-and-machines";
+import type { ViewerSocket } from "../../lib/computer-viewer-html";
 import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
 import { createPageHeights } from "../../lib/page-heights";
@@ -94,9 +95,8 @@ export const computerScreenSessions = signal<
     {
       info: ComputerScreenResponse;
       wsUrl: string;
-      title: string;
       leaseId: string | null;
-      interactive: boolean;
+      acts: ViewerSocket | null;
     }
   >
 >({});
@@ -117,7 +117,6 @@ export const computersFailed = signal(false);
 
 export const computersLoading = signal(false);
 
-export const activeComputerScreenUrl = signal<string | null>(null);
 
 export const dailyUsage = signal<DailyUsageResponse | null>(null);
 
@@ -268,9 +267,10 @@ export const enrollmentActionBusy = signal(false);
 
 export const enrollmentError = signal<string | null>(null);
 
+export const foundMachineId = signal<string | null>(null);
+
 export const retryingTurn = signal(false);
 
-export const openingScreenId = signal<string | null>(null);
 
 export const settingsQuery = signal("");
 

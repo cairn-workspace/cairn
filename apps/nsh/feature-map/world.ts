@@ -396,6 +396,7 @@ export const NETWORK: Network = {
       { id: "web", kind: "browser", state: "running", activity: { title: "小店 登录", url: "https://shop.example.com/login" }, machine: { id: "m1", name: "Mac Studio", online: true } },
     ],
   }),
+  "POST *api/teams/team-demo/computers/*/screen": ok({ path: "wss://cairn.test/screen", wsProtocols: [] }),
   "GET *api/schedules*": ok([
     { id: "auto-1", projectId: "p1", todoId: null, chiefThreadId: "chief-p1", kind: "cron", cron: "0 9 * * 1-5", prompt: "看一遍昨晚的报错，把新的问题分给助手", enabled: true, at: null, tz: "Asia/Shanghai", nextRunAt: NOW + 14 * HOUR, lastRunAt: ago(10 * HOUR), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "小店", projectName: "小店" } },
     { id: "auto-2", projectId: null, todoId: null, chiefThreadId: "coord-1", kind: "cron", cron: "0 18 * * 5", prompt: "汇总这周完成的任务", enabled: false, at: null, tz: "Asia/Shanghai", nextRunAt: null, lastRunAt: ago(5 * DAY), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "Coordinator", projectName: "Coordinator" } },
@@ -506,6 +507,13 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       "GET *api/conversations/coord-1/messages*": (request) =>
         request.url.includes("before=") ? ok({ messages: LONG_AGO, nextCursor: null }) : ok({ messages: COORDINATOR, nextCursor: COORDINATOR[0]!.id }),
       "GET *api/search*": ok({ todos: [], projects: [], messages: [{ id: "old-a1", threadId: "coord-1", projectId: null, projectName: null, role: "assistant", snippet: "退款按原路返回，三天内到账。", createdAt: ago(3 * DAY) }] }),
+    },
+  },
+  "agent-asks-for-a-key": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [...COORDINATOR, said("key-1", "assistant", { kind: "request_secret", requestId: "key-1", status: "waiting", askedFor: [], name: "TAVILY_API_KEY", label: "Tavily", engine: "tavily", projectId: null, description: "用来联网搜索，在 app.tavily.com 领取，有免费额度。" }, MIN)],
+      }),
     },
   },
   "just-updated": { storage: { "cairn.app-version": "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },

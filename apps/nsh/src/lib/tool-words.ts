@@ -8,6 +8,7 @@ interface ToolWords {
 
 const CAIRN_TOOLS: Record<ToolName, ToolWords> = {
   dispatch_task: { zh: "派发任务", en: "Start a task", icon: "message" },
+  request_secret: { zh: "索要密钥", en: "Request a Key", icon: "message" },
   steer_task: { zh: "给任务发消息", en: "Message a task", icon: "message" },
   ship_task: { zh: "合并任务", en: "Ship a task", icon: "git-branch" },
   stop_task: { zh: "停止任务", en: "Stop a task", icon: "message" },

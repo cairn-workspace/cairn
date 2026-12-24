@@ -1,10 +1,14 @@
+import { readFile } from "fs/promises";
+import { homedir } from "os";
+import { run as runProcess } from "process";
+import { resolveLocalMachineId } from "../../lib/local-machine-id";
 import { phrase } from "../../lib/phrase";
 import { resolveTaskAccountState, type TaskAccountState } from "../../lib/task-account";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, CairnTodo, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, switchingSessionAccount, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, foundMachineId, switchingSessionAccount, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 import { taskThreadOf, updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
@@ -308,6 +312,44 @@ export function toggleTrayPopover(
     return;
   }
   openTrayPopover(bounds);
+}
+
+async function readLocalHostname(): Promise<string | null> {
+  try {
+    const res = await runProcess("/bin/zsh", ["-c", "hostname"]);
+    const trimmed = res.stdout.trim();
+    return res.code === 0 && trimmed ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function refreshSelfMachineId(teamId: string) {
+  const host = hostConfig();
+  if (!host) return;
+  const machines = bootstrapData()?.machines ?? [];
+  let homeDir: string | null = null;
+  try {
+    homeDir = homedir();
+  } catch {}
+  const readText = (path: string) => readFile(path, "utf8").catch(() => null);
+  let resolved = await resolveLocalMachineId({
+    machines,
+    homeDir,
+    readText,
+  });
+  if (!resolved && machines.length > 0) {
+    const localHostname = await readLocalHostname();
+    if (localHostname) {
+      resolved = await resolveLocalMachineId({
+        machines,
+        homeDir,
+        localHostname,
+        readText,
+      });
+    }
+  }
+  if (bootstrapData()?.teamId === teamId) foundMachineId.set(resolved);
 }
 
 export async function toggleMachineAcceptDispatch(machineId: string) {

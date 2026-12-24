@@ -7,9 +7,9 @@ import { homedir } from "os";
 import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
-import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl } from "../../api/cairn-client";
-import type { CairnArtifact, CairnTodo, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, activeComputerScreenUrl, recentlyClosed, openingScreenId, errorText } from "./state";
+import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
+import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
+import { hostConfig, bootstrapData, activeView, activeTodos, messages, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
 
@@ -36,6 +36,7 @@ export function activeTaskTodo(): CairnTodo | null {
 export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
   tasks: "任务",
   outputs: "成果",
+  browser: "浏览器",
   computers: "电脑",
   terminal: "终端",
   memory: "记忆",
@@ -55,7 +56,7 @@ function hydrateRightTabData(tab: RightTabId) {
   if (tab === "outputs") {
     void loadArtifactsForActiveView();
   }
-  if (tab === "computers") {
+  if (tab === "computers" || tab === "browser") {
     void loadComputers();
   }
 }
@@ -232,20 +233,6 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
   }
   if (nextList.length > 0) animateLayout();
   batch(() => {
-    if (closing.kind === "computer-live" && closing.computerId) {
-      const cid = closing.computerId;
-      const cur = computerScreenSessions()[cid];
-      if (cur?.leaseId) {
-        const host = hostConfig();
-        const teamId = bootstrapData()?.teamId;
-        if (host && teamId) void releaseComputerControl(host, teamId, cid, cur.leaseId).catch(() => {});
-      }
-      computerScreenSessions.update((prev) => {
-        const copy = { ...prev };
-        delete copy[cid];
-        return copy;
-      });
-    }
     if (nextList.length === 0) {
       rightTabs.set([]);
       activeRightTabId.set("");
@@ -267,7 +254,6 @@ export function toggleRightPanel() {
     const next = !rightOpen();
     rightOpen.set(next);
     if (!next) {
-      activeComputerScreenUrl.set(null);
       rightExpanded.set(false);
     }
   });
@@ -406,70 +392,71 @@ export async function loadComputers() {
   }
 }
 
-export async function launchComputerScreen(computerId: string, title?: string) {
+const CONTROL_RENEW_MS = 20_000;
+const controlRenewals = new Map<string, ReturnType<typeof setInterval>>();
+const screenGenerations = new Map<string, number>();
+
+function stopRenewing(computerId: string) {
+  clearInterval(controlRenewals.get(computerId));
+  controlRenewals.delete(computerId);
+}
+
+function renewWhileControlling(host: HostConfig, teamId: string, computerId: string, leaseId: string) {
+  stopRenewing(computerId);
+  controlRenewals.set(
+    computerId,
+    setInterval(() => {
+      void renewComputerControl(host, teamId, computerId, leaseId).catch(() => {
+        if (computerScreenSessions()[computerId]?.leaseId !== leaseId) return;
+        void connectComputer(computerId, false).catch((err) => showToast(`控制权已收回：${errorText(err)}`));
+      });
+    }, CONTROL_RENEW_MS),
+  );
+}
+
+export async function connectComputer(computerId: string, control: boolean): Promise<void> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId || openingScreenId()) return;
-  const open = rightTabs().find((t) => t.kind === "computer-live" && t.computerId === computerId);
-  if (open && computerScreenSessions()[computerId]) return activateRightTab(open.id);
-  openingScreenId.set(computerId);
+  if (!host || !teamId) return;
+  const generation = (screenGenerations.get(computerId) ?? 0) + 1;
+  screenGenerations.set(computerId, generation);
+  const held = computerScreenSessions()[computerId]?.leaseId ?? null;
+  if (!control) stopRenewing(computerId);
+  if (held && !control) await releaseComputerControl(host, teamId, computerId, held).catch(() => {});
+  const leaseId = control ? (held ?? (await acquireComputerControl(host, teamId, computerId)).leaseId) : null;
   try {
-    const info = await openComputerScreen(host, teamId, computerId, "view");
-    const clean = host.url.replace(/\/+$/, "");
-    const wsBase = clean.replace(/^http/i, "ws");
-    const wsUrl = info.path.startsWith("ws")
-      ? info.path
-      : `${wsBase}${info.path.startsWith("/") ? "" : "/"}${info.path}`;
-    const label = title || computers().find((c) => c.id === computerId)?.machine?.name || "远程画面";
-    const existing = rightTabs().find((t) => t.kind === "computer-live" && t.computerId === computerId);
-    const tabId = existing?.id ?? nextRightTabId("comp");
-    batch(() => {
-      computerScreenSessions.update((prev) => ({
-        ...prev,
-        [computerId]: { info, wsUrl, title: label, leaseId: null, interactive: false },
-      }));
-      if (!existing) {
-        rightTabs.update((prev) => [
-          ...prev,
-          { id: tabId, kind: "computer-live", title: label, computerId },
-        ]);
-      }
-      activeRightTabId.set(tabId);
-      rightOpen.set(true);
-    });
+    const desktop = computers().find((c) => c.id === computerId)?.kind === "desktop";
+    const [info, acts] = await Promise.all([
+      openComputerScreen(host, teamId, computerId, control ? "control" : "view", leaseId ?? undefined),
+      desktop && !control ? openComputerScreen(host, teamId, computerId, "acts").catch(() => null) : null,
+    ]);
+    if (screenGenerations.get(computerId) !== generation) throw new Error("画面已关闭");
+    const socket = ({ path, wsProtocols }: ComputerScreenResponse) => ({ wsUrl: new URL(path, host.url).href.replace(/^http/i, "ws"), wsProtocols });
+    computerScreenSessions.update((prev) => ({ ...prev, [computerId]: { info, wsUrl: socket(info).wsUrl, leaseId, acts: acts && socket(acts) } }));
+    if (leaseId) renewWhileControlling(host, teamId, computerId, leaseId);
   } catch (err) {
-    showToast(`打不开画面：${errorText(err)}`);
-  } finally {
-    openingScreenId.set(null);
+    if (leaseId && leaseId !== held) void releaseComputerControl(host, teamId, computerId, leaseId).catch(() => {});
+    throw err;
   }
 }
 
-export async function toggleComputerControl(computerId: string) {
+export function disconnectComputer(computerId: string) {
+  screenGenerations.set(computerId, (screenGenerations.get(computerId) ?? 0) + 1);
+  stopRenewing(computerId);
+  const leaseId = computerScreenSessions()[computerId]?.leaseId;
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  const cur = computerScreenSessions()[computerId];
-  if (!host || !teamId || !cur) return;
-  try {
-    if (cur.interactive && cur.leaseId) {
-      await releaseComputerControl(host, teamId, computerId, cur.leaseId);
-      const info = await openComputerScreen(host, teamId, computerId, "view");
-      const wsBase = host.url.replace(/\/+$/, "").replace(/^http/i, "ws");
-      const wsUrl = info.path.startsWith("ws") ? info.path : `${wsBase}${info.path}`;
-      computerScreenSessions.update((prev) => ({
-        ...prev,
-        [computerId]: { ...cur, info, wsUrl, leaseId: null, interactive: false },
-      }));
-    } else {
-      const lease = await acquireComputerControl(host, teamId, computerId);
-      const info = await openComputerScreen(host, teamId, computerId, "control", lease.leaseId);
-      const wsBase = host.url.replace(/\/+$/, "").replace(/^http/i, "ws");
-      const wsUrl = info.path.startsWith("ws") ? info.path : `${wsBase}${info.path}`;
-      computerScreenSessions.update((prev) => ({
-        ...prev,
-        [computerId]: { ...cur, info, wsUrl, leaseId: lease.leaseId, interactive: true },
-      }));
-    }
-  } catch (err) {
-    showToast(`控制切换失败：${errorText(err)}`);
-  }
+  if (leaseId && host && teamId) void releaseComputerControl(host, teamId, computerId, leaseId).catch(() => {});
+  computerScreenSessions.update(({ [computerId]: _closed, ...rest }) => rest);
+}
+
+export function launchComputerScreen(computerId: string, title: string) {
+  const open = rightTabs().find((t) => t.kind === "computer-live" && t.computerId === computerId);
+  if (open) return activateRightTab(open.id);
+  const id = nextRightTabId("comp");
+  batch(() => {
+    rightTabs.update((prev) => [...prev, { id, kind: "computer-live", title, computerId }]);
+    activeRightTabId.set(id);
+    rightOpen.set(true);
+  });
 }

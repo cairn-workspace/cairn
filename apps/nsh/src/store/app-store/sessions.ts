@@ -11,16 +11,16 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
 import { batch, Notifications, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, setTodoAutoContinue, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, stopAndDoneTodo, stopChiefThread } from "../../api/cairn-client";
+import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveTodo, setTodoAutoContinue, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, stopAndDoneTodo, stopChiefThread } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig, MessageArrival } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, openingConversation, messagesError, sendingMessage, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, openingConversation, messagesError, sendingMessage, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, foundMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeCoordinatorStream, loadCoordinatorRecords } from "./oar-streams";
 import { clearAttachments, MAIN_COMPOSER, messageWithAttachments } from "./attachments";
 import { loadConversationModel } from "./models";
-import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
+import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreads, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { loadUnread, noteUnread } from "./unread";
@@ -130,6 +130,25 @@ export function dismissQuestion(requestId: string) {
   return settleQuestion(requestId, "dismissed", "没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
 }
 
+export async function saveSecret(requestId: string, value: string): Promise<{ rejected: boolean; reason: string } | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { rejected: false, reason: "还没有连上服务器" };
+  try {
+    const answered = await answerSecretRequest(host, teamId, { decision: "save", requestId, value });
+    if (answered.outcome === "rejected") return { rejected: true, reason: answered.error };
+  } catch (err) {
+    return { rejected: false, reason: errorText(err) };
+  }
+  await loadCurrentMessages();
+  return null;
+}
+
+export async function declineSecret(requestId: string) {
+  await withHost("没能跳过", (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
+  await loadCurrentMessages();
+}
+
 let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
 
 let streamConnectionId: string | null = null;
@@ -176,6 +195,8 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
   bootstrapData.set(data);
+  if (!data) foundMachineId.set(null);
+  else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
   if (data) syncOpenTaskThreads(openTaskTabIds());
   if (opts?.syncConversation !== false && prior && data) {
     const nextConvId = currentConversationId();

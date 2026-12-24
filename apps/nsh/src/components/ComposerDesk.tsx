@@ -31,6 +31,7 @@ interface DeskInput {
   said: () => readonly string[];
   reply: () => SpokenReply | null;
   question?: () => QuestionSession | null;
+  keepBack?: (text: string) => string | null;
   roomy?: () => boolean;
   onSend?: () => void;
 }
@@ -165,6 +166,22 @@ export function createComposerDesk(input: DeskInput) {
   };
   const canSend = () => text().trim().length > 0 || hasReadyAttachment(input.files);
 
+  const keptBack = () => {
+    const rest = input.keepBack?.(untracked(text)) ?? null;
+    if (rest === null) return false;
+    editor.setText(rest);
+    if (rest) drafts.edit(untracked(input.draftScope), rest);
+    else void drafts.clear(untracked(input.draftScope));
+    return true;
+  };
+  let typed = 0;
+  effect(() => {
+    const { length } = text();
+    const pasted = length - typed > 1;
+    typed = length;
+    if (pasted) queueMicrotask(keptBack);
+  });
+
   const answer = (session: QuestionSession) => {
     if (!session.submit(untracked(text))) return;
     editor.setText("");
@@ -173,7 +190,7 @@ export function createComposerDesk(input: DeskInput) {
   const sendDraft = async (arrival: MessageArrival) => {
     const waiting = untracked(question);
     if (waiting) return answer(waiting);
-    if (!untracked(canSend) || untracked(input.sending)) return;
+    if (!untracked(canSend) || untracked(input.sending) || keptBack()) return;
     const scope = untracked(input.draftScope);
     const words = untracked(text);
     const about = untracked(quote);

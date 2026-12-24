@@ -204,6 +204,8 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
     return [...browserTools, ...cuaTools];
   };
 
+  let reportChange: MachineToolProvisionStartOptions['onChange'];
+
   const call = async (
     name: string,
     args: Record<string, unknown>,
@@ -239,6 +241,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
           session: agentBrowserScopeOfScreen(ctx.scopeKey),
           cairnOrigins: [options.serverUrl],
         });
+        if (name === 'browser_navigate') reportChange?.();
         return { ok: true, text: fenceMachineToolText(name, result.text) };
       } catch (error) {
         return { ok: false, reason: 'tool_failed', message: outcomeMessage(error) };
@@ -304,6 +307,7 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
       ownerControlProbe = probe;
     },
     startProvisioning(startOpts) {
+      reportChange = startOpts?.onChange;
       controller?.start(startOpts);
     },
     retryProvisioning() {

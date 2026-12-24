@@ -1,0 +1,222 @@
+import { expect, test } from "nsh/test";
+import { browserToShow } from "./src/lib/machine-surfaces";
+import { open } from "./test/open-app";
+
+const SELF_MACHINE = {
+  id: "m-self",
+  name: "Mac mini",
+  kind: "local",
+  online: true,
+  capabilities: {
+    osPlatform: "darwin",
+    desktop: { ready: true, screenLocked: false },
+  },
+};
+
+const REMOTE_GUI = {
+  id: "m-gui",
+  name: "Studio Mac",
+  kind: "remote",
+  online: true,
+  capabilities: {
+    osPlatform: "darwin",
+    desktop: { ready: true, screenLocked: false },
+  },
+};
+
+const HEADLESS = {
+  id: "m-linux",
+  name: "Build Box",
+  kind: "remote",
+  online: true,
+  capabilities: {
+    osPlatform: "linux",
+    desktop: { ready: false, reason: "no-display" },
+  },
+};
+
+const OFFLINE = {
+  id: "m-old",
+  name: "Laptop",
+  kind: "remote",
+  online: false,
+  capabilities: { osPlatform: "darwin" },
+};
+
+async function openPanel(opts: { width?: number; height?: number; withBrowser?: boolean; screen?: () => { status: number; body: unknown } | null } = {}) {
+  let acquired = 0;
+  let released = 0;
+  const computers: Record<string, unknown>[] = [
+    {
+      id: "d-self",
+      kind: "desktop",
+      state: "running",
+      machine: { id: "m-self", name: "Mac mini", online: true },
+    },
+    {
+      id: "d-gui",
+      kind: "desktop",
+      state: "running",
+      machine: { id: "m-gui", name: "Studio Mac", online: true },
+    },
+    {
+      id: "d-linux",
+      kind: "desktop",
+      state: "running",
+      machine: { id: "m-linux", name: "Build Box", online: true },
+    },
+  ];
+  if (opts.withBrowser !== false) {
+    computers.unshift({
+      id: "b-app",
+      kind: "browser",
+      state: "running",
+      machine: { id: "m-gui", name: "Studio Mac", online: true },
+      activity: { title: "Stripe Dashboard", url: "https://dashboard.stripe.com" },
+    });
+  }
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: opts.width ?? 1280,
+    height: opts.height ?? 820,
+    storage: { "cairn.onboarded.v1": "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", baseBranch: "main" }],
+          chiefThreads: [{ id: "c1", projectId: null, title: "Main" }],
+          todos: [],
+          machines: [SELF_MACHINE, REMOTE_GUI, HEADLESS, OFFLINE],
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m-self" } },
+      "GET *api/computers*": { status: 200, body: { computers } },
+      "POST *api/teams/team-demo/computers/*/screen": () =>
+        opts.screen?.() ?? { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } },
+      "POST *api/teams/team-demo/computers/*/control": () => {
+        acquired += 1;
+        return { status: 200, body: { leaseId: `lease-${acquired}` } };
+      },
+      "DELETE *api/teams/team-demo/computers/*/control": () => {
+        released += 1;
+        return { status: 200, body: { ok: true } };
+      },
+    },
+  });
+  await app.waitFor("project-open-p1");
+  return { app, stats: () => ({ acquired, released }) };
+}
+
+test("ComputersTab shows one clean row per machine with self and headless desktop gated", async () => {
+  const { app } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("computers-machines-section");
+  await app.waitFor("screen-d-gui");
+  expect(app.shows("computers-app-browsers")).toBe(false);
+  expect(app.shows("screen-d-self")).toBe(false);
+  expect(app.shows("screen-d-linux")).toBe(false);
+  expect(app.shows("machine-terminal-m-self")).toBe(true);
+  expect(app.shows("machine-terminal-m-gui")).toBe(true);
+  expect(app.shows("machine-terminal-m-linux")).toBe(true);
+  expect(app.shows("computers-offline-toggle")).toBe(true);
+  expect(app.shows("computer-machine-m-old")).toBe(false);
+  await app.press("computers-offline-toggle");
+  await app.waitFor("computer-machine-m-old");
+});
+
+test("browser is a first-class right tab showing empty state or live Dot takeover view", async () => {
+  const empty = await openPanel({ withBrowser: false });
+  await empty.app.keyboard.press("mod+t");
+  await empty.app.waitFor("new-tab-option-browser");
+  await empty.app.press("new-tab-option-browser");
+  await empty.app.waitFor("browser-tab-empty");
+  expect(empty.app.texts().join(" ")).toContain("当前没有正在运行的应用浏览器");
+
+  const live = await openPanel({ withBrowser: true });
+  await live.app.keyboard.press("alt+shift+mod+b");
+  await live.app.waitFor("computer-live-switch");
+  expect(live.app.texts().join(" ")).toContain("要自己操作，点「你」或直接点画面");
+});
+
+test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide -> click-out release", async () => {
+  const { app, stats } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("screen-d-gui");
+  await app.press("screen-d-gui");
+  await app.waitFor("computer-live-frame-narrow");
+
+  await app.press("computer-live-takeover-overlay");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitUntil(() => stats().acquired === 1);
+
+  await app.press("right-expand-btn");
+  await app.waitFor("computer-live-frame-wide");
+
+  await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
+  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitUntil(() => stats().released === 1);
+});
+
+test("the switch under the screen hands it over and back, and choosing the same side again does nothing", async () => {
+  const { app, stats } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+b");
+  await app.waitFor("computer-live-switch");
+  await app.press("computer-live-seat-cairn");
+  await app.press("computer-live-seat-owner");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitUntil(() => stats().acquired === 1);
+  await app.press("computer-live-seat-owner");
+  await app.press("computer-live-seat-cairn");
+  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitUntil(() => stats().released === 1);
+  expect(stats()).toEqual({ acquired: 1, released: 1 });
+});
+
+test("the browser tab shows the page of the task on screen, else the one opened last", () => {
+  const at = (id: string, scopeKey: string, state = "running") => ({ id, scopeKey, kind: "browser", state }) as never;
+  const list = [at("a", "browser:worker-1"), at("b", "browser:worker-2"), at("c", "browser:worker-3", "stopped")];
+  expect(browserToShow(list, "1")?.id).toBe("a");
+  expect(browserToShow(list, "3")?.id).toBe("b");
+  expect(browserToShow(list)?.id).toBe("b");
+  expect(browserToShow([], "1")).toBe(null);
+});
+
+test("a screen that cannot open says why and opens on retry", async () => {
+  let refuse = true;
+  const { app } = await openPanel({
+    screen: () => (refuse ? { status: 409, body: { error: "the browser host is not connected" } } : null),
+  });
+  await app.keyboard.press("alt+shift+mod+b");
+  await app.waitFor("打不开画面");
+  refuse = false;
+  await app.press("重试");
+  await app.waitFor("computer-live-switch");
+});
+
+test("leaving the screen while controlling hands control back", async () => {
+  const { app, stats } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+b");
+  await app.waitFor("computer-live-switch");
+  await app.press("computer-live-takeover-overlay");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("computers-machines-section");
+  expect(stats().released).toBe(1);
+});
+
+test("a terminal that cannot connect says so in the middle with a way to try again", async () => {
+  const { app } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("machine-terminal-m-linux");
+  await app.press("machine-terminal-m-linux");
+  await app.waitFor("terminal-failed");
+  expect(app.texts().join(" ")).toContain("连不上 Build Box");
+  expect(app.shows("重新连接")).toBe(true);
+  expect(app.shows("terminal-ended")).toBe(false);
+});

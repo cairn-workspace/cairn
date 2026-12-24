@@ -7,14 +7,12 @@ import {
   coordinatorInput,
   imConnection,
   imTurnOrigin,
-  machine as machineTable,
   notification,
   project,
   schedule,
   session,
   todo,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-mode.js';
 import type { ChiefDeps } from '../src/services/coordinator/coordinator-store.js';
 import { addChiefWatch, ensureChief } from '../src/services/coordinator/service.js';
@@ -27,19 +25,9 @@ import {
 } from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-t31-2b-2c-2a';
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
 
 function chiefDepsOf(server: TestServer): ChiefDeps {
   return {

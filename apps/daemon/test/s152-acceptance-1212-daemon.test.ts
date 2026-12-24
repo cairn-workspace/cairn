@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { machineAccountsCapabilitiesSchema, workspaceFileInstanceSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { commitEnv, runGit } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import {
@@ -12,29 +11,12 @@ import {
 } from '../src/runtime/oar/runner-accounts.js';
 import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
+import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const IDENTITY = { name: 's152-agent', email: 's152@cairn.local' };
 const DEV_AUTO_UPDATE = { supported: false, state: 'unsupported', reason: 'development' } as const;
-
-function fakeLogger(): DaemonLogger {
-  const noop = () => {};
-  return {
-    raw: noop,
-    prefixed: noop,
-    supervisor: noop,
-    machine: noop,
-    step: noop,
-    workspace: noop,
-    recover: noop,
-    wake: noop,
-    mcp: noop,
-    skills: noop,
-    gate: noop,
-    trust: noop,
-  };
-}
 
 const tempDirs: string[] = [];
 function makeTemp(prefix: string): string {

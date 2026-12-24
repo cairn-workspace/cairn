@@ -185,7 +185,7 @@ export function SheetButton(props: {
       </Text>
       <If when={props.keys}>
         {(keys) => (
-          <If when={!props.busy} else={<View class="h-5 w-[22px] items-center justify-center"><Spinner size={12} tone="primary-foreground" /></View>}>
+          <If when={!props.busy} else={<View class="h-5 w-5 items-center justify-center"><Spinner size={12} tone="primary-foreground" /></View>}>
             <KeyCaps keys={keys()} tone={live() ? "primary-fg" : "muted"} />
           </If>
         )}

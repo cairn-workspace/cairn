@@ -8,6 +8,7 @@ import {
   type RemoteSchemaInfo,
 } from './cua-driver-tool-args.js';
 import { MCP_CALL_TIMEOUT_MS, MCP_INIT_TIMEOUT_MS } from './cua-driver-tool-specs.js';
+import { DesktopActs } from './desktop-acts.js';
 
 export {
   isCuaDriverToolName,
@@ -44,6 +45,7 @@ export class CuaDriverMcpClient {
   private readDecoder = new StringDecoder('utf8');
   private initialized = false;
   private pointer: CairnPointer | null = null;
+  private acts: DesktopActs | null = null;
   private readonly pending = new Map<number, PendingRpc>();
   private readonly schemas = new Map<string, RemoteSchemaInfo>();
 
@@ -180,13 +182,15 @@ export class CuaDriverMcpClient {
       if (this.child !== child) {
         throw new Error('cua-driver mcp session replaced during initialization');
       }
+      const call = (name: string, args: Record<string, unknown>) =>
+        this.sendRpc('tools/call', { name, arguments: args }, MCP_INIT_TIMEOUT_MS);
       this.pointer = new CairnPointer({
         binary: spec.binary,
         env,
         hasTool: (name) => this.schemas.has(name),
-        call: (name, args) =>
-          this.sendRpc('tools/call', { name, arguments: args }, MCP_INIT_TIMEOUT_MS),
+        call,
       });
+      this.acts = new DesktopActs(call);
       this.initialized = true;
     } catch (err) {
       if (this.child === child) {
@@ -324,6 +328,7 @@ export class CuaDriverMcpClient {
     if (session !== null) {
       if (toolName === 'end_session') this.pointer?.ended(session);
       else await this.pointer?.dress(session);
+      await this.acts?.starting(toolName, session, prepared);
     }
     const rawResult = await this.sendRpc(
       'tools/call',
@@ -331,6 +336,7 @@ export class CuaDriverMcpClient {
       MCP_CALL_TIMEOUT_MS,
       ctx.signal,
     );
+    if (session !== null) await this.acts?.finished(toolName, session, prepared);
     return formatMcpToolResult(toolName, rawResult);
   }
 
@@ -392,6 +398,7 @@ export class CuaDriverMcpClient {
     this.activeKey = null;
     this.connecting = null;
     this.pointer = null;
+    this.acts = null;
     this.initialized = false;
     this.readBuf = '';
     this.readDecoder = new StringDecoder('utf8');

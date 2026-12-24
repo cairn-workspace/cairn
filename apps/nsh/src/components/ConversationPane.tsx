@@ -26,6 +26,7 @@ import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage, wordsSent } from "../lib/message-attachments";
 import { browserSetupStop } from "../lib/own-browser-setup";
 import { readableReply } from "../lib/reply-ui/readable";
+import { secretCardOf } from "../lib/secret-card";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -104,6 +105,7 @@ import { ConversationView } from "./ConversationView";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { createQuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
+import { createWaitingSecret, SecretJump } from "./WaitingSecret";
 import { StartPage, startLift } from "./StartPage";
 import { TaskGroup } from "./TaskGroup";
 import { traceText } from "./WorkTrace";
@@ -200,9 +202,10 @@ export function ConversationPane() {
   const startedTasks = computed(() =>
     placeStartedTasks(inOrder(), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
-  const startsTasks = (id: string) => {
+  const leadsOn = (id: string) => {
     const shown = visibleMessages();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    if (next && (secretCardOf(next.content) || questionCardOf(next.content))) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };
   const runningTaskSessions = computed(
@@ -241,7 +244,7 @@ export function ConversationPane() {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
-      return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+      return questionCardOf(m.content) || secretCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
 
@@ -252,7 +255,7 @@ export function ConversationPane() {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
-          return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
+          return questionCardOf(m.content) || secretCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
   effect(() => {
@@ -265,6 +268,7 @@ export function ConversationPane() {
     const card = pendingCard();
     return card ? createQuestionSession(card) : null;
   });
+  const secret = createWaitingSecret(follow);
   const starting = () =>
     !openingConversation() && !messagesLoading() && !messagesError() && allMessages().length === 0 && connectionState() === "connected";
   const dockLift = () => (starting() ? startLift(follow.paneHeight(), follow.dockHeight()) : 0);
@@ -284,6 +288,7 @@ export function ConversationPane() {
       return last && text ? { id: last.id, text } : null;
     },
     question,
+    keepBack: secret.keepBack,
     roomy: starting,
     onSend: () => {
       follow.pin();
@@ -350,6 +355,7 @@ export function ConversationPane() {
       scrollStyle={stageMotion.style}
       header={<ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />}
       modelPicker={<ConversationModel desk={desk} />}
+      besideLatest={<SecretJump secret={secret} />}
       over={
         <>
           <ConnectionNotice />
@@ -410,7 +416,8 @@ export function ConversationPane() {
                   message={msg()}
                   latest={visibleMessages().at(-1)?.id === msg().id}
                   workState={(steps) => chiefWorkState(msg().id, steps)}
-                  startsTasks={startsTasks(msg().id)}
+                  leadsOn={leadsOn(msg().id)}
+                  onSecretView={secret.onView}
                   onSwapModel={() => desk.pickingModel.set(true)}
                 />
               </If>

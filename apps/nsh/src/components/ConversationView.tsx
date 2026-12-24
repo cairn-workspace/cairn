@@ -1,5 +1,6 @@
 import { type JSX, signal, View, type ViewRef, type ViewStyle } from "nsh";
 import { uploadDroppedUris } from "../store/app-store";
+import { footUnderDock } from "../lib/transcript-follow";
 import type { Follow } from "../ui/follow-latest";
 import { TopBarScroll } from "../ui/top-bar";
 import { Composer, SelectionComment } from "./Composer";
@@ -24,6 +25,7 @@ export function ConversationView(props: {
   scrollStyle?: ViewStyle;
   header?: JSX.Element;
   over?: JSX.Element;
+  besideLatest?: JSX.Element;
   modelPicker?: JSX.Element;
   children?: JSX.Element;
 }) {
@@ -101,7 +103,7 @@ export function ConversationView(props: {
         </View>
         <View
           onLayout={(e) => follow.onFoot({ width: e.bounds.size.width, top: e.bounds.origin.y })}
-          style={{ height: props.reading ? 0 : Math.max(0, follow.dockHeight() - 12) }}
+          style={{ height: props.reading ? 0 : footUnderDock(follow.dockHeight()) }}
         />
       </TopBarScroll>
       {props.over}
@@ -114,7 +116,9 @@ export function ConversationView(props: {
           bottom={lift() + follow.dockHeight() + 2}
           room={follow.paneHeight()}
         />
-        <LatestButton testID={`${desk.prefix}scroll-to-latest`} shown={follow.farFromLatest()} bottom={follow.dockHeight() + 8} onPress={follow.toLatest} />
+        <LatestButton testID={`${desk.prefix}scroll-to-latest`} shown={follow.farFromLatest()} bottom={follow.dockHeight() + 8} onPress={follow.toLatest}>
+          {props.besideLatest}
+        </LatestButton>
         <View
           onLayout={(e) => follow.onDock(e.bounds.size.height, desk.card() !== null)}
           style={{ position: "absolute", bottom: lift(), left: 0, right: 0, pointerEvents: "box-none" }}

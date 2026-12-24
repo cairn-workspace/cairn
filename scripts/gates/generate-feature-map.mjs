@@ -514,9 +514,30 @@ export function scanRuntimes(cwd) {
           '[',
           ']',
         );
-        for (const lit of extractStringLiterals(block)) {
-          if (/^[a-z][a-z0-9_-]{1,32}$/i.test(lit)) found.set(lit, streamRel);
-        }
+        const visited = new Set();
+        const collectFromBlock = (arrBlock) => {
+          for (const lit of extractStringLiterals(arrBlock)) {
+            if (/^[a-z][a-z0-9_-]{1,32}$/i.test(lit)) found.set(lit, streamRel);
+          }
+          for (const spread of arrBlock.matchAll(/\.\.\.\s*([A-Za-z_][A-Za-z0-9_]*)/g)) {
+            const name = spread[1];
+            if (visited.has(name)) continue;
+            visited.add(name);
+            const defMatch = new RegExp(`\\b(?:export\\s+)?const\\s+${name}\\b[^=]*=\\s*\\[`).exec(
+              source,
+            );
+            if (defMatch) {
+              const refBlock = extractBalancedBlock(
+                source,
+                defMatch.index + defMatch[0].length - 1,
+                '[',
+                ']',
+              );
+              collectFromBlock(refBlock);
+            }
+          }
+        };
+        collectFromBlock(block);
       }
     }
   }

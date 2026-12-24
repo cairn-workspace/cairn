@@ -49,13 +49,6 @@ Cairn 让你把已有的电脑（Mac、Windows 或 Linux 服务器）和已有�
 | **同一错纠正第二次** | 指回原规则并提议新增仓库检查任务（等你点头才安装） |
 | **某一轮失败** | 把失败教训自动带入下次重试上下文 |
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/work-zh-dark.webp">
-    <img alt="干活中的 thread：搜到导出实现、读了开源项目、改代码并跑测试" src="docs/assets/readme/work-zh-light.webp" width="380">
-  </picture>
-</p>
-
 ## 快速开始
 
 ### 让 Agent 帮你安装（最快）

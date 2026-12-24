@@ -125,6 +125,7 @@ const zh: typeof en = {
     "Open Web Page": "打开网页",
     "Search the Web": "搜索网页",
     "Ask a Question": "向你提问",
+    "Request a Key": "向你要密钥",
     "Request Approval": "请求批准",
     "Find Tools": "查找工具",
     "Call Helper": "调用助手",

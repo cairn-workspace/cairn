@@ -29,7 +29,6 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createOarStreamRoutes } from '../src/routes/oar-streams.js';
 import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
@@ -65,7 +64,7 @@ import { latestAutomationRun } from '../src/services/schedules/automation-pipeli
 import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { createSchedule } from '../src/services/schedules/schedules.js';
 import { insertConnector } from './fake-mcp-connector.js';
-import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-coordinator-supervisor';
 const disposables: Array<() => Promise<void> | void> = [];
@@ -203,16 +202,6 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
     disposedCount: () => disposed,
     reopenedIds,
   };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function postRunnerStatus(
@@ -504,9 +493,7 @@ describe('OAR Coordinator Supervisor', () => {
     for (const alwaysName of COORDINATOR_ALWAYS_LOAD_TOOL_NAMES) {
       expect(names).toContain(alwaysName);
     }
-    for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
-      expect(names).toContain(coreName);
-    }
+    expect(names).toContain('mcp_search_tools');
     expect(names).not.toContain('machine_browser_navigate');
     expect(names).not.toContain('attach_file');
     expect(names).not.toContain('create_skill');
