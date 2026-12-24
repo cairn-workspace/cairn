@@ -1,6 +1,9 @@
 import type { OarRuntimeInventoryEntry } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
+import {
+  createOarPresenceCapabilitiesCollector,
+  presenceProbeIncomplete,
+} from '../src/runtime/oar/presence-capabilities.js';
 import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
 
 const absent: SessionlessRuntime = {
@@ -55,5 +58,32 @@ describe('presence runtime inventory after a probe that timed out', () => {
     await collector();
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(calls).toBe(3);
+  });
+
+  it('does not treat runner-only ACP runtimes without models as incomplete while still retrying claude', async () => {
+    const doubaoEntry: OarRuntimeInventoryEntry = {
+      runtime: 'doubao',
+      installState: 'available',
+      installable: true,
+      authState: 'logged_in',
+      probedAt: 1,
+    };
+    expect(presenceProbeIncomplete({ runtimes: [doubaoEntry] })).toBe(false);
+    expect(presenceProbeIncomplete({ runtimes: [{ ...claudeBase }] })).toBe(true);
+
+    let calls = 0;
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: absent,
+      codex: absent,
+      devin: absent,
+      incompleteProbeRetryDelaysMs: [10, 10],
+      probeRuntimes: async (): Promise<OarRuntimeInventoryEntry[]> => {
+        calls += 1;
+        return [doubaoEntry];
+      },
+    });
+    await collector();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(calls).toBe(1);
   });
 });

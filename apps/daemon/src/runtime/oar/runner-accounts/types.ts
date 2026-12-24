@@ -79,6 +79,7 @@ export interface RunnerAccountsManagerOptions {
 export const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
 export const ACCOUNT_LOGOUT_TIMEOUT_MS = 60_000;
 export const HOST_LOGIN_RETRY_MS = 30_000;
+export const HOST_LOGIN_RETRY_DELAYS_MS: readonly number[] = [30_000, 120_000, 600_000];
 
 export interface ProbedUsageRecord {
   readonly fingerprint: string;
