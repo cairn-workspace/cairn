@@ -30,8 +30,6 @@ const SCREEN_RATIO = 1.6;
 const SEAT_GAP = 8;
 const SAY_GAP = 12;
 const FOOT = SEAT_GAP + SEAT.height + SAY_GAP + 18;
-const SMALLEST_MARK = 0.75;
-const DESKTOP_POINTS = 1_600;
 
 const LANDS_FIRST: ReadonlySet<PointerAct> = new Set(["click", "drag"]);
 
@@ -112,7 +110,6 @@ export function ComputerLive(props: { computerId: string }) {
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
   const computer = () => computers().find((c) => c.id === props.computerId);
-  const drawsArrow = () => computer()?.kind === "browser";
 
   let page: WebViewRef | undefined;
   let shownUrl = "";
@@ -198,7 +195,7 @@ export function ComputerLive(props: { computerId: string }) {
     const target = to ?? path!.to;
     const { w, h } = untracked(stage).screen;
     const points = Math.hypot((target.x - from.x) * w, (target.y - from.y) * h);
-    const lasts = points < 1 || !untracked(drawsArrow) ? 0 : flightLasts(points);
+    const lasts = points < 1 ? 0 : flightLasts(points);
     flight.set({ from: { x: from.x, y: from.y }, to: target, at: now, lasts, act });
     wake();
   };
@@ -211,18 +208,16 @@ export function ComputerLive(props: { computerId: string }) {
     const home = pointerHome(moved());
     const since = now - path.at - (LANDS_FIRST.has(path.act) ? path.lasts : 0);
     const doing = since >= 0 && since < actLasts(path.act) && home === 0;
-    const arrow = drawsArrow();
     paintPointer(
       cx,
       {
         x: mix(screen.x + screen.w * spot.x, seat.x + 44, home),
         y: mix(screen.y + screen.h * spot.y, seat.y + 20, home),
-        scale: (1 - 0.75 * home) * (arrow ? 1 : clamp(screen.w / DESKTOP_POINTS, SMALLEST_MARK)),
+        scale: 1 - 0.75 * home,
         opacity: 1 - clamp((home - 0.6) / 0.4),
       },
       doing ? path.act : "idle",
       Math.max(0, since),
-      arrow,
     );
   };
 

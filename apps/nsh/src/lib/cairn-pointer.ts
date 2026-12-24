@@ -242,7 +242,6 @@ export function paintPointer(
   at: { x: number; y: number; scale: number; opacity: number },
   act: PointerAct,
   since: number,
-  arrow = true,
 ) {
   if (at.opacity <= 0) return;
   const f = ((since / 1_000) * FPS) % FRAMES[act];
@@ -275,7 +274,7 @@ export function paintPointer(
       cx.restore();
     }
   }
-  if (arrow) paintArrow(cx, act === "click" ? keyed(f, [[0, 1], [5, 0.82], [11, 1.05], [16, 1]]) : act === "drag" ? 0.9 : 1);
+  paintArrow(cx, act === "click" ? keyed(f, [[0, 1], [5, 0.82], [11, 1.05], [16, 1]]) : act === "drag" ? 0.9 : 1);
   const mark = MARKS[act];
   if (mark) {
     cx.translate(MARK.x - TIP.x, MARK.y - TIP.y);
