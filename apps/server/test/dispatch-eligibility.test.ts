@@ -201,7 +201,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     ).toBe(false);
   });
 
-  test('runnerVendorSignedIn evaluates capabilities.runtimes inventory and legacy fallbacks', () => {
+  test('runnerVendorSignedIn stays fail-closed when capabilities.accounts is absent instead of trusting host inventory or legacy flags', () => {
     const caps = (extra: Partial<MachineCapabilities>): MachineCapabilities => ({
       mcpServers: [],
       skills: [],
@@ -231,31 +231,6 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         },
         'kimi',
       ),
-    ).toBe(true);
-
-    expect(
-      runnerVendorSignedIn(
-        {
-          capabilities: caps({
-            runtimes: [
-              rt('codex', 'available', 'logged_in'),
-              rt('kimi', 'available', 'logged_out'),
-            ],
-          }),
-        },
-        'kimi',
-      ),
-    ).toBe(false);
-
-    expect(
-      runnerVendorSignedIn(
-        {
-          capabilities: caps({
-            runtimes: [rt('kimi', 'not_found', 'logged_in')],
-          }),
-        },
-        'kimi',
-      ),
     ).toBe(false);
 
     expect(
@@ -263,7 +238,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         {
           capabilities: caps({
             devin: { installed: true },
-            runtimes: [rt('devin', 'available', 'logged_out')],
+            runtimes: [rt('devin', 'available', 'logged_in')],
           }),
         },
         'devin',
@@ -273,40 +248,9 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     expect(
       runnerVendorSignedIn(
         {
-          capabilities: caps({
-            runtimes: [rt('claude', 'available', 'logged_out')],
-          }),
-        },
-        'claude',
-      ),
-    ).toBe(false);
-
-    expect(
-      runnerVendorSignedIn(
-        {
-          capabilities: caps({
-            devin: { installed: true },
-            runtimes: [rt('devin', 'available', 'unknown')],
-          }),
-        },
-        'devin',
-      ),
-    ).toBe(true);
-
-    expect(
-      runnerVendorSignedIn(
-        {
           claudeCodeReport: { login: { state: 'ok' } } as never,
         },
         'claude',
-      ),
-    ).toBe(true);
-    expect(
-      runnerVendorSignedIn(
-        {
-          claudeCodeReport: { login: { state: 'ok' } } as never,
-        },
-        'codex',
       ),
     ).toBe(false);
 
@@ -314,28 +258,12 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
       runnerVendorSignedIn(
         { capabilities: caps({ antigravity: { installed: true, authenticated: true } }) },
         'antigravity',
-      ),
-    ).toBe(true);
-    expect(
-      runnerVendorSignedIn(
-        { capabilities: caps({ antigravity: { installed: true, authenticated: false } }) },
-        'antigravity',
-      ),
-    ).toBe(false);
-    expect(
-      runnerVendorSignedIn(
-        { capabilities: caps({ antigravity: { installed: true, authenticated: true } }) },
-        'kimi',
       ),
     ).toBe(false);
 
     expect(
       runnerVendorSignedIn({ capabilities: caps({ devin: { installed: true } }) }, 'devin'),
-    ).toBe(true);
-    expect(
-      runnerVendorSignedIn({ capabilities: caps({ devin: { installed: true } }) }, 'kimi'),
     ).toBe(false);
-    expect(runnerVendorSignedIn({ capabilities: caps({}) }, 'devin')).toBe(false);
 
     const claudeReport = (overrides: Partial<ClaudeCodeReport>): ClaudeCodeReport => ({
       installed: true,
@@ -345,25 +273,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
     });
     expect(
       runnerVendorSignedIn(
-        { claudeCodeReport: claudeReport({ login: { state: 'expiring' } }) },
-        'claude',
-      ),
-    ).toBe(true);
-    expect(
-      runnerVendorSignedIn(
-        { claudeCodeReport: claudeReport({ login: { state: 'expired' } }) },
-        'claude',
-      ),
-    ).toBe(false);
-    expect(
-      runnerVendorSignedIn(
         { claudeCodeReport: claudeReport({ auth: { state: 'logged-in' } }) },
-        'claude',
-      ),
-    ).toBe(true);
-    expect(
-      runnerVendorSignedIn(
-        { claudeCodeReport: claudeReport({ auth: { state: 'not-logged-in' } }) },
         'claude',
       ),
     ).toBe(false);
@@ -436,6 +346,11 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         ...overrides,
       });
 
+      const signedInAccount = (id: string) => ({
+        activeAccountId: id,
+        accounts: [{ id, label: id, state: 'signed-in' as const, paused: false }],
+      });
+
       const claudeMachineId = insertMachine(s, { name: 'claude-box' });
       s.db
         .update(machine)
@@ -450,7 +365,10 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
       s.db
         .update(machine)
         .set({
-          capabilities: machineCaps({ runtimes: [rt('claude', 'available', 'logged_in')] }),
+          capabilities: machineCaps({
+            runtimes: [rt('claude', 'available', 'logged_in')],
+            accounts: { claude: signedInAccount('acct-claude') },
+          }),
         })
         .where(eq(machine.id, claudeMachineId))
         .run();
@@ -464,6 +382,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
           capabilities: machineCaps({
             devin: { installed: true },
             runtimes: [rt('devin', 'available', 'logged_in')],
+            accounts: { devin: signedInAccount('acct-devin') },
           }),
         })
         .where(eq(machine.id, devinMachineId))
@@ -514,7 +433,10 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         .update(machine)
         .set({
           online: false,
-          capabilities: machineCaps({ antigravity: { installed: true, authenticated: true } }),
+          capabilities: machineCaps({
+            antigravity: { installed: true, authenticated: true },
+            accounts: { antigravity: signedInAccount('acct-ag') },
+          }),
         })
         .where(eq(machine.id, agMachineId))
         .run();
@@ -534,7 +456,10 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
         .update(machine)
         .set({
           online: true,
-          capabilities: machineCaps({ antigravity: { installed: true, authenticated: true } }),
+          capabilities: machineCaps({
+            antigravity: { installed: true, authenticated: true },
+            accounts: { antigravity: signedInAccount('acct-ag') },
+          }),
         })
         .where(eq(machine.id, agMachineId))
         .run();
@@ -601,12 +526,39 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
       capabilities: {
         mcpServers: [],
         skills: [],
+        accounts: {
+          doubao: {
+            activeAccountId: 'acct-doubao',
+            accounts: [
+              { id: 'acct-doubao', label: '豆包', state: 'signed-in' as const, paused: false },
+            ],
+          },
+        },
         acp: {
           agents: [
             {
               id: 'doubao',
               name: '豆包 (Doubao)',
               status: 'available' as const,
+              source: 'auto' as const,
+              models: [{ id: 'doubao-seed-2.0', name: 'Doubao Seed 2.0' }],
+            },
+          ],
+        },
+      },
+      claudeCodeReport: null,
+    };
+    const withUnimported = {
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        acp: {
+          agents: [
+            {
+              id: 'doubao',
+              name: '豆包 (Doubao)',
+              status: 'available' as const,
+              source: 'auto' as const,
               models: [{ id: 'doubao-seed-2.0', name: 'Doubao Seed 2.0' }],
             },
           ],
@@ -633,6 +585,7 @@ describe('dispatch-eligibility fail-closed runtime routing', () => {
       claudeCodeReport: null,
     };
     expect(runnerVendorSignedIn(withAvailable, 'acp')).toBe(true);
+    expect(runnerVendorSignedIn(withUnimported, 'acp')).toBe(false);
     expect(runnerVendorSignedIn(withUnavailable, 'acp')).toBe(false);
     expect(runnerVendorSignedIn(withAvailable, 'devin')).toBe(false);
     expect(missingCapabilityItems(withAvailable, { models: ['doubao-seed-2.0'] })).toEqual({

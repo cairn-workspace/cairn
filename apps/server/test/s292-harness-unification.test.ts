@@ -74,8 +74,37 @@ describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES',
     }
   });
 
-  test('runnerVendorSignedIn checks capabilities.runtimes[] for non-legacy harnesses like kimi and vibe', () => {
-    for (const runtime of ['kimi', 'qwen', 'minimax-code', 'vibe', 'cursor'] as const) {
+  test('runnerVendorSignedIn requires imported capabilities.accounts and stays fail-closed for unimported or non-account harnesses', () => {
+    for (const runtime of ['kimi', 'qwen', 'minimax-code', 'cursor'] as const) {
+      expect(
+        runnerVendorSignedIn(
+          {
+            claudeCodeReport: null,
+            capabilities: {
+              mcpServers: [],
+              skills: [],
+              accounts: {
+                [runtime]: {
+                  activeAccountId: `acct-${runtime}`,
+                  accounts: [
+                    { id: `acct-${runtime}`, label: runtime, state: 'signed-in', paused: false },
+                  ],
+                },
+              },
+              runtimes: [
+                {
+                  runtime,
+                  installState: 'available',
+                  installable: true,
+                  authState: 'logged_in',
+                  probedAt: 1,
+                },
+              ],
+            },
+          },
+          runtime,
+        ),
+      ).toBe(true);
       expect(
         runnerVendorSignedIn(
           {
@@ -96,8 +125,29 @@ describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES',
           },
           runtime,
         ),
-      ).toBe(true);
+      ).toBe(false);
     }
+    expect(
+      runnerVendorSignedIn(
+        {
+          claudeCodeReport: null,
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runtimes: [
+              {
+                runtime: 'vibe',
+                installState: 'available',
+                installable: true,
+                authState: 'logged_in',
+                probedAt: 1,
+              },
+            ],
+          },
+        },
+        'vibe',
+      ),
+    ).toBe(false);
   });
 
   test('missingCapabilityItems aggregates reported models from capabilities.runtimes[] across all harnesses', () => {
