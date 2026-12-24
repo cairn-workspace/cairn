@@ -23,7 +23,7 @@ test("cairnDocsUrl supports specific doc pages in both languages", () => {
 });
 
 test("search palette includes docs action alongside shortcuts", () => {
-  const items = buildSearchItems({ todos: [], projects: [], tabs: [] });
+  const items = buildSearchItems({ todos: [], projects: [], scope: "all", searching: true, inTask: false });
   const ids = items.flatMap((item) => (item.target.kind === "action" ? [item.target.actionId] : []));
   expect(ids).toContain("docs");
   expect(ids).toContain("shortcuts");
