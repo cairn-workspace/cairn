@@ -49,3 +49,41 @@ test('repository rules in scripts/gates may read source', () => {
   assert.equal(isTestFile('apps/server/test/x.test.ts'), true);
   assert.equal(isTestFile('apps/server/src/x.ts'), false);
 });
+
+test('end-to-end negative controls: adding any of the 3 forbidden patterns fails the gate, removing passes', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve } = await import('node:path');
+  const gateScript = resolve(import.meta.dirname, 'test-habits-ratchet.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'cairn-habits-neg-'));
+  try {
+    mkdirSync(join(root, 'scripts/gates'), { recursive: true });
+    mkdirSync(join(root, 'apps/server/test'), { recursive: true });
+    writeFileSync(join(root, 'scripts/gates/test-habits-baseline.json'), '{}\n');
+    const cleanFile = join(root, 'apps/server/test/sample.test.ts');
+    writeFileSync(cleanFile, 'export const ok = true;\n');
+    execFileSync('git', ['init'], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['add', '.'], { cwd: root, stdio: 'pipe' });
+
+    const runGate = () =>
+      execFileSync(process.execPath, [gateScript, '--root', root, '--min-files', '1'], {
+        stdio: 'pipe',
+      });
+
+    runGate();
+
+    for (const [label, badLine] of [
+      ['fixedWait', 'await page.waitForTimeout(250);\n'],
+      ['styleValue', "expect(row).toHaveClass('active');\n"],
+      ['sourceText', "readFileSync(join(root, 'src/routes/core.ts'), 'utf8');\n"],
+    ]) {
+      writeFileSync(cleanFile, badLine);
+      assert.throws(() => runGate(), `expected ${label} negative control to fail gate`);
+      writeFileSync(cleanFile, 'export const ok = true;\n');
+      runGate();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
