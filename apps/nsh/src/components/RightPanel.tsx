@@ -321,7 +321,7 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
 }
 
 function ComputerLiveTab(props: { tab: RightPanelTab }) {
-  return <ComputerLive computerId={props.tab.computerId ?? ""} />;
+  return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} />;
 }
 
 function BrowserTab() {

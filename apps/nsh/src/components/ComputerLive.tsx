@@ -81,7 +81,7 @@ interface Flight {
   act: PointerAct;
 }
 
-export function ComputerLive(props: { computerId: string }) {
+export function ComputerLive(props: { computerId: string; initialControl?: boolean }) {
   const session = () => computerScreenSessions()[props.computerId];
   const asked = signal<boolean | null>(null);
   const controlling = computed(() => asked() ?? Boolean(session()?.leaseId));
@@ -89,7 +89,7 @@ export function ComputerLive(props: { computerId: string }) {
   const ratio = signal(SCREEN_RATIO);
   const connect = () => {
     failure.set(null);
-    return connectComputer(props.computerId, false).catch((err) => void failure.set(errorText(err)));
+    return connectComputer(props.computerId, Boolean(props.initialControl)).catch((err) => void failure.set(errorText(err)));
   };
   untracked(() => void connect());
   const mounted = untracked(() => props.computerId);

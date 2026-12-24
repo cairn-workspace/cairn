@@ -11,6 +11,7 @@ import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
+import { takeoverCardOf } from "./takeover-card";
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
@@ -353,6 +354,7 @@ function ownerWordsOfReply(text: string, streaming: boolean): string {
 }
 
 export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
+  if (takeoverCardOf(msg.content, msg.id)) return [];
   const steps: WorkStep[] = [];
   const calls = new Map<string, WorkStep>();
   const stored = obj(msg.content);

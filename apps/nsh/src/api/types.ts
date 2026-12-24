@@ -437,6 +437,7 @@ export interface RightPanelTab {
   title: string;
   outputItem?: OutputPreviewItem;
   computerId?: string;
+  initialControl?: boolean;
   machineId?: string;
   todoId?: string;
   projectId?: string | null;
