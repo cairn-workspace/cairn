@@ -2,6 +2,8 @@
 
 **Feature map**: to open, use or photograph any page, `node scripts/testing/nsh-feature-map.mjs list|show <id>|shots <id>`. A change to a page changes its entry in `feature-map/map.ts` (gate and walk in CI).
 
+**Windows**: a pull request that touches `apps/nsh` gets the pages it changes, before and after, and a film of a real Windows desktop from the `nsh-windows-look` check: `gh run download <run> -n windows-look`. Look at them and put them in the report. For other pages, name them: `gh workflow run nsh-windows-look.yml --ref <branch> -f pages="<id> <id>"`.
+
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx` (`scripts/gates/nsh-surface-gate.test.mjs`).
 - Popovers and tooltips are `FloatingWindow` + `FloatingSurface`; search and the `/` and `@` lists stay inside the window as `FloatingSurface preset="palette"`. All share the composer's `GLASS`, which draws its own rim: no border or fill on macOS.
