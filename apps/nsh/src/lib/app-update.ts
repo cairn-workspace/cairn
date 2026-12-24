@@ -58,6 +58,8 @@ export function resolveReleasePageUrl(updaterUrl?: string | null): string {
 export type ReleaseNoteKind = "highlights" | "new" | "improved" | "fixed" | "other";
 
 export interface ReleaseNoteItem {
+  topic?: string;
+  separator?: ":" | "：";
   text: string;
   pr?: string;
 }
@@ -68,11 +70,16 @@ export interface ReleaseNoteSection {
   items: ReleaseNoteItem[];
 }
 
+export interface ReleaseNoteMeta {
+  headline?: string;
+  date?: string;
+}
+
 const SECTION_META: { re: RegExp; kind: ReleaseNoteKind; zh: string; en: string }[] = [
   { re: /^###\s+(?:highlights\b|亮点)/i, kind: "highlights", zh: "亮点", en: "Highlights" },
   { re: /^###\s+(?:new\b|added\b|新增)/i, kind: "new", zh: "新增", en: "New" },
-  { re: /^###\s+(?:improved\b|changed\b|优化|改进)/i, kind: "improved", zh: "优化", en: "Improved" },
-  { re: /^###\s+(?:fixed\b|修复)/i, kind: "fixed", zh: "修复", en: "Fixed" },
+  { re: /^###\s+(?:improvements?\b|improved\b|changed\b|优化|改进)/i, kind: "improved", zh: "优化", en: "Improvements" },
+  { re: /^###\s+(?:fix(?:es|ed)?\b|修复)/i, kind: "fixed", zh: "修复", en: "Fixes" },
 ];
 
 const EMPTY_SUMMARY_RE = /\b0\s+user-facing\s+update\(s\)/i;
@@ -80,8 +87,52 @@ const EMPTY_SUMMARY_RE = /\b0\s+user-facing\s+update\(s\)/i;
 function splitPrTag(raw: string): ReleaseNoteItem {
   const cleaned = raw.replace(/^\s*[-*•]\s+/, "").trim();
   const prMatch = cleaned.match(/\s*\((#\d+)\)\s*$/);
-  if (!prMatch) return { text: cleaned };
-  return { text: cleaned.slice(0, prMatch.index).trim(), pr: prMatch[1] };
+  const pr = prMatch?.[1];
+  const body = prMatch ? cleaned.slice(0, prMatch.index).trim() : cleaned;
+  const boldTopic = body.match(/^\*\*([^*]+?)([:：])\*\*\s+([\s\S]+)$/);
+  if (boldTopic) {
+    return {
+      topic: boldTopic[1]!.trim(),
+      separator: boldTopic[2] as ":" | "：",
+      text: boldTopic[3]!.trim(),
+      ...(pr ? { pr } : {}),
+    };
+  }
+  const plainTopic = body.match(/^([A-Za-z][A-Za-z0-9 .+\-/]{1,24}|[\u4e00-\u9fa5A-Za-z0-9]{2,12})([:：])\s+([\s\S]+)$/);
+  if (plainTopic && !/^https?$/i.test(plainTopic[1]!)) {
+    return {
+      topic: plainTopic[1]!.trim(),
+      separator: plainTopic[2] as ":" | "：",
+      text: plainTopic[3]!.trim(),
+      ...(pr ? { pr } : {}),
+    };
+  }
+  return { text: body, ...(pr ? { pr } : {}) };
+}
+
+export function formatReleaseNoteItemMarkdown(item: ReleaseNoteItem): string {
+  const head = item.topic ? `**${item.topic}${item.separator ?? ":"}** ` : "";
+  const tail = item.pr ? ` ${item.pr}` : "";
+  return `${head}${item.text}${tail}`;
+}
+
+export function parseReleaseMeta(notes: string | null | undefined): ReleaseNoteMeta {
+  if (!notes) return {};
+  const lines = notes.split(/\r?\n/);
+  let headline: string | undefined;
+  let date: string | undefined;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!headline && /^#\s+/.test(line)) {
+      const candidate = line.replace(/^#\s+/, "").trim();
+      if (!/^cairn\s+(canary|preview|stable)\b/i.test(candidate)) headline = candidate;
+    }
+    if (!date) {
+      const match = line.match(/\b(\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},\s+\d{4})\b/);
+      if (match) date = match[1];
+    }
+  }
+  return { ...(headline ? { headline } : {}), ...(date ? { date } : {}) };
 }
 
 function stripNoiseBlocks(markdown: string): string {
