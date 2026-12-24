@@ -14,7 +14,8 @@
   },
   "icon": {
     "macos": "assets/icon.png",
-    "windows": "assets/icon.png"
+    "windows": "assets/icon.png",
+    "android": "assets/icon.png"
   },
   "window": {
     "restoreBounds": true
