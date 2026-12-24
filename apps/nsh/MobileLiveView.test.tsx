@@ -3,6 +3,7 @@ import { open } from "./test/open-app";
 import { computePhoneStage } from "./src/lib/mobile-bezel";
 import { detectMobileOs, isMobileDevice, toMobileDeviceTarget } from "./src/lib/mobile-device";
 import { computeComputerStage } from "./src/lib/takeover-motion";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const DESKTOP_MAC = {
   id: "m-mac",
@@ -58,7 +59,7 @@ async function openWithMobileDevices(machines: Record<string, unknown>[] = [DESK
     colorScheme: "light",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1", "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1", [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

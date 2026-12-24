@@ -14,6 +14,7 @@ import {
 } from "./src/lib/local-capabilities";
 import { RIGHT_TAB_LABELS } from "./src/store/app-store";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 test("RIGHT_TAB_LABELS.computers is upgraded to 设备", () => {
   expect(RIGHT_TAB_LABELS.computers).toBe("设备");
@@ -130,7 +131,7 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
     colorScheme: "light",
     width: 1200,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     modules: {
       process: {
         run: () => ({ code: 0, stdout: JSON.stringify({ accessibility: true, screen_recording: false }), stderr: "" }),
