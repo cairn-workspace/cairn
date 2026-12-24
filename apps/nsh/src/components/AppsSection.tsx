@@ -24,7 +24,7 @@ import { AppBrandTile, Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
-import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
+import { CardGrid, FormSheet, GithubLinkButton, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const PREVIEW_COUNT = 6;
 const PAGE_SIZE = 40;
@@ -345,6 +345,15 @@ export function LocalMcpSheet() {
       disabled={commandValue().trim().length === 0}
       onConfirm={() => void submit()}
       onClose={close}
+      footer={
+        preset()?.docsUrl ? (
+          <GithubLinkButton
+            testID="local-mcp-open-github"
+            label="在 GitHub 查看项目与安装说明"
+            onPress={() => void openUrl(preset()!.docsUrl)}
+          />
+        ) : undefined
+      }
     >
       <SheetCard>
         <SheetRow label="启动命令" hint={preset()?.hint ?? "通过本机 stdio MCP 运行"}>
@@ -368,11 +377,6 @@ export function LocalMcpSheet() {
           />
         </SheetRow>
       </SheetCard>
-      <If when={Boolean(preset()?.docsUrl)}>
-        <Button onPress={() => void openUrl(preset()!.docsUrl)} class="self-start px-1 pt-3 hover:opacity-70">
-          <Text class="text-[12px] text-muted-foreground underline">查看 GitHub 项目与安装说明</Text>
-        </Button>
-      </If>
     </FormSheet>
   );
 }
@@ -418,16 +422,17 @@ export function AppsSection() {
   const sections = () => {
     const all = catalog();
     const popular = all.filter((a) => a.source !== "local").slice(0, PREVIEW_COUNT);
-    const localPresets = all.filter((a) => a.source === "local");
-    const shown = new Set([...popular, ...localPresets].map((a) => a.key));
+    const shown = new Set(popular.map((a) => a.key));
     return [
       { id: "popular", title: "热门", total: popular.length, apps: popular },
-      ...(localPresets.length > 0
-        ? [{ id: "local", title: "本机预置", total: localPresets.length, apps: localPresets }]
-        : []),
       ...CATEGORIES.map((c) => {
         const inCategory = all.filter((a) => a.categories[0] === c && !shown.has(a.key));
-        return { id: c as string, title: CATEGORY_LABELS[c], total: inCategory.length, apps: inCategory.slice(0, PREVIEW_COUNT) };
+        const ordered = [...inCategory].sort((a, b) => {
+          const aLocal = a.source === "local" ? 0 : 1;
+          const bLocal = b.source === "local" ? 0 : 1;
+          return aLocal - bLocal;
+        });
+        return { id: c as string, title: CATEGORY_LABELS[c], total: ordered.length, apps: ordered.slice(0, PREVIEW_COUNT) };
       }),
     ].filter((s) => s.apps.length > 0);
   };

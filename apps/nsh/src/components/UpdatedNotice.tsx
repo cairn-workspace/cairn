@@ -18,10 +18,9 @@ import {
 import { AppScroll } from "../ui/app-scroll";
 import { AppSheet } from "../ui/app-sheet";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { BrandMark, CheckSeal, Icon } from "../ui/icons";
-import { NativeTooltip } from "../ui/native-tooltip";
-import { CONTROL_FILL, MacButton } from "../ui/primitives";
-import { SheetFooter } from "../ui/settings-parts";
+import { CheckSeal, Icon } from "../ui/icons";
+import { MacButton } from "../ui/primitives";
+import { GithubLinkButton, SheetFooter } from "../ui/settings-parts";
 
 const SECTION_ICON: Record<ReleaseNoteKind, string> = {
   highlights: "sparkles",
@@ -161,17 +160,11 @@ export function UpdatedNotice() {
                   confirm="知道了"
                   onConfirm={dismissAll}
                   leading={
-                    <NativeTooltip text="在 GitHub 查看完整发布记录" placement="top" testID="tooltip-changelog-github">
-                      <Button
-                        testID="changelog-open-github"
-                        accessibilityLabel="在 GitHub 查看完整发布记录"
-                        onPress={openExternal}
-                        class={`h-[30px] flex-row items-center gap-1 rounded-full px-2.5 ${CONTROL_FILL}`}
-                      >
-                        <BrandMark vendor="github" size={14} />
-                        <Icon name="external-link" size={12} tone="muted" />
-                      </Button>
-                    </NativeTooltip>
+                    <GithubLinkButton
+                      testID="changelog-open-github"
+                      label="在 GitHub 查看完整发布记录"
+                      onPress={openExternal}
+                    />
                   }
                 />
               </View>

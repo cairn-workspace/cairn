@@ -1,7 +1,8 @@
-import { cleanup, type InputRef, type JSX, keymap, reduceMotion, signal, Text, View } from "nsh";
+import { openUrl, cleanup, type InputRef, type JSX, keymap, reduceMotion, signal, Text, View } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Input, Switch } from "nsh/base";
-import { Icon } from "./icons";
+import { BrandMark, Icon } from "./icons";
+import { NativeTooltip } from "./native-tooltip";
 import { Spinner } from "./loading";
 import { KeyCaps } from "./key-cap";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
@@ -197,6 +198,26 @@ export function SheetButton(props: {
 function ConfirmKey(props: { onConfirm: () => void }) {
   cleanup(keymap.bind({ "mod+enter": props.onConfirm }, { when: "always" }));
   return null;
+}
+
+export function GithubLinkButton(props: {
+  testID: string;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <NativeTooltip text={props.label} placement="top" testID={`tooltip-${props.testID}`}>
+      <Button
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        onPress={props.onPress}
+        class={`h-[30px] flex-row items-center gap-1 rounded-full px-2.5 ${CONTROL_FILL}`}
+      >
+        <BrandMark vendor="github" size={14} />
+        <Icon name="external-link" size={12} tone="muted" />
+      </Button>
+    </NativeTooltip>
+  );
 }
 
 export function SheetFooter(props: {
