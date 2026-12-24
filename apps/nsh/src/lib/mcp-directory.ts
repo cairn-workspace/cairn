@@ -1,20 +1,12 @@
 import remoteMcpDirectoryJson from "../../../../packages/shared/src/data/remote-mcp-directory.json";
+import {
+  type DirectoryCategory,
+  FLAGSHIP_APP_ORDER,
+  INLINE_DIRECTORY_CATEGORIES,
+} from "../../../../packages/shared/src/records/connector-directory";
 import composioToolkitsJson from "../data/composio-toolkits.json";
 
-export type DirectoryCategory =
-  | "credentials"
-  | "productivity"
-  | "communication"
-  | "design"
-  | "code"
-  | "data"
-  | "sales"
-  | "marketing"
-  | "finance"
-  | "research"
-  | "support"
-  | "ai"
-  | "other";
+export type { DirectoryCategory };
 
 export type DirectoryFilterCategory = "all" | DirectoryCategory;
 
@@ -43,11 +35,7 @@ export interface DirectoryAppEntry {
 
 export const INLINE_CATEGORIES: readonly DirectoryFilterCategory[] = [
   "all",
-  "credentials",
-  "productivity",
-  "communication",
-  "design",
-  "code",
+  ...INLINE_DIRECTORY_CATEGORIES,
 ];
 
 export const MORE_CATEGORIES: readonly DirectoryCategory[] = [
@@ -154,42 +142,6 @@ function normalizeCategories(raw: readonly (string | undefined)[]): DirectoryCat
   return out.size > 0 ? [...out] : ["other"];
 }
 
-const FLAGSHIP_ORDER = [
-  "gmail",
-  "googlecalendar",
-  "googledrive",
-  "slack",
-  "github",
-  "notion",
-  "googledocs",
-  "googlesheets",
-  "outlook",
-  "linear",
-  "figma",
-  "zoom",
-  "dropbox",
-  "atlassian",
-  "jira",
-  "stripe",
-  "supabase",
-  "sentry",
-  "cloudflare",
-  "vercel",
-  "canva",
-  "airtable",
-  "hubspot",
-  "asana",
-  "clickup",
-  "miro",
-  "gitlab",
-  "posthog",
-  "intercom",
-  "zapier",
-  "discord",
-  "telegram",
-  "wechat",
-];
-
 const FLAGSHIP_DESCRIPTIONS: Record<string, string> = {
   gmail: "收发和搜索邮件",
   googlecalendar: "日程与提醒",
@@ -229,7 +181,7 @@ export function describeApp(id: string, name: string, raw: string): string {
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
-const FLAGSHIP_RANK = new Map(FLAGSHIP_ORDER.map((k, i) => [k, i]));
+const FLAGSHIP_RANK = new Map(FLAGSHIP_APP_ORDER.map((k, i) => [k, i]));
 
 const SOURCE_PRIORITY: Record<DirectoryAppEntry["source"], number> = {
   native: 0,

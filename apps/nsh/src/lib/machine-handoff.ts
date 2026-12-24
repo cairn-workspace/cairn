@@ -1,9 +1,11 @@
+import { isTerminalTodoPhase as isSharedTerminalTodoPhase } from "../../../../packages/shared/src/phase";
 import type { CairnMachine, CairnTodo, OarHandoffTarget } from "../api/types";
 import { phrase } from "./phrase";
 
 export function isTerminalTodoPhase(phase?: string | null): boolean {
   const normalized = (phase ?? "").toLowerCase();
   return (
+    isSharedTerminalTodoPhase(normalized) ||
     normalized.includes("done") ||
     normalized.includes("complete") ||
     normalized.includes("merged") ||

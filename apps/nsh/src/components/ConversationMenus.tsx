@@ -225,14 +225,17 @@ export function WorkerHelpersMenu() {
   );
 }
 
-export function HelperTrace() {
-  const h = () => helperView();
+export function HelperTrace(props?: {
+  view?: () => ReturnType<typeof helperView>;
+  onClose?: () => void;
+}) {
+  const h = () => (props?.view ? props.view() : helperView());
   return (
     <If when={h()}>
       <View class="gap-3 w-full" testID="helper-inspector">
         <Button
           testID="close-helper"
-          onPress={closeHelper}
+          onPress={() => (props?.onClose ? props.onClose() : closeHelper())}
           class="self-start flex-row gap-1 items-center"
         >
           <Icon name="chevron-left" size={16} tone="muted" />
