@@ -431,6 +431,14 @@ export function findCandidateTestsForFile(repoRoot, relFile) {
     }
   }
 
+  const escaped = baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactRe = new RegExp(`^${escaped}\\.(?:test|spec)\\.[cm]?[jt]sx?$`);
+  matches.sort((a, b) => {
+    const aExact = exactRe.test(path.basename(a)) ? 0 : 1;
+    const bExact = exactRe.test(path.basename(b)) ? 0 : 1;
+    if (aExact !== bExact) return aExact - bExact;
+    return a.localeCompare(b);
+  });
   return { pkgDir, tests: matches.slice(0, 3) };
 }
 
