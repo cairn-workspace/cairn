@@ -10,6 +10,7 @@ import { requireStack } from './stack-record.mjs';
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 const VALID_TARGETS = new Set(['macos', 'headless']);
 const VALID_SCHEMES = new Set(['light', 'dark']);
+const SCRATCH_HOST_TOKEN = 'verify-cairn-scratch';
 
 export const LIVE_SCREENS = {
   coordinator: {
@@ -96,7 +97,12 @@ export function buildLiveHarnessSource({
   screens = ['coordinator'],
   captureScreenshots = true,
 }) {
-  const hostValue = JSON.stringify({ url: apiUrl, token: '', name: 'verify-cairn' });
+  const expectedUrl = apiUrl.replace(/\/+$/, '');
+  const hostValue = JSON.stringify({
+    url: expectedUrl,
+    token: SCRATCH_HOST_TOKEN,
+    name: 'verify-cairn',
+  });
   const screenSpecs = screens.map((id) => LIVE_SCREENS[id]);
   const testBlocks = screenSpecs.map((spec) => {
     const enterLines = spec.enter
@@ -112,7 +118,7 @@ export function buildLiveHarnessSource({
     const shotLines = captureScreenshots
       ? `  await app.wait(700);\n  const shotPath = ${JSON.stringify(join(evidenceDir, `${spec.id}-${scheme}.png`))};\n  const picture = await app.window(${JSON.stringify(spec.window)}).screenshot(shotPath);\n  expect(picture.byteLength).toBeGreaterThan(1024);`
       : '';
-    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)} },\n  });\n  await app.waitFor("nav-coordinator");\n${enterLines}\n${waitLines}\n${shotLines}\n});`;
+    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n    modules: { os: { homedir: () => "/nobody" } },\n    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)} },\n  });\n  await app.waitFor("nav-coordinator");\n  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));\n  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");\n  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n});`;
   });
 
   return `import { expect, open, test } from "nsh/test";\n\n${testBlocks.join('\n\n')}\n`;

@@ -101,4 +101,26 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     const cleanupSrc = readFileSync(join(SKILL_DIR, 'scripts', 'cleanup.mjs'), 'utf8');
     assert.doesNotMatch(cleanupSrc, /\bvite\b/);
   });
+
+  it('isolates the scratch host with a non-empty token, sandboxed os.homedir, and connected-host URL guard (#6654)', async () => {
+    const mod = await import(DRIVER_PATH);
+    const source = mod.buildLiveHarnessSource({
+      apiUrl: 'http://127.0.0.1:41234/',
+      evidenceDir: '/tmp/evidence-out',
+      scheme: 'light',
+      screens: ['coordinator'],
+      captureScreenshots: false,
+    });
+
+    const hostMatch = source.match(/"cairn\.host\.v1":\s*("(?:\\.|[^"\\])*")/);
+    assert.ok(hostMatch, 'generated harness must seed cairn.host.v1');
+    const hostConfig = JSON.parse(JSON.parse(hostMatch[1]));
+    assert.equal(hostConfig.url, 'http://127.0.0.1:41234');
+    assert.equal(typeof hostConfig.token, 'string');
+    assert.ok(hostConfig.token.trim().length > 0, 'scratch host token must be non-empty');
+
+    assert.match(source, /modules:\s*\{\s*os:\s*\{\s*homedir:\s*\(\)\s*=>\s*"\/nobody"\s*\}\s*\}/);
+    assert.match(source, /cairn\.cache\.bootstrap/);
+    assert.match(source, /expect\([^)]*hostUrl[^)]*\)\.toBe\("http:\/\/127\.0\.0\.1:41234"\)/);
+  });
 });
