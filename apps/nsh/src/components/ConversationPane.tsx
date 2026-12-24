@@ -39,7 +39,7 @@ import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
-import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { endInView, endOffset, footUnderDock, keepsHold, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -520,18 +520,18 @@ export function ConversationPane() {
     !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
   const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
   const follow = createMotion({ initial: { translateY: 0 } });
+  const endAt = (top: number) => endOffset({ top, dock: composerHeight(), viewport: paneHeight() });
   let glide = { from: 0, at: 0 };
   const easePage = (moved: number) => {
-    if (reduceMotion()) return;
+    if (moved === 0 || reduceMotion()) return;
     const left = Math.max(0, 1 - (Date.now() - glide.at) / REVEAL_MS);
     glide = { from: moved + glide.from * left * left, at: Date.now() };
     void follow.play({ keyframes: { translateY: [glide.from, 0] }, duration: REVEAL_MS, easing: "easeOut" });
   };
   const followDock = (height: number) => {
-    const moved = height - composerHeight();
+    const before = endAt(lastSpacerTop);
     composerHeight.set(height);
-    if (!cardShown() || !pinned || moved === 0) return;
-    easePage(moved);
+    if (cardShown() && pinned) easePage(endAt(lastSpacerTop) - before);
   };
   effect(() => {
     const session = question();
@@ -891,18 +891,19 @@ export function ConversationPane() {
             lastComposerHeight = ch;
             lastSpacerWidth = sw;
             const moved = e.bounds.origin.y - lastSpacerTop;
+            const scrolled = endAt(e.bounds.origin.y) - endAt(lastSpacerTop);
             lastSpacerTop = e.bounds.origin.y;
             const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
             if (pinned && inSight && !composerResized && !widthResized && (answerSettling || isRunningNow())) {
               scrollRef?.scrollToEnd({ animated: false });
-              easePage(moved);
+              easePage(scrolled);
               return;
             }
             if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
               scrollRef?.scrollToEnd({ animated: false });
             }
           }}
-          style={{ height: Math.max(0, composerHeight() - 12) }}
+          style={{ height: footUnderDock(composerHeight()) }}
         />
       </TopBarScroll>
       <ConnectionNotice />
