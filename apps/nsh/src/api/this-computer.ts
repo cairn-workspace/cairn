@@ -53,6 +53,7 @@ export interface HostTrayState {
   lidClosedAvailable: boolean;
   activeHostId: string;
   activeOrigin: string | null;
+  machineId: string | null;
 }
 
 export const canUseThisComputer = (): boolean => LocalHost.available();
