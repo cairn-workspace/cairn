@@ -551,7 +551,7 @@ export function ConversationPane() {
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
-    !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
+    !messagesLoading() && !messagesError() && visibleMessages().length === 0 && (connectionState() === "connected" || bootstrapData() !== null) && activeView().kind !== "worker";
   const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
   const follow = createMotion({ initial: { translateY: 0 } });
   const endAt = (top: number) => endOffset({ top, dock: composerHeight(), viewport: paneHeight() });

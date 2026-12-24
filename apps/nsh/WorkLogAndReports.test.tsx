@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { expect, test } from "nsh/test";
 import { GIT_RECEIPT_STREAM_TYPE } from "../../packages/shared/src/records/stream";
 import type { CairnMessage, OarStreamRecord } from "./src/api/types";
@@ -153,7 +154,7 @@ test("conversation renders reported-back task cards and pressing opens the task 
     colorScheme: "light",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -263,9 +264,9 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
     width: 1280,
     height: 820,
     storage: {
-      "cairn.onboarded.v1": "1",
-      "cairn.cache.bootstrap": JSON.stringify({ cacheKey: "https://cairn.test", hostUrl: "https://cairn.test", data: standaloneBootstrap }),
-      "cairn.active-view.v1": JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t1", projectId: "p1" } }),
+      [STORAGE_KEYS.LEGACY_ONBOARDED]: "1",
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ cacheKey: "https://cairn.test", hostUrl: "https://cairn.test", data: standaloneBootstrap }),
+      [STORAGE_KEYS.ACTIVE_VIEW]: JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t1", projectId: "p1" } }),
     },
     network: {
       "GET *api/bootstrap": {

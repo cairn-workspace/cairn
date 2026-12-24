@@ -27,4 +27,13 @@ describe('cua-driver-tool-specs', () => {
     expect(startSpec).toBeDefined();
     expect(startSpec?.inputSchema).not.toHaveProperty('properties.output_dir');
   });
+
+  it('exposes bring_to_front and foreground_fallback schema while keeping move_cursor hidden', () => {
+    expect(isCuaDriverToolName('bring_to_front')).toBe(true);
+    expect(isCuaDriverToolName('move_cursor')).toBe(false);
+    const clickSpec = CUA_DRIVER_TOOL_SPECS.find((s) => s.name === 'click');
+    const runStepsSpec = CUA_DRIVER_TOOL_SPECS.find((s) => s.name === 'run_steps');
+    expect(clickSpec?.inputSchema).toHaveProperty('properties.foreground_fallback');
+    expect(runStepsSpec?.inputSchema).toHaveProperty('properties.foreground_fallback');
+  });
 });

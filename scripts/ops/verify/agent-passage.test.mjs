@@ -2442,3 +2442,106 @@ test('health names runners that cannot self-update and releases that rolled back
   });
   assert.equal(selfUpdateCheck(idle)?.ok, true);
 });
+
+test('health --target prod retries briefly when only deploy-record-match lags during an in-flight deploy', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const switching = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = switching.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => switching.requestJson(...args),
+    readDeployArtifacts: () => {
+      polls += 1;
+      return {
+        ...baseArtifacts,
+        deployJson: { sha: polls < 3 ? OLD : NEW },
+      };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 0, result.report.errors.join('\n'));
+  assert.equal(polls, 3);
+  assert.ok(clock > 0 && clock < 30_000, `expected brief settle wait, got ${clock}ms`);
+});
+
+test('health --target prod fails with deploy-record-match after the settle window when deploy.json never catches up', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const stuck = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = stuck.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => stuck.requestJson(...args),
+    readDeployArtifacts: () => {
+      polls += 1;
+      if (polls > 25) throw new Error(`still polling after ${polls} checks`);
+      return { ...baseArtifacts, deployJson: { sha: OLD } };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.report.errors.join('\n'), /deploy\.json sha .* does not match DEPLOYED_SHA/);
+  assert.ok(clock >= 30_000, `expected full 30s settle window before failing, got ${clock}ms`);
+});
+
+test('health --target prod does not wait when another check fails alongside deploy-record-match', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const broken = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = broken.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: async (method, path, ...rest) => {
+      if (path === '/api/server/version') return { status: 200, data: { commit: OLD.slice(0, 7) } };
+      return broken.requestJson(method, path, ...rest);
+    },
+    readDeployArtifacts: () => {
+      polls += 1;
+      return { ...baseArtifacts, deployJson: { sha: OLD } };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 1);
+  assert.equal(polls, 1);
+  assert.equal(clock, 0);
+});

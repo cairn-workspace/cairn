@@ -26,7 +26,8 @@
     "check:import-cycles": "node scripts/gates/import-cycle-gate.mjs",
     "spec:parse": "node scripts/gates/spec-parse-gate.mjs",
     "format": "biome format --write .",
-    "cairn-eval": "pnpm --filter @cairn/eval cairn-eval"
+    "cairn-eval": "pnpm --filter @cairn/eval cairn-eval",
+    "verify:local": "node scripts/testing/verify-local.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",

@@ -15,6 +15,11 @@ const ELEMENT_TARGET_PROPS: Record<string, unknown> = {
   },
   x: { type: 'number', description: 'Window-local pixel X (prefer element_token when available).' },
   y: { type: 'number', description: 'Window-local pixel Y (prefer element_token when available).' },
+  foreground_fallback: {
+    type: 'boolean',
+    description:
+      'Allow falling back to foreground delivery if background input fails or is ignored by the target app.',
+  },
   session: { type: 'string', description: 'Optional session label for multi-step workflows.' },
 };
 
@@ -320,6 +325,11 @@ export const CUA_DRIVER_TOOL_SPECS: readonly CuaDriverToolSpec[] = [
           items: { type: 'object' },
           description: 'Ordered action steps, e.g. [{ tool: "type_text", args: { text: "hi" } }].',
         },
+        foreground_fallback: {
+          type: 'boolean',
+          description:
+            'Allow falling back to foreground delivery if background input fails or is ignored by the target app.',
+        },
         observe: {
           type: 'object',
           description: 'Pass {} to return the changed window state after the steps complete.',
@@ -399,6 +409,22 @@ export const CUA_DRIVER_TOOL_SPECS: readonly CuaDriverToolSpec[] = [
     },
   },
   {
+    name: 'bring_to_front',
+    description:
+      'Bring a target application window to the foreground as a fallback when background input delivery fails or is ignored by the app.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pid: { type: 'integer', description: 'Target application process ID.' },
+        window_id: {
+          type: 'integer',
+          description: 'Target window ID from list_windows or launch_app.',
+        },
+        session: { type: 'string', description: 'Optional session label.' },
+      },
+    },
+  },
+  {
     name: 'stop_recording',
     description:
       'Stop the active desktop trajectory recording and finalize the video file if video recording was enabled.',
@@ -434,7 +460,7 @@ export const DESKTOP_SCOPE_GUARDED_TOOLS: readonly string[] = [
   'run_steps',
 ];
 
-export const FORBIDDEN_TOOLS: readonly string[] = ['bring_to_front', 'move_cursor'];
+export const FORBIDDEN_TOOLS: readonly string[] = ['move_cursor'];
 export const MAX_TOOL_OUTPUT_CHARS = 180_000;
 export const MCP_CALL_TIMEOUT_MS = 110_000;
 export const MCP_INIT_TIMEOUT_MS = 20_000;

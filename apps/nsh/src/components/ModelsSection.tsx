@@ -8,7 +8,9 @@ import {
   accountsOnHosts,
   accountTrouble,
   accountVendorOf,
+  configuredProviderKeySet,
   connectedAccountsOnHosts,
+  isUnconnectedVendorSource,
   quotaLines,
   sourceOfVendor,
 } from "../lib/accounts";
@@ -27,6 +29,7 @@ import {
   modelCatalog,
   openNativeMenu,
   pendingAddProvider,
+  pickableModelGroups,
   providerOrderOverride,
   refreshBootstrapQuiet,
   renameMachineAccount,
@@ -71,11 +74,7 @@ const sources = computed<Source[]>(() => {
   const byKey = new Map<string, Source>();
   const hosts = accountDisplayHosts();
   const configuredProviders = bootstrapData()?.providers?.providers ?? [];
-  const configuredProviderKeys = new Set<string>();
-  for (const provider of configuredProviders) {
-    if (provider.providerId) configuredProviderKeys.add(provider.providerId);
-    if (provider.id) configuredProviderKeys.add(provider.id);
-  }
+  const configuredProviderKeys = configuredProviderKeySet(configuredProviders);
   const sourceOf = (key: string, label: string) => {
     const vendor = accountVendorOf(key);
     const made: Source = byKey.get(key) ?? { key, label, vendor, models: [], offers: [] };
@@ -86,15 +85,7 @@ const sources = computed<Source[]>(() => {
     if (group.key === "favorites" || group.key === "auto") continue;
     if (group.runnable === false || group.models.length === 0) continue;
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
-    const vendor = accountVendorOf(key);
-    if (
-      vendor &&
-      !configuredProviderKeys.has(group.key) &&
-      accountsOnHosts(hosts, vendor).length > 0 &&
-      connectedAccountsOnHosts(hosts, vendor).length === 0
-    ) {
-      continue;
-    }
+    if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
     const label = providerName(group.key, group.label);
     const source = sourceOf(key, key === group.key ? label : providerName(key));
     source.offers.push({ key: group.key, label, models: group.models });
@@ -126,9 +117,10 @@ function DefaultModel(props: { onAddProvider: () => void }) {
   const rule = () => settings()?.rules.find((r) => r.use === "coordinator");
   const saved = (): Route | null => {
     const to = rule() ?? settings()?.coordinatorDefault;
-    return to?.provider && to.modelId
-      ? { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null }
-      : null;
+    if (!to?.provider || !to.modelId) return null;
+    const configuredKeys = configuredProviderKeySet(bootstrapData()?.providers?.providers);
+    if (isUnconnectedVendorSource(to.provider, configuredKeys, accountDisplayHosts())) return null;
+    return { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null };
   };
   const route = () => pending() ?? saved();
   const entry = () =>
@@ -156,27 +148,28 @@ function DefaultModel(props: { onAddProvider: () => void }) {
   };
   const unavailable = () => isModelUnavailable(route(), modelCatalog(), settings()?.ruleIssues);
   const fallback = () => (unavailable() ? pickFallbackAvailableModel(modelCatalog(), route()) : null);
+  const needsSetup = () => pickableModelGroups().length === 0 && (!route() || sources().length === 0);
 
   return (
     <SettingsGroup title="默认模型">
       <SettingsRow
         label="模型与推理"
-        description={unavailable() ? "当前不可用，请更换" : "未单独选过模型的主对话默认使用它"}
+        description={
+          needsSetup()
+            ? "接入模型服务商后可设置默认模型"
+            : unavailable()
+              ? "当前不可用，请更换"
+              : "未单独选过模型的主对话默认使用它"
+        }
       >
         <View class="flex-row items-center gap-2">
-          <If when={fallback()}>
+          <If when={needsSetup() ? null : fallback()}>
             {(fb) => (
               <MacButton
                 testID="route-model-switch-fallback"
                 label={`一键切换为 ${fb().label}`}
                 disabled={pending() !== null}
-                onPress={() =>
-                  void save({
-                    provider: fb().provider,
-                    modelId: fb().modelId,
-                    level: fb().thinkingDefault ?? null,
-                  })
-                }
+                onPress={() => void save({ provider: fb().provider, modelId: fb().modelId, level: fb().thinkingDefault ?? null })}
               />
             )}
           </If>
@@ -193,7 +186,10 @@ function DefaultModel(props: { onAddProvider: () => void }) {
             align="end"
             zoom={1}
             offset={8}
-            popoverTestID="default-model-picker" triggerTestID="route-model" emptyLabel="接入模型" onSetupModel={props.onAddProvider}
+            popoverTestID="default-model-picker"
+            triggerTestID="route-model"
+            emptyLabel="接入模型"
+            onSetupModel={props.onAddProvider}
             onChooseModel={(m) => {
               void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
             }}

@@ -17,6 +17,7 @@ Invariants for `apps/server` (SQLite + Drizzle control plane). Update this file 
 
 - Team `subscriptionModels` (`PUT /api/teams/:id/subscription-models/:vendor`) is the single source of truth for offered runner-discovered models via `listVendorModelSources` (`subscription-models.test.ts`). Server-to-runner reply requests go through `requestRunnerReply` (`runner-replies.ts`).
 - `runnerHasUsableVendorAccount` plus shared `runnerAccountEligibility` / `isRunnerEligibleForDispatch` / `tryWorkerDispatchRunner` is the single quota eligibility gate across dispatch, `getModelSources`, `getModelRouting`, and `listLiveModelCatalog`. Per-runner capability accounts (preserved by `mergeReportedCapabilities`) override fallback per-machine `provider_credential_state`, live presence heals stale `usage_limit` rows and sweeps `rate_limited` sessions, and Coordinator `dispatch_task` shares `quotaWaitDispatchPorts` with `oarWorkerDispatchOf` (`merge-queue-and-stop-task-recovery.test.ts`, `quota-live-autodetect.test.ts`, `routes-oar-streams-quota-exhausted-routing.test.ts`).
+- `acpAgentAccountReady` + `modelSourceVendor` gates account-vendor ACP sources (such as `acp:doubao`) in `getModelSources`, `defaultCoordinatorChoice`, and `listLiveModelCatalog` so unimported detected accounts are never marked runnable or selected by default (`acp-doubao-account-gating.test.ts`).
 
 ## Merge queue and worker lifecycle
 

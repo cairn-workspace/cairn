@@ -1,0 +1,182 @@
+import type { MachineStreamEvent } from '@cairn/shared';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  type OarWorkerMachineStreamClient,
+  startOarWorkerMachineStream,
+} from '../src/runtime/oar/worker-stream.js';
+import type { OarWorkerStreamCallbackOptions } from '../src/runtime/oar/worker-stream-events.js';
+
+function createStubStreamClient(
+  events: readonly MachineStreamEvent[],
+): OarWorkerMachineStreamClient {
+  return {
+    async stream(signal, onEvent, onConnected) {
+      onConnected?.();
+      for (const event of events) {
+        onEvent(event);
+      }
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+          return;
+        }
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+    },
+    async appendOarSessionRecords(sessionId, body) {
+      return {
+        sessionId,
+        runEpoch: body.runEpoch,
+        accepted: body.records.length,
+        duplicates: 0,
+        lastGlobalSeq: body.records.length,
+      };
+    },
+    async reportOarSessionStatus() {
+      return { ok: true };
+    },
+  };
+}
+
+describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
+  it('forwards every OarWorkerStreamCallbackOptions callback including runner.update, machine.worktrees.remove, and machine.disk.cleanup', async () => {
+    const called: string[] = [];
+    const rec = (name: keyof OarWorkerStreamCallbackOptions) =>
+      vi.fn(() => {
+        called.push(name);
+      });
+
+    const callbacks: Required<OarWorkerStreamCallbackOptions> = {
+      onHello: rec('onHello'),
+      onComputerScreen: rec('onComputerScreen'),
+      onComputerClipboard: rec('onComputerClipboard'),
+      onBrowserAction: rec('onBrowserAction'),
+      onBrowserFileChooserRespond: rec('onBrowserFileChooserRespond'),
+      onMachineTool: rec('onMachineTool'),
+      onWorkspaceFileRead: rec('onWorkspaceFileRead'),
+      onWorkspaceFileRaw: rec('onWorkspaceFileRaw'),
+      onWorkspaceTestMerge: rec('onWorkspaceTestMerge'),
+      onAccountLoginStart: rec('onAccountLoginStart'),
+      onAccountLoginCode: rec('onAccountLoginCode'),
+      onAccountLoginCancel: rec('onAccountLoginCancel'),
+      onRuntimeUpdate: rec('onRuntimeUpdate'),
+      onRunnerUpdate: rec('onRunnerUpdate'),
+      onRuntimeCheckUpdates: rec('onRuntimeCheckUpdates'),
+      onCleanBrokenSymlinks: rec('onCleanBrokenSymlinks'),
+      onRuntimeReconcile: rec('onRuntimeReconcile'),
+      onAcpAgentAdd: rec('onAcpAgentAdd'),
+      onAcpAgentRemove: rec('onAcpAgentRemove'),
+      onDesktopInstall: rec('onDesktopInstall'),
+      onDesktopPermissionSettings: rec('onDesktopPermissionSettings'),
+      onDesktopStartDriver: rec('onDesktopStartDriver'),
+      onPtyOpen: rec('onPtyOpen'),
+      onPtyClose: rec('onPtyClose'),
+      onSpeechModel: rec('onSpeechModel'),
+      onTranscribeOpen: rec('onTranscribeOpen'),
+      onWorkerInput: rec('onWorkerInput'),
+      onModelCheck: rec('onModelCheck'),
+      onWorktreesRemove: rec('onWorktreesRemove'),
+      onDiskCleanup: rec('onDiskCleanup'),
+      onAccountSetActive: rec('onAccountSetActive'),
+      onAccountPatch: rec('onAccountPatch'),
+      onAccountOrder: rec('onAccountOrder'),
+      onAccountDelete: rec('onAccountDelete'),
+      onAccountsRefresh: rec('onAccountsRefresh'),
+      onAccountSync: rec('onAccountSync'),
+      onWake: rec('onWake'),
+      onShutdown: rec('onShutdown'),
+    };
+
+    const hex64 = 'a'.repeat(64);
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    const events: MachineStreamEvent[] = [
+      { type: 'hello', connectionId: 'conn-1' },
+      {
+        type: 'computer.screen',
+        channel: {
+          id: hex64,
+          computerId: 'comp-1',
+          scopeKey: 's1',
+          generation: 1,
+          kind: 'view',
+          expiresAt: 1,
+          controlLeaseId: null,
+          controlFence: 0,
+        },
+      },
+      { type: 'computer.clipboard', text: 'hi' },
+      { type: 'browser.action', requestId: uuid, scopeKey: 's1', action: { action: 'reload' } },
+      { type: 'browser.filechooser.respond', requestId: 'r1', scopeKey: 's1', canceled: true },
+      { type: 'machine.tool', requestId: 'req-1', tool: 'read_file', args: {}, scopeKey: 's1' },
+      { type: 'workspace.file.read', requestId: uuid, workspace: 'ws-1', path: 'a' },
+      { type: 'workspace.file.raw', requestId: uuid, workspace: 'ws-1', path: 'a' },
+      {
+        type: 'workspace.test_merge',
+        requestId: uuid,
+        workspace: 'ws-1',
+        baseBranch: 'main',
+        source: { kind: 'origin' },
+      },
+      { type: 'machine.account.login.start', loginId: 'l1', vendor: 'claude' },
+      { type: 'machine.account.login.code', loginId: 'l1', code: '123456' },
+      { type: 'machine.account.login.cancel', loginId: 'l1' },
+      { type: 'runtime.update', runtime: 'claude' },
+      { type: 'runner.update', targetVersion: '1.2.3' },
+      { type: 'runtime.check-updates' },
+      { type: 'machine.sync.clean_broken_symlinks' },
+      { type: 'runtime.reconcile' },
+      { type: 'acp.agent.add', agent: { id: 'a1', name: 'A1', command: 'node', args: [] } },
+      { type: 'acp.agent.remove', agentId: 'a1' },
+      { type: 'machine.desktop.install' },
+      { type: 'machine.desktop.permission_settings' },
+      { type: 'machine.desktop.start_driver' },
+      {
+        type: 'machine.pty.open',
+        channel: { id: hex64, machineId: 'm1', sessionKey: 'p1', warmIdleMs: 1000, expiresAt: 1 },
+      },
+      { type: 'machine.pty.close', sessionKey: 'p1' },
+      { type: 'machine.speech_model', modelId: 'whisper-base', action: 'install' },
+      {
+        type: 'machine.transcribe.open',
+        channel: {
+          id: hex64,
+          machineId: 'm1',
+          sampleRate: 16000,
+          channels: 1,
+          hints: [],
+          expiresAt: 1,
+        },
+      },
+      { type: 'oar.worker.input', sessionId: 's1', runEpoch: 1, text: 'go' },
+      {
+        type: 'machine.model.check',
+        requestId: 'mc1',
+        vendor: 'claude',
+        model: 'claude-sonnet-4-5',
+      },
+      { type: 'machine.worktrees.remove', requestId: 'wt1', worktreeId: 'w1' },
+      { type: 'machine.disk.cleanup', requestId: 'dc1', groups: ['logs'] },
+      { type: 'machine.account.set_active', vendor: 'claude', accountId: 'a1' },
+      { type: 'machine.account.patch', vendor: 'claude', accountId: 'a1', label: 'Primary' },
+      { type: 'machine.account.order', vendor: 'claude', accountIds: ['a1'] },
+      { type: 'machine.account.delete', vendor: 'claude', accountId: 'a1' },
+      { type: 'machine.accounts.refresh' },
+      { type: 'machine.account.sync.prepare', transferId: 'tr-1', vendor: 'claude' },
+      { type: 'wake' },
+      { type: 'shutdown' },
+    ];
+
+    const controller = new AbortController();
+    const handle = startOarWorkerMachineStream({
+      client: createStubStreamClient(events),
+      signal: controller.signal,
+      ...callbacks,
+    });
+    await handle.done;
+
+    const missing = (Object.keys(callbacks) as Array<keyof OarWorkerStreamCallbackOptions>).filter(
+      (k) => !called.includes(k),
+    );
+    expect(missing).toEqual([]);
+  });
+});
