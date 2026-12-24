@@ -444,15 +444,95 @@ test("bookkeeping between two pieces of a thought leaves it one thought, and tho
   expect(groupTitle([thought("一", 2000), thought("二", 3000)], true, "zh")).toBe("思考了 5 秒");
 });
 
-test("a question shown as a card is not repeated among the steps", () => {
-  const at = (globalSeq: number, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind: "tool", payload }) as never;
-  const card = { kind: "ask_user_question", requestId: "q1", status: "pending", questions: [{ header: "渠道", question: "走哪个渠道？", options: [{ label: "稳定版" }] }] };
-  const user = { id: "u", role: "user", content: "问", createdAt: 500 };
-  const records = [at(1, { callId: "look", stage: "ended", tool: "bash", input: { command: "ls" }, result: "ok" }), at(2, { callId: "ask", stage: "started", tool: "AskUserQuestion", input: {} })];
-  const asked = placeCoordinatorWork([user, { id: "q", role: "assistant", content: JSON.stringify(card), createdAt: 2500 }] as never, records, true);
-  expect(asked.before.get("q")?.steps.map((s) => s.command)).toEqual(["ls"]);
-  expect(asked.trailing).toBe(undefined);
-  expect(placeCoordinatorWork([user] as never, records, true).trailing?.steps.length).toBe(2);
+test("a question shown as a card sits inside the turn's single WorkTrace chronologically, and standalone questions stay outside", () => {
+  const at = (globalSeq: number, time: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: time, kind, payload }) as never;
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q1",
+    status: "answered",
+    questions: [{ header: "渠道", question: "发布走哪个渠道？", options: [{ label: "稳定版" }, { label: "测试版" }] }],
+    answers: [{ header: "渠道", choices: ["测试版"] }],
+  };
+  const messages = [
+    { id: "u1", role: "user", content: "帮我发布", createdAt: 1000 },
+    { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 9000 },
+    { id: "a1", role: "assistant", content: "已确认测试版", createdAt: 26000 },
+  ] as never;
+  const records = [
+    at(1, 1000, "user", { text: "帮我发布" }),
+    at(2, 2000, "thinking", { text: "先查任务" }),
+    at(3, 5000, "tool", { callId: "t1", stage: "started", tool: "list_tasks", input: {} }),
+    at(4, 6000, "tool", { callId: "t1", stage: "ended", result: "[]" }),
+    at(5, 7000, "tool", { callId: "ask", stage: "started", tool: "ask_user", input: {} }),
+    at(6, 15000, "user", { text: "测试版" }),
+    at(7, 16000, "thinking", { text: "再查记忆" }),
+    at(8, 22000, "tool", { callId: "t2", stage: "started", tool: "memory_search", input: { query: "release" } }),
+    at(9, 24000, "tool", { callId: "t2", stage: "ended", result: "ok" }),
+    at(10, 26000, "assistant", { text: "已确认测试版" }),
+  ];
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("q1")).toBe(true);
+  expect(placed.before.get("q1")).toBe(undefined);
+  expect(placed.before.get("a1")?.steps.map((s) => s.kind)).toEqual(["thinking", "tool", "question", "thinking", "tool"]);
+
+  const solo = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "问我", createdAt: 1000 },
+      { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 4000 },
+      { id: "a1", role: "assistant", content: "好", createdAt: 9000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "问我" }),
+      at(2, 2000, "tool", { callId: "ft", stage: "ended", tool: "ToolSearch", input: { query: "ask_user" }, result: "ok" }),
+      at(3, 3000, "tool", { callId: "ask", stage: "started", tool: "ask_user", input: {} }),
+    ],
+    false,
+  );
+  expect(solo.folded.has("q1")).toBe(false);
+  expect(solo.before.get("a1")).toBe(undefined);
+});
+
+test("doubao localized Find Tools and duplicate ACP MCP progress wrappers stay hidden unless failed", () => {
+  const at = (globalSeq: number, time: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "u", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: time, kind, payload }) as never;
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q1",
+    status: "answered",
+    questions: [{ header: "渠道", question: "发布走哪个渠道？", options: [{ label: "稳定版" }, { label: "测试版" }] }],
+    answers: [{ header: "渠道", choices: ["测试版"] }],
+  };
+  const placed = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "查任务并问渠道", createdAt: 1000 },
+      { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 6000 },
+      { id: "a1", role: "assistant", content: "已完成", createdAt: 10_000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "查任务并问渠道" }),
+      at(2, 2000, "tool", { callId: "ft", stage: "started", tool: "查找合适的工具" }),
+      at(3, 2100, "tool", { callId: "ft", stage: "ended", result: "ok" }),
+      at(4, 3000, "tool", { callId: "w1", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__list_tasksList tasks" }),
+      at(5, 3100, "tool", { callId: "c1", stage: "started", tool: "cairn / list_tasks" }),
+      at(6, 3500, "tool", { callId: "c1", stage: "ended", result: "ok" }),
+      at(7, 3600, "tool", { callId: "w1", stage: "ended", result: "ok" }),
+      at(8, 4000, "tool", { callId: "w2", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__ask_user确定发布渠道" }),
+      at(9, 4100, "tool", { callId: "c2", stage: "started", tool: "cairn / ask_user" }),
+      at(10, 6500, "tool", { callId: "c2", stage: "ended", result: "ok" }),
+      at(11, 6600, "tool", { callId: "w2", stage: "ended", result: "ok" }),
+      at(12, 7000, "tool", { callId: "w3", stage: "started", tool: '正在使用mcp__acp_b19507f5a9a3605f__memory_searchSearch Markdown memory for "release"' }),
+      at(13, 7100, "tool", { callId: "c3", stage: "started", tool: "cairn / memory_search", input: { query: "release" } }),
+      at(14, 7500, "tool", { callId: "c3", stage: "ended", result: "ok" }),
+      at(15, 7600, "tool", { callId: "w3", stage: "ended", result: "ok" }),
+    ],
+    false,
+  );
+  expect(placed.before.get("a1")?.steps.map((s) => [s.kind, s.title])).toEqual([
+    ["tool", "list_tasks"],
+    ["question", ""],
+    ["tool", "memory_search"],
+  ]);
 });
 
 test("a message's time names the day once it is no longer today", () => {

@@ -3,8 +3,10 @@ import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { stepTime, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { type QuestionCard, settledCard } from "../lib/pending-question";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
-import { activeTaskTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
+import { activeTaskTodo, openAttachment, selfMachineId, settledQuestions, traceLocale } from "../store/app-store";
+import { QuestionInConversation } from "./QuestionPanel";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -356,25 +358,29 @@ export function WorkTraceDisclosure(props: {
     if (active()) outer.set(false);
   });
   const sections = () => {
-    const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
+    const blocks: { key: string; note?: string; question?: QuestionCard; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
       if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, steps: [] });
+      else if (step.kind === "question" && step.question) blocks.push({ key: step.key, question: step.question, steps: [] });
       else {
-        if (!blocks.length) blocks.push({ key: step.key, steps: [] });
+        if (!blocks.length || blocks[blocks.length - 1].question || blocks[blocks.length - 1].note) blocks.push({ key: step.key, steps: [] });
         blocks[blocks.length - 1].steps.push(step);
       }
     }
     return blocks;
   };
+  const pinnedQuestions = () =>
+    props.steps.flatMap((step) => (step.kind === "question" && step.question ? [{ key: step.key, card: step.question }] : []));
   const title = () => turnTitle(props.state, props.durationMs, traceLocale());
   const pinned = () => active();
+  const expanded = () => pinned() || outer();
   return (
     <If when={active() || sections().length > 0}>
-      <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
+      <View testID={props.testID ?? "oar-work-group"} class={`w-full max-w-[740px] ${!expanded() && pinnedQuestions().length > 0 ? "gap-2.5" : ""}`}>
         <TraceDisclosure
           testID="trace-turn"
           level="turn"
-          open={pinned() || outer()}
+          open={expanded()}
           hideTrigger={pinned()}
           toggle={() => outer.update((v) => !v)}
           content={
@@ -385,6 +391,9 @@ export function WorkTraceDisclosure(props: {
                     <View class="gap-4">
                       <If when={Boolean(section().note)}>
                         <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
+                      </If>
+                      <If when={section().question}>
+                        {(card) => <QuestionInConversation card={settledCard(card(), settledQuestions().get(card().requestId))} />}
                       </If>
                       <If when={section().steps.length > 0}>
                         <SectionSteps
@@ -406,6 +415,13 @@ export function WorkTraceDisclosure(props: {
         >
           <Text class={TURN_LABEL}>{title()}</Text>
         </TraceDisclosure>
+        <If when={!expanded() && pinnedQuestions().length > 0}>
+          <View class="gap-2">
+            <Each of={pinnedQuestions()} key={(item) => item.key}>
+              {(item) => <QuestionInConversation card={settledCard(item().card, settledQuestions().get(item().card.requestId))} />}
+            </Each>
+          </View>
+        </If>
       </View>
     </If>
   );

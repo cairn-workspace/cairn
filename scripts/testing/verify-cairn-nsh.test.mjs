@@ -69,7 +69,17 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
 
     assert.match(source, /network:\s*"live"/);
     assert.match(source, /cairn\.host\.v1/);
+    assert.match(source, /cairn\.onboarded\.v1/);
     assert.match(source, /http:\/\/127\.0\.0\.1:41234/);
+    const hostMatch = source.match(/"cairn\.host\.v1":\s*("(?:\\.|[^"\\])*")/);
+    assert.ok(hostMatch, 'expected cairn.host.v1 JSON string in harness storage');
+    const host = JSON.parse(JSON.parse(hostMatch[1]));
+    assert.equal(host.url, 'http://127.0.0.1:41234');
+    assert.equal(host.source, 'paired');
+    assert.ok(
+      typeof host.token === 'string' && host.token.length > 0,
+      'host token must be non-empty so normalizeHostEntry does not fall back to local Cairn Dev',
+    );
     assert.match(source, /colorScheme:\s*"light"/);
     assert.match(source, /nav-coordinator/);
     assert.match(source, /composer-input/);

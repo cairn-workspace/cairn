@@ -10,14 +10,14 @@ import {
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
-import { questionCardOf } from "./pending-question";
+import { type QuestionCard, questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
 import { threadReportOf } from "./thread-reports";
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
   key: string;
-  kind: "thinking" | "tool" | "note";
+  kind: "thinking" | "tool" | "note" | "question";
   title: string;
   command?: string;
   description?: string;
@@ -28,6 +28,8 @@ export interface WorkStep {
   cwd?: string;
   durationMs?: number;
   underway?: boolean;
+  internal?: boolean;
+  question?: QuestionCard;
   icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe" | "lightbulb";
 }
 export interface StepTokenUsage {
@@ -257,7 +259,7 @@ function tool(
   const [title, icon] = describeTool(name);
   let s = ref ? calls.get(ref) : undefined;
   if (!s) {
-    s = { key: ref || key, kind: "tool", title, detail: "", icon };
+    s = { key: ref || key, kind: "tool", title, detail: "", internal: ACP_INTERNAL_TOOL_RE.test(rawName) || undefined, icon };
     if (at !== undefined) began.set(s, at);
     steps.push(s);
     if (ref) calls.set(ref, s);
@@ -265,6 +267,7 @@ function tool(
   if (name) {
     s.title = title;
     s.icon = icon;
+    if (ACP_INTERNAL_TOOL_RE.test(rawName)) s.internal = true;
   }
   const cmd = str(
     p.command,
@@ -398,8 +401,12 @@ export function visibleReply(content: unknown) {
 const thoughtText = (p: Data): string =>
   [obj(p.content).text, p.thinking, p.text, p.content, p.delta].find((v): v is string => typeof v === "string") ?? "";
 
+const ACP_INTERNAL_TOOL_RE = /^正在使用\s*mcp__acp_[0-9a-f]+__/i;
+const FIND_TOOLS_TITLES = new Set(["Find Tools", "查找合适的工具"]);
+
 export const worthShowing = (step: WorkStep): boolean => {
-  if (step.kind === "tool" && step.title === "Find Tools" && step.status !== "failed") return false;
+  if (step.kind === "tool" && step.status !== "failed" && (FIND_TOOLS_TITLES.has(step.title) || step.internal === true))
+    return false;
   return step.kind !== "thinking" || step.underway === true || step.detail.trim() !== "" || (step.durationMs ?? 0) >= 1000;
 };
 
@@ -714,8 +721,16 @@ export function placeCoordinatorWork(
     const nextAsk = Math.min(...asked.filter((moment) => moment > at));
     return toolStarts.some((span) => span.turn === spokenIn && span.startedAt >= at && span.startedAt < nextAsk);
   };
+  const messageTimes = messages.filter((m) => !isStoredCall(m)).map((m) => momentOf(m.createdAt)).filter(Number.isFinite);
+  const firstShown = messageTimes.length > 0 ? Math.min(...messageTimes) : Number.NEGATIVE_INFINITY;
+  const cards = new Set(
+    messages.flatMap((m) => (questionCardOf(m.content) ? ["Ask a Question"] : secretCardOf(m.content) ? ["Request a Key"] : [])),
+  );
+  const visibleWorkSpans = [...spans].filter(
+    ([step, span]) => span.endedAt >= firstShown && !cards.has(step.title) && worthShowing(step),
+  );
   const folded = new Set<string>();
-  const rows: { id: string; at: number; report: boolean }[] = [];
+  const rows: { id: string; at: number; report: boolean; reply: boolean }[] = [];
   for (const m of messages) {
     const at = momentOf(m.createdAt);
     if (isStoredCall(m) || !Number.isFinite(at)) continue;
@@ -728,34 +743,56 @@ export function placeCoordinatorWork(
         { key: m.id, kind: "note", title: "", detail: words, icon: "search" },
         { turn: spokenIn, startedAt: saidAt, endedAt: saidAt },
       );
-    } else rows.push({ id: m.id, at, report: threadReportOf(m) !== null });
+      continue;
+    }
+    const q = m.role === "assistant" ? questionCardOf(m.content) : null;
+    if (q) {
+      const priorUsers = asked.filter((moment) => moment <= at);
+      const laterUsers = asked.filter((moment) => moment > at);
+      const prevUserAt = priorUsers.length > 0 ? Math.max(...priorUsers) : Number.NEGATIVE_INFINITY;
+      const nextUserAt = laterUsers.length > 0 ? Math.min(...laterUsers) : Number.POSITIVE_INFINITY;
+      const hasWorkInWindow = visibleWorkSpans.some(([, span]) => span.endedAt >= prevUserAt && span.startedAt < nextUserAt);
+      if (hasWorkInWindow) {
+        folded.add(m.id);
+        spans.set(
+          { key: m.id, kind: "question", title: "", detail: "", question: q, icon: "message" },
+          { turn: spokenIn, startedAt: at, endedAt: at },
+        );
+        continue;
+      }
+    }
+    rows.push({ id: m.id, at, report: threadReportOf(m) !== null, reply: m.role === "assistant" });
   }
   const lastRowOfTurn = (n: number) =>
-    rows.findLast((row) => !row.report && row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
+    rows.findLast((row) => row.reply && !row.report && row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
-  const cards = new Set(
-    messages.flatMap((m) => (questionCardOf(m.content) ? ["Ask a Question"] : secretCardOf(m.content) ? ["Request a Key"] : [])),
-  );
-  const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastRowOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt && !(running && span.turn === turn)) continue;
-    if (cards.has(step.title) || !worthShowing(step)) continue;
+    if (step.kind !== "question" && (cards.has(step.title) || !worthShowing(step))) continue;
     const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
     const group = next ? before.get(next.id) : trailing;
     if (group) {
       group.steps.push(step);
-      const from = last?.group === group && last.turn === span.turn ? last.endedAt : span.startedAt;
-      group.durationMs += Math.max(0, span.endedAt - from);
-      last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
+      if (step.kind === "question") {
+        last = undefined;
+      } else {
+        const from = last?.group === group && last.turn === span.turn ? last.endedAt : span.startedAt;
+        group.durationMs += Math.max(0, span.endedAt - from);
+        last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
+      }
       if (step.status === "stopped") group.state = "stopped";
       continue;
     }
-    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - span.startedAt };
-    last = { group: created, turn: span.turn, endedAt: span.endedAt };
+    const created: PlacedWork = {
+      key: step.key,
+      steps: [step],
+      durationMs: step.kind === "question" ? 0 : span.endedAt - span.startedAt,
+    };
+    last = step.kind === "question" ? undefined : { group: created, turn: span.turn, endedAt: span.endedAt };
     if (step.status === "stopped") created.state = "stopped";
     if (next) before.set(next.id, created);
     else trailing = created;

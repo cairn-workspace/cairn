@@ -166,7 +166,7 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; latest?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   const desk = DeskHere();
   const openMenu = (at: { x: number; y: number }) => {
     const words = readableReply(props.text);
@@ -186,7 +186,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
     );
   };
   return (
-    <View testID="assistant-bubble" class="group w-full pr-6 gap-3" onContextMenu={(e) => openMenu(e.pagePosition)}>
+    <View testID="assistant-bubble" class="group w-full pr-6 gap-1.5" onContextMenu={(e) => openMenu(e.pagePosition)}>
       <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
       <If when={!props.leadsOn}>
         <MessageActions
@@ -196,7 +196,8 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
           copiedLabel={traceText().copied}
           time={formatMessageTime(props.at)}
           usage={props.tokenUsage ? usageText(props.tokenUsage) : undefined}
-          class="-ml-1.5 mt-1"
+          alwaysVisible={props.latest}
+          class="-ml-1.5"
         />
       </If>
     </View>
@@ -302,6 +303,7 @@ export function ConversationMessage(props: {
           msgId={props.message.id}
           at={props.message.createdAt}
           leadsOn={props.leadsOn}
+          latest={props.latest}
           tokenUsage={props.message.tokenUsage ?? undefined}
           livePageId={props.livePageId}
         />

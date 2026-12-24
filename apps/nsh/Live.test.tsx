@@ -713,3 +713,58 @@ test("a running thought names what it is about and settles into its time", async
   await app.waitFor("Thought for 3s");
   expect(app.shows("Thinking: Checking the sign-in flow")).toBe(false);
 });
+
+test("1A: one WorkTrace wraps a mid-turn question, pinning it below when collapsed and in chronological order when expanded", async () => {
+  const card = {
+    kind: "ask_user_question",
+    requestId: "ask-1",
+    status: "answered",
+    questions: [{ header: "渠道", question: "发布走哪个渠道？", options: [{ label: "稳定版" }, { label: "测试版" }] }],
+    answers: [{ header: "渠道", choices: ["测试版"] }],
+  };
+  const app = await start(
+    coordinatorNetwork(
+      [
+        say("u1", "user", "帮我发布", 1000),
+        say("ask-1", "assistant", JSON.stringify(card), 9000),
+        say("a1", "assistant", "已确认走测试版渠道。", 26000),
+      ],
+      [chief("co-1", { status: "idle" })],
+      {
+        "GET *api/oar/sessions/co-1/records*": page(
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1000, kind: "user", payload: { text: "帮我发布" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 2, globalSeq: 2, at: 2000, kind: "thinking", payload: { text: "先查任务" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 3, globalSeq: 3, at: 5000, kind: "tool", payload: { callId: "t1", stage: "ended", tool: "list_tasks", input: {}, result: "[]" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 4, globalSeq: 4, at: 7000, kind: "tool", payload: { callId: "q1", stage: "started", tool: "ask_user", input: {} } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 5, globalSeq: 5, at: 15000, kind: "user", payload: { text: "测试版" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 6, globalSeq: 6, at: 16000, kind: "thinking", payload: { text: "再查记忆" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 7, globalSeq: 7, at: 22000, kind: "tool", payload: { callId: "t2", stage: "ended", tool: "memory_search", input: { query: "release" }, result: "ok" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 8, globalSeq: 8, at: 26000, kind: "assistant", payload: { text: "已确认走测试版渠道。" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 9, globalSeq: 9, at: 26500, kind: "lifecycle", payload: { event: "turn_ended" } },
+        ),
+      },
+    ),
+  );
+  await app.waitFor("question-receipt-ask-1");
+  await app.waitFor("trace-turn");
+  const turnY = app.layout("trace-turn")!.y;
+  const qCollapsedY = app.layout("question-receipt-ask-1")!.y;
+  const bodyY = app.layout("assistant-bubble")!.y;
+  expect(turnY).toBeLessThan(qCollapsedY);
+  expect(qCollapsedY).toBeLessThan(bodyY);
+  expect(app.texts().filter((t) => t.startsWith("Worked for")).length).toBe(1);
+  expect(app.shows("text:Listed tasks")).toBe(false);
+
+  await app.press("trace-turn");
+  await app.waitFor("text:List tasks");
+  await app.waitFor("text:Search Memory");
+  const thoughtPreY = app.layout("text:Thought for 3s")!.y;
+  const preY = app.layout("text:List tasks")!.y;
+  const qExpandedY = app.layout("question-receipt-ask-1")!.y;
+  const thoughtPostY = app.layout("text:Thought for 6s")!.y;
+  const postY = app.layout("text:Search Memory")!.y;
+  expect(thoughtPreY).toBeLessThan(preY);
+  expect(preY).toBeLessThan(qExpandedY);
+  expect(qExpandedY).toBeLessThan(thoughtPostY);
+  expect(thoughtPostY).toBeLessThan(postY);
+});

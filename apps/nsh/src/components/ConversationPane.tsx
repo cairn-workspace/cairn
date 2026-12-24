@@ -467,15 +467,17 @@ export function ConversationPane() {
       />
       <If when={browserSetup()}>{(setup) => <BrowserSetupCard setup={setup()} onReply={submitMessage} />}</If>
       <If when={suggestedReplies().length > 0 && !question() && !browserSetup()}>
-        <ReplyChips
-          testID="quick-replies"
-          itemID="quick-reply"
-          label="建议回复"
-          replies={suggestedReplies()}
-          disabled={sendingReply() || sendingMessage()}
-          keyed={!desk.canSend() && !desk.pickingModel()}
-          onPick={(index) => void sendSuggested(index)}
-        />
+        <View class="-mt-2">
+          <ReplyChips
+            testID="quick-replies"
+            itemID="quick-reply"
+            label="建议回复"
+            replies={suggestedReplies()}
+            disabled={sendingReply() || sendingMessage()}
+            keyed={!desk.canSend() && !desk.pickingModel()}
+            onPick={(index) => void sendSuggested(index)}
+          />
+        </View>
       </If>
     </ConversationView>
   );
