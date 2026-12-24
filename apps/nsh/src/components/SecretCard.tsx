@@ -65,6 +65,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
   const moved = signal(false);
   const reopened = signal(false);
   const asking = () => reopened() || props.card.status === "waiting";
+  const answered = signal(!untracked(asking));
   const formShown = signal(untracked(asking));
   const formWidth = signal(520);
   const form = createMotion({ initial: { opacity: 1 } });
@@ -83,6 +84,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     untracked(() => {
       if (!reduceMotion()) frame?.animateLayout(FOLD);
       if (now) {
+        busy.set(null);
         formShown.set(true);
         void form.play({ keyframes: { opacity: [0, 1] }, duration: FOLD_MS - CLEAR_MS, delay: CLEAR_MS / 2, easing: "easeOut" });
         return;
@@ -90,6 +92,8 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
       void form.play({ keyframes: { opacity: [0] }, duration: CLEAR_MS, easing: "easeOut" }).then(({ finished }) => {
         if (!finished || asking()) return;
         formShown.set(false);
+        answered.set(true);
+        busy.set(null);
         put("");
         shown.set(false);
       });
@@ -114,8 +118,8 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     moved.set(false);
     busy.set("save");
     const failed = await saveSecret(props.card.requestId, typed);
-    busy.set(null);
     if (failed) {
+      busy.set(null);
       problem.set(refusal(failed));
       setTimeout(() => {
         field?.focus();
@@ -133,7 +137,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     }
     busy.set("decline");
     await declineSecret(props.card.requestId);
-    busy.set(null);
+    if (asking()) busy.set(null);
   };
   const project = () => bootstrapData()?.projects.find((p) => p.id === props.card.projectId)?.name;
   const note = () => {
@@ -216,7 +220,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               onPress={() => void leave()}
               class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
-              <Text class="text-[13px] text-foreground">{reopened() ? "取消" : "不提供"}</Text>
+              <Text class="text-[13px] text-foreground">{answered() ? "取消" : "不提供"}</Text>
             </Button>
             <SheetButton
               testID="secret-save"
