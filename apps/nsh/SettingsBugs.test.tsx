@@ -129,3 +129,10 @@ test("returning to apps settings within TTL reuses cache without refetching", as
   await app.wait(100);
   expect(appsFetches).toBe(1);
 });
+
+test("opening settings defaults to the General section without needing a click", async () => {
+  const app = await openSettingsApp();
+  await app.waitFor("check-update-btn");
+  await app.waitFor("account-name");
+  expect(app.shows("GitHub · octocat")).toBe(true);
+});

@@ -190,7 +190,7 @@ export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen"
 
 export const settingsOpen = signal(false);
 
-export const settingsSection = signal<SettingsSectionId>("account");
+export const settingsSection = signal<SettingsSectionId>("general");
 
 export const pendingAddProvider = signal(false);
 
