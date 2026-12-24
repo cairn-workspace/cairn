@@ -148,6 +148,11 @@ jobs:
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
       - name: Native client storage keys gate
         run: node --test scripts/gates/nsh-storage-keys-gate.test.mjs
+      - name: Native client reachability gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/gates/nsh-reachable-gate.mjs
+          node --test scripts/gates/nsh-reachable-gate.test.mjs
       - name: Native client reactive SVG gate
         run: node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
       - name: Native client feature map
