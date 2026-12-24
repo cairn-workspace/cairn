@@ -37,6 +37,13 @@ export function accountsOnHosts(hosts: readonly CairnMachine[], vendor: string):
   });
 }
 
+export function connectedAccountsOnHosts(hosts: readonly CairnMachine[], vendor: string): HostAccounts[] {
+  return hosts.flatMap((host) => {
+    const slot = host.capabilities?.accounts?.[vendor];
+    return slot && slot.accounts.length > 0 ? [{ host, slot }] : [];
+  });
+}
+
 export const canSignIn = (host: CairnMachine, vendor: string) => {
   const slot = host.capabilities?.accounts?.[vendor];
   return Boolean(host.online && slot && (slot.detected || slot.canSignIn !== false));
