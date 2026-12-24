@@ -760,7 +760,9 @@ function GeneralUpdateRow() {
   return (
     <SettingsRow label="当前版本">
       <View class="flex-row items-center gap-2">
-        <Text class="text-[13px] text-muted-foreground">{currentVersion()}</Text>
+        <Text testID="settings-current-version" class="text-[13px] text-muted-foreground">
+          {`${currentVersion()} · ${appReleaseChannel()}`}
+        </Text>
         <NativePopover
           testID="settings-update-popover"
           open={open()}
