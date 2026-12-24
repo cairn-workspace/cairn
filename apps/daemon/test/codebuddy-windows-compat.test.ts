@@ -1,7 +1,7 @@
-import { defaultRuntimeProbeTimeoutMs } from '@cairn/oar-runtime';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { defaultRuntimeProbeTimeoutMs } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {

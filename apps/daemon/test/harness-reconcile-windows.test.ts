@@ -1,6 +1,6 @@
-import { defaultRuntimeProbeTimeoutMs } from '@cairn/oar-runtime';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
+import { defaultRuntimeProbeTimeoutMs } from '@cairn/oar-runtime';
 import { describe, expect, test } from 'vitest';
 import {
   resolveManagedHarnessBinaryPath,
