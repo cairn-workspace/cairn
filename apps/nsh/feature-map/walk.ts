@@ -15,15 +15,14 @@ async function take(app: App, step: Step): Promise<void> {
   return app.type(step.into, step.type);
 }
 
-export async function visit(feature: Feature, { colorScheme }: { colorScheme?: "light" | "dark" } = {}): Promise<App> {
+export async function visit(feature: Feature, { colorScheme, platform = "macos" }: { colorScheme?: "light" | "dark"; platform?: "macos" | "windows" } = {}): Promise<App> {
   const path = pathTo(feature.id);
   const start = path[0]!.start;
   const given = path.map((stop) => stop.given).find(Boolean);
   const situation = given ? SITUATIONS[given] : {};
   const app = await open("../App.tsx", {
-    platform: "macos",
-    width: 1280,
-    height: 820,
+    platform,
+    ...(platform === "windows" ? { width: 1000, height: 660 } : { width: 1280, height: 820 }),
     ...(start === "signed-out"
       ? {
           storage: {},
