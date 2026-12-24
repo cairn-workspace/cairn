@@ -1,3 +1,4 @@
+import { MACOS_APP_BUNDLE_ID } from '@cairn/shared';
 import { RUNNER_FEED_TAG, RUNNER_MANIFEST_NAME, runnerFeedBase } from './runner-packages.js';
 
 const NODE_RUNTIME_BASE = 'https://nodejs.org/dist/latest-v22.x';
@@ -58,7 +59,7 @@ export function buildRunnerBootstrapScript(input: {
     `[Unit]\nDescription=Cairn Runner\nAfter=network-online.target\n\n[Service]\nExecStart=%h/.cairn/current/start-bootstrap.sh\nRestart=always\nRestartSec=2\nKillMode=mixed\nTimeoutStopSec=600\n\n[Install]\nWantedBy=default.target\n`,
   );
   const launchdPlist = shellQuote(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n<key>Label</key><string>com.cairn.runner</string>\n<key>ProgramArguments</key><array>\n<string>/bin/sh</string>\n<string>-c</string>\n<string>exec &quot;$HOME/.cairn/current/start-bootstrap.sh&quot;</string>\n</array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>StandardOutPath</key><string>$HOME/.cairn/daemon.log</string>\n<key>StandardErrorPath</key><string>$HOME/.cairn/daemon.log</string>\n</dict>\n</plist>\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n<key>Label</key><string>com.cairn.runner</string>\n<key>AssociatedBundleIdentifiers</key><array><string>${MACOS_APP_BUNDLE_ID}</string></array>\n<key>ProgramArguments</key><array>\n<string>/bin/sh</string>\n<string>-c</string>\n<string>exec &quot;$HOME/.cairn/current/start-bootstrap.sh&quot;</string>\n</array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>StandardOutPath</key><string>$HOME/.cairn/daemon.log</string>\n<key>StandardErrorPath</key><string>$HOME/.cairn/daemon.log</string>\n</dict>\n</plist>\n`,
   );
   return `#!/bin/sh
 set -eu

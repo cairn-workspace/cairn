@@ -15249,7 +15249,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > merge-gate blocke
   "evidence-outside-ticket: human, 改动了别的票的证据目录",
   "evidence-executable: human, 证据目录里新增或改动了可执行文件",
   "issue-ref-missing: human, 任务来源解不出 issue 号",
-  "recording-missing: transient, Interactive or animated UI requires a recording of at most 5 MiB",
   "verify-missing: transient, 当前补丁没有验证判定",
   "verify-failed: transient, 验证未通过",
   "verify-extraction-failed: transient, 验证判定提取失败",

@@ -102,10 +102,6 @@ export const UI_MERGE_BLOCKERS = {
     zh: '任务来源解不出 issue 号',
     en: 'The task source does not resolve to an issue number',
   },
-  'merge.blocker.recording-missing': {
-    zh: '交互或动画界面需要一段不超过 5 MiB 的录制',
-    en: 'Interactive or animated UI requires a recording of at most 5 MiB',
-  },
   'merge.blocker.verify-missing': {
     zh: '当前补丁没有验证判定',
     en: 'The current patch has no verification verdict',
