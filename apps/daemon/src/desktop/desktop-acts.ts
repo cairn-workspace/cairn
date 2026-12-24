@@ -29,14 +29,14 @@ const ACT_OF_TOOL: Readonly<Record<string, LiveActKind>> = {
   stop_recording: 'record',
 };
 
-const SYSTEM_SETTINGS_BUNDLES = new Set([
+const SYSTEM_SETTINGS_BUNDLES: ReadonlySet<string> = new Set([
   'com.apple.systempreferences',
   'windows.immersivecontrolpanel',
   'org.gnome.settings',
   'org.kde.systemsettings',
 ]);
 
-const SYSTEM_SETTINGS_NAMES = new Set([
+const SYSTEM_SETTINGS_NAMES: ReadonlySet<string> = new Set([
   'system settings',
   'system preferences',
   'systemsettings',
