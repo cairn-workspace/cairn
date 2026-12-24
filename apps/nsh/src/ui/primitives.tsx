@@ -61,10 +61,7 @@ export function MacButton(props: {
     if (primary()) return props.busy ? "bg-primary" : `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
     return off() ? "bg-foreground/[0.05]" : CONTROL_FILL;
   };
-  const tone = () => {
-    if (primary()) return "text-primary-foreground";
-    return props.disabled ? "text-muted-foreground" : "text-foreground";
-  };
+  const tone = () => (primary() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground");
   return (
     <Button
       testID={props.testID}
