@@ -1,3 +1,4 @@
+import { REPLY_UI_VS_HTML_PROMPT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AppContext } from '../src/context.js';
@@ -285,7 +286,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         helperPolicy: 'inherit',
-        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
       });
     } finally {
       release();

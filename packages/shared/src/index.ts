@@ -79,6 +79,7 @@ export * from './records/index.js';
 export * from './records/thread-search.js';
 export * from './remote-access.js';
 export * from './reply-quote.js';
+export * from './reply-ui-rules.js';
 export * from './repo-ref.js';
 export * from './run-trace.js';
 export * from './runtime-parity.js';

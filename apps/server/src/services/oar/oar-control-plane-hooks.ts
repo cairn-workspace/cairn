@@ -7,6 +7,7 @@ import {
   type NotificationRecord,
   type NotificationType,
   OAR_TASK_ENDED_REASON,
+  REPLY_UI_VS_HTML_PROMPT,
   redactSecrets,
   sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
@@ -677,12 +678,6 @@ export interface OarAppendSystemPromptResult {
   replaced: false;
 }
 
-/**
- * Build the append-only `appendSystemPrompt` value an AGY/OAR worker receives.
- * Project instructions and project memory come from `projectTurnContextTraced`, so
- * Coordinator and Worker share one source of truth. Replacing the base system
- * prompt is rejected rather than silently downgraded.
- */
 export function buildOarAppendSystemPrompt(
   db: Db,
   input: OarAppendSystemPromptInput,
@@ -707,11 +702,13 @@ export function buildOarAppendSystemPrompt(
       ? formatTopModelsPromptSection(db, input.teamId)
       : '';
   const handBackSection = input.helperPolicy !== undefined ? WORKER_HAND_BACK_INSTRUCTIONS : '';
+  const replyUiSection = input.helperPolicy !== undefined ? REPLY_UI_VS_HTML_PROMPT : '';
   const appendSystemPrompt = [
     existing,
     traced?.text ?? '',
     helperSection,
     handBackSection,
+    replyUiSection,
     topModelsSection,
   ]
     .filter((part) => part !== '')
