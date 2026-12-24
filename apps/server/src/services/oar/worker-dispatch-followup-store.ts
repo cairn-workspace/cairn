@@ -554,6 +554,37 @@ export function listFollowupsWaitingTheirTurn(db: Db, sessionId: string): Follow
   return listPendingFollowupsForSession(db, sessionId).filter((row) => row.state === 'queued_turn');
 }
 
+export interface FollowupDrainOptions {
+  resendInFlight?: boolean;
+  reopenTodo?: boolean;
+  allowTerminalRetry?: boolean;
+  interruptWith?: string | undefined;
+}
+
+export function turnIsOver(status: string): boolean {
+  return status === 'warm_idle' || isSettledOarFollowupStatus(status);
+}
+
+export function recordOwnerInput(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  sessionId: string,
+  text: string,
+): void {
+  const meta = deps.store.readSessionMetadata(sessionId);
+  const ownerInputs = [...(meta?.ownerInputs ?? []), { text, at: nowMs() }].slice(-100);
+  deps.store.writeSessionMetadata(sessionId, { ...(meta ?? {}), ownerInputs });
+}
+
+export function releaseQueuedFollowup(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub' | 'store'>,
+  teamId: string,
+  followup: FollowupRow,
+): void {
+  recordOwnerInput(deps, followup.sessionId, followup.text);
+  updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+  deps.hub?.publish?.(teamId, () => ({ type: 'session.updated' }));
+}
+
 export function withdrawQueuedFollowup(
   db: Db,
   sessionId: string,
