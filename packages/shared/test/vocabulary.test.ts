@@ -374,7 +374,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     const {
       githubCreateMinIntervalMs,
       githubCreateHourlyCap,
-      webDir,
       githubOauthClientId,
       githubOauthClientSecret,
       token,
@@ -435,7 +434,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(parentPid).toBe('CAIRN_PARENT_PID');
     expect(githubCreateMinIntervalMs).toBe('CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS');
     expect(githubCreateHourlyCap).toBe('CAIRN_GITHUB_CREATE_HOURLY_CAP');
-    expect(webDir).toBe('CAIRN_WEB_DIR');
     expect(githubOauthClientId).toBe('CAIRN_GITHUB_OAUTH_CLIENT_ID');
     expect(githubOauthClientSecret).toBe('CAIRN_GITHUB_OAUTH_CLIENT_SECRET');
     expect(token).toBe('CAIRN_TOKEN');

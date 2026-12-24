@@ -65,12 +65,8 @@ describe('chief-tools constant tables and cross-invariants', () => {
   });
 
   it('verifies CHIEF_REPLY_TOOLS, DISPATCH_TASK_TOOL, DISPATCH_TASK_STATUSES', () => {
-    expect(CHIEF_REPLY_TOOLS).toHaveLength(3);
-    expect(CHIEF_REPLY_TOOLS.map((tool) => tool.name)).toEqual([
-      'suggest_replies',
-      'show_diff',
-      'show_chart',
-    ]);
+    expect(CHIEF_REPLY_TOOLS).toHaveLength(2);
+    expect(CHIEF_REPLY_TOOLS.map((tool) => tool.name)).toEqual(['show_diff', 'show_chart']);
     for (const replyTool of CHIEF_REPLY_TOOLS) {
       expect(replyTool.replaySafe).not.toBe(true);
     }

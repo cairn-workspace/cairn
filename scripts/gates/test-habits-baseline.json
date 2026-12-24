@@ -1,0 +1,487 @@
+{
+  "apps/daemon/test/acp-fake-agent.mjs": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/acp-runtime-adapter.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/daemon/test/agent-browser-stream.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/agents-setup.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/browser-filechooser-bridge.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/daemon/test/desktop-stream-cua-installer.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/desktop-stream.test.ts": {
+    "fixedWait": 10
+  },
+  "apps/daemon/test/doubao-account-runtime.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/git-split.test.ts": {
+    "sourceText": 1
+  },
+  "apps/daemon/test/helper-upload.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/mac-desktop-async-nonblocking.test.ts": {
+    "fixedWait": 15
+  },
+  "apps/daemon/test/machine-oar-runner-split.test.ts": {
+    "sourceText": 1
+  },
+  "apps/daemon/test/model-check.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-cli-wiring.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-git-credential.test.ts": {
+    "sourceText": 2
+  },
+  "apps/daemon/test/oar-presence-capabilities.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-real-agy.probe.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-real-runtime-matrix.probe.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-self-update-drain.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/daemon/test/oar-spool-restart.test.ts": {
+    "fixedWait": 5
+  },
+  "apps/daemon/test/oar-worker-abort.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-worker-adapter.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/daemon/test/oar-worker-input.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-worker-stream.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/oar-workspace-reclaim.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/presence-incomplete-probe-retry.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/daemon/test/presence-timeout-recovery.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/runner-accounts-slow-usage-probe.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/daemon/test/runner-bundle-relocation.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/runtime-install-refreshes-accounts.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/s132-pty-session-manager.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/daemon/test/s133-task-ship.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/s189-presence-capabilities-runner-probe-storm.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/s196-mac-vnc-stream.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/s287-presence-runtimes-models-and-timeout.test.ts": {
+    "fixedWait": 2,
+    "sourceText": 1
+  },
+  "apps/daemon/test/self-update-bootstrap-handoff.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/self-update-download-stream-cleanup.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/self-update-split.test.ts": {
+    "sourceText": 1
+  },
+  "apps/daemon/test/self-update-swap-cleanup.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/self-update.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/settle-custom-ship-outcome.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/supervisor-interruptible-backoff.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/supervisor-waits-for-old-runner.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/transcribe-service.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/daemon/test/worker-host-tools.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/daemon/test/workspace-file-read.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/daemon/test/workspace-hooks.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/workspace-port-allocator.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/daemon/test/workspace-split.test.ts": {
+    "sourceText": 1
+  },
+  "apps/nsh/LocalModels.test.tsx": {
+    "fixedWait": 1
+  },
+  "apps/nsh/Parity.test.tsx": {
+    "fixedWait": 1
+  },
+  "apps/nsh/QuotaRecap.test.tsx": {
+    "fixedWait": 8
+  },
+  "apps/nsh/test/empty-conversation-live.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/nsh/test/toast.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/account-sync.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/artifact-notes.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/autodream-model-runner.test.ts": {
+    "sourceText": 1
+  },
+  "apps/server/test/automations-zero-token.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/container-mode.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/coordinator-attachment-tool.test.ts": {
+    "sourceText": 1
+  },
+  "apps/server/test/coordinator-cold-open-and-interrupt-steer.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/coordinator-global.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/coordinator-latency-optimizations.test.ts": {
+    "fixedWait": 4
+  },
+  "apps/server/test/coordinator-outage-worker-items.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/coordinator-schedule-tool-guidance.test.ts": {
+    "sourceText": 1
+  },
+  "apps/server/test/coordinator-suggested-replies-route.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/coordinator-task-links.test.ts": {
+    "sourceText": 1
+  },
+  "apps/server/test/deploy-lease.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/due-events.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/server/test/im-core.test.ts": {
+    "fixedWait": 18
+  },
+  "apps/server/test/im-slack.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/im-task-return.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/im-wechat.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/langfuse-score.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/server/test/launchd-owner.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/m2b-f8-bootstrap-todo-read.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/m2b-skills-cache.test.ts": {
+    "fixedWait": 11
+  },
+  "apps/server/test/machine-offline-grace.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/machine-revoke.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/server/test/machine-runner-serving.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/machine-wire.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/machines-here.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/main-catch-up.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/mcp-paste-parser.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/notify-once.test.ts": {
+    "fixedWait": 6
+  },
+  "apps/server/test/oar-control-plane-2b-2c-2a.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/oar-controls-routing.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/server/test/oar-coordinator-ask-user.test.ts": {
+    "fixedWait": 5
+  },
+  "apps/server/test/oar-coordinator-supervisor.test.ts": {
+    "fixedWait": 6
+  },
+  "apps/server/test/oar-gate2-resilience.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/oar-gate3-handoff-approval.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/server/test/oar-host-tool-routes.test.ts": {
+    "fixedWait": 9
+  },
+  "apps/server/test/oar-stop-queue.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/oar-stream-store.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/oar-t31-live-hooks.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/oar-worker-todo-sync.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/owner-password.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/parked-offline-online-recovery.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/provider-state-machine.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/push.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/quota-live-autodetect.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/quota-wait-resume-once.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/routes-chief-model.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/routes-oar-streams-status.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/server/test/routing-defaults.test.ts": {
+    "sourceText": 1
+  },
+  "apps/server/test/runner-bootstrap-errors.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/runner-bootstrap-host-keys.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/runner-bootstrap-retry.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/runner-bootstrap.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/s123-account-login-relay.test.ts": {
+    "fixedWait": 4
+  },
+  "apps/server/test/s125-automatic-account-switch.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/s180-acp-registry.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/s271-coordinator-compaction-tiers-wave3-and-24-harness.test.ts": {
+    "fixedWait": 5
+  },
+  "apps/server/test/s278-coordinator-stop-race-and-orphaned-active-run-recovery.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/s290-skills-mcp-sync.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/s298-fast-dispatch-and-chat-ux.test.ts": {
+    "sourceText": 2
+  },
+  "apps/server/test/s5988-project-prewarm-and-ttft-diagnostics.test.ts": {
+    "fixedWait": 3
+  },
+  "apps/server/test/s5988-shadow-compaction.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/schedule-skip-cas.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/scheduler-fire-race.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/shutdown-sequence.test.ts": {
+    "fixedWait": 7
+  },
+  "apps/server/test/skills-home.test.ts": {
+    "sourceText": 1
+  },
+  "apps/server/test/sse.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/stream-multiplex.test.ts": {
+    "fixedWait": 1
+  },
+  "apps/server/test/task-ship-stale-fence.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/team-stream-socket.test.ts": {
+    "fixedWait": 6
+  },
+  "apps/server/test/wait-signal.test.ts": {
+    "fixedWait": 2
+  },
+  "apps/server/test/worker-attachment-grants.test.ts": {
+    "fixedWait": 4
+  },
+  "integration/test/github-emulator-case.ts": {
+    "fixedWait": 1
+  },
+  "integration/test/oar-dispatch-task-e2e.probe.test.ts": {
+    "fixedWait": 1
+  },
+  "integration/test/s132-manual-shell-pty-ws.test.ts": {
+    "fixedWait": 8
+  },
+  "integration/test/site-search.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/acp-process-dispose-tree.test.ts": {
+    "fixedWait": 2
+  },
+  "packages/oar-runtime/test/acp-protocol-upgrade.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/codebuddy-terminal-shell.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/lifecycle.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/mcp-bridge.test.ts": {
+    "fixedWait": 2
+  },
+  "packages/oar-runtime/test/mcp-context-economy.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/mcp-every-harness.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/mcp.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/record-pump-terminal-guard.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/s245-oar-0154-diagnostics.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/s249-oar-safety-fork-interrupt.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/oar-runtime/test/stdio-mcp-proxy-close-tree.test.ts": {
+    "fixedWait": 2
+  },
+  "packages/oar-runtime/test/stdio-mcp-proxy.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/shared/test/devin-local.test.ts": {
+    "sourceText": 1
+  },
+  "packages/shared/test/host-switch.test.ts": {
+    "fixedWait": 1
+  },
+  "packages/shared/test/parent-watch.test.ts": {
+    "fixedWait": 3
+  },
+  "packages/shared/test/pi-unify.test.ts": {
+    "fixedWait": 1
+  },
+  "scripts/geo/quality-gate.test.mjs": {
+    "sourceText": 1
+  },
+  "scripts/ops/deploy/dev-owned-lifecycle.test.mjs": {
+    "fixedWait": 1
+  },
+  "scripts/ops/deploy/wait-retry-proxy.test.mjs": {
+    "fixedWait": 3
+  },
+  "scripts/ops/quality/mutation-gate.test.mjs": {
+    "fixedWait": 2
+  },
+  "scripts/ops/verify/remote-playwright-browser.test.mjs": {
+    "fixedWait": 1
+  },
+  "scripts/testing/e2e-affected.test.mjs": {
+    "sourceText": 1
+  },
+  "scripts/testing/heavy-slots.test.mjs": {
+    "fixedWait": 4
+  },
+  "scripts/testing/owned-process.test.mjs": {
+    "fixedWait": 1
+  },
+  "scripts/testing/red-on-parent.test.mjs": {
+    "sourceText": 9,
+    "fixedWait": 2
+  },
+  "scripts/testing/test-admission.test.mjs": {
+    "fixedWait": 1
+  },
+  "scripts/testing/verify-stack-isolation.test.mjs": {
+    "fixedWait": 1
+  },
+  "site/src/home/build.test.mjs": {
+    "sourceText": 8
+  }
+}

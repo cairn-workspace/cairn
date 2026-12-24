@@ -9,30 +9,15 @@ import { generateFeatureMap } from '../../gates/generate-feature-map.mjs';
 const CODE_FILE_PATTERN = /\.(?:[cm]?[jt]sx?|rs)$/;
 const TEST_PATH_PATTERN =
   /(?:^|\/)(?:test|tests|__tests__|e2e|fixtures?|mocks?|__mocks__)(?:\/|$)|\.(?:test|spec|e2e)\./i;
-const ROUTER_FILE_PATTERN = /(?:^|\/)(?:App|router|routes)\.[jt]sx?$/;
 
 const INVENTORY_DIMENSIONS = [
-  { inventoryKey: 'webRoutes', featureKeys: ['webRoutes', 'routes.web'] },
-  { inventoryKey: 'settingsSections', featureKeys: ['settingsSections'] },
   { inventoryKey: 'coordinatorTools', featureKeys: ['coordinatorTools', 'tools'] },
-  { inventoryKey: 'desktopItems', featureKeys: ['desktopItems', 'trayItems', 'hostTools'] },
   { inventoryKey: 'runtimes', featureKeys: ['runtimes'] },
   { inventoryKey: 'connectors', featureKeys: ['connectors', 'imChannels', 'channels'] },
 ];
 
 function toPosixPath(value) {
   return String(value).trim().replaceAll('\\', '/').replace(/^\.\//, '');
-}
-
-function normalizeRoute(route) {
-  const trimmed = String(route).trim();
-  if (!trimmed.startsWith('/')) {
-    return trimmed;
-  }
-  if (trimmed === '/') {
-    return '/';
-  }
-  return trimmed.replace(/\/+$/, '');
 }
 
 function walkFiles(dirPath) {
@@ -112,73 +97,15 @@ function extractBalancedArrayAfterIdentifier(content, identifierRegex) {
 
 export function deriveCodeInventory(repoRoot) {
   const rootDir = path.resolve(repoRoot);
-  const webRoutes = new Set();
-  const settingsSections = new Set();
   const coordinatorTools = new Set();
-  const desktopItems = new Set();
   const runtimes = new Set();
   const connectors = new Set();
   const sources = {
-    webRoutes: {},
-    settingsSections: {},
     coordinatorTools: {},
-    desktopItems: {},
     runtimes: {},
     connectors: {},
   };
 
-  // 1 & 2. Web routes + settings sections from apps/web/src/
-  const webSrcDir = path.join(rootDir, 'apps/web/src');
-  for (const absFile of walkFiles(webSrcDir)) {
-    const relFile = toPosixPath(path.relative(rootDir, absFile));
-    if (TEST_PATH_PATTERN.test(relFile)) {
-      continue;
-    }
-    const content = fs.readFileSync(absFile, 'utf8');
-
-    if (ROUTER_FILE_PATTERN.test(relFile)) {
-      for (const match of content.matchAll(/\bpath\s*:\s*['"`](\/[^'"`\s]*)['"`]/g)) {
-        const route = normalizeRoute(match[1]);
-        webRoutes.add(route);
-        recordSource(sources, 'webRoutes', route, relFile);
-      }
-    }
-
-    for (const match of content.matchAll(/<Route\b[^>]*?\bpath\s*=\s*['"`](\/[^'"`\s]*)['"`]/g)) {
-      const route = normalizeRoute(match[1]);
-      webRoutes.add(route);
-      recordSource(sources, 'webRoutes', route, relFile);
-    }
-
-    if (/settings/i.test(relFile)) {
-      const sectionBlocks = extractBalancedArrayAfterIdentifier(
-        content,
-        /(?:export\s+)?const\s+(?:SETTINGS_SECTIONS|settingsSections|SETTINGS_TABS|settingsTabs)\b[^=;]*=/g,
-      );
-      for (const block of sectionBlocks) {
-        for (const idMatch of block.matchAll(
-          /\b(?:id|key|section)\s*:\s*['"]([a-zA-Z0-9_-]+)['"]/g,
-        )) {
-          settingsSections.add(idMatch[1]);
-          recordSource(sources, 'settingsSections', idMatch[1], relFile);
-        }
-      }
-      for (const attrMatch of content.matchAll(
-        /data-settings-section\s*=\s*['"]([a-zA-Z0-9_-]+)['"]/g,
-      )) {
-        settingsSections.add(attrMatch[1]);
-        recordSource(sources, 'settingsSections', attrMatch[1], relFile);
-      }
-      for (const subRouteMatch of content.matchAll(
-        /['"`]\/app\/settings\/([a-zA-Z0-9_-]+)['"`]/g,
-      )) {
-        settingsSections.add(subRouteMatch[1]);
-        recordSource(sources, 'settingsSections', subRouteMatch[1], relFile);
-      }
-    }
-  }
-
-  // 3. Coordinator tools from apps/server/src/services/coordinator/oar-coordinator-mcp.ts
   const coordinatorPath = path.join(
     rootDir,
     'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
@@ -200,26 +127,6 @@ export function deriveCodeInventory(repoRoot) {
     }
   }
 
-  // 4. Desktop menu/tray items from apps/tauri/src-tauri/src/
-  const tauriSrcDir = path.join(rootDir, 'apps/tauri/src-tauri/src');
-  for (const absFile of walkFiles(tauriSrcDir)) {
-    const relFile = toPosixPath(path.relative(rootDir, absFile));
-    const content = fs.readFileSync(absFile, 'utf8');
-    for (const match of content.matchAll(
-      /\b(?:MenuItem|Submenu|CheckMenuItem|IconMenuItem)::with_id\s*\([^,]+,\s*"([^"]+)"/g,
-    )) {
-      desktopItems.add(match[1]);
-      recordSource(sources, 'desktopItems', match[1], relFile);
-    }
-    for (const match of content.matchAll(
-      /\b(?:MenuItemBuilder|SubmenuBuilder|CheckMenuItemBuilder|TrayIconBuilder)::with_id\s*\(\s*"([^"]+)"/g,
-    )) {
-      desktopItems.add(match[1]);
-      recordSource(sources, 'desktopItems', match[1], relFile);
-    }
-  }
-
-  // 5. Runtimes from packages/shared/src/records/stream.ts
   const streamRecordPath = path.join(rootDir, 'packages/shared/src/records/stream.ts');
   if (fs.existsSync(streamRecordPath)) {
     const relFile = toPosixPath(path.relative(rootDir, streamRecordPath));
@@ -236,7 +143,6 @@ export function deriveCodeInventory(repoRoot) {
     }
   }
 
-  // 6. Connectors / IM channels
   const connectorScanDirs = [
     path.join(rootDir, 'packages/shared/src'),
     path.join(rootDir, 'apps/server/src'),
@@ -263,21 +169,16 @@ export function deriveCodeInventory(repoRoot) {
 
   return {
     repoRoot: rootDir,
-    webRoutes: [...webRoutes].sort(),
-    settingsSections: [...settingsSections].sort(),
     coordinatorTools: [...coordinatorTools].sort(),
-    desktopItems: [...desktopItems].sort(),
     runtimes: [...runtimes].sort(),
     connectors: [...connectors].sort(),
     sources,
   };
 }
 
-function matchesPattern(declaredValue, inventoryValue, dimension) {
-  const declared =
-    dimension === 'webRoutes' ? normalizeRoute(declaredValue) : String(declaredValue).trim();
-  const actual =
-    dimension === 'webRoutes' ? normalizeRoute(inventoryValue) : String(inventoryValue).trim();
+function matchesPattern(declaredValue, inventoryValue) {
+  const declared = String(declaredValue).trim();
+  const actual = String(inventoryValue).trim();
 
   if (declared === actual) return true;
   if (declared.endsWith('/*')) {
@@ -286,16 +187,6 @@ function matchesPattern(declaredValue, inventoryValue, dimension) {
   }
   if (declared.endsWith('*')) {
     return actual.startsWith(declared.slice(0, -1));
-  }
-  if (dimension === 'webRoutes' && (declared.includes(':') || actual.includes(':'))) {
-    const declaredParts = declared.split('/').filter(Boolean);
-    const actualParts = actual.split('/').filter(Boolean);
-    if (declaredParts.length === actualParts.length) {
-      return declaredParts.every(
-        (part, idx) =>
-          part === actualParts[idx] || part.startsWith(':') || actualParts[idx].startsWith(':'),
-      );
-    }
   }
   return false;
 }
@@ -316,25 +207,7 @@ function featureMatchesInventoryItem(feature, dimension, itemValue) {
 
   for (const key of spec.featureKeys) {
     const values = readFeatureArray(feature, key);
-    if (values.some((declared) => matchesPattern(declared, itemValue, dimension))) {
-      return true;
-    }
-  }
-
-  if (dimension === 'settingsSections') {
-    const webRoutes = [
-      ...readFeatureArray(feature, 'webRoutes'),
-      ...readFeatureArray(feature, 'routes.web'),
-    ];
-    const syntheticRoute = `/settings/${itemValue}`;
-    const syntheticAppRoute = `/app/settings/${itemValue}`;
-    if (
-      webRoutes.some(
-        (declared) =>
-          matchesPattern(declared, syntheticRoute, 'webRoutes') ||
-          matchesPattern(declared, syntheticAppRoute, 'webRoutes'),
-      )
-    ) {
+    if (values.some((declared) => matchesPattern(declared, itemValue))) {
       return true;
     }
   }
@@ -344,12 +217,10 @@ function featureMatchesInventoryItem(feature, dimension, itemValue) {
 
 export function countFeatureChecks(feature) {
   const checks = feature?.checks ?? {};
-  const e2e = Array.isArray(checks.e2e) ? checks.e2e.length : 0;
   const evalCount = Array.isArray(checks.eval) ? checks.eval.length : 0;
-  const journeys = Array.isArray(checks.journeys) ? checks.journeys.length : 0;
   const vp = Array.isArray(checks.vp) ? checks.vp.length : 0;
   const unit = Array.isArray(checks.unit) ? checks.unit.length : 0;
-  return e2e + evalCount + journeys + vp + unit;
+  return evalCount + vp + unit;
 }
 
 function getDeclaredAnchorFiles(feature) {
@@ -384,17 +255,12 @@ function hasNonEmptyCodeSurface(feature) {
     'apiRoutes',
     'routes.api',
     'hostTools',
-    'desktopItems',
-    'trayItems',
-    'webRoutes',
-    'routes.web',
     'coordinatorTools',
     'tools',
     'runtimes',
     'connectors',
     'imChannels',
     'channels',
-    'reach',
     'files',
     'codePaths',
     'anchors',
@@ -427,19 +293,6 @@ function isFeatureTouched(feature, normalizedChangedFiles, matchedInventoryRefs,
   for (const changed of normalizedChangedFiles) {
     if (feature.id && changed.toLowerCase().includes(String(feature.id).toLowerCase())) {
       return true;
-    }
-    if (Array.isArray(feature.webRoutes) && changed.startsWith('apps/web/')) {
-      for (const route of feature.webRoutes) {
-        const cleanSegment = normalizeRoute(route).replace(/^\/+/, '').split('/')[0];
-        if (
-          cleanSegment &&
-          cleanSegment !== '*' &&
-          !cleanSegment.startsWith(':') &&
-          changed.includes(cleanSegment)
-        ) {
-          return true;
-        }
-      }
     }
   }
   return false;

@@ -1,5 +1,10 @@
 import { isContextOverflowError, outputLimitStop, type RawEvent } from '@cairn/oar-runtime';
-import { classifyQuietNoop, isAcpHistoryOnlySessionError, type StepActivity } from '@cairn/shared';
+import {
+  classifyQuietNoop,
+  createRepliesTailReader,
+  isAcpHistoryOnlySessionError,
+  type StepActivity,
+} from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { chiefMessage, chiefTurnUsage, coordinatorInput } from '../../../db/schema.js';
@@ -64,6 +69,7 @@ export async function executeTurn(
   const provider = input.provider ?? managed.runtime;
   const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
   let assistantText = '';
+  const repliesTail = createRepliesTailReader();
   const sealedSegments: string[] = [];
   let segmentIndex = 0;
   let maxSealedAt: number | null = null;
@@ -197,6 +203,7 @@ export async function executeTurn(
     resolveDone = resolve;
   });
   const resetTurn = (): void => {
+    repliesTail.reset();
     assistantText = '';
     sealedSegments.length = 0;
     segmentIndex = 0;
@@ -246,7 +253,8 @@ export async function executeTurn(
             assistantText = '';
             sawToolCall = false;
           }
-          let delta = event.text;
+          let delta = repliesTail.push(event.text);
+          if (delta === '') continue;
           if (assistantText === '') {
             delta = delta.replace(/^(?:\r?\n)+/, '');
             if (delta === '') continue;
@@ -265,6 +273,8 @@ export async function executeTurn(
           if (interruptReplacementRef.current !== null) {
             interruptReplacementRef.current.madeProgress = true;
           }
+          assistantText += repliesTail.flush();
+          repliesTail.reset();
           if (isHarnessInlineQuestionTool(event.tool)) {
             if (assistantText.trim() !== '') {
               assistantText = assistantText.replace(/(?:\r?\n)+$/, '');
@@ -362,6 +372,7 @@ export async function executeTurn(
             };
           }
         } else if (event.kind === 'turn_ended') {
+          assistantText += repliesTail.flush();
           const trimmedAssistant = assistantText.trim();
           if (
             trimmedAssistant !== '' &&
@@ -455,6 +466,7 @@ export async function executeTurn(
     unsuppressStream: () => {
       if (!suppressTextStream) return;
       suppressTextStream = false;
+      repliesTail.reset();
       assistantText = '';
       sawToolCall = false;
       pendingParagraphBreak = false;
@@ -892,6 +904,7 @@ export async function executeTurn(
         completedAt: nowMs(),
       });
     }
+    const suggestedReplies = repliesTail.take();
     const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
     return {
       sessionId: managed.sessionId,
@@ -900,6 +913,7 @@ export async function executeTurn(
       status: finalStatus,
       assistantText: finalAssistantText,
       ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
+      ...(suggestedReplies.length > 0 ? { suggestedReplies } : {}),
       ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
       ...(summaryTokenUsage.total > 0 ? { tokenUsage: summaryTokenUsage } : {}),
       ...(terminalError !== undefined ? { error: terminalError } : {}),

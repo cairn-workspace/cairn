@@ -59,7 +59,6 @@ import {
   type TtftMetricsSummary,
 } from './ttft-metrics.js';
 
-export { runNoToolsOarTurn } from './oar-coordinator-supervisor/no-tools-turn.js';
 export type {
   AppendSystemPromptLoader,
   CoordinatorCompactionRecord,
@@ -67,8 +66,6 @@ export type {
   CoordinatorTurnInput,
   CoordinatorTurnKind,
   CoordinatorTurnResult,
-  NoToolsOarTurnOptions,
-  NoToolsOarTurnResult,
   OarCoordinatorSupervisorDeps,
 } from './oar-coordinator-supervisor/types.js';
 

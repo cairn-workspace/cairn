@@ -1,19 +1,11 @@
 import { type ProviderConfig, redactSecrets, type SecretBox } from '@cairn/shared';
-import { isLoopbackHost } from '@cairn/shared/loopback';
 import type { Db } from '../../db/client.js';
 import {
   type ActiveServerPiProvider,
   activeServerPiProviderFor,
 } from '../machines/server-host-accounts.js';
-import { builtinModelIds } from '../providers/provider-catalog.js';
 import { openProviderKey } from '../providers/providers.js';
-import {
-  coordinatorRuleFor,
-  defaultCoordinatorChoice,
-  keylessEndpoint,
-  subscriptionModelUsable,
-} from '../providers/routing-rules.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { keylessEndpoint } from '../providers/routing-rules.js';
 import { coordinatorRoute } from './coordinator-route.js';
 
 export interface CoordinatorModelRoute {
@@ -27,10 +19,6 @@ export interface CoordinatorProviders {
   router: CoordinatorModelRoute;
   summary: CoordinatorModelRoute;
 }
-
-export type BackgroundRoute =
-  | { kind: 'http'; route: CoordinatorModelRoute }
-  | { kind: 'turn'; provider: string; modelId: string };
 
 interface CredentialDeps {
   db: Db;
@@ -100,93 +88,6 @@ function routeFromOpened(
       models: opened.row.models,
     },
   };
-}
-
-function httpRoute(
-  deps: CredentialDeps,
-  teamId: string,
-  provider: string,
-  modelId: string,
-  thinkingLevel: string | null,
-  automatic = false,
-): CoordinatorModelRoute | null {
-  if (harnessRuntimeForTeamProvider(deps.db, teamId, provider) !== 'pi' || modelId === '')
-    return null;
-  let opened: ReturnType<typeof openProviderKey>;
-  try {
-    opened = openProviderKey(deps, teamId, provider);
-  } catch {
-    opened = null;
-  }
-  if (opened === null || (!opened.apiKey && !keylessEndpoint(provider))) {
-    const srv = activeServerPiProviderFor(deps.db, provider);
-    if (
-      srv !== null &&
-      (srv.models.some((model) => model.id === modelId) || builtinModelIds(provider).has(modelId))
-    ) {
-      return routeFromServerAccount(srv, provider, modelId, thinkingLevel);
-    }
-    if (opened === null) return null;
-  }
-  if (!opened.row.models.some((model) => model.id === modelId)) return null;
-  if (!opened.apiKey) {
-    if (!keylessEndpoint(provider)) return null;
-    if (automatic) {
-      try {
-        if (!isLoopbackHost(new URL(opened.row.baseUrl).hostname)) return null;
-      } catch {
-        return null;
-      }
-    }
-  }
-  return routeFromOpened(opened, provider, modelId, thinkingLevel);
-}
-
-export function backgroundModelRoute(
-  deps: CredentialDeps,
-  teamId: string,
-  projectId: string | null,
-): BackgroundRoute | null {
-  const chat = coordinatorRuleFor(deps.db, teamId, projectId);
-  if (chat !== null && chat.modelId !== '') {
-    if (harnessRuntimeForTeamProvider(deps.db, teamId, chat.provider) === 'pi') {
-      const route = httpRoute(
-        deps,
-        teamId,
-        chat.provider,
-        chat.modelId,
-        chat.thinkingLevel ?? null,
-      );
-      if (route !== null) return { kind: 'http', route };
-    } else if (subscriptionModelUsable(deps.db, teamId, chat.provider)) {
-      return { kind: 'turn', provider: chat.provider, modelId: chat.modelId };
-    }
-  }
-  const fallback = defaultCoordinatorChoice(
-    deps.db,
-    teamId,
-    (provider, modelId) => httpRoute(deps, teamId, provider, modelId, null, true) !== null,
-  );
-  if (fallback === null) return null;
-  if (fallback.reason === 'anthropic-key' || fallback.reason === 'provider') {
-    const route = httpRoute(deps, teamId, fallback.provider, fallback.modelId, null, true);
-    return route === null ? null : { kind: 'http', route };
-  }
-  return { kind: 'turn', provider: fallback.provider, modelId: fallback.modelId };
-}
-
-export function suggestedRepliesRoute(
-  deps: CredentialDeps,
-  teamId: string,
-  projectId: string | null,
-  preferred: Pick<CoordinatorModelRoute, 'provider' | 'modelId'> | undefined,
-): CoordinatorModelRoute | null {
-  if (preferred !== undefined) {
-    const route = httpRoute(deps, teamId, preferred.provider, preferred.modelId, null);
-    if (route !== null) return route;
-  }
-  const background = backgroundModelRoute(deps, teamId, projectId);
-  return background?.kind === 'http' ? background.route : null;
 }
 
 export function coordinatorProviders(

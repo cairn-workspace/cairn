@@ -48,10 +48,7 @@ import {
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import {
-  OarCoordinatorSupervisor,
-  runNoToolsOarTurn,
-} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   enqueueChiefStep,
   extractText,
@@ -323,7 +320,7 @@ class StdioMcpClient {
 }
 
 describe('OAR Coordinator Supervisor', () => {
-  test('opens local coordinator session, injects appendSystemPrompt, persists stream records (kind=coordinator, machineId=null), and runs no-tools turn', async () => {
+  test('opens local coordinator session, injects appendSystemPrompt, persists stream records (kind=coordinator, machineId=null)', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -377,13 +374,6 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(wakeResult.assistantText).toContain('[worker_completion]');
     expect(wakeResult.assistantText).toContain('<noop/>');
-
-    const noTools = await runNoToolsOarTurn({
-      prompt: 'Consolidate nightly memory',
-      runtimeOverride: fake.runtime,
-    });
-    expect(noTools.status).toBe('completed');
-    expect(noTools.assistantText).toBe('ack:Consolidate nightly memory');
   });
 
   test('mounts all 8 Coordinator MCP tools over 0600 Unix socket and invokes them end-to-end via cairn-oar-mcp-bridge', async () => {
@@ -1899,90 +1889,6 @@ describe('OAR Coordinator Supervisor', () => {
     expect(seenPrompts[0]).toContain('Message after migration');
   });
 
-  test('runNoToolsOarTurn ignores replayed opened/accepted responses and fails only on rejected/exited', async () => {
-    const makeRuntime = (mode: 'opened-then-complete' | 'rejected') =>
-      ({
-        async installation() {
-          return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
-        },
-        async session() {
-          const observers = new Set<(record: RawEvent) => void>();
-          return {
-            id: `no-tools-${mode}`,
-            rawEvents(fn: (record: RawEvent) => void) {
-              observers.add(fn);
-              // Replay initial opened response (seq 1 in real Pi rawEvents afterSeq: -1)
-              fn({
-                kind: 'response',
-                seq: 1,
-                receivedAt: Date.now(),
-                sessionId: `no-tools-${mode}`,
-                agentPath: [],
-                requestId: 'open-1',
-                body: { kind: 'opened', placement: 'in_process' },
-              });
-              return () => observers.delete(fn);
-            },
-            async prompt() {
-              for (const fn of observers) {
-                fn({
-                  kind: 'response',
-                  seq: 2,
-                  receivedAt: Date.now(),
-                  sessionId: `no-tools-${mode}`,
-                  agentPath: [],
-                  requestId: 'prompt-1',
-                  body:
-                    mode === 'rejected'
-                      ? { kind: 'rejected', code: 'busy', reason: 'runtime busy' }
-                      : { kind: 'accepted' },
-                });
-                if (mode === 'opened-then-complete') {
-                  fn({
-                    kind: 'frame',
-                    seq: 3,
-                    receivedAt: Date.now(),
-                    sessionId: `no-tools-${mode}`,
-                    agentPath: [],
-                    body: {
-                      type: 'assistant',
-                      native: null,
-                      events: [
-                        { kind: 'text_delta', text: '["继续排查","查看日志"]' },
-                        { kind: 'turn_ended', outcome: { kind: 'completed' } },
-                      ],
-                    },
-                  });
-                }
-              }
-              return mode === 'rejected'
-                ? ({ kind: 'rejected', code: 'busy', reason: 'runtime busy' } as const)
-                : ({ kind: 'accepted' } as const);
-            },
-            async deliver() {
-              return { kind: 'accepted' as const };
-            },
-            async abort() {},
-            async dispose() {},
-          };
-        },
-      }) as unknown as Runtime;
-
-    const ok = await runNoToolsOarTurn({
-      prompt: 'test',
-      runtimeOverride: makeRuntime('opened-then-complete'),
-    });
-    expect(ok.status).toBe('completed');
-    expect(ok.assistantText).toBe('["继续排查","查看日志"]');
-
-    const bad = await runNoToolsOarTurn({
-      prompt: 'test',
-      runtimeOverride: makeRuntime('rejected'),
-    });
-    expect(bad.status).toBe('failed');
-    expect(bad.error).toContain('busy');
-  });
-
   async function captureScorePosts(): Promise<{
     received: Array<{ body: Record<string, unknown> }>;
     endpoint: string;
@@ -2042,7 +1948,6 @@ describe('OAR Coordinator Supervisor', () => {
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
   }
