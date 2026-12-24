@@ -122,12 +122,5 @@ export function desks(office, say) {
       if (!queue.jobs().length) for (const desk of STILL) queue.send(desk, true);
       render();
     },
-    listen(isStill) {
-      seats.forEach((seat, desk) => {
-        seat.querySelector('button').onclick = () => {
-          if (queue.send(desk, isStill())) render();
-        };
-      });
-    },
   };
 }

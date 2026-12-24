@@ -4,6 +4,10 @@
 
 The public site is `https://cairne.org` (single source of truth: `packages/shared/src/data/site-config.json`). Astro and Starlight build `site/dist`; `.github/workflows/site-deploy.yml` deploys that output to Cloudflare Pages project `cairn-site` after changes under `site/` or `packages/shared/src/data/site-config.json` land on `main` (unless repository variable `CLOUDFLARE_PAGES_DEPLOY` is `off`).
 
+## Changelog
+
+`/changelog/` and `/zh-cn/changelog/` are `src/content/docs/changelog.mdx` and `src/content/docs/zh-cn/changelog.mdx`. When a build ships something a user notices, add it to both files under the date it shipped, newest first: say what the user can do now, not what the code does, and leave out internal work. `src/lib/changelog.test.mjs` fails when the two languages differ in dates or number of points.
+
 ## Google Search Console
 
 DNS verification needs no site code or deployment, and covers both languages and every protocol under this hostname. The `cairne.org` DNS zone is in the connected Cloudflare account.

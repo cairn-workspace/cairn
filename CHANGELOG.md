@@ -1,10 +1,6 @@
 # Changelog
 
-All notable changes to Cairn are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Cairn is pre-1.0, so a minor version may contain breaking changes.
-
-The shipped product is the Mac desktop app, published by the [`desktop-release` workflow](./.github/workflows/desktop-release.yml). The two npm packages are [`@xiechimon/cairn`](https://www.npmjs.com/package/@xiechimon/cairn) (server and web UI) and [`@xiechimon/cairn-cli`](https://www.npmjs.com/package/@xiechimon/cairn-cli) (the daemon that runs builds on your machines).
-
-## [Unreleased]
+What changed for users is on [cairne.org/changelog](https://cairne.org/changelog/), written in `site/src/content/docs/changelog.mdx` and its `zh-cn` counterpart. Builds are on [GitHub Releases](https://github.com/cairn-workspace/cairn/releases). This file keeps the notes of the npm release.
 
 ## [0.1.0] - 2026-10-25
 
@@ -26,5 +22,4 @@ First public release under the Cairn name. Published from commit `83df6cf5` as `
 
 - The product, packages, environment variables and data directory are renamed from pacman to Cairn: `@xiechimon/pacman` becomes `@xiechimon/cairn`, `@xiechimon/pacman-cli` becomes `@xiechimon/cairn-cli`, `PACMAN_*` variables become `CAIRN_*`, and `~/.pacman` becomes `~/.cairn`.
 
-[Unreleased]: https://github.com/xiechimon/cairn/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/xiechimon/cairn/releases/tag/v0.1.0

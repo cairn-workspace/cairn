@@ -1,0 +1,65 @@
+---
+interface Props {
+  date: string;
+  version?: string;
+}
+
+const { date, version } = Astro.props;
+const day = new Intl.DateTimeFormat(Astro.locals.starlightRoute.lang, {
+  dateStyle: 'long',
+  timeZone: 'UTC',
+}).format(new Date(`${date}T00:00:00Z`));
+---
+
+<section class="release">
+  <div class="when">
+    <time datetime={date}>{day}</time>
+    {version && <span>{version}</span>}
+  </div>
+  <div class="what"><slot /></div>
+</section>
+
+<style>
+  .release {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: 1rem 2rem;
+    padding-block: 2.75rem;
+    border-top: 1px solid var(--line);
+  }
+  .release + .release {
+    margin-top: 0;
+  }
+  .when {
+    position: sticky;
+    top: calc(var(--sl-nav-height) + 1.5rem);
+    align-self: start;
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    color: var(--ink-3);
+    font-size: var(--sl-text-sm);
+    line-height: 1.75rem;
+  }
+  .what {
+    margin: 0;
+  }
+  .what > :global(.sl-heading-wrapper:first-child),
+  .what > :global(h2:first-child),
+  .what > :global(:first-child h2) {
+    margin-top: 0;
+  }
+  .what :global(h3) {
+    font-size: var(--sl-text-base);
+    color: var(--ink-3);
+  }
+  @media (max-width: 49.99rem) {
+    .release {
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: 2rem;
+    }
+    .when {
+      position: static;
+    }
+  }
+</style>
