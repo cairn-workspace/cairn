@@ -1,5 +1,4 @@
 export const zhCN = {
-  // Start suggestions
   "start.handleWaiting": "处理「{title}」",
   "start.continueTask": "继续「{title}」",
   "start.summarizeRunningLabel": "总结进行中的 {count} 个任务",
@@ -10,7 +9,6 @@ export const zhCN = {
   "start.setProjectGoalLabel": "一起定下这个项目的目标",
   "start.setProjectGoalPrompt": "帮我定下这个项目的目标和第一步",
 
-  // Local host runner & awake states
   "localHost.runner.on": "运行中",
   "localHost.runner.starting": "启动中",
   "localHost.runner.served": "托管中",

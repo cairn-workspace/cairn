@@ -1,7 +1,6 @@
 import type { I18nKey } from "./zh-CN";
 
 export const enUS: Record<I18nKey, string> = {
-  // Start suggestions
   "start.handleWaiting": "Handle \"{title}\"",
   "start.continueTask": "Continue \"{title}\"",
   "start.summarizeRunningLabel": "Summarize {count} running tasks",
@@ -12,7 +11,6 @@ export const enUS: Record<I18nKey, string> = {
   "start.setProjectGoalLabel": "Set this project's goal together",
   "start.setProjectGoalPrompt": "Help me define this project's goal and first step",
 
-  // Local host runner & awake states
   "localHost.runner.on": "Running",
   "localHost.runner.starting": "Starting",
   "localHost.runner.served": "Managed",
