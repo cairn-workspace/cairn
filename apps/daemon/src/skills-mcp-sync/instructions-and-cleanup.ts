@@ -104,8 +104,8 @@ export function pruneInstructionBackups(
   for (const oldest of files.slice(0, files.length - boundedKeep)) {
     try {
       unlinkSync(join(backupDir, oldest));
-    } catch {
-      // Best-effort pruning of oldest instruction backup.
+    } catch (err) {
+      console.warn('[instructions-backup] failed to prune old backup', oldest, err);
     }
   }
 }

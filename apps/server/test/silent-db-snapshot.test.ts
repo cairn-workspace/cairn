@@ -58,7 +58,6 @@ describe('silent pre-upgrade/migration SQLite snapshots (#6571)', () => {
       '1700000004000',
     ]);
 
-    // Verify newest snapshot passes PRAGMA integrity_check and has the latest row
     const newestFile = files[2];
     if (!newestFile) throw new Error('Expected newest snapshot');
     const newest = new Database(join(backupDir, newestFile), { readonly: true });
@@ -67,7 +66,6 @@ describe('silent pre-upgrade/migration SQLite snapshots (#6571)', () => {
     expect(count.c).toBe(6);
     newest.close();
 
-    // If a subsequent snapshot fails (e.g., closed db), existing 3 good snapshots MUST remain intact
     sqlite.close();
     const failed = createSilentDbSnapshot({
       dbPath,
@@ -97,10 +95,8 @@ describe('silent pre-upgrade/migration SQLite snapshots (#6571)', () => {
       }),
     );
 
-    // Brand-new empty DB -> no snapshot needed
     expect(hasPendingMigrations(sqlite, migDir)).toBe(false);
 
-    // Existing DB with 1 applied migration out of 2 -> pending!
     sqlite.exec(
       'CREATE TABLE __drizzle_migrations (id INTEGER PRIMARY KEY, hash TEXT, created_at NUMERIC);',
     );
@@ -108,7 +104,6 @@ describe('silent pre-upgrade/migration SQLite snapshots (#6571)', () => {
     sqlite.exec("INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('h0', 1000);");
     expect(hasPendingMigrations(sqlite, migDir)).toBe(true);
 
-    // All migrations applied -> not pending
     sqlite.exec("INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('h1', 2000);");
     expect(hasPendingMigrations(sqlite, migDir)).toBe(false);
     sqlite.close();

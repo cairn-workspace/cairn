@@ -75,8 +75,8 @@ function pruneOldSnapshots(backupDir: string, keep: number): string[] {
     try {
       rmSync(join(backupDir, name), { force: true });
       pruned.push(name);
-    } catch {
-      // Best-effort cleanup of oldest snapshot after new snapshot is already verified.
+    } catch (err) {
+      console.warn('[silent-snapshot] failed to prune old snapshot', name, err);
     }
   }
   return pruned;
@@ -115,8 +115,8 @@ export function createSilentDbSnapshot(opts: SilentSnapshotOptions): SilentSnaps
   } catch (err) {
     try {
       rmSync(tmpPath, { force: true });
-    } catch {
-      // Ignore cleanup error for failed temp snapshot.
+    } catch (cleanupErr) {
+      console.warn('[silent-snapshot] failed to remove temp snapshot', tmpPath, cleanupErr);
     }
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
