@@ -698,7 +698,7 @@ export async function replaceOccupiedServer(): Promise<boolean> {
   if (from?.source !== "this-computer" || !target) return false;
   const moved = await connectWith(async () => {
     const { moved: done } = await moveHostData(from, target.to, true);
-    if (!done) throw new Error("那台服务器的版本太旧，还不能替换内容。先更新它，再试一次。");
+    if (!done) throw new Error("服务器版本太旧，先更新它再试。");
     return { ...target.to, runsTasksHere: true };
   });
   if (!moved) return false;

@@ -31,9 +31,9 @@ function VocabChip(props: { label: string; onRemove?: () => void }) {
   return (
     <View
       style={{ borderCurve: "continuous" }}
-      class="flex-row items-center gap-1 rounded-[7px] bg-foreground/[0.06] px-2 py-0.5"
+      class="flex-row items-center gap-1 rounded-small bg-fill px-2 py-0.5"
     >
-      <Text class="text-[12px] text-foreground">{props.label}</Text>
+      <Text class="text-note text-foreground">{props.label}</Text>
       <If when={props.onRemove}>
         {(remove) => (
           <Button
@@ -65,7 +65,7 @@ function EngineRow(props: {
         <If when={props.inUse}>
           <View class="flex-row items-center gap-1">
             <Icon name="check" size={16} tone="muted" />
-            <Text class="text-[13px] text-muted-foreground">使用中</Text>
+            <Text class="text-body text-muted-foreground">使用中</Text>
           </View>
         </If>
         <If when={props.usable && !props.inUse}>
@@ -116,7 +116,7 @@ function ModelRow(props: { machineId: string; model: SpeechModelState; recommend
         />
       </If>
       <If when={state() === "downloading"}>
-        <Text testID={`voice-model-progress-${props.model.id}`} class="text-[13px] tabular-nums text-muted-foreground">
+        <Text testID={`voice-model-progress-${props.model.id}`} class="text-body tabular-nums text-muted-foreground">
           {`${Math.round((props.model.progress ?? 0) * 100)}%`}
         </Text>
         <MacButton label="取消" busy={asking()} onPress={() => void change("DELETE")} />
@@ -256,7 +256,7 @@ export function VoiceSection() {
         </SettingsRow>
         <View class="gap-2.5 py-2.5">
           <View class="flex-row items-center justify-between">
-            <Text class="text-[12.5px] font-medium text-muted-foreground">
+            <Text class="text-note font-medium text-muted-foreground">
               {`项目和电脑名 · ${autoHints().length}`}
             </Text>
             <MacButton
@@ -285,7 +285,7 @@ export function VoiceSection() {
           </If>
           <If when={vocab().learned.length > 0}>
             <View class="gap-1.5 pt-1">
-              <Text class="text-[12.5px] font-medium text-muted-foreground">
+              <Text class="text-note font-medium text-muted-foreground">
                 {`我的词 · ${vocab().learned.length}`}
               </Text>
               <View class="flex-row flex-wrap gap-1.5">

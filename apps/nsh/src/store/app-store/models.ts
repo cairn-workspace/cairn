@@ -108,7 +108,7 @@ export async function toggleFavoriteModel(
     }
     const moved = isConflict(err);
     if (moved) await sessionBridge.refreshBootstrapQuiet();
-    showToast(moved ? "别处刚改过常用模型，已同步最新状态，请再点一次" : "常用模型没有保存，请检查连接后再试");
+    showToast(moved ? "常用模型刚在别处改过，请再点一次" : "常用模型没有保存，请检查连接后再试");
     return false;
   }
 }

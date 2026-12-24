@@ -3,11 +3,11 @@ import { Button, Input } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL } from "./surface-tokens";
 
-export const FIELD_SHELL = "h-[34px] rounded-[13px] border border-foreground/20 bg-field";
+export const FIELD_SHELL = "h-[34px] rounded-card border border-line-strong bg-field";
 export const FIELD_FOCUS = "focus:border-foreground/40 focus:ring-1 focus:ring-foreground/40";
 const FIELD_FOCUS_WITHIN = "focus-within:border-foreground/40 focus-within:ring-1 focus-within:ring-foreground/40";
-export const SHEET_INPUT = `${FIELD_SHELL} ${FIELD_FOCUS} px-3 text-[13px] text-foreground`;
-export const SHEET_TEXTAREA = `rounded-[13px] border border-foreground/20 bg-field ${FIELD_FOCUS} px-3 py-2.5 text-[13px] leading-[19px] text-foreground`;
+export const SHEET_INPUT = `${FIELD_SHELL} ${FIELD_FOCUS} px-3 text-body text-foreground`;
+export const SHEET_TEXTAREA = `rounded-card border border-line-strong bg-field ${FIELD_FOCUS} px-3 py-2.5 text-body leading-[19px] text-foreground`;
 
 export function FieldFrame(props: { icon?: string; width?: number; class?: string; children?: JSX.Element }) {
   return (
@@ -66,7 +66,7 @@ export function NumberField(props: {
         }}
         onSubmit={commit}
         style={{ fontVariant: ["tabular-nums"] }}
-        class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+        class="h-6 min-w-0 flex-1 text-body text-foreground"
       />
       <View class="h-6 w-4">
         <StepButton testID={`${props.testID}-up`} label="加" icon="chevron-up" disabled={at() === props.steps.length - 1} onPress={() => step(1)} />
@@ -83,7 +83,7 @@ function StepButton(props: { testID: string; label: string; icon: string; disabl
       accessibilityLabel={props.label}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`h-3 w-4 items-center justify-center overflow-hidden rounded-[4px] ${props.disabled ? "opacity-30" : FILL.idle}`}
+      class={`h-3 w-4 items-center justify-center overflow-hidden rounded-mark ${props.disabled ? "opacity-30" : FILL.idle}`}
     >
       <Icon name={props.icon} tone="fg" />
     </Button>
@@ -91,7 +91,7 @@ function StepButton(props: { testID: string; label: string; icon: string; disabl
 }
 
 export function FieldNote(props: { text: string }) {
-  return <Text class="text-[12px] text-muted-foreground">{props.text}</Text>;
+  return <Text class="text-note text-muted-foreground">{props.text}</Text>;
 }
 
 export function ToggleChip(props: { testID?: string; accessibilityLabel: string; label: string; selected: boolean; onPress: () => void }) {
@@ -102,11 +102,11 @@ export function ToggleChip(props: { testID?: string; accessibilityLabel: string;
       selected={props.selected}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-8 w-8 items-center justify-center rounded-[9px] border ${
-        props.selected ? `border-transparent ${FILL.selected}` : `border-foreground/10 ${FILL.idle}`
+      class={`h-8 w-8 items-center justify-center rounded-row border ${
+        props.selected ? `border-transparent ${FILL.selected}` : `border-line ${FILL.idle}`
       }`}
     >
-      <Text class={`text-[12px] font-medium ${props.selected ? "text-foreground" : "text-muted-foreground"}`}>{props.label}</Text>
+      <Text class={`text-note font-medium ${props.selected ? "text-foreground" : "text-muted-foreground"}`}>{props.label}</Text>
     </Button>
   );
 }
@@ -115,8 +115,8 @@ export function FooterFact(props: { testID: string; icon: string; label: string;
   return (
     <View class="flex-row items-center gap-1.5">
       <Icon name={props.icon} />
-      <Text class="text-[12px] text-muted-foreground">{props.label}</Text>
-      <Text testID={props.testID} class="text-[13px] font-medium text-foreground">
+      <Text class="text-note text-muted-foreground">{props.label}</Text>
+      <Text testID={props.testID} class="text-body font-medium text-foreground">
         {props.value}
       </Text>
     </View>

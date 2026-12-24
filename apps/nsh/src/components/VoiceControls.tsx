@@ -76,10 +76,10 @@ export function VoiceButton(props: { testID: string; voice: VoiceInput }) {
     <NativeTooltip
       content={
         <View class="gap-0.5 py-0.5">
-          <Text class="text-[12.5px] font-medium leading-[17px] text-popover-foreground">
+          <Text class="text-note font-medium leading-[17px] text-popover-foreground">
             点击听写，或按住说话
           </Text>
-          <Text class="text-[12px] leading-[16px] text-muted-foreground">
+          <Text class="text-note leading-[16px] text-muted-foreground">
             右键切换识别引擎
           </Text>
         </View>
@@ -92,7 +92,7 @@ export function VoiceButton(props: { testID: string; voice: VoiceInput }) {
         onPressUp={handleMouseUp}
         onPress={handlePress}
         onContextMenu={openEngineMenu}
-        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
       >
         <Icon name="microphone" size={18} tone="muted" />
       </Button>
@@ -206,7 +206,7 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           testID="voice-cancel"
           accessibilityLabel="取消语音输入"
           onPress={props.voice.cancel}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
+          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
         >
           <Icon name="close" size={18} />
         </Button>
@@ -218,7 +218,7 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           accessibilityLabel={finishing() ? "正在整理" : "停止并保留文字"}
           disabled={finishing()}
           onPress={props.voice.finish}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
         >
           <If when={finishing()}>
             <Spinner size={14} />

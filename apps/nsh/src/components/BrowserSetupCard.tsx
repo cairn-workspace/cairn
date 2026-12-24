@@ -16,17 +16,17 @@ export function BrowserSetupCard(props: { setup: OwnBrowserSetup; onReply: (text
     void props.onReply(text).finally(() => busy.set(false));
   };
   return (
-    <View testID="browser-setup" style={CARD_ROW.shape} class={`w-full max-w-[460px] gap-3 border-[0.5px] border-foreground/[0.06] p-3.5 ${CARD_ROW.fill}`}>
+    <View testID="browser-setup" style={CARD_ROW.shape} class={`w-full max-w-[460px] gap-3 border-[0.5px] border-line p-3.5 ${CARD_ROW.fill}`}>
       <View class="flex-row items-start gap-2.5">
         <View class="h-[19px] justify-center">
           <Icon name="globe" size={16} tone="muted" />
         </View>
         <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-[14px] font-medium text-foreground">{words().title}</Text>
-          <Text class="text-[13px] leading-[18px] text-muted-foreground">{words().body}</Text>
+          <Text class="text-read font-medium text-foreground">{words().title}</Text>
+          <Text class="text-body leading-[18px] text-muted-foreground">{words().body}</Text>
           <If when={code()}>
             {(value) => (
-              <Text testID="browser-setup-code" class="pt-1.5 font-mono text-[20px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              <Text testID="browser-setup-code" class="pt-1.5 font-mono text-big text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                 {value()}
               </Text>
             )}

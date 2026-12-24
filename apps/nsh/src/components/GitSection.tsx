@@ -18,15 +18,15 @@ function ProjectGitRow(props: { project: CairnProject; prs: readonly CairnThread
   return (
     <SettingsPressRow testID={`git-project-${props.project.id}`} last={props.last} onPress={() => openProjectSettings(props.project.id)}>
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {props.project.name}
         </Text>
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
           {`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? ` 等 ${count()} 个仓库` : ""}`}
         </Text>
       </View>
       <If when={hasRepo(props.project)}>
-        <Text class="shrink-0 text-[12px] text-muted-foreground">
+        <Text class="shrink-0 text-note text-muted-foreground">
           {[props.project.baseBranch?.trim() || "main", active() > 0 && `${active()} 个活跃 PR`].filter(Boolean).join(" · ")}
         </Text>
       </If>
@@ -77,8 +77,8 @@ export function GitSection() {
           <SettingsGroup title="Pull Request">
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{settings() ? "默认开启 AutoFix" : "AutoFix"}</Text>
-                <Text class="text-[12px] text-muted-foreground">
+                <Text class="text-body font-medium text-foreground">{settings() ? "默认开启 AutoFix" : "AutoFix"}</Text>
+                <Text class="text-note text-muted-foreground">
                   {settings() ? "新 PR 的检查没通过，或收到评审意见时，自动修复。" : "PR 检查没通过时自动修复。"}
                 </Text>
               </View>
@@ -102,7 +102,7 @@ export function GitSection() {
 
           <SettingsGroup title="各项目的仓库">
             <If when={projects().length === 0}>
-              <EmptyState title="暂无项目" detail="新建并关联本地文件夹或 GitHub 仓库后，可从这里打开它的 Git 设置。" />
+              <EmptyState title="暂无项目" detail="关联文件夹或 GitHub 仓库后，在这里打开它的 Git 设置。" />
             </If>
 
             <Each of={projects()} key={(p) => p.id}>

@@ -33,6 +33,7 @@ import {
   startCoordinatorDraft,
   toggleAutomation,
 } from "../store/app-store";
+import { confirmed } from "../ui/confirm";
 import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -97,15 +98,12 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
   const rawError = () => (state().failed ? s().lastRunError || s().pausedReason : null);
   const where = () => s().todo?.title ?? s().thread?.projectName ?? "Coordinator";
   const confirmDelete = async () => {
-    const answer = await AlertDialog.show({
+    const sure = await confirmed({
       title: "删除这个自动化？",
       description: automationTitle(s().prompt) || where(),
-      actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "删除", role: "destructive" },
-      ],
+      action: "删除",
     });
-    if (answer.action === "delete") await removeAutomation(s().id);
+    if (sure) await removeAutomation(s().id);
   };
   return (
     <View
@@ -119,11 +117,11 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
       >
         <SettingsIconBadge icon="clock" size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-body text-foreground" style={{ numberOfLines: 1 }}>
             {automationTitle(s().prompt) || where()}
           </Text>
           <Text
-            class="text-[12px] text-muted-foreground"
+            class="text-note text-muted-foreground"
             style={{ numberOfLines: 1 }}
           >
             {`${describeSchedule(s())} · ${where()}`}
@@ -180,14 +178,14 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
             style={{ width: "50%" }}
             class={`group h-[54px] flex-row items-center gap-3 ${gridCellClass(index(), props.templates.length)}`}
           >
-            <View class="h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-brand-linear/[0.14]">
+            <View class="h-7 w-7 shrink-0 items-center justify-center rounded-small bg-brand-linear/[0.14]">
               <Icon name={t().icon} size={16} tone="brand-linear" />
             </View>
             <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
                 {t().title}
               </Text>
-              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {describeCadence(t().cadence)}
               </Text>
             </View>
@@ -295,11 +293,11 @@ function AutomationSheet() {
       <SheetCard>
         <View class="h-[52px] flex-row items-center gap-3">
           <If when={cadence().every === "once"}>
-            <Text class="flex-1 text-[13px] text-foreground">日期和时间</Text>
+            <Text class="flex-1 text-body text-foreground">日期和时间</Text>
             <MomentField testID="automation-at" value={cadence().at ?? nextFullHour()} withDate onChange={(at) => patchCadence({ at })} />
           </If>
           <If when={cadence().every !== "once"}>
-            <Text class="text-[13px] text-foreground">星期</Text>
+            <Text class="text-body text-foreground">星期</Text>
             <View class="flex-1 flex-row items-center gap-1">
               <Each of={[...WEEK_ORDER]} key={(d) => d}>
                 {(day) => (
@@ -336,7 +334,7 @@ function AutomationSheet() {
           </If>
         </View>
       </SheetCard>
-      <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
+      <Text testID="automation-summary" class="px-3.5 pt-2.5 text-note text-muted-foreground">
         {upcoming() === null ? "选一个以后的时间" : phrase`${describeCadence(cadence())}${cadence().every !== "once" && current().zone ? `（${current().zone} 时间）` : ""}，在 ${projectName()} 运行`}
       </Text>
     </FormSheet>
@@ -398,7 +396,7 @@ export function AutomationsSection() {
           )}
         </Each>
         <If when={groups().length === 0 && mine().length === 0}>
-          <Text class="py-10 text-center text-[13px] text-muted-foreground">没有匹配的自动化</Text>
+          <Text class="py-10 text-center text-body text-muted-foreground">没有匹配的自动化</Text>
         </If>
       </If>
       <AutomationSheet />

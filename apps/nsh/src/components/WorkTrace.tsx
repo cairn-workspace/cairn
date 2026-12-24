@@ -75,7 +75,7 @@ function TraceDisclosure(props: {
   );
 }
 
-const ROW_LABEL = "text-[14px] text-muted-foreground transition-colors duration-150 group-hover:text-foreground";
+const ROW_LABEL = "text-read text-muted-foreground transition-colors duration-150 group-hover:text-foreground";
 
 function ThoughtRow(props: { step: WorkStep }) {
   const open = signal(false);
@@ -90,23 +90,23 @@ function ThoughtRow(props: { step: WorkStep }) {
       toggle={() => open.update((v) => !v)}
       content={
         <View testID="work-thought-text" class="flex-row">
-          <View class="ml-2 w-0.5 shrink-0 rounded-[1px] bg-foreground/[0.08]" />
+          <View class="ml-2 w-0.5 shrink-0 rounded-full bg-fill-strong" />
           <TextView
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
-            class="ml-4 mr-4 flex-1 text-[14px] text-muted-foreground leading-[23px]"
+            class="ml-4 mr-4 flex-1 text-read text-muted-foreground leading-[23px]"
           />
         </View>
       }
     >
       <If when={s().underway}>
-        <ShimmerText testID="work-thinking" class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <ShimmerText testID="work-thinking" class="text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
         </ShimmerText>
       </If>
       <If when={!s().underway}>
-        <Text class={`shrink ${words() ? ROW_LABEL : "text-[14px] text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+        <Text class={`shrink ${words() ? ROW_LABEL : "text-read text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
         </Text>
       </If>
@@ -129,11 +129,11 @@ function ShellCommand(props: { command: string; cwd?: string }) {
   return (
     <View class="flex-1 min-w-0">
       <If when={Boolean(props.cwd)}>
-        <Text class="text-[13px] font-mono text-muted-foreground leading-[20px]">{props.cwd}</Text>
+        <Text class="text-body font-mono text-muted-foreground leading-[20px]">{props.cwd}</Text>
       </If>
       <View class="flex-row gap-1.5">
-        <Text class="text-[13px] font-mono text-muted-foreground leading-[20px]">$</Text>
-        <Text class="flex-1 text-[13px] font-mono text-foreground leading-[20px]">
+        <Text class="text-body font-mono text-muted-foreground leading-[20px]">$</Text>
+        <Text class="flex-1 text-body font-mono text-foreground leading-[20px]">
           <If when={colored()}>
             <Each of={shellTokens(props.command)}>
               {(token) => <Text class={SHELL_TONE[token().kind]}>{token().text}</Text>}
@@ -150,7 +150,7 @@ function StepFailure(props: { exitCode?: number }) {
   return (
     <View class="flex-row items-center gap-1 shrink-0">
       <Icon name="close" size={12} tone="muted" />
-      <Text class="text-[13px] text-muted-foreground">
+      <Text class="text-body text-muted-foreground">
         {props.exitCode === undefined ? traceText().failure : `${traceText().failure} · ${traceText().exitCode(props.exitCode)}`}
       </Text>
     </View>
@@ -167,7 +167,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   const shown = (text: string) => (expanded() ? text : preview(text));
   const failed = () => s().status === "failed";
   return (
-    <View testID="work-tool-card" class="ml-6 rounded-[10px] bg-foreground/[0.055] p-1.5 gap-1.5">
+    <View testID="work-tool-card" class="ml-6 rounded-row bg-fill p-1.5 gap-1.5">
       <If when={Boolean(input())}>
         <View class="group flex-row items-start gap-2 rounded-md bg-background/55 pl-3 pr-1.5 py-1.5">
           <View class="flex-1 min-w-0 py-0.5">
@@ -175,7 +175,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
               <ShellCommand command={shown(input())} cwd={s().cwd} />
             </If>
             <If when={!shell()}>
-              <Text class={`text-foreground leading-[20px] ${s().icon === "message" ? "text-[13.5px]" : "text-[13px] font-mono"}`}>
+              <Text class={`text-foreground leading-[20px] ${s().icon === "message" ? "text-body" : "text-body font-mono"}`}>
                 {shown(input())}
               </Text>
             </If>
@@ -195,7 +195,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
         </View>
       </If>
       <If when={Boolean(output()) || (!input() && !failed())}>
-        <Text class="px-2 py-1 text-[13px] font-mono text-muted-foreground leading-[20px]">
+        <Text class="px-2 py-1 text-body font-mono text-muted-foreground leading-[20px]">
           {shown(output()) || traceText().noOutput}
         </Text>
       </If>
@@ -205,9 +205,9 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
             animateLayout("ease");
             expanded.update((v) => !v);
           }}
-          class="items-center py-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+          class="items-center py-1 rounded-md hover:bg-fill active:bg-fill-press"
         >
-          <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
+          <Text class="text-note text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
         </Button>
       </If>
     </View>
@@ -235,7 +235,7 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
             : toolTitle(s().title, traceLocale())}
       </Text>
       <If when={Boolean(s().command)}>
-        <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
+        <Text class="text-read text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
           {s().command?.replace(/\s+/g, " ").slice(0, 84)}
         </Text>
       </If>
@@ -273,10 +273,10 @@ function ImageStepGrid(props: { paths: string[] }) {
               accessibilityLabel={`查看 ${name()}`}
               onPress={() => void openAttachment(localImage(rawPath(), `trace:${rawPath()}`), attachments())}
               style={{ borderCurve: "continuous", width: 120 }}
-              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] active:opacity-85"
+              class="overflow-hidden rounded-row border-[0.5px] border-hairline bg-fill active:opacity-85"
             >
               <Image src={uri()} style={{ width: 120, height: 72, objectFit: "cover" }} />
-              <Text class="px-2 py-1 text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="px-2 py-1 text-mini font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {name()}
               </Text>
             </Button>
@@ -331,7 +331,7 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
         <View class="gap-1.5">
           <View class="flex-row items-center gap-1.5">
             <Icon name="image" size={15} tone="muted" />
-            <Text class="text-[13.5px] text-muted-foreground">
+            <Text class="text-body text-muted-foreground">
               {deduped() > 0 ? `查看了 ${allImgs().length} 张图片（另有 ${shownImgs().length} 张未在正文展示）` : `查看了 ${allImgs().length} 张图片`}
             </Text>
           </View>
@@ -421,7 +421,7 @@ export function WorkTraceDisclosure(props: {
                 )}
               </Each>
               <If when={active() && props.steps.length === 0}>
-                <ShimmerText class="text-[14px] text-muted-foreground">{traceText().thinking}</ShimmerText>
+                <ShimmerText class="text-read text-muted-foreground">{traceText().thinking}</ShimmerText>
               </If>
             </View>
           }
@@ -435,7 +435,7 @@ export function WorkTraceDisclosure(props: {
 
 export function TraceReconnecting() {
   return (
-    <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
+    <Text testID="trace-reconnecting" class="text-body text-muted-foreground">
       {traceText().reconnecting}
     </Text>
   );

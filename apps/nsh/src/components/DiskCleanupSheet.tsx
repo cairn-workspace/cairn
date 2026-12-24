@@ -55,12 +55,12 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
           <View style={{ position: "absolute", top: 0, left: 0 }}>
             <DiskGauge percent={props.notice.usedPercent} tone={props.notice.level === "critical" ? "error" : "waiting"} />
           </View>
-          <Text class="text-[10px] font-medium text-foreground">{`${props.notice.usedPercent}%`}</Text>
+          <Text class="text-mini font-medium text-foreground">{`${props.notice.usedPercent}%`}</Text>
         </View>
       }
       onClose={props.onClose}
       footer={
-        <Text testID="disk-cleanup-total" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+        <Text testID="disk-cleanup-total" class="text-note text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {totalMb() > 0 ? `预计释放 ${formatReclaimed(totalMb())}` : "请先选择要清理的项目"}
         </Text>
       }
@@ -78,10 +78,10 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
             props.onClose();
             openMachineSettings(props.notice.machine.id);
           }}
-          class="-mx-1.5 h-6 flex-row items-center gap-1.5 self-start rounded-[7px] px-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.1]"
+          class="-mx-1.5 h-6 flex-row items-center gap-1.5 self-start rounded-small px-1.5 hover:bg-fill active:bg-fill-press"
         >
           <Icon name="monitor" size={12} tone="muted" />
-          <Text class="text-[13px] text-muted-foreground">
+          <Text class="text-body text-muted-foreground">
             {`${deviceName(props.notice.machine)} · ${props.notice.title}`}
           </Text>
           <Icon name="chevron-right" size={12} tone="muted" />
@@ -91,7 +91,7 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
             {(group) => (
               <SheetRow label={GROUPS[group().id].label} hint={GROUPS[group().id].hint}>
                 <View class="flex-row items-center gap-2.5 shrink-0">
-                  <Text class="text-[12.5px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                  <Text class="text-note text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                     {formatReclaimed(group().sizeMb)}
                   </Text>
                   <Checkbox
@@ -102,8 +102,8 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
                     class="p-0"
                   >
                     <View
-                      class={`h-4 w-4 items-center justify-center rounded-[5px] ${
-                        picked(group().id) ? "bg-primary" : "border border-foreground/[0.28]"
+                      class={`h-4 w-4 items-center justify-center rounded-mark ${
+                        picked(group().id) ? "bg-primary" : "border border-line-strong"
                       }`}
                     >
                       <If when={picked(group().id)}>

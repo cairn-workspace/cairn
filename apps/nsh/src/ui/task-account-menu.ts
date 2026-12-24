@@ -1,8 +1,8 @@
-import { AlertDialog } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import type { CairnTodo } from "../api/types";
 import { accountDisplayName, accountLoginModeFor, type TaskAccountState } from "../lib/task-account";
 import { beginAccountLogin, switchTaskSessionAccount, taskAccountOf } from "../store/app-store";
+import { confirmed } from "./confirm";
 
 export function signInForTask(state: TaskAccountState) {
   if (!state.hostId || !state.vendor) return;
@@ -10,15 +10,12 @@ export function signInForTask(state: TaskAccountState) {
   const mode = accountLoginModeFor(state.vendor, state.slot);
   if (mode === "replace") {
     const held = state.slot?.accounts?.[0];
-    void AlertDialog.show({
+    void confirmed({
       title: `替换 ${state.vendorLabel} 账号？`,
       description: `${state.hostName} 只能登录一个 ${state.vendorLabel} 账号，${held?.identity ?? held?.label ?? "现在的账号"} 会先退出。`,
-      actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "replace", label: "替换", role: "destructive" },
-      ],
-    }).then((answer) => {
-      if (answer.action === "replace") void beginAccountLogin({ ...target, mode: "replace" });
+      action: "替换",
+    }).then((sure) => {
+      if (sure) void beginAccountLogin({ ...target, mode: "replace" });
     });
     return;
   }

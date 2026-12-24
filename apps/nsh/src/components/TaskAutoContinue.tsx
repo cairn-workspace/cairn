@@ -16,7 +16,7 @@ export function TaskAutoContinue(props: { todo: CairnTodo }) {
     <If when={wait()}>
       {(held) => (
         <EventDivider testID="task-auto-continue">
-          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="shrink text-body text-muted-foreground" style={{ numberOfLines: 1 }}>
             {autoContinueSentence(held())}
           </Text>
           <DividerAction

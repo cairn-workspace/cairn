@@ -31,9 +31,9 @@ export function ReplyChips(props: {
             disabled={props.disabled}
             onPress={() => props.onPick(index())}
             style={{ borderCurve: "continuous" }}
-            class={`min-h-7 max-w-full flex-row items-center gap-1.5 rounded-[8px] px-2 py-1 ${CONTROL_FILL}`}
+            class={`min-h-7 max-w-full flex-row items-center gap-1.5 rounded-small px-2 py-1 ${CONTROL_FILL}`}
           >
-            <Text class="shrink text-[13px] text-foreground">{withLatinSpaces(reply())}</Text>
+            <Text class="shrink text-body text-foreground">{withLatinSpaces(reply())}</Text>
             <If when={index() === 0}>
               <View class="-mr-0.5 flex-row gap-0.5">
                 <KeyCap label="⌘" />

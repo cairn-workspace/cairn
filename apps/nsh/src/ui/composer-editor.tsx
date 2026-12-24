@@ -58,10 +58,10 @@ function MentionChip(props: { view: RichNodeViewProps; icon: MentionIcon }) {
     <View
       testID="composer-mention"
       style={{ borderCurve: "continuous" }}
-      class={`h-[20px] flex-row items-center gap-1 rounded-[6px] px-1.5 ${props.view.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
+      class={`h-[20px] flex-row items-center gap-1 rounded-small px-1.5 ${props.view.selected ? "bg-fill-deep" : "bg-fill-strong"}`}
     >
       <Icon name={props.icon(props.view.node.attrs as Mention)} size={12} tone="fg" />
-      <Text class="text-[13px] leading-[18px] text-foreground">{props.view.node.attrs.label}</Text>
+      <Text class="text-body leading-[18px] text-foreground">{props.view.node.attrs.label}</Text>
     </View>
   );
 }
@@ -174,10 +174,10 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       style={{ ...props.style, height: Math.min(MAX_TEXT_PX, Math.max(EDITOR_LINE_PX, contentHeight())) }}
       class={props.class}
       classes={{
-        content: "p-0 text-[14px] leading-[22px] text-foreground",
+        content: "p-0 text-read leading-[22px] text-foreground",
         placeholder: "text-muted-foreground/70",
-        orderedMarker: "text-[14px] leading-[22px] text-muted-foreground",
-        bulletMarker: "text-[14px] leading-[22px] text-muted-foreground",
+        orderedMarker: "text-read leading-[22px] text-muted-foreground",
+        bulletMarker: "text-read leading-[22px] text-muted-foreground",
         nodes: { paragraph: "my-0", orderedList: LIST_CLASS, bulletList: LIST_CLASS, listItem: "my-0" },
       }}
     />

@@ -42,7 +42,7 @@ function TaskRow(props: { todo: CairnTodo }) {
         onPress={() => openTask(t())}
         onContextMenu={(e) => openTaskMenu(t(), e)}
         style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
-        class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
+        class={`h-[55px] w-full flex-row items-start border-[0.5px] border-line pt-2 ${FILL.press}`}
       >
         <View class="h-[19px] shrink-0 justify-center">
           <If when={hasEngineMark(t().execution?.runtime)}>

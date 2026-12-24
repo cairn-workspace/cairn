@@ -27,7 +27,7 @@ export function CopyButton(props: {
       testID={props.testID}
       accessibilityLabel={copied() ? props.copiedLabel : props.label}
       onPress={() => void copy()}
-      class={`h-6 w-6 shrink-0 rounded-md items-center justify-center hover:bg-foreground/[0.055] active:bg-foreground/[0.14] focus-visible:opacity-100 ${
+      class={`h-6 w-6 shrink-0 rounded-md items-center justify-center hover:bg-fill active:bg-fill-press focus-visible:opacity-100 ${
         props.revealOnHover && !copied() ? "opacity-0 group-hover:opacity-100" : "opacity-100"
       } ${props.class ?? ""}`}
     >
@@ -50,7 +50,7 @@ export function MessageActions(props: {
   const time = () => (
     <Text
       testID={`${props.testID}-time`}
-      class="text-[13px] text-muted-foreground opacity-0 group-hover:opacity-100"
+      class="text-body text-muted-foreground opacity-0 group-hover:opacity-100"
       style={{ fontVariant: ["tabular-nums"] }}
     >
       {props.time}

@@ -212,13 +212,13 @@ function PairingSheet() {
     >
       <SheetCard>
         <SheetRow label="服务器地址">
-          <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+          <Text class="font-mono text-note text-foreground" style={{ userSelect: "text" }}>
             {hostConfig()?.url ?? ""}
           </Text>
           <CopyButton text={() => hostConfig()?.url ?? ""} label="复制地址" copiedLabel="已复制地址" />
         </SheetRow>
         <SheetRow label="配对码" hint={`${minutes()} 分钟内有效，只能用一次`}>
-          <Text testID="pairing-code" class="font-mono text-[14px] text-foreground" style={{ userSelect: "text" }}>
+          <Text testID="pairing-code" class="font-mono text-read text-foreground" style={{ userSelect: "text" }}>
             {pairingCode()?.code ?? ""}
           </Text>
           <CopyButton text={() => pairingCode()?.code ?? ""} label="复制配对码" copiedLabel="已复制配对码" />
@@ -301,7 +301,7 @@ function WechatSheet() {
               />
             )}
           </If>
-          <Text class="text-[12px] text-muted-foreground">
+          <Text class="text-note text-muted-foreground">
             {wechatLogin()?.expired ? "二维码已过期，请换一个" : "用手机微信扫码，确认后会自动连接"}
           </Text>
         </View>
@@ -349,7 +349,7 @@ function InstructionsSheet() {
           class={`h-[320px] font-mono ${SHEET_TEXTAREA}`}
         />
         <If when={(globalInstructions()?.conflicts ?? 0) > 0}>
-          <Text class="px-1 text-[12px] text-status-waiting">
+          <Text class="px-1 text-note text-status-waiting">
             有 {globalInstructions()?.conflicts} 台电脑上的内容和这里不同
           </Text>
         </If>

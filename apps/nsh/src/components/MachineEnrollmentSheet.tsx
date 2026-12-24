@@ -59,20 +59,20 @@ export function MachineEnrollmentSheet() {
       <If when={current()}>
         {(entry) => (
           <View class="gap-4">
-            <Text class="text-[13px] leading-[19px] text-muted-foreground">
+            <Text class="text-body leading-[19px] text-muted-foreground">
               请确认验证码与对方终端显示的一致。
             </Text>
 
             <SheetCard>
               <SheetRow label="电脑">
-                <Text class="text-[13px] font-medium text-foreground">
+                <Text class="text-body font-medium text-foreground">
                   {entry().name || "未命名的电脑"}
                 </Text>
               </SheetRow>
               <SheetRow label="验证码">
                 <Text
                   testID="machine-enrollment-code"
-                  class="font-mono text-[16px] font-semibold tracking-wider text-foreground"
+                  class="font-mono text-lead font-semibold tracking-wider text-foreground"
                   style={{ userSelect: "text" }}
                 >
                   {entry().code}

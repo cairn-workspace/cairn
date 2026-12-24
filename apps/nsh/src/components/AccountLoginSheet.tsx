@@ -14,6 +14,7 @@ import { CopyButton } from "../ui/copy-button";
 import { EngineMark, Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { SHEET_INPUT } from "../ui/fields";
+import { Tag } from "../ui/primitives";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 import { QuotaRow } from "./AccountParts";
 
@@ -29,7 +30,7 @@ const WAITING = {
 
 const OUTCOME = {
   added: "已添加",
-  "already-there": "重复登录：这台电脑上已经有这个账号，没有再加一份。要加别的账号，请先在网页里换一个账号登录。",
+  "already-there": "这台电脑上已经有这个账号。要加别的，先在网页里换一个账号。",
   "signed-in-again": "已重新登录",
 } as const;
 
@@ -91,7 +92,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
     >
       <SheetCard>
         <SheetRow label="保存在">
-          <Text class="text-[13px] text-muted-foreground">{login()?.hostName ?? ""}</Text>
+          <Text class="text-body text-muted-foreground">{login()?.hostName ?? ""}</Text>
         </SheetRow>
         <SheetRow label="备注名称" hint="可选，例如：工作号、个人号">
           <Input
@@ -113,7 +114,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             </If>
             <Text
               testID="account-login-line"
-              class={`min-w-0 flex-1 text-[13px] leading-[19px] ${
+              class={`min-w-0 flex-1 text-body leading-[19px] ${
                 failed() ? "text-status-error" : repeated() ? "text-status-waiting" : "text-foreground"
               }`}
             >
@@ -126,17 +127,15 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               return (
                 <View testID="account-login-outcome" class="gap-1.5">
                   <View class="flex-row items-center gap-1.5">
-                    <Text class="text-[13px] font-medium text-foreground">
+                    <Text class="text-body font-medium text-foreground">
                       {info()?.primary ?? "额度稍后会显示在账号列表里"}
                     </Text>
                     <If when={info()?.secondary}>
-                      {(sec) => <Text class="text-[12px] text-muted-foreground">{sec()}</Text>}
+                      {(sec) => <Text class="text-note text-muted-foreground">{sec()}</Text>}
                     </If>
                     <If when={result().account?.plan}>
                       {(plan) => (
-                        <Text class="rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
-                          {plan()}
-                        </Text>
+                        <Tag label={plan()} />
                       )}
                     </If>
                   </View>
@@ -150,7 +149,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
           <If when={status()?.userCode}>
             {(userCode) => (
               <View class="flex-row items-center gap-2">
-                <Text class="font-mono text-[18px] text-foreground" style={{ userSelect: "text" }}>
+                <Text class="font-mono text-title text-foreground" style={{ userSelect: "text" }}>
                   {userCode()}
                 </Text>
                 <CopyButton text={userCode} label="复制代码" copiedLabel="已复制代码" />
@@ -183,7 +182,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             {(url) => (
               <View class="flex-row items-center gap-1.5">
                 <Button testID="account-login-open" onPress={() => void openUrl(String(url()))} class="hover:opacity-70">
-                  <Text class="text-[12px] text-muted-foreground underline">再打开一次网页</Text>
+                  <Text class="text-note text-muted-foreground underline">再打开一次网页</Text>
                 </Button>
                 <CopyButton
                   testID="account-login-copy"

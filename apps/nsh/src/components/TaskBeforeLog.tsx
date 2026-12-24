@@ -34,10 +34,10 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
           <StateSign state={moving() ? "turning" : "still"} tone="muted" />
         </If>
         <If when={moving()}>
-          <ShimmerText class="text-[14px] leading-[20px] text-muted-foreground">{status()}</ShimmerText>
+          <ShimmerText class="text-read leading-[20px] text-muted-foreground">{status()}</ShimmerText>
         </If>
         <If when={!moving()}>
-          <Text class="text-[14px] leading-[20px] text-muted-foreground">{status()}</Text>
+          <Text class="text-read leading-[20px] text-muted-foreground">{status()}</Text>
         </If>
       </View>
       <If when={over() ? null : execution()?.modelId}>
@@ -48,7 +48,7 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
                 <EngineMark runtime={execution()?.runtime} size={15} />
               </If>
             </View>
-            <Text class="text-[13px] leading-[19px] text-muted-foreground">{catalogLabel(execution()?.provider ?? "", model())}</Text>
+            <Text class="text-body leading-[19px] text-muted-foreground">{catalogLabel(execution()?.provider ?? "", model())}</Text>
           </View>
         )}
       </If>
@@ -58,7 +58,7 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
             <View class="w-4 items-center">
               <MachineMark machine={on()} size={15} />
             </View>
-            <Text class="text-[13px] leading-[19px] text-muted-foreground">
+            <Text class="text-body leading-[19px] text-muted-foreground">
               {on().online ? deviceName(on()) : `${deviceName(on())}（离线）`}
             </Text>
           </View>

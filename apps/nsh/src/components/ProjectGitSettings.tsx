@@ -104,7 +104,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
             )}
           >
             <View class="p-3.5 gap-2.5">
-              <Text class="text-[13px] font-semibold text-foreground">修改 GitHub 仓库</Text>
+              <Text class="text-body font-semibold text-foreground">修改 GitHub 仓库</Text>
               <Input
                 testID={`git-repo-input-${props.project.id}`}
                 value={repoDraft()}
@@ -116,7 +116,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 class={`${SHEET_INPUT} font-mono`}
               />
               <If when={repoError()}>
-                <Text class="text-[11px] text-status-error">{repoError()}</Text>
+                <Text class="text-mini text-status-error">{repoError()}</Text>
               </If>
               <View class="flex-row justify-end gap-2">
                 <MacButton label="取消" onPress={() => repoOpen.set(false)} />
@@ -194,8 +194,8 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           >
             <View class="p-3.5 gap-2.5">
               <View class="gap-0.5">
-                <Text class="text-[13px] font-semibold text-foreground">合并说明</Text>
-                <Text class="text-[12px] text-muted-foreground">你说「合并」时，任务会照着这里做。</Text>
+                <Text class="text-body font-semibold text-foreground">合并说明</Text>
+                <Text class="text-note text-muted-foreground">你说「合并」时，任务会照着这里做。</Text>
               </View>
               <Input
                 testID={`git-ship-input-${props.project.id}`}

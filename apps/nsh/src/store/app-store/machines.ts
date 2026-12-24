@@ -366,7 +366,7 @@ export async function openMachineEnrollmentFromDeepLink(enrollId: string): Promi
   await refreshPendingMachineEnrollments();
   if (!pendingMachineEnrollments().some((entry) => entry.enrollId === enrollId)) {
     prioritizedEnrollmentId.set(null);
-    showToast("这个加入请求已过期，请在那台电脑上重新发起");
+    showToast("请求已过期，请在那台电脑上重新发起");
   }
 }
 

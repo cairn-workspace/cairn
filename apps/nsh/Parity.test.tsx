@@ -373,7 +373,7 @@ test("a login says what it is doing at every step and ends by showing the accoun
   expect(app.shows("spinner")).toBe(true);
   await app.waitFor("account-login-outcome");
   expect(app.shows("account-login-sheet")).toBe(true);
-  expect(app.texts().join(" ")).toContain("重复登录：");
+  expect(app.texts().join(" ")).toContain("这台电脑上已经有这个账号");
   expect(app.texts().join(" ")).toContain("one@x.dev");
   await app.press("account-login-sheet-confirm");
   await app.waitUntil(() => !app.shows("account-login-sheet"));

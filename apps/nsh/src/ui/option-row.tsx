@@ -89,11 +89,11 @@ export function SegmentButton(props: {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.sharedFill ? "h-8 rounded-row px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
-        class={`text-[13px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
+        class={`text-body ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
       >
         {props.label}
       </Text>

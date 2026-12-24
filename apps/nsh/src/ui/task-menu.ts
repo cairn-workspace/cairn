@@ -1,5 +1,4 @@
 import { Clipboard, type ContextMenuEvent, signal } from "nsh";
-import { AlertDialog } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { canMoveTodoProject } from "../../../../packages/shared/src/phase";
 import { moveTodo, renameTodo } from "../api/cairn-client";
@@ -11,6 +10,7 @@ import { childrenOf } from "../lib/work-trace";
 import { helperState } from "../components/WorkTrace";
 import { activeProjects, activeTaskTodo, groupedProjects, hostConfig, inspectTaskThreadHelper, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, taskThreadOf, todosForProject } from "../store/app-store";
 import { withHost } from "../store/app-store/state";
+import { confirmed } from "./confirm";
 import { taskAccountItem } from "./task-account-menu";
 
 export const renamingTask = signal<CairnTodo | null>(null);
@@ -42,15 +42,12 @@ export function stepTask(by: 1 | -1) {
 }
 
 async function confirmAndDelete(todo: CairnTodo) {
-  const res = await AlertDialog.show({
-    title: "删除任务",
-    description: `确定要永久删除「${todo.title}」吗？此操作无法撤销。`,
-    actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "delete", label: "删除", role: "destructive" },
-    ],
+  const sure = await confirmed({
+    title: `删除「${todo.title}」？`,
+    description: "删除后无法恢复。",
+    action: "删除",
   });
-  if (res.action === "delete") await runTodoAction(todo.id, "delete");
+  if (sure) await runTodoAction(todo.id, "delete");
 }
 
 export function copyThreadLink(view: ThreadLinkTarget) {

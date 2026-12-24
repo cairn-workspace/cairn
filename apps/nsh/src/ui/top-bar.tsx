@@ -83,10 +83,10 @@ export function BackButton(props: { testID: string; label: string; onPress: () =
       testID={props.testID}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-7 flex-row items-center gap-1 rounded-[8px] px-2 active:bg-foreground/[0.14] ${FILL.idle}`}
+      class={`h-7 flex-row items-center gap-1 rounded-small px-2 ${FILL.press}`}
     >
       <Icon name="back" size={16} tone="fg" />
-      <Text class="text-[13px] text-foreground">{props.label}</Text>
+      <Text class="text-body text-foreground">{props.label}</Text>
     </Button>
   );
 }
@@ -97,10 +97,10 @@ export function MenuActionRow(props: { testID: string; icon: string; label: stri
       testID={props.testID}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle} ${props.class ?? ""}`}
+      class={`h-8 flex-row items-center gap-2 rounded-row px-2.5 ${FILL.press} ${props.class ?? ""}`}
     >
       <Icon name={props.icon} size={16} tone="muted" />
-      <Text class="text-[13px] text-foreground">{props.label}</Text>
+      <Text class="text-body text-foreground">{props.label}</Text>
     </Button>
   );
 }

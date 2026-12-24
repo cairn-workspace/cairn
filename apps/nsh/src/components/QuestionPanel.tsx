@@ -129,14 +129,14 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <Icon name="help" size={16} tone="fg" />
         <Text
           testID="question-heading"
-          class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
+          class={`min-w-0 flex-1 text-body ${open() ? "text-muted-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
           {open() ? "需要你回答" : withLatinSpaces(prompt().question)}
         </Text>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label="上一个问题" disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
-          <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          <Text testID="question-step" class="text-note text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {`${props.session.step() + 1} / ${total()}`}
           </Text>
           <PagerButton testID="question-next" icon="chevron-right" label="下一个问题" disabled={props.session.step() === total() - 1} onPress={() => props.session.goTo(props.session.step() + 1)} />
@@ -144,7 +144,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Reveal open={open()}>
-        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[14px] leading-[23px] text-foreground">
+        <Text testID="question-text" class="px-2 pb-3 pt-2 text-read leading-[23px] text-foreground">
           {withLatinSpaces(prompt().question)}
         </Text>
         <Each of={prompt().options} key={(o) => o.label}>
@@ -155,12 +155,12 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               selected={prompt().multiSelect ? props.session.checked().includes(option().label) : props.session.highlighted() === index()}
               onPress={() => props.session.pick(index())}
               style={{ borderCurve: "continuous" }}
-              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${props.session.highlighted() === index() ? FILL.selected : FILL.idle}`}
+              class={`min-h-9 flex-row items-center gap-2.5 rounded-row px-2 py-1.5 active:bg-fill-press ${props.session.highlighted() === index() ? FILL.selected : FILL.idle}`}
             >
               <If when={prompt().multiSelect}>
                 <View
-                  class={`h-4 w-4 items-center justify-center rounded-[5px] ${
-                    props.session.checked().includes(option().label) ? "bg-primary" : "border border-foreground/[0.28]"
+                  class={`h-4 w-4 items-center justify-center rounded-mark ${
+                    props.session.checked().includes(option().label) ? "bg-primary" : "border border-line-strong"
                   }`}
                 >
                   <If when={props.session.checked().includes(option().label)}>
@@ -169,7 +169,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
                 </View>
               </If>
               <If when={!prompt().multiSelect}>
-                <Text class="w-2 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
+                <Text class="w-2 text-note text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
               </If>
               <Text class={`shrink-0 ${OPTION_ROW.label}`}>{withLatinSpaces(option().label)}</Text>
               <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 2 }}>
@@ -191,9 +191,9 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         testID="question-dismiss"
         onPress={props.session.dismiss}
         disabled={props.session.busy()}
-        class={`h-8 flex-row items-center gap-2 rounded-full pl-3 pr-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+        class={`h-8 flex-row items-center gap-2 rounded-full pl-3 pr-1.5 ${FILL.press}`}
       >
-        <Text class="text-[13px] text-foreground">不回答</Text>
+        <Text class="text-body text-foreground">不回答</Text>
         <KeyCap label="Esc" />
       </Button>
       <Button
@@ -202,7 +202,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         disabled={props.session.busy()}
         class={`h-8 flex-row items-center gap-2 rounded-full pl-3.5 pr-1.5 ${CONTROL_FILL}`}
       >
-        <Text class="text-[13px] font-medium text-foreground">{last() ? "回答" : "下一题"}</Text>
+        <Text class="text-body font-medium text-foreground">{last() ? "回答" : "下一题"}</Text>
         <If when={props.session.busy()}>
           <Spinner size={14} />
         </If>
@@ -235,7 +235,7 @@ function outcomeOf(card: QuestionCard, index: number): string {
 function QuestionLine(props: { question: string; outcome: string; answered: boolean }) {
   return (
     <View class="flex-row items-start gap-2">
-      <Text class="min-w-0 shrink text-[14px] leading-[23px] text-muted-foreground">{withLatinSpaces(props.question)}</Text>
+      <Text class="min-w-0 shrink text-read leading-[23px] text-muted-foreground">{withLatinSpaces(props.question)}</Text>
       <Outcome text={props.outcome} answered={props.answered} />
     </View>
   );
@@ -245,7 +245,7 @@ function Outcome(props: { text: string; answered: boolean }) {
   const arrive = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: SETTLE_MS, easing: "easeOut" } });
   return (
     <View class="max-w-[50%] shrink-0" style={{ opacity: arrive.opacity }}>
-      <Text class={`text-[14px] leading-[23px] ${props.answered ? "text-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
+      <Text class={`text-read leading-[23px] ${props.answered ? "text-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
     </View>
   );
 }

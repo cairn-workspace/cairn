@@ -24,15 +24,15 @@ function UpdatedNoticePill(props: { version: string; onOpen: () => void; onClose
     <View class="px-2 pt-3" style={motion.style}>
       <FloatingSurface preset="pill" testID="updated-notice" class="h-7 flex-row items-center gap-1 pl-1.5 pr-1">
         <CheckSeal size={14} color={colorScheme() === "dark" ? "#34d399" : "#006046"} />
-        <Text class="min-w-0 flex-1 pl-0.5 text-[12px] font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
+        <Text class="min-w-0 flex-1 pl-0.5 text-note font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
           {`已更新到 ${props.version}`}
         </Text>
-        <MacButton testID="updated-notice-open" label="更新内容" class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={props.onOpen} />
+        <MacButton testID="updated-notice-open" label="更新内容" class="h-[22px] rounded-full px-2.5 text-note" onPress={props.onOpen} />
         <Button
           testID="updated-notice-close"
           accessibilityLabel="关闭"
           onPress={props.onClose}
-          class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-foreground/[0.055] hover:opacity-70"
+          class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-fill hover:opacity-70"
         >
           <Icon name="close" size={12} tone="fg" />
         </Button>

@@ -1,10 +1,11 @@
 import { effect, linkedSignal, signal, Text, untracked, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import type { CairnMemory } from "../api/types";
 import { formatRelativeAge } from "../lib/format";
 import { memoryPreview } from "../lib/memory-preview";
 import { bootstrapData, loadMemories, memories, memoriesError, memoriesLoading, removeMemory, saveMemoryEdit } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
+import { confirmed } from "../ui/confirm";
 import { SHEET_TEXTAREA } from "../ui/fields";
 import { SkeletonRows } from "../ui/loading";
 import { OptionDetail, OptionHeading } from "../ui/option-row";
@@ -31,15 +32,12 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
   const askToRemove = async () => {
     const memory = editing();
     if (!memory) return;
-    const answer = await AlertDialog.show({
+    const sure = await confirmed({
       title: `删除「${nameOf(memory)}」？`,
       description: "以后的任务不再读到它，删除后无法恢复。",
-      actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "删除", role: "destructive" },
-      ],
+      action: "删除",
     });
-    if (answer.action === "delete") await run((held) => removeMemory(held.id));
+    if (sure) await run((held) => removeMemory(held.id));
   };
   return (
     <FormSheet
@@ -49,7 +47,7 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
       title={editing() ? nameOf(editing()!) : ""}
       named
       headerAccessory={
-        <Text class="text-[12px] text-muted-foreground">{editing() ? `更新于 ${formatRelativeAge(editing()!.updatedAt)}` : ""}</Text>
+        <Text class="text-note text-muted-foreground">{editing() ? `更新于 ${formatRelativeAge(editing()!.updatedAt)}` : ""}</Text>
       }
       confirm="保存"
       busy={busy()}
@@ -79,16 +77,16 @@ function MemoryRow(props: { memory: CairnMemory; onOpen: () => void }) {
       testID={`memory-row-${props.memory.id}`}
       onPress={props.onOpen}
       style={{ borderCurve: "continuous" }}
-      class={`gap-0.5 rounded-[10px] px-2 py-2 ${FILL.idle}`}
+      class={`gap-0.5 rounded-row px-2 py-2 ${FILL.idle}`}
     >
       <View class="flex-row items-center gap-2">
-        <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="min-w-0 flex-1 text-body text-foreground" style={{ numberOfLines: 1 }}>
           {nameOf(props.memory)}
         </Text>
         <OptionDetail text={formatRelativeAge(props.memory.updatedAt)} />
       </View>
       <If when={preview()}>
-        <Text class="text-[12px] text-muted-foreground leading-[17px]" style={{ numberOfLines: 1 }}>
+        <Text class="text-note text-muted-foreground leading-[17px]" style={{ numberOfLines: 1 }}>
           {preview()}
         </Text>
       </If>
@@ -110,7 +108,7 @@ export function ProjectMemories(props: { projectId: string }) {
     <SettingsGroup title="项目记忆" note={mine().length > 0 ? `${mine().length} 条` : undefined}>
       <View testID="project-memories" class="-mx-2 py-1.5">
         <If when={mine().length === 0}>
-          <Text class="px-2 py-1.5 text-[13px] text-muted-foreground">
+          <Text class="px-2 py-1.5 text-body text-muted-foreground">
             {memoriesError() ? "记忆没有加载出来" : memoriesLoading() ? "正在加载…" : "Cairn 在这个项目里记住的约定会出现在这里。"}
           </Text>
         </If>
@@ -122,9 +120,9 @@ export function ProjectMemories(props: { projectId: string }) {
             testID="project-memories-all"
             onPress={() => all.update((on) => !on)}
             style={{ borderCurve: "continuous" }}
-            class={`rounded-[10px] px-2 py-2 ${FILL.idle}`}
+            class={`rounded-row px-2 py-2 ${FILL.idle}`}
           >
-            <Text class="text-[13px] text-muted-foreground">{all() ? "收起" : `显示全部 ${mine().length} 条`}</Text>
+            <Text class="text-body text-muted-foreground">{all() ? "收起" : `显示全部 ${mine().length} 条`}</Text>
           </Button>
         </If>
       </View>

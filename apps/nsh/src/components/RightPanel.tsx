@@ -207,12 +207,12 @@ function TasksTab() {
                 onPress={() =>
                   foldedSections.update((prev) => ({ ...prev, [sec().id]: !prev[sec().id] }))
                 }
-                class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
+                class={`h-8 self-start flex-row items-center gap-2 rounded-row px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
-                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
-                  <Text class="text-[11px] text-muted-foreground">{sec().items.length}</Text>
+                <Text class="text-body text-muted-foreground">{sec().label}</Text>
+                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-fill-strong px-1.5">
+                  <Text class="text-mini text-muted-foreground">{sec().items.length}</Text>
                 </View>
               </Button>
               <If when={!isFolded()}>
@@ -273,9 +273,9 @@ function OutputsTab() {
               })),
             )
           }
-          class={`h-7 flex-row items-center gap-1 self-start rounded-[8px] px-2 ${FILL.idle}`}
+          class={`h-7 flex-row items-center gap-1 self-start rounded-small px-2 ${FILL.idle}`}
         >
-          <Text class="text-[13px] text-muted-foreground">{label()}</Text>
+          <Text class="text-body text-muted-foreground">{label()}</Text>
           <Icon name="chevron-down" size={16} tone="muted" />
         </NativePressButton>
       </If>
@@ -349,7 +349,7 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
             <If when={!switching()}>
               <StatusDot tone={s().interactive ? "running" : "neutral"} size={6} />
             </If>
-            <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
               {s().interactive ? "你在操作" : "仅查看"}
             </Text>
             <MacButton
@@ -376,8 +376,8 @@ function ComputersTab() {
         <EmptyState title="还没有连接电脑" detail="在设置的「电脑」里添加一台。" />
       </If>
       <If when={computersFailed()}>
-        <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground">桌面和浏览器没有加载出来</Text>
+        <View class="flex-row items-center gap-2 rounded-card bg-fill py-1.5 pl-3 pr-1.5">
+          <Text class="flex-1 text-note text-muted-foreground">桌面和浏览器没有加载出来</Text>
           <MacButton label="重试" onPress={() => void loadComputers()} />
         </View>
       </If>
@@ -386,10 +386,10 @@ function ComputersTab() {
           <View testID={`computer-machine-${m().id}`} class={`gap-0.5 ${m().online ? "" : "opacity-60"}`}>
             <View class="flex-row items-center gap-2.5 px-2 pb-1 pt-1.5">
               <MachineMark machine={m()} size={22} />
-              <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="shrink text-body font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                 {deviceName(m())}
               </Text>
-              <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {machineActivity(m())}
               </Text>
               <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
@@ -412,7 +412,7 @@ function ComputersTab() {
                     disabled={!surface().available}
                     onPress={open}
                     style={{ borderCurve: "continuous" }}
-                    class={`group h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 ${surface().available ? FILL.idle : ""}`}
+                    class={`group h-9 flex-row items-center gap-2.5 rounded-row px-2 ${surface().available ? FILL.idle : ""}`}
                   >
                     <View class="w-[17px] items-center">
                       <If when={busy()}>
@@ -422,12 +422,12 @@ function ComputersTab() {
                         <Icon name={surface().icon} size={16} tone="muted" />
                       </If>
                     </View>
-                    <Text class={`text-[13px] ${surface().available ? "text-foreground" : "text-muted-foreground"}`}>{surface().label}</Text>
-                    <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    <Text class={`text-body ${surface().available ? "text-foreground" : "text-muted-foreground"}`}>{surface().label}</Text>
+                    <Text class="flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                       {surface().detail}
                     </Text>
                     <If when={surface().available}>
-                      <Text class="text-[12px] text-muted-foreground opacity-0 group-hover:opacity-100">{busy() ? "正在打开…" : "打开"}</Text>
+                      <Text class="text-note text-muted-foreground opacity-0 group-hover:opacity-100">{busy() ? "正在打开…" : "打开"}</Text>
                     </If>
                   </Button>
                 );
@@ -526,12 +526,12 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       <If when={state() === "starting" && props.tab.machineId}>
         <View class="flex-row items-center gap-2" style={{ position: "absolute", top: 4, left: 16 }}>
           <Spinner size={13} />
-          <Text class="text-[12px] text-muted-foreground">正在连接 {props.tab.title}…</Text>
+          <Text class="text-note text-muted-foreground">正在连接 {props.tab.title}…</Text>
         </View>
       </If>
       <If when={state() === "ended"}>
-        <View testID="terminal-ended" class="mx-3 mb-3 flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.05] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+        <View testID="terminal-ended" class="mx-3 mb-3 flex-row items-center gap-2 rounded-card bg-fill py-1.5 pl-3 pr-1.5">
+          <Text class="flex-1 text-note text-muted-foreground" style={{ numberOfLines: 2 }}>
             {problem()}
           </Text>
           <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
@@ -589,7 +589,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           <If when={!hasEngineMark(taskRuntime())}>
             <Icon name={tabIconName(props.tab.kind)} size={16} tone="fg" />
           </If>
-          <Text class="text-[13px] font-medium text-foreground">{tabTitle()}</Text>
+          <Text class="text-body font-medium text-foreground">{tabTitle()}</Text>
         </View>
       }
       canDrop={(value) => {
@@ -623,7 +623,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         </If>
         <If when={!props.iconOnly}>
           <Text
-            class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
+            class={`min-w-0 shrink text-body font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
             style={{ numberOfLines: 1 }}
           >
             {tabTitle()}
@@ -636,13 +636,13 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           accessibilityLabel={`关闭 ${tabTitle()}`}
           onPress={() => closeRightTab(props.tab.id)}
           style={{ position: "absolute", left: 5, top: 5 }}
-          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
+          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-fill-strong active:bg-fill-press"
         >
           <Icon name="close" size={12} tone="muted" />
         </Button>
       </If>
       <If when={props.divider}>
-        <View class="h-3.5 w-px bg-foreground/[0.12]" style={{ position: "absolute", right: -1, top: 7, pointerEvents: "none" }} />
+        <View class="h-3.5 w-px bg-fill-strong" style={{ position: "absolute", right: -1, top: 7, pointerEvents: "none" }} />
       </If>
       <If when={dropEdge()}>
         {(edge) => (

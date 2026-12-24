@@ -23,7 +23,7 @@ export function TaskAccountLimitNotice(props: {
                   ? "task-account-limit-no-account"
                   : undefined
             }
-            class="shrink text-[13px] text-muted-foreground"
+            class="shrink text-body text-muted-foreground"
             style={{ numberOfLines: 1 }}
           >
             {st().switching

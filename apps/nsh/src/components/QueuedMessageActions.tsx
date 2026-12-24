@@ -18,9 +18,9 @@ export function QueuedMessageActions(props: { actions: QueuedActions }) {
       testID={testID}
       disabled={busy()}
       onPress={() => run(act)}
-      class={`h-6 justify-center rounded-[6px] px-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+      class={`h-6 justify-center rounded-small px-1.5 ${FILL.press}`}
     >
-      <Text class="text-[12px] text-muted-foreground">{label}</Text>
+      <Text class="text-note text-muted-foreground">{label}</Text>
     </Button>
   );
   return (

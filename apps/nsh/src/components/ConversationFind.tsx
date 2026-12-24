@@ -137,7 +137,7 @@ function FindButton(props: { testID: string; label: string; icon: string; disabl
       accessibilityLabel={props.label}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`h-6 w-6 items-center justify-center rounded-full ${props.disabled ? "opacity-40" : `${FILL.idle} active:bg-foreground/[0.14]`}`}
+      class={`h-6 w-6 items-center justify-center rounded-full ${props.disabled ? "opacity-40" : FILL.press}`}
     >
       <Icon name={props.icon} size={props.icon === "close" ? 12 : 16} tone="muted" />
     </Button>
@@ -183,9 +183,9 @@ function FindBar(props: { onClose: () => void }) {
         onChange={(e) => search(e.value)}
         onSubmit={() => stepFind(1)}
         submitBehavior="submit"
-        class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+        class="h-6 min-w-0 flex-1 text-body text-foreground"
       />
-      <Text testID="find-count" class="shrink-0 text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
+      <Text testID="find-count" class="shrink-0 text-note text-muted-foreground tabular-nums">{count()}</Text>
       <View class="shrink-0 flex-row items-center">
         <FindButton testID="find-previous" label="上一个" icon="chevron-up" disabled={hits().length === 0} onPress={() => stepFind(-1)} />
         <FindButton testID="find-next" label="下一个" icon="chevron-down" disabled={hits().length === 0} onPress={() => stepFind(1)} />
@@ -223,7 +223,7 @@ export function LatestButton(props: { testID: string; shown: boolean; bottom: nu
             testID={props.testID}
             accessibilityLabel="回到最新消息"
             onPress={props.onPress}
-            class="h-[34px] w-[34px] items-center justify-center rounded-full hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+            class="h-[34px] w-[34px] items-center justify-center rounded-full hover:bg-fill active:bg-fill-press"
           >
             <View style={{ transform: [{ rotate: "180deg" }] }}>
               <Icon name="arrow-up" size={16} tone="fg" />

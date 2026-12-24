@@ -60,18 +60,18 @@ function TaskThreadHelperTrace(props: { todoId: string }) {
           class="self-start flex-row gap-1 items-center pb-2"
         >
           <Icon name="chevron-left" size={16} tone="muted" />
-          <Text class="text-[14px] text-muted-foreground">
+          <Text class="text-read text-muted-foreground">
             {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
           </Text>
         </Button>
         <If when={h()?.error}>
-          <Text class="text-[14px] text-status-error">{h()?.error}</Text>
+          <Text class="text-read text-status-error">{h()?.error}</Text>
         </If>
         <If when={h()?.loading}>
           <SkeletonMessages label="正在读取助手会话" />
         </If>
         <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
-          <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
+          <Text class="text-read text-muted-foreground">暂无执行记录</Text>
         </If>
         <Each
           of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
@@ -116,7 +116,7 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
           <EventDivider testID="machine-handoff-divider">
             <Text
               testID="machine-handoff-title"
-              class="shrink text-[13px] text-muted-foreground"
+              class="shrink text-body text-muted-foreground"
               style={{ numberOfLines: 1 }}
             >
               原来的电脑「{deviceName(machine())}」已离线
@@ -144,7 +144,7 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
             </If>
           </EventDivider>
           <If when={thread().handoffTargets.length === 0}>
-            <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
+            <Text class="self-center max-w-[560px] text-center text-body leading-[18px] text-muted-foreground">
               {thread().handoffTargetsLoading
                 ? "正在查找可用的在线电脑…"
                 : "暂无其他可用的在线电脑"}
@@ -153,7 +153,7 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
           <If when={thread().handoffError || thread().handoffTargetsError}>
             <Text
               testID="machine-handoff-error"
-              class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-status-error"
+              class="self-center max-w-[560px] text-center text-body leading-[18px] text-status-error"
             >
               {thread().handoffError || thread().handoffTargetsError}
             </Text>
@@ -180,7 +180,7 @@ function TaskModel(props: { todo: CairnTodo; desk: ComposerDesk }) {
         <If
           when={props.todo.oarSessionId}
           else={
-            <Text class="min-w-0 shrink pr-1.5 text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="min-w-0 shrink pr-1.5 text-body text-muted-foreground" style={{ numberOfLines: 1 }}>
               {current().label}
             </Text>
           }

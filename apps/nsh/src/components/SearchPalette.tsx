@@ -49,7 +49,7 @@ import { openModelPicker, toggleVoiceInput } from "./ComposerDesk";
 import { copyConversation, copyLatestReply } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
 import { KeyCap } from "../ui/key-cap";
-import { StatusDot } from "../ui/primitives";
+import { StatusDot, Tag } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
@@ -177,11 +177,7 @@ function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: s
           </If>
           <If when={props.item?.model}>
             {(model) => (
-              <View class="rounded-[5px] bg-foreground/[0.06] px-1.5 py-[1px]" style={{ borderCurve: "continuous" }}>
-                <Text class="text-[11px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {catalogLabel("", model())}
-                </Text>
-              </View>
+              <Tag label={catalogLabel("", model())} />
             )}
           </If>
         </View>
@@ -288,10 +284,10 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       separator={!query().trim()}
       separatorClass={OPTION_ROW.divider}
       searchBarClass="flex-row flex-wrap items-center"
-      searchClass="h-10 basis-full border-b-[0.5px] border-foreground/[0.08] px-4 text-[14px] text-foreground"
+      searchClass="h-10 basis-full border-b-[0.5px] border-line px-4 text-read text-foreground"
       listClass="p-2"
       listStyle={{ maxHeight: listHeight() }}
-      itemClass={`${OPTION_ROW.shape} focus:bg-foreground/[0.1]`}
+      itemClass={`${OPTION_ROW.shape} focus:bg-fill-strong`}
       itemStyle={{ borderCurve: "continuous" }}
       renderGroup={(g) => (
         <If when={!isActionGroup(g.heading)}>
@@ -305,7 +301,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           trailing={<SearchTrailing item={itemOf(entry.id)} shortcutLabel={entry.shortcutLabel} />}
         />
       )}
-      empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">{nothing()}</Text>}
+      empty={<Text class="py-8 text-center text-body text-muted-foreground">{nothing()}</Text>}
       searchSuffix={
         <If when={!tabsOnly()}>
           <View testID="search-palette-scopes" class="basis-full flex-row items-center gap-0.5 px-2 pt-2">

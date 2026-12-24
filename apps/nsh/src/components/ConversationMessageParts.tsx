@@ -226,7 +226,7 @@ export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: Readonl
 
       <If when={it().kind === "error"}>
         <EventDivider testID="oar-error-divider">
-          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+          <Text class="shrink text-body text-muted-foreground" style={{ numberOfLines: 2 }}>
             {it().text}
           </Text>
         </EventDivider>
@@ -326,7 +326,7 @@ export function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
   return (
     <EventDivider testID={`model-switch-${props.mark.id}`}>
       <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
-      <Text class="text-[14px] text-muted-foreground">已切换到 {props.mark.label}</Text>
+      <Text class="text-read text-muted-foreground">已切换到 {props.mark.label}</Text>
     </EventDivider>
   );
 }
@@ -341,7 +341,7 @@ export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; 
       {(v) => (
         <View class="w-full gap-1">
           <EventDivider testID="turn-failure">
-            <Text class="shrink text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
               {v().title}
             </Text>
             <If when={props.latest}>
@@ -357,7 +357,7 @@ export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; 
             </If>
           </EventDivider>
           <If when={v().why}>
-            <Text class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground">
+            <Text class="self-center max-w-[560px] text-center text-note leading-[18px] text-muted-foreground">
               {v().why}
             </Text>
           </If>
@@ -372,7 +372,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
   return (
     <View testID="chief-runner-offline" class="w-full gap-1">
       <EventDivider testID="chief-runner-offline-divider">
-        <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="shrink text-body text-muted-foreground" style={{ numberOfLines: 1 }}>
           {n().backAt !== null ? phrase`${n().machineName} 已恢复在线` : phrase`${n().machineName} 已离线`}
         </Text>
         <If when={n().todos.length > 0}>
@@ -390,7 +390,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
           </Each>
         </If>
       </EventDivider>
-      <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
+      <Text class="self-center max-w-[560px] text-center text-body leading-[18px] text-muted-foreground">
         {n().backAt !== null
           ? "已触发待恢复任务的续连检查。"
           : n().lastSeenAt > 0

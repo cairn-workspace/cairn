@@ -77,7 +77,7 @@ export function LoadingLine(props: { label: string; testID?: string }) {
   return (
     <View testID={props.testID} role="status" class="flex-row items-center gap-2 py-1">
       <Spinner />
-      <Text class="text-[13px] text-muted-foreground">{props.label}</Text>
+      <Text class="text-body text-muted-foreground">{props.label}</Text>
     </View>
   );
 }
@@ -85,7 +85,7 @@ export function LoadingLine(props: { label: string; testID?: string }) {
 export function Skeleton(props: { width: number | `${number}%`; height: number; radius?: number }) {
   return (
     <View
-      class="bg-foreground/[0.07]"
+      class="bg-fill-strong"
       style={{
         width: props.width,
         height: props.height,

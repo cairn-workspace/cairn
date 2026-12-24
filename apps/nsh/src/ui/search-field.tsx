@@ -36,7 +36,7 @@ export function SearchField(props: {
         onChange={(e) => props.onChange(e.value)}
         onSubmit={props.onSubmit}
         submitBehavior={props.submitBehavior}
-        class="flex-1 h-6 text-[13px] text-foreground"
+        class="flex-1 h-6 text-body text-foreground"
       />
       <If when={props.value.length > 0}>
         <Button
@@ -55,17 +55,17 @@ export function SearchField(props: {
 export function EmptyState(props: { title: string; detail?: string; action?: { label: string; onPress: () => void } }) {
   return (
     <View class="flex-1 items-center justify-center gap-1 px-6 py-12">
-      <Text class="text-center text-[13px] text-foreground">{props.title}</Text>
+      <Text class="text-center text-body text-foreground">{props.title}</Text>
       <If when={props.detail}>
-        <Text class="text-center text-[12px] text-muted-foreground">{props.detail}</Text>
+        <Text class="text-center text-note text-muted-foreground">{props.detail}</Text>
       </If>
       <If when={props.action}>
         {(action) => (
           <Button
             onPress={() => action().onPress()}
-            class="mt-2 h-7 items-center justify-center rounded-full bg-foreground/[0.07] px-3 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
+            class="mt-2 h-7 items-center justify-center rounded-full bg-fill-strong px-3 hover:bg-fill-press active:bg-fill-deep"
           >
-            <Text class="text-[12px] font-medium text-foreground">{action().label}</Text>
+            <Text class="text-note font-medium text-foreground">{action().label}</Text>
           </Button>
         )}
       </If>

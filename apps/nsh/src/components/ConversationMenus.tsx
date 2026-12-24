@@ -139,7 +139,7 @@ export function ComposerPlusMenu(props: { desk: ComposerDesk; popupWidth: number
         <ArrowKeys onMove={move} />
         <View class="p-2">
           <If when={actions().length === 0}>
-            <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">没有匹配的操作</Text>
+            <Text class="px-3 py-4 text-body text-muted-foreground">没有匹配的操作</Text>
           </If>
           <Each of={actions()} key={(a) => a.id}>
             {(a, index) => (
@@ -159,7 +159,7 @@ export function ComposerPlusMenu(props: { desk: ComposerDesk; popupWidth: number
             )}
           </Each>
         </View>
-        <View class="border-t-[0.5px] border-foreground/[0.08]">
+        <View class="border-t-[0.5px] border-line">
           <SearchField
             bare
             testID={id("plus-search")}
@@ -208,9 +208,9 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
             : false,
         ]);
       }}
-      class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`}
+      class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-fill active:bg-fill-press transition-colors duration-100 ${dimmedBehind()}`}
     >
-      <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 shrink text-lead font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
       </Text>
       <Icon name="chevron-down" size={16} tone="muted" />

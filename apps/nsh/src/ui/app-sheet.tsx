@@ -119,7 +119,7 @@ export function AppSheet(props: {
       }}
       backdropClass="bg-black/20"
       style={{ ...DRAWN_FRAME, width: width() }}
-      class="my-auto self-center border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover"
+      class="my-auto self-center border-[0.5px] border-line bg-background p-5 dark:border-line-strong dark:bg-popover"
     >
       {props.children}
     </Dialog>

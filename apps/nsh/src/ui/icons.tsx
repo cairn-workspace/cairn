@@ -310,7 +310,7 @@ export function AppBrandTile(props: {
 
   return (
     <View
-      class="rounded-[8px] border-[0.5px] border-hairline bg-background items-center justify-center shrink-0 overflow-hidden"
+      class="rounded-small border-[0.5px] border-hairline bg-background items-center justify-center shrink-0 overflow-hidden"
       style={{ width: box(), height: box(), borderCurve: "continuous" }}
     >
       <If when={registryEntry()}>
@@ -332,7 +332,7 @@ export function AppBrandTile(props: {
         />
       </If>
       <If when={!registryEntry() && !canUseRemoteLogo()}>
-        <Text class="text-[11px] font-semibold text-muted-foreground">
+        <Text class="text-mini font-semibold text-muted-foreground">
           {monogramOf(props.name ?? props.slug)}
         </Text>
       </If>

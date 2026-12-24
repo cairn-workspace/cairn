@@ -1,9 +1,10 @@
 import { cleanup, colorScheme, signal, Text, View } from "nsh";
-import { AlertDialog, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { WebProvider, WebSearchProviderStatus } from "../api/web-search";
 import { showToast } from "../lib/toast";
 import { chosenRoute, routeChoices, routeLine, searchOrder } from "../lib/web-search";
 import { checkSearchEngine, loadWebSearch, saveWebSearch, webSearch, webSearchError } from "../store/web-search";
+import { confirmed } from "../ui/confirm";
 import { ConnectionTest } from "../ui/connection-test";
 import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
@@ -36,7 +37,7 @@ function EngineIconBadge(props: { id: string }) {
   return (
     <View
       style={{ borderCurve: "continuous" }}
-      class="h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border-[0.5px] border-hairline bg-background"
+      class="h-7 w-7 shrink-0 items-center justify-center rounded-small border-[0.5px] border-hairline bg-background"
     >
       <Mark src={src()} style={{ width: 17, height: 17 }} />
     </View>
@@ -79,15 +80,12 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
   };
   const save = () => store({ engines: { [engine.provider]: { enabled: engine.configured ? enabled() : true, ...typed() } } }, `已保存 ${engine.label}`);
   const remove = async () => {
-    const answer = await AlertDialog.show({
+    const sure = await confirmed({
       title: `移除 ${engine.label}？`,
-      description: engine.hasApiKey ? "保存的密钥会从服务器删除，要再用时需要重新填写。" : "保存的地址会从服务器删除，要再用时需要重新填写。",
-      actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "remove", label: "移除", role: "destructive" },
-      ],
+      description: engine.hasApiKey ? "服务器会删掉这个密钥，再用时要重填。" : "服务器会删掉这个地址，再用时要重填。",
+      action: "移除",
     });
-    if (answer.action !== "remove") return;
+    if (!sure) return;
     await store(
       {
         ...(webSearch()?.primaryProvider === engine.provider ? { primaryProvider: null } : {}),
@@ -203,7 +201,7 @@ export function WebSearchSection() {
                     <View class="flex-row items-center gap-2.5">
                       <View class="flex-row items-center gap-1.5">
                         <StatusDot tone={engineStanding(engine()).on ? "running" : "neutral"} size={6} />
-                        <Text class="text-[12px] text-muted-foreground">{engineStanding(engine()).label}</Text>
+                        <Text class="text-note text-muted-foreground">{engineStanding(engine()).label}</Text>
                       </View>
                       <MacButton
                         testID={`web-search-config-${engine().provider}`}

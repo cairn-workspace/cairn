@@ -119,9 +119,9 @@ test('buttons have one skin', () => {
 });
 
 const HOVER_FILLS = new Set([
-  'foreground/[0.055]',
-  'foreground/[0.085]',
-  'foreground/[0.12]',
+  'fill',
+  'fill-strong',
+  'fill-press',
   'foreground/80',
   'primary/90',
   'white/[0.2]',
@@ -139,6 +139,28 @@ test('rows and plain buttons light up with one hover fill', () => {
       .map(([, fill]) => `${relative(APP, path)} ${fill}`),
   );
   assert.deepEqual(other, []);
+});
+
+const BY_HAND = [
+  ['text size', /(?<![\w-])text-\[[\d.]+px\]/],
+  ['corner', /(?<![\w-])rounded(?:-[a-z]+)?-\[(?:[4-9]|\d{2,})(?:\.\d+)?px\]/],
+  ['grey fill or line', /(?<![\w-])(?:bg|border)-foreground\/\[/],
+  ['confirmation', /\{ id: "cancel", label: "取消", role: "cancel" \}/],
+];
+
+function byHand(source) {
+  return BY_HAND.filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
+}
+
+test('text sizes, corners, grey fills and confirmations have one named source', () => {
+  const found = sources(APP)
+    .map((path) => [relative(APP, path), byHand(readFileSync(path, 'utf8'))])
+    .filter(([path, names]) => path !== 'src/ui/confirm.ts' && names.length > 0);
+  assert.deepEqual(found, []);
+  assert.deepEqual(byHand('class="text-[12.5px]"'), ['text size']);
+  assert.deepEqual(byHand('class="rounded-tl-[6px]"'), ['corner']);
+  assert.deepEqual(byHand('class="hover:bg-foreground/[0.055]"'), ['grey fill or line']);
+  assert.deepEqual(byHand('class="text-body rounded-row bg-fill border-line rounded-[2px]"'), []);
 });
 
 test('dialogs, switches and spinners come from the shared native controls', () => {

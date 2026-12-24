@@ -28,7 +28,7 @@ function SendButton(props: { testID: string; enabled: boolean; busy: boolean; on
       disabled={props.busy}
       onPress={props.onPress}
       class={`h-7 w-7 rounded-full items-center justify-center shrink-0 ${
-        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
+        props.enabled ? "bg-primary active:bg-primary/75" : "bg-fill-strong"
       }`}
     >
       <View class={props.enabled ? "" : "opacity-60"}>
@@ -58,17 +58,17 @@ function QuoteChip(props: { desk: ComposerDesk }) {
         <View
           testID={`${props.desk.prefix}composer-quote`}
           style={{ borderCurve: "continuous" }}
-          class="mb-1 self-start max-w-full flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
+          class="mb-1 self-start max-w-full flex-row items-center gap-1.5 rounded-card bg-fill py-1 pl-2.5 pr-1"
         >
           <Icon name="quote" size={16} tone="muted" />
-          <Text class="min-w-0 shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="min-w-0 shrink text-body text-muted-foreground" style={{ numberOfLines: 1 }}>
             {quote().text}
           </Text>
           <Button
             testID={`${props.desk.prefix}composer-quote-clear`}
             accessibilityLabel="取消引用"
             onPress={() => props.desk.quote.set(null)}
-            class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+            class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
           >
             <Icon name="close" size={12} tone="muted" />
           </Button>
@@ -238,7 +238,7 @@ export function SelectionComment(props: { desk: ComposerDesk; area: { left: numb
               placeholder="针对这段话提问"
               submitBehavior="submit"
               onSubmit={() => void send()}
-              class="min-w-0 flex-1 text-[15px] text-foreground"
+              class="min-w-0 flex-1 text-lead text-foreground"
             />
             <SendButton
               testID={`${desk.prefix}selection-comment-send`}

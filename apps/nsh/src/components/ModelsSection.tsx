@@ -42,7 +42,7 @@ import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
-import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
@@ -139,7 +139,7 @@ function DefaultModel() {
     } catch (err) {
       const moved = isConflict(err);
       if (moved) await refreshBootstrapQuiet();
-      showToast(moved ? "别处刚改过默认模型，已显示最新的，请再选一次" : "默认模型没有保存，请检查连接后再试");
+      showToast(moved ? "默认模型刚在别处改过，请再选一次" : "默认模型没有保存，请检查连接后再试");
     } finally {
       pending.set(null);
     }
@@ -218,9 +218,9 @@ function AccountRow(props: {
       indicatorInset={4}
       testID={`account-${props.host.id}-${props.account.id}`}
       preview={
-        <View class={`h-8 flex-row items-center gap-2 rounded-[8px] bg-card px-2.5 ${ELEVATION.floating}`}>
+        <View class={`h-8 flex-row items-center gap-2 rounded-small bg-card px-2.5 ${ELEVATION.floating}`}>
           <SourceMark provider={props.vendor} size={14} />
-          <Text class="text-[13px] text-foreground">{info().primary}</Text>
+          <Text class="text-body text-foreground">{info().primary}</Text>
         </View>
       }
       onReorder={props.onReorder}
@@ -229,35 +229,28 @@ function AccountRow(props: {
       <View class="min-h-[30px] flex-row items-center gap-2">
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5 min-w-0">
-            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink text-body text-foreground" style={{ numberOfLines: 1 }}>
               {info().primary}
             </Text>
             <If when={info().secondary}>
               {(sec) => (
-                <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="shrink text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {sec()}
                 </Text>
               )}
             </If>
             <If when={props.account.hostLogin}>
-              <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
-                原有登录
-              </Text>
+              <Tag label="原有登录" />
             </If>
             <If when={props.account.plan}>
               {(plan) => (
-                <Text
-                  testID={`account-plan-${props.account.id}`}
-                  class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-foreground/80"
-                >
-                  {plan()}
-                </Text>
+                <Tag testID={`account-plan-${props.account.id}`} label={plan()} />
               )}
             </If>
           </View>
           <If when={trouble() || (!info().supportsQuota && quotas().length === 0)}>
             <Text
-              class={`text-[11px] ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
+              class={`text-mini ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
               style={{ numberOfLines: 1 }}
             >
               {trouble() ?? "不支持额度查询"}
@@ -265,7 +258,7 @@ function AccountRow(props: {
           </If>
         </View>
         <If when={props.current}>
-          <Text class="px-2 text-[12px] text-muted-foreground">使用中</Text>
+          <Text class="px-2 text-note text-muted-foreground">使用中</Text>
         </If>
         <If when={!props.current}>
           <MacButton
@@ -328,7 +321,7 @@ function AutomaticSwitching() {
       <SettingsGroup>
         <SettingsRow
           label="额度用完自动切换"
-          description="某个账号额度用完时，等当前这一轮结束，再换到同一台电脑上同一服务商的下一个账号。"
+          description="一个账号用完后，做完这一轮就换同一台电脑上的下一个。"
         >
           <ToggleSwitch
             testID="auto-switch-toggle"
@@ -363,7 +356,7 @@ function AutomaticSwitching() {
           </>
         }
       >
-        <Text class="text-[13px] leading-[20px] text-muted-foreground">
+        <Text class="text-body leading-[20px] text-muted-foreground">
           某个账号额度用完时，Cairn 在同一台电脑上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。
         </Text>
       </FormSheet>
@@ -377,7 +370,7 @@ function VendorAccounts(props: { vendor: string }) {
   return (
     <View testID="vendor-accounts" class="gap-1">
       <View class="h-7 flex-row items-center justify-between">
-        <Text class="text-[12px] font-medium text-muted-foreground">账号</Text>
+        <Text class="text-note font-medium text-muted-foreground">账号</Text>
         <If when={offers().length > 0}>
           <MacButton testID="account-add" label="添加账号…" menu={offers} />
         </If>
@@ -390,12 +383,12 @@ function VendorAccounts(props: { vendor: string }) {
           <View class="pt-1">
             <View class="h-6 flex-row items-center gap-1.5">
               <MachineMark machine={h().host} size={20} />
-              <Text class="text-[12px] font-medium text-foreground">{hostTitle(h().host)}</Text>
+              <Text class="text-note font-medium text-foreground">{hostTitle(h().host)}</Text>
               <If when={!h().host.online}>
-                <Text class="text-[11px] text-muted-foreground">离线</Text>
+                <Text class="text-mini text-muted-foreground">离线</Text>
               </If>
               <If when={h().host.id === SERVER_HOST_ID}>
-                <Text class="text-[11px] text-muted-foreground">只给主对话用</Text>
+                <Text class="text-mini text-muted-foreground">只给主对话用</Text>
               </If>
             </View>
             <View class="pl-[26px]">
@@ -418,7 +411,7 @@ function VendorAccounts(props: { vendor: string }) {
               <If when={h().slot.accounts.length === 0 ? h().slot.detected : null}>
                 {(found) => (
                   <View class="min-h-[38px] flex-row items-center gap-2">
-                    <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                    <Text class="min-w-0 flex-1 text-body text-foreground" style={{ numberOfLines: 1 }}>
                       {found().identity ?? "这台电脑上已有登录"}
                     </Text>
                     <MacButton
@@ -452,9 +445,9 @@ function SourceRow(props: {
       disabled={!props.canReorder}
       indicatorInset={6}
       preview={
-        <View class={`h-8 flex-row items-center gap-2 rounded-[8px] bg-card px-2.5 ${ELEVATION.floating}`}>
+        <View class={`h-8 flex-row items-center gap-2 rounded-small bg-card px-2.5 ${ELEVATION.floating}`}>
           <SourceMark provider={props.source.key} size={15} />
-          <Text class="text-[13px] text-foreground">{props.source.label}</Text>
+          <Text class="text-body text-foreground">{props.source.label}</Text>
         </View>
       }
       onReorder={props.onReorder}
@@ -465,12 +458,12 @@ function SourceRow(props: {
         onPressDown={props.onPick}
         onPress={props.onPick}
         style={{ borderCurve: "continuous" }}
-        class={`h-8 w-full flex-row items-center gap-2 rounded-[8px] px-2.5 ${
-          props.active ? FILL.selected : "hover:bg-foreground/[0.055]"
+        class={`h-8 w-full flex-row items-center gap-2 rounded-small px-2.5 ${
+          props.active ? FILL.selected : "hover:bg-fill"
         }`}
       >
         <SourceMark provider={props.source.key} size={15} />
-        <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="min-w-0 flex-1 text-body text-foreground" style={{ numberOfLines: 1 }}>
           {props.source.label}
         </Text>
       </Button>
@@ -498,11 +491,11 @@ function ModelLine(props: {
   return (
     <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
-      <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+      <Text class="min-w-0 flex-1 text-body text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
         {props.model.label}
       </Text>
       <If when={props.model.runnable === false}>
-        <Text class="shrink-0 text-[11px] text-muted-foreground">不可用</Text>
+        <Text class="shrink-0 text-mini text-muted-foreground">不可用</Text>
       </If>
       <If when={props.model.runnable !== false}>
         <Button
@@ -510,8 +503,8 @@ function ModelLine(props: {
           accessibilityLabel={favorited() ? `取消收藏 ${props.model.label}` : `收藏 ${props.model.label}`}
           disabled={togglingFavorite()}
           onPress={() => void onToggleFavorite()}
-          class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-foreground/[0.12] ${
-            favorited() ? "bg-foreground/[0.06]" : "opacity-0 group-hover:opacity-100"
+          class={`h-6 w-6 shrink-0 items-center justify-center rounded-small hover:bg-fill-strong ${
+            favorited() ? "bg-fill" : "opacity-0 group-hover:opacity-100"
           }`}
         >
           <Icon name="star" size={16} tone={favorited() ? "fg" : "muted"} />
@@ -545,12 +538,12 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
   return (
     <View class="gap-0.5">
       <View class="min-h-7 flex-row items-center gap-2">
-        <Text class="text-[12px] font-medium text-muted-foreground">
+        <Text class="text-note font-medium text-muted-foreground">
           {props.titled ? props.offer.label : "模型"} · {props.offer.models.length}
         </Text>
         <If when={endpoint()?.baseUrl}>
           {(url) => (
-            <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="min-w-0 flex-1 text-mini text-muted-foreground" style={{ numberOfLines: 1 }}>
               {url()}
             </Text>
           )}
@@ -634,10 +627,10 @@ export function ModelsSection() {
       <DefaultModel />
       <ProjectModelOverrides />
       <View class="gap-1.5">
-        <Text class="px-3.5 text-[13px] font-medium text-foreground">账号与模型</Text>
+        <Text class="px-3.5 text-body font-medium text-foreground">账号与模型</Text>
         <View
           testID="models-split-card"
-          class="flex-row overflow-hidden rounded-[16px] bg-card"
+          class="flex-row overflow-hidden rounded-card bg-card"
           style={{ height: 460, borderCurve: "continuous" }}
         >
           <View class="w-[188px] shrink-0 border-r-[0.5px] border-hairline p-2 gap-1.5">
@@ -666,10 +659,10 @@ export function ModelsSection() {
               testID="provider-add"
               onPress={() => adding.set(true)}
               style={{ borderCurve: "continuous" }}
-              class="h-8 shrink-0 flex-row items-center gap-2 rounded-[8px] border-t-[0.5px] border-hairline/70 px-2.5 pt-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+              class="h-8 shrink-0 flex-row items-center gap-2 rounded-small border-t-[0.5px] border-hairline/70 px-2.5 pt-1 hover:bg-fill active:bg-fill-press"
             >
               <Icon name="plus" size={16} tone="muted" />
-              <Text class="text-[13px] text-foreground">添加服务商…</Text>
+              <Text class="text-body text-foreground">添加服务商…</Text>
             </Button>
           </View>
           <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="gap-3 p-3.5">

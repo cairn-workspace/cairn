@@ -20,9 +20,9 @@ export function InlineError(props: {
     >
       <Icon name="info" size={16} tone="error" />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[12.5px] leading-[18px] text-status-error">{props.message}</Text>
+        <Text class="text-note leading-[18px] text-status-error">{props.message}</Text>
         <If when={Boolean(props.detail)}>
-          <Text class="text-[12px] leading-[16px] text-status-error/85">{props.detail}</Text>
+          <Text class="text-note leading-[16px] text-status-error/85">{props.detail}</Text>
         </If>
       </View>
       <If when={Boolean(props.onRetry)}>
@@ -45,7 +45,7 @@ export function EmptyLine(props: {
   return (
     <Text
       testID={props.testID}
-      class={`py-1.5 text-[12px] text-muted-foreground ${props.align === "center" ? "text-center" : ""} ${props.class ?? ""}`.trim()}
+      class={`py-1.5 text-note text-muted-foreground ${props.align === "center" ? "text-center" : ""} ${props.class ?? ""}`.trim()}
     >
       {props.text}
     </Text>

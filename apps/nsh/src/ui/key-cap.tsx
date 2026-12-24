@@ -16,7 +16,7 @@ export function KeyGlyph(props: { label: string; tone?: "muted" | "primary-fg" }
     <If
       when={KEY_ICONS[props.label]}
       else={
-        <Text class={`text-[11px] ${props.tone === "primary-fg" ? "text-primary-foreground" : "text-muted-foreground"}`}>
+        <Text class={`text-mini ${props.tone === "primary-fg" ? "text-primary-foreground" : "text-muted-foreground"}`}>
           {KEY_NAMES[props.label] ?? props.label}
         </Text>
       }
@@ -30,7 +30,7 @@ export function KeyCap(props: { label: string }) {
   return (
     <View
       style={{ borderCurve: "continuous" }}
-      class="h-5 min-w-5 shrink-0 items-center justify-center rounded-[6px] border border-foreground/20 px-1"
+      class="h-5 min-w-5 shrink-0 items-center justify-center rounded-small border border-line-strong px-1"
     >
       <KeyGlyph label={props.label} />
     </View>
