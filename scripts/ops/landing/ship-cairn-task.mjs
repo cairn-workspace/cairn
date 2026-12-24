@@ -154,33 +154,11 @@ function ensureRebasedOntoBase(worktreeDir, baseRef) {
   return true;
 }
 
-function resolveScriptPath(envVar, worktreeRelative, opsFallback) {
-  if (process.env[envVar]) {
-    return process.env[envVar];
-  }
-  if (fs.existsSync(worktreeRelative)) {
-    return worktreeRelative;
-  }
-  return opsFallback;
-}
-
 function buildIntegrateEnv(evidenceDir, worktreeDir) {
-  const heavyScript = resolveScriptPath(
-    'CAIRN_HEAVY_SCRIPT',
-    path.join(worktreeDir, 'scripts', 'ops', 'landing', 'heavy.sh'),
-    path.join(OPS_DIR, 'heavy.sh'),
-  );
-  const e2eScript = resolveScriptPath(
-    'CAIRN_E2E_SCRIPT',
-    path.join(worktreeDir, 'scripts', 'testing', 'e2e-affected.mjs'),
-    path.join(OPS_DIR, '..', '..', 'testing', 'e2e-affected.mjs'),
-  );
   const env = {
     ...process.env,
     CAIRN_INTEGRATE_WORKTREE: EXPLICIT_INT_WT || worktreeDir,
     CAIRN_EVIDENCE_DIR: evidenceDir,
-    CAIRN_HEAVY_SCRIPT: heavyScript,
-    CAIRN_E2E_SCRIPT: e2eScript,
   };
 
   for (const key of [
