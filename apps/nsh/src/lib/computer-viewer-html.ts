@@ -123,7 +123,7 @@ ${DESKTOP_SCREEN_SCRIPT}
     actsWs.binaryType = "arraybuffer";
     actsWs.onmessage = (ev) => {
       pending += lines.decode(ev.data, { stream: true });
-      const whole = pending.split("\n");
+      const whole = pending.split("\\n");
       pending = whole.pop();
       for (const line of whole) tell({ type: "act", ...JSON.parse(line) });
     };

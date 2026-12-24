@@ -201,6 +201,11 @@ export const FEATURES: readonly Feature[] = [
     use: "Live desktops and browsers of each computer; opening one shows its screen in a tab.", code: ["src/components/RightPanel.tsx", "src/lib/machine-surfaces.ts"],
   },
   {
+    id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"],
+    use: "The picture is live and shows where Cairn acts. The switch at the foot, or pressing the picture, hands the mouse and keyboard to the user and back.",
+    code: ["src/components/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
+  },
+  {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",
     use: "A shell in this conversation's folder on the computer that runs it.", code: ["src/components/RightPanel.tsx"],
   },
