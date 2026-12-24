@@ -145,6 +145,12 @@ export function StatusDot(props: { tone: Tone; size?: number; testID?: string })
   return <View testID={props.testID} class={`rounded-full shrink-0 ${bg()}`} style={{ width: s(), height: s() }} />;
 }
 
+export function LocalBadge() {
+  return (
+    <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">本机</Text>
+  );
+}
+
 export function StatusBadge(props: { label: string; tone?: Tone }) {
   const cls = () => {
     switch (props.tone ?? "neutral") {
@@ -700,6 +706,7 @@ export function NativeMenuButton(props: {
         props.ref?.(r);
       }}
       role="button"
+      disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
       style={props.style}
       onPress={() => {

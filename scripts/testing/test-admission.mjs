@@ -4,14 +4,9 @@ const admission = Symbol.for('cairn.testAdmission');
 const LIGHT_TEST_FILE_LIMIT = 4;
 const TEST_FILE_ARG = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const VITEST_BIN = /(?:^|\/)vitest(?:\/|\.mjs$)|node_modules\/vitest/;
-const PLAYWRIGHT_BIN = /(?:^|\/)(?:@playwright\/test|playwright)\/cli\.js$|(?:^|\/)playwright\.js$/;
 
 export function isVitestRunner(argv = process.argv) {
   return typeof argv[1] === 'string' && VITEST_BIN.test(argv[1]);
-}
-
-export function isPlaywrightRunner(argv = process.argv) {
-  return typeof argv[1] === 'string' && PLAYWRIGHT_BIN.test(argv[1]);
 }
 
 function enabled(value) {
@@ -26,17 +21,8 @@ export function heavyRunAuthorized(env = process.env) {
   return enabled(env.CI) || enabled(env.CAIRN_MINI_TEST) || enabled(env.CAIRN_LOCAL_HEAVY);
 }
 
-export function assertLocalTestRunAllowed(tool, argv = process.argv, env = process.env) {
-  const runner = tool === 'vitest' ? isVitestRunner(argv) : isPlaywrightRunner(argv);
-  if (!runner) return;
-  if (tool === 'playwright') {
-    if (enabled(env.CI) || argv.includes('--list')) return;
-    const files = selectedTestFiles(argv);
-    if (files.length === 1) return;
-    throw new Error(
-      'Playwright refuses a full or multi-file local E2E run on non-CI hosts (even with CAIRN_LOCAL_HEAVY=1). Run one explicit spec file locally, or let CI Linux run the full suite.',
-    );
-  }
+export function assertLocalTestRunAllowed(argv = process.argv, env = process.env) {
+  if (!isVitestRunner(argv)) return;
   if (heavyRunAuthorized(env)) return;
   const files = selectedTestFiles(argv);
   if (files.length === 1) return;
@@ -53,8 +39,7 @@ export function lightTestRun(argv = process.argv) {
 }
 
 export function admitTestRun({ light = null } = {}) {
-  const label = isPlaywrightRunner() ? 'playwright' : 'vitest';
-  process[admission] ??= acquireSlot({ light, label }).then((lease) => {
+  process[admission] ??= acquireSlot({ light, label: 'vitest' }).then((lease) => {
     Object.assign(process.env, leaseEnv(lease));
     return lease;
   });

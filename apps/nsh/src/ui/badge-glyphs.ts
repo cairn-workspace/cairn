@@ -74,6 +74,11 @@ const BADGES = {
     art: (cut: string) =>
       `<circle cx="16" cy="16" r="10" fill="url(#ink)"/><g fill="none" stroke="${cut}" stroke-width="1.500"><ellipse cx="16" cy="16" rx="4.200" ry="9.300"/><path d="M6.800 12.800h18.400M6.800 19.200h18.400"/></g>`,
   },
+  search: {
+    skin: BLUE,
+    art: () =>
+      `<g fill="none" stroke="url(#ink)" stroke-linecap="round"><circle cx="14.300" cy="14.300" r="6.600" stroke-width="2.800"/><path d="M19.400 19.400l5.300 5.300" stroke-width="3.600"/></g>`,
+  },
   key: {
     skin: GRAPHITE,
     art: (cut: string) =>
@@ -83,6 +88,11 @@ const BADGES = {
     skin: BLUE,
     art: (cut: string) =>
       `<path d="M9 7.800C9 6.800 9.800 6 10.800 6h7.400L23 10.800v13.400c0 1-.8 1.800-1.800 1.800H10.800C9.800 26 9 25.200 9 24.200V7.800Z" fill="url(#ink)"/><path d="M12.500 14h7M12.500 17.500h7M12.500 21h4.300" stroke="${cut}" stroke-width="1.500" stroke-linecap="round"/>`,
+  },
+  microphone: {
+    skin: RUST,
+    art: () =>
+      `<rect x="12" y="6.200" width="8" height="12.200" rx="4" fill="url(#ink)"/><path d="M8.800 15.200a7.200 7.200 0 0 0 14.400 0M16 22.400v3.200M12.200 25.600h7.600" fill="none" stroke="url(#ink)" stroke-width="2" stroke-linecap="round"/>`,
   },
 } satisfies Record<string, { skin: Skin; art: (cut: string) => string }>;
 

@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { OnGlass } from "./floating-primitives";
 import { Icon } from "./icons";
 import { SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
@@ -15,11 +16,14 @@ export function SearchField(props: {
   onSubmit?: () => void;
   submitBehavior?: "submit" | "blurAndSubmit" | "newline";
 }) {
+  const plain = OnGlass() || Boolean(props.bare);
+  const shape = () => (props.bare ? "h-10 px-4" : props.compact ? "h-7 gap-1.5 px-2" : plain ? "h-8 gap-2 px-1" : "h-8 gap-2 px-2.5");
   return (
     <View
+      testID={props.testID ? `${props.testID}-field` : undefined}
       role="search"
-      style={props.bare ? {} : SURFACE_PRESETS.capsule}
-      class={`${props.bare ? "h-10 px-4" : props.compact ? "h-7 gap-1.5 px-2" : "h-8 gap-2 px-2.5"} flex-row items-center ${props.bare ? "" : surfaceShellClass("capsule")} ${props.class ?? ""}`}
+      style={plain ? {} : SURFACE_PRESETS.capsule}
+      class={`${shape()} flex-row items-center ${plain ? "" : surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
       <If when={!props.bare}>
         <Icon name="search" size={16} tone="muted" />

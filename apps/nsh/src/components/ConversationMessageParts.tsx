@@ -16,15 +16,16 @@ import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
-import type { PlacedWork, TraceItem } from "../lib/work-trace";
+import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
 import {
+  activeTodos,
   type ModelSwitchMark,
   openArtifact,
   quotedSnippet,
   retryingTurn,
   retryLastTurn,
-  selectView,
 } from "../store/app-store";
+import { openTask } from "../ui/task-menu";
 import { MessageActions } from "../ui/copy-button";
 import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
@@ -80,12 +81,13 @@ function ReplyText(props: { text: string; msgId: string; findKey: string; stream
 
 export const livePageId = signal<string | null>(null);
 
-function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void }) {
+function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
+  const activePageId = () => (props.livePageId !== undefined ? props.livePageId : livePageId());
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
   const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope, props.streaming) : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
-  const file = () => (props.part.kind === "file" && props.part.attachmentId !== livePageId() ? props.part : null);
-  const page = () => (props.part.kind === "file" && props.part.attachmentId === livePageId() ? props.part : null);
+  const file = () => (props.part.kind === "file" && props.part.attachmentId !== activePageId() ? props.part : null);
+  const page = () => (props.part.kind === "file" && props.part.attachmentId === activePageId() ? props.part : null);
   const source = () => (props.part.kind === "diagram" ? props.part.source : null);
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
@@ -114,7 +116,7 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; onReach?: () => void }) {
+function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
   const reply = computed(() => readReply(props.text));
   let running = false;
   const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
@@ -131,7 +133,7 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; on
   return (
     <>
       <Each of={reply().parts} key={(part) => part.key}>
-        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} />}
+        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} livePageId={props.livePageId} />}
       </Each>
       <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
     </>
@@ -146,10 +148,10 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean }) {
+export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={props.msgId} />
+      <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
       <If when={!props.startsTasks}>
         <MessageActions
           testID="copy-reply"
@@ -157,6 +159,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
           label={traceText().copyReply}
           copiedLabel={traceText().copied}
           time={formatMessageTime(props.at)}
+          usage={props.tokenUsage ? usageText(props.tokenUsage) : undefined}
           class="-ml-1.5 mt-1"
         />
       </If>
@@ -164,7 +167,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
   );
 }
 
-export function OarRecordRow(props: { item: TraceItem }) {
+export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   const it = () => props.item;
 
   return (
@@ -178,12 +181,13 @@ export function OarRecordRow(props: { item: TraceItem }) {
           testID="oar-work-group"
           steps={it().steps ?? []}
           durationMs={it().durationMs}
+          dedupImageNames={props.dedupImageNames}
           state={it().state}
         />
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} livePageId={props.livePageId} />
       </If>
 
       <If when={it().kind === "error"}>
@@ -295,7 +299,10 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
               <DividerAction
                 testID={`${RUNNER_OFFLINE_NOTICE_PREFIX}todo-${t().id}`}
                 label={`${t().title}${t().state === "moved" ? "（已改派）" : ""}`}
-                onPress={() => selectView({ kind: "worker", todoId: t().id, projectId: null })}
+                onPress={() => {
+                  const found = activeTodos().find((x) => x.id === t().id);
+                  openTask(found ?? { id: t().id, title: t().title, projectId: null });
+                }}
               />
             )}
           </Each>

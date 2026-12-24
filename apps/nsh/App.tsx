@@ -1,5 +1,5 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
-import { copyThreadLink, renameCurrentTask, stepTask } from "./src/ui/task-menu";
+import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
@@ -18,7 +18,8 @@ import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet"
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
-import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
+import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
@@ -28,11 +29,25 @@ import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
+import { loadVoicePrefs } from "./src/lib/voice-prefs";
+import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
   activeRightTabId,
+  backgroundNotifications,
   bootstrapData,
   closeRightTab,
+  connectionState,
+  currentConversationId,
+  hostTrayState,
+  localRunnerManaged,
+  notificationPermission,
   restoreRightTab,
+  runnerStateLabel,
+  startHostEventStream,
+  stopHostEventStream,
+  syncDesktopPresence,
+  toggleLocalRunner,
+  loadSavedHosts,
   switchRightTab,
   selectRightTabNumber,
   checkAppUpdate,
@@ -121,12 +136,34 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
+  void loadVoicePrefs();
+  void loadVoiceVocab();
   void loadNotificationPrefs();
   void loadRecentModels();
+  void loadSavedHosts();
   void pageHeights.load();
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
+  startHostEventStream();
+  effect(() => {
+    const conn = connectionState();
+    const open = mainWindowOpen();
+    const state = lifecycle();
+    const convId = currentConversationId();
+    const notify = backgroundNotifications();
+    const perm = notificationPermission();
+    if (conn !== "connected") return;
+    untracked(() => {
+      void syncDesktopPresence({
+        mainWindowOpen: open,
+        windowFocused: state === "active",
+        sleeping: false,
+        canNotify: notify && perm !== "denied",
+      });
+    });
+    void convId;
+  });
 
   const railWidth = signal(rightWidth());
   const rootSize = signal({ width: 1280, height: 820 });
@@ -182,6 +219,9 @@ function Workspace() {
 
   return (
     <TooltipZoom.Provider value={appZoom}>
+    <If when={hasNativeControls}>
+      <NativeDockBadge label={trayWaitingCount(tasksBySection()) > 0 ? String(trayWaitingCount(tasksBySection())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
+    </If>
     <View
       testID="workspace-root"
       class="flex-1"
@@ -272,7 +312,7 @@ function Workspace() {
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
+        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0)} />
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
@@ -322,6 +362,9 @@ function syncTray() {
         sections,
         machines: boot?.machines ?? [],
         userName: boot?.user?.displayName ?? boot?.user?.name ?? null,
+        localRunnerLabel: localRunnerManaged()
+          ? `本机执行机：${runnerStateLabel(hostTrayState()?.runner)}`
+          : null,
       },
       {
         openCoordinator: () => {
@@ -330,9 +373,10 @@ function syncTray() {
         },
         openTask: (todo) => {
           showMainWindow();
-          selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+          openTask(todo);
         },
         openSettings: () => openSettings(),
+        onToggleLocalRunner: localRunnerManaged() ? () => void toggleLocalRunner() : undefined,
       },
     ),
   });
@@ -432,7 +476,14 @@ function App() {
   }
   cleanup(UrlScheme.on("open", ({ url }) => void handleDeepLink(url, showMainWindow)));
   refreshOnReturn();
-  if (isAvailable) cleanup(Application.on("quit", () => stopThisComputer().catch(() => {})));
+  if (isAvailable) {
+    cleanup(
+      Application.on("quit", () => {
+        stopHostEventStream();
+        void stopThisComputer().catch(() => {});
+      }),
+    );
+  }
   cleanup(disposeKeepAwake);
   if (isAvailable) effect(syncTray);
   return (
@@ -446,7 +497,7 @@ function App() {
         defaultSize={{ width: 1280, height: 820 }}
         minSize={{ width: 920, height: 600 }}
         backdrop={isMac ? "sidebar" : "none"}
-        titleBar={isMac ? { style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } } : undefined}
+        titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
       >
         <Workspace />
       </Window>

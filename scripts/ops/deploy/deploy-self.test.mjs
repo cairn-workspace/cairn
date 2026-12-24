@@ -173,12 +173,10 @@ const _MARKER_FILE = 'apps/server/drizzle/0300_step_marker.sql';
 function writeRelease(releases, sha, label) {
   const release = join(releases, `${label}-${sha.slice(0, 12)}`);
   mkdirSync(join(release, 'dist'), { recursive: true });
-  mkdirSync(join(release, 'web'), { recursive: true });
   mkdirSync(join(release, 'drizzle', 'meta'), { recursive: true });
   mkdirSync(join(release, 'node_modules', 'better-sqlite3'), { recursive: true });
   writeFileSync(join(release, 'dist', 'index.mjs'), `artifact:${sha}\n`);
   writeFileSync(join(release, 'dist', 'photon_rs_bg.wasm'), 'wasm');
-  writeFileSync(join(release, 'web', 'index.html'), `<html>${sha}</html>`);
   writeFileSync(join(release, 'drizzle', 'meta', '_journal.json'), '{"entries":[]}');
   writeFileSync(join(release, 'node_modules', 'better-sqlite3', 'package.json'), '{}');
   writeFileSync(join(release, 'DEPLOYED_SHA'), `${sha}\n`);
@@ -287,10 +285,6 @@ if [[ "$*" == *install* ]]; then
   printf 'export {};\n' > node_modules/tsx/index.mjs
   printf '{"name":"better-sqlite3","version":"13.0.3"}' > apps/server/node_modules/better-sqlite3/package.json
   printf 'native fixture' > apps/server/node_modules/better-sqlite3/lib/native.fixture
-fi
-if [[ "$*" == *"@cairn/web"* && "$*" == *build* ]]; then
-  mkdir -p apps/web/dist
-  printf '<html>%s</html>' "$(cat marker.txt)" > apps/web/dist/index.html
 fi
 exit 0`,
   );
@@ -628,7 +622,6 @@ test('deploys a green target into an immutable release and records it', async ()
     assert.notEqual(active, f.previousRelease);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
     assert.match(readFileSync(join(f.root, 'dist', 'index.mjs'), 'utf8'), /artifact:target/);
-    assert.ok(existsSync(join(f.root, 'web', 'index.html')));
     assert.ok(existsSync(join(f.root, 'drizzle', 'meta', '_journal.json')));
     assert.ok(existsSync(join(f.root, 'node_modules', 'better-sqlite3', 'lib', 'native.fixture')));
     assert.ok(existsSync(join(f.root, 'tsnet-sidecar-fixture')));

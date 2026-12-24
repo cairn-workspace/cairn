@@ -73,7 +73,11 @@ export function readAvailableMemoryBytes(deps: MemoryProbeDeps = {}): number {
       const content = deps.readMeminfo ? deps.readMeminfo() : readFileSync('/proc/meminfo', 'utf8');
       const parsed = parseLinuxMemAvailable(content);
       if (parsed !== null) return parsed;
-    } catch {}
+    } catch (err) {
+      console.warn('[memory-hold] failed to read Linux /proc/meminfo; falling back to freemem', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   return (deps.freemem ?? freemem)();
 }

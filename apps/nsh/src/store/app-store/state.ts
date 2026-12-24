@@ -7,11 +7,17 @@ import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
 import { createPageHeights } from "../../lib/page-heights";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
-import type { MacPermissionStatus, OllamaProbeResult } from "../../api/cairn-client";
+import type { MacPermissionStatus } from "../../api/cairn-client";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
 
 export const hostConfig = signal<HostConfig | null>(null);
+
+export const savedHosts = signal<HostConfig[]>([]);
+
+export const switchingHostId = signal<string | null>(null);
+
+export const hostSwitchError = signal<string | null>(null);
 
 export const connectionState = signal<"idle" | "loading" | "connected" | "error">("idle");
 
@@ -207,13 +213,6 @@ export const macPerms = signal<MacPermissionStatus>({
 });
 
 
-export const ollamaState = signal<OllamaProbeResult & { checking: boolean }>({
-  checking: false,
-  reachable: false,
-  url: "http://127.0.0.1:11434",
-  models: [],
-});
-
 export const connectedMcpIds = signal<Record<string, boolean>>({});
 
 export const providerSaving = signal(false);
@@ -289,7 +288,7 @@ export const serverAccounts = signal<Record<string, MachineVendorAccounts> | nul
 
 export const shortcutsOpen = signal(false);
 
-type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact };
+type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null };
 
 export const recentlyClosed: ClosedTab[] = [];
 

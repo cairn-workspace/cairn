@@ -20,10 +20,7 @@ import {
   withFencedTransaction,
 } from '../machines/machine-deps.js';
 import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
-import { syncCoordinatorPiAgentDir } from '../oar/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../oar/oar-stream-store.js';
-import { generateAndStoreSuggestedReplies } from '../oar/oar-suggested-replies.js';
-import { coordinatorPiProviderIds } from '../oar/oar-worker-dispatch.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
 import { readDeployLease } from '../system/deploy-lease.js';
@@ -34,12 +31,13 @@ import {
   releasePendingInitialInputs,
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
+import { pendingQuestionInThread } from './coordinator-question-store.js';
+import { storeQuickReplies } from './coordinator-quick-replies.js';
 import { coordinatorRouteVerdict } from './coordinator-route.js';
 import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
-import { hasQueuedChiefInput } from './coordinator-turns.js';
-import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
-import { scrubProviderError, suggestedRepliesRoute } from './credentials.js';
+import { hasQueuedChiefInput, placeWaitedMessagesLast } from './coordinator-turns.js';
+import { scrubProviderError } from './credentials.js';
 import { coordinatorRuntimeBlock } from './host-runtime-block.js';
 import {
   type CoordinatorRuntimeRegistry,
@@ -72,7 +70,6 @@ export interface CoordinatorOptions {
   idleCloseMs?: number;
   stopPollMs?: number;
   streamIdleTimeoutMs?: number;
-  disableAutoSuggestions?: boolean;
   prewarmMainThreads?: boolean;
   now?: () => number;
 }
@@ -168,7 +165,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   const draining = new Map<string, Promise<void>>();
   const runningSteps = new Map<string, string>();
   const dirty = new Set<string>();
-  const inflightSuggestions = new Set<Promise<void>>();
 
   const stepHelpers = createCoordinatorStepHelpers({
     db,
@@ -237,6 +233,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       const kind = turnKindForStep(row);
       const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
       const turnProjectId = stepScopeProjectId(row) ?? projectId;
+      placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
       const result = await supervisor.runTurn({
         teamId,
         threadId: row.buildId,
@@ -257,15 +254,12 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       if (closing) return;
 
       const sealedSegments = result.sealedSegments ?? [];
-      let unseenWakeAfterRun = unseenWakeBeforeRun;
-      let assistantText = result.assistantText;
       let combinedAssistantText = result.assistantText;
-      let settledDirectUserTurn = kind === 'user';
 
       withFencedTransaction(machine, (txDeps) => {
         consumeCoordinatorInput(txDeps.db, row.id);
         const { settledRow, mergedOwners } = resolveSettledRow(txDeps.db, row);
-        settledDirectUserTurn = kind === 'user' || mergedOwners.length > 0;
+        const settledDirectUserTurn = kind === 'user' || mergedOwners.length > 0;
         const noop = classifyQuietNoop({
           text: result.assistantText,
           isDirectUserTurn: settledDirectUserTurn,
@@ -277,8 +271,8 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 ...sealedSegments,
                 ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
               ].join('\n\n');
-        combinedAssistantText = buildCombinedAssistantText(assistantText);
-        unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);
+        combinedAssistantText = buildCombinedAssistantText(result.assistantText);
+        const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);
         if (
           !noop.suppress &&
           !unseenWakeAfterRun &&
@@ -286,18 +280,18 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           result.assistantText.trim() !== ''
         ) {
           const scopeProjectId = stepScopeProjectId(settledRow);
-          assistantText = normalizeTeamCoordinatorTaskLinks(
+          const answerText = normalizeTeamCoordinatorTaskLinks(
             txDeps.db,
             teamId,
             result.assistantText.trim(),
             scopeProjectId ?? projectId,
           );
-          combinedAssistantText = buildCombinedAssistantText(assistantText);
+          combinedAssistantText = buildCombinedAssistantText(answerText);
           const fileSource = resolveCoordinatorReplyFileSource(
             txDeps.db,
             store,
             settledRow,
-            assistantText,
+            answerText,
           );
           const replyId = `${CHIEF_MSG_ID_PREFIX}${row.id}`;
           const tokenUsage = chiefTurnTokenUsageByStep(txDeps.db, row.buildId, [replyId]).get(
@@ -309,7 +303,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               id: replyId,
               threadId: row.buildId,
               role: 'assistant',
-              content: [{ type: 'text', text: assistantText }],
+              content: [{ type: 'text', text: answerText }],
               createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
               projectId: scopeProjectId,
               ...(fileSource !== null ? { fileSource } : {}),
@@ -317,6 +311,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             },
             !hasQueuedChiefInput(txDeps.db, row.buildId),
           );
+          if (
+            result.suggestedReplies !== undefined &&
+            kind !== 'automation_wake' &&
+            pendingQuestionInThread(txDeps.db, row.buildId) === null
+          ) {
+            storeQuickReplies(txDeps, row.buildId, row.id, result.suggestedReplies);
+          }
         }
         const block =
           result.status === 'failed'
@@ -342,59 +343,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           },
         );
       });
-      const combinedNoop = classifyQuietNoop({
-        text: combinedAssistantText,
-        isDirectUserTurn: settledDirectUserTurn,
-      });
-
-      if (!closing && !options.disableAutoSuggestions) {
-        try {
-          const suggestionRoute = suggestedRepliesRoute(
-            { db, box: machine.box },
-            teamId,
-            projectId,
-            providers?.summary,
-          );
-          if (suggestionRoute !== null) {
-            const piEnv = syncCoordinatorPiAgentDir({
-              db,
-              box: machine.box,
-              dataDir: options.storageDir,
-              teamId,
-              allowedProviderIds: coordinatorPiProviderIds(db, teamId, suggestionRoute.provider),
-            });
-            const suggestionTask = generateAndStoreSuggestedReplies(
-              { db, convHub: machine.convHub, registry, logger },
-              {
-                threadId: row.buildId,
-                stepId: row.id,
-                kind,
-                status: result.status,
-                suppressNoop: combinedNoop.suppress || unseenWakeAfterRun,
-                userPrompt: renderWakeState(db, row.prompt ?? ''),
-                assistantText: combinedAssistantText,
-                model: `${suggestionRoute.provider}/${suggestionRoute.modelId}`,
-                env: piEnv,
-                cwd: ensureCoordinatorWorkspace(options.storageDir, 'ephemeral-helpers'),
-              },
-            )
-              .then(() => undefined)
-              .catch((error: unknown) => {
-                logger.warn(
-                  { stepId: row.id, error: String(error) },
-                  'post-turn suggested replies failed',
-                );
-              });
-            inflightSuggestions.add(suggestionTask);
-            void suggestionTask.finally(() => inflightSuggestions.delete(suggestionTask));
-          }
-        } catch (error) {
-          logger.warn(
-            { stepId: row.id, error: String(error) },
-            'post-turn suggested replies failed to schedule',
-          );
-        }
-      }
     } catch (error) {
       const rawMessage = error instanceof Error ? error.message : String(error);
       const scrubbed =

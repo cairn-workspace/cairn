@@ -338,7 +338,6 @@ describe('coordinator latency optimizations', () => {
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -494,7 +493,6 @@ describe('coordinator latency optimizations', () => {
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: launchRuntime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -659,7 +657,6 @@ describe('coordinator latency optimizations', () => {
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -788,7 +785,6 @@ describe('coordinator latency optimizations', () => {
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -980,7 +976,6 @@ describe('coordinator latency optimizations', () => {
       storageDir: join(noCredDir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       prewarmMainThreads: true,
       tickMs: 60_000,
     });
@@ -1012,7 +1007,6 @@ describe('coordinator latency optimizations', () => {
       storageDir: join(withCredDir, 'streams'),
       logger: silentLogger,
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: runtime } }),
-      disableAutoSuggestions: true,
       prewarmMainThreads: true,
       tickMs: 60_000,
     });

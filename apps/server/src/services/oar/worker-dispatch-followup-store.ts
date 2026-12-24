@@ -7,7 +7,11 @@ import {
 } from '@cairn/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { oarSessionFollowup } from '../../db/schema.js';
+import {
+  type FollowupState,
+  oarSessionFollowup,
+  PENDING_FOLLOWUP_STATES,
+} from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import {
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
@@ -94,8 +98,6 @@ export function listUnconfirmedOarWorkerInputsForMachine(
   }
   return out;
 }
-
-export type FollowupState = 'queued_offline' | 'relayed' | 'resuming' | 'delivered';
 
 export type FollowupRow = {
   id: string;
@@ -501,8 +503,6 @@ export function updateFollowup(
     .run();
 }
 
-const PENDING_OAR_FOLLOWUP_STATES = ['queued_offline', 'relayed', 'resuming'] as const;
-
 export function cancelPendingOarSessionFollowups(
   db: Db,
   sessionIds: string | readonly string[],
@@ -514,7 +514,7 @@ export function cancelPendingOarSessionFollowups(
     .where(
       and(
         inArray(oarSessionFollowup.sessionId, ids),
-        inArray(oarSessionFollowup.state, [...PENDING_OAR_FOLLOWUP_STATES]),
+        inArray(oarSessionFollowup.state, [...PENDING_FOLLOWUP_STATES]),
       ),
     )
     .run();
@@ -528,7 +528,7 @@ export function listPendingFollowupsForSession(db: Db, sessionId: string): Follo
     .where(
       and(
         eq(oarSessionFollowup.sessionId, sessionId),
-        inArray(oarSessionFollowup.state, [...PENDING_OAR_FOLLOWUP_STATES]),
+        inArray(oarSessionFollowup.state, [...PENDING_FOLLOWUP_STATES]),
       ),
     )
     .orderBy(asc(oarSessionFollowup.createdAt), asc(sql`rowid`))
@@ -550,6 +550,60 @@ export function hasPendingQuestionFollowup(db: Db, sessionId: string): boolean {
   );
 }
 
+export function listFollowupsWaitingTheirTurn(db: Db, sessionId: string): FollowupRow[] {
+  return listPendingFollowupsForSession(db, sessionId).filter((row) => row.state === 'queued_turn');
+}
+
+export interface FollowupDrainOptions {
+  resendInFlight?: boolean;
+  reopenTodo?: boolean;
+  allowTerminalRetry?: boolean;
+  interruptWith?: string | undefined;
+}
+
+export function turnIsOver(status: string): boolean {
+  return status === 'warm_idle' || isSettledOarFollowupStatus(status);
+}
+
+export function recordOwnerInput(
+  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  sessionId: string,
+  text: string,
+): void {
+  const meta = deps.store.readSessionMetadata(sessionId);
+  const ownerInputs = [...(meta?.ownerInputs ?? []), { text, at: nowMs() }].slice(-100);
+  deps.store.writeSessionMetadata(sessionId, { ...(meta ?? {}), ownerInputs });
+}
+
+export function releaseQueuedFollowup(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub' | 'store'>,
+  teamId: string,
+  followup: FollowupRow,
+): void {
+  recordOwnerInput(deps, followup.sessionId, followup.text);
+  updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+  deps.hub?.publish?.(teamId, () => ({ type: 'session.updated' }));
+}
+
+export function withdrawQueuedFollowup(
+  db: Db,
+  sessionId: string,
+  clientMessageId: string,
+): boolean {
+  return (
+    db
+      .delete(oarSessionFollowup)
+      .where(
+        and(
+          eq(oarSessionFollowup.sessionId, sessionId),
+          eq(oarSessionFollowup.clientMessageId, clientMessageId),
+          eq(oarSessionFollowup.state, 'queued_turn'),
+        ),
+      )
+      .run().changes > 0
+  );
+}
+
 export function listQueuedFollowupsForMachine(db: Db, machineId: string): FollowupRow[] {
   return db
     .select()
@@ -557,7 +611,7 @@ export function listQueuedFollowupsForMachine(db: Db, machineId: string): Follow
     .where(
       and(
         eq(oarSessionFollowup.machineId, machineId),
-        inArray(oarSessionFollowup.state, ['queued_offline', 'relayed', 'resuming']),
+        inArray(oarSessionFollowup.state, [...PENDING_FOLLOWUP_STATES]),
       ),
     )
     .orderBy(asc(oarSessionFollowup.createdAt), asc(sql`rowid`))

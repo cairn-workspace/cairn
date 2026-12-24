@@ -29,6 +29,7 @@ import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.
 import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
 import { createRunnerStreamHandlers } from './machine-oar-runner/stream-handlers.js';
+import { startRunnerTranscribe } from './machine-oar-runner/transcribe.js';
 import {
   type DispatcherRef,
   MERGE_STEP_NOTE,
@@ -132,6 +133,8 @@ export async function connectOarMachineRunner(
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
 
+  const speech = startRunnerTranscribe(options, () => triggerPresenceIfConnected());
+
   const presence = createPresenceController({
     paths: options.paths,
     logger: options.logger,
@@ -147,18 +150,13 @@ export async function connectOarMachineRunner(
     diskGuard,
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
+    getTranscribeCapability: () => speech.transcribeService.capability(),
     workspaces,
     activeSessionIds,
-    ...(options.skillsSyncHomeDir !== undefined
-      ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
-      : {}),
-    ...(options.mcpChecker !== undefined ? { mcpChecker: options.mcpChecker } : {}),
-    ...(options.presenceIntervalMs !== undefined
-      ? { presenceIntervalMs: options.presenceIntervalMs }
-      : {}),
-    ...(options.presenceTimeoutMs !== undefined
-      ? { presenceTimeoutMs: options.presenceTimeoutMs }
-      : {}),
+    skillsSyncHomeDir: options.skillsSyncHomeDir,
+    mcpChecker: options.mcpChecker,
+    presenceIntervalMs: options.presenceIntervalMs,
+    presenceTimeoutMs: options.presenceTimeoutMs,
   });
   isServerShutdown = () => presence.isServerShutdown();
   triggerPresenceIfConnected = () => presence.triggerPresenceIfConnected();
@@ -177,6 +175,7 @@ export async function connectOarMachineRunner(
     accountProber,
     probeCapabilities: options.probeCapabilities,
     presence,
+    ...speech,
     activeSessionIds,
     portAllocator,
     workspaces,

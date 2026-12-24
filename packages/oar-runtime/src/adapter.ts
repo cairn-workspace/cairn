@@ -95,15 +95,12 @@ export {
 } from './adapter-control.js';
 export {
   askSideQuestion,
-  buildInterruptDeliverOptions,
   classifyOarSessionError,
-  DEFAULT_INTERRUPT_STEER_MAX_WAIT_MS,
   DEFAULT_OAR_STALL_AFTER_MS,
   filterConflictingStdioMcpServers,
   forkOarRuntimeSession,
   forwardOarWorkerInputs,
   isTransientConnectionError,
-  mergeDeliveredInputs,
   type OarReportSessionStatus,
   type OarSessionErrorClassification,
   type OarSessionForkResult,
@@ -230,7 +227,11 @@ export async function runOarWorkerSession(
               error: turnFailureMessage(event.outcome, runtime),
             });
           }
-        } else if (event.kind === 'input_dropped' && record.agentPath.length === 0) {
+        } else if (
+          event.kind === 'input_dropped' &&
+          record.agentPath.length === 0 &&
+          interruptDeliveriesInFlight === 0
+        ) {
           signalRuntimeTerminal({
             status: 'failed',
             error: `the runtime dropped the worker input: ${event.reason}`,

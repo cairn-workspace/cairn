@@ -7,7 +7,7 @@ geo:
   cluster: troubleshoot
   sources:
     - README.zh.md
-    - apps/tauri/package.json
+    - apps/nsh/nsh.json
     - site/src/content/docs/zh-cn/docs/install.mdx
   verifiedVersion: desktop-v0.1.790
   verifiedDate: 2026-11-27
@@ -22,11 +22,11 @@ head:
 
 ## 正确放行步骤（不要直接从 DMG 里启动）
 
-1. 打开下载的 `Cairn_<version>_aarch64.dmg`（仅支持 Apple 芯片），先把 **Cairn.app** 拖入 **应用程序（/Applications）**。不要直接在挂载的 DMG 镜像或“下载”目录里运行，否则后续应用内自动更新会因路径只读或随机移位而无法覆盖安装。
+1. 打开下载的 `Cairn-<version>-darwin-arm64.dmg`（仅支持 Apple 芯片），先把 **Cairn.app** 拖入 **应用程序（/Applications）**。不要直接在挂载的 DMG 镜像或“下载”目录里运行，否则后续应用内自动更新会因路径只读或随机移位而无法覆盖安装。
 2. 在 **应用程序** 中双击打开 Cairn，遇到系统拦截弹窗后点完成/好。
 3. **macOS 15 Sequoia 及更新版本：** 打开 **系统设置 → 隐私与安全性**，向下滚动到安全性区域，在 Cairn 提示旁点击 **仍要打开** 并输入开机密码确认。
 4. **macOS 14 Sonoma 及更早版本：** 在 **应用程序** 文件夹里右键（或按住 Control 单击）**Cairn**，在弹出菜单里选 **打开**，再点确认即可。
 
-使用固定自签名证书的目的，是让 macOS 在你点击侧栏 **Update to …** 自动更新后，继续保留先前授予的辅助功能与屏幕录制权限（详见[桌面端源码目录](https://github.com/cairn-workspace/cairn/tree/main/apps/tauri)与[安装页面](/zh-cn/docs/install/)）。
+使用固定自签名证书的目的，是让 macOS 在你点击侧栏 **Update to …** 自动更新后，继续保留先前授予的辅助功能与屏幕录制权限（详见[桌面端源码目录](https://github.com/cairn-workspace/cairn/tree/main/apps/nsh)与[安装页面](/zh-cn/docs/install/)）。
 
 由 AI 基于 Cairn 源码撰写，2026-11-27 对照 desktop-v0.1.790 核对。

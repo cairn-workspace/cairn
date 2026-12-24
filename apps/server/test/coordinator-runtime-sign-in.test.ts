@@ -205,7 +205,6 @@ function startDoubaoCoordinator(s: TestServer, dir: string, acp: Runtime) {
     storageDir: join(dir, 'streams'),
     logger: silentLogger,
     oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { acp } }),
-    disableAutoSuggestions: true,
     tickMs: 60_000,
   });
   disposables.push(() => coordinator.close());

@@ -1,6 +1,7 @@
 import { cleanup, Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
+import { NativeTooltip } from "./native-tooltip";
 
 const COPIED_MS = 1500;
 
@@ -43,18 +44,30 @@ export function MessageActions(props: {
   label: string;
   copiedLabel: string;
   time: string;
+  usage?: string;
   class?: string;
 }) {
+  const time = () => (
+    <Text
+      testID={`${props.testID}-time`}
+      class="text-[13px] text-muted-foreground opacity-0 group-hover:opacity-100"
+      style={{ fontVariant: ["tabular-nums"] }}
+    >
+      {props.time}
+    </Text>
+  );
   return (
     <View class={`h-6 flex-row items-center gap-2 ${props.class ?? ""}`}>
       <CopyButton testID={props.testID} text={props.text} label={props.label} copiedLabel={props.copiedLabel} revealOnHover />
-      <Text
-        testID={`${props.testID}-time`}
-        class="text-[13px] text-muted-foreground opacity-0 group-hover:opacity-100"
-        style={{ fontVariant: ["tabular-nums"] }}
-      >
-        {props.time}
-      </Text>
+      <If when={props.usage} else={time()}>
+        {(usage) => (
+          <NativeTooltip text={usage()}>
+            <View testID={`${props.testID}-usage`} accessibilityLabel={`${props.time}，${usage()}`}>
+              {time()}
+            </View>
+          </NativeTooltip>
+        )}
+      </If>
     </View>
   );
 }

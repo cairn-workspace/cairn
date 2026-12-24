@@ -12,29 +12,19 @@ console.log('TEMP:' + JSON.stringify({ home, runId: process.env.CAIRN_TEST_RUN_I
 
 export function fixture(source, mode = 'node', env = {}) {
   const dir = makeTestTempDir('survivor-fixture-');
-  const extension = mode === 'vitest' ? '.test.mjs' : mode === 'playwright' ? '.spec.mjs' : '.mjs';
+  const extension = mode === 'vitest' ? '.test.mjs' : '.mjs';
   const script = join(dir, `case${extension}`);
   writeFileSync(script, source);
   let commandArgs = mode === 'node-test' ? ['--test', '--test-reporter=tap', script] : [script];
-  if (mode === 'vitest' || mode === 'playwright') {
+  if (mode === 'vitest') {
     const config = join(dir, 'runner.config.mjs');
-    const settings =
-      mode === 'vitest'
-        ? {
-            root: dir,
-            test: { include: ['case.test.mjs'], maxWorkers: 1, disableConsoleIntercept: true },
-          }
-        : { testDir: dir, workers: 1, reporter: 'line', outputDir: join(dir, 'results') };
+    const settings = {
+      root: dir,
+      test: { include: ['case.test.mjs'], maxWorkers: 1, disableConsoleIntercept: true },
+    };
     writeFileSync(config, `export default ${JSON.stringify(settings)};`);
-    const cli = fileURLToPath(
-      new URL(
-        mode === 'vitest'
-          ? '../node_modules/vitest/vitest.mjs'
-          : '../node_modules/@playwright/test/cli.js',
-        import.meta.url,
-      ),
-    );
-    commandArgs = [cli, mode === 'vitest' ? 'run' : 'test', '--config', config];
+    const cli = fileURLToPath(new URL('../../node_modules/vitest/vitest.mjs', import.meta.url));
+    commandArgs = [cli, 'run', '--config', config];
   }
   const { NODE_TEST_CONTEXT: _context, ...childEnv } = process.env;
   const result = spawnSync(process.execPath, [runner, '--', process.execPath, ...commandArgs], {

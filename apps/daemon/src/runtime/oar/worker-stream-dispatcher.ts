@@ -215,6 +215,7 @@ export class OarWorkerSessionDispatcher {
     queue.push({
       text: event.text,
       ...(event.clientMessageId !== undefined ? { clientMessageId: event.clientMessageId } : {}),
+      ...(event.interrupt === true ? { interrupt: true } : {}),
     });
   }
 

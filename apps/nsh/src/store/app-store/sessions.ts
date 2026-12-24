@@ -1,4 +1,6 @@
+import { joinWords } from "../../lib/task-standing";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
+import { readFile, stat } from "fs/promises";
 import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired, needsModel, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
@@ -11,14 +13,16 @@ import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCac
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
-import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
-import { ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
+import type { ActiveView, CairnMessage, HostConfig, PendingAttachment } from "../../api/types";
+import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, occupiedServer, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
-import { outputType, outputs } from "./panels";
+import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
+import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
@@ -48,6 +52,7 @@ export async function runTodoAction(
     if (action === "archive") {
       const title = activeTodos().find((t) => t.id === todoId)?.title ?? "任务";
       await archiveTodo(host, todoId);
+      closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
       showToast(`已归档「${title}」`, { tone: "ok", action: { label: "撤销", testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
@@ -55,6 +60,7 @@ export async function runTodoAction(
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
       await deleteTodo(host, todoId);
+      closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) {
         selectView({ kind: "coordinator" });
@@ -176,10 +182,13 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
   const prevConvId = prior ? currentConversationId() : null;
   if (!data || (prior && (prior.teamId !== data.teamId || prior.user?.id !== data.user?.id))) {
     recentlyClosed.length = 0;
+    disposeAllTaskThreads();
+    rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
   bootstrapData.set(data);
   if (!data) selfMachineId.set(null);
   else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
+  if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();
   if (v.kind === "worker") {
     const session = currentTodo()?.oarSessionId;
@@ -244,8 +253,7 @@ function scheduleBootstrapRefresh() {
 
 function isWatching(target: { kind: "thread" | "todo"; id: string }): boolean {
   if (!Window.get("main")?.state()?.focused) return false;
-  const view = activeView();
-  return target.kind === "todo" ? view.kind === "worker" && view.todoId === target.id : currentConversationId() === target.id;
+  return target.kind === "todo" ? activeTaskTodo()?.id === target.id : currentConversationId() === target.id;
 }
 
 function openNotification(id: string) {
@@ -253,7 +261,8 @@ function openNotification(id: string) {
   const target = notificationTarget(id);
   if (!target) return;
   if (target.kind === "todo") {
-    if (activeTodos().some((t) => t.id === target.id)) selectView({ kind: "worker", todoId: target.id });
+    const todo = activeTodos().find((t) => t.id === target.id);
+    if (todo) openTaskTab(todo);
     return;
   }
   const projectId = bootstrapData()?.chiefThreads.find((t) => t.id === target.id)?.projectId;
@@ -290,7 +299,7 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
       todo = activeTodos().find((t) => t.id === route.todoId);
     }
     if (todo) {
-      selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+      openTaskTab(todo);
       return;
     }
     showToast("找不到这个任务，它可能已被删除");
@@ -387,6 +396,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       streamConnectionId = connId;
       void syncFollowedConversation(undefined, { catchUp: true });
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
+      reloadErroredTaskThreads(openTaskTabIds());
     },
     onConversationEvent: (conversationId, ev) => {
       if (conversationId !== currentConversationId()) return;
@@ -447,7 +457,10 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {
-      if (event.type === SSE_EVENT_TYPES.sessionUpdated) scheduleChildrenRefresh(host);
+      if (event.type === SSE_EVENT_TYPES.sessionUpdated) {
+        scheduleChildrenRefresh(host);
+        refreshOpenTaskThreadChildren(host, openTaskTabIds());
+      }
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {
@@ -529,24 +542,126 @@ function showView(view: ActiveView) {
 }
 
 const SAVED_HOST_KEY = "cairn.host.v1";
+const SAVED_HOSTS_KEY = "cairn.hosts.v1";
+
+function normalizeHostEntry(parsed: Partial<HostConfig>): HostConfig | null {
+  if (parsed.source === "this-computer") return savedThisComputer;
+  if (!parsed.url || !parsed.token) return null;
+  const cleanUrl = parsed.url.replace(/\/+$/, "");
+  return {
+    id: parsed.id ?? cleanUrl,
+    name: parsed.name ?? cleanUrl,
+    url: cleanUrl,
+    token: parsed.token,
+    source: parsed.source ?? "paired",
+    deviceId: parsed.deviceId,
+    environmentId: parsed.environmentId,
+    runsTasksHere: parsed.runsTasksHere,
+  };
+}
+
+function sameHostEntry(a: HostConfig, b: HostConfig): boolean {
+  if (a.source === "this-computer" || b.source === "this-computer") return a.source === b.source;
+  return a.id === b.id || a.url.replace(/\/+$/, "") === b.url.replace(/\/+$/, "");
+}
+
+function mergeHostIntoList(list: readonly HostConfig[], entry: HostConfig): HostConfig[] {
+  const stored = entry.source === "this-computer" ? savedThisComputer : { ...entry, url: entry.url.replace(/\/+$/, "") };
+  const idx = list.findIndex((item) => sameHostEntry(item, stored));
+  if (idx === -1) return [...list, stored];
+  const next = list.slice();
+  next[idx] = stored;
+  return next;
+}
+
+async function persistSavedHosts(list: readonly HostConfig[]): Promise<void> {
+  savedHosts.set([...list]);
+  await Storage.setItem(SAVED_HOSTS_KEY, JSON.stringify(list)).catch(() => {});
+}
+
+export async function loadSavedHosts(): Promise<HostConfig[]> {
+  let list: HostConfig[] = [];
+  try {
+    const raw = await Storage.getItem(SAVED_HOSTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const normalized = normalizeHostEntry(item as Partial<HostConfig>);
+          if (normalized) list = mergeHostIntoList(list, normalized);
+        }
+      }
+    }
+  } catch {
+  }
+  const active = await loadSavedHost();
+  if (active) list = mergeHostIntoList(list, active);
+  if (canUseThisComputer() && !list.some((item) => item.source === "this-computer")) {
+    list = [savedThisComputer, ...list];
+  }
+  savedHosts.set(list);
+  return list;
+}
+
+export async function upsertSavedHost(entry: HostConfig): Promise<void> {
+  const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  await persistSavedHosts(mergeHostIntoList(current, entry));
+}
+
+export async function removeSavedHost(id: string): Promise<boolean> {
+  const active = hostConfig();
+  if (active && (active.id === id || (id === "this-computer" && active.source === "this-computer"))) {
+    hostSwitchError.set("不能移除当前正在使用的服务器");
+    return false;
+  }
+  const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  const next = current.filter((item) => item.id !== id);
+  if (next.length === current.length) return false;
+  hostSwitchError.set(null);
+  await persistSavedHosts(next);
+  return true;
+}
+
+export async function switchToSavedHost(id: string): Promise<boolean> {
+  if (switchingHostId()) return false;
+  const list = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  const target = list.find((item) => item.id === id);
+  if (!target) {
+    hostSwitchError.set("找不到要切换的服务器");
+    return false;
+  }
+  const prev = hostConfig();
+  if (prev && sameHostEntry(prev, target) && connectionState() === "connected") return true;
+  switchingHostId.set(target.id);
+  hostSwitchError.set(null);
+  try {
+    const resolved = target.source === "this-computer" ? await startThisComputer() : target;
+    await fetchBootstrap(resolved);
+    const toStore = target.source === "this-computer" ? savedThisComputer : resolved;
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await upsertSavedHost(toStore);
+    if (prev?.source === "this-computer" && toStore.source !== "this-computer" && !toStore.runsTasksHere) {
+      resetLocalHostState();
+      void stopThisComputer().catch(() => {});
+    }
+    needsPairing.set(false);
+    await connectAndBootstrap(toStore);
+    return true;
+  } catch (err) {
+    const msg = errorText(err);
+    hostSwitchError.set(msg);
+    showToast(`切换服务器失败：${msg}`, { tone: "error" });
+    return false;
+  } finally {
+    switchingHostId.set(null);
+  }
+}
 
 async function loadSavedHost(): Promise<HostConfig | null> {
   try {
     const raw = await Storage.getItem(SAVED_HOST_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<HostConfig>;
-    if (parsed.source === "this-computer") return savedThisComputer;
-    if (!parsed.url || !parsed.token) return null;
-    return {
-      id: parsed.id ?? parsed.url,
-      name: parsed.name ?? parsed.url,
-      url: parsed.url.replace(/\/+$/, ""),
-      token: parsed.token,
-      source: parsed.source ?? "paired",
-      deviceId: parsed.deviceId,
-      environmentId: parsed.environmentId,
-      runsTasksHere: parsed.runsTasksHere,
-    };
+    return normalizeHostEntry(JSON.parse(raw) as Partial<HostConfig>);
   } catch {
     return null;
   }
@@ -555,12 +670,18 @@ async function loadSavedHost(): Promise<HostConfig | null> {
 async function connectWith(request: () => Promise<HostConfig | null>): Promise<boolean> {
   pairingBusy.set(true);
   connectionError.set(null);
+  hostSwitchError.set(null);
   try {
     const cfg = await request();
     if (!cfg) return false;
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
+    const toStore = cfg.source === "this-computer" ? savedThisComputer : cfg;
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await upsertSavedHost(toStore);
     needsPairing.set(false);
-    if (cfg.source !== "this-computer" && !cfg.runsTasksHere) void stopThisComputer().catch(() => {});
+    if (cfg.source !== "this-computer" && !cfg.runsTasksHere) {
+      resetLocalHostState();
+      void stopThisComputer().catch(() => {});
+    }
     await connectAndBootstrap(cfg);
     return true;
   } catch (err) {
@@ -608,7 +729,7 @@ export async function moveToServer(signIn: SignIn): Promise<boolean> {
   return moved;
 }
 
-const announceMove = () => showToast(`已搬到服务器，${ON_THIS_COMPUTER}的原内容还留着`, { tone: "ok" });
+const announceMove = () => showToast("已迁移到服务器，本机内容已保留", { tone: "ok" });
 
 export async function replaceOccupiedServer(): Promise<boolean> {
   const from = hostConfig();
@@ -648,7 +769,13 @@ export async function setRunsTasksHere(on: boolean) {
     const next = { ...host, runsTasksHere: on };
     hostConfig.set(next);
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(next));
-    if (on) await refreshBootstrapQuiet();
+    await upsertSavedHost(next);
+    if (on) {
+      startHostEventStream();
+      await refreshBootstrapQuiet();
+    } else {
+      resetLocalHostState();
+    }
   } catch (err) {
     showToast(errorText(err), { tone: "error" });
   }
@@ -664,6 +791,7 @@ export async function signOutHost() {
   stopRetrying();
   const activeHost = hostConfig();
   stopLiveStream();
+  resetLocalHostState();
   if (activeHost?.source === "this-computer") {
     await stopThisComputer().catch(() => {});
   } else if (activeHost?.token) {
@@ -671,9 +799,13 @@ export async function signOutHost() {
     await signOutDevice(activeHost).catch(() => {});
   }
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
+  if (activeHost && activeHost.source !== "this-computer") {
+    await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
+  }
   closeWorkerStream();
   closeCoordinatorStream();
   closeHelper();
+  disposeAllTaskThreads();
   batch(() => {
     hostConfig.set(null);
     serverAccounts.set(null);
@@ -786,11 +918,16 @@ async function connect(chosen?: HostConfig) {
     await loadCurrentMessages();
     ensureLiveStream(cfg, data.teamId);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
+    void loadSavedHosts();
+    if (host.source === "this-computer" || host.runsTasksHere) {
+      startHostEventStream();
+      void syncDesktopPresence();
+    }
   } catch (err) {
     batch(() => {
       connectionState.set("error");
       const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
-      connectionError.set(stoppedHere ? `${ON_THIS_COMPUTER}的服务没有运行` : errorText(err));
+      connectionError.set(stoppedHere ? "本机服务没有运行" : errorText(err));
       loginExpired.set(isLoginExpired(err));
     });
     if (!loginExpired()) retryLater();
@@ -898,65 +1035,97 @@ export async function loadCurrentMessages() {
   }
 }
 
+const pickedFiles = new Map<string, File>();
+
 export function removePendingAttachment(id: string) {
+  pickedFiles.delete(id);
   pendingAttachments.update((prev) => prev.filter((a) => a.id !== id));
 }
 
 async function uploadPickedFile(file: File) {
-  const host = hostConfig();
-  if (!host) {
+  if (!hostConfig()) {
     showToast("请先连接 Cairn 服务器");
     return;
   }
-  const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  pickedFiles.set(id, file);
   pendingAttachments.update((prev) => [
     ...prev,
-    {
-      id: localId,
-      fileName: file.name,
-      mimeType: file.type || "application/octet-stream",
-      sizeBytes: file.size,
-      uploading: true,
-    },
+    { id, fileName: file.name, mimeType: file.type || "application/octet-stream", sizeBytes: file.size, uploading: true },
   ]);
+  await uploadPending(id, file);
+}
+
+export async function retryPendingAttachment(id: string) {
+  const file = pickedFiles.get(id);
+  if (file) await uploadPending(id, file);
+}
+
+async function uploadPending(id: string, file: File) {
+  const host = hostConfig();
+  if (!host) return;
+  const patch = (change: Partial<PendingAttachment>) => pendingAttachments.update((prev) => prev.map((a) => (a.id === id ? { ...a, ...change } : a)));
+  patch({ uploading: true, error: undefined });
   try {
-    const uploaded = await uploadAttachment(host, file, "message");
-    pendingAttachments.update((prev) =>
-      prev.map((a) =>
-        a.id === localId
-          ? {
-              ...a,
-              uploading: false,
-              token: uploaded.token,
-              key: uploaded.key,
-              attachmentId: uploaded.attachmentId,
-            }
-          : a,
-      ),
-    );
+    const { token, key, attachmentId } = await uploadAttachment(host, file, "message");
+    pickedFiles.delete(id);
+    patch({ uploading: false, token, key, attachmentId });
   } catch (err) {
-    const msg = errorText(err);
-    pendingAttachments.update((prev) =>
-      prev.map((a) => (a.id === localId ? { ...a, uploading: false, error: msg } : a)),
-    );
-    showToast(`附件上传失败：${msg}`);
+    patch({ uploading: false, error: errorText(err) });
   }
 }
 
+const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024;
+
+const DROP_MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  txt: "text/plain",
+  md: "text/markdown",
+  json: "application/json",
+  ts: "text/plain",
+  tsx: "text/plain",
+  js: "text/plain",
+  py: "text/plain",
+  csv: "text/csv",
+};
+
+export async function uploadDroppedUris(uris: readonly string[]) {
+  const uploads: Promise<void>[] = [];
+  for (const raw of uris) {
+    if (!raw.startsWith("file://")) continue;
+    const decodedPath = decodeURIComponent(new URL(raw).pathname);
+    const name = decodedPath.split("/").filter(Boolean).at(-1) ?? "attachment";
+    try {
+      const about = await stat(decodedPath);
+      if (about.isDirectory() || about.size > MAX_ATTACHMENT_BYTES) {
+        showToast(joinWords(name, about.isDirectory() ? "是文件夹，请拖入里面的文件" : "超过 32MB 上限"));
+        continue;
+      }
+      const data = await readFile(decodedPath);
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      const mime = DROP_MIME_BY_EXT[ext] ?? "application/octet-stream";
+      uploads.push(uploadPickedFile(new File([new Uint8Array(data)], name, { type: mime })));
+    } catch {
+      showToast(joinWords("Cairn 读不到", name, "所在的位置，请先移到个人文件夹"));
+    }
+  }
+  await Promise.all(uploads);
+}
+
 export async function uploadPastedFiles(paste: { files: readonly { name: string; mime: string; data: Uint8Array }[] }) {
-  for (const file of paste.files) await uploadPickedFile(new File([file.data], file.name, { type: file.mime }));
+  await Promise.all(paste.files.map((file) => uploadPickedFile(new File([file.data], file.name, { type: file.mime }))));
 }
 
 export async function pickAndUploadFiles() {
   try {
-    const picked = await Picker.pickFiles({ multiple: true, maxSize: 32 * 1024 * 1024 });
-    for (const item of picked) {
-      if (item.status === "tooLarge" || !item.file) {
-        showToast(`${item.name} 超过 32MB 上限`);
-        continue;
-      }
-      await uploadPickedFile(item.file);
-    }
+    const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_ATTACHMENT_BYTES });
+    for (const item of picked) if (item.status === "tooLarge" || !item.file) showToast(`${item.name} 超过 32MB 上限`);
+    await Promise.all(picked.flatMap((item) => (item.status !== "tooLarge" && item.file ? [uploadPickedFile(item.file)] : [])));
   } catch (err) {
     showToast(`选择文件失败：${errorText(err)}`);
   }
@@ -965,9 +1134,7 @@ export async function pickAndUploadFiles() {
 export async function pickAndUploadImages() {
   try {
     const picked = await Picker.pickImages({ multiple: true, maxDimension: 2560 });
-    for (const item of picked) {
-      await uploadPickedFile(item.file);
-    }
+    await Promise.all(picked.map((item) => uploadPickedFile(item.file)));
   } catch (err) {
     showToast(`选择图片失败：${errorText(err)}`);
   }
@@ -995,6 +1162,10 @@ export async function submitMessage(raw: string): Promise<boolean> {
   const trimmed = raw.trim();
   const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
   if (!content) return false;
+  if (pendingAttachments().some((a) => a.error)) {
+    showToast("有文件没传上去，重试或移除后再发送");
+    return false;
+  }
   if (pendingAttachments().some((a) => a.uploading)) {
     showToast("请等待附件上传完成");
     return false;

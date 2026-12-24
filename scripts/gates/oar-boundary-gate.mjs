@@ -101,7 +101,6 @@ const HARNESS_HOME_LITERAL_RE = new RegExp(
 
 const EXCLUDED_FILES = new Set([
   'scripts/gates/oar-boundary-gate.mjs',
-  'apps/web/vite.config.ts',
   'packages/shared/src/antigravity-local.ts',
 ]);
 

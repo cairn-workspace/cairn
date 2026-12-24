@@ -1,4 +1,7 @@
 import { type JSX, signal, Text, View } from "nsh";
+import { joinWords } from "../lib/task-standing";
+import { type LocalProbe, type LocalServerKind, localServerRoot, probeLocalModels } from "../api/cairn-client";
+import { savedThisComputer } from "../api/this-computer";
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Input } from "nsh/base";
 import {
@@ -11,19 +14,22 @@ import {
 } from "../../../../packages/shared/src/records/provider-preset-meta";
 import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
 import { sourceOfVendor } from "../lib/accounts";
-import { providerName } from "../lib/format";
+import { deviceName, providerName } from "../lib/format";
+import { isLoopbackOrigin } from "../lib/remote-url";
 import {
   beginAccountLogin,
-  detectOllama,
+  bootstrapData,
+  hostConfig,
   type LoginSheetWindow,
-  ollamaState,
   openNativeMenu,
   providerSaving,
   saveProviderFromOnboarding,
+  selfMachineId,
   SERVER_HOST_ID,
 } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
+import { LoadingLine } from "../ui/loading";
 import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { SHEET_INPUT } from "../ui/fields";
@@ -189,7 +195,7 @@ function Subscriptions(props: { window: LoginSheetWindow; onStart: () => void })
   );
 }
 
-function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
+function ApiKey(props: { window: LoginSheetWindow; onDone: (providerId?: string) => void }) {
   const presetId = signal("anthropic");
   const filterGroup = signal<"all" | PresetGroup | "custom">("all");
   const query = signal("");
@@ -233,9 +239,9 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
       baseUrl: baseUrl().trim() || chosen.baseUrl,
       api: chosen.id === "custom" ? customApi() : chosen.api,
       apiKey: key().trim(),
-      ...(chosen.picks.length > 0 ? { models: chosen.picks.map((id) => ({ id, label: id })) } : {}),
+      ...(chosen.picks.length > 0 ? { models: chosen.picks.map((id) => ({ id, name: id })) } : {}),
     });
-    if (saved) props.onDone();
+    if (saved) props.onDone(providerId);
   };
   return (
     <>
@@ -351,68 +357,244 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
   );
 }
 
-function Ollama(props: { onDone: () => void }) {
-  const url = signal(ollamaState().url);
-  const found = () => ollamaState().reachable && ollamaState().models.length > 0;
-  const line = () => {
-    const state = ollamaState();
-    if (state.checking) return "正在查找…";
-    if (found()) return `找到 ${state.models.length} 个模型：${state.models.slice(0, 4).join("、")}${state.models.length > 4 ? "…" : ""}`;
-    return state.reachable ? "Ollama 已启动，但还没有下载模型" : "没有找到 Ollama，启动它以后再查找一次";
+interface LocalPreset {
+  id: "ollama" | "lmstudio" | "custom";
+  label: string;
+  kind: LocalServerKind;
+  url: string;
+  apiKey: string;
+  providerId: string;
+  displayName: string;
+  start: string;
+  addModel: string;
+}
+
+const LOCAL_PRESETS: readonly LocalPreset[] = [
+  {
+    id: "ollama",
+    label: "Ollama",
+    kind: "ollama",
+    url: "http://localhost:11434",
+    apiKey: "ollama",
+    providerId: "ollama-local",
+    displayName: "Ollama 本地模型",
+    start: "先打开 Ollama，或在终端运行 ollama serve。",
+    addModel: "Ollama 在运行，但还没有下载模型。用 ollama pull 下载一个再探测。",
+  },
+  {
+    id: "lmstudio",
+    label: "LM Studio",
+    kind: "openai",
+    url: "http://localhost:1234",
+    apiKey: "lm-studio",
+    providerId: "lm-studio-local",
+    displayName: "LM Studio 本地模型",
+    start: "先在 LM Studio 的开发者页启动本地服务。",
+    addModel: "LM Studio 在运行，但还没有下载模型。下载一个再探测。",
+  },
+  {
+    id: "custom",
+    label: "自定义",
+    kind: "openai",
+    url: "http://localhost:8000",
+    apiKey: "local",
+    providerId: "local-openai",
+    displayName: "自定义本地模型",
+    start: "确认服务已启动，端口没有写错。",
+    addModel: "服务在运行，但没有加载模型。",
+  },
+];
+
+function probeProblem(preset: LocalPreset, address: string, probe: LocalProbe): string {
+  switch (probe.status) {
+    case "found":
+      return "";
+    case "empty":
+      return preset.addModel;
+    case "timeout":
+      return `${address} 没有回应。${preset.start}`;
+    case "unreachable":
+      return `连不上 ${address}。${preset.start}`;
+    case "needsKey":
+      return preset.id === "custom" ? "这个服务需要 API Key，填好后再探测。" : "这个服务拒绝了访问，检查它的访问设置。";
+    case "unexpected":
+      return `${address} 有回应，但不是 ${preset.id === "custom" ? "OpenAI 兼容" : preset.label} 接口。`;
+    case "badAddress":
+      return `地址写得不对，格式像 ${preset.url}`;
+  }
+}
+
+function whereTasksRun(): string | null {
+  const others = (bootstrapData()?.machines ?? []).filter((m) => m.id !== selfMachineId()).map(deviceName);
+  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台机器` : "", "上执行");
+  return hostConfig()?.source === "this-computer" ? null : "主对话在 Cairn 服务器上执行";
+}
+
+function ElsewhereNote(props: { address: string }) {
+  return (
+    <If when={whereTasksRun()}>
+      {(where) => (
+        <Text testID="local-elsewhere" class="text-[12px] leading-[17px] text-muted-foreground">
+          {isLoopbackOrigin(localServerRoot(props.address))
+            ? `${where()}，那里的 localhost 指它自己。${joinWords("要用", savedThisComputer.name, "上的模型，请填它的局域网或 Tailscale 地址。")}`
+            : `${where()}，那里也要能访问这个地址。`}
+        </Text>
+      )}
+    </If>
+  );
+}
+
+function LocalModels(props: { onDone: (providerId?: string) => void }) {
+  const presetId = signal<LocalPreset["id"]>("ollama");
+  const preset = () => LOCAL_PRESETS.find((p) => p.id === presetId()) ?? LOCAL_PRESETS[0];
+  const connected = () => bootstrapData()?.providers?.providers?.find((p) => p.providerId === preset().providerId);
+  const savedAddress = () => localServerRoot(connected()?.baseUrl ?? "") ?? preset().url;
+  const url = signal(savedAddress());
+  const key = signal("");
+  const checking = signal(false);
+  const probe = signal<LocalProbe | null>(null);
+  let asked = 0;
+
+  const forget = () => {
+    asked += 1;
+    checking.set(false);
+    probe.set(null);
+  };
+  const detect = async () => {
+    const mine = ++asked;
+    probe.set(null);
+    checking.set(true);
+    const found = await probeLocalModels(preset().kind, url(), key().trim());
+    if (mine !== asked) return;
+    probe.set(found);
+    checking.set(false);
+  };
+  const selectPreset = (id: string) => {
+    presetId.set(id as LocalPreset["id"]);
+    url.set(savedAddress());
+    key.set("");
+    void detect();
+  };
+  const found = () => {
+    const result = probe();
+    return result?.status === "found" ? result : null;
   };
   const connect = async () => {
-    const base = url().trim().replace(/\/+$/, "") || "http://127.0.0.1:11434";
-    const saved = await saveProviderFromOnboarding({
-      providerId: "ollama-local",
-      label: "Ollama 本地模型",
-      baseUrl: `${base}/v1`,
-      api: "openai-completions",
-      apiKey: "ollama",
-      models: ollamaState().models.slice(0, 12).map((id) => ({ id, label: id })),
-    });
-    if (saved) props.onDone();
+    const root = localServerRoot(url());
+    const result = found();
+    if (!root || !result) return;
+    const existing = connected()?.id;
+    const saved = await saveProviderFromOnboarding(
+      {
+        providerId: preset().providerId,
+        label: preset().displayName,
+        baseUrl: `${root}/v1`,
+        api: "openai-completions",
+        ...(existing && !key().trim() ? {} : { apiKey: key().trim() || preset().apiKey }),
+        models: result.models.map((id) => ({ id, name: id })),
+      },
+      existing,
+    );
+    if (saved) props.onDone(preset().providerId);
   };
+  void detect();
+
   return (
-    <>
+    <View class="gap-2.5">
+      <SegmentedControl testIDPrefix="local-preset" value={presetId()} options={LOCAL_PRESETS} onChange={selectPreset} />
       <Input
-        testID="provider-ollama-url"
+        testID="provider-local-url"
+        accessibilityLabel="服务地址"
         value={url()}
-        onChange={(e) => url.set(e.value)}
-        placeholder="http://127.0.0.1:11434"
+        onChange={(e) => {
+          url.set(e.value);
+          forget();
+        }}
+        onSubmit={() => void detect()}
+        placeholder={preset().url}
         class={SHEET_INPUT}
       />
-      <Text class="text-[12px] text-muted-foreground">{line()}</Text>
-      <View class="flex-row justify-end gap-2">
-        <MacButton
-          testID="provider-ollama-find"
-          label="重新查找"
-          busy={ollamaState().checking}
-          onPress={() => void detectOllama(url())}
+      <If when={presetId() === "custom"}>
+        <Input
+          testID="provider-local-key"
+          value={key()}
+          onChange={(e) => {
+            key.set(e.value);
+            forget();
+          }}
+          onSubmit={() => void detect()}
+          masked
+          placeholder="API Key（服务没有设就留空）"
+          class={SHEET_INPUT}
         />
+      </If>
+      <If when={checking()}>
+        <LoadingLine testID="local-checking" label={`正在探测 ${preset().label}…`} />
+      </If>
+      <If when={found()}>
+        {(result) => (
+          <View class="gap-1.5">
+            <View class="flex-row items-center gap-1.5">
+              <If when={presetId() === "ollama"}>
+                <BrandMark vendor="ollama" size={15} />
+              </If>
+              <Text class="text-[12px] text-muted-foreground">
+                {`找到 ${result().models.length} 个模型${result().embeddings > 0 ? `，另有 ${result().embeddings} 个向量模型不能对话，已略过` : ""}`}
+              </Text>
+            </View>
+            <View
+              testID="local-model-list"
+              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
+              style={{ borderCurve: "continuous" }}
+            >
+              <AppScroll fadeEdges={18} style={{ maxHeight: 156 }} contentClass="px-3 py-1.5">
+                <Each of={result().models} key={(name) => name}>
+                  {(name) => (
+                    <View class="h-7 justify-center">
+                      <Text class="text-[12.5px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+                        {name()}
+                      </Text>
+                    </View>
+                  )}
+                </Each>
+              </AppScroll>
+            </View>
+          </View>
+        )}
+      </If>
+      <If when={found() ? null : probe()}>
+        {(result) => (
+          <Text testID="local-problem" class="text-[12px] leading-[17px] text-muted-foreground">
+            {probeProblem(preset(), url().trim(), result())}
+          </Text>
+        )}
+      </If>
+      <ElsewhereNote address={url()} />
+      <View class="flex-row justify-end gap-2">
+        <MacButton testID="provider-local-find" label="重新探测" disabled={checking()} onPress={() => void detect()} />
         <MacButton
-          testID="provider-ollama-save"
-          label="接入"
+          testID="provider-local-save"
+          label={connected() ? "更新" : "接入"}
           variant="primary"
           busy={providerSaving()}
           disabled={!found()}
           onPress={() => void connect()}
         />
       </View>
-    </>
+    </View>
   );
 }
 
-export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () => void }) {
+export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: (providerId?: string) => void }) {
   const open = signal<ChoiceId | null>(null);
   const show = (next: ChoiceId | null) => {
     animateLayout("ease");
     open.set(next);
-    if (next === "ollama") void detectOllama(ollamaState().url);
   };
   const toggle = (id: ChoiceId) => show(open() === id ? null : id);
-  const done = () => {
+  const done = (providerId?: string) => {
     show(null);
-    props.onDone?.();
+    props.onDone?.(providerId);
   };
   return (
     <SheetCard>
@@ -438,20 +620,20 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
       </Choice>
       <Choice
         id="ollama"
-        icon={<BrandMark vendor="ollama" size={22} />}
-        title="Ollama 本地模型"
-        detail="用这台 Mac 上的开源模型，不联网"
+        icon={<Icon name="monitor" size={20} tone="fg" />}
+        title="本地模型"
+        detail="Ollama、LM Studio 或兼容 OpenAI 接口的本机服务，不联网"
         open={open() === "ollama"}
         last
         onToggle={() => toggle("ollama")}
       >
-        <Ollama onDone={done} />
+        <LocalModels onDone={done} />
       </Choice>
     </SheetCard>
   );
 }
 
-export function AddProviderSheet(props: { open: boolean; onClose: () => void }) {
+export function AddProviderSheet(props: { open: boolean; onClose: () => void; onAdded: (providerId: string) => void }) {
   return (
     <FormSheet
       testID="provider-sheet"
@@ -462,7 +644,13 @@ export function AddProviderSheet(props: { open: boolean; onClose: () => void }) 
       onClose={props.onClose}
       actions={<SheetButton testID="provider-sheet-close" label="取消" onPress={props.onClose} />}
     >
-      <ProviderChoices window="settings" onDone={props.onClose} />
+      <ProviderChoices
+        window="settings"
+        onDone={(providerId) => {
+          props.onClose();
+          if (providerId) props.onAdded(providerId);
+        }}
+      />
     </FormSheet>
   );
 }

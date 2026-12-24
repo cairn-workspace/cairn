@@ -1,5 +1,3 @@
-import { encodePng } from './raster.mjs';
-
 const strokes = [
   [
     [13, 52],
@@ -48,7 +46,7 @@ export type BrandGlyphSize = keyof typeof BRAND_GLYPH;
 `;
 }
 
-export const APP_ICON = 'apps/tauri/src-tauri/icons/AppIcon.icon';
+export const APP_ICON = 'apps/nsh/assets/AppIcon.icon';
 
 const APP_ICON_SPAN = 640;
 
@@ -95,54 +93,6 @@ function appIconLayer() {
   );
 }
 
-function trayIcon(scale, awake) {
-  const px = 18 * scale;
-  const samples = 12;
-  const side = px * samples;
-  const mask = new Uint8Array(side * side);
-  function disk(cx, cy, radius, alpha) {
-    for (let y = Math.max(0, Math.floor(cy - radius)); y < Math.min(side, cy + radius); y++) {
-      for (let x = Math.max(0, Math.floor(cx - radius)); x < Math.min(side, cx + radius); x++) {
-        if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= radius ** 2) mask[y * side + x] = alpha;
-      }
-    }
-  }
-  for (const stroke of strokes) {
-    for (const { x, y } of sample(stroke, 128))
-      disk(side * (0.5 + (x - 50) * 0.011), side * (0.5 + (y - 50) * 0.011), side * 0.055, 1);
-  }
-  if (awake) {
-    const unit = scale * samples;
-    disk(14.4 * unit, 14.5 * unit, 4.2 * unit, 0);
-    disk(16 * unit, 14.15 * unit, 1.65 * unit, 1);
-    disk(16 * unit, 14.15 * unit, 0.8 * unit, 0);
-    disk(14 * unit, 14.75 * unit, 2.25 * unit, 1);
-    for (let y = 12.5 * unit; y < 14.75 * unit; y++) {
-      mask.fill(1, y * side + 11.75 * unit, y * side + 16.25 * unit);
-    }
-  }
-  const pixels = Buffer.alloc(px * px * 4);
-  for (let y = 0; y < px; y++) {
-    for (let x = 0; x < px; x++) {
-      let coverage = 0;
-      for (let j = 0; j < samples; j++)
-        for (let i = 0; i < samples; i++)
-          coverage += mask[(y * samples + j) * side + x * samples + i];
-      pixels[(y * px + x) * 4 + 3] = Math.round((255 * coverage) / (samples * samples));
-    }
-  }
-  return encodePng({ width: px, height: px, pixels });
-}
-
-export function trayFiles() {
-  return [1, 2].flatMap((scale) =>
-    [false, true].map((awake) => [
-      `apps/tauri/src-tauri/icons/tray${awake ? 'Awake' : ''}Template${scale === 2 ? '@2x' : ''}.png`,
-      trayIcon(scale, awake),
-    ]),
-  );
-}
-
 const srgb = (hex) =>
   `extended-srgb:${[1, 3, 5].map((i) => (Number.parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(5)).join(',')},1.00000`;
 
@@ -171,34 +121,10 @@ function appIconJson() {
   return `${JSON.stringify(icon, null, 2)}\n`;
 }
 
-export const WEB_ICONS = [
-  { path: 'apps/web/public/icon-192.png', px: 192, rendition: 'Default', shape: 'any' },
-  { path: 'apps/web/public/icon-512.png', px: 512, rendition: 'Default', shape: 'any' },
-  { path: 'apps/web/public/icon-maskable-192.png', px: 192, rendition: 'Default', shape: 'bleed' },
-  { path: 'apps/web/public/icon-maskable-512.png', px: 512, rendition: 'Default', shape: 'bleed' },
-  { path: 'apps/web/public/icon-192-light.png', px: 192, rendition: 'Default', shape: 'bleed' },
-  { path: 'apps/web/public/icon-192-dark.png', px: 192, rendition: 'Default', shape: 'bleed' },
-];
-
-export const ICNS_SLOTS = [
-  ['icp4', 16],
-  ['ic11', 32],
-  ['icp5', 32],
-  ['ic12', 64],
-  ['ic07', 128],
-  ['ic13', 256],
-  ['ic08', 256],
-  ['ic14', 512],
-  ['ic09', 512],
-  ['ic10', 1024],
-];
-
 export function brandFiles() {
   const favicon = faviconSvg();
   const files = [
-    ['apps/web/public/logo.svg', favicon],
     ['site/public/logo.svg', favicon],
-    ['apps/web/public/logo-mark.svg', mark],
     ['site/public/home-mark.svg', mark],
     ['packages/shared/src/brand-mark.ts', brandMarkModule()],
   ];

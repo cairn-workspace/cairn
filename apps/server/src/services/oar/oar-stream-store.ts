@@ -40,6 +40,7 @@ import type { Db } from '../../db/types.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { upsertTokenUsageWithCost } from '../providers/token-usage-cost.js';
+import { recordWorkerUsageMinute } from '../providers/worker-usage-minutes.js';
 import { OarStreamCache } from './oar-stream-cache.js';
 import {
   consumeWorkerUsageRecord,
@@ -482,6 +483,7 @@ export class OarStreamStore implements RecordStream {
             row.teamId,
             folded.model ?? row.runtime,
             folded.tokens,
+            record.at,
           );
         }
       }
@@ -572,6 +574,7 @@ export class OarStreamStore implements RecordStream {
     teamId: string,
     model: string,
     tokens: WorkerTokenCounts,
+    at: number,
   ): void {
     const accountId = this.readSessionMetadata(buildId)?.accountId?.trim() ?? '';
     upsertTokenUsageWithCost(this.deps.db, {
@@ -580,6 +583,14 @@ export class OarStreamStore implements RecordStream {
       model,
       accountId,
       delta: tokens,
+    });
+    recordWorkerUsageMinute(this.deps.db, {
+      sessionId: buildId,
+      model,
+      accountId,
+      at,
+      tokens,
+      now: this.now(),
     });
   }
 

@@ -310,6 +310,7 @@ export function createChiefRoutes(ctx: AppContext) {
         projectId?: unknown;
         clientMessageId?: unknown;
         tz?: unknown;
+        arrival?: unknown;
       };
       const body = parseWith(
         chiefSendMessageBodySchema,
@@ -319,6 +320,7 @@ export function createChiefRoutes(ctx: AppContext) {
           projectId: raw?.projectId,
           clientMessageId: raw?.clientMessageId,
           tz: raw?.tz,
+          arrival: raw?.arrival,
         },
         'body',
       );
@@ -406,7 +408,7 @@ export function createChiefRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.param('tid');
       const messageId = c.req.param('mid');
-      return c.json(steerChiefMessage(svc, teamId, threadId, messageId));
+      return c.json(steerChiefMessage(svc, teamId, threadId, messageId, 'interrupt'));
     })
     .post('/api/teams/:id/chief/threads/:tid/stop', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
@@ -504,7 +506,12 @@ export function createChiefRoutes(ctx: AppContext) {
               texts: ownerAnswerTexts,
               verify: true,
             });
-          } catch {}
+          } catch (err) {
+            ctx.logger?.warn(
+              { workerSessionId: workerRow.id, threadId, err },
+              'failed to grant worker attachments from owner answer',
+            );
+          }
         }
         const resumed = ctx.db
           .update(session)

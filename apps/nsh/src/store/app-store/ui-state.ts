@@ -1,13 +1,13 @@
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
-import { appInfo, batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
+import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
 import { stopThisComputer } from "../../api/this-computer";
-import { checkMacPermissions, openMacPermissionPane, probeOllama } from "../../api/cairn-client";
-import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, ollamaState, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
+import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 
 const APPEARANCE_KEY = "cairn.appearance";
 
@@ -26,6 +26,9 @@ export function applyColorScheme(id: ColorSchemeId) {
 }
 
 export async function loadLook() {
+  if (platform.os === "windows") {
+    setTheme(colorSchemeTheme("graphite"));
+  }
   const [mode, scheme] = await Promise.all([
     Storage.getItem(APPEARANCE_KEY).catch(() => null),
     Storage.getItem(COLOR_SCHEME_KEY).catch(() => null),
@@ -45,14 +48,6 @@ export async function refreshMacPerms() {
   macPerms.set(await checkMacPermissions());
 }
 
-export async function detectOllama(url?: string) {
-  const target = (url ?? ollamaState().url).trim() || "http://127.0.0.1:11434";
-  ollamaState.update((prev) => ({ ...prev, checking: true, url: target, error: undefined }));
-  const res = await probeOllama(target);
-  ollamaState.set({ ...res, checking: false });
-  return res;
-}
-
 const ONBOARD_KEY = "cairn.nsh.onboarding.done";
 
 export async function loadOnboardingFlag() {
@@ -70,7 +65,6 @@ export function openOnboarding() {
     onboardingOpen.set(true);
   });
   void refreshMacPerms();
-  void detectOllama();
 }
 
 export function closeOnboarding(markDone = true) {

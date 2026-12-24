@@ -1,6 +1,6 @@
 import { scene, showing } from './scene.js';
 
-const AIMS = { 6: 'report', 7: 'report', 8: 'merge' };
+const AIMS = { 7: 'report', 8: 'report', 9: 'merge' };
 
 export function product(app) {
   const play = scene();

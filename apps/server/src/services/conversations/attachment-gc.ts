@@ -160,13 +160,29 @@ export function* sweepAttachmentBatches(
           continue;
         }
       }
+      const thumbKey = thumbnailKeyOf(v);
       try {
-        unlinkSync(join(deps.attachmentsDir, thumbnailKeyOf(v)));
-      } catch {}
+        unlinkSync(join(deps.attachmentsDir, thumbKey));
+      } catch (err) {
+        if (!isMissingFile(err)) {
+          deps.logger.info(
+            { attachmentId: v.id, key: thumbKey, err: String(err) },
+            'attachment gc thumbnail unlink failed',
+          );
+        }
+      }
       for (const width of IMAGE_PREVIEW_WIDTHS) {
+        const previewKey = imagePreviewKeyOf(v, width);
         try {
-          unlinkSync(join(deps.attachmentsDir, imagePreviewKeyOf(v, width)));
-        } catch {}
+          unlinkSync(join(deps.attachmentsDir, previewKey));
+        } catch (err) {
+          if (!isMissingFile(err)) {
+            deps.logger.info(
+              { attachmentId: v.id, key: previewKey, width, err: String(err) },
+              'attachment gc preview unlink failed',
+            );
+          }
+        }
       }
       deps.db.delete(attachment).where(eq(attachment.id, v.id)).run();
       if (kind === 'pending') stats.pending += 1;

@@ -4,7 +4,7 @@ import { defineConfig, type TestProjectConfiguration } from 'vitest/config';
 import { scrubGitEnv } from './scripts/testing/scrub-git-env.mjs';
 import { assertLocalTestRunAllowed, testRunWorkers } from './scripts/testing/test-admission.mjs';
 
-assertLocalTestRunAllowed('vitest');
+assertLocalTestRunAllowed();
 const workers = await testRunWorkers();
 
 scrubGitEnv();
@@ -67,7 +67,6 @@ function serverProjects(): TestProjectConfiguration[] {
 const ALL_PROJECTS: TestProjectConfiguration[] = [
   'packages/*',
   ...serverProjects(),
-  'apps/web',
   'apps/daemon',
   'infra/workers/*',
   'integration',

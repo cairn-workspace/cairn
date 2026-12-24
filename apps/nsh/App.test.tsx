@@ -12,7 +12,6 @@ import {
   formatConnectorTransport,
   formatSecretDelivery,
   formatSecretKind,
-  groupSkillsBySource,
 } from "./src/lib/settings-presenters";
 import { formatUsageCostSummary, usageGrid, usageSummary } from "./src/lib/usage-model";
 import {
@@ -252,11 +251,11 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   expect(app.menu()?.map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
   await app.chooseMenuItem("pi · Done · 123456");
   await app.waitFor("已核对助手目录");
-  expect(app.shows("composer-input")).toBe(false);
-  await app.press("work-tool-row");
+  expect(app.shows("task-thread-composer-input")).toBe(false);
+  await app.press("id:helper-inspector >> work-tool-row");
   await app.waitFor("/helper");
   await app.press("close-helper");
-  await app.waitFor("composer-input");
+  await app.waitFor("task-thread-composer-input");
   expect(app.shows("helper-inspector")).toBe(false);
 });
 
@@ -434,7 +433,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.press("work-tool-row");
   await app.waitUntil(() => !app.shows("work-tool-card"));
 
-  await app.press("展开右侧面板");
+  expect(app.shows("right-pill-task-thread")).toBe(true);
   expect(app.shows("right-pill-tasks")).toBe(true);
   await app.keyboard.press("alt+shift+mod+o");
   expect(app.shows("right-pill-tasks")).toBe(true);
@@ -559,7 +558,7 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("成果没有加载出来");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
-  expect(app.texts().join(" ")).toContain("现在用不了，请换一个");
+  expect(app.texts().join(" ")).toContain("当前不可用，请更换");
   await app.press("route-model");
   await app.waitFor("default-model-picker");
   await app.press("model-provider-antigravity");
@@ -1439,11 +1438,6 @@ test("settings presenters dedupe IM channels, group skills, and translate techni
   expect(channels[0]?.statusLabel).toBe("已连接");
   expect(channels[1]?.statusLabel).toBe("待确认");
 
-  const groups = groupSkillsBySource([
-    { id: "s1", name: "diagnosing-bugs", description: "故障排查" },
-    { id: "s2", name: "repo-helper", description: "项目辅助", source: "workspace" },
-  ]);
-  expect(groups.map((g) => g.title)).toEqual(["项目技能", "已安装技能"]);
   expect(formatSecretDelivery("plaintext")).toBe("环境直传");
   expect(formatSecretDelivery("http")).toBe("HTTP 代理注入");
   expect(formatSecretDelivery("env")).toBe("环境变量");

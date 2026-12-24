@@ -46,34 +46,20 @@ function createBareOriginWithMain(rootDir) {
   return { bareDir, seedDir };
 }
 
-function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
+function createStubScripts(rootDir, { advanceMainOnFirstGate = null } = {}) {
   const binDir = path.join(rootDir, 'stubs');
   fs.mkdirSync(binDir, { recursive: true });
 
   const logFile = path.join(rootDir, 'invocations.jsonl');
-  const heavyScript = path.join(binDir, 'heavy.sh');
-  const e2eScript = path.join(binDir, 'e2e-affected.mjs');
   const landScript = path.join(binDir, 'land.mjs');
   const s175Script = path.join(binDir, 'run-s175-gates.mjs');
 
-  fs.writeFileSync(
-    heavyScript,
-    [
-      '#!/usr/bin/env bash',
-      'set -euo pipefail',
-      `printf '{"step":"heavy","baseSha":"%s"}\\n' "\${PREPUSH_BASE_SHA:-}" >> ${JSON.stringify(logFile)}`,
-      'exec "$@"',
-      '',
-    ].join('\n'),
-    { mode: 0o755 },
-  );
-
-  const advanceBlock = advanceMainOnFirstE2e
+  const advanceBlock = advanceMainOnFirstGate
     ? [
-        `const marker = ${JSON.stringify(path.join(rootDir, 'e2e-ran-once'))};`,
+        `const marker = ${JSON.stringify(path.join(rootDir, 'gate-ran-once'))};`,
         'if (!fs.existsSync(marker)) {',
         '  fs.writeFileSync(marker, "1", "utf8");',
-        `  const seedDir = ${JSON.stringify(advanceMainOnFirstE2e)};`,
+        `  const seedDir = ${JSON.stringify(advanceMainOnFirstGate)};`,
         '  fs.writeFileSync(path.join(seedDir, "upstream.txt"), "upstream change\\n", "utf8");',
         '  execFileSync("git", ["add", "upstream.txt"], { cwd: seedDir });',
         '  execFileSync("git", ["commit", "-m", "chore: advance main while testing"], { cwd: seedDir });',
@@ -83,16 +69,15 @@ function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
     : '';
 
   fs.writeFileSync(
-    e2eScript,
+    s175Script,
     [
       "import { execFileSync } from 'node:child_process';",
       "import fs from 'node:fs';",
       "import path from 'node:path';",
       `const logFile = ${JSON.stringify(logFile)};`,
       'const entry = {',
-      "  step: 'e2e',",
+      "  step: 's175',",
       '  baseSha: process.env.PREPUSH_BASE_SHA ?? null,',
-      '  slice: process.env.CAIRN_SLICE ?? null,',
       '};',
       "fs.appendFileSync(logFile, JSON.stringify(entry) + '\\n', 'utf8');",
       advanceBlock,
@@ -118,9 +103,7 @@ function createStubScripts(rootDir, { advanceMainOnFirstE2e = null } = {}) {
     'utf8',
   );
 
-  fs.writeFileSync(s175Script, 'process.exit(0);\n', 'utf8');
-
-  return { logFile, heavyScript, e2eScript, landScript, s175Script };
+  return { logFile, landScript, s175Script };
 }
 
 function readInvocations(logFile) {
@@ -134,7 +117,7 @@ function readInvocations(logFile) {
 }
 
 describe('ship-cairn-task single-trunk main workflow', () => {
-  it('ships cleanly onto main via heavy e2e -> gate-e2e.json -> land', () => {
+  it('ships cleanly onto main via quality gates -> gate-checks.json -> land', () => {
     const rootDir = makeTempDir('cairn-ship-main-');
     try {
       const { bareDir } = createBareOriginWithMain(rootDir);
@@ -157,8 +140,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
           env: {
             ...process.env,
             XDG_STATE_HOME: xdgState,
-            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
-            CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
@@ -171,7 +152,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       assert.equal(out.integrated, true);
       assert.equal(out.landed_on, 'main');
 
-      const gatePath = path.join(xdgState, 'cairn', 'evidence', 's172-demo', 'gate-e2e.json');
+      const gatePath = path.join(xdgState, 'cairn', 'evidence', 's172-demo', 'gate-checks.json');
       assert.equal(fs.existsSync(gatePath), true);
       const gate = JSON.parse(fs.readFileSync(gatePath, 'utf8'));
       assert.equal(gate.verdict, 'PASS');
@@ -184,7 +165,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       const steps = readInvocations(stubs.logFile);
       assert.deepEqual(
         steps.map((s) => s.step),
-        ['heavy', 'e2e', 'land'],
+        ['s175', 'land'],
       );
       assert.equal(git(bareDir, ['rev-parse', 'main']), git(cloneDir, ['rev-parse', 'HEAD']));
     } finally {
@@ -218,8 +199,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
           env: {
             ...process.env,
             XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
-            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
-            CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
@@ -269,8 +248,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
           env: {
             ...process.env,
             XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
-            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
-            CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
@@ -326,8 +303,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             env: {
               ...process.env,
               XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
-              CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
-              CAIRN_E2E_SCRIPT: stubs.e2eScript,
               CAIRN_LAND_SCRIPT: stubs.landScript,
               CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
             },
@@ -379,8 +354,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
             GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
             CAIRN_TASK_TITLE: 'fix(web): stop ghost hover cards',
             XDG_STATE_HOME: path.join(rootDir, 'xdg-state'),
-            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
-            CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
@@ -433,7 +406,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       git(cloneDir, ['add', 'slice.txt']);
       git(cloneDir, ['commit', '-m', 'feat: slice change']);
 
-      const stubs = createStubScripts(rootDir, { advanceMainOnFirstE2e: seedDir });
+      const stubs = createStubScripts(rootDir, { advanceMainOnFirstGate: seedDir });
       const xdgState = path.join(rootDir, 'xdg-state');
 
       const res = spawnSync(
@@ -444,8 +417,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
           env: {
             ...process.env,
             XDG_STATE_HOME: xdgState,
-            CAIRN_HEAVY_SCRIPT: stubs.heavyScript,
-            CAIRN_E2E_SCRIPT: stubs.e2eScript,
             CAIRN_LAND_SCRIPT: stubs.landScript,
             CAIRN_S175_GATES_SCRIPT: stubs.s175Script,
           },
@@ -456,9 +427,9 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       assert.equal(res.status, 0, res.stderr || res.stdout);
       const steps = readInvocations(stubs.logFile);
       assert.equal(
-        steps.filter((s) => s.step === 'e2e').length,
+        steps.filter((s) => s.step === 's175').length,
         2,
-        'should retry e2e after rebasing onto advanced main',
+        'should rerun the gates after rebasing onto advanced main',
       );
       assert.equal(git(bareDir, ['rev-parse', 'main']), git(cloneDir, ['rev-parse', 'HEAD']));
     } finally {
@@ -466,7 +437,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
     }
   });
 
-  it('rejects integrate-slice when gate-e2e.json is missing or HEAD mismatched', () => {
+  it('rejects integrate-slice when gate-checks.json is missing or HEAD mismatched', () => {
     const rootDir = makeTempDir('cairn-integrate-gate-');
     try {
       const { bareDir } = createBareOriginWithMain(rootDir);
@@ -489,7 +460,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
 
       fs.mkdirSync(evidenceDir, { recursive: true });
       fs.writeFileSync(
-        path.join(evidenceDir, 'gate-e2e.json'),
+        path.join(evidenceDir, 'gate-checks.json'),
         JSON.stringify({ verdict: 'PASS', head: '0000000000000000000000000000000000000000' }),
         'utf8',
       );
@@ -505,7 +476,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
     }
   });
 
-  it('rejects forged agent-written PASS gate-e2e.json even when HEAD matches (s202)', () => {
+  it('rejects forged agent-written PASS gate-checks.json even when HEAD matches (s202)', () => {
     const rootDir = makeTempDir('cairn-integrate-forged-');
     try {
       const { bareDir } = createBareOriginWithMain(rootDir);
@@ -521,7 +492,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       const evidenceDir = path.join(rootDir, 'evidence');
       fs.mkdirSync(evidenceDir, { recursive: true });
       fs.writeFileSync(
-        path.join(evidenceDir, 'gate-e2e.json'),
+        path.join(evidenceDir, 'gate-checks.json'),
         JSON.stringify({
           result: 'pass',
           verdict: 'PASS',
@@ -613,14 +584,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
     }
   });
 
-  it('resolves default scripts/testing/e2e-affected.mjs, scripts/ops/landing/heavy.sh, and local worktree without hardcoded integrate checkout', () => {
-    const repoRoot = path.resolve(OPS_DIR, '..', '..', '..');
-    assert.equal(
-      fs.existsSync(path.join(repoRoot, 'scripts', 'testing', 'e2e-affected.mjs')),
-      true,
-    );
-    assert.equal(fs.existsSync(path.join(repoRoot, 'scripts', 'ops', 'landing', 'heavy.sh')), true);
-
+  it('runs the quality gates of the shipped worktree without a hardcoded integrate checkout', () => {
     const rootDir = makeTempDir('cairn-ship-default-paths-');
     try {
       const { bareDir } = createBareOriginWithMain(rootDir);
@@ -630,41 +594,27 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       git(cloneDir, ['checkout', '-b', 'cairn/task-default-paths']);
 
       const logFile = path.join(rootDir, 'default-invocations.jsonl');
-      const opsDir = path.join(cloneDir, 'scripts', 'ops', 'landing');
-      const testingDir = path.join(cloneDir, 'scripts', 'testing');
-      fs.mkdirSync(opsDir, { recursive: true });
-      fs.mkdirSync(testingDir, { recursive: true });
+      const gateScript = path.join('scripts', 'ops', 'quality', 'run-s175-gates.mjs');
+      fs.mkdirSync(path.dirname(path.join(cloneDir, gateScript)), { recursive: true });
       fs.writeFileSync(
-        path.join(opsDir, 'heavy.sh'),
-        [
-          '#!/usr/bin/env bash',
-          'set -euo pipefail',
-          `printf '{"step":"heavy","script":"scripts/ops/landing/heavy.sh"}\\n' >> ${JSON.stringify(logFile)}`,
-          'exec "$@"',
-          '',
-        ].join('\n'),
-        { mode: 0o755 },
-      );
-      fs.writeFileSync(
-        path.join(testingDir, 'e2e-affected.mjs'),
+        path.join(cloneDir, gateScript),
         [
           "import fs from 'node:fs';",
-          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'e2e', script: 'scripts/testing/e2e-affected.mjs' }) + '\\n', 'utf8');`,
+          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 's175' }) + '\\n', 'utf8');`,
           '',
         ].join('\n'),
         'utf8',
       );
-      git(cloneDir, ['add', 'scripts/ops/landing/heavy.sh', 'scripts/testing/e2e-affected.mjs']);
-      git(cloneDir, ['commit', '-m', 'chore: add repo-layout scripts']);
+      git(cloneDir, ['add', gateScript]);
+      git(cloneDir, ['commit', '-m', 'chore: add repo-layout gate script']);
 
       const xdgState = path.join(rootDir, 'xdg-state');
       const cleanEnv = { ...process.env };
-      delete cleanEnv.CAIRN_HEAVY_SCRIPT;
-      delete cleanEnv.CAIRN_E2E_SCRIPT;
+      delete cleanEnv.CAIRN_S175_GATES_SCRIPT;
+      delete cleanEnv.CAIRN_SKIP_S175_GATES;
       delete cleanEnv.CAIRN_INTEGRATE_WORKTREE;
       delete cleanEnv.CAIRN_EVIDENCE_DIR;
       cleanEnv.CAIRN_INTEGRATE_LOCAL_ONLY = '1';
-      cleanEnv.CAIRN_SKIP_S175_GATES = '1';
       cleanEnv.XDG_STATE_HOME = xdgState;
 
       const dryRes = spawnSync(
@@ -680,9 +630,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       assert.equal(dryRes.status, 0, dryRes.stderr || dryRes.stdout);
       const dryOut = JSON.parse(dryRes.stdout.trim());
       assert.equal(dryOut.dryRun, true);
-      assert.deepEqual(readInvocations(logFile), [
-        { step: 'e2e', script: 'scripts/testing/e2e-affected.mjs' },
-      ]);
+      assert.deepEqual(readInvocations(logFile), [{ step: 's175' }]);
 
       fs.rmSync(logFile, { force: true });
       const realRes = spawnSync(process.execPath, [SHIP_SCRIPT, '--worktree', cloneDir], {
@@ -694,10 +642,7 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       assert.equal(realRes.status, 0, realRes.stderr || realRes.stdout);
       const realOut = JSON.parse(realRes.stdout.trim());
       assert.equal(realOut.integrated, true);
-      assert.deepEqual(readInvocations(logFile), [
-        { step: 'heavy', script: 'scripts/ops/landing/heavy.sh' },
-        { step: 'e2e', script: 'scripts/testing/e2e-affected.mjs' },
-      ]);
+      assert.deepEqual(readInvocations(logFile), [{ step: 's175' }]);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
@@ -717,8 +662,8 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       git(cloneDir, ['commit', '-m', 'feat: trigger noisy failure']);
 
       const xdgState = path.join(rootDir, 'xdg-state');
-      const passE2e = path.join(rootDir, 'pass-e2e.mjs');
-      fs.writeFileSync(passE2e, 'process.exit(0);\n', 'utf8');
+      const passScript = path.join(rootDir, 'pass.mjs');
+      fs.writeFileSync(passScript, 'process.exit(0);\n', 'utf8');
 
       const noisyLand = path.join(rootDir, 'noisy-land.mjs');
       fs.writeFileSync(
@@ -736,7 +681,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       const landEnv = {
         ...process.env,
         CAIRN_SKIP_S175_GATES: '1',
-        CAIRN_E2E_SCRIPT: passE2e,
         CAIRN_LAND_SCRIPT: noisyLand,
         XDG_STATE_HOME: xdgState,
       };
@@ -770,40 +714,39 @@ describe('ship-cairn-task single-trunk main workflow', () => {
       assert.ok(landOut.includes('TAIL_LAND_ERROR'), 'expected tail failure reason from stdout');
       assert.ok(landOut.length < 40_000, `expected bounded output, got ${landOut.length}`);
 
-      const noisyE2e = path.join(rootDir, 'noisy-e2e.mjs');
+      const noisyGate = path.join(rootDir, 'noisy-gate.mjs');
       fs.writeFileSync(
-        noisyE2e,
+        noisyGate,
         [
-          'const noisy = "\\x1b[31mERR\\x1b[0m noisy e2e prefix padding 0123456789abcdef0123456789abcdef\\n";',
+          'const noisy = "\\x1b[31mERR\\x1b[0m noisy gate prefix padding 0123456789abcdef0123456789abcdef\\n";',
           'process.stderr.write(noisy.repeat(Math.ceil((150 * 1024) / noisy.length)));',
-          'process.stdout.write("TAIL_E2E_ERROR: failing spec.ts:99\\n");',
+          'process.stdout.write("TAIL_GATE_ERROR: failing check:99\\n");',
           'process.exit(1);',
         ].join('\n'),
         'utf8',
       );
 
-      const e2eEnv = {
+      const gateEnv = {
         ...process.env,
         CAIRN_INTEGRATE_LOCAL_ONLY: '1',
-        CAIRN_SKIP_S175_GATES: '1',
-        CAIRN_E2E_SCRIPT: noisyE2e,
-        CAIRN_LAND_SCRIPT: passE2e,
+        CAIRN_S175_GATES_SCRIPT: noisyGate,
+        CAIRN_LAND_SCRIPT: passScript,
         XDG_STATE_HOME: xdgState,
       };
-      const e2eRes = spawnSync(
+      const gateRes = spawnSync(
         process.execPath,
-        [SHIP_SCRIPT, '--slice', 's224-e2e', '--worktree', cloneDir],
-        { cwd: cloneDir, env: e2eEnv, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
+        [SHIP_SCRIPT, '--slice', 's224-gate', '--worktree', cloneDir],
+        { cwd: cloneDir, env: gateEnv, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
       );
 
-      assert.notEqual(e2eRes.status, 0);
-      const e2eOut = `${e2eRes.stderr}\n${e2eRes.stdout}`;
-      assert.equal(ansiRe.test(e2eOut), false, 'expected ANSI escapes to be stripped');
+      assert.notEqual(gateRes.status, 0);
+      const gateOut = `${gateRes.stderr}\n${gateRes.stdout}`;
+      assert.equal(ansiRe.test(gateOut), false, 'expected ANSI escapes to be stripped');
       assert.ok(
-        e2eOut.includes('TAIL_E2E_ERROR: failing spec.ts:99'),
-        'expected tail failure marker from e2e stdout',
+        gateOut.includes('TAIL_GATE_ERROR: failing check:99'),
+        'expected tail failure marker from gate stdout',
       );
-      assert.ok(e2eOut.length < 40_000, `expected bounded output, got ${e2eOut.length}`);
+      assert.ok(gateOut.length < 40_000, `expected bounded output, got ${gateOut.length}`);
 
       const stderrOnlyLand = path.join(rootDir, 'stderr-only-land.mjs');
       fs.writeFileSync(
@@ -846,138 +789,6 @@ describe('ship-cairn-task single-trunk main workflow', () => {
         stderrOnlyOut.length < 40_000,
         `expected bounded output on stderr-only, got ${stderrOnlyOut.length}`,
       );
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-
-  it('delegates multi-spec E2E on non-CI hosts to the merge-queue landing and fails closed if landing fails (s225)', () => {
-    const rootDir = makeTempDir('cairn-ship-multispec-');
-    try {
-      const { bareDir } = createBareOriginWithMain(rootDir);
-      const cloneDir = path.join(rootDir, 'clone');
-      git(rootDir, ['clone', bareDir, cloneDir]);
-      initGitIdentity(cloneDir);
-      git(cloneDir, ['checkout', '-b', 'lane/s225-multispec']);
-      fs.mkdirSync(path.join(cloneDir, 'apps', 'web', 'src', 'styles'), { recursive: true });
-      fs.writeFileSync(
-        path.join(cloneDir, 'apps', 'web', 'src', 'styles', 'app.css'),
-        'body{}\n',
-        'utf8',
-      );
-      git(cloneDir, ['add', 'apps/web/src/styles/app.css']);
-      git(cloneDir, ['commit', '-m', 'feat: shared web change']);
-      const headSha = git(cloneDir, ['rev-parse', 'HEAD']);
-
-      const binDir = path.join(rootDir, 'stubs');
-      fs.mkdirSync(binDir, { recursive: true });
-      const logFile = path.join(rootDir, 'multispec-invocations.jsonl');
-      const runUrl = 'https://github.com/xiechimon/cairn/actions/runs/8880022511';
-
-      const heavyScript = path.join(binDir, 'heavy.sh');
-      const e2eScript = path.join(binDir, 'e2e-affected.mjs');
-      const landOkScript = path.join(binDir, 'land-ok.mjs');
-      const landFailScript = path.join(binDir, 'land-fail.mjs');
-
-      fs.writeFileSync(heavyScript, '#!/usr/bin/env bash\nexec "$@"\n', { mode: 0o755 });
-      fs.writeFileSync(
-        e2eScript,
-        [
-          "import fs from 'node:fs';",
-          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'e2e' }) + '\\n');`,
-          'console.error("Error: Playwright refuses a full or multi-file local E2E run on non-CI hosts (even with CAIRN_LOCAL_HEAVY=1).");',
-          'process.exit(1);',
-          '',
-        ].join('\n'),
-        'utf8',
-      );
-      fs.writeFileSync(
-        landOkScript,
-        [
-          "import fs from 'node:fs';",
-          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'land', argv: process.argv.slice(2) }) + '\\n');`,
-          `console.log(${JSON.stringify(`[land] ci run: ${runUrl}`)});`,
-          '',
-        ].join('\n'),
-        'utf8',
-      );
-      fs.writeFileSync(
-        landFailScript,
-        [
-          "import fs from 'node:fs';",
-          `fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ step: 'land-fail', argv: process.argv.slice(2) }) + '\\n');`,
-          `console.error(${JSON.stringify(`[land] the run went failure: ${runUrl}`)});`,
-          'process.exit(1);',
-          '',
-        ].join('\n'),
-        'utf8',
-      );
-      const baseEnv = { ...process.env };
-      delete baseEnv.CI;
-      delete baseEnv.CAIRN_LOCAL_HEAVY;
-      delete baseEnv.CAIRN_MINI_TEST;
-
-      const xdgFail = path.join(rootDir, 'xdg-fail');
-      const failRes = spawnSync(
-        process.execPath,
-        [INTEGRATE_SCRIPT, '--slice', 's225-fail', '--run-checks', '--worktree', cloneDir],
-        {
-          cwd: cloneDir,
-          env: {
-            ...baseEnv,
-            XDG_STATE_HOME: xdgFail,
-            CAIRN_SKIP_S175_GATES: '1',
-            CAIRN_HEAVY_SCRIPT: heavyScript,
-            CAIRN_E2E_SCRIPT: e2eScript,
-            CAIRN_LAND_SCRIPT: landFailScript,
-          },
-          encoding: 'utf8',
-        },
-      );
-      assert.notEqual(failRes.status, 0);
-      assert.deepEqual(
-        readInvocations(logFile).map((e) => e.step),
-        ['e2e', 'land-fail'],
-      );
-      const failGate = JSON.parse(
-        fs.readFileSync(
-          path.join(xdgFail, 'cairn', 'evidence', 's225-fail', 'gate-e2e.json'),
-          'utf8',
-        ),
-      );
-      assert.equal(failGate.verdict, 'FAIL');
-
-      fs.rmSync(logFile, { force: true });
-      const xdgPass = path.join(rootDir, 'xdg-pass');
-      const passRes = spawnSync(
-        process.execPath,
-        [SHIP_SCRIPT, '--slice', 's225-pass', '--worktree', cloneDir],
-        {
-          cwd: cloneDir,
-          env: {
-            ...baseEnv,
-            XDG_STATE_HOME: xdgPass,
-            CAIRN_SKIP_S175_GATES: '1',
-            CAIRN_INTEGRATE_LOCAL_ONLY: '0',
-            CAIRN_HEAVY_SCRIPT: heavyScript,
-            CAIRN_E2E_SCRIPT: e2eScript,
-            CAIRN_LAND_SCRIPT: landOkScript,
-          },
-          encoding: 'utf8',
-        },
-      );
-      assert.equal(passRes.status, 0, passRes.stderr || passRes.stdout);
-      const steps = readInvocations(logFile).map((s) => s.step);
-      assert.deepEqual(steps, ['e2e', 'land']);
-      const passGate = JSON.parse(
-        fs.readFileSync(
-          path.join(xdgPass, 'cairn', 'evidence', 's225-pass', 'gate-e2e.json'),
-          'utf8',
-        ),
-      );
-      assert.equal(passGate.verdict, 'PASS');
-      assert.equal(passGate.head, headSha);
-      assert.equal(passGate.ci_run_url, runUrl);
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }

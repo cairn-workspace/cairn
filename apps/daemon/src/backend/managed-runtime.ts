@@ -236,7 +236,9 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
         const found = installFor(join(root, 'versions', pointer.version));
         if (found !== null) return found;
       }
-    } catch {}
+    } catch (err) {
+      warnFsError('failed to read current.json pointer', { channel: channel.id }, err);
+    }
     const versionsDir = join(root, 'versions');
     try {
       const versions = readdirSync(versionsDir, { withFileTypes: true })
@@ -247,7 +249,13 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
         const found = installFor(join(versionsDir, version));
         if (found !== null) return found;
       }
-    } catch {}
+    } catch (err) {
+      warnFsError(
+        'failed to scan managed versions directory',
+        { channel: channel.id, versionsDir },
+        err,
+      );
+    }
     return null;
   }
 
@@ -303,9 +311,18 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
       try {
         try {
           chmodSync(dir, 0o700);
-        } catch {}
+        } catch (err) {
+          warnFsError('failed to chmod inactive version dir', { channel: channel.id, dir }, err);
+        }
         rmSync(dir, { recursive: true, force: true });
-      } catch {}
+      } catch (err) {
+        warnFsError(
+          'failed to prune inactive version dir',
+          { channel: channel.id, dir },
+          err,
+          false,
+        );
+      }
     }
   }
 
@@ -373,7 +390,13 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
           renameSync(lock, evicted);
           rmSync(evicted, { recursive: true, force: true });
         }
-      } catch {}
+      } catch (err) {
+        warnFsError(
+          'failed to inspect or evict stale install lock',
+          { channel: channel.id, lock },
+          err,
+        );
+      }
       mkdirSync(lock);
       writeFileSync(ownerFile, owner, { mode: 0o600 });
     } catch {
@@ -386,19 +409,36 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
           const stale = join(root, entry);
           try {
             chmodSync(stale, 0o700);
-          } catch {}
+          } catch (err) {
+            warnFsError('failed to chmod stale staging dir', { channel: channel.id, stale }, err);
+          }
           try {
             rmSync(stale, { recursive: true, force: true });
-          } catch {}
+          } catch (err) {
+            warnFsError(
+              'failed to remove stale staging dir',
+              { channel: channel.id, stale },
+              err,
+              false,
+            );
+          }
         }
-      } catch {}
+      } catch (err) {
+        warnFsError(
+          'failed to scan root for stale staging dirs',
+          { channel: channel.id, root },
+          err,
+        );
+      }
       return { acquired: true, value: await fn() };
     } finally {
       try {
         if (readFileSync(ownerFile, 'utf8') === owner) {
           rmSync(lock, { recursive: true, force: true });
         }
-      } catch {}
+      } catch (err) {
+        warnFsError('failed to release install lock', { channel: channel.id, lock }, err);
+      }
     }
   }
 
@@ -482,7 +522,13 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
       mkdirSync(join(root, 'versions'), { recursive: true });
       try {
         chmodSync(versionDir, 0o700);
-      } catch {}
+      } catch (err) {
+        warnFsError(
+          'failed to chmod target version dir before activation',
+          { channel: channel.id, versionDir },
+          err,
+        );
+      }
       rmSync(versionDir, { recursive: true, force: true });
       renameSync(staging, versionDir);
       writeCurrentPointer(release.version);
@@ -811,4 +857,18 @@ export function isMuslLinux(): boolean {
   } catch {
     return false;
   }
+}
+
+function warnFsError(
+  context: string,
+  meta: Record<string, unknown>,
+  err: unknown,
+  ignoreMissing = true,
+): void {
+  const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+  if (ignoreMissing && code === 'ENOENT') return;
+  console.warn(`[managed-runtime] ${context}`, {
+    ...meta,
+    err: err instanceof Error ? err.message : String(err),
+  });
 }

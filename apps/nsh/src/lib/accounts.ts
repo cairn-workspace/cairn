@@ -105,7 +105,7 @@ const SEVEN_DAY_MS = 604_800_000;
 const MONTH_MIN_MS = 27 * ONE_DAY_MS;
 const MONTH_MAX_MS = 32 * ONE_DAY_MS;
 
-function periodOf(w: MachineAccountWindow) {
+export function quotaPeriod(w: MachineAccountWindow) {
   const scope = w.scope?.name?.replace(/ models$/i, "").replace("Claude and GPT", "Claude / GPT");
   let period: string;
   if (w.durationMs === FIVE_HOUR_MS) {
@@ -145,7 +145,7 @@ export function quotaLines(account: MachineAccountEntry): QuotaLine[] {
       ? [
           {
             id: w.id ?? w.name ?? String(i),
-            label: periodOf(w),
+            label: quotaPeriod(w),
             left: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
             reset: resetOf(w),
           },

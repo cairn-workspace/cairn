@@ -2,6 +2,7 @@ import { inputRepeatFilter } from "../../../../packages/shared/src/records/input
 import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
+import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
@@ -26,12 +27,46 @@ export interface WorkStep {
   underway?: boolean;
   icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
 }
+export interface StepTokenUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+}
+
+const compact = (n: number): string =>
+  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n));
+
+export function usageText(usage: StepTokenUsage): string {
+  const cached = usage.cacheRead + usage.cacheWrite;
+  return [
+    `${compact(usage.total)} tokens`,
+    `输入 ${compact(usage.input)}`,
+    `输出 ${compact(usage.output)}`,
+    ...(cached > 0 ? [`缓存 ${compact(cached)}`] : []),
+  ].join(" · ");
+}
+
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
+
+export function stepImagePath(step: WorkStep): string | null {
+  if (step.kind !== "tool" || step.title !== "Read") return null;
+  const raw = (step.input ?? "").split("\n")[0]?.trim() || (step.command ?? "").trim();
+  return IMAGE_EXT_RE.test(raw) ? raw : null;
+}
+
+export function isImageStep(step: WorkStep): boolean {
+  return stepImagePath(step) !== null;
+}
+
 export interface TraceItem {
   key: string;
   kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
   text: string;
   title?: string;
   durationMs?: number;
+  tokenUsage?: StepTokenUsage;
   steps?: WorkStep[];
   at?: number;
   state?: "active" | "stopped" | "failed";
@@ -461,6 +496,28 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
     )
       underway.state = "stopped";
+    if (rec.kind === "usage") {
+      const u = obj(p.usage ?? p.tokenUsage ?? p);
+      const input = Number(u.input ?? u.inputTokens ?? 0) || 0;
+      const output = Number(u.output ?? u.outputTokens ?? 0) || 0;
+      const cacheRead = Number(u.cacheRead ?? u.cacheReadTokens ?? 0) || 0;
+      const cacheWrite = Number(u.cacheWrite ?? u.cacheWriteTokens ?? 0) || 0;
+      const total = input + output + cacheRead + cacheWrite;
+      if (total > 0) {
+        const target = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+        if (target) {
+          const prevU = target.tokenUsage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+          target.tokenUsage = {
+            input: prevU.input + input,
+            output: prevU.output + output,
+            cacheRead: prevU.cacheRead + cacheRead,
+            cacheWrite: prevU.cacheWrite + cacheWrite,
+            total: prevU.total + total,
+          };
+        }
+      }
+      continue;
+    }
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
@@ -649,7 +706,7 @@ export function placeCoordinatorWork(
     if (isStoredCall(m) || !Number.isFinite(at)) continue;
     const words = m.role === "assistant" ? plainWords(m.content) : "";
     const spokenIn = turnStarts.filter((start) => start <= at).length;
-    const saidAt = spoken.find((run) => run.turn === spokenIn && run.text.trim() === words)?.startedAt ?? at;
+    const saidAt = spoken.find((run) => run.turn === spokenIn && withoutRepliesTail(run.text).trim() === words)?.startedAt ?? at;
     if (words && workFollows(saidAt, spokenIn)) {
       folded.add(m.id);
       spans.set(

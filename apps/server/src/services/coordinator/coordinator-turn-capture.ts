@@ -378,6 +378,11 @@ export function sealCoordinatorTurnSnapshot(
           payload: null,
         })
         .run();
-    } catch {}
+    } catch (err) {
+      console.warn('[coordinator-turn-capture] failed to persist unusable turn snapshot', {
+        turnId: base.turnId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 }

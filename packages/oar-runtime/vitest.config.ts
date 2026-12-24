@@ -4,7 +4,7 @@ import {
   testRunWorkers,
 } from '../../scripts/testing/test-admission.mjs';
 
-assertLocalTestRunAllowed('vitest');
+assertLocalTestRunAllowed();
 const workers = await testRunWorkers();
 
 export default defineConfig({

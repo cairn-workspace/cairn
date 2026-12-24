@@ -22,9 +22,9 @@ function needed(changed) {
   return result.stdout.trim();
 }
 
-test('deleting an e2e spec runs the ops tests, because the e2e ratchets read apps/web/e2e', () => {
-  assert.equal(needed(['apps/web/e2e/chief-greeting-retry.spec.ts']), 'true');
-  assert.equal(needed(['apps/web/src/components/Chat.tsx']), 'true');
+test('changing tracked ops-test inputs runs the ops tests, while README changes do not', () => {
+  assert.equal(needed(['apps/server/src/app.ts']), 'true');
+  assert.equal(needed(['apps/daemon/src/index.ts']), 'true');
   assert.equal(needed(['README.md']), 'false');
 });
 

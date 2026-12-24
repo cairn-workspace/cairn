@@ -9,18 +9,18 @@ Start with the desktop app if you can. It contains everything: the web app, the 
 
 ## Desktop app (recommended)
 
-Download it from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview).
+Download it from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview).
 
 | System | File | Install |
 |---|---|---|
-| **macOS 13+**, Apple silicon | `_aarch64.dmg` | Drag Cairn to Applications and open it from there. |
-| **Windows**, x64 | `_x64_en-US.msi` | Run the installer. You can choose the folder. |
+| **macOS 13+**, Apple silicon | `-darwin-arm64.dmg` | Drag Cairn to Applications and open it from there. |
+| **Windows**, x64 | `-windows-x86_64.zip` | Unzip it and run Cairn. |
 
 On a Mac the app is not notarized, so macOS may block the first launch. Go to **System Settings → Privacy & Security** and choose **Open Anyway**. On macOS 14 and earlier, right-click the app and choose **Open**.
 
 You do not need Node.js, an agent program or an account with us. The app signs you in as the owner and updates itself; see [Desktop app](/docs/desktop-app/).
 
-There is no ready-made desktop app for **Linux** at the moment. Run the server as described below and use a browser, or build [`apps/tauri`](https://github.com/cairn-workspace/cairn/tree/main/apps/tauri) from source.
+There is no ready-made desktop app for **Linux** at the moment. Self-host the server as described below, and use the native desktop app on macOS or Windows.
 
 ## The first launch
 
@@ -49,7 +49,7 @@ You need Git, pnpm, and Node.js 22.19 or later on the 22 or 24 line. Other Node.
 
    This builds the web app and starts the server. The first start creates the database.
 
-2. On the same computer, open **[http://127.0.0.1:8787/app](http://127.0.0.1:8787/app)**. You are signed in already, on every system.
+2. On the same computer, open the Cairn app and connect it to `http://127.0.0.1:8787`.
 
 3. [Connect a Runner](/docs/runner/). The server does not run tasks itself; the Runner can be on the same computer.
 

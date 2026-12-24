@@ -16,7 +16,6 @@ const REQUIRED_FILES = [
   'dist/index.mjs',
   'dist/rehearse-migrations.mjs',
   'dist/photon_rs_bg.wasm',
-  'web/index.html',
   'drizzle/meta/_journal.json',
   'DEPLOYED_SHA',
 ];

@@ -21,10 +21,7 @@ function listeningPort(output) {
 async function bootIsolatedServer(repoDir) {
   const root = mkdtempSync(join(tmpdir(), 'cairn-weekly-prune-'));
   const home = join(root, 'home');
-  const webDir = join(root, 'web');
   mkdirSync(home, { recursive: true });
-  mkdirSync(webDir, { recursive: true });
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn-weekly-prune</title>');
 
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: join(repoDir, 'apps/server'),
@@ -32,7 +29,6 @@ async function bootIsolatedServer(repoDir) {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: CANARY_TOKEN,
       CAIRN_REQUIRE_TOKEN: '1',
       HOST: '127.0.0.1',

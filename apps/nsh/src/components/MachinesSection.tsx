@@ -19,7 +19,7 @@ import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/records
 import {
   bootstrapData,
   checkMachineRuntimeUpdates,
-  connectAndBootstrap,
+  refreshBootstrapQuiet,
   dropMachineAccount,
   hostConfig,
   openNativeMenu,
@@ -84,7 +84,7 @@ const refreshing = signal(false);
 const refreshAll = async () => {
   refreshing.set(true);
   try {
-    await connectAndBootstrap();
+    await refreshBootstrapQuiet();
   } finally {
     refreshing.set(false);
   }
@@ -197,7 +197,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
       await confirmMachineEnrollment(host, { code: cleaned });
       approveCode.set("");
       showToast("已批准，执行机即将上线");
-      void connectAndBootstrap();
+      void refreshBootstrapQuiet();
     } catch (err) {
       showToast(`批准失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {

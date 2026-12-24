@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { serviceTierSchema } from '../fast-mode.js';
-import { epochMs, nonBlankText, recordId } from './common.js';
+import { epochMs, messageArrivalSchema, nonBlankText, recordId } from './common.js';
 import { oarSessionAccountSchema } from './runner-accounts.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
@@ -562,6 +562,9 @@ export const oarSessionSchema = z.object({
   machineId: recordId.nullable(),
   projectId: recordId.nullable().optional(),
   account: oarSessionAccountSchema.nullable().optional(),
+  queuedInputs: z
+    .array(z.object({ clientMessageId: nonBlankText, text: nonBlankText, at: epochMs }))
+    .optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
   parentSessionId: recordId.nullable().optional(),
   workspaceMode: helperWorkspaceModeSchema.nullable().optional(),
@@ -666,6 +669,7 @@ export const oarWorkerInputRequestSchema = z.object({
   text: nonBlankText.max(100_000),
   clientMessageId: nonBlankText.max(200).optional(),
   attachmentIds: z.array(recordId).max(32).optional(),
+  arrival: messageArrivalSchema.optional(),
 });
 export type OarWorkerInputRequest = z.infer<typeof oarWorkerInputRequestSchema>;
 

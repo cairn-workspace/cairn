@@ -5,7 +5,7 @@ description: Fifteen deep-dive engineering guides covering Cairn's control plane
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Cairn runs one always-on control plane (`apps/server`, SQLite + Drizzle), outbound-only machine Runners (`apps/daemon`, using `packages/oar-runtime`), and thin desktop/browser clients (`apps/web`, `apps/nsh`, `apps/tauri`). Every diagram below renders directly from Mermaid source at build time using `pele`.
+Cairn runs one always-on control plane (`apps/server`, SQLite + Drizzle), outbound-only machine Runners (`apps/daemon`, using `packages/oar-runtime`), and the native desktop client (`apps/nsh`). Every diagram below renders directly from Mermaid source at build time using `pele`.
 
 ```mermaid
 flowchart LR

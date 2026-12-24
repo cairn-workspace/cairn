@@ -1,7 +1,0 @@
-or {
-  `switchDesktopHost`,
-  `$host.switch($...)`,
-  `$host?.switch($...)`
-} as $switch where {
-  register_diagnostic(span=$switch, message="change hosts only through HostChangeDialog: its 更换 is the confirm", severity="error")
-}

@@ -1,3 +1,4 @@
+import type { SkillRecord } from "../../../../packages/shared/src/records/skill";
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
 import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
@@ -151,7 +152,6 @@ export interface CairnTodo {
   archivedAt?: string | number | null;
   hasChanges?: boolean;
   hasPlan?: boolean;
-  request?: string | null;
   spec?: string | null;
   output?: unknown;
   lastRunAt?: string | number | null;
@@ -228,8 +228,28 @@ export interface CairnMachine {
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
     runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
     accounts?: Record<string, MachineVendorAccounts | undefined>;
+    transcribe?: {
+      supported: true;
+      engine?: string;
+      model?: string;
+      sampleRate?: number;
+      languages?: string[];
+      streaming?: boolean;
+      available?: boolean;
+      models?: SpeechModelState[];
+    };
     [k: string]: unknown;
   } | null;
+}
+
+export interface SpeechModelState {
+  id: string;
+  label: string;
+  sizeBytes: number;
+  languages: number;
+  vocabulary: boolean;
+  state: "absent" | "downloading" | "ready" | "failed";
+  progress?: number;
 }
 
 export interface CairnChiefThread {
@@ -259,6 +279,7 @@ export interface CairnModelSourceModel {
   thinkingUnsettable?: boolean;
   thinkingLevels?: string[];
   thinkingDefault?: string;
+  supportsFastMode?: boolean;
 }
 
 export interface CairnModelSource {
@@ -295,14 +316,7 @@ export interface CairnContextUsage {
   ratio?: number;
 }
 
-export interface CairnSkill {
-  id?: string;
-  name?: string;
-  slug?: string;
-  description?: string | null;
-  source?: string | null;
-  enabled?: boolean;
-}
+export type CairnSkill = Partial<SkillRecord>;
 
 export interface CairnProvider {
   id?: string;
@@ -316,12 +330,18 @@ export interface CairnProvider {
   models?: { id: string; name?: string }[];
 }
 
+export interface CairnTeam {
+  id: string;
+  name?: string | null;
+  automaticAccountSwitching?: boolean;
+}
+
 export interface CairnBootstrap {
   teamId: string;
   gitSettings?: GitSettings | null;
   user?: CairnUser | null;
   githubLogin?: string | null;
-  teams?: { id: string; name?: string | null }[];
+  teams?: CairnTeam[];
   projects: CairnProject[];
   todos: CairnTodo[];
   prs?: CairnThreadPr[];
@@ -390,6 +410,7 @@ export interface CairnMessage {
   projectId?: string | null;
   origin?: string | null;
   clientMessageId?: string | null;
+  tokenUsage?: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } | null;
 }
 
 export interface CairnMemory {
@@ -511,7 +532,7 @@ export type ActiveView =
 
 export type RightTabId = "tasks" | "outputs" | "computers" | "terminal" | "memory";
 
-export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live" | "new-tab";
+export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live" | "new-tab" | "task-thread";
 
 export interface RightPanelTab {
   id: string;
@@ -520,6 +541,8 @@ export interface RightPanelTab {
   outputItem?: OutputPreviewItem;
   computerId?: string;
   machineId?: string;
+  todoId?: string;
+  projectId?: string | null;
 }
 
 export interface PendingAttachment {
@@ -571,12 +594,14 @@ export type SettingsSectionId =
   | "projects"
   | "models"
   | "machines"
+  | "voice"
   | "automations"
   | "skills"
   | "git"
   | "apps"
   | "im"
   | "remote"
+  | "web-search"
   | "secrets";
 
 export interface OutputPreviewItem {
@@ -594,6 +619,7 @@ export interface ModelCatalogItem {
   label: string;
   thinkingLevels?: string[];
   thinkingDefault?: string;
+  supportsFastMode?: boolean;
   runnable?: boolean;
   source?: string;
 }
@@ -693,4 +719,14 @@ export interface OarHandoffResponse {
   status: string;
   summaryKind?: string;
   brief?: string;
+}
+
+export interface TranscribeSessionResponse {
+  channelId: string;
+  machineId: string;
+  machineName: string;
+  wsPath: string;
+  wsProtocols: string[];
+  hintsCount: number;
+  expiresAt: number;
 }

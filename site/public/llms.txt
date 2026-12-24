@@ -1,6 +1,6 @@
 # Cairn
 
-> Cairn is an open-source personal assistant for people who write code. Start with the free Mac desktop app (`Cairn_<version>_aarch64.dmg` in GitHub Releases), which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the Mac desktop app stay free with full functionality.
+> Cairn is an open-source personal assistant for people who write code. Start with the free Mac desktop app (`Cairn-<version>-darwin-arm64.dmg` in GitHub Releases), which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the Mac desktop app stay free with full functionality.
 
 - License: Apache-2.0
 - Brand disambiguation: Cairn (cairne.org, github.com/cairn-workspace/cairn) is the open-source personal coding-agent harness. It is unrelated to CAIRNE (cairne.eu, the European AI research confederation) and Cairn.info (the academic publishing portal).

@@ -172,7 +172,12 @@ export async function connectAgentBrowserScreen(
         }
         socket.send(line);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[agent-browser-stream] failed to forward browser stream input line', {
+        scopeKey: request.scopeKey,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     return true;
   };
   const stream = new Duplex({
@@ -230,7 +235,12 @@ export async function connectAgentBrowserScreen(
     detachPage();
     try {
       socket.close();
-    } catch {}
+    } catch (err) {
+      console.warn('[agent-browser-stream] failed to close socket on abort', {
+        scopeKey: request.scopeKey,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     stream.destroy();
   };
   request.signal.addEventListener('abort', onAbortAfterOpen, { once: true });
@@ -273,7 +283,12 @@ export async function connectAgentBrowserScreen(
           pushEvent(fcEvent);
           return;
         }
-      } catch {}
+      } catch (err) {
+        console.warn('[agent-browser-stream] failed to handle control stream message', {
+          scopeKey: request.scopeKey,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     const line = relayedLine(event.data);
     if (line !== null && !stream.destroyed) stream.push(`${line}\n`);
@@ -288,7 +303,12 @@ export async function connectAgentBrowserScreen(
       request.signal.removeEventListener('abort', onAbortAfterOpen);
       try {
         socket.close();
-      } catch {}
+      } catch (err) {
+        console.warn('[agent-browser-stream] failed to close socket on stream close', {
+          scopeKey: request.scopeKey,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
       stream.destroy();
     },
   };

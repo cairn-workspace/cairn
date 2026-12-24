@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/web/public/icon-512.png" alt="Cairn" width="84" height="84">
+  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
   <h1>Cairn</h1>
 
   <p><b>一个桌面工作台，调度你自己的电脑和订阅里的所有编程 Agent。</b></p>
@@ -7,7 +7,7 @@
 
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview"><b>下载桌面版</b></a> ·
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>下载桌面版</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
     <a href="https://github.com/cairn-workspace/cairn/discussions">讨论区</a> ·
     <a href="./README.md">English</a> | <b>简体中文</b>
@@ -15,7 +15,7 @@
 
   <p>
     <a href="https://github.com/cairn-workspace/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cairn-workspace/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
     <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square"></a>
     <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-self--hosted-173a2f?style=flat-square">
   </p>
@@ -65,12 +65,12 @@ Cairn 让你把已有的电脑（Mac、Windows 或 Linux 服务器）和已有�
 
 ### 桌面客户端（推荐）
 
-从 [GitHub Releases (`desktop-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview) 下载最新预览版：
+从 [GitHub Releases (`nsh-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) 下载最新预览版：
 
 | 平台 | 安装包 | 说明 |
 |---|---|---|
-| **macOS（Apple Silicon）** | `Cairn_<version>_aarch64.dmg` | 内置服务端、Runner 与本机自动登录。暂未公证，首次打开若被拦下，前往 **系统设置 → 隐私与安全性 → 仍要打开**。 |
-| **Windows（x64）** | `Cairn_<version>_x64_en-US.msi` | 内置服务端、Runner 与本机自动登录，支持原地自动更新。 |
+| **macOS（Apple Silicon）** | `Cairn-<version>-darwin-arm64.dmg` | 内置服务端、Runner 与本机自动登录。暂未公证，首次打开若被拦下，前往 **系统设置 → 隐私与安全性 → 仍要打开**。 |
+| **Windows（x64）** | `Cairn-<version>-windows-x86_64.zip` | 解压后运行 Cairn。内置服务端、Runner 与本机自动登录，支持原地自动更新。 |
 | **Linux / Intel Mac** | [从源码或 Docker 自托管](#自托管服务端与多机-runner) | 需要 Node.js 24、pnpm 与 Git。 |
 
 内置 Runner 自带 **pi**，用 ChatGPT 订阅或 API key 无需另装 pi / Codex CLI；Claude Code、Devin 等运行时可在 **设置 → 模型** 中按需接入。
@@ -86,7 +86,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-打开 **<http://127.0.0.1:8787/app>**（数据保存在 `~/.cairn`）。要挂接其他 Mac、台式机或 Linux 服务器作为 Runner：
+在 Mac 或 Windows 的 Cairn App 里连接 **<http://127.0.0.1:8787>**（数据保存在 `~/.cairn`）。要挂接其他 Mac、台式机或 Linux 服务器作为 Runner：
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
@@ -156,8 +156,7 @@ cairn-runner start --server http://127.0.0.1:8787
 |---|---|
 | `apps/server/` | 控制平面：Hono REST + SSE + SQLite（`@xiechimon/cairn`） |
 | `apps/daemon/` | 执行机 daemon（`@xiechimon/cairn-cli`） |
-| `apps/web/` | 浏览器 / PWA / 桌面共用前端（`@cairn/web`） |
-| `apps/tauri/` | Tauri 2 桌面外壳与原生集成 |
+| `apps/nsh/` | 原生桌面客户端（Mac 为主，Windows 照常发包） |
 | `packages/shared/` | 协议类型、契约与单源配置 `data/site-config.json`（`@cairn/shared`） |
 | `site/` | 官网与文档（`https://cairne.org`，Astro + Starlight） |
 | `infra/` | 部署、Docker、systemd、launchd 与 Cloudflare Worker 配置 |

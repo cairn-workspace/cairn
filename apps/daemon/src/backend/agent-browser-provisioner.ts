@@ -242,7 +242,11 @@ export function createAgentBrowserProvisioner(
     for (const listener of listeners) {
       try {
         listener();
-      } catch {}
+      } catch (err) {
+        console.warn('[agent-browser-provisioner] resolution change listener failed', {
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   };
 

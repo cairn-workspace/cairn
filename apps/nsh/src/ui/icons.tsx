@@ -192,14 +192,42 @@ export function SendArrow(props: { tone: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
-export function DocumentShape(props: { height: number }) {
-  const uri = () => {
-    const tone = resolveToneColor("muted");
-    return svgUri(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 44"><path d="M5 0H22L34 12V39A5 5 0 0 1 29 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="${tone}" fill-opacity="0.45"/><path d="M22 0L34 12H26A4 4 0 0 1 22 8Z" fill="${tone}" fill-opacity="0.4"/></svg>`,
+const PAPER = {
+  light: { top: "#c9c9c9", bottom: "#a4a4a4", flap: "#e0e0e0", ink: "#ffffffd9" },
+  dark: { top: "#6e6e73", bottom: "#55555a", flap: "#8e8e93", ink: "#ffffffbf" },
+};
+
+export function DocumentShape(props: { height: number; ext?: string }) {
+  const letters = () => (props.ext ?? "").toUpperCase().slice(0, 4);
+  const paper = () => PAPER[colorScheme() === "dark" ? "dark" : "light"];
+  const width = () => (props.height * 33) / 44;
+  const uri = () =>
+    svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 44"><defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${paper().top}"/><stop offset="1" stop-color="${paper().bottom}"/></linearGradient></defs><path d="M5 0H21L33 12V39A5 5 0 0 1 28 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="url(#p)"/><path d="M21 0L33 12H25A4 4 0 0 1 21 8Z" fill="${paper().flap}"/></svg>`,
     );
-  };
-  return <Mark src={uri()} style={{ width: (props.height * 34) / 44, height: props.height }} />;
+  return (
+    <View style={{ width: width(), height: props.height }}>
+      <Mark src={uri()} style={{ width: width(), height: props.height }} />
+      <If when={letters()}>
+        <Text
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: props.height * 0.13,
+            textAlign: "center",
+            color: paper().ink,
+            fontSize: props.height * (letters().length > 3 ? 0.2 : 0.235),
+            lineHeight: props.height * 0.26,
+            fontWeight: "700",
+            numberOfLines: 1,
+          }}
+        >
+          {letters()}
+        </Text>
+      </If>
+    </View>
+  );
 }
 
 export function CairnMark(props: { size?: number; tone?: BrandToneKey }) {
