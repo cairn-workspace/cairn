@@ -44,8 +44,8 @@ export function RoundButton(props: {
   const filled = () => props.action.filled === true;
   const disabled = () => props.action.disabled === true;
   const skin = () => {
-    if (!filled()) return `${FILL.idle} active:bg-foreground/[0.14]`;
-    return disabled() ? "bg-foreground/[0.11]" : "bg-primary active:bg-primary/75";
+    if (!filled()) return FILL.press;
+    return disabled() ? "bg-fill-strong" : "bg-primary active:bg-primary/75";
   };
   return (
     <NativeTooltip text={props.tooltip ?? props.action.label} keys={props.action.keys}>

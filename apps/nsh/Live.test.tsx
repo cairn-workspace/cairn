@@ -330,7 +330,8 @@ test("long streamed output stays collapsible while records keep arriving", async
   await app.press("worker-row-t1");
   await app.waitFor("trace-group");
   for (let i = 0; i < 5; i += 1) await app.press("trace-group");
-  await app.waitFor("Ran 81 commands");
+  await app.waitFor("echo 79");
+  await app.waitFor("Thinking");
   expect(app.count("work-tool-row")).toBe(81);
   expect(app.count("trace-group")).toBe(1);
 });
@@ -384,15 +385,15 @@ test("the trace speaks the language the owner chose for the account, and switche
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("正在运行 2 条命令");
+  await app.waitFor("正在运行命令 sleep 9");
   await app.press("trace-group");
-  await app.waitFor("正在运行命令");
+  await app.waitFor("work-tool-row");
   expect(app.shows("运行命令")).toBe(true);
   expect(app.texts().filter((s) => /Run|Thinking|Worked/.test(s))).toEqual([]);
   locale = "en";
   await app.setLifecycle("inactive");
   await app.setLifecycle("active");
-  await app.waitFor("Running 2 commands");
+  await app.waitFor("Running command sleep 9");
   expect(app.shows("Run Command")).toBe(true);
 });
 

@@ -279,7 +279,7 @@ function GlowLight(props: { talk: VoiceConversation; voice: VoiceInput; width: n
     return 0.45 + 0.55 * Math.min(1, props.voice.heard().at(-1)?.level ?? 0);
   };
   return (
-    <View testID="talk-glow" accessibilityElementsHidden class="absolute inset-0 overflow-hidden rounded-[18px]" style={{ pointerEvents: "none", borderCurve: "continuous" }}>
+    <View testID="talk-glow" accessibilityElementsHidden class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none", borderRadius: 18, borderCurve: "continuous" }}>
       <View
         class="absolute transition-opacity duration-150"
         style={{ width: props.width * 2, height: GLOW_HEIGHT, right: BUTTON_CENTER - props.width, bottom: BUTTON_CENTER - GLOW_HEIGHT / 2, opacity: loudness() }}
