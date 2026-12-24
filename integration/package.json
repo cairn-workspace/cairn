@@ -14,7 +14,7 @@
     "@cairn/oar-runtime": "workspace:*",
     "@cairn/shared": "workspace:*",
     "@hono/node-server": "2.1.11",
-    "@modelcontextprotocol/sdk": "1.32.3",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "catalog:",
     "@types/ws": "8.18.2",
     "@xiechimon/cairn": "workspace:*",
