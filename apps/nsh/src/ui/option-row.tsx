@@ -73,8 +73,10 @@ export function SegmentButton(props: {
   testID?: string;
   label: string;
   icon?: string;
+  badge?: string;
   selected: boolean;
   sharedFill?: boolean;
+  fullWidth?: boolean;
   onLayout?: (bounds: Bounds) => void;
   onPressDown: () => void;
   onDragOver?: () => void;
@@ -89,14 +91,24 @@ export function SegmentButton(props: {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
         class={`text-[13px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
+        style={{ numberOfLines: 1 }}
       >
         {props.label}
       </Text>
+      <If when={props.badge}>
+        {(badge) => (
+          <View class="rounded-full bg-status-running-soft px-1.5 py-[0.5px]">
+            <Text class="text-[10.5px] font-medium text-status-running" style={{ numberOfLines: 1 }}>
+              {badge()}
+            </Text>
+          </View>
+        )}
+      </If>
     </Button>
   );
 }

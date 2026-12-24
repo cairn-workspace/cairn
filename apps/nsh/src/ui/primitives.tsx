@@ -441,8 +441,9 @@ const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300,
 
 export function SegmentedControl(props: {
   value: string;
-  options: readonly { id: string; label: string }[];
+  options: readonly { id: string; label: string; icon?: string; badge?: string }[];
   testIDPrefix?: string;
+  fullWidth?: boolean;
   onChange: (id: string) => void;
 }) {
   const spans = signal<Record<string, { left: number; width: number }>>({});
@@ -453,8 +454,8 @@ export function SegmentedControl(props: {
     if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
     props.onChange(id);
   };
-  return (
-    <View class="relative h-8 flex-row items-center gap-0.5">
+  const track = () => (
+    <View class={`relative h-8 flex-row items-center gap-0.5 ${props.fullWidth ? "w-full" : ""}`}>
       <If when={chosen()}>
         {(span) => (
           <View
@@ -472,8 +473,11 @@ export function SegmentedControl(props: {
           <SegmentButton
             testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
             label={opt().label}
+            icon={opt().icon}
+            badge={opt().badge}
             selected={props.value === opt().id}
             sharedFill
+            fullWidth={props.fullWidth}
             onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
             onPressDown={() => choose(opt().id)}
           />
@@ -481,6 +485,17 @@ export function SegmentedControl(props: {
       </Each>
     </View>
   );
+  if (props.fullWidth) {
+    return (
+      <View
+        class="w-full rounded-[12px] bg-foreground/[0.045] p-[3px]"
+        style={{ borderCurve: "continuous" }}
+      >
+        {track()}
+      </View>
+    );
+  }
+  return track();
 }
 
 export function SectionCard(props: { title?: string; children?: JSX.Element; class?: string }) {
