@@ -113,6 +113,10 @@ function sendFromComposer(
   return sendChiefMessageFromComposer(deps, teamId, body, { turnOrigin: 'typed' });
 }
 
+function chiefSendBody(raw: unknown, threadId: string | null): ChiefSendMessageBody {
+  return parseWith(chiefSendMessageBodySchema, { ...(raw as object | null), threadId }, 'body');
+}
+
 const chiefThreadQuerySchema = z.object({ threadId: z.string().optional() });
 
 export function createChiefRoutes(ctx: AppContext) {
@@ -305,25 +309,7 @@ export function createChiefRoutes(ctx: AppContext) {
     })
     .post('/api/teams/:id/chief/threads', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      const raw = (await jsonBody(c)) as {
-        content?: unknown;
-        projectId?: unknown;
-        clientMessageId?: unknown;
-        tz?: unknown;
-        arrival?: unknown;
-      };
-      const body = parseWith(
-        chiefSendMessageBodySchema,
-        {
-          threadId: null,
-          content: raw?.content,
-          projectId: raw?.projectId,
-          clientMessageId: raw?.clientMessageId,
-          tz: raw?.tz,
-          arrival: raw?.arrival,
-        },
-        'body',
-      );
+      const body = chiefSendBody(await jsonBody(c), null);
       const chiefRow = ensureChief(svc, teamId);
       const globalThread = existingCoordinatorThread(svc, chiefRow);
       const replayInMain =
@@ -666,25 +652,10 @@ export function createChiefRoutes(ctx: AppContext) {
         if (body.cancelQueued !== true) markNotesSent(ctx.team.id, [body.content]);
         return c.json(result, 201);
       }
-      const raw = (await jsonBody(c)) as {
-        content?: unknown;
-        projectId?: unknown;
-        clientMessageId?: unknown;
-        tz?: unknown;
-      };
+      const raw = await jsonBody(c);
       const thread = getChiefThread(svc, conversationId);
       if (!thread) throw notFound(`conversation ${conversationId}`);
-      const body = parseWith(
-        chiefSendMessageBodySchema,
-        {
-          threadId: conversationId,
-          content: raw?.content,
-          projectId: raw?.projectId,
-          clientMessageId: raw?.clientMessageId,
-          tz: raw?.tz,
-        },
-        'body',
-      );
+      const body = chiefSendBody(raw, conversationId);
       const chiefRow = ensureChief(svc, thread.teamId);
       const globalThread = existingCoordinatorThread(svc, chiefRow);
       const redirectsToChannel =

@@ -184,7 +184,7 @@ export function submitChiefMessage(
   if (picked !== null) requireUnarchivedProject(deps.db, picked.id);
   const now = nowMs();
   const directNote = directThreadMessagesSinceLastTurn(deps.db, threadRow.id);
-  const waitsItsTurn = body.arrival === 'queue' && liveChiefSteps(deps.db, threadRow.id).length > 0;
+  const answering = liveChiefSteps(deps.db, threadRow.id).length > 0;
 
   const origin = opts.ownerWords === false ? ('synthetic' as const) : ('user' as const);
   const sanitizedContent = String(redactPostContent(body.content));
@@ -211,7 +211,7 @@ export function submitChiefMessage(
           origin,
           sentByAgent: deps.sentByAgent ?? null,
           clientMessageId: body.clientMessageId ?? null,
-          delivery: waitsItsTurn ? 'queue' : null,
+          delivery: answering ? (body.arrival ?? null) : null,
           createdAt: now,
         })
         .run();
