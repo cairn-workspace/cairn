@@ -70,3 +70,16 @@ test('live repository has zero unbaselined unreachable apps/nsh/src files', () =
   const res = evaluateReachabilityRatchet(unreachable, baseline);
   assert.deepEqual(res, { ok: true, added: [], stale: [] });
 });
+
+test('zero-import CI gate: all apps/nsh/src/mobile modules are reachable from App.tsx with zero baseline exemptions', () => {
+  const rootDir = path.resolve(import.meta.dirname, '../..');
+  const baseline = JSON.parse(
+    fs.readFileSync(path.join(rootDir, 'scripts/gates/nsh-reachable-baseline.json'), 'utf8'),
+  );
+  const mobileBaseline = baseline.filter((f) => f.startsWith('apps/nsh/src/mobile/'));
+  assert.deepEqual(mobileBaseline, []);
+  const mobileUnreachable = findUnreachableNshFiles(rootDir).filter((f) =>
+    f.startsWith('apps/nsh/src/mobile/'),
+  );
+  assert.deepEqual(mobileUnreachable, []);
+});

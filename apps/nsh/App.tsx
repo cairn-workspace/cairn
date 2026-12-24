@@ -8,6 +8,7 @@ import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
 import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
+import { PhoneShell } from "./src/components/PhoneShell";
 import { AddProviderSheet } from "./src/components/ProviderChoices";
 import { stopThisComputer } from "./src/api/this-computer";
 import { PairingView } from "./src/components/PairingView";
@@ -102,6 +103,7 @@ import {
 } from "./src/store/app-store";
 
 const isMac = platform.os === "macos";
+const isPhone = platform.os === "ios" || platform.os === "android";
 
 function refreshOnReturn() {
   let away = false;
@@ -504,6 +506,9 @@ function App() {
     );
   }
   cleanup(disposeKeepAwake);
+  if (isPhone) {
+    return <PhoneShell />;
+  }
   if (isAvailable) effect(syncTray);
   return (
     <>
