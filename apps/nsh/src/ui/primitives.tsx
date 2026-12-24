@@ -7,7 +7,7 @@ import type { CairnContextUsage } from "../api/types";
 import { formatCompactTokens } from "../lib/format";
 import {
   computeAnchoredOrigin,
-  FloatingSurface,
+  cornerOf, FloatingSurface,
   FloatingWindow,
   NativePressButton,
   shouldMovePopup,
@@ -892,6 +892,7 @@ export function NativePopover(props: {
       {props.trigger({ measure, toggle, warmAnchor, open: props.open })}
       <FloatingWindow
         id={id}
+        corner={cornerOf("popover")}
         parent={host}
         open={props.open}
         width={props.width}

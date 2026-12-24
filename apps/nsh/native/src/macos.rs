@@ -411,58 +411,6 @@ impl NativeComponent for Sheet {
     }
 }
 
-define_class!(
-    #[unsafe(super(NSView, NSResponder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "CairnShadowKeeper"]
-    struct ShadowKeeper;
-
-    unsafe impl NSObjectProtocol for ShadowKeeper {}
-
-    impl ShadowKeeper {
-        #[unsafe(method(viewDidMoveToWindow))]
-        fn moved(&self) {
-            self.follow_soon();
-        }
-
-        #[unsafe(method(follow))]
-        fn follow(&self) {
-            if let Some(window) = self.window() {
-                window.invalidateShadow();
-            }
-        }
-    }
-);
-
-impl ShadowKeeper {
-    fn follow_soon(&self) {
-        unsafe {
-            let _: () = msg_send![self, performSelector: sel!(follow), withObject: None::<&AnyObject>, afterDelay: 0.0f64];
-        }
-    }
-}
-
-struct WindowShadow(Retained<ShadowKeeper>);
-
-impl WindowShadow {
-    fn new() -> Self {
-        let this = ShadowKeeper::alloc(main_thread()).set_ivars(());
-        WindowShadow(unsafe { msg_send![super(this), init] })
-    }
-}
-
-impl NativeComponent for WindowShadow {
-    fn view(&self) -> Retained<NSView> {
-        Retained::into_super(self.0.clone())
-    }
-
-    fn set_prop(&mut self, name: &str, _value: Option<&JsonValue>) {
-        if name == "shape" {
-            self.0.follow_soon();
-        }
-    }
-}
-
 const SHEET_LEAVES_S: f64 = 0.2;
 const SHEET_SHADE: f64 = 0.17;
 const PARENT_CORNER: f64 = 18.0;
@@ -582,7 +530,6 @@ pub fn register(components: &Components) {
     components.register("cairn.date", Rc::new(|context| Box::new(DateField::new(context)) as Box<dyn NativeComponent>));
     components.register("cairn.scrollbar", Rc::new(|context| Box::new(ScrollBar::new(context)) as Box<dyn NativeComponent>));
     components.register("cairn.sheet", Rc::new(|_| Box::new(Sheet::new()) as Box<dyn NativeComponent>));
-    components.register("cairn.window-shadow", Rc::new(|_| Box::new(WindowShadow::new()) as Box<dyn NativeComponent>));
     components.register("cairn.dock-badge", Rc::new(|_| Box::new(DockBadge::new()) as Box<dyn NativeComponent>));
     components.register("cairn.arrow-popover", Rc::new(|_| Box::new(ArrowPopover::new()) as Box<dyn NativeComponent>));
 }

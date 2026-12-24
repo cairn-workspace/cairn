@@ -15,7 +15,7 @@ test("content that grows by itself keeps the end in view; what a press opens doe
 test("opening the last row of a conversation brings what it holds into view", async () => {
   const app = await visit(feature("quota-exhausted"));
   await app.wait(900);
-  const recap = app.layout("recap-consumer-coord-1")!;
+  const recap = app.layout("recap-consumer-chief-main")!;
   expect(recap.y + recap.height < app.layout("composer-input")!.y).toBe(true);
 });
 
