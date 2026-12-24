@@ -9,7 +9,7 @@ import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
 import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
-import { batch, Notifications, Picker, signal, Storage } from "nsh";
+import { batch, Notifications, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, setTodoAutoContinue, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, stopAndDoneTodo, stopChiefThread } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig, MessageArrival } from "../../api/types";
@@ -24,7 +24,7 @@ import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMa
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreads, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { loadUnread, noteUnread } from "./unread";
-import { noteQueued, wasWithdrawn } from "./waiting-messages";
+import { noteQueued } from "./waiting-messages";
 import { hasEarlierMessages, MESSAGE_PAGE, readConversation } from "./message-history";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
@@ -398,7 +398,6 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
         liveStreamThinking.set(true);
       } else if (type === "message" && ev.message && typeof ev.message === "object") {
         const incoming = ev.message as CairnMessage;
-        if (wasWithdrawn(incoming.id)) return;
         for (const buf of activeFetchBuffers) {
           if (buf.convId === conversationId) buf.items.push(incoming);
         }

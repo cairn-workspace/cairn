@@ -22,4 +22,3 @@ test("reconcileActiveView restores valid views and falls back when removed", () 
   expect(reconcileActiveView({ kind: "project", projectId: "p1" }, sampleBootstrap)).toEqual({ kind: "project", projectId: "p1" });
   expect(reconcileActiveView({ kind: "project", projectId: "missing" }, sampleBootstrap)).toEqual({ kind: "coordinator" });
 });
-});

@@ -96,14 +96,6 @@ export function markRead(host: HostConfig, teamId: string, entityId: string): Pr
   );
 }
 
-export function withdrawMessage(host: HostConfig, teamId: string, threadId: string, messageId: string): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`,
-    { method: "DELETE" },
-  );
-}
-
 export function sendQueuedMessageNow(host: HostConfig, teamId: string, threadId: string, messageId: string): Promise<unknown> {
   return cairnFetch(
     host,

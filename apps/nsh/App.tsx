@@ -98,6 +98,7 @@ import {
   toggleSidebar,
   toggleTrayPopover,
   pageHeights,
+  keepOpenTask,
   MAIN_COMPOSER,
   pickAndUploadFiles,
 } from "./src/store/app-store";
@@ -483,6 +484,7 @@ function App() {
     cleanup(Application.on("reopen", showMainWindow));
   }
   cleanup(UrlScheme.on("open", ({ url }) => void handleDeepLink(url, showMainWindow)));
+  keepOpenTask();
   refreshOnReturn();
   if (isAvailable) {
     cleanup(

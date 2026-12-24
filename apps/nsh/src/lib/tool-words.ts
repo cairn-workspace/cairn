@@ -30,6 +30,7 @@ const CAIRN_TOOLS: Record<ToolName, ToolWords> = {
   skills: { zh: "查看技能", en: "Skills", icon: "search" },
   secrets: { zh: "查看密钥", en: "Secrets", icon: "search" },
   mcp_servers: { zh: "查看 MCP 服务", en: "MCP servers", icon: "plug" },
+  cairn_docs_search: { zh: "搜索 Cairn 文档", en: "Search the Cairn docs", icon: "search" },
   docs: { zh: "查阅文档", en: "Read the docs", icon: "file" },
   usage: { zh: "查看用量", en: "Usage", icon: "search" },
   issues: { zh: "查看 Issue", en: "Issues", icon: "git-branch" },

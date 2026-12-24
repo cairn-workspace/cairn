@@ -4,6 +4,7 @@ import type { ActiveView, CairnBootstrap, CairnMessage, HostConfig } from "../ap
 const BOOTSTRAP_KEY = "cairn.cache.bootstrap";
 const MESSAGES_KEY = "cairn.cache.messages";
 const ACTIVE_VIEW_KEY = "cairn.active-view.v1";
+const OPEN_TASK_KEY = "cairn.open-task.v1";
 const MAX_CACHED_CONVERSATIONS = 20;
 
 type CachedMessages = { conversationId: string; messages: CairnMessage[] }[];
@@ -52,6 +53,15 @@ export async function readSavedActiveView(cacheKey: string): Promise<ActiveView 
 
 export function writeSavedActiveView(cacheKey: string, view: ActiveView) {
   void Storage.setItem(ACTIVE_VIEW_KEY, JSON.stringify({ cacheKey, view })).catch(() => {});
+}
+
+export async function readOpenTask(cacheKey: string): Promise<string | null> {
+  const saved = await readJson<{ cacheKey?: string; todoId?: string | null }>(OPEN_TASK_KEY);
+  return saved?.cacheKey === cacheKey ? (saved.todoId ?? null) : null;
+}
+
+export function writeOpenTask(cacheKey: string, todoId: string | null) {
+  void Storage.setItem(OPEN_TASK_KEY, JSON.stringify({ cacheKey, todoId })).catch(() => {});
 }
 
 export async function readCachedMessages(conversationId: string): Promise<CairnMessage[] | null> {

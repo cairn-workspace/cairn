@@ -94,7 +94,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "queued-message", title: "排队的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "queued-message",
-    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it, `queued-withdraw` takes it back into the message box. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
+    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
     code: ["src/components/QueuedMessageActions.tsx", "src/store/app-store/waiting-messages.ts", "src/ui/composer-editor.tsx"],
   },
   {
@@ -146,6 +146,11 @@ export const FEATURES: readonly Feature[] = [
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",
     use: "Words land in the message box. `voice-done` keeps them, Esc drops them; holding the shortcut set in 设置 → 语音 works too.",
     code: ["src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"],
+  },
+  {
+    id: "talk", title: "语音对话", given: "system-speech", after: "coordinator", enter: [{ press: "composer-talk-btn" }], shows: "talk-controls",
+    use: "Two-way voice. An empty message box shows `composer-talk-btn` where the send arrow is while there are words. A pause (or `talk-say`, ↩) sends what was said, the answer is read out, then it listens again. `talk-break-in` cuts the answer short, `talk-end` or Esc ends it. Without a voice provider on the server the answer is only on screen.",
+    code: ["src/lib/voice-conversation.ts", "src/lib/reply-speaker.ts", "src/components/VoiceControls.tsx"],
   },
   {
     id: "voice-fallback", title: "语音模型没连上", given: "speech-model-unavailable", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-fallback-notice",

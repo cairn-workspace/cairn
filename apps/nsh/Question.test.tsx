@@ -114,7 +114,7 @@ test("Escape leaves the question unanswered and gives the composer back", async 
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel")));
   await app.waitUntil(() => !app.shows("question-panel"));
   expect(app.texts().join(" ")).toContain("没有回答");
-  expect(app.shows("composer-send-btn")).toBe(true);
+  expect(app.shows("composer-talk-btn")).toBe(true);
 });
 
 test("an approval only accepts one of its own choices", async () => {
