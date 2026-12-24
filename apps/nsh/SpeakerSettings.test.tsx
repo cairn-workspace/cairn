@@ -156,3 +156,14 @@ test("a downloaded voice is used without being chosen, and trying it asks for no
   expect(Object.keys(asked[0] as object)).not.toContain("provider");
   await app.waitUntil(() => app.shows("Matcha 没有读出来，请重试"));
 });
+
+for (const [code, words] of [["cloud_key_scope", "Fish Audio 的密钥没有朗读权限，请新建一个带 TTS 权限的"], ["cloud_quota_used", "Fish Audio 的免费次数用完了，请稍后再试"]] as const) {
+  test(`trying a voice says why it stayed silent: ${code}`, async () => {
+    const app = await start({
+      "GET *api/teams/team-demo/voice/status": { status: 200, body: voiceStatus(["fish-audio"]) },
+      "POST *api/teams/team-demo/voice/speak": { ...SPOKEN, body: SPOKEN.body.replace("provider_error", code) },
+    });
+    await app.press("speaker-try-fish-audio");
+    await app.waitUntil(() => app.shows(words));
+  });
+}

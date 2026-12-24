@@ -423,6 +423,16 @@ export function grantedSecretNames(
   return [...new Set(workerGrantRows(db, teamId, ids, projectId).map((row) => row.name))].sort();
 }
 
+export function openTeamSecret(deps: SecretDeps, teamId: string, name: string): string | null {
+  const row = deps.db
+    .select()
+    .from(secret)
+    .where(and(eq(secret.teamId, teamId), isNull(secret.projectId), eq(secret.name, name)))
+    .get();
+  if (row?.delivery !== 'plaintext' || row.valueCipher === null) return null;
+  return deps.box.open(row.valueCipher);
+}
+
 export function openSecretValues(
   deps: SecretDeps,
   teamId: string,

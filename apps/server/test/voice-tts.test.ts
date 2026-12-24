@@ -274,6 +274,31 @@ describe('voice two-way TTS backend', () => {
     expect(events.at(-1)?.code).toBe('aborted');
   });
 
+  it('uses a key saved from the app, which is stored as a secret and not as an environment variable', async () => {
+    const s = bootServer({ authToken: 'owner-token' });
+    try {
+      const headers = { authorization: 'Bearer owner-token', 'content-type': 'application/json' };
+      const at = `/api/teams/${s.team.id}`;
+      const saved = await s.app.request(`${at}/secrets`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          name: 'TTS_GEMINI_API_KEY',
+          value: 'saved-in-settings',
+          delivery: 'plaintext',
+        }),
+      });
+      expect(saved.status).toBe(201);
+      const status = await s.app.request(`${at}/voice/status`, { headers });
+      const { cloudProviders } = (await status.json()) as {
+        cloudProviders: { provider: string; configured: boolean }[];
+      };
+      expect(cloudProviders.find((one) => one.provider === 'gemini')?.configured).toBe(true);
+    } finally {
+      s.dispose();
+    }
+  });
+
   it('asks Fish Audio for its free model, always in the same voice', async () => {
     let sent: RequestInit | undefined;
     const fish = await synthesizeCloudChunk({
@@ -327,6 +352,13 @@ describe('voice two-way TTS backend', () => {
     const refused = [{ error: { details: [{ reason: 'API_KEY_INVALID' }] } }];
     await expect(say(Response.json(refused, { status: 400 }))).rejects.toMatchObject({
       code: 'cloud_auth_failed',
+    });
+    const without = { status: 403, message: 'does not have the required scope' };
+    await expect(say(Response.json(without, { status: 403 }))).rejects.toMatchObject({
+      code: 'cloud_key_scope',
+    });
+    await expect(say(Response.json({}, { status: 429 }))).rejects.toMatchObject({
+      code: 'cloud_quota_used',
     });
     await expect(say(new Response('data: {}\n\n'))).rejects.toMatchObject({
       code: 'provider_error',

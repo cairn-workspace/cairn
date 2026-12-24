@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-import { listSecretsWithEnvValues } from '../integrations/secrets.js';
+import { openTeamSecret } from '../integrations/secrets.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { selectCapableRunner } from '../machines/transcribe-gateway.js';
 import {
@@ -57,14 +57,10 @@ function resolveTeamSecretMap(
   env: Readonly<Record<string, string | undefined>>,
 ): Map<string, string> {
   const map = new Map<string, string>();
-  for (const [k, v] of Object.entries(env)) {
-    if (typeof v === 'string' && v.trim().length > 0) map.set(k, v.trim());
-  }
-  for (const row of listSecretsWithEnvValues({ db, box: secretBox }, teamId)) {
-    if (row.projectId === null && row.kind === 'env' && typeof row.value === 'string') {
-      const trimmed = row.value.trim();
-      if (trimmed.length > 0) map.set(row.name, trimmed);
-    }
+  for (const { envKey } of Object.values(CLOUD_TTS_PROVIDER_SPECS)) {
+    const key =
+      openTeamSecret({ db, box: secretBox }, teamId, envKey)?.trim() || env[envKey]?.trim();
+    if (key) map.set(envKey, key);
   }
   return map;
 }

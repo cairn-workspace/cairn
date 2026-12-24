@@ -46,6 +46,8 @@ export const VOICE_TTS_ERROR_CODES = [
   'no_tts_backend',
   'local_model_not_installed',
   'cloud_auth_failed',
+  'cloud_key_scope',
+  'cloud_quota_used',
   'provider_error',
   'invalid_request',
   'aborted',

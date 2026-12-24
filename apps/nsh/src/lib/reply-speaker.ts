@@ -11,7 +11,10 @@ const FOLDER = `${appCacheFolder()}/voice`;
 const EXTENSIONS: Record<string, string> = { "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/aac": "aac", "audio/mp4": "m4a" };
 const NO_SERVER_VOICE = new Set(["no_tts_backend", "local_model_not_installed"]);
 
-export type Spoken = "spoken" | "unspoken" | "failed" | "stopped";
+export type Refusal = "failed" | "no-scope" | "used-up";
+export type Spoken = "spoken" | "unspoken" | "stopped" | Refusal;
+
+const REFUSALS: Record<string, Refusal> = { cloud_key_scope: "no-scope", cloud_quota_used: "used-up" };
 
 interface Piece {
   sentence: string;
@@ -36,8 +39,8 @@ async function readByServer(
   signal: AbortSignal,
   onPiece: (piece: Piece) => void,
   onStandIn: () => void,
-): Promise<"read" | "no-voice" | "failed"> {
-  let outcome: "read" | "no-voice" | "failed" = "read";
+): Promise<"read" | "no-voice" | Refusal> {
+  let outcome: "read" | "no-voice" | Refusal = "read";
   const { voices } = untracked(voicePrefs);
   const model = localModelOf(speaker);
   const chosen = model ? { localModelId: model } : { provider: speaker, allowLocalFallback: !alone };
@@ -51,7 +54,7 @@ async function readByServer(
         if (event.backend === "local" && !model && speaker !== "auto") onStandIn();
         onPiece({ sentence: event.sentence, path: store(event.audioBase64, event.mimeType) });
       }
-      else if (event.type === "error") outcome = NO_SERVER_VOICE.has(event.code) ? "no-voice" : "failed";
+      else if (event.type === "error") outcome = NO_SERVER_VOICE.has(event.code) ? "no-voice" : (REFUSALS[event.code] ?? "failed");
     },
     signal,
   ).catch(() => {
@@ -87,7 +90,7 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
     const control = new AbortController();
     const pieces: Piece[] = [];
     let finished = false;
-    let failed = false;
+    let failed: Refusal | null = null;
     let paused = false;
     let wake = () => {};
     let endPiece = () => {};
@@ -118,14 +121,14 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
     const read = async () => {
       if (speaker !== "system" && at) {
         const outcome = await readByServer(at, text, speaker, only !== undefined, control.signal, onPiece, () => input.onStandIn?.());
-        failed = outcome === "failed";
+        if (outcome !== "read" && outcome !== "no-voice") failed = outcome;
         if (outcome !== "no-voice") return;
       }
       if (!control.signal.aborted) await readBySystem(text, control.signal, onPiece);
     };
     const reading = read()
       .catch(() => {
-        failed = true;
+        failed = "failed";
       })
       .finally(() => {
         finished = true;
@@ -173,7 +176,7 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
     for (const left of pieces.slice(next)) void left.path.then((path) => (path ? unlink(path) : undefined)).catch(() => {});
     if (current === mine) current = null;
     if (control.signal.aborted) return "stopped";
-    if (failed) return "failed";
+    if (failed) return failed;
     return said > 0 ? "spoken" : "unspoken";
   };
 

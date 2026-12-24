@@ -31,7 +31,7 @@ const PROVIDERS: Record<VoiceCloudTtsProvider, { label: string; detail: string; 
   },
   gemini: {
     label: "Gemini",
-    detail: "有免费档，需要密钥，部分地区不能用",
+    detail: "免费档每天只能读几句，需要密钥，部分地区不能用",
     keys: "https://aistudio.google.com/apikey",
     note: "没有开通付费的项目才免费，免费时 Google 会用读的内容改进产品",
     voices: [
@@ -228,8 +228,14 @@ export function SpeakerSettings(props: { machine: CairnMachine | null }) {
     trying.set(of);
     const outcome = await speaker.say(here(), SAMPLE, of);
     if (untracked(trying) === of) trying.set(null);
-    if (outcome === "failed" || outcome === "unspoken") {
-      showToast(of === "system" ? "系统没有读出来，请换一个声音" : localModelOf(of) ? `${labelOf(of)} 没有读出来，请重试` : `${labelOf(of)} 没有读出来，请检查密钥和声音`, { tone: "warn" });
+    if (outcome !== "spoken" && outcome !== "stopped") {
+      const why =
+        of === "system" ? "系统没有读出来，请换一个声音"
+        : outcome === "no-scope" ? `${labelOf(of)} 的密钥没有朗读权限，请新建一个带 TTS 权限的`
+        : outcome === "used-up" ? `${labelOf(of)} 的免费次数用完了，请稍后再试`
+        : localModelOf(of) ? `${labelOf(of)} 没有读出来，请重试`
+        : `${labelOf(of)} 没有读出来，请检查密钥和声音`;
+      showToast(why, { tone: "warn" });
     }
   };
   const Use = (row: { id: SpeakerPref; ready: boolean }) => (

@@ -137,9 +137,9 @@ export function createVoiceConversation(input: {
     const outcome = await saying;
     if (outcome === "stopped" || now() !== "speaking") return;
     if (trying) stopTrying();
-    if ((outcome === "unspoken" || outcome === "failed") && !toldUnspoken) {
+    if (outcome !== "spoken" && !toldUnspoken) {
       toldUnspoken = true;
-      input.onUnspoken(outcome === "failed" ? "failed" : "no-voice");
+      input.onUnspoken(outcome === "unspoken" ? "no-voice" : "failed");
     }
     said = extractSpokenSummary(text).spokenText;
     if (untracked(input.running)) phase.set("thinking");

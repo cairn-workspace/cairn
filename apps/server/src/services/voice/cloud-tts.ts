@@ -163,6 +163,20 @@ export async function synthesizeCloudChunk(input: {
     }
 
     const refusal = response.ok ? '' : await response.text();
+    if (response.status === 403 && refusal.includes('scope')) {
+      throw new VoiceTtsError(
+        'cloud_key_scope',
+        `${input.provider} key is not allowed to read aloud`,
+        'configure-cloud-byok',
+      );
+    }
+    if (response.status === 429) {
+      throw new VoiceTtsError(
+        'cloud_quota_used',
+        `${input.provider} has no free reading left for now`,
+        'local-opt-in',
+      );
+    }
     if ([401, 403].includes(response.status) || refusal.includes('API_KEY_INVALID')) {
       throw new VoiceTtsError(
         'cloud_auth_failed',
