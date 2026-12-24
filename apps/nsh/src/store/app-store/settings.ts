@@ -326,7 +326,7 @@ export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<boole
   );
   if (ok) {
     showToast(`已接入 ${input.label}`);
-    await loadSettingsSection("apps");
+    await loadSettingsSection("apps", { force: true });
   }
   return ok;
 }
