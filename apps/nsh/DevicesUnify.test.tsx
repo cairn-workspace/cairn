@@ -27,10 +27,13 @@ test("LOCAL_MCP_PRESETS defines OS-aware Mobile MCP and macOS-only iPhone Use pr
   expect(mobile.docsUrl).toBe("https://github.com/mobile-next/mobile-mcp");
 
   const iphone = getLocalMcpPreset("iphone-use");
-  expect(iphone.command).toBe("uvx");
-  expect(iphone.args).toEqual(["iphone-use"]);
+  expect(iphone.command).toBe("~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp");
+  expect(iphone.args).toEqual([]);
   expect(iphone.docsUrl).toBe("https://github.com/leeguooooo/iphone-use");
   expect(iphone.installCommand).toBe("curl -fsSL https://raw.githubusercontent.com/leeguooooo/iphone-use/main/install.sh | sh");
+  expect(iphone.description).toContain("USB / Wi-Fi");
+  expect(iphone.hint).toContain("XCTest runner");
+  expect(iphone.hint).not.toContain("WebDriverAgent");
 
   const macPresets = localMcpPresetsForOs("macos");
   expect(macPresets.map((p) => p.id)).toEqual(["mobile-mcp", "iphone-use"]);
@@ -73,7 +76,15 @@ test("findConnectedPreset matches by slug or command args", () => {
   const iphone = getLocalMcpPreset("iphone-use");
   const parsed = parseConnectedLocalMcps([
     { id: "c1", slug: "mobile-mcp", label: "Mobile MCP", transport: "stdio", status: "connected" },
-    { id: "c2", slug: "ios-helper", label: "iOS", transport: "stdio", command: "uvx", args: ["iphone-use"], status: "connected" },
+    {
+      id: "c2",
+      slug: "ios-helper",
+      label: "iOS",
+      transport: "stdio",
+      command: "~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp",
+      args: [],
+      status: "connected",
+    },
   ]);
   expect(findConnectedPreset(parsed, mobile)?.id).toBe("c1");
   expect(findConnectedPreset(parsed, iphone)?.id).toBe("c2");

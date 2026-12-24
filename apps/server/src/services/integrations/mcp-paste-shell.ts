@@ -10,6 +10,7 @@ const DIRECT_COMMAND_EXECUTABLES = new Set([
   'python3',
   'bunx',
   'pnpm',
+  'iphone-use-mcp',
 ]);
 
 const CAIRN_MANAGED_MCP_PROGRAMS = new Set(['cua-driver']);

@@ -491,7 +491,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
             <Each of={visiblePresets()} key={(p) => p.id}>
               {(preset, index) => {
                 const connected = () => findConnectedPreset(connectors(), preset());
-                const cmdPreview = () => `${preset().command} ${preset().args.join(" ")}`;
+                const cmdPreview = () => [preset().command, ...preset().args].filter(Boolean).join(" ");
                 return (
                   <View
                     testID={`local-mcp-row-${preset().id}`}
@@ -1097,10 +1097,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 style={{ width: 310 }}
               />
             </SheetRow>
-            <SheetRow label="启动参数" hint="以空格分隔的参数列表">
+            <SheetRow label="启动参数" hint="以空格分隔的参数列表（可选）">
               <Input
                 testID="local-mcp-args"
                 value={mcpArgs()}
+                placeholder="可选"
                 onChange={(e) => mcpArgs.set(e.value)}
                 onSubmit={() => void submitLocalMcp()}
                 class={`${SHEET_INPUT} font-mono`}

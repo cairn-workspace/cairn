@@ -46,7 +46,7 @@ export const enUS: Record<I18nKey, string> = {
   "devices.mcp.mobileMcpAndroidDescription": "Control connected Android devices and emulators (tap, type, screenshot)",
   "devices.mcp.mobileMcpGithub": "View Mobile MCP on GitHub",
   "devices.mcp.mobileMcpHint": "Runs via npx; requires Node.js and platform tools (Xcode / adb) on this machine.",
-  "devices.mcp.iphoneUseDescription": "Native UI automation for iOS physical devices and simulators (macOS only)",
+  "devices.mcp.iphoneUseDescription": "Native UI automation and live screen control for physical iPhones (USB / Wi-Fi, macOS only)",
   "devices.mcp.iphoneUseGithub": "View iPhone Use on GitHub",
-  "devices.mcp.iphoneUseHint": "macOS only; run the one-line install command above in Terminal to set up dependencies and WebDriverAgent.",
+  "devices.mcp.iphoneUseHint": "macOS only; drives physical iPhones via its own XCTest runner. Run the install command above in Terminal first.",
 };

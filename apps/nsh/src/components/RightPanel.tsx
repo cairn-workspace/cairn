@@ -563,7 +563,7 @@ function ComputersTab() {
                   {preset().name}
                 </Text>
                 <Text class="shrink font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {`${preset().command} ${preset().args.join(" ")}`}
+                  {[preset().command, ...preset().args].filter(Boolean).join(" ")}
                 </Text>
               </View>
               <MacButton label="管理" onPress={() => openSettings("machines")} />
