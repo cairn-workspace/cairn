@@ -49,13 +49,6 @@ Cairn coordinates your coding agents across the hardware and AI subscriptions yo
 | **Correct twice** | Points to the saved rule and proposes adding a repository check (waits for your yes) |
 | **Run fails** | Injects the failure lesson into the retry context so the next attempt starts smarter |
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/work-en-dark.webp">
-    <img alt="A Cairn thread researching prior implementations, editing code in an isolated worktree, and running tests" src="docs/assets/readme/work-en-light.webp" width="380">
-  </picture>
-</p>
-
 ## Quick Start
 
 ### Let Your Agent Install It (Fastest)
