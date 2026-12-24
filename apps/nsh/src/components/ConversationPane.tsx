@@ -9,9 +9,7 @@ import {
   Text,
   untracked,
   View,
-  type ViewRef,
 } from "nsh";
-import { Button } from "nsh/base";
 import { type FindBlock } from "../lib/conversation-find";
 import {
   accountSwitchedHeadline,
@@ -29,7 +27,7 @@ import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage, wordsSent } from "../lib/message-attachments";
 import { browserSetupStop } from "../lib/own-browser-setup";
 import { readableReply } from "../lib/reply-ui/readable";
-import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
+import { secretCardOf } from "../lib/secret-card";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -80,17 +78,13 @@ import {
   viewKeyOf,
 } from "../store/app-store";
 import { EarlierButton } from "../ui/earlier-button";
-import { FloatingSurface } from "../ui/floating-primitives";
 import { createFollow } from "../ui/follow-latest";
-import { Icon } from "../ui/icons";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
 import { ContextRing } from "../ui/primitives";
 import { Arriving } from "../ui/reveal";
 import { NoticeCard } from "../ui/notice-card";
 import { ReplyChips } from "../ui/reply-chips";
-import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
-import { FILL } from "../ui/surface-tokens";
 import { openTask } from "../ui/task-menu";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
 import { BrowserSetupCard } from "./BrowserSetupCard";
@@ -111,13 +105,11 @@ import {
 import { ConversationView } from "./ConversationView";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { createQuestionSession } from "./QuestionPanel";
-import { handKeyToCard } from "./SecretCard";
 import { AccountSwitchedDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
+import { createWaitingSecret, SecretJump } from "./WaitingSecret";
 import { StartPage, startLift } from "./StartPage";
 import { TaskGroup } from "./TaskGroup";
 import { traceText } from "./WorkTrace";
-
-const SECRET_BUTTONS_PX = 44;
 
 let readLines: (() => ThreadLine[]) | undefined;
 
@@ -277,31 +269,10 @@ export function ConversationPane() {
     const card = pendingCard();
     return card ? createQuestionSession(card) : null;
   });
+  const secret = createWaitingSecret(follow);
   const starting = () =>
     !openingConversation() && !messagesLoading() && !messagesError() && allMessages().length === 0 && connectionState() === "connected";
   const dockLift = () => (starting() ? startLift(follow.paneHeight(), follow.dockHeight()) : 0);
-
-  const secretWanted = computed(() => waitingSecret(messages()), { equals: (a, b) => a?.requestId === b?.requestId });
-  const secretViews = new Map<string, ViewRef>();
-  const secretAbove = signal(false);
-  const secretBox = () => {
-    const card = untracked(secretWanted);
-    return follow.boxOf(card ? secretViews.get(card.requestId) : undefined);
-  };
-  const placeSecret = async () => {
-    const box = await secretBox();
-    secretAbove.set(box !== null && box.top + box.height < TOP_BAR_HEIGHT + SECRET_BUTTONS_PX);
-  };
-  const showSecret = async () => {
-    const box = await secretBox();
-    if (box) follow.glideBy(box.top - TOP_BAR_HEIGHT - 24);
-  };
-  effect(() => {
-    if (!secretWanted()) return secretAbove.set(false);
-    void messages().length;
-    void follow.offset();
-    setTimeout(() => void placeSecret(), 0);
-  });
 
   const desk = createComposerDesk({
     prefix: "",
@@ -318,14 +289,7 @@ export function ConversationPane() {
       return last && text ? { id: last.id, text } : null;
     },
     question,
-    withoutKey: (words) => {
-      const card = untracked(secretWanted);
-      const key = card ? keyIn(words) : null;
-      if (!card || !key) return null;
-      handKeyToCard(card.requestId, key);
-      void showSecret();
-      return words.replace(key, "").replace(/ {2,}/g, " ").trim();
-    },
+    keepBack: secret.keepBack,
     roomy: starting,
     onSend: () => {
       follow.pin();
@@ -392,23 +356,7 @@ export function ConversationPane() {
       scrollStyle={stageMotion.style}
       header={<ConversationTopBar title={headerTitle} onCopyConversation={copyConversation} />}
       modelPicker={<ConversationModel desk={desk} />}
-      besideLatest={
-        <If when={secretAbove() ? secretWanted() : null}>
-          {(card) => (
-            <FloatingSurface preset="capsule">
-              <Button
-                testID="secret-jump"
-                onPress={() => void showSecret()}
-                class={`h-[34px] flex-row items-center gap-2 rounded-full pl-3 pr-3.5 ${FILL.idle}`}
-              >
-                <Icon name="key" size={16} tone="fg" />
-                <Text class="text-body text-foreground">{`还缺 ${secretTitle(card())}`}</Text>
-                <Icon name="arrow-up" size={12} tone="muted" />
-              </Button>
-            </FloatingSurface>
-          )}
-        </If>
-      }
+      besideLatest={<SecretJump secret={secret} />}
       over={
         <>
           <ConnectionNotice />
@@ -470,11 +418,7 @@ export function ConversationPane() {
                   latest={visibleMessages().at(-1)?.id === msg().id}
                   workState={(steps) => chiefWorkState(msg().id, steps)}
                   leadsOn={leadsOn(msg().id)}
-                  onSecretView={(requestId, view) => {
-                    if (view) secretViews.set(requestId, view);
-                    else secretViews.delete(requestId);
-                    void placeSecret();
-                  }}
+                  onSecretView={secret.onView}
                   onSwapModel={() => desk.pickingModel.set(true)}
                 />
               </If>

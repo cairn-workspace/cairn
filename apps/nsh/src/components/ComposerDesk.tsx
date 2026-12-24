@@ -31,9 +31,9 @@ interface DeskInput {
   said: () => readonly string[];
   reply: () => SpokenReply | null;
   question?: () => QuestionSession | null;
+  keepBack?: (text: string) => string | null;
   roomy?: () => boolean;
   onSend?: () => void;
-  withoutKey?: (words: string) => string | null;
 }
 
 const desks = new Set<ComposerDesk>();
@@ -171,7 +171,7 @@ export function createComposerDesk(input: DeskInput) {
   const canSend = () => text().trim().length > 0 || hasReadyAttachment(input.files);
 
   const keptBack = (words: string): boolean => {
-    const rest = input.withoutKey?.(words) ?? null;
+    const rest = input.keepBack?.(words) ?? null;
     if (rest === null) return false;
     const scope = untracked(input.draftScope);
     if (rest) drafts.edit(scope, rest);

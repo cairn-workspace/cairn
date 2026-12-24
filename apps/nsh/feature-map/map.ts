@@ -127,7 +127,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
     use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
-    code: ["src/components/SecretCard.tsx", "src/lib/secret-card.ts"],
+    code: ["src/components/SecretCard.tsx", "src/components/WaitingSecret.tsx", "src/lib/secret-card.ts"],
   },
   {
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",

@@ -19,6 +19,16 @@ test("prefers ~/.cairn/machine.json machineId when present in the server machine
   expect(id).toBe("m-mini");
 });
 
+test("an id enrolled with another server is not this computer here", async () => {
+  const id = await resolveLocalMachineId({
+    machines,
+    homeDir: "/Users/dev",
+    localHostname: "build-box-01",
+    readText: async () => JSON.stringify({ machineId: "m-other-server" }),
+  });
+  expect(id).toBe("m-linux");
+});
+
 test("falls back to normalized hostname matching across remote servers", async () => {
   const macId = await resolveLocalMachineId({
     machines,

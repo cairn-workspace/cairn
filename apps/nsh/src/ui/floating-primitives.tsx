@@ -2,6 +2,7 @@ import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { cleanup, context, effect, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
+import { hasNativeControls, NativeWindowShadow } from "./native-controls";
 import {
   FILL,
   isGlassPreset,
@@ -242,6 +243,12 @@ export function FloatingWindow(props: {
       >
         <If when={props.onEscape}>
           <EscapeDismiss onEscape={props.onEscape!} />
+        </If>
+        <If when={hasNativeControls}>
+          <NativeWindowShadow
+            shape={`${size()?.width}x${size()?.height} ${props.visible ?? true}`}
+            style={{ position: "absolute", width: 0, height: 0 }}
+          />
         </If>
         <View
           style={{

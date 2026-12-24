@@ -102,10 +102,9 @@ export function createFollow(input: {
       const [box, page] = await Promise.all([view?.measure(), scroll?.measure()]);
       return box && page ? { top: box.pagePosition.y - page.pagePosition.y, height: box.bounds.size.height } : null;
     },
-    glideBy: (px: number) => {
-      pinned = false;
-      settling = false;
-      scroll?.scrollTo({ y: Math.max(0, last.y + px), animated: true });
+    bringTo: (box: { top: number }, room: number) => {
+      holdStill();
+      scroll?.scrollTo({ y: Math.max(0, last.y + box.top - room), animated: true });
     },
     keepPlace: (load: () => Promise<unknown>) => {
       holdStill();
@@ -120,7 +119,7 @@ export function createFollow(input: {
     },
     onScroll: (e: ScrollEvent) => {
       const at = { offset: e.offset.y, viewport: e.size.height, content: e.contentSize.height };
-      offset.set(e.offset.y);
+      offset.set(at.offset);
       farFromLatest.set(screensFromEnd(at) > 1);
       const atEnd = endInView(at);
       if (atEnd === null) return;

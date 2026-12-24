@@ -239,7 +239,6 @@ type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab"
 export const recentlyClosed: ClosedTab[] = [];
 
 
-export const machineIdOnDisk = signal<string | null>(null);
 
 export const trayPopoverOpen = signal(false);
 
@@ -268,6 +267,8 @@ export const dismissedEnrollmentIds = signal<Record<string, true>>({});
 export const enrollmentActionBusy = signal(false);
 
 export const enrollmentError = signal<string | null>(null);
+
+export const foundMachineId = signal<string | null>(null);
 
 export const retryingTurn = signal(false);
 

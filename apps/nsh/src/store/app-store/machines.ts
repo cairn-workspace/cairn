@@ -8,7 +8,7 @@ import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, CairnTodo, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, switchingSessionAccount, errorText, serverAccounts, machineIdOnDisk, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, foundMachineId, switchingSessionAccount, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 import { taskThreadOf, updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
@@ -349,7 +349,7 @@ export async function refreshSelfMachineId(teamId: string) {
       });
     }
   }
-  if (bootstrapData()?.teamId === teamId) machineIdOnDisk.set(resolved);
+  if (bootstrapData()?.teamId === teamId) foundMachineId.set(resolved);
 }
 
 export async function toggleMachineAcceptDispatch(machineId: string) {
