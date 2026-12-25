@@ -7,6 +7,7 @@ import {
   untracked,
   View,
   type ViewRef,
+  windowSize,
 } from "nsh";
 import {
   dismissToast,
@@ -18,9 +19,11 @@ import {
   toastRoom,
   toastTone,
 } from "../lib/toast";
+import { barHeight, isPhone } from "../lib/phone";
 import { StatusGlassPill } from "../ui/status-glass-pill";
 
 const TOAST_TOP = 40;
+const toastTop = () => (isPhone ? barHeight() + 4 : TOAST_TOP);
 const ENTER_MS = 300;
 const EXIT_MS = 180;
 const ENTER_OFFSET_Y = -5;
@@ -112,12 +115,12 @@ export function ToastBanner() {
     <If when={shown()}>
       {(item) => (
         <View
-          onLayout={(e) => toastRoom.set(TOAST_TOP + e.bounds.size.height)}
+          onLayout={(e) => toastRoom.set(toastTop() + e.bounds.size.height)}
           style={{
             position: "absolute",
-            top: TOAST_TOP,
+            top: toastTop(),
             alignSelf: "center",
-            maxWidth: 460,
+            maxWidth: Math.min(460, windowSize().width - 24),
             ...motion.style,
           }}
         >

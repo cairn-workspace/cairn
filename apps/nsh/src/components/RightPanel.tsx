@@ -95,7 +95,7 @@ import { copyThreadLink, openTask, openTaskMenu, renamingTask } from "../ui/task
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
-const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
+export const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
   { id: "outputs", label: RIGHT_TAB_LABELS.outputs, icon: "box", keys: ["⌥", "⇧", "⌘", "O"] },
   { id: "browser", label: RIGHT_TAB_LABELS.browser, icon: "globe", keys: ["⌥", "⇧", "⌘", "B"] },
@@ -976,6 +976,20 @@ export function RightToolbar(props: { width: number }) {
   );
 }
 
+export function RightTabBody(props: { tab: RightPanelTab }) {
+  const kind = props.tab.kind;
+  if (kind === "new-tab") return <NewTabPage />;
+  if (kind === "tasks") return <TasksTab />;
+  if (kind === "outputs") return <OutputsTab />;
+  if (kind === "output-preview") return <OutputPreviewTab tab={props.tab} />;
+  if (kind === "browser") return <BrowserTab />;
+  if (kind === "computers") return <ComputersTab />;
+  if (kind === "computer-live") return <ComputerLiveTab tab={props.tab} />;
+  if (kind === "terminal") return <TerminalTab tab={props.tab} />;
+  if (kind === "memory") return <MemoryPanel />;
+  return props.tab.todoId ? <TaskThreadTab todoId={props.tab.todoId} /> : null;
+}
+
 export function RightPanel() {
   const activeTab = () => activeRightTabObj();
   const kindIs = (kind: RightPanelTabKind) => activeTab()?.kind === kind;
@@ -987,26 +1001,8 @@ export function RightPanel() {
     >
       <TopBar />
       <View class="flex-1" style={{ opacity: rightSlide.leaving() ? 0 : 1 }}>
-        <If when={kindIs("new-tab")}>
-          <NewTabPage />
-        </If>
-        <If when={kindIs("tasks")}>
-          <TasksTab />
-        </If>
-        <If when={kindIs("outputs")}>
-          <OutputsTab />
-        </If>
-        <Each of={kindIs("output-preview") ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <OutputPreviewTab tab={tab()} />}
-        </Each>
-        <If when={kindIs("browser")}>
-          <BrowserTab />
-        </If>
-        <If when={kindIs("computers")}>
-          <ComputersTab />
-        </If>
-        <Each of={kindIs("computer-live") ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <ComputerLiveTab tab={tab()} />}
+        <Each of={activeTab() && !kindIs("terminal") ? [activeTab()!] : []} key={(t) => t.id}>
+          {(tab) => <RightTabBody tab={tab()} />}
         </Each>
         <Each of={kindIs("mobile-live") && activeTab()?.mobileDevice ? [activeTab()!] : []} key={(t) => t.id}>
           {(tab) => <MobileLiveView device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
@@ -1017,12 +1013,6 @@ export function RightPanel() {
               <TerminalTab tab={tab()} />
             </View>
           )}
-        </Each>
-        <If when={kindIs("memory")}>
-          <MemoryPanel />
-        </If>
-        <Each of={kindIs("task-thread") && activeTab()?.todoId ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <TaskThreadTab todoId={tab().todoId!} />}
         </Each>
       </View>
     </View>

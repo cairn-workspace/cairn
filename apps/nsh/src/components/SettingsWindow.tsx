@@ -1,4 +1,13 @@
-import { type ScrollRef, platform, Scroll, signal, Text, View } from "nsh";
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { isPhone } from "../lib/phone";
+import {
+  type ScrollRef,
+  platform,
+  Scroll,
+  signal,
+  Text,
+  View,
+} from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { t, type I18nKey } from "../i18n";
@@ -153,7 +162,8 @@ import { FILL } from "../ui/surface-tokens";
 
 
 
-function loadDataForSection(id: SettingsSectionId) {
+
+export function loadDataForSection(id: SettingsSectionId) {
   if (id === "usage" || id === "account") {
     void loadDailyUsage();
   } else if (id === "automations") {
@@ -297,7 +307,7 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
   );
 }
 
-const accountDetail = () => {
+export const accountDetail = () => {
   const login = bootstrapData()?.githubLogin;
   return login ? `GitHub · ${login}` : (bootstrapData()?.user?.email ?? null);
 };
@@ -393,7 +403,7 @@ function GeneralSection() {
         <View class="gap-3">
           <SheetRow label={t("settings.unlock.username")}>
             <Input
-              testID="macos-unlock-user-input"
+              {...LITERAL_TEXT} testID="macos-unlock-user-input"
               value={unlockUserInput()}
               onChange={(e) => unlockUserInput.set(e.value)}
               placeholder={unlockStatus()?.defaultUsername ?? t("settings.unlock.usernamePlaceholder")}
@@ -402,7 +412,7 @@ function GeneralSection() {
           </SheetRow>
           <SheetRow label={t("settings.unlock.password")} hint={t("settings.unlock.passwordHint")}>
             <Input
-              testID="macos-unlock-password-input"
+              {...LITERAL_TEXT} testID="macos-unlock-password-input"
               value={unlockPasswordInput()}
               masked
               onChange={(e) => unlockPasswordInput.set(e.value)}
@@ -435,7 +445,7 @@ function GeneralSection() {
         </If>
       </FormSheet>
       <SettingsGroup title={t("settings.account.group")}>
-        <View class="py-3 flex-row items-center gap-3.5">
+        <View class={`py-3 flex-row items-center gap-3.5 ${isPhone ? "flex-wrap" : ""}`}>
           <AccountFace name={name()} picture={user()?.avatarUrl} size={40} />
           <View class="flex-1 min-w-0 gap-0.5">
             <View class="flex-row items-center gap-2">
@@ -455,7 +465,7 @@ function GeneralSection() {
               {accountDetail() ?? (here() ? t("settings.account.githubHint") : (hostConfig()?.url ?? t("settings.account.disconnected")))}
             </Text>
           </View>
-          <View class="flex-row items-center gap-2 shrink-0">
+          <View class={`flex-row items-center gap-2 shrink-0 ${isPhone ? "w-full justify-end" : ""}`}>
             <If when={!here()}>
               <MacButton testID="switch-server-btn" label={t("settings.account.switchBtn")} onPress={() => openServerSheet(false)} />
             </If>
@@ -632,13 +642,15 @@ function GeneralSection() {
             </Each>
           </View>
         </SettingsRow>
-        <SettingsRow label={t("settings.appearance.zoom")} description={shortcutText("⌘+ / ⌘− / ⌘0")}>
-          <View class="flex-row items-center gap-1.5">
-            <MacButton label="−" onPress={() => stepZoom(-1)} />
-            <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
-            <MacButton label="+" onPress={() => stepZoom(1)} />
-          </View>
-        </SettingsRow>
+        <If when={!isPhone}>
+          <SettingsRow label={t("settings.appearance.zoom")} description={shortcutText("⌘+ / ⌘− / ⌘0")}>
+            <View class="flex-row items-center gap-1.5">
+              <MacButton label="−" onPress={() => stepZoom(-1)} />
+              <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
+              <MacButton label="+" onPress={() => stepZoom(1)} />
+            </View>
+          </SettingsRow>
+        </If>
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.notify.group")}>
@@ -658,7 +670,14 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.app.group")}>
-        <GeneralUpdateRow />
+        <If when={isPhone}>
+          <SettingsRow label={t("settings.update.currentVersion")}>
+            <Text testID="phone-app-version" class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "dev"}</Text>
+          </SettingsRow>
+        </If>
+        <If when={!isPhone}>
+          <GeneralUpdateRow />
+        </If>
         <If when={isDevelopmentBuild()}>
           <SettingsRow label={t("settings.app.onboarding")} description={t("settings.app.onboardingDesc")}>
             <MacButton testID="reopen-onboarding-btn" label={t("settings.app.reopen")} onPress={() => openOnboarding()} />
@@ -667,9 +686,11 @@ function GeneralSection() {
         <SettingsRow label={t("settings.app.docs")} description={t("settings.app.docsDesc")}>
           <MacButton testID="open-docs-btn" label={t("settings.app.open")} onPress={() => void openCairnDocs(traceLocale())} />
         </SettingsRow>
-        <SettingsRow label={t("settings.app.shortcuts")} description={shortcutText("⌘/")}>
-          <MacButton testID="open-shortcuts-btn" label={t("settings.app.view")} onPress={() => shortcutsOpen.set(true)} />
-        </SettingsRow>
+        <If when={!isPhone}>
+          <SettingsRow label={t("settings.app.shortcuts")} description={shortcutText("⌘/")}>
+            <MacButton testID="open-shortcuts-btn" label={t("settings.app.view")} onPress={() => shortcutsOpen.set(true)} />
+          </SettingsRow>
+        </If>
       </SettingsGroup>
     </View>
   );
@@ -1234,7 +1255,7 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
 
 const createProjectInSettings = signal(false);
 
-function PageActions(props: { section: SettingsSectionId }) {
+export function PageActions(props: { section: SettingsSectionId }) {
   const plainGitPage = () => props.section === "git" && !worktreesOpen();
   const hint = () => {
     if (plainGitPage()) return undefined;
@@ -1286,6 +1307,55 @@ function PageActions(props: { section: SettingsSectionId }) {
         <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel={t("settings.action.importSkill")} onPress={() => importSkillOpen.set(true)} />
       </If>
     </View>
+  );
+}
+
+export function SettingsSectionBody(props: { section: SettingsSectionId; onManageAccounts: () => void }) {
+  return (
+    <>
+      <If when={props.section === "general"}>
+        <GeneralSection />
+      </If>
+      <If when={props.section === "projects"}>
+        <ProjectsSection />
+      </If>
+      <If when={props.section === "usage"}>
+        <UsageSection />
+      </If>
+      <If when={props.section === "models"}>
+        <ModelsSection />
+      </If>
+      <If when={props.section === "machines"}>
+        <MachinesSection onManageAccounts={props.onManageAccounts} />
+      </If>
+      <If when={props.section === "voice"}>
+        <VoiceSection />
+      </If>
+      <If when={props.section === "automations"}>
+        <AutomationsSection />
+      </If>
+      <If when={props.section === "skills"}>
+        <SkillsSection />
+      </If>
+      <If when={props.section === "git"}>
+        <GitSection />
+      </If>
+      <If when={props.section === "apps"}>
+        <AppsSection />
+      </If>
+      <If when={props.section === "im"}>
+        <ImSection />
+      </If>
+      <If when={props.section === "remote"}>
+        <RemoteSection />
+      </If>
+      <If when={props.section === "web-search"}>
+        <WebSearchSection />
+      </If>
+      <If when={props.section === "secrets"}>
+        <SecretsSection />
+      </If>
+    </>
   );
 }
 
@@ -1458,48 +1528,7 @@ export function SettingsWindow() {
               }}
               contentClass="px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full"
             >
-              <If when={activeId() === "general"}>
-                <GeneralSection />
-              </If>
-              <If when={activeId() === "projects"}>
-                <ProjectsSection />
-              </If>
-              <If when={activeId() === "usage"}>
-                <UsageSection />
-              </If>
-              <If when={activeId() === "models"}>
-                <ModelsSection />
-              </If>
-              <If when={activeId() === "machines"}>
-                <MachinesSection onManageAccounts={() => navigateTo("models")} />
-              </If>
-              <If when={activeId() === "voice"}>
-                <VoiceSection />
-              </If>
-              <If when={activeId() === "automations"}>
-                <AutomationsSection />
-              </If>
-              <If when={activeId() === "skills"}>
-                <SkillsSection />
-              </If>
-              <If when={activeId() === "git"}>
-                <GitSection />
-              </If>
-              <If when={activeId() === "apps"}>
-                <AppsSection />
-              </If>
-              <If when={activeId() === "im"}>
-                <ImSection />
-              </If>
-              <If when={activeId() === "remote"}>
-                <RemoteSection />
-              </If>
-              <If when={activeId() === "web-search"}>
-                <WebSearchSection />
-              </If>
-              <If when={activeId() === "secrets"}>
-                <SecretsSection />
-              </If>
+              <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} />
             </TopBarScroll>
           </View>
         </View>

@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { fieldWidth } from "../lib/phone";
 import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
@@ -105,7 +107,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             onChange={(e) => customLabel.set(e.value)}
             placeholder={t("accountLogin.aliasPlaceholder")}
             class={SHEET_INPUT}
-            style={{ width: 210 }}
+            style={{ width: fieldWidth(210) }}
           />
         </SheetRow>
         <View class="gap-3 py-3" style={{ minHeight: 140 }}>
@@ -174,7 +176,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
           </If>
           <If when={asksCode()}>
             <Input
-              testID="account-login-code"
+              {...LITERAL_TEXT} testID="account-login-code"
               autoFocus
               disabled={checking()}
               value={code()}

@@ -1,3 +1,4 @@
+import { barTop, isPhone } from "../lib/phone";
 import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
@@ -761,10 +762,9 @@ export function MediaViewer(props: { width: number; height: number }) {
           <If when={count() > 1}>{arrow("right")}</If>
           <View
             style={{
-              position: "absolute",
-              top: 16,
-              alignSelf: "center",
-              maxWidth: Math.max(240, props.width - 380),
+              position: "absolute", top: 16 + barTop(),
+              ...(isPhone ? { left: 16 } : { alignSelf: "center" }),
+              maxWidth: isPhone ? props.width - 190 : Math.max(240, props.width - 380),
               ...VIEWER_CONTROL.style,
             }}
             class={`h-9 flex-row items-center gap-2.5 rounded-full px-4 ${VIEWER_CONTROL.plain}`}
@@ -778,7 +778,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               </Text>
             </If>
           </View>
-          <View class="flex-row items-center gap-2.5" style={{ position: "absolute", top: 16, right: 20 }}>
+          <View class="flex-row items-center gap-2.5" style={{ position: "absolute", top: 16 + barTop(), right: isPhone ? 16 : 20 }}>
             <Button
               testID="media-viewer-open"
               onPress={() => void openInDefaultApp(item())}
@@ -786,7 +786,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
               <Icon name="external-link" size={15} tone="viewer" />
-              <Text class="text-[13.5px] font-medium text-white">{t("attachments.openDefault")}</Text>
+              <Text class="text-[13.5px] font-medium text-white">{isPhone ? t("phone.share") : t("attachments.openDefault")}</Text>
             </Button>
             <Button
               testID="media-viewer-close"

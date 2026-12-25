@@ -1,5 +1,6 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { cleanup, context, effect, signal, Text, View } from "nsh";
+import { isPhone } from "../lib/phone";
 import { KeyCaps } from "./key-cap";
 import { currentWindow, isAvailable, type WindowRef } from "nsh/desktop";
 import {
@@ -91,6 +92,13 @@ export function NativeTooltip(props: {
   testID?: string;
   children: JSX.Element;
 }) {
+  if (isPhone) {
+    return (
+      <View class={props.class} style={props.style}>
+        {props.children}
+      </View>
+    );
+  }
   const host = currentWindow();
   const inheritedZoom = TooltipZoom();
   const id = `tooltip-${++tooltipSerial}`;

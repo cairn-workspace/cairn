@@ -8,7 +8,8 @@ import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
 import { createPageHeights } from "../../lib/page-heights";
-import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
+import { isPhone } from "../../lib/phone";
+import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
@@ -102,7 +103,7 @@ export const liveStreamThinking = signal(false);
 
 export const streamConnected = signal(false);
 
-export const sidebarOpen = signal(true);
+export const sidebarOpen = signal(!isPhone);
 
 export const sidebarWidth = signal(264);
 
@@ -196,6 +197,10 @@ export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen"
 
 export const settingsOpen = signal(false);
 
+export const settingsRequest = signal<{ section?: SettingsSectionId } | null>(null);
+
+export const viewRequest = signal<{ view: ActiveView } | null>(null);
+
 export const settingsSection = signal<SettingsSectionId>("general");
 
 export const pendingAddProvider = signal(false);
@@ -230,13 +235,7 @@ export const appearanceMode = signal<"system" | "light" | "dark">("system");
 export const colorSchemeId = signal<ColorSchemeId>("graphite");
 
 
-export function openNativeMenu(
-  items: readonly (MenuItem | null | undefined | false)[],
-  at?: { x: number; y: number },
-) {
-  if (!isAvailable) return;
-  void Menu.popup(items, at);
-}
+export const openNativeMenu = popupMenu;
 
 export const providerOrderOverride = signal<string[] | null>(null);
 

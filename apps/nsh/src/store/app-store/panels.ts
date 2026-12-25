@@ -1,3 +1,5 @@
+import { Share } from "nsh-extra";
+import { isPhone } from "../../lib/phone";
 import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { markTodoRead } from "./sidebar-options";
@@ -339,7 +341,9 @@ export async function openInDefaultApp(item: Attachment) {
   if (!host) return;
   const ext = item.kind === "file" ? item.ext : (item.mime.split("/")[1] ?? "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
   try {
-    spawn("/bin/zsh", ["-c", 'exec /usr/bin/open -- "$1"', "open", await localCopyOf(host, { attachmentId: item.attachmentId, label: item.label, ext })]);
+    const path = await localCopyOf(host, { attachmentId: item.attachmentId, label: item.label, ext });
+    if (isPhone) await Share.show({ files: [path] });
+    else spawn("/bin/zsh", ["-c", 'exec /usr/bin/open -- "$1"', "open", path]);
   } catch {
     showToast(t("storePanels.openFileFailed"));
   }
@@ -359,7 +363,9 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
       openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html });
       return;
     }
-    spawn("/usr/bin/qlmanage", ["-p", await localCopyOf(host, file)]);
+    const path = await localCopyOf(host, file);
+    if (isPhone) await Share.show({ files: [path] });
+    else spawn("/usr/bin/qlmanage", ["-p", path]);
   } catch {
     showToast(t("storePanels.openFileFailed"));
   }

@@ -1,4 +1,5 @@
 import { openCairnDocs } from "../lib/docs-links";
+import { fieldWidth } from "../lib/phone";
 import { t } from "../i18n";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
@@ -1134,7 +1135,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               onChange={(e) => renameValue.set(e.value)}
               onSubmit={() => void submitRename()}
               class={SHEET_INPUT}
-              style={{ width: 220 }}
+              style={{ width: fieldWidth(220) }}
             />
           </SheetRow>
         </SheetCard>

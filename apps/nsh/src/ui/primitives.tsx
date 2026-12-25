@@ -1,11 +1,14 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
 import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
-import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
+import { currentWindow, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
 import type { CairnContextUsage } from "../api/types";
 import { t } from "../i18n";
 import { formatCompactTokens } from "../lib/format";
+import { isPhone } from "../lib/phone";
+import { popupMenu } from "../lib/popup-menu";
+import { PhoneSheet } from "./phone-sheet";
 import {
   computeAnchoredOrigin,
   cornerOf, FloatingSurface,
@@ -34,7 +37,7 @@ export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export const CONTROL_FILL = `${HOVER_FADE} bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]`;
-const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
+const CONTROL_SHAPE = `${isPhone ? "h-[34px]" : "h-[26px]"} flex-row items-center justify-center ${isPhone ? "rounded-[10px]" : "rounded-[7px]"}`;
 
 type MenuItems = readonly (MenuItem | null | undefined | false)[];
 
@@ -614,14 +617,14 @@ export async function popupMenuAt(
 ) {
   const box = await view?.measure();
   if (!box) {
-    void Menu.popup(items);
+    popupMenu(items);
     return;
   }
   const z = options.zoom;
   const y = options.above
     ? Math.max(0, box.pagePosition.y * z - estimatedMenuHeight(items) - 6)
     : (box.pagePosition.y + box.bounds.size.height) * z + 4;
-  void Menu.popup(items, { x: box.pagePosition.x * z, y });
+  popupMenu(items, { x: box.pagePosition.x * z, y });
 }
 
 export function NativeMenuButton(props: {
@@ -671,7 +674,7 @@ export type PopoverTrigger = {
   open: boolean;
 };
 
-export function NativePopover(props: {
+interface PopoverProps {
   testID?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -686,7 +689,26 @@ export function NativePopover(props: {
   holdOpen?: boolean;
   trigger: (t: PopoverTrigger) => JSX.Element;
   children: JSX.Element;
-}) {
+}
+
+function PhonePopover(props: PopoverProps) {
+  return (
+    <>
+      {props.trigger({
+        measure: <></>,
+        toggle: () => props.onOpenChange(!props.open),
+        warmAnchor: () => {},
+        open: props.open,
+      })}
+      <PhoneSheet testID={props.testID} open={props.open} onClose={() => props.onOpenChange(false)}>
+        <View style={props.fixedHeight ? { height: props.fixedHeight } : undefined}>{props.children}</View>
+      </PhoneSheet>
+    </>
+  );
+}
+
+export function NativePopover(props: PopoverProps) {
+  if (isPhone) return <PhonePopover {...props} />;
   const host = currentWindow();
   const id = `popover-${++popoverSerial}`;
   const heightKey = props.testID ?? id;

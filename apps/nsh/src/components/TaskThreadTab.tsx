@@ -1,3 +1,4 @@
+import { dockFoot } from "../lib/phone";
 import {
   cleanup,
   computed,
@@ -401,8 +402,8 @@ export function TaskThreadTab(props: { todoId: string }) {
             <If when={!helper()}>
               <View
                 onLayout={(e) => composerHeight.set(e.bounds.size.height)}
-                style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
-                class="px-3 pb-3 pt-1"
+                style={{ position: "absolute", bottom: 0, left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
+                class="px-3 pt-1"
               >
                 <BtwAnswerCard scope={() => scope} />
                 <FloatingSurface

@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-extra = { version = "0.10.0", features = ["speech"] }
+nsh-extra = { version = "0.10.0", features = ["share", "speech"] }
 nsh-core = "=0.10.0"
 
 cpal = { version = "0.18.2", default-features = false }

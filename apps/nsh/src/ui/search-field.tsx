@@ -1,3 +1,4 @@
+import { LITERAL_TEXT } from "./literal-text";
 import { Text, View } from "nsh";
 import { t } from "../i18n";
 import { Button, Input } from "nsh/base";
@@ -30,7 +31,7 @@ export function SearchField(props: {
         <Icon name="search" size={16} tone="muted" />
       </If>
       <Input
-        testID={props.testID}
+        {...LITERAL_TEXT} testID={props.testID}
         value={props.value}
         autoFocus={props.autoFocus}
         placeholder={props.placeholder}

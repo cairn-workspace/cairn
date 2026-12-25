@@ -2,7 +2,7 @@ import { View } from "nsh";
 import { t } from "../i18n";
 import { toastMessage, toastRoom } from "../lib/toast";
 import { connectionError, connectionState, loginExpired, reconnect, reconnecting, signInAgain } from "../store/app-store";
-import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
+import { barHeight } from "../lib/phone";
 import { StatusGlassPill } from "../ui/status-glass-pill";
 import { findBarRoom } from "./ConversationFind";
 
@@ -14,7 +14,7 @@ const alreadySaid = () => toastMessage()?.includes(reason()) ?? false;
 function ConnectionPill() {
   return (
     <View
-      style={{ position: "absolute", top: Math.max(TOP_BAR_HEIGHT + findBarRoom(), toastRoom()) + GAP, left: 0, right: 0, pointerEvents: "box-none" }}
+      style={{ position: "absolute", top: Math.max(barHeight() + findBarRoom(), toastRoom()) + GAP, left: 0, right: 0, pointerEvents: "box-none" }}
       class="items-center px-4"
     >
       <StatusGlassPill

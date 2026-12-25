@@ -1,12 +1,13 @@
+import { isPhone } from "../lib/phone";
 import type { ToastTone } from "../lib/toast";
 import { platform, type ViewStyle } from "nsh";
 
-const isMac = platform.os === "macos";
+const hasGlass = platform.os === "macos" || platform.os === "ios";
 
 export const OPTION_ROW = {
-  heightPx: 36,
+  heightPx: isPhone ? 44 : 36,
   iconPx: 16,
-  shape: "h-9 flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2",
+  shape: `${isPhone ? "h-11" : "h-9"} flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2`,
   label: "text-[13.5px] font-normal text-foreground",
   detail: "text-[13px] text-muted-foreground",
   heading: "text-[12px] text-muted-foreground",
@@ -58,7 +59,7 @@ export const FLOATING_SHADOW = [
 const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 export const REMOVE_SHADOW = "0 0 0 0.5px #0000001a, 0 1px 3px #0000001f";
-export const VIEWER_CONTROL: { style: ViewStyle; class: string; plain: string } = isMac
+export const VIEWER_CONTROL: { style: ViewStyle; class: string; plain: string } = hasGlass
   ? { style: { glassEffect: "clear interactive", borderRadius: 999 }, class: "hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "" }
   : { style: { borderRadius: 999 }, class: "bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "bg-white/[0.12]" };
 export const SLIDER_THUMB: ViewStyle = { backgroundColor: "#ffffff", borderRadius: 999, boxShadow: "0 0 0 0.5px #0000001f, 0 1px 3px #00000033" };
@@ -132,42 +133,42 @@ export function noticeHalo(tone: NoticeTone, dotBox: number): ViewStyle {
 const GLASS: ViewStyle = { glassEffect: "regular interactive", borderCurve: "continuous" };
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
-  popover: isMac
+  popover: hasGlass
     ? { ...GLASS, borderRadius: 20 }
     : { borderRadius: 20 },
-  palette: isMac
+  palette: hasGlass
     ? { ...GLASS, borderRadius: 20, boxShadow: FLOATING_SHADOW }
     : { borderRadius: 20, boxShadow: FLOATING_SHADOW },
-  toast: isMac ? { ...GLASS, borderRadius: 15 } : { borderRadius: 15 },
-  notice: isMac ? { ...GLASS, borderRadius: 13 } : { borderRadius: 13 },
-  pill: isMac ? { ...GLASS, borderRadius: 999 } : { borderRadius: 999 },
-  tooltip: isMac
+  toast: hasGlass ? { ...GLASS, borderRadius: 15 } : { borderRadius: 15 },
+  notice: hasGlass ? { ...GLASS, borderRadius: 13 } : { borderRadius: 13 },
+  pill: hasGlass ? { ...GLASS, borderRadius: 999 } : { borderRadius: 999 },
+  tooltip: hasGlass
     ? { ...GLASS, borderRadius: 14 }
     : { borderRadius: 14 },
-  menu: isMac
+  menu: hasGlass
     ? { ...GLASS, borderRadius: 14 }
     : { borderRadius: 14 },
-  bar: isMac ? { ...GLASS, borderRadius: 999 } : { borderRadius: 999 },
-  composer: isMac
+  bar: hasGlass ? { ...GLASS, borderRadius: 999 } : { borderRadius: 999 },
+  composer: hasGlass
     ? { ...GLASS, borderRadius: 18, boxShadow: COMPOSER_SHADOW }
     : { borderRadius: 18 },
-  question: isMac
+  question: hasGlass
     ? { ...GLASS, borderRadius: 20 }
     : { borderRadius: 22 },
-  sheet: isMac
+  sheet: hasGlass
     ? { ...GLASS, borderRadius: 22 }
     : { borderRadius: 22 },
-  card: isMac
+  card: hasGlass
     ? { borderRadius: 16, borderCurve: "continuous" }
     : { borderRadius: 16 },
-  control: isMac
+  control: hasGlass
     ? { borderRadius: 9, borderCurve: "continuous" }
     : { borderRadius: 9 },
-  capsule: isMac
+  capsule: hasGlass
     ? { glassEffect: "regular interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
   track: { borderRadius: 999 },
-  thumb: isMac
+  thumb: hasGlass
     ? { glassEffect: "clear interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
@@ -181,30 +182,30 @@ export function isGlassPreset(preset: SurfacePreset): boolean {
 export function surfaceShellClass(preset: SurfacePreset): string {
   switch (preset) {
     case "tooltip":
-      return isMac ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+      return hasGlass ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "popover":
     case "palette":
     case "menu":
     case "sheet":
-      return isMac ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+      return hasGlass ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "notice":
     case "pill":
-      return isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95";
+      return hasGlass ? "" : "border-[0.5px] border-glass-border bg-popover/95";
     case "toast":
-      return isMac ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+      return hasGlass ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "composer":
     case "question":
-      return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
+      return hasGlass ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
     case "bar":
-      return `${ELEVATION.floating} ${isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95"}`;
+      return `${ELEVATION.floating} ${hasGlass ? "" : "border-[0.5px] border-glass-border bg-popover/95"}`;
     case "card":
       return "border-[0.5px] border-hairline bg-card overflow-hidden";
     case "control":
       return "border-[0.5px] border-hairline bg-background";
     case "capsule":
-      return isMac ? "" : "bg-toolbar border-[0.5px] border-toolbar-ring";
+      return hasGlass ? "" : "bg-toolbar border-[0.5px] border-toolbar-ring";
     case "thumb":
-      return isMac ? "" : "bg-toolbar-tab";
+      return hasGlass ? "" : "bg-toolbar-tab";
     case "track":
       return "bg-toolbar-track";
   }

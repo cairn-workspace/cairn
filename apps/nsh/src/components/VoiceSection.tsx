@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { isPhone } from "../lib/phone";
 import { type JSX, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { changeSpeechModel } from "../api/http";
@@ -218,28 +220,30 @@ export function VoiceSection() {
         </EngineRow>
       </SettingsGroup>
 
-      <SettingsGroup title={t("voiceSection.shortcutsGroup")}>
-        <SettingsRow
-          label={t("voiceSection.triggerMode")}
-          description={t("voiceSection.triggerDesc")}
-        >
-          <View class="flex-row items-center gap-2">
-            <KeyCaps keys={["⇧", "⌘", "D"]} />
-            <PopUpButton
-              testID="voice-trigger-select"
-              accessibilityLabel={t("voiceSection.triggerMode")}
-              value={VOICE_TRIGGER_LABELS[prefs().triggerMode]}
-              items={() =>
-                VOICE_TRIGGER_ORDER.map((id) => ({
-                  label: VOICE_TRIGGER_LABELS[id],
-                  checked: prefs().triggerMode === id,
-                  onSelect: () => updateVoicePrefs({ triggerMode: id }),
-                }))
-              }
-            />
-          </View>
-        </SettingsRow>
-      </SettingsGroup>
+      <If when={!isPhone}>
+        <SettingsGroup title={t("voiceSection.shortcutsGroup")}>
+          <SettingsRow
+            label={t("voiceSection.triggerMode")}
+            description={t("voiceSection.triggerDesc")}
+          >
+            <View class="flex-row items-center gap-2">
+              <KeyCaps keys={["⇧", "⌘", "D"]} />
+              <PopUpButton
+                testID="voice-trigger-select"
+                accessibilityLabel={t("voiceSection.triggerMode")}
+                value={VOICE_TRIGGER_LABELS[prefs().triggerMode]}
+                items={() =>
+                  VOICE_TRIGGER_ORDER.map((id) => ({
+                    label: VOICE_TRIGGER_LABELS[id],
+                    checked: prefs().triggerMode === id,
+                    onSelect: () => updateVoicePrefs({ triggerMode: id }),
+                  }))
+                }
+              />
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
+      </If>
 
       <SettingsGroup title={t("voiceSection.vocabGroup")} note={usesWords() ? undefined : t("voiceSection.vocabNotSupported")}>
         <SettingsRow
@@ -272,7 +276,7 @@ export function VoiceSection() {
           <If when={adding()}>
             <View class="flex-row items-center gap-2 pt-1">
               <Input
-                testID="voice-vocab-add-input"
+                {...LITERAL_TEXT} testID="voice-vocab-add-input"
                 accessibilityLabel={t("voiceSection.addLabel")}
                 value={newWord()}
                 placeholder={t("voiceSection.addPlaceholder")}

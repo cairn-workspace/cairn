@@ -1,3 +1,4 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
 import { cleanup, type JSX, keymap, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
@@ -440,7 +441,7 @@ function ApiKeyTab(props: {
         </If>
         <If when={!preset().oauthOnly}>
           <Input
-            testID="provider-api-key"
+            {...LITERAL_TEXT} testID="provider-api-key"
             value={key()}
             onChange={(e) => key.set(e.value)}
             masked
@@ -448,7 +449,7 @@ function ApiKeyTab(props: {
             class={SHEET_INPUT}
           />
           <Input
-            testID="provider-base-url"
+            {...LITERAL_TEXT} testID="provider-base-url"
             value={baseUrl()}
             onChange={(e) => baseUrl.set(e.value)}
             placeholder={preset().baseUrl}
@@ -539,7 +540,7 @@ function LocalModelsTab(props: {
           onChange={selectPreset}
         />
         <Input
-          testID="provider-local-url"
+          {...LITERAL_TEXT} testID="provider-local-url"
           accessibilityLabel={t("providerChoices.serverUrlLabel")}
           value={url()}
           onChange={(e) => {
@@ -552,7 +553,7 @@ function LocalModelsTab(props: {
         />
         <If when={presetId() === "custom"}>
           <Input
-            testID="provider-local-key"
+            {...LITERAL_TEXT} testID="provider-local-key"
             value={key()}
             onChange={(e) => {
               key.set(e.value);

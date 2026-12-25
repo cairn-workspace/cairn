@@ -1,3 +1,4 @@
+import { dockFoot, isPhone } from "../lib/phone";
 import {
   cleanup,
   Clipboard,
@@ -613,7 +614,7 @@ export function ConversationPane() {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
-        contentClass="w-full max-w-[880px] self-center px-10 pb-5 gap-7"
+        contentClass={`w-full max-w-[880px] self-center ${isPhone ? "px-4" : "px-10"} pb-5 gap-7`}
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
       >
@@ -1002,8 +1003,8 @@ export function ConversationPane() {
         </LatestButton>
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
-          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, pointerEvents: "box-none" }}
-          class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
+          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
+          class={`pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
           <View
             class={`w-full self-center ${boxWidth()}`}

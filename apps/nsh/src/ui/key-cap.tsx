@@ -1,4 +1,5 @@
 import { platform, Text, View } from "nsh";
+import { isPhone } from "../lib/phone";
 import { Icon } from "./icons";
 
 const isMac = platform.os === "macos";
@@ -42,6 +43,7 @@ function KeyCap(props: { label: string; tone?: KeyTone }) {
 }
 
 export function KeyCaps(props: { keys: readonly string[]; tone?: KeyTone }) {
+  if (isPhone) return null;
   return (
     <View class="shrink-0 flex-row items-center gap-1">
       <Each of={props.keys} key={(k, i) => `${i}:${k}`}>{(k) => <KeyCap label={k()} tone={props.tone} />}</Each>

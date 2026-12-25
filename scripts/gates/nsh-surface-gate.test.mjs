@@ -64,7 +64,7 @@ test('every floating surface shares the composer glass, with no fill under it', 
     'question',
     'sheet',
   ]) {
-    assert.match(presets, new RegExp(`\\n  ${name}: isMac\\s*\\? \\{ \\.\\.\\.GLASS,`), name);
+    assert.match(presets, new RegExp(`\\n  ${name}: hasGlass\\s*\\? \\{ \\.\\.\\.GLASS,`), name);
   }
   const shell = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
   assert.doesNotMatch(shell, /bg-popover\/\d+|glassTintColor/);

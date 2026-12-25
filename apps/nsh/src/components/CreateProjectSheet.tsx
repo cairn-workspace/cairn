@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { fieldWidth } from "../lib/phone";
 import { signal, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
@@ -160,9 +162,9 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
         </If>
         <If when={source() === "local"}>
           <SheetRow label={t("createProject.folderLabel")}>
-            <View style={{ width: 280 }} class="flex-row items-center gap-1.5">
+            <View style={{ width: fieldWidth(280) }} class="flex-row items-center gap-1.5">
               <Input
-                testID="project-path"
+                {...LITERAL_TEXT} testID="project-path"
                 value={localPath()}
                 onChange={(e) => {
                   localPath.set(e.value);
@@ -178,7 +180,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
         <If when={source() === "github"}>
           <SheetRow label={t("createProject.repoLabel")}>
             <Input
-              testID="project-repo"
+              {...LITERAL_TEXT} testID="project-repo"
               value={githubRepo()}
               onChange={(e) => {
                 githubRepo.set(e.value);
@@ -186,7 +188,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
               }}
               placeholder={t("createProject.repoPlaceholder")}
               class={SHEET_INPUT}
-              style={{ width: 280 }}
+              style={{ width: fieldWidth(280) }}
             />
           </SheetRow>
         </If>
@@ -197,7 +199,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
             onChange={(e) => description.set(e.value)}
             placeholder={t("createProject.descriptionPlaceholder")}
             class={SHEET_INPUT}
-            style={{ width: 280 }}
+            style={{ width: fieldWidth(280) }}
           />
         </SheetRow>
       </SheetCard>

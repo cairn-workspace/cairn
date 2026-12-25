@@ -1,3 +1,4 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { CairnProject } from "../api/types";
@@ -107,7 +108,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
             <View class="p-3.5 gap-2.5">
               <Text class="text-[13px] font-semibold text-foreground">{t("projectGit.editRepoTitle")}</Text>
               <Input
-                testID={`git-repo-input-${props.project.id}`}
+                {...LITERAL_TEXT} testID={`git-repo-input-${props.project.id}`}
                 value={repoDraft()}
                 onChange={(e) => {
                   repoDraft.set(e.value);

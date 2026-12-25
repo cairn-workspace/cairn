@@ -13,6 +13,7 @@
     }
   },
   "icon": {
+    "ios": "assets/icon-ios.png",
     "macos": "assets/icon.png",
     "windows": "assets/icon.png",
     "android": "assets/icon.png"
@@ -93,6 +94,20 @@
         "mailto",
         "x-apple.systempreferences"
       ]
+    },
+    "share": true
+  },
+  "ios": {
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsArbitraryLoads": true
+      },
+      "NSLocalNetworkUsageDescription": "连接你局域网里的 Cairn 服务器。",
+      "NSMicrophoneUsageDescription": "用麦克风听你说话，把话变成消息里的文字。",
+      "NSSpeechRecognitionUsageDescription": "用系统的语音识别把你说的话变成文字，声音可能会发给 Apple 处理。",
+      "NSCameraUsageDescription": "拍照后作为附件发给 Cairn。",
+      "NSPhotoLibraryUsageDescription": "选照片作为附件发给 Cairn。",
+      "ITSAppUsesNonExemptEncryption": false
     }
   },
   "macos": {
@@ -108,6 +123,7 @@
     "nsh-extra": {
       "version": "^0.10.0",
       "features": [
+        "share",
         "speech"
       ]
     }

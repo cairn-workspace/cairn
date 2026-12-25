@@ -79,6 +79,8 @@ export {
   selectedThinkingLevel,
   computerSubTab,
   settingsOpen,
+  settingsRequest,
+  viewRequest,
   settingsSection,
   pendingAddProvider,
   settingsProjectId,

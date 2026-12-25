@@ -1,6 +1,6 @@
 export const TOP_BAR_HEIGHT = 52;
 
-interface Edge {
+export interface Edge {
   height: number;
   middle: number;
   through: number;
@@ -12,6 +12,7 @@ export const MASK: Edge = { height: TOP_BAR_HEIGHT + 28, middle: 0.5, through: 0
 
 export const FOOT_SPILL = 28;
 export const footEdge = (foot: number): Edge => ({ height: foot + FOOT_SPILL, middle: 0.5, through: 0.25 });
+export const solidFootEdge = (foot: number): Edge => ({ height: foot + FOOT_SPILL, middle: 0.72, through: 0.04 });
 
 export const edgeProgress = (offset: number, edge: Edge) => Math.max(0, Math.min(1, offset / edge.height));
 
@@ -28,7 +29,7 @@ function scrim(side: "top" | "bottom", color: string, offset: number, edge: Edge
 }
 
 export const topScrim = (color: string, offset: number, edge: Edge = SCRIM) => scrim("top", color, offset, edge);
-export const bottomScrim = (color: string, below: number, foot: number) => scrim("bottom", color, below, footEdge(foot));
+export const bottomScrim = (color: string, below: number, foot: number, solid = false) => scrim("bottom", color, below, solid ? solidFootEdge(foot) : footEdge(foot));
 
 export const LIST_FADE_PX = 20;
 

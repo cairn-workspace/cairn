@@ -1,3 +1,4 @@
+import { fieldWidth } from "../lib/phone";
 import { effect, signal, untracked } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "../i18n";
@@ -53,7 +54,7 @@ export function RenameTaskSheet() {
             onChange={(e) => title.set(e.value)}
             onSubmit={() => void save()}
             class={SHEET_INPUT}
-            style={{ width: 280 }}
+            style={{ width: fieldWidth(280) }}
           />
         </SheetRow>
       </SheetCard>

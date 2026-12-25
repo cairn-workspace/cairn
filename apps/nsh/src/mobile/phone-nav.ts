@@ -1,109 +1,78 @@
-export type PhoneNavPage =
-  | { kind: 'settings_root'; title: string }
-  | { kind: 'settings_section'; section: string; title: string }
-  | { kind: 'settings_machine'; machineId: string; title: string }
-  | { kind: 'settings_project'; projectId: string; title: string }
-  | { kind: 'settings_automation'; automationId: string; title: string };
+import { batch, cleanup, effect, untracked } from "nsh";
+import { createNavStack } from "nsh/base";
+import type { RightPanelTabKind, SettingsSectionId } from "../api/types";
+import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, rightOpen, rightTabs, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
 
-export interface PhoneNavBarState {
-  title: string;
-  backLabel: string | null;
-  canGoBack: boolean;
-  hideInnerBackLink: boolean;
-}
+export type PhoneRoute =
+  | { name: "home" }
+  | { name: "conversation" }
+  | { name: "panel"; tabId: string }
+  | { name: "settings" }
+  | { name: "settings-section"; section: SettingsSectionId };
 
-export interface PhoneNavPopResult {
-  popped: PhoneNavPage | null;
-  current: PhoneNavPage;
-}
+const HOME: PhoneRoute = { name: "home" };
+const CONVERSATION: PhoneRoute = { name: "conversation" };
+const SETTINGS: PhoneRoute = { name: "settings" };
+const CLOSES_WITH_ITS_PAGE: ReadonlySet<RightPanelTabKind> = new Set(["task-thread", "output-preview", "computer-live", "terminal", "new-tab"]);
 
-export interface PhoneNavOptions {
-  onPop?: (popped: PhoneNavPage, nextCurrent: PhoneNavPage) => void;
-}
+export const phoneNav = createNavStack<PhoneRoute>([HOME]);
 
-export interface PhoneNavController {
-  current(): PhoneNavPage;
-  depth(): number;
-  stack(): readonly PhoneNavPage[];
-  canGoBack(): boolean;
-  push(page: PhoneNavPage): void;
-  replaceTop(page: PhoneNavPage): void;
-  pop(): PhoneNavPopResult;
-  handleEdgeSwipeBack(): PhoneNavPopResult;
-  currentBarState(): PhoneNavBarState;
-}
+export const goBack = () => phoneNav.pop();
 
-function isSamePageIdentity(a: PhoneNavPage, b: PhoneNavPage): boolean {
-  if (a.kind !== b.kind) return false;
-  switch (a.kind) {
-    case 'settings_root':
-      return true;
-    case 'settings_section':
-      return b.kind === 'settings_section' && a.section === b.section;
-    case 'settings_machine':
-      return b.kind === 'settings_machine' && a.machineId === b.machineId;
-    case 'settings_project':
-      return b.kind === 'settings_project' && a.projectId === b.projectId;
-    case 'settings_automation':
-      return b.kind === 'settings_automation' && a.automationId === b.automationId;
-  }
-}
+const isPanel = (route: PhoneRoute) => route.name === "panel";
+let shownTabs: string[] = [];
 
-export function shouldHideInnerSettingsBackLink(page: PhoneNavPage): boolean {
-  return (
-    page.kind === 'settings_machine' ||
-    page.kind === 'settings_project' ||
-    page.kind === 'settings_automation'
-  );
-}
-
-export function createPhoneNav(
-  root: PhoneNavPage,
-  options?: PhoneNavOptions,
-): PhoneNavController {
-  const entries: PhoneNavPage[] = [root];
-
-  const current = (): PhoneNavPage => entries[entries.length - 1] ?? root;
-
-  const pop = (): PhoneNavPopResult => {
-    if (entries.length <= 1) {
-      return { popped: null, current: current() };
+export function followRoutes(routes: readonly PhoneRoute[]) {
+  const now = routes.flatMap((route) => (route.name === "panel" ? [route.tabId] : []));
+  const left = shownTabs.filter((id) => !now.includes(id));
+  shownTabs = now;
+  const top = routes.at(-1);
+  batch(() => {
+    rightOpen.set(false);
+    for (const id of left) {
+      const tab = untracked(rightTabs).find((t) => t.id === id);
+      if (tab && CLOSES_WITH_ITS_PAGE.has(tab.kind)) closeRightTab(id, { recordClosed: false });
     }
-    const popped = entries.pop() ?? null;
-    const next = current();
-    if (popped !== null) {
-      options?.onPop?.(popped, next);
-    }
-    return { popped, current: next };
-  };
+    rightOpen.set(false);
+    if (top?.name === "panel") activateRightTab(top.tabId);
+    settingsOpen.set(routes.some((route) => route.name === "settings"));
+  });
+}
 
-  return {
-    current,
-    depth: () => entries.length,
-    stack: () => [...entries],
-    canGoBack: () => entries.length > 1,
-    push(page: PhoneNavPage): void {
-      const top = current();
-      if (isSamePageIdentity(top, page)) {
-        entries[entries.length - 1] = page;
-        return;
-      }
-      entries.push(page);
-    },
-    replaceTop(page: PhoneNavPage): void {
-      entries[entries.length - 1] = page;
-    },
-    pop,
-    handleEdgeSwipeBack: pop,
-    currentBarState(): PhoneNavBarState {
-      const active = current();
-      const parent = entries.length > 1 ? (entries[entries.length - 2] ?? null) : null;
-      return {
-        title: active.title,
-        backLabel: parent !== null ? parent.title : null,
-        canGoBack: parent !== null,
-        hideInnerBackLink: shouldHideInnerSettingsBackLink(active),
-      };
-    },
-  };
+export function followStore() {
+  cleanup(() => {
+    if (untracked(needsPairing)) phoneNav.setRoutes([HOME]);
+  });
+  let lastView = untracked(viewRequest);
+  effect(() => {
+    const request = viewRequest();
+    if (!request || request === lastView) return;
+    lastView = request;
+    untracked(() => phoneNav.setRoutes([HOME, CONVERSATION]));
+  });
+  effect(() => {
+    const tabs = rightTabs();
+    const open = rightOpen();
+    const id = activeRightTabId();
+    untracked(() => {
+      const routes = phoneNav.routes();
+      const live = routes.filter((route) => route.name !== "panel" || tabs.some((tab) => tab.id === route.tabId));
+      if (live.length < routes.length) return phoneNav.setRoutes(live);
+      if (!open || !tabs.some((tab) => tab.id === id)) return;
+      const at = routes.findIndex((route) => route.name === "panel" && route.tabId === id);
+      if (at < 0) phoneNav.push({ name: "panel", tabId: id });
+      else if (at < routes.length - 1 && routes.slice(at + 1).every(isPanel)) phoneNav.setRoutes(routes.slice(0, at + 1));
+    });
+  });
+  let lastSettings = untracked(settingsRequest);
+  effect(() => {
+    const request = settingsRequest();
+    if (!request || request === lastSettings) return;
+    lastSettings = request;
+    untracked(() => {
+      const at = phoneNav.routes().findIndex((route) => route.name === "settings");
+      const base = at < 0 ? [...phoneNav.routes(), SETTINGS] : phoneNav.routes().slice(0, at + 1);
+      phoneNav.setRoutes(request.section ? [...base, { name: "settings-section", section: request.section }] : base);
+    });
+  });
 }

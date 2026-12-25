@@ -1,9 +1,11 @@
 import { type JSX, signal, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
+import { isPhone } from "../lib/phone";
 import { FloatingSurface } from "./floating-primitives";
 import { type MarkGate, MarksShown } from "./icons";
 import { hasNativeControls, NativeSheet } from "./native-controls";
+import { PhoneSheet } from "./phone-sheet";
 import { APP_SHEET_SHADOW } from "./surface-tokens";
 
 const DRAWN_FRAME = {
@@ -55,6 +57,13 @@ export function AppSheet(props: {
   onClose: () => void;
   children?: JSX.Element;
 }) {
+  if (isPhone) {
+    return (
+      <PhoneSheet testID={props.testID} label={props.label} open={props.open} keepOnBackdropPress={props.keepOnBackdropPress} onClose={props.onClose}>
+        <View class="p-5">{props.children}</View>
+      </PhoneSheet>
+    );
+  }
   const width = () => props.width ?? 568;
   if (props.glass) {
     return (

@@ -1,3 +1,4 @@
+import { isPhone } from "../lib/phone";
 import { writeFile } from "fs/promises";
 import { Clipboard, effect, type JSX, Scroll, signal, Text, View, WebView, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
@@ -558,9 +559,11 @@ export function UsageSection() {
             ]}
             onChange={(id) => breakdown.set(id as Breakdown)}
           />
-          <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
-            {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : shownRange().title}
-          </Text>
+          <If when={!isPhone}>
+            <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
+              {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : shownRange().title}
+            </Text>
+          </If>
         </View>
         <AppScroll fadeEdges style={{ height: 300 }}>
           <If when={firstLoad()}>

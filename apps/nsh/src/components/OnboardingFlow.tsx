@@ -1,3 +1,4 @@
+import { barTop, footRoom, isPhone } from "../lib/phone";
 import {
   cleanup,
   colorScheme,
@@ -55,7 +56,10 @@ import {
 } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
-const STEPS = ["models", "tools", "permissions", "preview"] as const;
+const STEPS: readonly string[] = isPhone ? ["models", "tools"] : ["models", "tools", "permissions", "preview"];
+const TOOLS_PER_ROW = isPhone ? 1 : 3;
+const TOOLS_AT_FIRST = isPhone ? 6 : 12;
+const SIDE = isPhone ? "flex-1" : "w-40";
 
 const MODEL_FAN_POSES = [
   { rotate: "-6deg", translateY: 7, scale: 0.94, zIndex: 1 },
@@ -150,12 +154,12 @@ function ToolsStep() {
     buildMcpDirectory(connected(), { query: query().trim(), category: "all", composio: composioToolkits() });
   const visibleItems = () => {
     const list = allItems();
-    return showAll() || query().trim().length > 0 ? list.slice(0, 36) : list.slice(0, 12);
+    return showAll() || query().trim().length > 0 ? list.slice(0, 36) : list.slice(0, TOOLS_AT_FIRST);
   };
   const rowStarts = () => {
     const out: number[] = [];
     const total = visibleItems().length;
-    for (let i = 0; i < total; i += 3) out.push(i);
+    for (let i = 0; i < total; i += TOOLS_PER_ROW) out.push(i);
     return out;
   };
   const fadeGradient = () => `linear-gradient(to bottom, transparent 0%, ${token("onboard-bg")} 92%)`;
@@ -215,7 +219,7 @@ function ToolsStep() {
           <Each of={rowStarts()} key={(i) => String(i)}>
             {(start) => (
               <View class="flex-row gap-7 border-b border-onboard-divider py-3.5">
-                <Each of={visibleItems().slice(start(), start() + 3)} key={(t) => `${t.source}:${t.id}`}>
+                <Each of={visibleItems().slice(start(), start() + TOOLS_PER_ROW)} key={(t) => `${t.source}:${t.id}`}>
                   {(tool) => {
                     const isAdded = () => connectedIds().has(tool().id) || connectedIds().has(tool().name.toLowerCase());
                     const busy = () => connectingAppId() === tool().id;
@@ -267,7 +271,7 @@ function ToolsStep() {
         </If>
       </View>
 
-      <If when={allItems().length > 12 && query().trim().length === 0}>
+      <If when={allItems().length > TOOLS_AT_FIRST && query().trim().length === 0}>
         <Button
           testID="mcp-show-all-btn"
           onPress={toggleAll}
@@ -416,28 +420,35 @@ export function OnboardingFlow() {
 
   return (
     <View testID="onboarding-overlay" class="flex-1 bg-onboard-bg">
-      <TitleBar class="h-12 w-full px-4 flex-row items-center justify-end">
-        <If when={onboardingMandatoryUpdate()}>
-          {(mandatory) => (
-            <StatusGlassPill
-              testID="onboarding-mandatory-update"
-              preset="pill"
-              tone="warn"
-              loading={mandatory().installing}
-              message={t("onboarding.mandatoryUpdate", { version: mandatory().version })}
-              action={{
-                testID: "onboarding-update-now",
-                label: mandatory().installing ? t("onboarding.updating") : t("onboarding.updateNow"),
-                disabled: mandatory().installing,
-                onPress: () => void relaunchIntoUpdate(),
-              }}
-            />
-          )}
-        </If>
-      </TitleBar>
+      <If
+        when={isPhone}
+        else={
+          <TitleBar class="h-12 w-full px-4 flex-row items-center justify-end">
+            <If when={onboardingMandatoryUpdate()}>
+              {(mandatory) => (
+                <StatusGlassPill
+                  testID="onboarding-mandatory-update"
+                  preset="pill"
+                  tone="warn"
+                  loading={mandatory().installing}
+                  message={t("onboarding.mandatoryUpdate", { version: mandatory().version })}
+                  action={{
+                    testID: "onboarding-update-now",
+                    label: mandatory().installing ? t("onboarding.updating") : t("onboarding.updateNow"),
+                    disabled: mandatory().installing,
+                    onPress: () => void relaunchIntoUpdate(),
+                  }}
+                />
+              )}
+            </If>
+          </TitleBar>
+        }
+      >
+        <View style={{ height: barTop() }} />
+      </If>
 
       <View
-        class="flex-1 items-center justify-center px-8 pb-4"
+        class={`flex-1 items-center justify-center pb-4 ${isPhone ? "px-3" : "px-8"}`}
         style={stageMotion.style}
       >
         <If when={step() === 0}>
@@ -454,8 +465,8 @@ export function OnboardingFlow() {
         </If>
       </View>
 
-      <View class="h-20 px-7 flex-row items-center justify-between">
-        <View class="w-40 items-start">
+      <View class={`h-20 flex-row items-center justify-between ${isPhone ? "px-4" : "px-7"}`} style={{ marginBottom: footRoom() }}>
+        <View class={`${SIDE} items-start`}>
           <If when={!isFirst()}>
             <Button
               testID="onboard-back-btn"
@@ -487,7 +498,7 @@ export function OnboardingFlow() {
           </Each>
         </View>
 
-        <View class="w-40 items-end">
+        <View class={`${SIDE} items-end`}>
           <Button
             testID="onboard-next-btn"
             onPress={goNext}
@@ -495,7 +506,9 @@ export function OnboardingFlow() {
             class={`h-11 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
           >
             <Text class="text-[15px] font-medium text-foreground">{isLast() ? t("onboarding.enterCairn") : t("onboarding.continue")}</Text>
-            <Icon name="return" size={18} tone="muted" />
+            <If when={!isPhone}>
+              <Icon name="return" size={18} tone="muted" />
+            </If>
           </Button>
         </View>
       </View>

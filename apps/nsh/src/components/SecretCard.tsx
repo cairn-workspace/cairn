@@ -1,3 +1,4 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
 import { createMotion, effect, type InputRef, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t } from "../i18n";
@@ -186,6 +187,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
           </View>
           <FieldFrame class="pr-1" wrong={problem().length > 0}>
             <Input
+              {...LITERAL_TEXT}
               testID="secret-input"
               ref={(ref) => {
                 field = ref ?? undefined;

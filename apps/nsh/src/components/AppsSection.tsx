@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { fieldWidth } from "../lib/phone";
 import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../i18n";
@@ -214,13 +216,13 @@ export function ComposioKeySheet() {
       <SheetCard>
         <SheetRow label={t("apps.composioKeyLabel")} hint={t("apps.composioKeyHint")}>
           <Input
-            testID="composio-key"
+            {...LITERAL_TEXT} testID="composio-key"
             autoFocus
             masked
             value={key()}
             onChange={(e) => key.set(e.value)}
             class={SHEET_INPUT}
-            style={{ width: 220 }}
+            style={{ width: fieldWidth(220) }}
           />
         </SheetRow>
       </SheetCard>
@@ -259,23 +261,23 @@ function CustomAppSheet() {
       <SheetCard>
         <SheetRow label={t("apps.nameLabel")}>
           <Input
-            testID="custom-app-name"
+            {...LITERAL_TEXT} testID="custom-app-name"
             autoFocus
             value={name()}
             onChange={(e) => name.set(e.value)}
             placeholder="my-server"
             class={SHEET_INPUT}
-            style={{ width: 260 }}
+            style={{ width: fieldWidth(260) }}
           />
         </SheetRow>
         <SheetRow label={t("apps.mcpUrlLabel")} hint={t("apps.mcpUrlHint")}>
           <Input
-            testID="custom-app-url"
+            {...LITERAL_TEXT} testID="custom-app-url"
             value={url()}
             onChange={(e) => url.set(e.value)}
             placeholder="https://example.com/mcp"
             class={SHEET_INPUT}
-            style={{ width: 260 }}
+            style={{ width: fieldWidth(260) }}
           />
         </SheetRow>
       </SheetCard>

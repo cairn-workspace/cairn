@@ -1,3 +1,4 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
 import { Clipboard, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
@@ -121,7 +122,7 @@ function ImportSkillSheet() {
         <SheetRow label={t("skills.sourceLabel")} hint={t("skills.sourceHint")}>
           <View class="flex-row items-center gap-1.5">
             <Input
-              testID="skill-source"
+              {...LITERAL_TEXT} testID="skill-source"
               autoFocus
               value={source()}
               onChange={(e) => source.set(e.value)}
