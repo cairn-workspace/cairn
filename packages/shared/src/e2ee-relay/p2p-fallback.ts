@@ -19,11 +19,7 @@ export const natProfileSchema = z.enum([
 export type NatProfile = z.infer<typeof natProfileSchema>;
 
 export type P2pFallbackReason =
-  | 'udp_blocked'
-  | 'symmetric_nat'
-  | 'p2p_timeout'
-  | 'p2p_error'
-  | 'udp_timeout';
+  'udp_blocked' | 'symmetric_nat' | 'p2p_timeout' | 'p2p_error' | 'udp_timeout';
 
 export function isStrict443WssRelayUrl(rawUrl: string): boolean {
   try {

@@ -2,10 +2,7 @@ import { isGithubAppUserToken } from './github.js';
 import { isAppToken } from './github-token.js';
 
 export type GithubAccessTokenReason =
-  | 'no-secret-box'
-  | 'no-github-connection'
-  | 'token-unreadable'
-  | 'github-disconnected';
+  'no-secret-box' | 'no-github-connection' | 'token-unreadable' | 'github-disconnected';
 
 export interface GithubAccessContext {
   owner: string;

@@ -212,8 +212,7 @@ function usableLocalPath(path: string | null | undefined): string | undefined {
 }
 
 export type OarWorkerPlacement =
-  | { kind: 'repo-worktree'; workspace: OarWorkerWorkspace }
-  | { kind: 'scratch' };
+  { kind: 'repo-worktree'; workspace: OarWorkerWorkspace } | { kind: 'scratch' };
 
 function resolveFreshProjectPlacement(
   db: Db,

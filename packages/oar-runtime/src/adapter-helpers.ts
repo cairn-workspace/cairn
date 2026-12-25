@@ -497,8 +497,7 @@ export function turnFailureMessage(
 }
 
 export type TerminalRace<T> =
-  | { readonly terminal: true }
-  | { readonly terminal: false; readonly value: T };
+  { readonly terminal: true } | { readonly terminal: false; readonly value: T };
 
 export async function raceTerminal<T>(
   promise: Promise<T>,

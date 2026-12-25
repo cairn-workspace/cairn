@@ -43,8 +43,7 @@ function hasFillInSlot(text: string): boolean {
 }
 
 export type QuickRepliesSanitized =
-  | { ok: true; replies: string[] }
-  | { ok: false; problem: string };
+  { ok: true; replies: string[] } | { ok: false; problem: string };
 
 export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
   if (!Array.isArray(raw)) return { ok: false, problem: 'replies must be an array of strings' };

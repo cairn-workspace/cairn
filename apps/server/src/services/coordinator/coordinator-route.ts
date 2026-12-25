@@ -12,9 +12,7 @@ import {
 import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 
 export type CoordinatorRouteRefusal =
-  | 'no-api-key-provider'
-  | 'rule-provider-missing'
-  | 'rule-provider-has-no-key';
+  'no-api-key-provider' | 'rule-provider-missing' | 'rule-provider-has-no-key';
 
 function coordinatorRule(db: Db, teamId: string, snapshot?: TeamRoutingSnapshot) {
   const row =

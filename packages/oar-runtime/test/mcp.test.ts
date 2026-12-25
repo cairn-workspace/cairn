@@ -597,8 +597,8 @@ describe('mcp sdk v2 migration', () => {
       };
       const deps = { ...pkg.dependencies, ...pkg.devDependencies };
       expect(deps['@modelcontextprotocol/sdk']).toBeUndefined();
-      expect(deps['@modelcontextprotocol/client']).toBe('2.5.0');
-      expect(deps['@modelcontextprotocol/server']).toBe('2.5.0');
+      expect(deps['@modelcontextprotocol/client']).toBe('2.6.0');
+      expect(deps['@modelcontextprotocol/server']).toBe('2.6.0');
     }
   });
 });

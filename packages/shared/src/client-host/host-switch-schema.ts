@@ -104,8 +104,7 @@ export const hostSwitchProgressEventSchema = z.object({
 export type HostSwitchProgressEvent = z.infer<typeof hostSwitchProgressEventSchema>;
 
 export type BootTarget =
-  | { kind: 'local' }
-  | { kind: 'remote'; id: string; url: string; origin: string };
+  { kind: 'local' } | { kind: 'remote'; id: string; url: string; origin: string };
 
 export function createDefaultPersistedHosts(): PersistedHosts {
   return {

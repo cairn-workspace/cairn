@@ -63,12 +63,7 @@ export const memoryCorrection = sqliteTable(
 );
 
 export type MemoryEditStatus =
-  | 'working'
-  | 'awaiting_input'
-  | 'done'
-  | 'failed'
-  | 'stopped'
-  | 'partial';
+  'working' | 'awaiting_input' | 'done' | 'failed' | 'stopped' | 'partial';
 
 export const memoryEdit = sqliteTable(
   'memory_edit',

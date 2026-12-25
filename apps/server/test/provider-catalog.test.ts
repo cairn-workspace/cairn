@@ -161,7 +161,7 @@ describe('provider-catalog 1M context and Pi model definition resolution', () =>
     expect(fable.resolvesTo).toBeUndefined();
     expect('resolvesTo' in fable).toBe(false);
 
-    const gpt5 = inServerThinking({ providerId: 'openai', api: 'openai-responses' }, 'gpt-5');
+    const gpt5 = inServerThinking({ providerId: 'openai', api: 'openai-responses' }, 'gpt-5.4-pro');
     expect(gpt5.levels.length).toBeGreaterThan(0);
     expect(gpt5.levels).not.toContain('off');
     expect(gpt5.resolvesTo).toBeUndefined();

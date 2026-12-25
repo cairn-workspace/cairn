@@ -278,8 +278,7 @@ export type GithubListFailure =
   | { kind: 'malformed' };
 
 export type GithubListResult<T> =
-  | { ok: true; items: T[]; hasMore: boolean }
-  | { ok: false; failure: GithubListFailure };
+  { ok: true; items: T[]; hasMore: boolean } | { ok: false; failure: GithubListFailure };
 
 export interface GithubIssueListEntry extends GithubIssueSummary {
   body: string | null;

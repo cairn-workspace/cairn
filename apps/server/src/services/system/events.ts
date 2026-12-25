@@ -12,13 +12,7 @@ import type {
 import { publicFileSourceRow } from '../projects/file-source.js';
 
 export type MachinePresenceFacet =
-  | 'online'
-  | 'accounts'
-  | 'desktop'
-  | 'runtimes'
-  | 'tools'
-  | 'speech'
-  | 'strain';
+  'online' | 'accounts' | 'desktop' | 'runtimes' | 'tools' | 'speech' | 'strain';
 
 export interface TeamStreamConnection<Data = object> {
   nextSeq(): number;

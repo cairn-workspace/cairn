@@ -75,9 +75,7 @@ export interface SessionlessUnavailable {
 }
 
 export type SessionlessResult<T> =
-  | { readonly kind: 'ok'; readonly value: T }
-  | SessionlessUnsupported
-  | SessionlessUnavailable;
+  { readonly kind: 'ok'; readonly value: T } | SessionlessUnsupported | SessionlessUnavailable;
 
 export interface InstallationSummary {
   readonly kind: 'available' | 'unsupported' | 'not_found';

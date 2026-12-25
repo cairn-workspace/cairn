@@ -14,8 +14,7 @@ import {
 } from './github-connection.js';
 
 export type GithubReadTokenAccess =
-  | { token: AppToken | UserToken; reason: null }
-  | { token: null; reason: GithubTokenReason };
+  { token: AppToken | UserToken; reason: null } | { token: null; reason: GithubTokenReason };
 
 async function writeToken(
   deps: GithubTokenDeps,
