@@ -163,26 +163,14 @@ import { VoiceSection } from "./VoiceSection";
 import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
 
-
-
-
 export function loadDataForSection(id: SettingsSectionId) {
-  if (id === "usage" || id === "account") {
-    void loadDailyUsage();
-  } else if (id === "automations") {
-    void loadSchedules();
-  } else if (id === "models") {
-    void loadServerAccounts();
-    void refreshBootstrapQuiet();
-  } else if (id === "git") {
-    void refreshBootstrapQuiet();
-  } else if (id === "web-search") {
-    void loadWebSearch();
-  } else if (id === "tracing") {
-    void loadTracing();
-  } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
-    void loadSettingsSection(id);
-  }
+  if (id === "usage" || id === "account") void loadDailyUsage();
+  else if (id === "automations") void loadSchedules();
+  else if (id === "models") { void loadServerAccounts(); void refreshBootstrapQuiet(); }
+  else if (id === "git") void refreshBootstrapQuiet();
+  else if (id === "web-search") void loadWebSearch();
+  else if (id === "tracing") void loadTracing();
+  else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") void loadSettingsSection(id);
 }
 
 function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: boolean }) {

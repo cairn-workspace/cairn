@@ -118,3 +118,11 @@ export function accountLimitResetPath(
 export function oarApprovalPath(sessionId: string, requestId: string): string {
   return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/approvals/${enc(requestId, 'requestId')}`;
 }
+
+export function teamTracingPath(teamId: string): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/tracing`;
+}
+
+export function teamTracingTestPath(teamId: string): string {
+  return `${teamTracingPath(teamId)}/test`;
+}

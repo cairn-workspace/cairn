@@ -49,13 +49,17 @@ export type TracingTestResponse = z.infer<typeof tracingTestResponseSchema>;
 
 const LANGFUSE_OTLP_PATH = '/api/public/otel';
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
 export function langfuseBaseAddress(address: string): string {
-  return address
-    .trim()
-    .replace(/\/+$/, '')
-    .replace(/\/v1\/traces$/, '')
-    .replace(new RegExp(`${LANGFUSE_OTLP_PATH}$`), '')
-    .replace(/\/+$/, '');
+  let base = stripTrailingSlashes(address.trim());
+  if (base.endsWith('/v1/traces')) base = base.slice(0, -'/v1/traces'.length);
+  if (base.endsWith(LANGFUSE_OTLP_PATH)) base = base.slice(0, -LANGFUSE_OTLP_PATH.length);
+  return stripTrailingSlashes(base);
 }
 
 export function tracingEndpoint(service: TracingService, address: string): string {
