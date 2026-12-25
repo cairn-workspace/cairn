@@ -15,6 +15,7 @@ import { displayRaw, formatToolOutput } from "./tool-payload";
 import { codeCardOf } from "./code-card";
 import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
+import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
 import { describeTool, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
 export { describeTool, taskCheckoutBranch };
@@ -292,7 +293,7 @@ function ownerWordsOfReply(text: string, streaming: boolean): string {
 }
 
 export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
-  if (takeoverCardOf(msg.content, msg.id)) return [];
+  if (takeoverCardOf(msg.content, msg.id) || ownBrowserSetupCallOf(msg.content)?.setup) return [];
   const steps: WorkStep[] = [];
   const calls = new Map<string, WorkStep>();
   const stored = obj(msg.content);
