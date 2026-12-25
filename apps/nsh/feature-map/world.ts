@@ -344,7 +344,6 @@ export const NETWORK: Network = {
   "GET *api/teams/team-demo/drafts/*": ok({ content: "", updatedAt: 1 }),
   "PUT *api/teams/team-demo/drafts/*": ok({ content: "", updatedAt: 2 }),
   "GET *api/teams/team-demo/machine-enrollments": ok({ enrollments: [] }),
-  "GET *api/teams/team-demo/machines/self": ok({ machineId: null }),
   "GET *api/teams/team-demo/machines/server/accounts": ok({ accounts: ACCOUNTS }),
   "GET *api/teams/team-demo/usage/daily*": ok({
     days: DAYS,

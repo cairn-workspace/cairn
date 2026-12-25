@@ -63,6 +63,11 @@ export const localHostBridgeActive = computed(() => {
   return Boolean(host && (host.source === "this-computer" || host.runsTasksHere));
 });
 
+export const selfMachineId = computed(() => {
+  const id = localHostBridgeActive() ? hostTrayState()?.machineId : undefined;
+  return bootstrapData()?.machines?.some((m) => m.id === id) ? (id ?? null) : null;
+});
+
 export const localRunnerManaged = computed(() => localHostBridgeActive() && hostTrayState() !== null);
 
 export function runnerStateLabel(state: LocalRunnerState | undefined): string {
