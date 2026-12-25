@@ -399,7 +399,6 @@
       "AppBrandTile",
       "BrandMark",
       "CairnMark",
-      "CheckSeal",
       "DeviceMark",
       "DiskGauge",
       "DocumentShape",
@@ -409,6 +408,7 @@
       "Mark",
       "MarksShown",
       "ModelMark",
+      "NoticeSeal",
       "SendArrow",
       "SfSymbol",
       "SourceMark",
@@ -445,6 +445,9 @@
     "src/ui/notice-card.tsx": [
       "CARD_ROW",
       "NoticeCard"
+    ],
+    "src/ui/notice-pill.tsx": [
+      "NoticePill"
     ],
     "src/ui/option-row.tsx": [
       "OptionContent",
@@ -531,9 +534,6 @@
     "src/ui/state-sign.tsx": [
       "StateSign"
     ],
-    "src/ui/status-glass-pill.tsx": [
-      "StatusGlassPill"
-    ],
     "src/ui/surface-tokens.ts": [
       "APP_SHEET_SHADOW",
       "ATTACHMENT_CARD_HOVER_SHADOW",
@@ -546,7 +546,6 @@
       "HEATMAP_BG_CLASSES",
       "HOVER_FADE",
       "MOBILE_BEZEL_COLORS",
-      "NOTICE_INK",
       "ONBOARDING_HERO_BADGE_SHADOW",
       "ONBOARDING_HERO_RING_SHADOW",
       "OPTION_ROW",

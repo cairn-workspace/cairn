@@ -56,7 +56,6 @@ test('every floating surface shares the composer glass, with no fill under it', 
   for (const name of [
     'popover',
     'palette',
-    'toast',
     'notice',
     'pill',
     'menu',

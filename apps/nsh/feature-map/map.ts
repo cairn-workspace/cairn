@@ -182,7 +182,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "toast", title: "操作结果提示", after: "task", enter: [{ key: "mod+k" }, { type: "复制链接", into: "label:搜索内容" }, { key: "enter" }], shows: "toast-banner",
-    use: "One line about what was just done, for a few seconds. `showToast` raises it from anywhere.", code: ["src/components/ToastBanner.tsx", "src/lib/toast.ts"],
+    use: "One line about what was just done, for a few seconds, top right. `showToast` raises it from anywhere; every notice in that corner is a `NoticePill`.", code: ["src/components/ToastBanner.tsx", "src/ui/notice-pill.tsx", "src/lib/toast.ts"],
   },
   {
     id: "updated", title: "已更新到新版本", given: "just-updated", enter: [], shows: "updated-notice",

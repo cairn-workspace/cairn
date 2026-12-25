@@ -1,6 +1,7 @@
 import { cleanup, createMotion, Easing, effect, reduceMotion, signal, Text, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
+import { SLIDE_REST_MS, slideMs, slidesWhenLong } from "../lib/notice-line";
 import { FloatingSurface } from "./floating-primitives";
 import { Icon, NoticeSeal } from "./icons";
 import { Spinner } from "./loading";
@@ -9,8 +10,6 @@ import { noticeInk, type NoticeTone } from "./surface-tokens";
 const RADIUS = 18;
 const MAX_WIDTH = 400;
 const FADE_PX = 14;
-const POINTS_PER_SECOND = 45;
-const REST_MS = 1100;
 
 function SlidingLine(props: { text: string; ink: string }) {
   const room = signal(0);
@@ -23,16 +22,16 @@ function SlidingLine(props: { text: string; ink: string }) {
     slide.reset();
     if (far <= 1) return;
     const travel = far + FADE_PX;
-    const ms = (travel / POINTS_PER_SECOND) * 1000;
+    const ms = slideMs(travel);
     let left = false;
     let timer: ReturnType<typeof setTimeout>;
     const go = () => {
       const [from, to] = left ? [-travel, 0] : [0, -travel];
       left = !left;
-      void slide.play({ duration: ms, easing: Easing.inOut(Easing.quad), keyframes: { translateX: [from, to] } });
-      timer = setTimeout(go, ms + REST_MS);
+      void slide.play({ duration: ms, easing: Easing.linear, keyframes: { translateX: [from, to] } });
+      timer = setTimeout(go, ms + SLIDE_REST_MS);
     };
-    timer = setTimeout(go, REST_MS);
+    timer = setTimeout(go, SLIDE_REST_MS);
     cleanup(() => clearTimeout(timer));
   });
   return (
@@ -62,7 +61,7 @@ export function NoticePill(props: {
   onMouseLeave?: () => void;
 }) {
   const ink = () => noticeInk(props.tone);
-  const wraps = () => reduceMotion() || props.tone === "error" || props.tone === "warn";
+  const wraps = () => reduceMotion() || props.tone === "error" || props.tone === "warn" || !slidesWhenLong(props.message);
   return (
     <FloatingSurface preset="pill" surfaceRef={props.surfaceRef} style={{ borderRadius: RADIUS, maxWidth: MAX_WIDTH }}>
       <View
