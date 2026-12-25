@@ -28,6 +28,7 @@ import {
 import { coordinatorProviders } from '../coordinator/credentials.js';
 import { providerBinding } from '../coordinator/provider-binding.js';
 import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
+import { buildDeterministicNarrative } from './compaction-deterministic.js';
 import { cardAskOf, compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
 
 export type CompactionSummarize = (prompt: string) => Promise<string | null>;
@@ -441,12 +442,10 @@ export function buildDeterministicCompactionSummary(facts: SegmentFacts): Compac
     title: task.title,
   }));
 
-  const narrative: CompactionSummaryNarrativeItem[] = facts.userLines
-    .slice(0, 4)
-    .map((line, index) => ({
-      label: `要点 ${index + 1}`,
-      text: clipText(line, 160),
-    }));
+  const narrative: CompactionSummaryNarrativeItem[] = buildDeterministicNarrative(
+    facts.userLines,
+    clipText,
+  );
 
   return compactionSummarySchema.parse({
     lead,

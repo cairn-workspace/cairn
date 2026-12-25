@@ -366,11 +366,21 @@ export function searchMemoryFts(
       });
     }
   }
-  const ranked = [...byDocKey.values()]
+  const candidates = [...byDocKey.values()];
+  const maxUpdatedAt = candidates.reduce(
+    (max, row) => (Number.isFinite(row.updatedAt) && row.updatedAt > max ? row.updatedAt : max),
+    0,
+  );
+  const ranked = candidates
     .map((row) => {
       const projectBoost =
         typeof input.projectId === 'string' && row.projectId === input.projectId ? 1.25 : 0;
-      const recencyBoost = Math.min(0.25, row.updatedAt / 10_000_000_000_000_000);
+      const ageDays =
+        maxUpdatedAt > 0 && Number.isFinite(row.updatedAt)
+          ? Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000)
+          : 0;
+      const recencyBoost =
+        maxUpdatedAt > 0 && Number.isFinite(row.updatedAt) ? 0.75 * Math.exp(-ageDays / 30) : 0;
       return { ...row, score: row.rank - projectBoost - recencyBoost };
     })
     .sort(
