@@ -62,6 +62,8 @@ export const zhCNProviders = {
   "quotaRecap.reset": " 重置",
   "quotaRecap.unknown": "余量未知",
   "quotaRecap.left": "剩 {pct}%",
+  "quotaRecap.leftPrefix": "剩 ",
+  "quotaRecap.leftSuffix": "",
   "quotaRecap.accountExhausted": "{account} 额度用完",
   "quotaRecap.allExhausted": "全部账号已用完",
   "quotaRecap.windowSummary": "本 {hours} 小时窗口消耗 {tokens} tokens · {count} 个任务和对话",

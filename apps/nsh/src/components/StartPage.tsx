@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import type { StartSuggestion } from "../lib/start-suggestions";
-import { withLatinSpaces } from "../lib/task-standing";
+import { joinWords, withLatinSpaces } from "../lib/task-standing";
 import { Icon } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
 
@@ -25,7 +25,7 @@ export function StartPage(props: {
         class="px-10 text-center text-[28px] font-medium tracking-tight leading-[35px] text-foreground"
         style={{ position: "absolute", left: 0, right: 0, bottom: props.lift + props.dockHeight + HEADING_GAP, numberOfLines: 2 }}
       >
-        {props.projectName === null ? t("startPage.greeting") : t("startPage.projectGreeting", { name: props.projectName })}
+        {props.projectName === null ? t("startPage.greeting") : joinWords(t("startPage.projectGreeting"), props.projectName)}
       </Text>
       <View class="items-center px-10" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: props.lift, pointerEvents: "box-none" }}>
         <View class="items-center gap-0.5 pt-1">

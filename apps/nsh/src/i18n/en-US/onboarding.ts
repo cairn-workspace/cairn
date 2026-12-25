@@ -55,7 +55,7 @@ export const enUSOnboarding: Record<keyof typeof zhCNOnboarding, string> = {
   "signIn.deviceName": "This device name",
 
   "startPage.greeting": "Hi, what would you like to move forward today?",
-  "startPage.projectGreeting": "Ready to work on {name}",
+  "startPage.projectGreeting": "Ready to work on ",
 
   "updatedNotice.emptyText": "No detailed notes for this release. Click the GitHub icon in the bottom left to view commit history.",
   "updatedNotice.updatedTo": "Updated to {version}",
@@ -74,4 +74,5 @@ export const enUSOnboarding: Record<keyof typeof zhCNOnboarding, string> = {
   "updatedNotice.viewCanary": "View Canary",
   "updatedNotice.fallbackCache": "Showing cached notes",
   "updatedNotice.currentVersion": "Current version {version}",
+  "updatedNotice.currentVersionLabel": "Current version",
 };

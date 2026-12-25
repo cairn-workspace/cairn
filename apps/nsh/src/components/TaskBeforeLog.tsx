@@ -49,7 +49,7 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
                 <EngineMark runtime={execution()?.runtime} size={15} />
               </If>
             </View>
-            <Text class="text-[13px] leading-[19px] text-muted-foreground">{model()}</Text>
+            <Text class="font-mono text-[12px] leading-[19px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{model()}</Text>
           </View>
         )}
       </If>

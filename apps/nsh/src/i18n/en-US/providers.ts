@@ -64,6 +64,8 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "quotaRecap.reset": " reset",
   "quotaRecap.unknown": "Unknown remaining",
   "quotaRecap.left": "{pct}% left",
+  "quotaRecap.leftPrefix": "",
+  "quotaRecap.leftSuffix": " left",
   "quotaRecap.accountExhausted": "{account} quota exhausted",
   "quotaRecap.allExhausted": "All accounts exhausted",
   "quotaRecap.windowSummary": "Used {tokens} tokens in {hours}h · {count} tasks & chats",

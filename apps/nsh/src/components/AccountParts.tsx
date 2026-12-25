@@ -114,10 +114,10 @@ export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
           class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
         />
       </View>
-      <Text class="w-14 text-right text-[11px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="w-14 text-right font-mono text-[11px] text-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
         {t("accountParts.quotaLeft", { left: props.line.left })}
       </Text>
-      <Text class="w-9 text-right text-[11px] text-muted-foreground">{props.line.reset}</Text>
+      <Text class="w-9 text-right font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.line.reset}</Text>
     </View>
   );
 }

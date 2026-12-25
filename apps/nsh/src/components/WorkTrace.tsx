@@ -244,13 +244,13 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
               : toolTitle(s().title, traceLocale())}
         </Text>
         <If when={Boolean(s().command)}>
-          <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
+          <Text class="font-mono text-[13px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
             {s().command?.replace(/\s+/g, " ").slice(0, 84)}
           </Text>
         </If>
       </If>
       <If when={Boolean(stepDuration(s().durationMs, traceLocale()))}>
-        <Text testID="work-tool-duration" class="text-[13px] text-muted-foreground/70 shrink-0" style={{ numberOfLines: 1 }}>
+        <Text testID="work-tool-duration" class="font-mono text-[12px] text-muted-foreground/70 shrink-0" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
           {stepDuration(s().durationMs, traceLocale())}
         </Text>
       </If>

@@ -53,7 +53,7 @@ export const zhCNOnboarding = {
   "signIn.deviceName": "这台设备的名称",
 
   "startPage.greeting": "你好，今天想推进什么？",
-  "startPage.projectGreeting": "准备处理 {name}",
+  "startPage.projectGreeting": "准备处理",
 
   "updatedNotice.emptyText": "本次更新未附带详细说明，点击左下角 GitHub 图标查看完整提交记录。",
   "updatedNotice.updatedTo": "已更新到 {version}",
@@ -72,4 +72,5 @@ export const zhCNOnboarding = {
   "updatedNotice.viewCanary": "查看金丝雀版",
   "updatedNotice.fallbackCache": "已回退到本地缓存",
   "updatedNotice.currentVersion": "当前版本 {version}",
+  "updatedNotice.currentVersionLabel": "当前版本",
 } as const;

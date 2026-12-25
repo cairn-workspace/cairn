@@ -222,7 +222,7 @@ export function TopActionsCapsule() {
             <View class="flex-row items-center justify-between px-2.5 pt-1 pb-1.5">
               <Text class="text-[13px] font-semibold text-foreground">{t("sidebar.runnersHeading")}</Text>
               <Text class="text-[12px] text-muted-foreground">
-                {t("sidebar.onlineRatio", { online: machines().filter((m) => m.online).length, total: machines().length })}
+                <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{machines().filter((m) => m.online).length}/{machines().length}</Text>{t("sidebar.onlineSuffix")}
               </Text>
             </View>
             <Each of={machines()} key={(m) => m.id}>
@@ -306,21 +306,14 @@ export function TopActionsCapsule() {
           {(m) => {
             const parts = () => partitionMachineVendors(m());
             const isDefault = () => active()?.id === m().id;
-            const metaLine = () => {
-              const bits: string[] = [];
+            const osLine = () => {
               const os = m().capabilities?.osPlatform;
               const arch = m().capabilities?.arch;
-              if (os === "darwin") bits.push(arch ? `macOS ${arch}` : "macOS");
-              else if (os === "linux") bits.push(arch ? `Linux ${arch}` : "Linux");
-              else if (os) bits.push(os);
-              if (m().online) {
-                const rc = m().running?.length ?? 0;
-                bits.push(rc > 0 ? t("sidebar.runningCount", { count: rc }) : t("sidebar.idle"));
-              } else {
-                bits.push(t("sidebar.offlineShort"));
-              }
-              return bits.join(" · ");
+              if (os === "darwin") return arch ? `macOS ${arch}` : "macOS";
+              if (os === "linux") return arch ? `Linux ${arch}` : "Linux";
+              return os ?? "";
             };
+            const runningCount = () => m().running?.length ?? 0;
             return (
               <View testID="place-popover-accounts" class="gap-2">
                 <View class="gap-1 pb-1.5 border-b-[0.5px] border-foreground/[0.08]">
@@ -356,7 +349,13 @@ export function TopActionsCapsule() {
                       />
                     </If>
                   </View>
-                  <Text class="px-2 text-[12px] text-muted-foreground">{metaLine()}</Text>
+                  <Text class="px-2 text-[12px] text-muted-foreground">
+                    <If when={osLine()}>
+                      <Text class="font-mono text-[11px]">{osLine()}</Text>
+                      {" · "}
+                    </If>
+                    {!m().online ? t("sidebar.offlineShort") : runningCount() > 0 ? <>{t("sidebar.runningToken")} <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{runningCount()}</Text></> : t("sidebar.idle")}
+                  </Text>
                 </View>
 
                 <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
@@ -457,7 +456,7 @@ export function TopActionsCapsule() {
                       >
                         <FoldChevron open={unmanagedOpen()} />
                         <Text class="text-[12px] text-muted-foreground">
-                          {t("sidebar.unmanagedAccounts", { count: parts().unmanaged.length })}
+                          {t("sidebar.unmanagedAccountsLabel")} · <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{parts().unmanaged.length}</Text>
                         </Text>
                       </Button>
                       <If when={unmanagedOpen()}>
@@ -474,7 +473,7 @@ export function TopActionsCapsule() {
                                   {providerName(entry()[0])}
                                 </Text>
                                 <Text
-                                  class="flex-1 text-right text-[11px] text-muted-foreground"
+                                  class="flex-1 text-right font-mono text-[11px] text-muted-foreground"
                                   style={{ numberOfLines: 1 }}
                                 >
                                   {entry()[1]?.detected?.identity ?? ""}

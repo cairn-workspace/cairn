@@ -201,7 +201,7 @@ function BreakdownRow(props: { label: string; note?: string; tokens: number; pea
       <View class="h-1 w-24 overflow-hidden rounded-full bg-heat-0">
         <View class="h-1 rounded-full bg-heat-3" style={{ width: `${Math.max(3, Math.round((props.tokens / Math.max(1, props.peak)) * 100))}%` }} />
       </View>
-      <Text class="w-16 text-right text-[13px] text-foreground">{formatCompactTokens(props.tokens)}</Text>
+      <Text class="w-16 text-right font-mono text-[13px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{formatCompactTokens(props.tokens)}</Text>
     </View>
   );
 }
@@ -243,10 +243,10 @@ export function UsageSection() {
     return info.isPartial ? t("usage.costPartial", { cost: info.display }) : t("usage.costTotal", { cost: info.display });
   };
   const metrics = () => [
-    { label: t("usage.stat.days"), value: t("usage.stat.daysValue", { days: summary().usedDays }) },
-    { label: t("usage.stat.avgDaily"), value: formatCompactTokens(summary().usedDays > 0 ? Math.round(summary().total / summary().usedDays) : 0) },
-    { label: t("usage.stat.cacheHit"), value: pctLabel(summary().cacheHit ?? 0) },
-    { label: t("usage.stat.tasksRun"), value: t("usage.stat.tasksRunValue", { count: summary().tasksRun }) },
+    { label: t("usage.stat.days"), value: String(summary().usedDays), unit: t("usage.stat.daysUnit") },
+    { label: t("usage.stat.avgDaily"), value: formatCompactTokens(summary().usedDays > 0 ? Math.round(summary().total / summary().usedDays) : 0), unit: "" },
+    { label: t("usage.stat.cacheHit"), value: pctLabel(summary().cacheHit ?? 0), unit: "" },
+    { label: t("usage.stat.tasksRun"), value: String(summary().tasksRun), unit: t("usage.stat.tasksRunUnit") },
   ];
   const rows = (): { id: string; label: string; note?: string; tokens: number; mark?: () => JSX.Element }[] => {
     const s = summary();
@@ -497,7 +497,7 @@ export function UsageSection() {
                 </View>
               </If>
               <If when={!firstLoad()}>
-                <Text testID="usage-total" class="text-[28px] font-semibold text-foreground leading-[34px]">
+                <Text testID="usage-total" class="font-mono text-[28px] font-semibold text-foreground leading-[34px]" style={{ fontVariant: ["tabular-nums"] }}>
                   {formatCompactTokens(headline())}
                 </Text>
               </If>
@@ -510,7 +510,7 @@ export function UsageSection() {
                     <View class={`h-2 w-2 rounded-[2.5px] ${source().fill}`} />
                     <Text class="text-[12px] text-muted-foreground">{source().label}</Text>
                   </View>
-                  <Text class="text-[13px] font-medium text-foreground">{formatCompactTokens(sourceTokens(source().id))}</Text>
+                  <Text class="font-mono text-[13px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{formatCompactTokens(sourceTokens(source().id))}</Text>
                 </View>
               )}
             </Each>
@@ -532,7 +532,7 @@ export function UsageSection() {
             {(m) => (
               <View class="flex-1 gap-0.5">
                 <Text class="text-[12px] text-muted-foreground">{m().label}</Text>
-                <Text class="text-[15px] font-medium text-foreground">{m().value}</Text>
+                <Text class="text-[15px] font-medium text-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{m().value}</Text>{m().unit ? ` ${m().unit}` : ""}</Text>
               </View>
             )}
           </Each>

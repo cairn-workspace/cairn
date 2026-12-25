@@ -50,7 +50,7 @@ export function MessageActions(props: {
   const time = () => (
     <Text
       testID={`${props.testID}-time`}
-      class="text-[13px] text-muted-foreground opacity-0 group-hover:opacity-100"
+      class="font-mono text-[12px] text-muted-foreground opacity-0 group-hover:opacity-100"
       style={{ fontVariant: ["tabular-nums"] }}
     >
       {props.time}

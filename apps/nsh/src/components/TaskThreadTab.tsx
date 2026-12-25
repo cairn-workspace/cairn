@@ -559,7 +559,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                     </If>
                     <If when={t().execution?.modelId}>
                       {(modelId) => (
-                        <Text class="flex-1 min-w-0 text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        <Text class="flex-1 min-w-0 font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
                           {modelId()}
                         </Text>
                       )}

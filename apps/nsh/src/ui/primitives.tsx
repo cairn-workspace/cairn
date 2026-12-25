@@ -600,7 +600,7 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
       <View class="gap-2.5 px-4 py-3.5">
         <View class="flex-row items-baseline gap-2">
           <Text class="flex-1 text-[13px] font-medium text-foreground">{known() ? `上下文已用 ${pct()}%` : "上下文"}</Text>
-          <Text class="text-[12px] text-muted-foreground">
+          <Text class={`text-[12px] text-muted-foreground ${known() ? "font-mono" : ""}`} style={known() ? { fontVariant: ["tabular-nums"] } : undefined}>
             {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : "发出消息后显示"}
           </Text>
         </View>

@@ -233,7 +233,7 @@ function TasksTab() {
                 <FoldChevron open={!isFolded()} />
                 <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
                 <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
-                  <Text class="text-[11px] text-muted-foreground">{sec().items.length}</Text>
+                  <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
                 </View>
               </Button>
               <If when={!isFolded()}>
@@ -447,7 +447,7 @@ function ComputersTab() {
           </View>
           <View class="flex-row items-center gap-1">
             <If when={Boolean(parts().os)}>
-              <Text class="text-[11.5px] text-muted-foreground">{parts().os}</Text>
+              <Text class="font-mono text-[11px] text-muted-foreground">{parts().os}</Text>
               <Text class="text-[11.5px] text-muted-foreground">·</Text>
             </If>
             <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -497,7 +497,7 @@ function ComputersTab() {
             <Icon name="monitor" size={12} tone="muted" />
             <Text class="text-[12px] font-medium text-muted-foreground">{t("rightPanel.computersHeading")}</Text>
           </View>
-          <Text class="text-[11px] text-muted-foreground">{t("rightPanel.onlineCount", { count: onlineDesktopMachines().length })}</Text>
+          <Text class="text-[11px] text-muted-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{onlineDesktopMachines().length}</Text>{t("rightPanel.onlineCountSuffix")}</Text>
         </View>
         <DevicesEmptyOrLoading state={machineCollectionState(desktopMachines().length)} />
         <Each of={onlineDesktopMachines()} key={(m) => m.id}>
@@ -512,7 +512,7 @@ function ComputersTab() {
               class={`h-8 flex-row items-center gap-1.5 rounded-[9px] px-2 ${FILL.idle}`}
             >
               <FoldChevron open={offlineExpanded()} />
-              <Text class="text-[12px] text-muted-foreground">{t("rightPanel.offlineCount", { count: offlineDesktopMachines().length })}</Text>
+              <Text class="text-[12px] text-muted-foreground">{t("rightPanel.offline")} · <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{offlineDesktopMachines().length}</Text></Text>
             </Button>
             <If when={offlineExpanded()}>
               <Each of={offlineDesktopMachines()} key={(m) => m.id}>
@@ -530,9 +530,7 @@ function ComputersTab() {
             <Text class="text-[12px] font-medium text-muted-foreground">{t("rightPanel.mobileHeading")}</Text>
           </View>
           <If when={mobileMachines().length + connectedMobileMcps().length > 0}>
-            <Text class="text-[11px] text-muted-foreground">
-              {t("rightPanel.mobileReadyCount", { count: mobileMachines().length + connectedMobileMcps().length })}
-            </Text>
+            <Text class="text-[11px] text-muted-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{mobileMachines().length + connectedMobileMcps().length}</Text>{t("rightPanel.mobileReadySuffix")}</Text>
           </If>
         </View>
         <Each of={mobileMachines()} key={(m) => m.id}>
@@ -551,7 +549,7 @@ function ComputersTab() {
                   <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                     {target().name}
                   </Text>
-                  <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="shrink font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
                     {mobileDeviceMetaLine(target())}
                   </Text>
                 </View>
