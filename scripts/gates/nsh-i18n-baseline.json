@@ -1,25 +1,6 @@
 {
   "issue": 6445,
   "note": "Ratchet baseline of legacy apps/nsh/src files with hardcoded Chinese. Shrink only; never add new files.",
-  "count": 18,
-  "files": [
-    "apps/nsh/src/api/auth-and-machines.ts",
-    "apps/nsh/src/api/settings-and-integrations.ts",
-    "apps/nsh/src/api/this-computer.ts",
-    "apps/nsh/src/lib/app-update.ts",
-    "apps/nsh/src/store/account-switching.ts",
-    "apps/nsh/src/store/app-store/machines.ts",
-    "apps/nsh/src/store/app-store/models.ts",
-    "apps/nsh/src/store/app-store/oar-streams.ts",
-    "apps/nsh/src/store/app-store/panels.ts",
-    "apps/nsh/src/store/app-store/projects.ts",
-    "apps/nsh/src/store/app-store/sessions.ts",
-    "apps/nsh/src/store/app-store/settings.ts",
-    "apps/nsh/src/store/app-store/state.ts",
-    "apps/nsh/src/store/app-store/task-threads.ts",
-    "apps/nsh/src/store/app-store/ui-state.ts",
-    "apps/nsh/src/store/git-settings.ts",
-    "apps/nsh/src/store/project-settings.ts",
-    "apps/nsh/src/store/web-search.ts"
-  ]
+  "count": 0,
+  "files": []
 }

@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { fetchWorktrees, patchGitSettings, removeWorktree } from "../api/git-settings";
 import type { GitSettings, MachineWorktree } from "../api/types";
+import { t } from "../i18n";
 import { showToast } from "../lib/toast";
 import { worktreeKey } from "../lib/worktrees";
 import { bootstrapData, hostConfig } from "./app-store";
@@ -26,7 +27,7 @@ export async function saveGitSettings(patch: Partial<GitSettings>): Promise<bool
     bootstrapData.update((data) => (data ? { ...data, gitSettings: saved } : data));
     return true;
   } catch (err) {
-    showToast(`Git 设置没有保存：${reason(err)}`, { tone: "error" });
+    showToast(t("storeGit.notSaved", { message: reason(err) }), { tone: "error" });
     return false;
   }
 }
@@ -59,8 +60,13 @@ export async function removeWorktrees(trees: readonly MachineWorktree[]): Promis
   removingWorktrees.set(new Set());
   const removed = trees.length - failed.length;
   if (failed.length > 0) {
-    showToast(removed > 0 ? `移除了 ${removed} 个，${failed.length} 个没有成功：${failed[0]}` : `没有移除：${failed[0]}`, { tone: "error" });
+    showToast(
+      removed > 0
+        ? t("storeGit.removedPartial", { removed, failed: failed.length, error: failed[0] ?? "" })
+        : t("storeGit.removedNone", { error: failed[0] ?? "" }),
+      { tone: "error" },
+    );
   } else {
-    showToast(removed === 1 ? "已移除工作树" : `已移除 ${removed} 个工作树`, { tone: "ok" });
+    showToast(removed === 1 ? t("storeGit.removedOne") : t("storeGit.removedMany", { count: removed }), { tone: "ok" });
   }
 }

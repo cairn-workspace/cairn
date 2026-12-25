@@ -1,4 +1,4 @@
-import { batch, signal } from "nsh";
+import { batch, signal } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
 import {
   cairnFetch,
   fetchDesignPages,
@@ -181,7 +181,7 @@ async function loadThreadChildren(host: HostConfig, todoId: string, parent: stri
     });
   } catch {
     if (!quiet && threadRequests.get(todoId) === request && activeTodos().find((t) => t.id === todoId)?.oarSessionId === parent) {
-      showToast("读取助手列表失败");
+      showToast(t("storeOar.helpersListFailed"));
     }
   }
 }
@@ -372,7 +372,7 @@ export async function loadEarlierTaskThreadRecords(todoId: string): Promise<void
       patchThread(todoId, (prev) => ({ ...prev, records: mergeRecords(page.records, prev.records) }));
     }
   } catch {
-    showToast("读取更早的记录失败，请重试");
+    showToast(t("storeOar.earlierLoadFailed"));
   } finally {
     if (taskThreads()[todoId]) {
       patchThread(todoId, (prev) => ({ ...prev, earlierLoading: false }));
@@ -417,7 +417,7 @@ export async function inspectTaskThreadHelper(todoId: string, session: ChildSess
     });
     threadHelperStreams.set(todoId, stream);
   } catch {
-    update({ loading: false, error: "读取助手会话失败" });
+    update({ loading: false, error: t("storeOar.helperLoadFailed") });
   }
 }
 
@@ -470,7 +470,7 @@ export async function loadTaskThreadHandoffTargets(
     patchThread(todoId, (prev) => ({ ...prev, handoffTargets: normalizeHandoffTargets(raw, offlineMachineId) }));
   } catch (err) {
     if (threadHandoffRequests.get(todoId) !== request || threadHandoffSessions.get(todoId) !== sessionId) return;
-    patchThread(todoId, (prev) => ({ ...prev, handoffTargetsError: `读取可用执行机失败：${errorText(err)}` }));
+    patchThread(todoId, (prev) => ({ ...prev, handoffTargetsError: t("storeOar.handoffTargetsFailed", { message: errorText(err) }) }));
   } finally {
     if (threadHandoffRequests.get(todoId) === request && taskThreads()[todoId]) {
       patchThread(todoId, (prev) => ({ ...prev, handoffTargetsLoading: false }));
@@ -490,7 +490,7 @@ export async function runTaskThreadMachineHandoff(
   try {
     await handoffOarSession(host, sessionId, { machineId: target.machineId });
     patchThread(todoId, (prev) => ({ ...prev, handoffBusyMachineId: null }));
-    showToast(phrase`已换到 ${target.name} 继续`);
+    showToast(getLocale().startsWith("zh") ? joinWords(t("storeOar.handoffPrefix"), target.name, t("storeOar.handoffSuffix")) : `${t("storeOar.handoffPrefix")} ${target.name} ${t("storeOar.handoffSuffix")}`);
     await sessionBridge.refreshBootstrapQuiet();
     if (activeTodos().find((t) => t.id === todoId)?.oarSessionId === sessionId) {
       await ensureTaskThreadLoaded(todoId, { force: true });
@@ -565,7 +565,7 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
     setTimeout(() => void ensureTaskThreadLoaded(todoId, { force: true }), LEGACY_REFRESH_DELAY_MS);
     return true;
   } catch (err) {
-    showToast(`发送失败：${errorText(err)}`);
+    showToast(t("storeOar.sendFailed", { message: errorText(err) }));
     return false;
   } finally {
     if (taskThreads()[todoId]) {
@@ -583,7 +583,7 @@ export async function stopTaskThreadRun(todoId: string): Promise<void> {
     await stopOarSession(host, sid);
     await ensureTaskThreadLoaded(todoId, { force: true });
   } catch (err) {
-    showToast(`停止失败：${errorText(err)}`);
+    showToast(t("storeOar.stopFailed", { message: errorText(err) }));
   }
 }
 
@@ -643,7 +643,7 @@ export async function sendQueuedTaskThreadInput(
       ...prev,
       pendingInputs: prev.pendingInputs.filter((p) => p.id !== item.clientMessageId),
     }));
-    showToast(`发送失败：${errorText(err)}`);
+    showToast(t("storeOar.sendFailed", { message: errorText(err) }));
   }
   refreshTaskThreadSession(host, todoId, sessionId);
 }
@@ -656,7 +656,7 @@ export async function withdrawQueuedTaskThreadInput(todoId: string, clientMessag
   try {
     await withdrawOarInput(host, sessionId, clientMessageId);
   } catch (err) {
-    showToast(`撤回失败：${errorText(err)}`);
+    showToast(t("storeOar.withdrawFailed", { message: errorText(err) }));
   }
   refreshTaskThreadSession(host, todoId, sessionId);
 }

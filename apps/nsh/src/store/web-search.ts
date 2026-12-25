@@ -1,6 +1,7 @@
 import { signal } from "nsh";
 import { fetchWebSearch, putWebSearch, testWebSearch, type WebProvider, type WebSearchConfigResponse, type WebSearchUpdateBody } from "../api/web-search";
 import { RequestError } from "../lib/request-error";
+import { t } from "../i18n";
 import type { ConnectionResult } from "../ui/connection-test";
 import { bootstrapData, hostConfig } from "./app-store";
 
@@ -29,13 +30,13 @@ export async function loadWebSearch(): Promise<void> {
     const config = await fetchWebSearch(at.host, at.teamId);
     loaded.set({ from: at.key, config });
   } catch (err) {
-    webSearchError.set(err instanceof RequestError && err.status === 404 ? "这台服务器的版本还不支持，更新后再打开这里。" : reason(err));
+    webSearchError.set(err instanceof RequestError && err.status === 404 ? t("storeWeb.unsupportedVersion") : reason(err));
   }
 }
 
 export async function saveWebSearch(body: WebSearchUpdateBody): Promise<string | null> {
   const at = where();
-  if (!at) return "没有连接服务器";
+  if (!at) return t("storeWeb.notConnected");
   try {
     const config = await putWebSearch(at.host, at.teamId, body);
     loaded.set({ from: at.key, config });
@@ -46,14 +47,16 @@ export async function saveWebSearch(body: WebSearchUpdateBody): Promise<string |
 }
 
 export async function checkSearchEngine(engine: { provider: WebProvider; label: string }, typed: { apiKey?: string; baseUrl?: string }): Promise<ConnectionResult> {
-  const failed = (detail: string): ConnectionResult => ({ ok: false, title: `${engine.label} 没有连上`, detail });
+  const failed = (detail: string): ConnectionResult => ({ ok: false, title: t("storeWeb.connectFailed", { label: engine.label }), detail });
   const at = where();
-  if (!at) return failed("没有连接服务器");
+  if (!at) return failed(t("storeWeb.notConnected"));
   try {
     const found = await testWebSearch(at.host, at.teamId, { provider: engine.provider, ...typed });
-    if (!found.ok) return failed(found.error ?? "服务器没有说明原因");
-    const results = found.resultCount > 0 ? `返回 ${found.resultCount} 条结果${found.sampleTitle ? `：${found.sampleTitle}` : ""}` : "没有返回结果";
-    return { ok: true, title: `${engine.label} 连接正常`, detail: `${found.latencyMs} ms · ${results}` };
+    if (!found.ok) return failed(found.error ?? t("storeWeb.noReason"));
+    const results = found.resultCount > 0
+      ? (found.sampleTitle ? t("storeWeb.resultsWithSample", { count: found.resultCount, sample: found.sampleTitle }) : t("storeWeb.resultsCount", { count: found.resultCount }))
+      : t("storeWeb.noResults");
+    return { ok: true, title: t("storeWeb.connectedTitle", { label: engine.label }), detail: `${found.latencyMs} ms · ${results}` };
   } catch (err) {
     return failed(reason(err));
   }
