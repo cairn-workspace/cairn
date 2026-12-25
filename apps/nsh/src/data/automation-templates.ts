@@ -1,11 +1,14 @@
+import { t } from "../i18n";
 import { type Cadence, DEFAULT_CADENCE, EVERY_DAY, WEEKDAYS } from "../lib/automation-cadence";
+
+export type AutomationGroup = "code" | "work" | "local";
 
 export interface AutomationTemplate {
   id: string;
-  group: "代码" | "工作" | "本机";
+  group: AutomationGroup;
   icon: string;
-  title: string;
-  prompt: string;
+  readonly title: string;
+  readonly prompt: string;
   cadence: Cadence;
 }
 
@@ -15,90 +18,90 @@ const every = (hours: number, days: number[] = WEEKDAYS): Cadence => ({ ...DEFAU
 export const AUTOMATION_TEMPLATES: readonly AutomationTemplate[] = [
   {
     id: "main-red",
-    group: "代码",
+    group: "code",
     icon: "bug",
-    title: "主分支为什么红了",
-    prompt: "检查主分支最近一次 CI。如果是红的，找出第一个让它变红的提交和失败的原因，给出修复建议；全绿就不用回复。",
+    get title() { return t("automationTemplates.mainRed.title"); },
+    get prompt() { return t("automationTemplates.mainRed.prompt"); },
     cadence: at(8, 30),
   },
   {
     id: "review-commits",
-    group: "代码",
+    group: "code",
     icon: "search",
-    title: "检查今天的提交",
-    prompt: "检查今天所有提交里的缺陷：逻辑错误、漏掉的失败路径、没迁移完的调用方。只列真实的问题，每条带文件和行号。",
+    get title() { return t("automationTemplates.reviewCommits.title"); },
+    get prompt() { return t("automationTemplates.reviewCommits.prompt"); },
     cadence: at(18),
   },
   {
     id: "triage-issues",
-    group: "代码",
+    group: "code",
     icon: "list-checks",
-    title: "整理新 issue",
-    prompt: "读过去一小时新开的 issue，判断类型和优先级，指出重复的，并为能直接动手的写出第一步。没有新 issue 就不用回复。",
+    get title() { return t("automationTemplates.triageIssues.title"); },
+    get prompt() { return t("automationTemplates.triageIssues.prompt"); },
     cadence: every(1),
   },
   {
     id: "deploy-check",
-    group: "代码",
+    group: "code",
     icon: "rocket",
-    title: "核对线上部署",
-    prompt: "核对线上运行的版本是否包含主分支最新提交，并检查健康状态。一切正常就不用回复，不一致时说明差了哪些提交。",
+    get title() { return t("automationTemplates.deployCheck.title"); },
+    get prompt() { return t("automationTemplates.deployCheck.prompt"); },
     cadence: every(2),
   },
   {
     id: "dependencies",
-    group: "代码",
+    group: "code",
     icon: "package",
-    title: "更新依赖",
-    prompt: "检查过期和有安全公告的依赖，把能安全升级的升级掉并跑测试，剩下的说明为什么不升。",
+    get title() { return t("automationTemplates.dependencies.title"); },
+    get prompt() { return t("automationTemplates.dependencies.prompt"); },
     cadence: at(10, 0, [1]),
   },
   {
     id: "release-notes",
-    group: "代码",
+    group: "code",
     icon: "book-open",
-    title: "起草更新说明",
-    prompt: "根据本周合并的改动起草一份更新说明，按用户能感受到的变化来写，不写内部重构。",
+    get title() { return t("automationTemplates.releaseNotes.title"); },
+    get prompt() { return t("automationTemplates.releaseNotes.prompt"); },
     cadence: at(15, 0, [5]),
   },
   {
     id: "standup",
-    group: "工作",
+    group: "work",
     icon: "list-filter",
-    title: "写今天的进展",
-    prompt: "总结上一个工作日完成的任务、正在进行的任务和卡住的地方，写成三段简短的站会内容。",
+    get title() { return t("automationTemplates.standup.title"); },
+    get prompt() { return t("automationTemplates.standup.prompt"); },
     cadence: at(9),
   },
   {
     id: "waiting",
-    group: "工作",
+    group: "work",
     icon: "bell",
-    title: "提醒我还没回的事",
-    prompt: "列出所有在等我确认、验收或回答的任务，按等待时间排序，每条写明我需要做什么决定。没有就不用回复。",
+    get title() { return t("automationTemplates.waiting.title"); },
+    get prompt() { return t("automationTemplates.waiting.prompt"); },
     cadence: at(17),
   },
   {
     id: "competitors",
-    group: "工作",
+    group: "work",
     icon: "compass",
-    title: "看同类产品的更新",
-    prompt: "查看同类产品这一周的更新日志，挑出值得我们借鉴的，说明它解决了什么问题，附原始链接。",
+    get title() { return t("automationTemplates.competitors.title"); },
+    get prompt() { return t("automationTemplates.competitors.prompt"); },
     cadence: at(10, 0, [1]),
   },
   {
     id: "downloads",
-    group: "本机",
+    group: "local",
     icon: "folder",
-    title: "整理桌面和下载",
-    prompt: "把桌面和下载文件夹里的文件按类型归类到子文件夹，不删除任何东西，最后列出移动了哪些。",
+    get title() { return t("automationTemplates.downloads.title"); },
+    get prompt() { return t("automationTemplates.downloads.prompt"); },
     cadence: at(18, 0, EVERY_DAY),
   },
   {
     id: "disk",
-    group: "本机",
+    group: "local",
     icon: "hard-drive",
-    title: "看看磁盘被什么占了",
-    prompt: "找出占用磁盘最多的缓存、旧构建产物和大文件，列出可以清理的清单和大小，等我确认后再清理。",
+    get title() { return t("automationTemplates.disk.title"); },
+    get prompt() { return t("automationTemplates.disk.prompt"); },
     cadence: at(16, 0, [5]),
   },
 ];

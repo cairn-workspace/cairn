@@ -1,4 +1,5 @@
 import { View } from "nsh";
+import { t } from "../i18n";
 import { toastMessage, toastRoom } from "../lib/toast";
 import { connectionError, connectionState, loginExpired, reconnect, reconnecting, signInAgain } from "../store/app-store";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
@@ -7,7 +8,7 @@ import { findBarRoom } from "./ConversationFind";
 
 const GAP = 4;
 
-const reason = () => (connectionError() ?? "").split("，")[0] || "连不上服务器";
+const reason = () => (connectionError() ?? "").split("，")[0] || t("connectionNotice.defaultReason");
 const alreadySaid = () => toastMessage()?.includes(reason()) ?? false;
 
 function ConnectionPill() {
@@ -21,10 +22,10 @@ function ConnectionPill() {
         testID="connection-notice"
         tone={loginExpired() ? "error" : "warn"}
         loading={!loginExpired()}
-        message={loginExpired() ? "登录已失效" : `${reason()}，正在重连`}
+        message={loginExpired() ? t("connectionNotice.loginExpired") : t("connectionNotice.reconnecting", { reason: reason() })}
         action={{
           testID: loginExpired() ? "connection-sign-in" : "connection-retry",
-          label: loginExpired() ? "重新登录" : "重试",
+          label: loginExpired() ? t("connectionNotice.relogin") : t("connectionNotice.retry"),
           disabled: reconnecting(),
           onPress: () => (loginExpired() ? signInAgain() : void reconnect()),
         }}

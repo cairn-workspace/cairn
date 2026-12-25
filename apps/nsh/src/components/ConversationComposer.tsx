@@ -12,6 +12,7 @@ import {
   View,
 } from "nsh";
 import { Button, Input } from "nsh/base";
+import { t } from "../i18n";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { anchorWithin } from "../lib/anchor-within";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
@@ -133,7 +134,7 @@ export function ModelPickerPopover() {
       onOpenChange={(open) => modelPickerOpen.set(open)}
       selectedProvider={selectedModelChoice()?.provider}
       selectedModelId={selectedModelChoice()?.modelId}
-      selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : "选择模型")}
+      selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : t("composer.selectModel"))}
       unset={!selectedModelChoice()}
       selectedEffort={activeEffort()}
       thinkingLevels={currentModelMeta()?.thinkingLevels}
@@ -158,7 +159,7 @@ export function SendButton(props: { testID: string; enabled: boolean; busy: bool
   return (
     <Button
       testID={props.testID}
-      accessibilityLabel="发送消息"
+      accessibilityLabel={t("composer.sendLabel")}
       disabled={props.busy}
       onPress={props.onPress}
       class={`h-7 w-7 rounded-full items-center justify-center shrink-0 ${
@@ -187,7 +188,7 @@ export function ComposerQuoteChip() {
           </Text>
           <Button
             testID="composer-quote-clear"
-            accessibilityLabel="取消引用"
+            accessibilityLabel={t("composer.removeQuoteLabel")}
             onPress={() => quotedSnippet.set(null)}
             class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
           >
@@ -258,7 +259,7 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
               autoFocus
               value={selComment()}
               onChange={(e) => selComment.set(e.value)}
-              placeholder="针对这段话提问"
+              placeholder={t("composer.quotePlaceholder")}
               submitBehavior="submit"
               onSubmit={() => void sendSelectionComment()}
               class="min-w-0 flex-1 text-[15px] text-foreground"

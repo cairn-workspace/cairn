@@ -1,4 +1,5 @@
 import { effect, Text, View } from "nsh";
+import { t } from "../i18n";
 import { deviceName } from "../lib/format";
 import { findOfflineWorkerMachine } from "../lib/machine-handoff";
 import {
@@ -16,7 +17,6 @@ import {
   runMachineHandoff,
 } from "../store/app-store";
 import { DividerAction, EventDivider } from "../ui/event-divider";
-import { phrase } from "../lib/phrase";
 
 export function MachineHandoffBanner() {
   const offlineMachine = () =>
@@ -44,7 +44,7 @@ export function MachineHandoffBanner() {
               class="shrink text-[13px] text-muted-foreground"
               style={{ numberOfLines: 1 }}
             >
-              原执行机「{deviceName(machine())}」已离线
+              {t("machineHandoff.offlineTitle", { name: deviceName(machine()) })}
             </Text>
             <If when={handoffTargets().length > 0}>
               <View testID="machine-handoff-targets" class="flex-row flex-wrap items-center gap-0.5">
@@ -54,8 +54,8 @@ export function MachineHandoffBanner() {
                       testID={`machine-handoff-target-${target().machineId}`}
                       label={
                         handoffBusyMachineId() === target().machineId
-                          ? phrase`正在换到 ${target().name}…`
-                          : phrase`换到 ${target().name} 继续`
+                          ? t("machineHandoff.switching", { name: target().name })
+                          : t("machineHandoff.switchTo", { name: target().name })
                       }
                       disabled={handoffBusyMachineId() !== null}
                       onPress={() => {
@@ -71,8 +71,8 @@ export function MachineHandoffBanner() {
           <If when={handoffTargets().length === 0}>
             <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
               {handoffTargetsLoading()
-                ? "正在查找可用的在线执行机…"
-                : "暂无其他可用的在线执行机"}
+                ? t("machineHandoff.searching")
+                : t("machineHandoff.noneAvailable")}
             </Text>
           </If>
           <If when={handoffError() || handoffTargetsError()}>

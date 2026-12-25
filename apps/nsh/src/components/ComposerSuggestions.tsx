@@ -1,5 +1,6 @@
 import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked, View } from "nsh";
 import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
+import { t } from "../i18n";
 import { deviceName } from "../lib/format";
 import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
@@ -13,7 +14,7 @@ import { OPTION_ROW } from "../ui/surface-tokens";
 import { renameCurrentTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 
-const COMMANDS = "命令";
+const commandsGroup = () => t("composerSuggest.group.commands");
 const TOP_CLEARANCE_PX = 60;
 const MAX_LIST_PX = 292;
 const PAD_PX = 8;
@@ -39,10 +40,10 @@ const skillRows = (): Row[] =>
       ? [
           {
             id: `skill-${skill.id}`,
-            group: "技能",
+            group: t("composerSuggest.group.skills"),
             label: skill.name,
             detail: skill.description?.replace(/\s+/g, " ") ?? "",
-            blocked: skill.enabled === false ? "已停用" : undefined,
+            blocked: skill.enabled === false ? t("composerSuggest.skillDisabled") : undefined,
             icon: glyph(MENTION_ICONS.skill),
             mention: { kind: "skill" as const, id: skill.id, label: skill.name },
           },
@@ -54,7 +55,7 @@ const mentionRows = (): Row[] => [
   ...activeProjects().map(
     (project): Row => ({
       id: `project-${project.id}`,
-      group: "项目",
+      group: t("composerSuggest.group.projects"),
       label: project.name,
       icon: glyph(projectIconName(project.icon, project.name)),
       mention: { kind: "project", id: project.id, label: project.name },
@@ -64,32 +65,32 @@ const mentionRows = (): Row[] => [
   ...(bootstrapData()?.machines ?? []).map(
     (machine): Row => ({
       id: `machine-${machine.id}`,
-      group: "电脑",
+      group: t("composerSuggest.group.computers"),
       label: deviceName(machine),
-      detail: machine.online ? "在线" : "离线",
+      detail: machine.online ? t("composerSuggest.online") : t("composerSuggest.offline"),
       icon: () => <MachineMark machine={machine} size={OPTION_ROW.iconPx} />,
       mention: { kind: "machine", id: machine.id, label: deviceName(machine) },
     }),
   ),
   ...activeTodos().flatMap((todo): Row[] =>
     todo.seqNum
-      ? [{ id: `todo-${todo.id}`, group: "任务", label: todo.title, detail: `#${todo.seqNum}`, keywords: [String(todo.seqNum)], icon: glyph("check"), insert: `#${todo.seqNum} ` }]
+      ? [{ id: `todo-${todo.id}`, group: t("composerSuggest.group.tasks"), label: todo.title, detail: `#${todo.seqNum}`, keywords: [String(todo.seqNum)], icon: glyph("check"), insert: `#${todo.seqNum} ` }]
       : [],
   ),
 ];
 
 const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: () => void): Row[] => [
   ...[
-    { name: "files", detail: "从电脑上选择文件", icon: "file", words: ["文件"], run: () => void pickAndUploadFiles() },
-    { name: "images", detail: "从电脑上选择图片", icon: "image", words: ["图片", "photo"], run: () => void pickAndUploadImages() },
-    { name: "model", detail: "切换模型与推理强度", icon: "box", words: ["模型", "effort"], run: () => pickModel() },
-    { name: "find", detail: "在这个对话中查找文字", icon: "search", words: ["查找", "search"], run: openFind },
-    { name: "open", detail: "跳到任务、项目或操作", icon: "folder", words: ["打开", "go"], run: () => searchOpen.set("all") },
-    { name: "terminal", detail: "在右侧打开终端", icon: "terminal", words: ["终端", "shell"], run: () => setRightTab("terminal") },
-    { name: "memory", detail: "查看和修改记忆", icon: "layers", words: ["记忆"], run: () => setRightTab("memory") },
-    { name: "usage", detail: "查看各账号的额度", icon: "bar-chart", words: ["用量", "quota"], run: () => openSettings("usage") },
-    { name: "rename", detail: "给这个任务改名", icon: "compose", words: ["重命名", "title"], blocked: state.inTask ? undefined : "只能用在任务里", run: renameCurrentTask },
-    { name: "stop", detail: "停止正在进行的回复", icon: "close", words: ["停止"], blocked: state.running ? undefined : "没有正在进行的回复", run: () => void stopActiveRun() },
+    { name: "files", detail: t("composerSuggest.cmd.files.detail"), icon: "file", words: [t("composerSuggest.cmd.files.word")], run: () => void pickAndUploadFiles() },
+    { name: "images", detail: t("composerSuggest.cmd.images.detail"), icon: "image", words: [t("composerSuggest.cmd.images.word"), "photo"], run: () => void pickAndUploadImages() },
+    { name: "model", detail: t("composerSuggest.cmd.model.detail"), icon: "box", words: [t("composerSuggest.cmd.model.word"), "effort"], run: () => pickModel() },
+    { name: "find", detail: t("composerSuggest.cmd.find.detail"), icon: "search", words: [t("composerSuggest.cmd.find.word"), "search"], run: openFind },
+    { name: "open", detail: t("composerSuggest.cmd.open.detail"), icon: "folder", words: [t("composerSuggest.cmd.open.word"), "go"], run: () => searchOpen.set("all") },
+    { name: "terminal", detail: t("composerSuggest.cmd.terminal.detail"), icon: "terminal", words: [t("composerSuggest.cmd.terminal.word"), "shell"], run: () => setRightTab("terminal") },
+    { name: "memory", detail: t("composerSuggest.cmd.memory.detail"), icon: "layers", words: [t("composerSuggest.cmd.memory.word")], run: () => setRightTab("memory") },
+    { name: "usage", detail: t("composerSuggest.cmd.usage.detail"), icon: "bar-chart", words: [t("composerSuggest.cmd.usage.word"), "quota"], run: () => openSettings("usage") },
+    { name: "rename", detail: t("composerSuggest.cmd.rename.detail"), icon: "compose", words: [t("composerSuggest.cmd.rename.word"), "title"], blocked: state.inTask ? undefined : t("composerSuggest.cmd.rename.blocked"), run: renameCurrentTask },
+    { name: "stop", detail: t("composerSuggest.cmd.stop.detail"), icon: "close", words: [t("composerSuggest.cmd.stop.word")], blocked: state.running ? undefined : t("composerSuggest.cmd.stop.blocked"), run: () => void stopActiveRun() },
   ].map(
     ({ name, words, icon, ...command }): Row => ({
       ...command,
@@ -224,8 +225,8 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
                         onMouseMove={() => {
                           if (!row().blocked) props.suggestions.highlight(index());
                         }}
-                        detail={row().group === COMMANDS ? undefined : (row().blocked ?? row().detail)}
-                        trailing={row().group === COMMANDS ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
+                        detail={row().group === commandsGroup() ? undefined : (row().blocked ?? row().detail)}
+                        trailing={row().group === commandsGroup() ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
                       />
                     </View>
                   </View>

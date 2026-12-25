@@ -1,6 +1,7 @@
 import { signal, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
+import { t, type I18nKey } from "../i18n";
 import { deviceName } from "../lib/format";
 import type { ProjectColorName } from "../lib/project-colors";
 import {
@@ -17,7 +18,11 @@ import { ProjectIconPicker } from "./ProjectIconPicker";
 
 type Source = "none" | "local" | "github";
 
-const SOURCE_LABELS: Record<Source, string> = { none: "不关联代码", local: "电脑上的文件夹", github: "GitHub 仓库" };
+const SOURCE_LABEL_KEYS: Record<Source, I18nKey> = {
+  none: "createProject.source.none",
+  local: "createProject.source.local",
+  github: "createProject.source.github",
+};
 
 function lastSegment(raw: string): string {
   return raw.trim().replace(/\.git$/i, "").replace(/\/+$/, "").split("/").at(-1) ?? "";
@@ -98,15 +103,15 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
       testID="create-project-sheet"
       open={props?.open ?? createProjectOpen()}
       icon={<SettingsIconBadge icon="folder" size={24} />}
-      title="新建项目"
-      confirm={saving() ? "创建中…" : "创建项目"}
+      title={t("createProject.title")}
+      confirm={saving() ? t("createProject.confirmBusy") : t("createProject.confirm")}
       busy={saving()}
       disabled={!ready()}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="名称与图标">
+        <SheetRow label={t("createProject.nameIconLabel")}>
           <FieldFrame width={280} class="pr-1">
             <Input
               testID="project-name"
@@ -114,22 +119,22 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
               value={name()}
               onChange={(e) => name.set(e.value)}
               onSubmit={() => void submit()}
-              placeholder="项目名称"
+              placeholder={t("createProject.namePlaceholder")}
               class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
             />
             <View class="mx-1 h-3.5 w-px bg-hairline" />
             <ProjectIconPicker icon={icon()} color={color()} onIcon={(next) => icon.set(next)} onColor={(next) => color.set(next)} />
           </FieldFrame>
         </SheetRow>
-        <SheetRow label="代码位置">
+        <SheetRow label={t("createProject.locationLabel")}>
           <PopUpButton
             testID="project-source"
-            accessibilityLabel="代码位置"
+            accessibilityLabel={t("createProject.locationLabel")}
             look="field"
-            value={SOURCE_LABELS[source()]}
+            value={t(SOURCE_LABEL_KEYS[source()])}
             items={() =>
               (["none", "local", "github"] as const).map((id) => ({
-                label: SOURCE_LABELS[id],
+                label: t(SOURCE_LABEL_KEYS[id]),
                 checked: source() === id,
                 onSelect: () => source.set(id),
               }))
@@ -137,10 +142,10 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
           />
         </SheetRow>
         <If when={source() === "local" && machines().length > 1}>
-          <SheetRow label="电脑">
+          <SheetRow label={t("createProject.computerLabel")}>
             <PopUpButton
               testID="project-machine"
-              accessibilityLabel="电脑"
+              accessibilityLabel={t("createProject.computerLabel")}
               look="field"
               value={deviceName(machine())}
               items={() =>
@@ -154,7 +159,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
           </SheetRow>
         </If>
         <If when={source() === "local"}>
-          <SheetRow label="文件夹">
+          <SheetRow label={t("createProject.folderLabel")}>
             <View style={{ width: 280 }} class="flex-row items-center gap-1.5">
               <Input
                 testID="project-path"
@@ -166,12 +171,12 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
                 placeholder="/Users/you/Code/project"
                 class={`${SHEET_INPUT} min-w-0 flex-1`}
               />
-              <SheetButton testID="project-browse" label="选择…" disabled={picking()} onPress={() => void browse()} />
+              <SheetButton testID="project-browse" label={t("createProject.browse")} disabled={picking()} onPress={() => void browse()} />
             </View>
           </SheetRow>
         </If>
         <If when={source() === "github"}>
-          <SheetRow label="仓库">
+          <SheetRow label={t("createProject.repoLabel")}>
             <Input
               testID="project-repo"
               value={githubRepo()}
@@ -179,18 +184,18 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
                 githubRepo.set(e.value);
                 suggestName(lastSegment(e.value));
               }}
-              placeholder="owner/repo 或仓库链接"
+              placeholder={t("createProject.repoPlaceholder")}
               class={SHEET_INPUT}
               style={{ width: 280 }}
             />
           </SheetRow>
         </If>
-        <SheetRow label="说明" hint="可选，Agent 会读到">
+        <SheetRow label={t("createProject.descriptionLabel")} hint={t("createProject.descriptionHint")}>
           <Input
             testID="project-description"
             value={description()}
             onChange={(e) => description.set(e.value)}
-            placeholder="这个项目要做什么"
+            placeholder={t("createProject.descriptionPlaceholder")}
             class={SHEET_INPUT}
             style={{ width: 280 }}
           />
