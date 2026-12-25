@@ -1,9 +1,11 @@
 import { join } from 'node:path';
+import { accountVendorOfHarnessRuntime, MANAGED_UPDATE_RUNTIMES } from '@cairn/shared';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { chief, chiefThread, machine as machineTable } from '../src/db/schema.js';
+import { chief, chiefMessage, chiefThread, machine as machineTable } from '../src/db/schema.js';
 import { coordinatorRuntimeBlock } from '../src/services/coordinator/host-runtime-block.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { defaultCoordinatorChoice } from '../src/services/providers/routing-defaults.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
@@ -204,7 +206,35 @@ describe('Coordinator local-host CLI eligibility and prewarm suppression (#7049)
     });
   });
 
-  test('prewarmThread stops repeating after a not_found runtime error', async () => {
+  test.each(
+    MANAGED_UPDATE_RUNTIMES.filter(
+      (runtime) => runtime === 'doubao' || accountVendorOfHarnessRuntime(runtime) !== null,
+    ).map((runtime) => (runtime === 'doubao' ? 'acp:doubao' : runtime)),
+  )(
+    '%s: a machine that has not reported it does not block, a launch that finds none does',
+    (provider) => {
+      const s = bootServer({ claimHoldMs: 50 });
+      servers.push(s);
+      insertMachine(s, { name: 'server-host', kind: 'local', capabilities: null });
+      const block = (launchError?: string) =>
+        coordinatorRuntimeBlock(s.db, s.team.id, provider, launchError);
+
+      expect(block()).toBeNull();
+      expect(block('Coordinator runtime x is unavailable: probe_failed')).toBeNull();
+      expect(block('Coordinator runtime x is unavailable: not_found')).toMatchObject({
+        reason: 'not_installed',
+        machineName: 'server-host',
+      });
+
+      s.db
+        .update(machineTable)
+        .set({ capabilities: { osPlatform: 'darwin', mcpServers: [], skills: [], runtimes: [] } })
+        .run();
+      expect(block()).toBeNull();
+    },
+  );
+
+  test('after a not_found runtime error prewarm stops repeating and a message says it is not installed', async () => {
     const s = bootServer({ claimHoldMs: 50 });
     servers.push(s);
 
@@ -239,6 +269,7 @@ describe('Coordinator local-host CLI eligibility and prewarm suppression (#7049)
       })
       .run();
 
+    insertMachine(s, { name: 'server-host', kind: 'local', capabilities: null });
     const installation = vi.fn(async () => ({ kind: 'not_found' as const }));
     const base = createCoordinatorRuntimeRegistry().get('pi');
     const registry = createCoordinatorRuntimeRegistry({
@@ -277,6 +308,19 @@ describe('Coordinator local-host CLI eligibility and prewarm suppression (#7049)
       coordinator.prewarmThread('thread-prewarm-7049');
       await new Promise((r) => setTimeout(r, 80));
       expect(installation).toHaveBeenCalledTimes(1);
+
+      sendChiefMessage({ db: s.db, hub: s.hub, user: s.user }, s.team.id, {
+        threadId: 'thread-prewarm-7049',
+        content: 'hello',
+      });
+      coordinator.wake('thread-prewarm-7049');
+      await coordinator.idle();
+      const reply = s.db
+        .select()
+        .from(chiefMessage)
+        .all()
+        .map((row) => JSON.stringify(row.content));
+      expect(reply.join('\n')).toContain('not_installed');
     } finally {
       await coordinator.close();
     }
