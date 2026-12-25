@@ -93,7 +93,6 @@
     "dataDestruction": [
       "**/drizzle/**",
       "apps/server/src/db/client.ts",
-      "scripts/ops/deploy/deploy-self.sh",
       "scripts/ops/deploy/restore-drill.sh"
     ],
     "releaseAndControlPlane": [
