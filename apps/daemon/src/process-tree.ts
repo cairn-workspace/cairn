@@ -163,17 +163,25 @@ export class ProcessTree {
     return live;
   }
 
-  private signalAll(signal: NodeJS.Signals): void {
-    if (this.rootPid > 1) {
-      try {
-        process.kill(-this.rootPid, signal);
-      } catch {}
+  private signalPid(pid: number, signal: NodeJS.Signals): void {
+    try {
+      process.kill(pid, signal);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+        console.warn('[process-tree] failed to signal process', {
+          pid,
+          signal,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
+  }
+
+  private signalAll(signal: NodeJS.Signals): void {
+    if (this.rootPid > 1) this.signalPid(-this.rootPid, signal);
     for (const pid of this.members) {
       if (pid <= 1) continue;
-      try {
-        process.kill(pid, signal);
-      } catch {}
+      this.signalPid(pid, signal);
     }
   }
 
@@ -259,7 +267,15 @@ export class StepReaper {
       if (recorded != null && current !== null && recorded !== current) continue;
       try {
         process.kill(pid, signal);
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+          console.warn('[process-tree] failed to signal process', {
+            pid,
+            signal,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }
 

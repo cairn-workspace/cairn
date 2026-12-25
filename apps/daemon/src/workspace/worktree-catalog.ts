@@ -58,7 +58,14 @@ export async function measureDirectoryBytesLowPriority(
         } else if (st.isFile()) {
           total += st.size;
         }
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.warn('[worktree-catalog] failed to stat entry', {
+            path: full,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }
   return total;
