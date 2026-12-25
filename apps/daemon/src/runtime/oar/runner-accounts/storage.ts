@@ -39,7 +39,12 @@ export function writeJsonAtomic0600(filePath: string, value: unknown): void {
   writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   try {
     chmodPosixSync(tmpPath, 0o600);
-  } catch {}
+  } catch (err) {
+    console.warn('[runner-accounts] failed to chmod 0600 on temp file', {
+      tmpPath,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
   renameSync(tmpPath, filePath);
 }
 
@@ -193,7 +198,12 @@ function unlinkSymlinksInsideDir(rootDir: string): void {
     if (entry.isSymbolicLink()) {
       try {
         unlinkSync(fullPath);
-      } catch {}
+      } catch (err) {
+        console.warn('[runner-accounts] failed to unlink symlink', {
+          fullPath,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     } else if (entry.isDirectory()) {
       unlinkSymlinksInsideDir(fullPath);
     }

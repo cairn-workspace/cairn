@@ -9,6 +9,7 @@ import {
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
+import { t } from "../i18n";
 import { questionCardOf } from "./pending-question";
 import { displayRaw, formatToolOutput } from "./tool-payload";
 import { secretCardOf } from "./secret-card";
@@ -49,9 +50,9 @@ export function usageText(usage: StepTokenUsage): string {
   const cached = usage.cacheRead + usage.cacheWrite;
   return [
     `${compact(usage.total)} tokens`,
-    `输入 ${compact(usage.input)}`,
-    `输出 ${compact(usage.output)}`,
-    ...(cached > 0 ? [`缓存 ${compact(cached)}`] : []),
+    t("workTrace.input", { count: compact(usage.input) }),
+    t("workTrace.output", { count: compact(usage.output) }),
+    ...(cached > 0 ? [t("workTrace.cached", { count: compact(cached) })] : []),
   ].join(" · ");
 }
 

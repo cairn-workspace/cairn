@@ -22,6 +22,7 @@ export interface QuestionSession {
   move: (by: number) => void;
   pick: (index: number) => void;
   submit: (typed: string) => boolean;
+  canDismiss: () => boolean;
   dismiss: () => void;
 }
 
@@ -32,6 +33,7 @@ export function createQuestionSession(card: QuestionCard): QuestionSession {
   const checked = signal<readonly string[]>([]);
   const answers: (QuestionAnswer | undefined)[] = card.questions.map(() => undefined);
   const prompt = () => card.questions[step()]!;
+  const canDismiss = () => !needsListedChoice(prompt());
   const goTo = (next: number) => {
     const to = Math.max(0, Math.min(card.questions.length - 1, next));
     const earlier = answers[to]?.choices ?? [];
@@ -79,8 +81,9 @@ export function createQuestionSession(card: QuestionCard): QuestionSession {
       checked.set(checked().includes(option.label) ? checked().filter((c) => c !== option.label) : [...checked(), option.label]);
     },
     submit,
+    canDismiss,
     dismiss: () => {
-      if (busy()) return;
+      if (busy() || !canDismiss()) return;
       busy.set(true);
       void dismissQuestion(card.requestId).then(() => busy.set(false));
     },
@@ -187,13 +190,15 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   const last = () => props.session.step() === props.session.card.questions.length - 1;
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
-      <CardActionPill
-        testID="question-dismiss"
-        label={t("question.skip")}
-        keys={["Esc"]}
-        disabled={props.session.busy()}
-        onPress={props.session.dismiss}
-      />
+      <If when={props.session.canDismiss()}>
+        <CardActionPill
+          testID="question-dismiss"
+          label={t("question.skip")}
+          keys={["Esc"]}
+          disabled={props.session.busy()}
+          onPress={props.session.dismiss}
+        />
+      </If>
       <SheetButton
         testID="question-answer"
         label={last() ? t("question.answer") : t("question.nextQuestion")}

@@ -1,4 +1,5 @@
 import type { CairnProject, CairnThreadPr } from "../api/types";
+import { t } from "../i18n";
 import type { Tone } from "../ui/primitives";
 
 const GITHUB_REPO_REF = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/;
@@ -6,19 +7,29 @@ const GITHUB_REPO_URL =
   /^(?:(?:https?|ssh):\/\/)?(?:www\.|git@)?github\.com[:/]([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/i;
 
 export const LANDING_MODE_OPTIONS: readonly { id: "branch" | "main"; label: string }[] = [
-  { id: "branch", label: "任务分支（推荐）" },
-  { id: "main", label: "目标分支" },
+  {
+    id: "branch",
+    get label() {
+      return t("gitSettings.landing.branch");
+    },
+  },
+  {
+    id: "main",
+    get label() {
+      return t("gitSettings.landing.main");
+    },
+  },
 ];
 
 export function presentLandingMode(mode?: "branch" | "main" | null): string {
-  return mode === "main" ? "目标分支" : "任务分支（推荐）";
+  return mode === "main" ? t("gitSettings.landing.main") : t("gitSettings.landing.branch");
 }
 
 export function presentRepoKind(kind?: string | null): string {
-  if (kind === "github") return "GitHub 仓库";
-  if (kind === "local") return "本地仓库";
-  if (kind === "hosted") return "托管仓库";
-  return "未关联仓库";
+  if (kind === "github") return t("gitSettings.repo.github");
+  if (kind === "local") return t("gitSettings.repo.local");
+  if (kind === "hosted") return t("gitSettings.repo.hosted");
+  return t("gitSettings.repo.none");
 }
 
 export function projectRepoTarget(project: CairnProject): string {
@@ -39,10 +50,10 @@ export function normalizeGithubRepoInput(raw: string): string | null {
 }
 
 export function presentCheckSummary(checks: CairnThreadPr["checks"]): string {
-  if (checks.total === 0) return "暂无检查记录";
-  const parts = [`${checks.passed}/${checks.total} 通过`];
-  if (checks.failed > 0) parts.push(`${checks.failed} 失败`);
-  if (checks.running > 0) parts.push(`${checks.running} 运行中`);
+  if (checks.total === 0) return t("gitSettings.checks.none");
+  const parts = [t("gitSettings.checks.passed", { passed: checks.passed, total: checks.total })];
+  if (checks.failed > 0) parts.push(t("gitSettings.checks.failed", { failed: checks.failed }));
+  if (checks.running > 0) parts.push(t("gitSettings.checks.running", { running: checks.running }));
   return parts.join(" · ");
 }
 
@@ -52,44 +63,44 @@ export function presentAutoFixStatus(pr: CairnThreadPr): {
   detail: string;
 } {
   if (pr.state === "merged") {
-    return { label: "已合并", tone: "done", detail: "PR 已合并" };
+    return { label: t("gitSettings.autofix.mergedLabel"), tone: "done", detail: t("gitSettings.autofix.mergedDetail") };
   }
   if (pr.state === "closed") {
-    return { label: "已关闭", tone: "neutral", detail: "PR 已关闭" };
+    return { label: t("gitSettings.autofix.closedLabel"), tone: "neutral", detail: t("gitSettings.autofix.closedDetail") };
   }
   if (!pr.autoFix) {
     if (pr.wakeRounds > 0) {
       return {
-        label: "已达上限暂停",
+        label: t("gitSettings.autofix.capLabel"),
         tone: "waiting",
-        detail: `已自动尝试修复 ${pr.wakeRounds} 轮后自动暂停`,
+        detail: t("gitSettings.autofix.capDetail", { rounds: pr.wakeRounds }),
       };
     }
-    return { label: "已暂停", tone: "neutral", detail: "AutoFix 当前未监听此 PR" };
+    return { label: t("gitSettings.autofix.pausedLabel"), tone: "neutral", detail: t("gitSettings.autofix.pausedDetail") };
   }
   if (pr.checks.failed > 0) {
     const failedText =
-      pr.checks.failedNames.length > 0 ? pr.checks.failedNames.slice(0, 3).join(", ") : `${pr.checks.failed} 项失败`;
+      pr.checks.failedNames.length > 0 ? pr.checks.failedNames.slice(0, 3).join(", ") : t("gitSettings.autofix.failedCount", { count: pr.checks.failed });
     return {
-      label: "自动修复中",
+      label: t("gitSettings.autofix.fixingLabel"),
       tone: "waiting",
       detail:
         pr.wakeRounds > 0
-          ? `第 ${pr.wakeRounds} 轮修复 · 失败项：${failedText}`
-          : `检测到失败项：${failedText}`,
+          ? t("gitSettings.autofix.fixingRoundDetail", { rounds: pr.wakeRounds, failed: failedText })
+          : t("gitSettings.autofix.fixingDetectedDetail", { failed: failedText }),
     };
   }
   if (pr.checks.running > 0) {
     return {
-      label: "等待检查",
+      label: t("gitSettings.autofix.waitingLabel"),
       tone: "running",
-      detail: `${pr.checks.running} 项检查运行中，完成后自动判断`,
+      detail: t("gitSettings.autofix.waitingDetail", { running: pr.checks.running }),
     };
   }
   return {
-    label: "AutoFix 监听中",
+    label: t("gitSettings.autofix.watchingLabel"),
     tone: "running",
-    detail: pr.checks.total > 0 ? "检查通过，持续监听新提交" : "默认开启，等待 CI 检查结果",
+    detail: pr.checks.total > 0 ? t("gitSettings.autofix.watchingPassed") : t("gitSettings.autofix.watchingPending"),
   };
 }
 

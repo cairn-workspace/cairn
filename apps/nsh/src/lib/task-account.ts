@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import {
   ACCOUNT_SWITCH_EVENT,
   accountVendorSignsInOncePerRunner,
@@ -141,7 +142,7 @@ export function resolveTaskAccountState(input: {
   const hostId = input.session?.machineId ?? input.todo?.execution?.machineId ?? null;
   const hosts = input.serverHost ? [...input.machines, input.serverHost] : [...input.machines];
   const host = hostId ? (hosts.find((m) => m.id === hostId) ?? null) : null;
-  const hostName = host ? deviceName(host) : (hostId ?? "执行机");
+  const hostName = host ? deviceName(host) : (hostId ?? t("taskAccount.runnerFallback"));
   const online = Boolean(host?.online);
   const slot = host?.capabilities?.accounts?.[vendor] ?? null;
   const accounts = slot?.accounts ?? [];

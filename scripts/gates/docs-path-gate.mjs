@@ -24,6 +24,7 @@ const PATH_TOKEN_RE = new RegExp(`^${REPO_PATH_PREFIXES}\\/[A-Za-z0-9._/@-]+$`);
 const RETIRED_REPO_URL = 'github.com/xiechimon/cairn';
 const RUNTIME_GENERATED_PATHS = new Set([
   'infra/compose/.env',
+  'infra/compose/.env.nat',
   'infra/compose/compose.override.yaml',
 ]);
 

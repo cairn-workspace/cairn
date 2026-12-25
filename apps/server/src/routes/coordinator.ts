@@ -14,7 +14,7 @@ import {
   nonBlankText,
   pickModelBodySchema,
 } from '@cairn/shared';
-import { and, eq, or } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
@@ -84,7 +84,6 @@ import {
   oarQuestionAnswerText,
   oarQuestionOwnerAnswerTexts,
   oarQuestionRefOf,
-  settleOarApproval,
 } from '../services/oar/oar-control-plane-hooks.js';
 import {
   deliverParkedQuestionOutcome,
@@ -102,6 +101,10 @@ import {
 } from '../services/tasks/task-message-queue.js';
 import { answerForwardedCard } from '../services/tasks/thread-message.js';
 import { requireTeamConversation } from '../services/tasks/tool-guards.js';
+import {
+  refusalAnswersForApprovalCard,
+  settleOarApprovalAndResume,
+} from './coordinator-approval.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';
 import { oarWorkerDispatchOf } from './oar-streams.js';
 
@@ -425,28 +428,12 @@ export function createChiefRoutes(ctx: AppContext) {
       }
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
       if (card !== null && approvalRef !== null) {
-        const approvalSession = ctx.db
-          .select({ projectId: session.projectId })
-          .from(session)
-          .where(eq(session.id, approvalRef.sessionId))
-          .get();
-        if (approvalSession?.projectId != null) {
-          requireUnarchivedProject(ctx.db, approvalSession.projectId);
-        }
-        const settled = settleOarApproval(svc, { threadId, requestId, answers });
-        const resumed = ctx.db
-          .update(session)
-          .set({ status: 'active', updatedAt: Date.now() })
-          .where(
-            and(
-              eq(session.id, approvalRef.sessionId),
-              or(eq(session.status, 'waiting_approval'), eq(session.status, 'waiting_question')),
-            ),
-          )
-          .run();
-        if (resumed.changes > 0) {
-          reopenTodoForFollowup(oarWorkerDispatchOf(ctx), approvalRef.sessionId);
-        }
+        const settled = settleOarApprovalAndResume(ctx, {
+          threadId,
+          requestId,
+          sessionId: approvalRef.sessionId,
+          answers,
+        });
         return c.json(settled.content);
       }
       const questionRef = card === null ? null : oarQuestionRefOf(card);
@@ -559,6 +546,15 @@ export function createChiefRoutes(ctx: AppContext) {
       }
       const questionRef = card === null ? null : oarQuestionRefOf(card);
       const approvalRef = card === null ? null : oarApprovalRefOf(card);
+      if (card !== null && approvalRef !== null) {
+        settleOarApprovalAndResume(ctx, {
+          threadId,
+          requestId,
+          sessionId: approvalRef.sessionId,
+          answers: refusalAnswersForApprovalCard(card),
+        });
+        return c.json({ ok: true as const });
+      }
       if (card !== null && questionRef !== null && approvalRef === null) {
         const workerRow = ctx.db
           .select()

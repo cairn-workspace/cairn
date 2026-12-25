@@ -75,6 +75,19 @@ export class DetachedStdioTransport implements Transport {
     return this.child?.pid ?? null;
   }
 
+  spawnErrorCode(): string | null {
+    return this.spawnFailure?.code ?? null;
+  }
+
+  stderrTail(maxLines = 20): string | null {
+    const lines = this.stderr
+      .split(/\r?\n/)
+      .map((line) => line.trimEnd())
+      .filter((line) => line.length > 0);
+    if (lines.length === 0) return null;
+    return lines.slice(-Math.max(1, maxLines)).join('\n');
+  }
+
   failureReason(): string | null {
     if (this.spawnFailure !== null) {
       return this.spawnFailure.code === 'ENOENT'

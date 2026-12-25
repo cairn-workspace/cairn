@@ -16,9 +16,9 @@ import {
   protectBaseBranch,
   revokeShipTurn,
 } from './base-branch-guard.js';
-import { createDesktopController } from './desktop/desktop-stream.js';
+import { loadOptionalRunnerCapabilities } from './capabilities/runner-loader.js';
 import { commitEnv, runGit } from './git.js';
-import { createCachedAccountProber } from './machine-oar-runner/capabilities.js';
+import { createAccountProber } from './machine-oar-runner/capabilities.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
 import {
   buildCombinedGitReceipt,
@@ -30,7 +30,6 @@ import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.
 import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
 import { createRunnerStreamHandlers } from './machine-oar-runner/stream-handlers.js';
-import { startRunnerTranscribe } from './machine-oar-runner/transcribe.js';
 import {
   type DispatcherRef,
   MERGE_STEP_NOTE,
@@ -112,14 +111,9 @@ export async function connectOarMachineRunner(
   });
 
   let triggerPresenceIfConnected = () => {};
-  const desktop =
-    options.desktop ??
-    createDesktopController({
-      cairnHome: options.paths.home,
-      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
-      log: (line) => options.logger.machine(line),
-      onStateChange: () => triggerPresenceIfConnected(),
-    });
+  const { desktop, speech } = await loadOptionalRunnerCapabilities(options, () =>
+    triggerPresenceIfConnected(),
+  );
   const mobileBridge = options.mobileBridge ?? createMobileBridge({ adapters: {} });
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
 
@@ -131,12 +125,9 @@ export async function connectOarMachineRunner(
       disableHostProbes: true,
       log: (line) => options.logger.machine(line),
     });
-  const accountProber = createCachedAccountProber({
-    snapshot: () => accounts.snapshot(),
-    onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
-  });
-
-  const speech = startRunnerTranscribe(options, () => triggerPresenceIfConnected());
+  const accountProber = createAccountProber(accounts, (error) =>
+    options.logger.machine(`account probe failed: ${messageOf(error)}`),
+  );
 
   const presence = createPresenceController({
     paths: options.paths,
@@ -153,7 +144,9 @@ export async function connectOarMachineRunner(
     diskGuard,
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
-    getTranscribeCapability: () => speech.transcribeService.capability(),
+    ...(speech !== null
+      ? { getTranscribeCapability: () => speech.transcribeService.capability() }
+      : {}),
     workspaces,
     activeSessionIds,
     skillsSyncHomeDir: options.skillsSyncHomeDir,
@@ -179,7 +172,7 @@ export async function connectOarMachineRunner(
     probeCapabilities: options.probeCapabilities,
     presence,
     ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
-    ...speech,
+    ...(speech ?? {}),
     activeSessionIds,
     portAllocator,
     workspaces,

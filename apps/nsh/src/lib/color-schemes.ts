@@ -1,5 +1,6 @@
 import { platform, type Theme } from "nsh";
 import baseTheme from "../../tokens.json";
+import { t } from "../i18n";
 
 export const WINDOWS_FONT_SANS = "Microsoft YaHei UI";
 
@@ -10,13 +11,17 @@ type Overrides = { light: Record<string, string>; dark: Record<string, string> }
 export const COLOR_SCHEMES: { id: ColorSchemeId; label: string; swatch: string; overrides: Overrides }[] = [
   {
     id: "graphite",
-    label: "石墨",
+    get label() {
+      return t("colorScheme.graphite");
+    },
     swatch: "#3a3a3f",
     overrides: { light: {}, dark: {} },
   },
   {
     id: "ocean",
-    label: "海蓝",
+    get label() {
+      return t("colorScheme.ocean");
+    },
     swatch: "#0a7cff",
     overrides: {
       light: {
@@ -41,7 +46,9 @@ export const COLOR_SCHEMES: { id: ColorSchemeId; label: string; swatch: string; 
   },
   {
     id: "coral",
-    label: "珊瑚",
+    get label() {
+      return t("colorScheme.coral");
+    },
     swatch: "#f2555a",
     overrides: {
       light: {

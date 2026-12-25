@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import {
   createAppUpdateController,
   fetchAllChannelReleases,
+  fetchReleaseNotesBundleForVersion,
   formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
   parseReleaseMeta,
@@ -12,6 +13,7 @@ import {
   RELEASE_STABLE_URL,
   RELEASES_API_URL,
   releasePageUrlForChannel,
+  resolveLocalizedReleaseNotes,
   resolveReleaseChannelLabel,
   resolveReleasePageUrl,
   type AppUpdateApi,
@@ -50,6 +52,7 @@ test("a found update downloads and is set to install at quit, without being aske
     phase: "ready",
     version: "1.2.0",
     notes: "修好了",
+    notesZh: null,
     progress: 1,
     error: null,
   });
@@ -344,4 +347,61 @@ test("fetchAllChannelReleases falls back to local updatedMeta or latest.json whe
   expect(manifestRes.usedFallback).toBe(true);
   expect(manifestRes.releases.canary[0]?.version).toBe("0.1.9401");
   expect(manifestRes.releases.canary[0]?.notes).toContain("manifest fallback");
+});
+
+test("resolveLocalizedReleaseNotes selects notesZh for zh-CN, falls back to notes, and uses notes for en-US", () => {
+  const enNotes = "## What's New\n### New\n- Bilingual changelog (#6886)";
+  const zhNotes = "## What's New\n### New\n- 双语更新日志 (#6886)";
+
+  expect(resolveLocalizedReleaseNotes(enNotes, zhNotes, "zh-CN")).toBe(zhNotes);
+  expect(resolveLocalizedReleaseNotes(enNotes, null, "zh-CN")).toBe(enNotes);
+  expect(resolveLocalizedReleaseNotes(enNotes, "   \n  ", "zh-CN")).toBe(enNotes);
+  expect(resolveLocalizedReleaseNotes(enNotes, zhNotes, "en-US")).toBe(enNotes);
+  expect(resolveLocalizedReleaseNotes(enNotes, null, "en-US")).toBe(enNotes);
+});
+
+test("fetchReleaseNotesBundleForVersion and fetchAllChannelReleases hydrate optional notesZh from latest.json", async () => {
+  const manifestUrl = "https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json";
+  const fetcher = async (input: string | URL) => {
+    const url = String(input);
+    if (url === RELEASES_API_URL) {
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: "nsh-preview",
+            name: "Cairn Native preview (0.1.9430)",
+            prerelease: true,
+            draft: false,
+            published_at: "2026-12-25T00:00:00Z",
+            body: "# Cairn Preview 0.1.9430\n\n### New\n- Bilingual release notes (#6886)",
+            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview",
+          },
+        ]),
+        { status: 200 },
+      );
+    }
+    if (url === manifestUrl) {
+      return new Response(
+        JSON.stringify({
+          version: "0.1.9430",
+          notes: "# Cairn Preview 0.1.9430\n\n### New\n- Bilingual release notes (#6886)",
+          notesZh: "# Cairn Preview 0.1.9430\n\n### New\n- 双语更新日志 (#6886)",
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  const bundle = await fetchReleaseNotesBundleForVersion([manifestUrl], "0.1.9430", fetcher as typeof fetch);
+  expect(bundle?.notes).toContain("Bilingual release notes");
+  expect(bundle?.notesZh).toContain("双语更新日志");
+
+  const releases = await fetchAllChannelReleases(fetcher as typeof fetch, {
+    channel: "preview",
+    manifestUrls: [manifestUrl],
+  });
+  expect(releases.usedFallback).toBe(false);
+  expect(releases.releases.preview[0]?.notes).toContain("Bilingual release notes");
+  expect(releases.releases.preview[0]?.notesZh).toContain("双语更新日志");
 });

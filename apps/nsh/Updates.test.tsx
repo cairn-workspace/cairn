@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { setLocale } from "./src/i18n";
 import {
   appUpdateSettingsSummary,
   appUpdateTooltip,
@@ -397,4 +398,90 @@ test("AccountMenu replaces refresh with Changelog and opens the scrollable multi
 
   await app.press("changelog-goto-preview");
   await app.waitUntil(() => app.texts().join(" ").includes("预览版独立更新日志窗口"), { timeout: 5000 });
+});
+
+const BILINGUAL_EN_NOTES = [
+  "# Cairn Preview 0.2.0",
+  "2026-12-25",
+  "",
+  "## What's New",
+  "### New",
+  "- Bilingual changelog generated automatically (#6886)",
+  "### Fixed",
+  "- Fallback safely when localized notes are missing (#6886)",
+].join("\n");
+
+const BILINGUAL_ZH_NOTES = [
+  "# Cairn Preview 0.2.0",
+  "2026-12-25",
+  "",
+  "## What's New",
+  "### New",
+  "- 新增自动生成的双语更新日志 (#6886)",
+  "### Fixed",
+  "- 缺失中文说明时自动回退到英文 (#6886)",
+].join("\n");
+
+test("zh-CN renders notesZh when present in updated metadata", async () => {
+  setLocale("zh-CN");
+  const app = await launch({
+    [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+    [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
+      version: "0.2.0",
+      notes: BILINGUAL_EN_NOTES,
+      notesZh: BILINGUAL_ZH_NOTES,
+    }),
+  });
+  await app.waitFor("updated-notice");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  const joined = app.texts().join(" ");
+  expect(joined).toContain("新增自动生成的双语更新日志");
+  expect(joined).toContain("新增");
+  expect(joined).toContain("修复");
+  expect(joined).not.toContain("Bilingual changelog generated automatically");
+});
+
+test("zh-CN falls back to English notes when notesZh is missing", async () => {
+  setLocale("zh-CN");
+  const app = await launch({
+    [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+    [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
+      version: "0.2.0",
+      notes: BILINGUAL_EN_NOTES,
+    }),
+  });
+  await app.waitFor("updated-notice");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  const joined = app.texts().join(" ");
+  expect(joined).toContain("Bilingual changelog generated automatically");
+  expect(joined).toContain("Fallback safely when localized notes are missing");
+});
+
+test("en-US renders English notes even when notesZh is present", async () => {
+  setLocale("en-US");
+  try {
+    const app = await open("./test/bilingual-updated-notice-entry.tsx", {
+      platform: "macos",
+      storage: {
+        [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+        [STORAGE_KEYS.UPDATED_META]: JSON.stringify({
+          version: "0.2.0",
+          notes: BILINGUAL_EN_NOTES,
+          notesZh: BILINGUAL_ZH_NOTES,
+        }),
+      },
+    });
+    await app.waitFor("updated-notice");
+    await app.press("updated-notice-open");
+    await app.waitFor("changelog-sheet");
+    const joined = app.texts().join(" ");
+    expect(joined).toContain("Bilingual changelog generated automatically");
+    expect(joined).toContain("New");
+    expect(joined).toContain("Fixes");
+    expect(joined).not.toContain("新增自动生成的双语更新日志");
+  } finally {
+    setLocale("zh-CN");
+  }
 });

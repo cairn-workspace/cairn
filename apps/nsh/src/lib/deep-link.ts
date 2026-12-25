@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export const CAIRN_URL_SCHEME = "cairn";
 
 export type DeepLinkAuthKind = "github-connection" | "mcp-connector" | "providers";
@@ -86,12 +88,12 @@ function sanitizeDetail(raw: string | null): string | null {
 
 export function authKindLabel(kind: DeepLinkAuthKind): string {
   if (kind === "github-connection") return "GitHub";
-  if (kind === "mcp-connector") return "MCP 服务";
-  return "模型服务商";
+  if (kind === "mcp-connector") return t("deepLink.mcpConnector");
+  return t("deepLink.modelProvider");
 }
 
 export function formatAuthDoneMessage(kind: DeepLinkAuthKind): string {
-  return `${authKindLabel(kind)} 已连接`;
+  return t("deepLink.connected", { label: authKindLabel(kind) });
 }
 
 export function formatAuthErrorMessage(
@@ -103,24 +105,24 @@ export function formatAuthErrorMessage(
   let explanation: string;
   switch (reason) {
     case "denied":
-      explanation = "授权被取消或拒绝";
+      explanation = t("deepLink.err.denied");
       break;
     case "state":
-      explanation = "授权已过期，请重试";
+      explanation = t("deepLink.err.state");
       break;
     case "conflict":
-      explanation = "与已有的连接冲突";
+      explanation = t("deepLink.err.conflict");
       break;
     case "exchange":
-      explanation = "没有换到访问令牌，请重试";
+      explanation = t("deepLink.err.exchange");
       break;
     default:
-      explanation = "授权没有完成，请重试";
+      explanation = t("deepLink.err.unknown");
       break;
   }
   return detail
-    ? `${label} 没有连接成功：${explanation}（${detail}）`
-    : `${label} 没有连接成功：${explanation}`;
+    ? t("deepLink.failedWithDetail", { label, explanation, detail })
+    : t("deepLink.failed", { label, explanation });
 }
 
 function parseRawSegments(pathname: string): string[] | null {

@@ -1,4 +1,5 @@
 import type { DailyUsageResponse } from "../api/types";
+import { getLocale, t } from "../i18n";
 import { formatCompactTokens } from "./format";
 import { formatUsageCostSummary, USAGE_WEEKS, usageGrid, usageSummary } from "./usage-model";
 
@@ -64,7 +65,7 @@ export function buildShareCardPayload(
   const cacheHitPct = summary.cacheHit === null ? 0 : Math.round(summary.cacheHit * 100);
   const costInfo = formatUsageCostSummary(summary);
   const costText = costInfo.display
-    ? `${costInfo.isPartial ? "部分标价约 " : "按标价约 "}${costInfo.display}`
+    ? t(costInfo.isPartial ? "shareCard.costPartial" : "shareCard.costFull", { cost: costInfo.display })
     : null;
 
   const providerTotal = Math.max(
@@ -78,7 +79,7 @@ export function buildShareCardPayload(
 
   const monthLabels: { col: number; label: string }[] = [];
   grid.monthStarts.forEach((m, col) => {
-    if (m !== null) monthLabels.push({ col, label: `${m}月` });
+    if (m !== null) monthLabels.push({ col, label: t("shareCard.monthLabel", { month: m }) });
   });
 
   const rawUserName = options.userName?.trim() || "";
@@ -147,10 +148,28 @@ export function dataUrlToPngBytes(dataUrl: string): Uint8Array {
 
 export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
   const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+  const labels = {
+    reportTag: t("shareCard.reportTag"),
+    yearTotalTitle: t("shareCard.yearTotalTitle"),
+    activeDays: t("shareCard.activeDays"),
+    daysUnit: t("shareCard.daysUnit"),
+    longestStreakPrefix: t("shareCard.longestStreakPrefix"),
+    cacheHitRate: t("shareCard.cacheHitRate"),
+    currentStreakPrefix: t("shareCard.currentStreakPrefix"),
+    dailyAvg: t("shareCard.dailyAvg"),
+    dailyAvgSub: t("shareCard.dailyAvgSub"),
+    heatmapTitle: t("shareCard.heatmapTitle"),
+    more: t("shareCard.more"),
+    less: t("shareCard.less"),
+    noData: t("shareCard.noData"),
+    topProviders: t("shareCard.topProviders"),
+    topProjects: t("shareCard.topProjects"),
+  };
+  const safeLabels = JSON.stringify(labels).replace(/</g, "\\u003c");
   const isDark = payload.theme === "dark";
   const pageBg = isDark ? "#111113" : "#f7f7f9";
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${getLocale()}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -165,6 +184,7 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
 <script>
 (function() {
   let DATA = ${safeJson};
+  const LABELS = ${safeLabels};
   const canvas = document.getElementById("card");
   const ctx = canvas.getContext("2d");
   const W = 1600, H = 1040;
@@ -245,7 +265,7 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
     ctx.fillText("CAIRN", PX + 52, 118);
     ctx.fillStyle = C.muted;
     ctx.font = '500 22px ' + FONT;
-    ctx.fillText("·  用量报告", PX + 146, 117);
+    ctx.fillText(LABELS.reportTag, PX + 146, 117);
 
     const rightTag = DATA.userLabel ? DATA.userLabel + "  ·  " + DATA.rangeLabel : DATA.rangeLabel;
     ctx.font = '500 22px ' + FONT;
@@ -258,7 +278,7 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
 
     ctx.fillStyle = C.sub;
     ctx.font = '500 24px ' + FONT;
-    ctx.fillText("过去一年累计消耗", PX, 206);
+    ctx.fillText(LABELS.yearTotalTitle, PX, 206);
 
     ctx.fillStyle = C.fg;
     ctx.font = '700 88px ' + FONT;
@@ -282,9 +302,9 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
     }
 
     const kpis = [
-      { label: "活跃天数", val: DATA.usedDays + " 天", sub: "最长连续 " + DATA.longestStreak + " 天" },
-      { label: "缓存命中率", val: DATA.cacheHitText, sub: "当前连续 " + DATA.currentStreak + " 天" },
-      { label: "活跃日均", val: DATA.dailyAvgText, sub: "tokens / 活跃日" }
+      { label: LABELS.activeDays, val: DATA.usedDays + LABELS.daysUnit, sub: LABELS.longestStreakPrefix + DATA.longestStreak + LABELS.daysUnit },
+      { label: LABELS.cacheHitRate, val: DATA.cacheHitText, sub: LABELS.currentStreakPrefix + DATA.currentStreak + LABELS.daysUnit },
+      { label: LABELS.dailyAvg, val: DATA.dailyAvgText, sub: LABELS.dailyAvgSub }
     ];
     const kpiW = 248, kpiGap = 20;
     const kpiStartX = W - PX - (kpiW * 3 + kpiGap * 2);
@@ -313,12 +333,12 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
 
     ctx.fillStyle = C.fg;
     ctx.font = '600 24px ' + FONT;
-    ctx.fillText("53 周活跃热力图", PX, 404);
+    ctx.fillText(LABELS.heatmapTitle, PX, 404);
 
     const legendEndX = W - PX;
     ctx.font = '400 19px ' + FONT;
     ctx.fillStyle = C.muted;
-    ctx.fillText("多", legendEndX - 20, 402);
+    ctx.fillText(LABELS.more, legendEndX - 20, 402);
     for (let lv = 4; lv >= 0; lv--) {
       const lx = legendEndX - 52 - (4 - lv) * 24;
       roundRect(lx, 386, 18, 18, 4);
@@ -326,7 +346,7 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
       ctx.fill();
     }
     ctx.fillStyle = C.muted;
-    ctx.fillText("少", legendEndX - 188, 402);
+    ctx.fillText(LABELS.less, legendEndX - 188, 402);
 
     const cell = 21, gap = 5, pitch = cell + gap;
     const gridW = DATA.weeks.length * pitch - gap;
@@ -363,7 +383,7 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
       if (!items.length) {
         ctx.fillStyle = C.muted;
         ctx.font = '400 20px ' + FONT;
-        ctx.fillText("暂无数据", rx, ry + 56);
+        ctx.fillText(LABELS.noData, rx, ry + 56);
         return;
       }
       items.forEach((it, idx) => {
@@ -391,8 +411,8 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
 
     const colGap = 72;
     const colW = (W - PX * 2 - colGap) / 2;
-    drawRank("主力服务商 Top 3", DATA.topProviders, PX, 734, colW);
-    drawRank("活跃项目 Top 3", DATA.topProjects, PX + colW + colGap, 734, colW);
+    drawRank(LABELS.topProviders, DATA.topProviders, PX, 734, colW);
+    drawRank(LABELS.topProjects, DATA.topProjects, PX + colW + colGap, 734, colW);
 
     ctx.fillStyle = C.muted;
     ctx.font = '400 18px ' + FONT;

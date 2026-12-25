@@ -9,12 +9,11 @@ import { compactionWindow } from '../../conversations/compaction-window.js';
 import { connectorToolDefsForTeam } from '../../integrations/connector-broker.js';
 import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
 import { clearSessionMemoryPrefix } from '../../memory/memory-prefix-cache.js';
-import { syncCoordinatorPiAgentDir } from '../../oar/oar-pi-agent-dir.js';
 import {
-  CAIRN_TURN_LOCK_ENV,
-  removeTurnLockFile,
-  turnLockFilePath,
-} from '../../oar/oar-pi-turn-lock-extension.js';
+  cleanupCoordinatorSessionArtifacts,
+  syncCoordinatorPiAgentDir,
+} from '../../oar/oar-pi-agent-dir.js';
+import { CAIRN_TURN_LOCK_ENV, turnLockFilePath } from '../../oar/oar-pi-turn-lock-extension.js';
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worker-dispatch.js';
 import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
@@ -703,9 +702,7 @@ export function disposeManagedSession(
         await managed.live.dispose();
       } finally {
         await managed.mcpMount.close();
-        if (managed.turnLockFile !== undefined) {
-          removeTurnLockFile(managed.turnLockFile);
-        }
+        cleanupCoordinatorSessionArtifacts(state.deps.dataDir, managed);
       }
     })
     .finally(() => {

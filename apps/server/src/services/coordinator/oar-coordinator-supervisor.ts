@@ -21,6 +21,12 @@ import {
   shadowCompactionState,
   startShadowCompaction,
 } from './oar-coordinator-supervisor/compaction.js';
+import {
+  clearIdleEvictionTimer,
+  evictIdleSessions,
+  startIdleEvictionTimer,
+  touchManagedSessionActivity,
+} from './oar-coordinator-supervisor/idle-eviction.js';
 import { defaultAppendSystemPromptLoader } from './oar-coordinator-supervisor/prompts.js';
 import {
   checkReadiness,
@@ -93,18 +99,28 @@ export class OarCoordinatorSupervisor {
       openingTurns: new Map(),
       refreshingTools: new Map(),
       pendingDisposals: new Map(),
+      lastActiveBySession: new WeakMap(),
+      idleEvictionTimer: null,
       reanchorTracker: new PromptReanchorTracker(),
       subdirAgentsTracker: createSubdirAgentsSessionTracker(),
       disposingAll: false,
       ops: {
         hasActiveTurn: (threadId) => this.hasActiveTurn(threadId),
         runTurn: (input) => this.runTurn(input),
-        executeTurn: (managed, input) => executeTurn(this.state, managed, input),
+        executeTurn: async (managed, input) => {
+          touchManagedSessionActivity(this.state, managed);
+          try {
+            return await executeTurn(this.state, managed, input);
+          } finally {
+            touchManagedSessionActivity(this.state, managed);
+          }
+        },
         drainQueue: (managed) => drainQueue(this.state, managed),
         deliverPendingSteers: (threadId, stepId) =>
           deliverPendingSteers(this.state, threadId, stepId),
       },
     };
+    startIdleEvictionTimer(this.state);
   }
 
   getTtftMetrics(): TtftMetricsSummary {
@@ -125,6 +141,9 @@ export class OarCoordinatorSupervisor {
       .where(and(eq(session.kind, 'coordinator'), eq(session.dispatchClientMessageId, threadId)))
       .get();
     return row !== undefined && row.status !== 'completed' && row.status !== 'failed';
+  }
+  hasWarmSession(threadId: string): boolean {
+    return this.state.threads.has(threadId);
   }
   hasActiveTurn(threadId: string): boolean {
     if (this.state.openingTurns.has(threadId)) return true;
@@ -161,7 +180,8 @@ export class OarCoordinatorSupervisor {
     ) {
       return;
     }
-    await ensureManagedSession(this.state, input);
+    const managed = await ensureManagedSession(this.state, input);
+    touchManagedSessionActivity(this.state, managed);
   }
 
   /**
@@ -272,10 +292,15 @@ export class OarCoordinatorSupervisor {
           });
         });
       }
-      return await executeTurn(this.state, managed, input, {
-        coldOpen: !wasWarm,
-        sessionOpenMs,
-      });
+      touchManagedSessionActivity(this.state, managed);
+      try {
+        return await executeTurn(this.state, managed, input, {
+          coldOpen: !wasWarm,
+          sessionOpenMs,
+        });
+      } finally {
+        touchManagedSessionActivity(this.state, managed);
+      }
     } finally {
       if (this.state.openingTurns.get(input.threadId) === openingState) {
         this.state.openingTurns.delete(input.threadId);
@@ -349,10 +374,14 @@ export class OarCoordinatorSupervisor {
   ): Promise<OarSessionForkResult> {
     return forkThreadSession(this.state, threadId, options);
   }
+  async evictIdleSessions(idleCloseMs?: number): Promise<string[]> {
+    return evictIdleSessions(this.state, idleCloseMs);
+  }
   async disposeThreadSession(threadId: string): Promise<void> {
     return disposeThreadSession(this.state, threadId);
   }
   async disposeAll(): Promise<void> {
+    clearIdleEvictionTimer(this.state);
     return disposeAll(this.state);
   }
 }

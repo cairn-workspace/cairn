@@ -9,6 +9,8 @@ This tree is intentionally small. It documents the current system for users and 
 - `privacy.md` — data/privacy behavior
 - `third-party-notices.md` — required notices
 - `deploy/self-hosted-vps.md` — self-hosted VPS deployment
+- `deploy/nat-vps.md` — NAT VPS deployment (shared IPv4, high ports, Cloudflare DNS-01)
+- `deploy/nat-vps-relay.md` — NAT VPS transparent relay (frp TLS + SSH-R, zero data stored on VPS)
 - `deploy/tailscale-mobile.md` — Tailscale mobile access
 - `remote-access-tunnels.md` — E2EE Relay (Noise_NK), SSH tunnel URI, and multi-transport failover
 

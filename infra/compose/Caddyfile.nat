@@ -1,0 +1,13 @@
+{
+	auto_https disable_redirects
+	https_port {$CAIRN_NAT_PORT}
+}
+
+https://{$CAIRN_DOMAIN}:{$CAIRN_NAT_PORT} {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+	}
+	reverse_proxy cairn:8787 {
+		flush_interval -1
+	}
+}

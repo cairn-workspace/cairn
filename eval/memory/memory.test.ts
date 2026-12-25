@@ -348,4 +348,22 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       answer: '9443',
     });
   });
+
+  test('eval/baselines/memory.json exists and matches cairn-eval-run/1 baseline schema', () => {
+    const baseline = JSON.parse(
+      readFileSync(join(HERE, '..', 'baselines', 'memory.json'), 'utf8'),
+    ) as {
+      schema: string;
+      suite: string;
+      counts: { total: number; pass: number; fail: number; passRate: number };
+      cases: Array<{ id: string; verdict: string }>;
+    };
+    expect(baseline.schema).toBe('cairn-eval-run/1');
+    expect(baseline.suite).toBe('memory');
+    expect(baseline.counts.total).toBeGreaterThanOrEqual(15);
+    expect(baseline.cases).toHaveLength(baseline.counts.total);
+    expect(baseline.counts.passRate).toBeGreaterThanOrEqual(0);
+    expect(baseline.counts.passRate).toBeLessThanOrEqual(1);
+    expect(baseline.counts.pass + baseline.counts.fail).toBeLessThanOrEqual(baseline.counts.total);
+  });
 });

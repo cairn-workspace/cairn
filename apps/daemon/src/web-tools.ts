@@ -18,6 +18,7 @@ import {
   type MachineCapabilities,
   machineCapabilitiesSchema,
 } from '@cairn/shared';
+import { readRunnerCapabilityToggles } from './capabilities/toggles.js';
 
 const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';
@@ -48,6 +49,7 @@ export function webToolsHome(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function agentReachEnabled(home = webToolsHome()): boolean {
+  if (!readRunnerCapabilityToggles(home).webFetch) return false;
   try {
     return readFileSync(join(home, 'agent-reach.enabled'), 'utf8').trim() === 'enabled';
   } catch {
@@ -59,11 +61,17 @@ export function webToolsBin(home: string, tool = 'scrapling'): string {
   return join(`${home}-web-tools`, tool, 'bin');
 }
 
-export function activateWebTools(home: string, env: NodeJS.ProcessEnv = process.env): void {
-  const bins = [
+export function webToolsPathEntries(home: string): string[] {
+  if (!readRunnerCapabilityToggles(home).webFetch) return [];
+  return [
     webToolsBin(home),
     ...(agentReachEnabled(home) ? [webToolsBin(home, 'agent-reach')] : []),
   ];
+}
+
+export function activateWebTools(home: string, env: NodeJS.ProcessEnv = process.env): void {
+  const bins = webToolsPathEntries(home);
+  if (bins.length === 0) return;
   env.PATH = [...new Set([...bins, ...(env.PATH ?? '').split(delimiter)])].join(delimiter);
 }
 

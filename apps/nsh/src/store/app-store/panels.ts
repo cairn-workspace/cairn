@@ -1,4 +1,5 @@
 import { animateLayout } from "../../lib/animate-layout";
+import { t } from "../../i18n";
 import { markTodoRead } from "./sidebar-options";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
@@ -36,12 +37,12 @@ export function activeTaskTodo(): CairnTodo | null {
 }
 
 export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
-  tasks: "任务",
-  outputs: "成果",
-  browser: "浏览器",
-  computers: "设备",
-  terminal: "终端",
-  memory: "记忆",
+  get tasks() { return t("storePanels.tab.tasks"); },
+  get outputs() { return t("storePanels.tab.outputs"); },
+  get browser() { return t("storePanels.tab.browser"); },
+  get computers() { return t("storePanels.tab.computers"); },
+  get terminal() { return t("storePanels.tab.terminal"); },
+  get memory() { return t("storePanels.tab.memory"); },
 };
 
 let rightTabSeq = 1;
@@ -141,7 +142,7 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
     return;
   }
   const locals = tabs.filter((t) => t.kind === "terminal" && !t.machineId).length;
-  const title = machine ? machine.name : tab === "terminal" && locals > 0 ? `终端 ${locals + 1}` : RIGHT_TAB_LABELS[tab];
+  const title = machine ? machine.name : tab === "terminal" && locals > 0 ? t("storePanels.terminalN", { n: locals + 1 }) : RIGHT_TAB_LABELS[tab];
   const next: RightPanelTab = { id: nextRightTabId(tab), kind: tab, title, machineId: machine?.id };
   batch(() => {
     rightTabs.set(chooser ? tabs.map((t) => (t.id === chooser.id ? next : t)) : [...tabs, next]);
@@ -154,7 +155,7 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
 export function openNewTab() {
   const existing = rightTabs().find((t) => t.kind === "new-tab");
   if (existing) activateRightTab(existing.id);
-  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新建" });
+  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: t("storePanels.newTab") });
 }
 
 export function moveRightTab(id: string, beforeId: string | null) {
@@ -303,11 +304,11 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
       artifact,
       id: artifact.id,
       title: artifact.fileName,
-      subtitle: artifact.seq > 0 ? `${artifact.fileName} · 版本 ${artifact.seq}` : artifact.fileName,
+      subtitle: artifact.seq > 0 ? t("storePanels.artifactVersion", { fileName: artifact.fileName, seq: artifact.seq }) : artifact.fileName,
       html,
     }, index);
   } catch {
-    showToast("无法加载预览，请重试");
+    showToast(t("storePanels.previewFailed"));
   }
 }
 
@@ -340,7 +341,7 @@ export async function openInDefaultApp(item: Attachment) {
   try {
     spawn("/bin/zsh", ["-c", 'exec /usr/bin/open -- "$1"', "open", await localCopyOf(host, { attachmentId: item.attachmentId, label: item.label, ext })]);
   } catch {
-    showToast("无法打开文件，请重试");
+    showToast(t("storePanels.openFileFailed"));
   }
 }
 
@@ -360,7 +361,7 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
     }
     spawn("/usr/bin/qlmanage", ["-p", await localCopyOf(host, file)]);
   } catch {
-    showToast("无法打开文件，请重试");
+    showToast(t("storePanels.openFileFailed"));
   }
 }
 
@@ -386,7 +387,7 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
 
 export function openDiagram(source: string, html: string) {
   const id = `diagram:${source}`;
-  openOutputPreview({ artifact: { id, attachmentId: "", fileName: "图表", seq: 0 }, id, title: "图表", subtitle: "图表", html });
+  openOutputPreview({ artifact: { id, attachmentId: "", fileName: t("storePanels.chart"), seq: 0 }, id, title: t("storePanels.chart"), subtitle: t("storePanels.chart"), html });
 }
 
 export async function loadComputers() {
@@ -420,7 +421,7 @@ function renewWhileControlling(host: HostConfig, teamId: string, computerId: str
     setInterval(() => {
       void renewComputerControl(host, teamId, computerId, leaseId).catch(() => {
         if (computerScreenSessions()[computerId]?.leaseId !== leaseId) return;
-        void connectComputer(computerId, false).catch((err) => showToast(`控制权已收回：${errorText(err)}`));
+        void connectComputer(computerId, false).catch((err) => showToast(t("storePanels.controlReclaimed", { message: errorText(err) })));
       });
     }, CONTROL_RENEW_MS),
   );
@@ -442,7 +443,7 @@ export async function connectComputer(computerId: string, control: boolean): Pro
       openComputerScreen(host, teamId, computerId, control ? "control" : "view", leaseId ?? undefined),
       desktop && !control ? openComputerScreen(host, teamId, computerId, "acts").catch(() => null) : null,
     ]);
-    if (screenGenerations.get(computerId) !== generation) throw new Error("画面已关闭");
+    if (screenGenerations.get(computerId) !== generation) throw new Error(t("storePanels.screenClosed"));
     const socket = ({ path, wsProtocols }: ComputerScreenResponse) => ({ wsUrl: new URL(path, host.url).href.replace(/^http/i, "ws"), wsProtocols });
     computerScreenSessions.update((prev) => ({ ...prev, [computerId]: { info, wsUrl: socket(info).wsUrl, leaseId, acts: acts && socket(acts) } }));
     if (leaseId) renewWhileControlling(host, teamId, computerId, leaseId);
@@ -466,7 +467,7 @@ export function launchComputerScreen(computerId: string, title: string, control 
   const open = rightTabs().find((t) => t.kind === "computer-live" && t.computerId === computerId);
   if (open) {
     activateRightTab(open.id);
-    if (control) void connectComputer(computerId, true).catch((err) => showToast(`控制切换失败：${errorText(err)}`));
+    if (control) void connectComputer(computerId, true).catch((err) => showToast(t("storePanels.controlSwitchFailed", { message: errorText(err) })));
     return;
   }
   const id = nextRightTabId("comp");

@@ -19,6 +19,7 @@
     "./client-host/unlock": "./src/node/client-host/unlock.ts",
     "./client-host/tray": "./src/node/client-host/tray.ts",
     "./client-host/notifications": "./src/node/client-host/notifications.ts",
+    "./client-host/app-update-rollback": "./src/node/client-host/app-update-rollback.ts",
     "./machine-display-name": "./src/machine-display-name.ts",
     "./temp-environment": "./src/node/temp-environment.ts",
     "./node-exec-path": "./src/node/node-exec-path.ts",
@@ -69,7 +70,8 @@
     "./mdns-enabled": "./src/node/mdns-enabled.ts",
     "./task-cli": "./src/node/task-cli/index.ts",
     "./e2ee-relay": "./src/e2ee-relay/index.ts",
-    "./e2ee-relay/noise": "./src/node/e2ee-relay/noise-nk.ts"
+    "./e2ee-relay/noise": "./src/node/e2ee-relay/noise-nk.ts",
+    "./client-host/runner-capabilities": "./src/client-host/runner-capabilities.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

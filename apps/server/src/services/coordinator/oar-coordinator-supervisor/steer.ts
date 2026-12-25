@@ -31,7 +31,6 @@ import {
   disposeThreadSession,
   reopenFreshSession,
 } from './session-lifecycle.js';
-import { executeTurn } from './turn-execution.js';
 import type { CoordinatorHarnessReport, ManagedThreadSession, SupervisorState } from './types.js';
 
 export async function contextBreakdown(
@@ -170,7 +169,7 @@ export async function drainQueue(
       if (!next) break;
       drained = true;
       try {
-        const result = await executeTurn(state, managed, next.input);
+        const result = await state.ops.executeTurn(managed, next.input);
         next.resolve(result);
       } catch (error) {
         next.reject(error);

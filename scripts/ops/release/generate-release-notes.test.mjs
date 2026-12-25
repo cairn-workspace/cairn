@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   classifyPr,
   extractInAppNotes,
   generateReleaseNotes,
+  parseBilingualAiContent,
+  patchManifestNotesZh,
   renderFallbackNotes,
+  signNshUpdaterManifest,
+  verifyNshUpdaterManifest,
 } from './generate-release-notes.mjs';
 
 const SAMPLE_PRS = [
@@ -132,6 +140,133 @@ describe('generate-release-notes', () => {
     });
     assert.equal(res.mode, 'fallback');
     assert.match(res.markdown, /## What's New/);
+    assert.equal(res.notesZh, null);
     assert.doesNotMatch(res.markdown, /[\u4e00-\u9fff]/);
+  });
+
+  it('generates both English notes and Simplified Chinese notesZh in a single AI call', async () => {
+    let callCount = 0;
+    const fakeFetch = async () => {
+      callCount += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  notes:
+                    "## What's New\n### New\n- One-line install via `cairne.org/install.sh` (#6581)\n### Fixed\n- Interrupt and queue reach the server from an open conversation (#6577)",
+                  notesZh:
+                    "## What's New\n### New\n- 新增 `cairne.org/install.sh` 一键安装脚本 (#6581)\n### Fixed\n- 修复打开会话时中断与排队请求未送达服务端的问题 (#6577)",
+                }),
+              },
+            },
+          ],
+        }),
+      };
+    };
+    const res = await generateReleaseNotes({
+      channel: 'preview',
+      version: '0.1.9430',
+      sha: 'c90e5e3001aa6db0',
+      repo: 'cairn-workspace/cairn',
+      prs: SAMPLE_PRS,
+      token: 'fake-token',
+      fetchImpl: fakeFetch,
+    });
+    assert.equal(callCount, 1);
+    assert.equal(res.mode, 'ai');
+    assert.match(res.notes, /One-line install via/);
+    assert.doesNotMatch(res.notes, /[\u4e00-\u9fff]/);
+    assert.ok(res.notesZh);
+    assert.match(res.notesZh, /一键安装脚本 \(#6581\)/);
+    assert.match(res.notesZh, /### New/);
+    assert.match(res.notesZh, /### Fixed/);
+    assert.doesNotMatch(res.notesZh, /<details>/);
+    assert.doesNotMatch(res.notesZh, /## Install/);
+  });
+
+  it('parses fenced JSON or legacy markdown from AI responses safely', () => {
+    const fenced = parseBilingualAiContent(
+      '```json\n{"notes":"## What\'s New\\n### New\\n- Fast launch (#1)","notesZh":"## What\'s New\\n### New\\n- 秒开启动 (#1)"}\n```',
+    );
+    assert.match(fenced.notes, /Fast launch/);
+    assert.match(fenced.notesZh, /秒开启动/);
+
+    const legacy = parseBilingualAiContent("## What's New\n### Fixed\n- Legacy English only (#2)");
+    assert.match(legacy.notes, /Legacy English only/);
+    assert.equal(legacy.notesZh, null);
+  });
+
+  it('patches optional notesZh into latest.json and re-signs latest.json.sig with Ed25519 context', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bilingual-manifest-'));
+    try {
+      const seed = crypto.randomBytes(32);
+      const pkcs8Prefix = Buffer.from('302e020100300506032b657004220420', 'hex');
+      const privKey = crypto.createPrivateKey({
+        key: Buffer.concat([pkcs8Prefix, seed]),
+        format: 'der',
+        type: 'pkcs8',
+      });
+      const pubDer = crypto.createPublicKey(privKey).export({ format: 'der', type: 'spki' });
+      const publicKeyBase64 = pubDer.subarray(pubDer.length - 32).toString('base64');
+      const secretKeyBase64 = seed.toString('base64');
+
+      const manifestPath = path.join(tmpDir, 'latest.json');
+      const sigPath = path.join(tmpDir, 'latest.json.sig');
+      const keyPath = path.join(tmpDir, 'release.secret');
+      const notesZhPath = path.join(tmpDir, 'notes.zh-CN.md');
+
+      const baseManifest = {
+        id: 'dev.cairn.nsh',
+        version: '0.1.9430',
+        notes:
+          "# Cairn Preview 0.1.9430\n\n## What's New\n\n### New\n- Bilingual changelog (#6886)\n",
+        platforms: {
+          'macos-aarch64': {
+            url: 'https://example.com/Cairn-0.1.9430-macos-aarch64.tar.gz',
+            sha256: 'abc123',
+            size: 100,
+          },
+        },
+      };
+      const baseBytes = Buffer.from(`${JSON.stringify(baseManifest, null, 2)}\n`, 'utf8');
+      fs.writeFileSync(manifestPath, baseBytes);
+      fs.writeFileSync(sigPath, `${signNshUpdaterManifest(secretKeyBase64, baseBytes)}\n`);
+      fs.writeFileSync(keyPath, `${secretKeyBase64}\n`);
+      fs.writeFileSync(
+        notesZhPath,
+        "# Cairn Preview 0.1.9430\n\n## What's New\n\n### New\n- 双语更新日志 (#6886)\n",
+      );
+
+      const patched = patchManifestNotesZh({
+        manifestPath,
+        notesZhPath,
+        keyPath,
+      });
+      assert.equal(patched.updated, true);
+
+      const updatedRaw = fs.readFileSync(manifestPath);
+      const updatedSig = fs.readFileSync(sigPath, 'utf8');
+      const parsed = JSON.parse(updatedRaw.toString('utf8'));
+      assert.match(parsed.notes, /Bilingual changelog/);
+      assert.match(parsed.notesZh, /双语更新日志/);
+      assert.equal(verifyNshUpdaterManifest(publicKeyBase64, updatedRaw, updatedSig), true);
+
+      const untouchedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bilingual-manifest-empty-'));
+      const untouchedManifest = path.join(untouchedDir, 'latest.json');
+      fs.writeFileSync(untouchedManifest, baseBytes);
+      const skipped = patchManifestNotesZh({
+        manifestPath: untouchedManifest,
+        notesZhPath: path.join(untouchedDir, 'missing.md'),
+        keyPath,
+      });
+      assert.equal(skipped.updated, false);
+      assert.equal('notesZh' in JSON.parse(fs.readFileSync(untouchedManifest, 'utf8')), false);
+      fs.rmSync(untouchedDir, { recursive: true, force: true });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

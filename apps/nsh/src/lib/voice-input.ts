@@ -6,11 +6,12 @@ import { connect as wsConnect } from "websocket";
 import { requestTranscribeSession } from "../api/http";
 import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionResponse } from "../api/types";
 import { deviceName } from "./format";
+import { type I18nKey, t } from "../i18n";
 import { isNoCapableRunnerError } from "./request-error";
 import { updateVoicePrefs, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
 import { voiceVocabState } from "./voice-vocab";
 
-export const SYSTEM_ENGINE_LABEL = "系统自带";
+export const systemEngineLabel = () => t("voiceInput.systemEngine");
 const TAKE_MS = 100;
 const TOKEN_PREFIX = "cairn-transcribe.";
 const FRAME_BYTES = 32_000;
@@ -51,17 +52,20 @@ export interface TranscribeSocketLike {
 
 const LATIN = /[A-Za-z0-9]/;
 
-const PROBLEMS: Record<SpeechErrorCode, VoiceProblem> = {
-  "not-allowed": { message: "请先允许 Cairn 使用麦克风和语音识别", settings: true },
-  "no-speech": { message: "没有听到说话声，请检查麦克风后再试" },
-  "audio-capture": { message: "没有可用的麦克风，请接上或换一个后再试" },
-  network: { message: "语音识别连不上网络，请检查网络后再试" },
-  "language-not-supported": { message: "系统语音识别不支持中文" },
-  unavailable: { message: "系统语音识别不可用，请在系统设置中打开听写" },
-  failed: { message: "语音识别中断了，请再试一次" },
+const PROBLEM_KEYS: Record<SpeechErrorCode, { key: I18nKey; settings?: boolean }> = {
+  "not-allowed": { key: "voiceInput.err.notAllowed", settings: true },
+  "no-speech": { key: "voiceInput.err.noSpeech" },
+  "audio-capture": { key: "voiceInput.err.audioCapture" },
+  network: { key: "voiceInput.err.network" },
+  "language-not-supported": { key: "voiceInput.err.langUnsupported" },
+  unavailable: { key: "voiceInput.err.unavailable" },
+  failed: { key: "voiceInput.err.failed" },
 };
 
-export const voiceProblem = (code: SpeechErrorCode): VoiceProblem => PROBLEMS[code];
+export const voiceProblem = (code: SpeechErrorCode): VoiceProblem => {
+  const entry = PROBLEM_KEYS[code];
+  return entry.settings ? { message: t(entry.key), settings: true } : { message: t(entry.key) };
+};
 
 export const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
@@ -97,7 +101,7 @@ export function speechModelInUse(
 export function voiceEngineItems(machines: readonly CairnMachine[]) {
   const inUse = speechModelInUse(machines, voicePrefs().engine)?.model.id ?? "system";
   const engines = new Map(readySpeechModels(machines).map((entry) => [entry.model.id, entry.model.label]));
-  engines.set("system", SYSTEM_ENGINE_LABEL);
+  engines.set("system", systemEngineLabel());
   return [...engines].map(([id, label]) => ({
     label,
     checked: inUse === id,
@@ -328,7 +332,7 @@ export function createVoiceInput(input: {
 
     const lost = (detail: string) => {
       close(false);
-      showFallback(`${chosen.model.label} 没有连上`, detail);
+      showFallback(t("voiceInput.modelNotConnected", { label: chosen.model.label }), detail);
     };
     let opened: TranscribeSessionResponse;
     try {
@@ -339,7 +343,7 @@ export function createVoiceInput(input: {
       });
     } catch (err) {
       if (runnerToken !== myToken) return;
-      return lost(isNoCapableRunnerError(err) ? `${chosen.machineName} 离线或模型已删除` : "服务器没有响应");
+      return lost(isNoCapableRunnerError(err) ? t("voiceInput.machineOfflineOrDeleted", { machine: chosen.machineName }) : t("voiceInput.serverNoResponse"));
     }
     if (runnerToken !== myToken) return;
 
@@ -364,15 +368,15 @@ export function createVoiceInput(input: {
           return;
         }
         if (frame.code === "engine_unavailable" || frame.code === "runner_offline") {
-          return lost(`${chosen.machineName} 离线或模型已删除`);
+          return lost(t("voiceInput.machineOfflineOrDeleted", { machine: chosen.machineName }));
         }
         close(false);
         input.onProblem({
-          message: frame.code === "busy" ? "正在识别另一段录音，请稍后再试" : "语音识别中断了，请再试一次",
+          message: frame.code === "busy" ? t("voiceInput.busy") : t("voiceInput.err.failed"),
         });
       },
       onLost() {
-        if (runnerToken === myToken) lost("连接中断");
+        if (runnerToken === myToken) lost(t("voiceInput.connectionLost"));
       },
     });
     runnerSocket = socket;

@@ -36,6 +36,7 @@ import {
   buildNotificationDeliveryFailedPath,
   createNotificationDeliveryFailedDispatcher,
 } from '@cairn/shared/client-host/notifications';
+import type { RunnerCapabilitySnapshot } from '@cairn/shared/client-host/runner-capabilities';
 import {
   type BootErrorPayload,
   createNodeSidecarAdapters,
@@ -53,6 +54,7 @@ import {
   type MacosUnlockAdapter,
 } from '@cairn/shared/client-host/unlock';
 import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
+import { createRunnerCapabilityRegistry } from '../capabilities/toggles.js';
 import { type DesktopHostPaths, resolveDesktopHostPaths } from './paths.js';
 
 const PREVIOUS_APP_EXIT_MS = 8_000;
@@ -99,6 +101,8 @@ export interface DesktopHostController {
     activeOrigin: string | null;
     machineId: string | null;
   };
+  capabilities(): RunnerCapabilitySnapshot;
+  setCapabilities(patch: unknown): RunnerCapabilitySnapshot;
   awakeStatus(): AwakeStateSnapshot & { keepAwake: string };
   setAwake(input: { mode?: string; enabled?: boolean }): AwakeStateSnapshot & { keepAwake: string };
   presenceSnapshot(): {
@@ -268,6 +272,10 @@ export function createDesktopHostController(
       ...(options.keychainRunner !== undefined ? { runner: options.keychainRunner } : {}),
     });
   const notifications = createNotificationDeliveryFailedDispatcher();
+  const capabilities = createRunnerCapabilityRegistry({
+    home: paths.appDataDir,
+    onChange: (snap) => emit('capabilities', snap),
+  });
   const listeners = new Set<(event: string, data: unknown) => void>();
 
   const emit = (event: string, data: unknown) => {
@@ -521,6 +529,8 @@ export function createDesktopHostController(
       });
       return { ok: res.ok, status: res.status };
     },
+    capabilities: () => capabilities.snapshot(),
+    setCapabilities: (patch) => capabilities.setToggles(patch),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -581,17 +591,24 @@ export async function startDesktopHostServer(
         res.write(`event: tray\ndata: ${JSON.stringify(controller.trayState())}\n\n`);
         res.write(`event: boot\ndata: ${JSON.stringify(controller.bootState())}\n\n`);
         res.write(`event: awake\ndata: ${JSON.stringify(controller.awakeStatus())}\n\n`);
+        res.write(`event: capabilities\ndata: ${JSON.stringify(controller.capabilities())}\n\n`);
         sseClients.add(res);
         req.once('close', () => sseClients.delete(res));
         return;
       }
-      if (method === 'GET' && path === '/host/boot') {
-        sendJson(res, 200, controller.bootState());
+      if (path === '/host/capabilities' && (method === 'GET' || method === 'PATCH')) {
+        const out =
+          method === 'GET'
+            ? controller.capabilities()
+            : controller.setCapabilities(await readJsonBody(req));
+        sendJson(res, 200, out);
         return;
       }
+      if (method === 'GET' && path === '/host/boot') {
+        return sendJson(res, 200, controller.bootState());
+      }
       if (method === 'POST' && path === '/host/boot/retry') {
-        sendJson(res, 200, await controller.bootActive());
-        return;
+        return sendJson(res, 200, await controller.bootActive());
       }
       if (method === 'POST' && path === '/host/remote-runner') {
         const body = await readJsonBody(req);
@@ -602,14 +619,10 @@ export async function startDesktopHostServer(
         sendJson(res, 200, await controller.runForRemote(body.origin, body.token));
         return;
       }
-      if (method === 'GET' && path === '/host/status') {
-        sendJson(res, 200, controller.hostStatus());
-        return;
-      }
-      if (method === 'GET' && path === '/host/transition') {
-        sendJson(res, 200, { transition: controller.currentTransition() });
-        return;
-      }
+      if (method === 'GET' && path === '/host/status')
+        return sendJson(res, 200, controller.hostStatus());
+      if (method === 'GET' && path === '/host/transition')
+        return sendJson(res, 200, { transition: controller.currentTransition() });
       if (method === 'POST' && path === '/host/remotes') {
         const body = await readJsonBody(req);
         sendJson(
@@ -624,8 +637,7 @@ export async function startDesktopHostServer(
       }
       if (method === 'DELETE' && path.startsWith('/host/remotes/')) {
         const id = decodeURIComponent(path.slice('/host/remotes/'.length));
-        sendJson(res, 200, await controller.removeRemote(id));
-        return;
+        return sendJson(res, 200, await controller.removeRemote(id));
       }
       if (method === 'POST' && path === '/host/switch') {
         const body = await readJsonBody(req);

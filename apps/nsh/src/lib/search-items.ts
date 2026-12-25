@@ -1,14 +1,15 @@
 import type { CairnProject, CairnTodo } from "../api/types";
+import { type I18nKey, t } from "../i18n";
 import { phaseLabel, phaseTone } from "./format";
 import { taskStanding, taskTone } from "./task-standing";
 
 export type SearchScope = "all" | "tasks" | "projects" | "actions";
 
 export const SEARCH_SCOPES: readonly { id: SearchScope; label: string }[] = [
-  { id: "all", label: "全部" },
-  { id: "tasks", label: "任务" },
-  { id: "projects", label: "项目" },
-  { id: "actions", label: "操作" },
+  { id: "all", get label() { return t("search.scope.all"); } },
+  { id: "tasks", get label() { return t("search.scope.tasks"); } },
+  { id: "projects", get label() { return t("search.scope.projects"); } },
+  { id: "actions", get label() { return t("search.scope.actions"); } },
 ];
 
 export type SearchTarget =
@@ -45,58 +46,57 @@ export interface SearchAction {
 
 type ActionSection = "reply" | "edit" | "task" | "create" | "window" | "go" | "app";
 
-const ACTION_GROUPS: Record<ActionSection, string> = {
-  reply: "复制",
-  edit: "输入",
-  task: "任务",
-  create: "新建",
-  window: "窗口",
-  go: "打开",
-  app: "应用",
+const ACTION_GROUP_KEYS: Record<ActionSection, I18nKey> = {
+  reply: "search.group.reply",
+  edit: "search.group.edit",
+  task: "search.group.task",
+  create: "search.group.create",
+  window: "search.group.window",
+  go: "search.group.go",
+  app: "search.group.app",
 };
-const ACTION_GROUP = "操作：";
 
-export const isActionGroup = (group: string) => group.startsWith(ACTION_GROUP);
+export const isActionGroup = (group: string) => group.startsWith(t("search.actionGroupPrefix"));
 
 export const CONVERSATION_ACTIONS: readonly (SearchAction & { taskOnly?: boolean })[] = [
-  { id: "copy-reply", section: "reply", label: "复制最新回复", icon: "copy", shortcut: "mod+shift+c", keywords: ["copy", "reply", "response"] },
-  { id: "copy-conversation", section: "reply", label: "复制整段对话", icon: "copy", keywords: ["copy", "thread", "conversation"] },
-  { id: "copy-link", section: "reply", label: "复制链接", icon: "link", keywords: ["copy", "link", "url", "share"] },
-  { id: "add-files", section: "edit", label: "添加文件…", icon: "plus", shortcut: "mod+shift+k", keywords: ["file", "attach"] },
-  { id: "model", section: "edit", label: "切换模型与推理强度…", icon: "box", shortcut: "mod+shift+m", keywords: ["model", "effort"] },
-  { id: "voice", section: "edit", label: "语音输入", icon: "microphone", shortcut: "mod+shift+d", keywords: ["voice", "dictate", "speech", "microphone"] },
-  { id: "find", section: "edit", label: "在对话中查找…", icon: "search", shortcut: "mod+f", keywords: ["find", "search"] },
-  { id: "rename", section: "task", label: "重命名任务…", icon: "compose", shortcut: "mod+alt+r", keywords: ["rename", "title"], taskOnly: true },
-  { id: "mark-done", section: "task", label: "停止并完成任务", icon: "check-circle", keywords: ["done", "finish", "stop"], taskOnly: true },
-  { id: "archive", section: "task", label: "归档任务", icon: "box", keywords: ["archive"], taskOnly: true },
+  { id: "copy-reply", section: "reply", get label() { return t("search.act.copyReply"); }, icon: "copy", shortcut: "mod+shift+c", keywords: ["copy", "reply", "response"] },
+  { id: "copy-conversation", section: "reply", get label() { return t("search.act.copyConversation"); }, icon: "copy", keywords: ["copy", "thread", "conversation"] },
+  { id: "copy-link", section: "reply", get label() { return t("search.act.copyLink"); }, icon: "link", keywords: ["copy", "link", "url", "share"] },
+  { id: "add-files", section: "edit", get label() { return t("search.act.addFiles"); }, icon: "plus", shortcut: "mod+shift+k", keywords: ["file", "attach"] },
+  { id: "model", section: "edit", get label() { return t("search.act.model"); }, icon: "box", shortcut: "mod+shift+m", keywords: ["model", "effort"] },
+  { id: "voice", section: "edit", get label() { return t("search.act.voice"); }, icon: "microphone", shortcut: "mod+shift+d", keywords: ["voice", "dictate", "speech", "microphone"] },
+  { id: "find", section: "edit", get label() { return t("search.act.find"); }, icon: "search", shortcut: "mod+f", keywords: ["find", "search"] },
+  { id: "rename", section: "task", get label() { return t("search.act.rename"); }, icon: "compose", shortcut: "mod+alt+r", keywords: ["rename", "title"], taskOnly: true },
+  { id: "mark-done", section: "task", get label() { return t("search.act.markDone"); }, icon: "check-circle", keywords: ["done", "finish", "stop"], taskOnly: true },
+  { id: "archive", section: "task", get label() { return t("search.act.archive"); }, icon: "box", keywords: ["archive"], taskOnly: true },
 ];
 
 export const SEARCH_ACTIONS: readonly SearchAction[] = [
-  { id: "new", section: "create", label: "新对话", icon: "compose", shortcut: "mod+n", keywords: ["new", "chat"] },
-  { id: "new-project", section: "create", label: "新建项目…", icon: "folder", keywords: ["new", "project"] },
-  { id: "new-tab", section: "create", label: "新标签页", icon: "plus", shortcut: "mod+t", keywords: ["tab", "new"] },
-  { id: "restore-tab", section: "create", label: "重新打开关掉的标签页", icon: "refresh", shortcut: "mod+shift+t", keywords: ["tab", "reopen"] },
-  { id: "toggle-sidebar", section: "window", label: "显示或隐藏侧边栏", icon: "sidebar-left", shortcut: "mod+\\", keywords: ["sidebar"] },
-  { id: "toggle-panel", section: "window", label: "显示或隐藏右侧面板", icon: "panel-right", shortcut: "mod+.", keywords: ["panel", "right"] },
-  { id: "previous-task", section: "window", label: "上一个任务", icon: "chevron-up", shortcut: "mod+alt+up", keywords: ["previous", "task"] },
-  { id: "next-task", section: "window", label: "下一个任务", icon: "chevron-down", shortcut: "mod+alt+down", keywords: ["next", "task"] },
-  { id: "back", section: "window", label: "后退", icon: "back", shortcut: "mod+[", keywords: ["back"] },
-  { id: "forward", section: "window", label: "前进", icon: "forward", shortcut: "mod+]", keywords: ["forward"] },
-  { id: "tasks", section: "go", label: "打开任务面板", icon: "list-checks", shortcut: "mod+alt+shift+t", keywords: ["tasks"] },
-  { id: "outputs", section: "go", label: "打开成果", icon: "file-text", shortcut: "mod+alt+shift+o", keywords: ["outputs", "files"] },
-  { id: "terminal", section: "go", label: "打开终端", icon: "terminal", shortcut: "ctrl+shift+`", keywords: ["terminal", "shell"] },
-  { id: "computers", section: "go", label: "打开远程桌面与浏览器", icon: "monitor", shortcut: "mod+alt+shift+c", keywords: ["computer", "browser", "desktop"] },
-  { id: "memory", section: "go", label: "打开记忆", icon: "layers", shortcut: "mod+alt+shift+m", keywords: ["memory"] },
-  { id: "usage", section: "app", label: "查看用量", icon: "bar-chart", keywords: ["usage", "quota"] },
-  { id: "settings", section: "app", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
-  { id: "git-settings", section: "app", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
-  { id: "docs", section: "app", label: "打开使用文档", icon: "book-open", keywords: ["docs", "documentation", "manual", "guide", "help", "文档", "手册"] },
-  { id: "shortcuts", section: "app", label: "查看快捷键", icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"] },
-  { id: "onboarding", section: "app", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"], devOnly: true },
+  { id: "new", section: "create", get label() { return t("search.act.new"); }, icon: "compose", shortcut: "mod+n", keywords: ["new", "chat"] },
+  { id: "new-project", section: "create", get label() { return t("search.act.newProject"); }, icon: "folder", keywords: ["new", "project"] },
+  { id: "new-tab", section: "create", get label() { return t("search.act.newTab"); }, icon: "plus", shortcut: "mod+t", keywords: ["tab", "new"] },
+  { id: "restore-tab", section: "create", get label() { return t("search.act.restoreTab"); }, icon: "refresh", shortcut: "mod+shift+t", keywords: ["tab", "reopen"] },
+  { id: "toggle-sidebar", section: "window", get label() { return t("search.act.toggleSidebar"); }, icon: "sidebar-left", shortcut: "mod+\\", keywords: ["sidebar"] },
+  { id: "toggle-panel", section: "window", get label() { return t("search.act.togglePanel"); }, icon: "panel-right", shortcut: "mod+.", keywords: ["panel", "right"] },
+  { id: "previous-task", section: "window", get label() { return t("search.act.previousTask"); }, icon: "chevron-up", shortcut: "mod+alt+up", keywords: ["previous", "task"] },
+  { id: "next-task", section: "window", get label() { return t("search.act.nextTask"); }, icon: "chevron-down", shortcut: "mod+alt+down", keywords: ["next", "task"] },
+  { id: "back", section: "window", get label() { return t("search.act.back"); }, icon: "back", shortcut: "mod+[", keywords: ["back"] },
+  { id: "forward", section: "window", get label() { return t("search.act.forward"); }, icon: "forward", shortcut: "mod+]", keywords: ["forward"] },
+  { id: "tasks", section: "go", get label() { return t("search.act.tasks"); }, icon: "list-checks", shortcut: "mod+alt+shift+t", keywords: ["tasks"] },
+  { id: "outputs", section: "go", get label() { return t("search.act.outputs"); }, icon: "file-text", shortcut: "mod+alt+shift+o", keywords: ["outputs", "files"] },
+  { id: "terminal", section: "go", get label() { return t("search.act.terminal"); }, icon: "terminal", shortcut: "ctrl+shift+`", keywords: ["terminal", "shell"] },
+  { id: "computers", section: "go", get label() { return t("search.act.computers"); }, icon: "monitor", shortcut: "mod+alt+shift+c", keywords: ["computer", "browser", "desktop"] },
+  { id: "memory", section: "go", get label() { return t("search.act.memory"); }, icon: "layers", shortcut: "mod+alt+shift+m", keywords: ["memory"] },
+  { id: "usage", section: "app", get label() { return t("search.act.usage"); }, icon: "bar-chart", keywords: ["usage", "quota"] },
+  { id: "settings", section: "app", get label() { return t("search.act.settings"); }, icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
+  { id: "git-settings", section: "app", get label() { return t("search.act.gitSettings"); }, icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
+  { id: "docs", section: "app", get label() { return t("search.act.docs"); }, icon: "book-open", keywords: ["docs", "documentation", "manual", "guide", "help", "\u6587\u6863", "\u624b\u518c"] },
+  { id: "shortcuts", section: "app", get label() { return t("search.act.shortcuts"); }, icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"] },
+  { id: "onboarding", section: "app", get label() { return t("search.act.onboarding"); }, icon: "sparkles", keywords: ["onboarding", "guide"], devOnly: true },
 ];
 
 const RECENT_LIMIT = 6;
-const WAITING_GROUP = "等你处理";
+const waitingGroup = () => t("search.waitingGroup");
 
 function lastActive(todo: CairnTodo): number {
   const at = todo.lastRunAt ? new Date(todo.lastRunAt).getTime() : 0;
@@ -130,7 +130,7 @@ export function buildSearchItems(input: {
     const labelOfPhase = phaseLabel(todo.phase);
     const told = status
       .split(" · ")
-      .filter((part) => !(part === "运行中" || (group === WAITING_GROUP && part === labelOfPhase)));
+      .filter((part) => !(part === t("format.phase.running") || (group === waitingGroup() && part === labelOfPhase)));
     const modelId = todo.execution?.modelId?.trim();
     const shortModel = modelId ? modelId.split("/").pop() ?? modelId : undefined;
     return {
@@ -148,33 +148,33 @@ export function buildSearchItems(input: {
     };
   };
 
-  const waiting = byRecency.filter(needsOwner).map((t) => task(t, WAITING_GROUP));
-  const others = byRecency.filter((t) => !needsOwner(t));
+  const waiting = byRecency.filter(needsOwner).map((todo) => task(todo, waitingGroup()));
+  const others = byRecency.filter((todo) => !needsOwner(todo));
   const showAllTasks = input.searching || input.scope === "tasks";
-  const rest = (showAllTasks ? others : others.slice(0, RECENT_LIMIT)).map((t) =>
-    task(t, showAllTasks ? "任务" : "最近"),
+  const rest = (showAllTasks ? others : others.slice(0, RECENT_LIMIT)).map((todo) =>
+    task(todo, showAllTasks ? t("search.tasksGroup") : t("search.recentGroup")),
   );
 
   const projects: SearchItem[] = [
     {
       id: "coordinator",
       label: "Coordinator",
-      group: "项目",
-      detail: "主会话",
+      group: t("search.projectsGroup"),
+      detail: t("search.mainSession"),
       icon: "cairn",
-      keywords: ["总管", "主会话"],
+      keywords: ["\u603b\u7ba1", "\u4e3b\u4f1a\u8bdd"],
       target: { kind: "coordinator" },
     },
     ...input.projects.map(
       (p): SearchItem => ({
         id: `project:${p.id}`,
         label: p.name,
-        group: "项目",
+        group: t("search.projectsGroup"),
         detail: "",
         icon: p.icon ?? "folder",
         projectIcon: p.icon ?? undefined,
         projectColor: p.color ?? null,
-        keywords: ["项目"],
+        keywords: ["\u9879\u76ee"],
         target: { kind: "project", projectId: p.id },
       }),
     ),
@@ -183,7 +183,7 @@ export function buildSearchItems(input: {
   const action = (a: SearchAction): SearchItem => ({
     id: `action:${a.id}`,
     label: a.label,
-    group: `${ACTION_GROUP}${ACTION_GROUPS[a.section]}`,
+    group: `${t("search.actionGroupPrefix")}${t(ACTION_GROUP_KEYS[a.section])}`,
     detail: "",
     shortcut: a.shortcut,
     icon: a.icon,

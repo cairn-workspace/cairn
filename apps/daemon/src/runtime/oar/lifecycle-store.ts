@@ -47,7 +47,12 @@ function sweepOrphanSpools(directory: string, now: number): void {
     const path = join(directory, name);
     try {
       if (now - statSync(path).mtimeMs > ORPHAN_SPOOL_MAX_AGE_MS) rmSync(path, { force: true });
-    } catch {}
+    } catch (err) {
+      console.warn('[lifecycle-store] failed to clean orphan spool file', {
+        path,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 }
 

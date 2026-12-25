@@ -1,9 +1,11 @@
 import {
+  type CreateTodoBody,
   conversationModelBodySchema,
   createTodoBodySchema,
   IN_PROGRESS_PHASES,
   isStartedTodo,
   needsYouQuerySchema,
+  type RouteOverride,
   resumedAtBodySchema,
   runTodoOnBodySchema,
   type TodoRecord,
@@ -70,6 +72,25 @@ const tasksRouteQuerySchema = z.object({
   teamId: z.string().optional(),
   sectioned: z.string().optional(),
 });
+
+function buildCreateRouteOverride(body: CreateTodoBody): RouteOverride | undefined {
+  const override: RouteOverride = {};
+  if (body.machineId !== undefined) override.machineId = body.machineId;
+  if (body.harness !== undefined) override.harness = body.harness;
+  if (body.effort !== undefined) override.effort = body.effort;
+  if (body.helperPolicy !== undefined) override.helperPolicy = body.helperPolicy;
+  if (body.model !== undefined) {
+    const slashIdx = body.model.indexOf('/');
+    const provider = slashIdx > 0 ? body.model.slice(0, slashIdx) : (body.harness ?? 'default');
+    const modelId = slashIdx > 0 ? body.model.slice(slashIdx + 1) : body.model;
+    override.model = {
+      provider,
+      modelId,
+      thinkingLevel: body.effort ?? null,
+    };
+  }
+  return Object.keys(override).length > 0 ? override : undefined;
+}
 
 export function createTodoRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
@@ -154,13 +175,14 @@ export function createTodoRoutes(ctx: AppContext) {
       assertProjectWritable(ctx.db, row.teamId, row.id);
       const body = c.req.valid('json');
       if (body.start === true) requireCoordinatorRule(svc, row.teamId);
+      const routeOverride = buildCreateRouteOverride(body);
       const record = createTodo(svc, {
         teamId: row.teamId,
         projectId: row.id,
         title: body.title,
         spec: body.spec,
         ...(body.output !== undefined ? { output: body.output } : {}),
-        ...(body.machineId !== undefined ? { routeOverride: { machineId: body.machineId } } : {}),
+        ...(routeOverride !== undefined ? { routeOverride } : {}),
         createdBy: ctx.user.id,
         ownerId: ctx.user.id,
         userSpecAttachmentIds: attachmentIdsInUserText(body.spec, row.teamId),

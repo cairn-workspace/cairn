@@ -1,4 +1,5 @@
 import { patchTeam } from "../api/cairn-client";
+import { t } from "../i18n";
 import { showToast } from "../lib/toast";
 import { bootstrapData, hostConfig } from "./app-store";
 
@@ -33,6 +34,6 @@ export async function setAutomaticSwitching(on: boolean): Promise<void> {
     show(saved.automaticAccountSwitching ?? on);
   } catch (err) {
     show(before);
-    showToast(`自动切换没有保存：${err instanceof Error ? err.message : String(err)}`, { tone: "error" });
+    showToast(t("storeSwitch.notSaved", { message: err instanceof Error ? err.message : String(err) }), { tone: "error" });
   }
 }

@@ -1,3 +1,4 @@
+import { getLocale, t } from "../../i18n";
 import { joinWords } from "../../lib/task-standing";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { readFile, stat } from "fs/promises";
@@ -36,10 +37,10 @@ async function restoreTodo(todoId: string, title: string) {
   if (!host) return;
   try {
     await unarchiveTodo(host, todoId);
-    showToast(`已恢复「${title}」`, { tone: "ok" });
+    showToast(t("storeSessions.restored", { title }), { tone: "ok" });
     await refreshBootstrapQuiet();
   } catch (err) {
-    showToast(`「${title}」恢复失败：${errorText(err)}`, { tone: "error" });
+    showToast(t("storeSessions.restoreFailed", { title, message: errorText(err) }), { tone: "error" });
   }
 }
 
@@ -51,12 +52,12 @@ export async function runTodoAction(
   if (!host) return;
   try {
     if (action === "archive") {
-      const title = activeTodos().find((t) => t.id === todoId)?.title ?? "任务";
+      const title = activeTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
       await archiveTodo(host, todoId);
       closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
-      showToast(`已归档「${title}」`, { tone: "ok", action: { label: "撤销", testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
+      showToast(t("storeSessions.archived", { title }), { tone: "ok", action: { label: t("storeProjSet.undo"), testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
@@ -69,7 +70,7 @@ export async function runTodoAction(
     }
     await refreshBootstrapQuiet();
   } catch (err) {
-    showToast(`操作失败：${errorText(err)}`);
+    showToast(t("storeSessions.actionFailed", { message: errorText(err) }));
   }
 }
 
@@ -96,7 +97,7 @@ export async function stopActiveRun() {
       liveActivity.set("");
     }
   } catch (err) {
-    showToast(`停止失败：${errorText(err)}`);
+    showToast(t("storeOar.stopFailed", { message: errorText(err) }));
   }
 }
 
@@ -108,7 +109,7 @@ export async function retryActiveChief() {
   try {
     await retryChiefThread(host, teamId, tid);
   } catch (err) {
-    showToast(`重试失败：${errorText(err)}`);
+    showToast(t("storeSessions.retryFailed", { message: errorText(err) }));
   }
 }
 
@@ -131,17 +132,17 @@ async function settleQuestion(
 }
 
 export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
-  return settleQuestion(requestId, { answers }, "提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+  return settleQuestion(requestId, { answers }, t("storeSessions.submitFailed"), (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
 }
 
 export function dismissQuestion(requestId: string) {
-  return settleQuestion(requestId, "dismissed", "没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+  return settleQuestion(requestId, "dismissed", t("storeSessions.skipQuestionFailed"), (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
 }
 
 export async function saveSecret(requestId: string, value: string): Promise<{ rejected: boolean; reason: string } | null> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return { rejected: false, reason: "还没有连上服务器" };
+  if (!host || !teamId) return { rejected: false, reason: t("storeSessions.notConnected") };
   try {
     const answered = await answerSecretRequest(host, teamId, { decision: "save", requestId, value });
     if (answered.outcome === "rejected") return { rejected: true, reason: answered.error };
@@ -153,7 +154,7 @@ export async function saveSecret(requestId: string, value: string): Promise<{ re
 }
 
 export async function declineSecret(requestId: string) {
-  await withHost("没能跳过", (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
+  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
   await loadCurrentMessages();
 }
 
@@ -322,7 +323,7 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
       openTaskTab(todo);
       return;
     }
-    showToast("找不到这个任务，它可能已被删除");
+    showToast(t("storeSessions.taskNotFound"));
     return;
   }
   if (route.kind === "chief") {
@@ -635,7 +636,7 @@ export async function upsertSavedHost(entry: HostConfig): Promise<void> {
 export async function removeSavedHost(id: string): Promise<boolean> {
   const active = hostConfig();
   if (active && (active.id === id || (id === "this-computer" && active.source === "this-computer"))) {
-    hostSwitchError.set("不能移除当前正在使用的服务器");
+    hostSwitchError.set(t("storeSessions.cannotRemoveActiveHost"));
     return false;
   }
   const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
@@ -651,7 +652,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
   const list = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
   const target = list.find((item) => item.id === id);
   if (!target) {
-    hostSwitchError.set("找不到要切换的服务器");
+    hostSwitchError.set(t("storeSessions.hostNotFound"));
     return false;
   }
   const prev = hostConfig();
@@ -674,7 +675,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
   } catch (err) {
     const msg = errorText(err);
     hostSwitchError.set(msg);
-    showToast(`切换服务器失败：${msg}`, { tone: "error" });
+    showToast(t("storeSessions.switchHostFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {
     switchingHostId.set(null);
@@ -752,7 +753,7 @@ export async function moveToServer(signIn: SignIn): Promise<boolean> {
   return moved;
 }
 
-const announceMove = () => showToast("已迁移到服务器，本机内容已保留", { tone: "ok" });
+const announceMove = () => showToast(t("storeSessions.migrated"), { tone: "ok" });
 
 export async function replaceOccupiedServer(): Promise<boolean> {
   const from = hostConfig();
@@ -760,7 +761,7 @@ export async function replaceOccupiedServer(): Promise<boolean> {
   if (from?.source !== "this-computer" || !target) return false;
   const moved = await connectWith(async () => {
     const { moved: done } = await moveHostData(from, target.to, true);
-    if (!done) throw new Error("那台服务器的版本太旧，还不能替换内容。先更新它，再试一次。");
+    if (!done) throw new Error(t("storeSessions.serverTooOld"));
     return { ...target.to, runsTasksHere: true };
   });
   if (!moved) return false;
@@ -1000,7 +1001,7 @@ async function connect(chosen?: HostConfig) {
       if (reached) needsPairing.set(false);
       connectionState.set("error");
       const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
-      connectionError.set(stoppedHere ? "本机服务没有运行" : errorText(err));
+      connectionError.set(stoppedHere ? t("storeSessions.localStopped") : errorText(err));
       loginExpired.set(isLoginExpired(err));
     });
     if (!loginExpired()) retryLater();
@@ -1118,7 +1119,7 @@ export function removePendingAttachment(id: string) {
 
 async function uploadPickedFile(file: File) {
   if (!hostConfig()) {
-    showToast("请先连接 Cairn 服务器");
+    showToast(t("storeSessions.connectCairnFirst"));
     return;
   }
   const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1177,7 +1178,8 @@ export async function uploadDroppedUris(uris: readonly string[]) {
     try {
       const about = await stat(decodedPath);
       if (about.isDirectory() || about.size > MAX_ATTACHMENT_BYTES) {
-        showToast(joinWords(name, about.isDirectory() ? "是文件夹，请拖入里面的文件" : "超过 32MB 上限"));
+        const msg = about.isDirectory() ? t("storeSessions.dropDir") : t("storeSessions.dropTooLarge");
+        showToast(getLocale().startsWith("zh") ? joinWords(name, msg) : `${name} ${msg}`);
         continue;
       }
       const data = await readFile(decodedPath);
@@ -1185,7 +1187,9 @@ export async function uploadDroppedUris(uris: readonly string[]) {
       const mime = DROP_MIME_BY_EXT[ext] ?? "application/octet-stream";
       uploads.push(uploadPickedFile(new File([new Uint8Array(data)], name, { type: mime })));
     } catch {
-      showToast(joinWords("Cairn 读不到", name, "所在的位置，请先移到个人文件夹"));
+      const p = t("storeSessions.dropUnreadablePrefix");
+      const s = t("storeSessions.dropUnreadableSuffix");
+      showToast(getLocale().startsWith("zh") ? joinWords(p, name, s) : `${p} ${name} ${s}`);
     }
   }
   await Promise.all(uploads);
@@ -1198,10 +1202,10 @@ export async function uploadPastedFiles(paste: { files: readonly { name: string;
 export async function pickAndUploadFiles() {
   try {
     const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_ATTACHMENT_BYTES });
-    for (const item of picked) if (item.status === "tooLarge" || !item.file) showToast(`${item.name} 超过 32MB 上限`);
+    for (const item of picked) if (item.status === "tooLarge" || !item.file) showToast(t("storeSessions.pickedTooLarge", { name: item.name }));
     await Promise.all(picked.flatMap((item) => (item.status !== "tooLarge" && item.file ? [uploadPickedFile(item.file)] : [])));
   } catch (err) {
-    showToast(`选择文件失败：${errorText(err)}`);
+    showToast(t("storeSessions.pickFileFailed", { message: errorText(err) }));
   }
 }
 
@@ -1210,7 +1214,7 @@ export async function pickAndUploadImages() {
     const picked = await Picker.pickImages({ multiple: true, maxDimension: 2560 });
     await Promise.all(picked.map((item) => uploadPickedFile(item.file)));
   } catch (err) {
-    showToast(`选择图片失败：${errorText(err)}`);
+    showToast(t("storeSessions.pickImageFailed", { message: errorText(err) }));
   }
 }
 
@@ -1224,7 +1228,7 @@ export async function retryLastTurn() {
     await retryFailedTurns(host, teamId, threadId);
     await loadCurrentMessages();
   } catch (err) {
-    showToast(`重试失败：${errorText(err)}`);
+    showToast(t("storeSessions.retryFailed", { message: errorText(err) }));
   } finally {
     retryingTurn.set(false);
   }
@@ -1244,11 +1248,11 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
   const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
   if (!content) return false;
   if (pendingAttachments().some((a) => a.error)) {
-    showToast("有文件没传上去，重试或移除后再发送");
+    showToast(t("storeSessions.uploadFailedBeforeSend"));
     return false;
   }
   if (pendingAttachments().some((a) => a.uploading)) {
-    showToast("请等待附件上传完成");
+    showToast(t("storeSessions.waitUpload"));
     return false;
   }
   const host = hostConfig();
@@ -1337,7 +1341,7 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
     if (needsModel(err)) {
       modelNeededOpen.set(true);
     } else {
-      showToast(`发送失败：${errorText(err)}`);
+      showToast(t("storeOar.sendFailed", { message: errorText(err) }));
     }
     return false;
   } finally {
@@ -1355,7 +1359,7 @@ export async function sendQueuedChiefMessage(messageId: string): Promise<void> {
     await steerChiefMessage(host, teamId, threadId, messageId);
     scheduleBootstrapRefresh();
   } catch (err) {
-    showToast(`发送失败：${errorText(err)}`);
+    showToast(t("storeOar.sendFailed", { message: errorText(err) }));
     await refreshBootstrapQuiet();
   }
 }
@@ -1371,7 +1375,7 @@ export async function withdrawQueuedChiefMessage(messageId: string): Promise<voi
     await withdrawChiefMessage(host, teamId, threadId, messageId);
     scheduleBootstrapRefresh();
   } catch (err) {
-    showToast(`撤回失败：${errorText(err)}`);
+    showToast(t("storeOar.withdrawFailed", { message: errorText(err) }));
     await refreshBootstrapQuiet();
     await loadCurrentMessages();
   }

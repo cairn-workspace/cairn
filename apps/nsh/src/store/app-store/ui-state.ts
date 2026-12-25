@@ -1,10 +1,11 @@
 import { animateLayout } from "../../lib/animate-layout";
+import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, parseStructuredReleaseNotes, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -78,9 +79,9 @@ export function closeOnboarding(markDone = true) {
   }
   const update = appUpdateState();
   if (update.phase === "ready" && update.version) {
-    showToast(`${update.version} 已在后台准备好，重启后生效`, {
+    showToast(t("storeUi.updateReadyOnboarding", { version: update.version }), {
       tone: "ok",
-      action: { label: "立即重启", testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
+      action: { label: t("storeUi.restartNow"), testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
     });
   }
 }
@@ -184,6 +185,7 @@ const UPDATED_META_KEY = STORAGE_KEYS.UPDATED_META;
 export interface UpdatedReleaseMeta {
   version: string;
   notes: string | null;
+  notesZh?: string | null;
 }
 
 export const updatedTo = signal<string | null>(null);
@@ -229,7 +231,12 @@ async function readUpdatedMeta(): Promise<UpdatedReleaseMeta | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UpdatedReleaseMeta>;
     if (typeof parsed.version !== "string" || !parsed.version) return null;
-    return { version: parsed.version, notes: typeof parsed.notes === "string" ? parsed.notes : null };
+    const notesZh = nonEmptyNotes(parsed.notesZh);
+    return {
+      version: parsed.version,
+      notes: typeof parsed.notes === "string" ? parsed.notes : null,
+      ...(notesZh ? { notesZh } : {}),
+    };
   } catch {
     return null;
   }
@@ -249,10 +256,16 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
     const matched = meta && meta.version === version ? meta : { version, notes: null };
     updatedMeta.set(matched);
     updatedTo.set(version);
-    if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0) {
-      void fetchReleaseNotesForVersion(configuredUpdaterManifestUrls(), version).then((notes) => {
-        if (!notes || updatedTo() !== version) return;
-        const hydrated = { version, notes };
+    if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0 || !nonEmptyNotes(matched.notesZh)) {
+      void fetchReleaseNotesBundleForVersion(configuredUpdaterManifestUrls(), version).then((bundle) => {
+        if (!bundle || updatedTo() !== version) return;
+        const notes = bundle.notes ?? matched.notes ?? null;
+        const notesZh = nonEmptyNotes(bundle.notesZh) ?? nonEmptyNotes(matched.notesZh);
+        const hydrated: UpdatedReleaseMeta = {
+          version,
+          notes,
+          ...(notesZh ? { notesZh } : {}),
+        };
         saveUpdatedMeta(hydrated);
         updatedMeta.set(hydrated);
       });
@@ -307,7 +320,12 @@ const appUpdate = createAppUpdateController(
   (next) => {
     if (next.phase !== "failed") appUpdateManualFailure.set(false);
     if ((next.phase === "downloading" || next.phase === "ready") && next.version) {
-      saveUpdatedMeta({ version: next.version, notes: next.notes ?? null });
+      const notesZh = nonEmptyNotes(next.notesZh);
+      saveUpdatedMeta({
+        version: next.version,
+        notes: next.notes ?? null,
+        ...(notesZh ? { notesZh } : {}),
+      });
     }
     appUpdateState.set(next);
   },
@@ -344,9 +362,10 @@ export async function checkAppUpdate(manual: boolean) {
     if (manual) {
       if (before.phase === "downloading") {
         const pct = formatUpdatePercent(before.progress);
-        showToast(`正在下载 ${before.version ?? "新版本"}${pct ? `（${pct}）` : "…"}`);
+        const version = before.version ?? t("storeUi.newVersion");
+        showToast(pct ? t("storeUi.downloadingPct", { version, pct }) : t("storeUi.downloading", { version }));
       } else if (before.phase === "installing") {
-        showToast("正在重启并更新…");
+        showToast(t("storeUi.restarting"));
       }
     }
     return;
@@ -356,13 +375,13 @@ export async function checkAppUpdate(manual: boolean) {
   const state = appUpdateState();
   if (state.phase === "failed") {
     appUpdateManualFailure.set(true);
-    showToast("检查更新失败：" + state.error, { tone: "error" });
+    showToast(t("storeUi.checkUpdateFailed", { error: state.error ?? "" }), { tone: "error" });
   } else if (state.phase === "idle") {
-    showToast("已是最新版本");
+    showToast(t("storeUi.upToDate"));
   } else if (state.phase === "ready") {
-    showToast(`${state.version} 已经下载好，退出再打开就是新版本`, {
+    showToast(t("storeUi.downloadedReady", { version: state.version ?? "" }), {
       tone: "ok",
-      action: { label: "立即重启", testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
+      action: { label: t("storeUi.restartNow"), testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
     });
   }
 }
@@ -372,7 +391,7 @@ export async function relaunchIntoUpdate() {
   const state = appUpdateState();
   if (state.phase === "failed") {
     appUpdateManualFailure.set(true);
-    showToast("重启更新失败：" + state.error, { tone: "error" });
+    showToast(t("storeUi.relaunchUpdateFailed", { error: state.error ?? "" }), { tone: "error" });
   }
 }
 

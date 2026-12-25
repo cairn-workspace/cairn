@@ -1,5 +1,6 @@
 import { type SecretCardContent, secretCardOf } from "../../../../packages/shared/src/protocol/secret-request";
 import type { CairnMessage } from "../api/types";
+import { t } from "../i18n";
 
 export { type SecretCardContent, secretCardOf };
 
@@ -14,11 +15,11 @@ export function waitingSecret(messages: readonly CairnMessage[]): SecretCardCont
 }
 
 export function secretTitle(card: SecretCardContent): string {
-  return card.engine ? `${card.label} 密钥` : card.label;
+  return card.engine ? t("secretCard.titleWithEngine", { label: card.label }) : card.label;
 }
 
 export function secretReceipt(card: SecretCardContent): { text: string; detail: string; action: string } {
-  if (card.status === "declined") return { text: `没有提供 ${secretTitle(card)}`, detail: "", action: "现在填" };
-  if (card.check?.ok) return { text: `${card.label} 已接通`, detail: `${card.check.latencyMs} ms`, action: "更换" };
-  return { text: `${secretTitle(card)} 已保存`, detail: card.check ? "没能测试" : "", action: "更换" };
+  if (card.status === "declined") return { text: t("secretCard.declined", { title: secretTitle(card) }), detail: "", action: t("secretCard.fillNow") };
+  if (card.check?.ok) return { text: t("secretCard.ok", { label: card.label }), detail: `${card.check.latencyMs} ms`, action: t("secretCard.replace") };
+  return { text: t("secretCard.saved", { title: secretTitle(card) }), detail: card.check ? t("secretCard.untested") : "", action: t("secretCard.replace") };
 }

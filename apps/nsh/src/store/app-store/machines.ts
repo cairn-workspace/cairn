@@ -1,9 +1,9 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
 import { run as runProcess } from "process";
-import { t } from "../../i18n";
+import { getLocale, t } from "../../i18n";
 import { resolveLocalMachineId } from "../../lib/local-machine-id";
-import { phrase } from "../../lib/phrase";
+import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
@@ -14,10 +14,13 @@ import { updateTaskThreadSession } from "./task-threads";
 export const SERVER_HOST_ID = "server";
 const ACCOUNT_LOGIN_POLL_MS = 1_000;
 
+const joinToast = (...parts: readonly string[]) =>
+  getLocale().startsWith("zh") ? joinWords(...parts) : parts.join(" ");
+
 export function serverAccountHost(): CairnMachine | null {
   const accounts = serverAccounts();
   if (!accounts) return null;
-  return { id: SERVER_HOST_ID, name: "Cairn 服务器", kind: "server", online: true, capabilities: { accounts } };
+  return { id: SERVER_HOST_ID, name: t("storeMachines.cairnServer"), kind: "server", online: true, capabilities: { accounts } };
 }
 
 export async function loadServerAccounts() {
@@ -37,64 +40,64 @@ const refreshAccounts = async (hostId: string) => {
 };
 
 export async function switchMachineAccount(hostId: string, vendor: string, accountId: string, label?: string): Promise<boolean> {
-  return withHost("账号切换失败", async (host, teamId) => {
+  return withHost(t("storeMachines.switchFailed"), async (host, teamId) => {
     const { runningSessions } = await setActiveMachineAccount(host, teamId, hostId, vendor, accountId);
     const busy = (runningSessions ?? []).filter((s) => s.busy).length;
-    if (busy > 0) showToast(`正在运行的 ${busy} 个任务做完当前这一步后，会换到 ${label ?? "新账号"}`);
+    if (busy > 0) showToast(t("storeMachines.switchAfterStep", { busy, label: label ?? t("storeMachines.newAccount") }));
     await refreshAccounts(hostId);
   });
 }
 
 export async function removeMachine(machineId: string, name: string): Promise<boolean> {
-  return withHost("移除执行机失败", async (host) => {
+  return withHost(t("storeMachines.removeRunnerFailed"), async (host) => {
     await deleteMachine(host, machineId);
     bootstrapData.update((boot) =>
       boot ? { ...boot, machines: boot.machines.filter((m) => m.id !== machineId) } : boot,
     );
-    showToast(phrase`已移除 ${name}`);
+    showToast(joinToast(t("storeMachines.removedPrefix"), name));
     await sessionBridge.refreshBootstrapQuiet();
   });
 }
 
 export async function checkMachineRuntimeUpdates(machineId?: string, runtime?: string): Promise<boolean> {
-  return withHost("检查运行环境更新失败", async (host, teamId) => {
+  return withHost(t("storeMachines.checkUpdatesFailed"), async (host, teamId) => {
     await checkRuntimeUpdates(host, teamId, { machineId, runtime });
-    showToast("已开始检查运行环境更新");
+    showToast(t("storeMachines.checkingUpdates"));
     await sessionBridge.refreshBootstrapQuiet();
   });
 }
 
 export async function updateMachineRuntime(machineId: string, runtime: string): Promise<boolean> {
-  return withHost(`更新 ${runtime} 失败`, async (host, teamId) => {
+  return withHost(t("storeMachines.updateRuntimeFailed", { runtime }), async (host, teamId) => {
     await triggerRuntimeUpdate(host, teamId, runtime, machineId);
-    showToast(`已向执行机发送 ${runtime} 更新指令`);
+    showToast(t("storeMachines.updateRuntimeSent", { runtime }));
     await sessionBridge.refreshBootstrapQuiet();
   });
 }
 
 export async function updateAllMachineRuntimes(machineId: string, runtimes: readonly string[]): Promise<boolean> {
   if (runtimes.length === 0) return false;
-  return withHost("批量更新运行环境失败", async (host, teamId) => {
+  return withHost(t("storeMachines.updateAllFailed"), async (host, teamId) => {
     const results = await Promise.allSettled(
       runtimes.map((runtime) => triggerRuntimeUpdate(host, teamId, runtime, machineId)),
     );
     const ok = results.filter((r) => r.status === "fulfilled").length;
     const fail = results.length - ok;
     if (fail === 0) {
-      showToast(`已向执行机发送 ${ok} 个运行环境的更新指令`);
+      showToast(t("storeMachines.updateAllSent", { count: ok }));
     } else if (ok === 0) {
-      throw new Error(`${fail} 个运行环境更新指令发送失败`);
+      throw new Error(t("storeMachines.updateAllNone", { count: fail }));
     } else {
-      showToast(`已发送 ${ok} 个更新指令，${fail} 个失败`);
+      showToast(t("storeMachines.updateAllPartial", { ok, fail }));
     }
     await sessionBridge.refreshBootstrapQuiet();
   });
 }
 
 export async function dropMachineAccount(hostId: string, vendor: string, accountId: string, label: string) {
-  await withHost("移除账号失败", async (host, teamId) => {
+  await withHost(t("storeMachines.removeAccountFailed"), async (host, teamId) => {
     await deleteHostAccount(host, teamId, hostId, vendor, accountId);
-    showToast(phrase`已移除 ${label}`);
+    showToast(joinToast(t("storeMachines.removedPrefix"), label));
     await refreshAccounts(hostId);
   });
 }
@@ -107,9 +110,9 @@ export async function renameMachineAccount(
 ): Promise<boolean> {
   const clean = label.trim();
   if (!clean) return false;
-  return withHost("重命名失败", async (host, teamId) => {
+  return withHost(t("storeMachines.renameFailed"), async (host, teamId) => {
     await renameHostAccount(host, teamId, hostId, vendor, accountId, clean);
-    showToast(phrase`已重命名为 ${clean}`);
+    showToast(joinToast(t("storeMachines.renamedToPrefix"), clean));
     await refreshAccounts(hostId);
   });
 }
@@ -119,7 +122,7 @@ export async function reorderMachineAccounts(
   vendor: string,
   accountIds: readonly string[],
 ): Promise<boolean> {
-  return withHost("账号排序未保存", async (host, teamId) => {
+  return withHost(t("storeMachines.reorderAccountsFailed"), async (host, teamId) => {
     await reorderHostAccounts(host, teamId, hostId, vendor, accountIds);
     await refreshAccounts(hostId);
   });
@@ -140,11 +143,11 @@ export async function switchTaskSessionAccount(
     if (currentTodo()?.oarSessionId === sessionId) currentOarSession.set(res.session);
     updateTaskThreadSession(sessionId, res.session);
     const target = label?.trim() || accountId;
-    showToast(res.restarted ? `已切换到 ${target}，正在原工作区继续任务` : `已切换到 ${target}`);
+    showToast(res.restarted ? t("storeMachines.switchedResuming", { target }) : t("storeMachines.switched", { target }));
     void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
-    showToast(`切换账号失败：${errorText(err)}`);
+    showToast(t("storeMachines.switchSessionFailed", { message: errorText(err) }));
     return false;
   } finally {
     switchingSessionAccount.set(null);
@@ -356,7 +359,7 @@ export async function sendAccountLoginCode(code: string) {
   const login = accountLogin();
   if (!login?.loginId || login.checkingCode) return;
   accountLogin.set({ ...login, checkingCode: true });
-  const sent = await withHost("提交代码失败", (host, teamId) =>
+  const sent = await withHost(t("storeMachines.submitCodeFailed"), (host, teamId) =>
     submitAccountLoginCode(host, teamId, login.hostId, login.loginId!, code),
   );
   const current = accountLogin();
@@ -367,7 +370,7 @@ export async function stopAccountLogin() {
   const login = accountLogin();
   accountLogin.set(null);
   if (!login?.loginId || login.status.state === "failed" || login.status.state === "completed") return;
-  await withHost("取消登录失败", (host, teamId) => cancelAccountLogin(host, teamId, login.hostId, login.loginId!));
+  await withHost(t("storeMachines.cancelLoginFailed"), (host, teamId) => cancelAccountLogin(host, teamId, login.hostId, login.loginId!));
 }
 
 export function openTrayPopover(
@@ -416,7 +419,7 @@ export async function toggleMachineAcceptDispatch(machineId: string) {
     patchList({ ...saved, acceptsAutoDispatch: saved.acceptsAutoDispatch ?? next });
   } catch {
     patchList({ acceptsAutoDispatch: prev });
-    showToast("切换接单状态失败");
+    showToast(t("storeMachines.toggleDispatchFailed"));
   } finally {
     togglingMachineDispatch.set(false);
   }
@@ -448,7 +451,7 @@ export async function openMachineEnrollmentFromDeepLink(enrollId: string): Promi
   await refreshPendingMachineEnrollments();
   if (!pendingMachineEnrollments().some((entry) => entry.enrollId === enrollId)) {
     prioritizedEnrollmentId.set(null);
-    showToast("这个加入请求已过期，请在那台电脑上重新发起");
+    showToast(t("storeMachines.enrollmentExpired"));
   }
 }
 
@@ -485,7 +488,7 @@ export async function approveMachineEnrollment(enrollId: string): Promise<boolea
     await confirmMachineEnrollment(host, { enrollId });
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("已允许加入");
+    showToast(t("storeMachines.enrollmentApproved"));
     void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
@@ -508,7 +511,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
     await rejectMachineEnrollment(host, teamId, enrollId);
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("已拒绝加入");
+    showToast(t("storeMachines.enrollmentDenied"));
     return true;
   } catch (err) {
     const msg = errorText(err);

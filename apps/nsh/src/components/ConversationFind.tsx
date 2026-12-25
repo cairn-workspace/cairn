@@ -5,6 +5,7 @@ import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 
 const open = signal(false);
@@ -109,7 +110,7 @@ export function FindableText(props: { findKey?: string; markdown?: string; plain
           onContextMenuSelect={props.onContextMenuSelect}
           searchMatches={own()}
           currentSearchMatch={at()}
-          styles={matchStyles()}
+          styles={buildReplyMarkdownStyles(token("border"), matchStyles())}
           class={props.class}
         />
       </If>

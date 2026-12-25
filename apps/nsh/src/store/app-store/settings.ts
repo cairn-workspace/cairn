@@ -1,4 +1,5 @@
 import { deviceZone } from "../../lib/automation-cadence";
+import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl } from "nsh";
 import { Window } from "nsh/desktop";
@@ -73,7 +74,7 @@ export async function saveMemoryEdit(
     await loadMemories();
     return true;
   } catch (err) {
-    showToast(`保存失败：${errorText(err)}`);
+    showToast(t("storeModels.saveFailed", { message: errorText(err) }));
     return false;
   }
 }
@@ -87,7 +88,7 @@ export async function removeMemory(memoryId: string): Promise<boolean> {
     await loadMemories();
     return true;
   } catch (err) {
-    showToast(`删除失败：${errorText(err)}`);
+    showToast(t("storeSettings.deleteFailed", { message: errorText(err) }));
     return false;
   }
 }
@@ -230,7 +231,7 @@ export interface AutomationDraft {
 }
 
 export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
-  const saved = await withHost("保存自动化失败", async (host, teamId) => {
+  const saved = await withHost(t("storeSettings.saveAutomationFailed"), async (host, teamId) => {
     const base = {
       ...(draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
@@ -241,7 +242,7 @@ export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
     const thread = draft.projectId
       ? await ensureProjectChannel(host, teamId, draft.projectId).then((ch) => ch.threadId ?? ch.id)
       : bootstrapData()?.coordinatorChief?.threadId;
-    if (!thread) throw new Error("没有找到要运行的对话");
+    if (!thread) throw new Error(t("storeSettings.threadNotFound"));
     return draft.id
       ? updateSchedule(host, draft.id, { ...base, chiefThreadId: thread })
       : createSchedule(host, { ...base, chiefThreadId: thread });
@@ -253,17 +254,17 @@ export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
 export async function toggleAutomation(id: string, enabled: boolean) {
   const prior = schedules();
   schedules.set(prior.map((s) => (s.id === id ? { ...s, enabled } : s)));
-  if (!(await withHost(enabled ? "启用失败" : "停用失败", (host) => setScheduleEnabled(host, id, enabled)))) schedules.set(prior);
+  if (!(await withHost(enabled ? t("storeSettings.enableFailed") : t("storeSettings.disableFailed"), (host) => setScheduleEnabled(host, id, enabled)))) schedules.set(prior);
   else await loadSchedules();
 }
 
 export async function removeAutomation(id: string) {
-  if (await withHost("删除失败", (host) => deleteSchedule(host, id))) await loadSchedules();
+  if (await withHost(t("storeSettings.delete"), (host) => deleteSchedule(host, id))) await loadSchedules();
 }
 
 export async function runAutomation(id: string) {
-  if (await withHost("运行失败", (host) => runSchedule(host, id))) {
-    showToast("已开始运行");
+  if (await withHost(t("storeSettings.runFailed"), (host) => runSchedule(host, id))) {
+    showToast(t("storeSettings.runStarted"));
     await loadSchedules();
   }
 }
@@ -271,7 +272,7 @@ export async function runAutomation(id: string) {
 export async function addApp(app: ConnectAppInput) {
   if (connectingAppId()) return;
   connectingAppId.set(app.id);
-  await withHost(`连接 ${app.name} 失败`, async (host, teamId) => {
+  await withHost(t("storeSettings.connectAppFailed", { name: app.name }), async (host, teamId) => {
     const result = await connectApp(host, teamId, app);
     if (result.status === "needs-composio-key") {
       composioKeyFor.set(app);
@@ -299,93 +300,93 @@ async function waitForGithub(host: HostConfig, teamId: string, attemptId: string
     const { status } = await pollGithubDevice(host, teamId, attemptId);
     if (status === "pending") continue;
     githubCode.set(null);
-    if (status !== "complete") throw new Error("GitHub 没有完成授权");
+    if (status !== "complete") throw new Error(t("storeSettings.githubAuthIncomplete"));
     await Promise.all([loadSettingsSection("apps", { force: true }), sessionBridge.refreshBootstrapQuiet()]);
   }
 }
 
 export async function submitComposioKey(key: string): Promise<boolean> {
   const app = composioKeyFor();
-  if (!app || !(await withHost("密钥没有通过验证", (host, teamId) => saveComposioKey(host, teamId, key.trim())))) return false;
+  if (!app || !(await withHost(t("storeSettings.keyInvalid"), (host, teamId) => saveComposioKey(host, teamId, key.trim())))) return false;
   composioKeyFor.set(null);
   void addApp(app);
   return true;
 }
 
 export async function loginApp(connectorId: string) {
-  await withHost("打开登录页失败", async (host, teamId) => openUrl(await reconnectApp(host, teamId, connectorId)));
+  await withHost(t("storeSettings.openLoginFailed"), async (host, teamId) => openUrl(await reconnectApp(host, teamId, connectorId)));
 }
 
 export async function removeApp(connectorId: string) {
-  if (await withHost("移除失败", (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
+  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
 }
 
 export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<boolean> {
-  const ok = await withHost(`接入 ${input.label} 失败`, (host, teamId) =>
+  const ok = await withHost(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
     createStdioMcpConnector(host, teamId, input),
   );
   if (ok) {
-    showToast(`已接入 ${input.label}`);
+    showToast(t("storeSettings.connectedMcp", { label: input.label }));
     await loadSettingsSection("apps", { force: true });
   }
   return ok;
 }
 
 export async function toggleSkill(skillId: string, enabled: boolean) {
-  if (await withHost("保存失败", (host, teamId) => setSkillEnabled(host, teamId, skillId, enabled))) await sessionBridge.refreshBootstrapQuiet();
+  if (await withHost(t("storeSettings.saveFailedShort"), (host, teamId) => setSkillEnabled(host, teamId, skillId, enabled))) await sessionBridge.refreshBootstrapQuiet();
 }
 
 export async function removeSkill(skillId: string) {
-  if (await withHost("移除失败", (host, teamId) => deleteSkill(host, teamId, skillId))) await sessionBridge.refreshBootstrapQuiet();
+  if (await withHost(t("storeSettings.removeFailed"), (host, teamId) => deleteSkill(host, teamId, skillId))) await sessionBridge.refreshBootstrapQuiet();
 }
 
 export async function addSkill(source: { url: string } | { localPath: string }): Promise<boolean> {
-  const added = await withHost("导入失败", (host, teamId) => importSkill(host, teamId, source));
+  const added = await withHost(t("storeSettings.importFailed"), (host, teamId) => importSkill(host, teamId, source));
   if (added) await sessionBridge.refreshBootstrapQuiet();
   return added;
 }
 
 export async function readSkill(skillId: string): Promise<string | null> {
   let text: string | null = null;
-  await withHost("读取失败", async (host, teamId) => {
+  await withHost(t("storeSettings.readFailed"), async (host, teamId) => {
     text = await fetchSkillText(host, teamId, skillId);
   });
   return text;
 }
 
 export async function addSecret(input: SecretInput): Promise<boolean> {
-  const saved = await withHost("保存密钥失败", (host, teamId) => createSecret(host, teamId, input));
+  const saved = await withHost(t("storeSettings.saveSecretFailed"), (host, teamId) => createSecret(host, teamId, input));
   if (saved) await loadSettingsSection("secrets", { force: true });
   return saved;
 }
 
 export function changeSecretValue(id: string, value: string): Promise<boolean> {
-  return withHost("保存密钥失败", (host, teamId) => updateSecretValue(host, teamId, id, value));
+  return withHost(t("storeSettings.saveSecretFailed"), (host, teamId) => updateSecretValue(host, teamId, id, value));
 }
 
 export async function removeSecret(id: string) {
-  if (await withHost("删除密钥失败", (host, teamId) => deleteSecret(host, teamId, id))) await loadSettingsSection("secrets", { force: true });
+  if (await withHost(t("storeSettings.deleteSecretFailed"), (host, teamId) => deleteSecret(host, teamId, id))) await loadSettingsSection("secrets", { force: true });
 }
 
 export async function createPairingCode() {
-  await withHost("生成配对码失败", async (host) => pairingCode.set(await issuePairingCode(host)));
+  await withHost(t("storeSettings.pairingCodeFailed"), async (host) => pairingCode.set(await issuePairingCode(host)));
 }
 
 export async function removeDevice(ids: readonly string[]) {
-  await withHost("移除设备失败", (host) => Promise.all(ids.map((id) => revokeDevice(host, id))));
+  await withHost(t("storeSettings.removeDeviceFailed"), (host) => Promise.all(ids.map((id) => revokeDevice(host, id))));
   await loadSettingsSection("remote", { force: true });
 }
 
 export async function addSlack(input: { appToken: string; botToken: string }): Promise<boolean> {
-  const saved = await withHost("连接 Slack 失败", (host, teamId) => connectSlack(host, teamId, input));
+  const saved = await withHost(t("storeSettings.connectSlackFailed"), (host, teamId) => connectSlack(host, teamId, input));
   if (saved) await loadSettingsSection("im", { force: true });
   return saved;
 }
 
 export async function openWechatLogin() {
-  await withHost("读取微信二维码失败", async (host, teamId) => {
+  await withHost(t("storeSettings.wechatQrFailed"), async (host, teamId) => {
     const started = await startWechatLogin(host, teamId);
-    if (!started.qr) throw new Error("微信没有返回二维码");
+    if (!started.qr) throw new Error(t("storeSettings.wechatNoQr"));
     wechatLogin.set({ loginId: started.loginId, qr: started.qr, expired: false });
     await waitForWechat(host, teamId, started.loginId);
   });
@@ -407,26 +408,26 @@ async function waitForWechat(host: HostConfig, teamId: string, loginId: string) 
 }
 
 export async function removeIm(id: string) {
-  if (await withHost("断开失败", (host, teamId) => deleteImConnection(host, teamId, id))) await loadSettingsSection("im", { force: true });
+  if (await withHost(t("storeSettings.disconnectFailed"), (host, teamId) => deleteImConnection(host, teamId, id))) await loadSettingsSection("im", { force: true });
 }
 
 export async function retryIm(id: string) {
-  if (await withHost("重新连接失败", (host, teamId) => reconnectIm(host, teamId, id))) await loadSettingsSection("im", { force: true });
+  if (await withHost(t("storeSettings.reconnectFailed"), (host, teamId) => reconnectIm(host, teamId, id))) await loadSettingsSection("im", { force: true });
 }
 
 export async function answerImRequest(id: string, decision: "approve" | "reject") {
-  if (await withHost("处理请求失败", (host, teamId) => decideImRequest(host, teamId, id, decision))) await loadSettingsSection("im", { force: true });
+  if (await withHost(t("storeSettings.handleRequestFailed"), (host, teamId) => decideImRequest(host, teamId, id, decision))) await loadSettingsSection("im", { force: true });
 }
 
 export async function openGlobalInstructions() {
-  await withHost("读取全局指令失败", async (host, teamId) => {
+  await withHost(t("storeSettings.readGlobalFailed"), async (host, teamId) => {
     const found = await fetchGlobalInstructions(host, teamId);
     globalInstructions.set({ text: found.content ?? "", conflicts: found.conflicts?.length ?? 0 });
   });
 }
 
 export function storeGlobalInstructions(text: string): Promise<boolean> {
-  return withHost("保存全局指令失败", (host, teamId) => saveGlobalInstructions(host, teamId, text));
+  return withHost(t("storeSettings.saveGlobalFailed"), (host, teamId) => saveGlobalInstructions(host, teamId, text));
 }
 
 export function bumpArtifactRequest() {

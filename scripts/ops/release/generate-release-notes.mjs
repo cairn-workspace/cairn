@@ -1,8 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+const NSH_MANIFEST_CONTEXT = Buffer.from('nsh-updater-manifest\0', 'utf8');
+const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
 const CHANNEL_CONFIG = {
   canary: {
@@ -34,8 +39,12 @@ function parseArgs(argv) {
     repo: process.env.GITHUB_REPOSITORY || 'cairn-workspace/cairn',
     prsJson: '',
     out: '',
+    outZh: '',
     summaryOut: '',
     inAppOut: '',
+    patchManifest: [],
+    notesZhFile: '',
+    keyFile: '',
     noAi: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -53,8 +62,12 @@ function parseArgs(argv) {
     else if (k === '--repo') args.repo = v;
     else if (k === '--prs-json') args.prsJson = v;
     else if (k === '--out') args.out = v;
+    else if (k === '--out-zh') args.outZh = v;
     else if (k === '--summary-out') args.summaryOut = v;
     else if (k === '--in-app-out') args.inAppOut = v;
+    else if (k === '--patch-manifest') args.patchManifest.push(v);
+    else if (k === '--notes-zh-file') args.notesZhFile = v;
+    else if (k === '--key') args.keyFile = v;
     else continue;
     i++;
   }
@@ -169,8 +182,47 @@ export function renderFallbackNotes({ channel, version, sha, repo, prs }) {
     parts.push('', `Full history: https://github.com/${repo}/commits/${sha || 'main'}`);
   }
 
+  const markdown = `${parts.join('\n').trim()}\n`;
   const summary = `Cairn ${cfg.label} ${version}: ${userTotal} user-facing update(s), ${g.internal.length} internal change(s).`;
-  return { markdown: `${parts.join('\n').trim()}\n`, summary };
+  return { markdown, notes: markdown, notesZh: null, summary };
+}
+
+function hasValidSections(text) {
+  return typeof text === 'string' && (text.includes("## What's New") || text.includes('### '));
+}
+
+export function parseBilingualAiContent(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    throw new Error('AI release notes response is empty');
+  }
+  const unfenced = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (unfenced.startsWith('{')) {
+    let parsed;
+    try {
+      parsed = JSON.parse(unfenced);
+    } catch (err) {
+      throw new Error(`AI release notes JSON parse failed: ${err.message}`);
+    }
+    const en = typeof parsed?.notes === 'string' ? parsed.notes.trim() : '';
+    const zh = typeof parsed?.notesZh === 'string' ? parsed.notesZh.trim() : '';
+    if (!hasValidSections(en)) {
+      throw new Error('AI release notes JSON missing required English release sections');
+    }
+    return {
+      notes: en,
+      notesZh: hasValidSections(zh) ? zh : null,
+    };
+  }
+
+  if (!hasValidSections(trimmed)) {
+    throw new Error('AI release notes response missing required release sections');
+  }
+  return { notes: trimmed, notesZh: null };
 }
 
 export async function generateWithAi({
@@ -191,11 +243,14 @@ export async function generateWithAi({
   const endpoint = process.env.RELEASE_NOTES_AI_URL || 'https://api.openai.com/v1/chat/completions';
   const modelId = model || process.env.RELEASE_NOTES_AI_MODEL || 'gpt-4.1-mini';
   const systemPrompt = [
-    'You write Raycast-style English GitHub Release Notes for Cairn, a native desktop workspace for coding agents.',
-    'Rules:',
+    'You write Raycast-style bilingual Release Notes (English and Simplified Chinese) for Cairn, a native desktop workspace for coding agents.',
+    'Return strictly a JSON object with two string fields: {"notes": "<English Markdown>", "notesZh": "<Simplified Chinese Markdown>"}.',
+    'Rules for both "notes" and "notesZh":',
     '- Be concrete, concise, and user-value oriented. Never invent features not present in the PR list.',
     '- Keep PR numbers like (#6581) on each bullet.',
-    "- Structure clearly with ## What's New (### Highlights if stable/preview, ### New, ### Improved, ### Fixed).",
+    "- Structure clearly with ## What's New and identical Raycast-style section headings (### Highlights if stable/preview, ### New, ### Improved, ### Fixed).",
+    '- In "notes": write 100% pure English with zero Chinese characters.',
+    '- In "notesZh": write natural, idiomatic Simplified Chinese bullets while keeping section headings (### New, ### Improved, ### Fixed) and technical identifiers accurate.',
     '- Omit empty sections. Do NOT list internal chore/ci/test/refactor PRs (the caller appends them collapsed).',
     channel === 'canary'
       ? '- Canary channel: keep it tight and scannable (rolling delta, 1 short sentence per bullet).'
@@ -222,7 +277,7 @@ export async function generateWithAi({
     body: JSON.stringify({
       model: modelId,
       temperature: 0.2,
-      max_tokens: 1400,
+      max_tokens: 2400,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userPrompt },
@@ -233,10 +288,8 @@ export async function generateWithAi({
     throw new Error(`AI release notes API returned HTTP ${res.status}`);
   }
   const data = await res.json();
-  const content = data?.choices?.[0]?.message?.content?.trim();
-  if (!content?.includes("## What's New") && !content?.includes('### ')) {
-    throw new Error('AI release notes response missing required release sections');
-  }
+  const rawContent = data?.choices?.[0]?.message?.content?.trim();
+  const parsed = parseBilingualAiContent(rawContent);
 
   const header = [
     `# Cairn ${cfg.label} ${version}`,
@@ -254,8 +307,10 @@ export async function generateWithAi({
     .join('\n')
     .trim();
 
+  const markdown = `${header}${parsed.notes}\n\n${tail}\n`;
+  const notesZh = parsed.notesZh ? `${header}${extractInAppNotes(parsed.notesZh)}\n` : null;
   const summary = `Cairn ${cfg.label} ${version}: ${userPrs.length} user-facing update(s), ${g.internal.length} internal change(s).`;
-  return { markdown: `${header}${content}\n\n${tail}\n`, summary };
+  return { markdown, notes: markdown, notesZh, summary };
 }
 
 function loadPrsFromGitHub({ repo, limit = 25 }) {
@@ -291,6 +346,84 @@ export function extractInAppNotes(markdown) {
     .trim();
 }
 
+function decodeBase64Key32(raw, label) {
+  const buf = Buffer.from(String(raw || '').trim(), 'base64');
+  if (buf.length !== 32) {
+    throw new Error(`${label}: expected 32 bytes of base64, got ${buf.length}`);
+  }
+  return buf;
+}
+
+export function signNshUpdaterManifest(secretKeyBase64, manifestBytes) {
+  const seed = decodeBase64Key32(secretKeyBase64, 'secret key');
+  const privKey = crypto.createPrivateKey({
+    key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
+    format: 'der',
+    type: 'pkcs8',
+  });
+  const payload = Buffer.isBuffer(manifestBytes)
+    ? manifestBytes
+    : Buffer.from(String(manifestBytes), 'utf8');
+  const framed = Buffer.concat([NSH_MANIFEST_CONTEXT, payload]);
+  return crypto.sign(null, framed, privKey).toString('base64');
+}
+
+export function verifyNshUpdaterManifest(publicKeyBase64, manifestBytes, signatureBase64) {
+  const pubBytes = decodeBase64Key32(publicKeyBase64, 'publicKey');
+  const pubKey = crypto.createPublicKey({
+    key: Buffer.concat([ED25519_SPKI_PREFIX, pubBytes]),
+    format: 'der',
+    type: 'spki',
+  });
+  const payload = Buffer.isBuffer(manifestBytes)
+    ? manifestBytes
+    : Buffer.from(String(manifestBytes), 'utf8');
+  const sigBytes = Buffer.from(String(signatureBase64 || '').trim(), 'base64');
+  const framed = Buffer.concat([NSH_MANIFEST_CONTEXT, payload]);
+  return crypto.verify(null, framed, pubKey, sigBytes);
+}
+
+export function patchManifestNotesZh({ manifestPath, notesZhPath, notesZh, keyPath, secretKey }) {
+  const resolvedManifest = path.resolve(manifestPath);
+  if (!fs.existsSync(resolvedManifest)) {
+    throw new Error(`Manifest file not found: ${resolvedManifest}`);
+  }
+  let zhText = typeof notesZh === 'string' ? notesZh.trim() : '';
+  if (!zhText && notesZhPath && fs.existsSync(path.resolve(notesZhPath))) {
+    zhText = fs.readFileSync(path.resolve(notesZhPath), 'utf8').trim();
+  }
+  if (!zhText) {
+    return { updated: false, manifestPath: resolvedManifest };
+  }
+
+  const existing = JSON.parse(fs.readFileSync(resolvedManifest, 'utf8'));
+  const ordered = {};
+  let inserted = false;
+  for (const [k, v] of Object.entries(existing)) {
+    if (k === 'notesZh') continue;
+    ordered[k] = v;
+    if (k === 'notes') {
+      ordered.notesZh = `${zhText}\n`;
+      inserted = true;
+    }
+  }
+  if (!inserted) {
+    ordered.notesZh = `${zhText}\n`;
+  }
+
+  const nextBytes = Buffer.from(`${JSON.stringify(ordered, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(resolvedManifest, nextBytes);
+
+  const resolvedKey =
+    secretKey || (keyPath ? fs.readFileSync(path.resolve(keyPath), 'utf8').trim() : '');
+  const sigPath = `${resolvedManifest}.sig`;
+  if (resolvedKey) {
+    const sig = signNshUpdaterManifest(resolvedKey, nextBytes);
+    fs.writeFileSync(sigPath, `${sig}\n`);
+  }
+  return { updated: true, manifestPath: resolvedManifest, sigPath };
+}
+
 export async function generateReleaseNotes(options) {
   const { channel, version, sha, repo, prs = [], noAi = false, fetchImpl = fetch, token } = options;
   const aiToken = noAi ? '' : (token ?? process.env.RELEASE_NOTES_API_KEY ?? '');
@@ -306,7 +439,12 @@ export async function generateReleaseNotes(options) {
         token: aiToken,
       });
       if (aiResult) {
-        return { ...aiResult, inApp: extractInAppNotes(aiResult.markdown), mode: 'ai' };
+        return {
+          ...aiResult,
+          inApp: extractInAppNotes(aiResult.markdown),
+          inAppZh: aiResult.notesZh ? extractInAppNotes(aiResult.notesZh) : null,
+          mode: 'ai',
+        };
       }
     } catch (err) {
       console.warn(
@@ -315,11 +453,30 @@ export async function generateReleaseNotes(options) {
     }
   }
   const fallback = renderFallbackNotes({ channel, version, sha, repo, prs });
-  return { ...fallback, inApp: extractInAppNotes(fallback.markdown), mode: 'fallback' };
+  return {
+    ...fallback,
+    inApp: extractInAppNotes(fallback.markdown),
+    inAppZh: null,
+    mode: 'fallback',
+  };
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (args.patchManifest.length > 0) {
+    for (const target of args.patchManifest) {
+      const res = patchManifestNotesZh({
+        manifestPath: target,
+        notesZhPath: args.notesZhFile,
+        keyPath: args.keyFile,
+      });
+      console.error(
+        `[generate-release-notes] patch-manifest=${res.manifestPath} updated=${res.updated}`,
+      );
+    }
+    return;
+  }
+
   const prs = args.prsJson
     ? JSON.parse(fs.readFileSync(path.resolve(args.prsJson), 'utf8'))
     : loadPrsFromGitHub({ repo: args.repo });
@@ -330,6 +487,10 @@ async function main() {
   } else {
     process.stdout.write(result.markdown);
   }
+  if (args.outZh && result.notesZh) {
+    fs.mkdirSync(path.dirname(path.resolve(args.outZh)), { recursive: true });
+    fs.writeFileSync(path.resolve(args.outZh), result.notesZh);
+  }
   if (args.summaryOut) {
     fs.mkdirSync(path.dirname(path.resolve(args.summaryOut)), { recursive: true });
     fs.writeFileSync(path.resolve(args.summaryOut), `${result.summary}\n`);
@@ -339,7 +500,7 @@ async function main() {
     fs.writeFileSync(path.resolve(args.inAppOut), `${result.inApp}\n`);
   }
   console.error(
-    `[generate-release-notes] channel=${args.channel} mode=${result.mode} prs=${prs.length}`,
+    `[generate-release-notes] channel=${args.channel} mode=${result.mode} prs=${prs.length} notesZh=${Boolean(result.notesZh)}`,
   );
 }
 
