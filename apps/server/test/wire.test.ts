@@ -314,6 +314,7 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/machines/{machineId}/align',
   'GET /api/release/desktop',
   'POST /api/oar/sessions/{id}/approvals/{requestId}',
+  'GET /api/diagnostics/errors',
 ];
 
 const CORE_ROUTES = [

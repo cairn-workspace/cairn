@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import type { Db } from './db/client.js';
 import type { ClerkVerifier } from './lib/clerk-auth.js';
 import type { AccessVerifier } from './lib/cloudflare-access.js';
+import type { ErrorDiagnosticsRing } from './lib/error-diagnostics.js';
 import type { FetchLike } from './lib/github.js';
 import type { OwnerChannel } from './lib/owner-channel.js';
 import type { TailscaleBinaryProbe } from './lib/remote-routes.js';
@@ -137,4 +138,5 @@ export interface AppContext {
   mcpOAuthState: McpOAuthState;
   mcpGithubApp?: GithubAppRegistration;
   logger?: Logger;
+  diagnostics?: ErrorDiagnosticsRing;
 }

@@ -4,10 +4,13 @@ import { compress } from 'hono/compress';
 import { HTTPException } from 'hono/http-exception';
 import type { Logger } from 'pino';
 import type { AppContext } from './context.js';
+import { createErrorDiagnosticsRing, type ErrorDiagnosticsRing } from './lib/error-diagnostics.js';
 import { HttpError } from './lib/errors.js';
+import { diagnosticsOfLogger } from './lib/logger.js';
 import { limitApiRequestBody } from './lib/request-body-limit.js';
 import { runWithLocale } from './lib/request-locale.js';
 import { registerTokenAuth } from './lib/token-auth.js';
+import { createDiagnosticsRoutes, DIAGNOSTICS_ERRORS_PATH } from './routes/diagnostics.js';
 import { createRoutes } from './routes/index.js';
 import { createMachineRoutes, registerMachineAuth } from './routes/machine.js';
 import { createPreviewRoutes } from './routes/preview.js';
@@ -23,9 +26,14 @@ import {
 import { NotFoundError } from './services/tasks/builds.js';
 import { PhaseTransitionError } from './services/tasks/phase.js';
 
-export function createApiRoutes(ctx: AppContext) {
+export function createApiRoutes(ctx: AppContext, diagnostics?: ErrorDiagnosticsRing) {
+  const ring =
+    diagnostics ??
+    ctx.diagnostics ??
+    createErrorDiagnosticsRing({ secrets: ctx.authToken ? [ctx.authToken] : [] });
   return new Hono()
     .route('/', createRoutes(ctx))
+    .route('/', createDiagnosticsRoutes(ring))
     .route('/', createMachineRoutes(ctx))
     .route('/', createRemoteRoutes(ctx));
 }
@@ -33,6 +41,10 @@ export function createApiRoutes(ctx: AppContext) {
 export type AppType = ReturnType<typeof createApiRoutes>;
 
 export function createApp(ctx: AppContext, logger?: Logger) {
+  const diagnostics =
+    ctx.diagnostics ??
+    diagnosticsOfLogger(logger) ??
+    createErrorDiagnosticsRing({ secrets: ctx.authToken ? [ctx.authToken] : [] });
   const app = new Hono();
   registerTokenAuth(app, ctx.authToken, {
     ownerChannel: ctx.ownerChannel,
@@ -72,12 +84,25 @@ export function createApp(ctx: AppContext, logger?: Logger) {
   const deviceStreams = deviceStreamsOf(ctx.db);
   app.use('/api/*', async (c, next) => {
     c.set('deviceStreams', deviceStreams);
-    await runWithLocale(ctx.user.locale ?? 'zh', next);
+    const startedAt = Date.now();
+    try {
+      await runWithLocale(ctx.user.locale ?? 'zh', next);
+    } finally {
+      if (c.req.path !== DIAGNOSTICS_ERRORS_PATH) {
+        diagnostics.recordBreadcrumb({
+          category: 'http',
+          method: c.req.method,
+          path: c.req.path,
+          status: c.res.status,
+          durationMs: Date.now() - startedAt,
+        });
+      }
+    }
   });
   app.use('/api/*', compress());
   registerMachineAuth(app, ctx);
   app.use('/api/*', limitApiRequestBody);
-  app.route('/', createApiRoutes(ctx));
+  app.route('/', createApiRoutes(ctx, diagnostics));
   app.route('/', createRunnerInstallRoutes(ctx));
   app.route('/', createPreviewRoutes(ctx));
 
@@ -102,8 +127,17 @@ export function createApp(ctx: AppContext, logger?: Logger) {
     if (err instanceof PhaseTransitionError) {
       return c.json({ error: err.message }, 409);
     }
-    logger?.error({ err }, 'unhandled error');
-    return c.json({ error: 'Internal server error' }, 500);
+    const recorded = diagnostics.recordError({
+      source: 'http',
+      level: 'error',
+      method: c.req.method,
+      path: c.req.path,
+      status: 500,
+      message: err instanceof Error ? err.message : String(err),
+      ...(err instanceof Error && err.stack !== undefined ? { stack: err.stack } : {}),
+    });
+    logger?.error({ err, errorId: recorded.id }, 'unhandled error');
+    return c.json({ error: 'Internal server error', errorId: recorded.id }, 500);
   });
   return app;
 }
