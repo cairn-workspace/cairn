@@ -22,6 +22,7 @@ export const COMPACTION_RETENTION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     compaction: {
       turns: [
@@ -116,6 +117,7 @@ export const COMPACTION_RETENTION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     compaction: {
       turns: [
@@ -209,6 +211,7 @@ export const COMPACTION_RETENTION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     compaction: {
       turns: [
@@ -300,6 +303,7 @@ export const COMPACTION_RETENTION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     compaction: {
       turns: [
@@ -390,6 +394,7 @@ export const COMPACTION_RETENTION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     compaction: {
       turns: [
@@ -479,6 +484,7 @@ export const COMPACTION_RETENTION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     compaction: {
       turns: [
