@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { colorSchemeTheme } from "./src/lib/color-schemes";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {
   teamId: "team-demo",
@@ -16,7 +17,7 @@ test("windows sign-in form defaults device name to Cairn Windows", async () => {
     platform: "windows",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: { os: { homedir: () => "/nobody" } },
     network: {
       "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } },
@@ -32,8 +33,8 @@ test("windows sidebar toggle sits at the left edge without macOS traffic-light p
     width: 1280,
     height: 820,
     storage: {
-      "cairn.nsh.onboarding.done": "1",
-      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }),
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }),
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
@@ -51,3 +52,36 @@ test("windows theme sets Microsoft YaHei UI as a single font-sans family while m
   expect(colorSchemeTheme("ocean", "windows").cssVars.theme?.["font-sans"]).toBe("Microsoft YaHei UI");
   expect(colorSchemeTheme("graphite", "macos").cssVars.theme?.["font-sans"]).toBeUndefined();
 });
+
+for (const [os, zoom, help] of [
+  ["windows", "Ctrl++ / Ctrl+− / Ctrl+0", "Ctrl+/"],
+  ["macos", "⌘+ / ⌘− / ⌘0", "⌘/"],
+] as const) {
+  test(`shortcuts written in a sentence use the names of the keys on ${os}`, async () => {
+    const app = await open("./App.tsx", {
+      platform: os,
+      width: 1280,
+      height: 820,
+      storage: {
+        [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+        [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }),
+      },
+      network: {
+        "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+        "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+        "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      },
+    });
+    await app.waitFor("sidebar-collapse-btn");
+    await app.keyboard.press("mod+/");
+    await app.waitFor("shortcuts-sheet-close");
+    expect(app.shows(`按 ${help} 随时打开`)).toBe(true);
+    await app.press("shortcuts-sheet-close");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("settings-nav-general");
+    await app.press("settings-nav-general");
+    await app.waitFor("open-shortcuts-btn");
+    expect(app.shows(zoom)).toBe(true);
+    expect(app.shows(help)).toBe(true);
+  });
+}

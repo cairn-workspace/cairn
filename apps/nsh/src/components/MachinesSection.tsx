@@ -1,3 +1,4 @@
+import { openCairnDocs } from "../lib/docs-links";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import browserMcpIcon from "../../assets/browser-mcp.svg";
@@ -15,6 +16,7 @@ import {
 import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
+import { machineSubtitleLine } from "../lib/machine-subtitle";
 import {
   buildStdioConnectorBody,
   describeBrowserCapability,
@@ -46,6 +48,7 @@ import {
   settingsMachineId,
   renameMachineAccount,
   showToast,
+  traceLocale,
   updateAllMachineRuntimes,
   updateMachineRuntime,
 } from "../store/app-store";
@@ -419,9 +422,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           <Text class="text-[11px] text-status-waiting">已暂停派单</Text>
                         </If>
                       </View>
-                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {spec() || m().hostname || m().id}
-                      </Text>
+                      <If when={Boolean(machineSubtitleLine({ title: deviceName(m()), spec: spec(), hostname: m().hostname, id: m().id }))}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{machineSubtitleLine({ title: deviceName(m()), spec: spec(), hostname: m().hostname, id: m().id })}</Text></If>
                     </View>
                     <View class="shrink-0 flex-row items-center gap-1.5">
                       <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
@@ -586,9 +587,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         {machine().online ? machineActivity(machine()) : machine().starting ? "启动中" : "离线"}
                       </Text>
                     </View>
-                    <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {spec() || machine().hostname || machine().id}
-                    </Text>
+                    <If when={Boolean(machineSubtitleLine({ title: deviceName(machine()), spec: spec(), hostname: machine().hostname, id: machine().id }))}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{machineSubtitleLine({ title: deviceName(machine()), spec: spec(), hostname: machine().hostname, id: machine().id })}</Text></If>
                   </View>
                 </View>
                 <View class="pb-1 border-t-[0.5px] border-hairline">
@@ -858,7 +857,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <MacButton
                     testID="add-machine-download-desktop"
                     label="下载桌面端"
-                    onPress={() => void openUrl("https://cairne.org/docs/install/")}
+                    onPress={() => void openCairnDocs(traceLocale(), "install")}
                   />
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">

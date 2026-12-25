@@ -4545,6 +4545,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -5513,6 +5514,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -5615,6 +5617,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -5710,6 +5713,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -5759,6 +5763,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -5808,6 +5813,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -5874,6 +5880,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -5927,6 +5934,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -6004,6 +6012,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -13503,6 +13512,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -13587,6 +13597,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             "antigravity",
             "codebuddy",
             "xai",
+            "grok",
             "copilot",
             "doubao",
             "cursor",
@@ -19347,6 +19358,293 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                   "type": "object",
                 },
                 "factory": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "appealUrl": {
+                            "maxLength": 4096,
+                            "type": "string",
+                          },
+                          "cooldownUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "groupHolds": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "3p": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                              "free": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                              "gemini": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "limitedUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "hostLogin": {
+                            "const": true,
+                            "type": "boolean",
+                          },
+                          "id": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "identity": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "label": {
+                            "maxLength": 120,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "limitedUntil": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "paused": {
+                            "type": "boolean",
+                          },
+                          "plan": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "state": {
+                            "enum": [
+                              "signed-in",
+                              "signed-out",
+                              "expired",
+                              "limited",
+                              "suspended",
+                              "unknown",
+                            ],
+                            "type": "string",
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "updatedAt": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "windows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "durationMs": {
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "name": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "resetsAt": {
+                                      "maxLength": 64,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "scope": {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "account",
+                                              "type": "string",
+                                            },
+                                          },
+                                          "required": [
+                                            "kind",
+                                          ],
+                                          "type": "object",
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "model",
+                                              "type": "string",
+                                            },
+                                            "name": {
+                                              "maxLength": 64,
+                                              "minLength": 1,
+                                              "type": "string",
+                                            },
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "name",
+                                          ],
+                                          "type": "object",
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "models",
+                                              "type": "string",
+                                            },
+                                            "name": {
+                                              "maxLength": 64,
+                                              "minLength": 1,
+                                              "type": "string",
+                                            },
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "name",
+                                          ],
+                                          "type": "object",
+                                        },
+                                      ],
+                                    },
+                                    "usedPercent": {
+                                      "maximum": 100,
+                                      "minimum": 0,
+                                      "type": "number",
+                                    },
+                                  },
+                                  "required": [
+                                    "name",
+                                    "usedPercent",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 16,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "windows",
+                              "updatedAt",
+                            ],
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "state",
+                          "paused",
+                        ],
+                        "type": "object",
+                      },
+                      "maxItems": 32,
+                      "type": "array",
+                    },
+                    "activeAccountId": {
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "canSignIn": {
+                      "type": "boolean",
+                    },
+                    "detected": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "activeAccountId",
+                    "accounts",
+                  ],
+                  "type": "object",
+                },
+                "grok": {
                   "additionalProperties": false,
                   "properties": {
                     "accounts": {

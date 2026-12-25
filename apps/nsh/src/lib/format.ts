@@ -1,6 +1,7 @@
 import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
 import {
   ACCOUNT_SWITCHED_KIND,
+  ACCOUNT_VENDOR_NAMES,
   QUOTA_EXHAUSTED_KIND,
   type AccountSwitchedContent,
   type AccountVendor,
@@ -11,6 +12,7 @@ import {
 } from "../../../../packages/shared/src/records/runner-accounts";
 import { questionCardOf } from "./pending-question";
 import { secretCardOf } from "./secret-card";
+import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
@@ -201,7 +203,7 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
 }
 
 export function isPureSystemNoise(msg: CairnMessage): boolean {
-  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id)) return false;
+  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;
   if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
   if (msg.role === "system") return true;
@@ -507,5 +509,5 @@ const effortNames: Record<string, string> = {
 export const effortName = (level: string | null) => effortNames[level ?? "auto"] ?? level ?? "默认";
 
 export function providerName(key: string, label?: string) {
-  return providerNames[key] ?? label ?? key;
+  return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
 }

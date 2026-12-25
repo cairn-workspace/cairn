@@ -1,14 +1,22 @@
 import { z } from 'zod';
 
-export const hostTransportKindSchema = z.enum(['lan', 'tailnet', 'ssh', 'relay', 'direct']);
+export const hostTransportKindSchema = z.enum([
+  'lan',
+  'tailnet',
+  'p2p_udp',
+  'ssh',
+  'relay',
+  'direct',
+]);
 export type HostTransportKind = z.infer<typeof hostTransportKindSchema>;
 
 export const TRANSPORT_PRIORITY_ORDER: Record<HostTransportKind, number> = {
   lan: 0,
   tailnet: 1,
-  ssh: 2,
-  relay: 3,
-  direct: 4,
+  p2p_udp: 2,
+  ssh: 3,
+  relay: 4,
+  direct: 5,
 };
 
 export const hostTransportEndpointSchema = z.object({

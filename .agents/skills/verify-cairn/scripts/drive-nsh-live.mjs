@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { requireStack } from './stack-record.mjs';
 
@@ -104,6 +104,7 @@ export function buildLiveHarnessSource({
     name: 'verify-cairn',
   });
   const screenSpecs = screens.map((id) => LIVE_SCREENS[id]);
+  const standIns = captureScreenshots ? '' : '    modules: { os: { homedir: () => "/nobody" } },\n';
   const testBlocks = screenSpecs.map((spec) => {
     const enterLines = spec.enter
       .map((step) =>
@@ -118,13 +119,13 @@ export function buildLiveHarnessSource({
     const shotLines = captureScreenshots
       ? `  await app.wait(700);\n  const shotPath = ${JSON.stringify(join(evidenceDir, `${spec.id}-${scheme}.png`))};\n  const picture = await app.window(${JSON.stringify(spec.window)}).screenshot(shotPath);\n  expect(picture.byteLength).toBeGreaterThan(1024);`
       : '';
-    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n    modules: { os: { homedir: () => "/nobody" } },\n    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)} },\n  });\n  await app.waitFor("nav-coordinator");\n  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));\n  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");\n  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n});`;
+    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },\n  });\n  await app.waitFor("nav-coordinator");\n  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));\n  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");\n  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n});`;
   });
 
   return `import { expect, open, test } from "nsh/test";\n\n${testBlocks.join('\n\n')}\n`;
 }
 
-function resolveNshBinary() {
+export function resolveNshBinary() {
   const localBin = join(homedir(), '.local', 'bin', 'nsh');
   if (existsSync(localBin)) return localBin;
   return 'nsh';
@@ -214,6 +215,6 @@ function main() {
   process.exit(status);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main();
 }

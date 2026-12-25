@@ -10,8 +10,12 @@ import {
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { questionCardOf } from "./pending-question";
+import { displayRaw, formatToolOutput } from "./tool-payload";
 import { secretCardOf } from "./secret-card";
+import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
+import { describeTool, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
+export { describeTool, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
@@ -25,9 +29,10 @@ export interface WorkStep {
   status?: string;
   exitCode?: number;
   cwd?: string;
+  startedAt?: number;
   durationMs?: number;
   underway?: boolean;
-  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
+  icon: WorkStepIcon;
 }
 export interface StepTokenUsage {
   input: number;
@@ -80,15 +85,6 @@ export function str(...values: unknown[]): string {
   return values.find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
 }
 const isDiff = (x: unknown) => obj(obj(x).value ?? x).type === "diff";
-function display(x: unknown): string {
-  if (x == null) return "";
-  if (typeof x === "string") return x;
-  if (Array.isArray(x) && x.some(isDiff)) return display(x.filter((v) => !isDiff(v)));
-  if (Array.isArray(x) && !x.length) return "";
-  if (Array.isArray(x) && x.every((v) => typeof obj(v).text === "string"))
-    return x.map((v) => obj(v).text).join("\n");
-  return JSON.stringify(x, null, 2) ?? "";
-}
 function decode(x: unknown): unknown {
   if (typeof x !== "string" || !x.trim().startsWith("{")) return x;
   try {
@@ -159,80 +155,6 @@ function askedInput(a: Data): string | undefined {
     .join("\n\n");
 }
 
-export function describeTool(name: string): [string, WorkStep["icon"]] {
-  switch (name.toLowerCase()) {
-    case "bash":
-    case "shell":
-    case "run_command":
-    case "exec_command":
-      return ["Run Command", "terminal"];
-    case "grep":
-    case "rg":
-    case "search":
-    case "grep_search":
-    case "codebase_search":
-      return ["Search", "search"];
-    case "glob":
-    case "find":
-    case "find_by_name":
-    case "list_dir":
-    case "ls":
-      return ["Find Files", "search"];
-    case "read":
-    case "read_file":
-    case "view_file":
-    case "read_repo_file":
-      return ["Read", "file"];
-    case "write":
-    case "write_file":
-    case "write_to_file":
-    case "create_file":
-      return ["Write", "file"];
-    case "edit":
-    case "apply_patch":
-    case "edit_file":
-    case "multiedit":
-    case "multi_edit":
-    case "replace_file_content":
-    case "multi_replace_file_content":
-      return ["Edit", "file"];
-    case "webfetch":
-    case "web_fetch":
-    case "read_url_content":
-      return ["Open Web Page", "globe"];
-    case "websearch":
-    case "web_search":
-    case "search_web":
-      return ["Search the Web", "globe"];
-    case "ask_user":
-    case "askuserquestion":
-      return ["Ask a Question", "message"];
-    case "request_secret":
-      return ["Request a Key", "message"];
-    case "request_approval":
-      return ["Request Approval", "message"];
-    case "inspect_task":
-      return ["Inspect Task", "git-branch"];
-    case "toolsearch":
-    case "tool_search":
-    case "mcp_search_tools":
-      return ["Find Tools", "search"];
-    case "archive_tasks":
-      return ["Archive Tasks", "git-branch"];
-    case "memory_search":
-      return ["Search Memory", "search"];
-    case "attach_file":
-      return ["Attach File", "file"];
-    case "dispatch_task":
-      return ["Dispatch Worker", "git-branch"];
-    case "call_helper":
-      return ["Call Helper", "git-branch"];
-    case "wait_helpers":
-      return ["Wait for Helpers", "git-branch"];
-    default:
-      return [name || "Tool", name.startsWith("git") ? "git-branch" : "plug"];
-  }
-}
 const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
 
 function tool(
@@ -241,6 +163,7 @@ function tool(
   p: Data,
   scope: string,
   key: string,
+  at?: number,
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
@@ -291,10 +214,23 @@ function tool(
   if (cmd) s.command = cmd;
   const cwd = str(p.cwd, a.cwd, a.Cwd, a.workdir);
   if (cwd && !/\/\.cairn\/workspaces\/[^/]+\/?$/.test(cwd)) s.cwd = shortPath(cwd);
-  const label = str(p.description, a.description);
+  const label = str(p.description, p.toolSummary, a.description, a.toolSummary);
   if (label) s.description = label;
-  if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? display(input);
-  if (output != null) s.detail = display(output);
+  if (typeof p.durationMs === "number" && Number.isFinite(p.durationMs) && p.durationMs >= 0) {
+    s.durationMs = p.durationMs;
+  } else if (
+    typeof p.startedAt === "number" &&
+    Number.isFinite(p.startedAt) &&
+    typeof p.endedAt === "number" &&
+    Number.isFinite(p.endedAt)
+  ) {
+    s.durationMs = Math.max(0, p.endedAt - p.startedAt);
+  } else if (typeof at === "number" && Number.isFinite(at)) {
+    if (s.startedAt === undefined) s.startedAt = at;
+    else if (at >= s.startedAt) s.durationMs = at - s.startedAt;
+  }
+  if (input != null && displayRaw(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? displayRaw(input);
+  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.title === "Run Command" });
   const status = str(p.status, p.stage, p.result);
   const report = s.title === "Run Command" ? COMMAND_REPORT.exec(s.detail) : null;
   if (report) s.detail = s.detail.slice(report[0].length);
@@ -412,7 +348,7 @@ function thoughtTracker() {
         current.step.durationMs = Math.max(0, at - current.startedAt);
         return null;
       }
-      const step: WorkStep = { key, kind: "thinking", title: "Thinking", detail: text, icon: "message", durationMs: 0, underway: true };
+      const step: WorkStep = { key, kind: "thinking", title: "Thinking", detail: text, icon: "sparkles", durationMs: 0, underway: true };
       current = { step, startedAt: at };
       return step;
     },
@@ -526,7 +462,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
-      if (rec.kind === "tool") tool(steps, calls, p, scope, key);
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at);
       else {
         const thought = thoughts.add(p, key, at);
         if (thought) steps.push(thought);
@@ -558,7 +494,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "question" ||
       rec.kind === "approval"
     ) {
-      const text = str(p.text, p.message, p.question, p.input, p.reason, display(p));
+      const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
       out.push({
         key,
         at,
@@ -688,7 +624,7 @@ export function placeCoordinatorWork(
     }
     if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
     const added: WorkStep[] = [];
-    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`);
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
     if (added.length > 0) open.push(step);
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }
@@ -708,7 +644,7 @@ export function placeCoordinatorWork(
   const rows: { id: string; at: number }[] = [];
   for (const m of messages) {
     const at = momentOf(m.createdAt);
-    if (isStoredCall(m) || !Number.isFinite(at)) continue;
+    if (isStoredCall(m) || reportedTaskOf(m.content, m.id) || !Number.isFinite(at)) continue;
     const words = m.role === "assistant" ? plainWords(m.content) : "";
     const spokenIn = turnStarts.filter((start) => start <= at).length;
     const saidAt = spoken.find((run) => run.turn === spokenIn && withoutRepliesTail(run.text).trim() === words)?.startedAt ?? at;

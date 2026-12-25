@@ -71,6 +71,9 @@ export function standardCliBinDirs(
     const voltaHome = readEnvInsensitive(env, 'VOLTA_HOME');
     if (voltaHome) push(win32.join(voltaHome, 'bin'));
     push(win32.join(homeDir, '.local', 'bin'));
+    push(win32.join(homeDir, '.local'));
+    push(win32.join(homeDir, '.grok', 'bin'));
+    push(win32.join(homeDir, '.minimax', 'bin'));
     push(win32.join(homeDir, 'scoop', 'shims'));
     push(win32.join(homeDir, '.bun', 'bin'));
     push(readEnvInsensitive(env, 'NVM_SYMLINK'));
@@ -83,6 +86,8 @@ export function standardCliBinDirs(
     push('/opt/homebrew/bin');
     push('/usr/local/bin');
     push(posix.join(homeDir, '.local', 'bin'));
+    push(posix.join(homeDir, '.grok', 'bin'));
+    push(posix.join(homeDir, '.minimax', 'bin'));
     push(posix.join(homeDir, '.npm-global', 'bin'));
     push(posix.join(homeDir, '.volta', 'bin'));
     push(posix.join(homeDir, '.bun', 'bin'));
@@ -96,6 +101,8 @@ export function standardCliBinDirs(
   push('/home/linuxbrew/.linuxbrew/bin');
   push('/usr/local/bin');
   push(posix.join(homeDir, '.local', 'bin'));
+  push(posix.join(homeDir, '.grok', 'bin'));
+  push(posix.join(homeDir, '.minimax', 'bin'));
   push(posix.join(homeDir, '.npm-global', 'bin'));
   push(posix.join(homeDir, '.volta', 'bin'));
   push(posix.join(homeDir, '.bun', 'bin'));

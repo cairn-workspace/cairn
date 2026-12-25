@@ -1,8 +1,8 @@
 import {
   AGENT_FAVORITE_LIST_CORRUPT,
-  accountVendorOfHarnessRuntime,
   devinSweVariant,
   devinWireModelAtEffort,
+  modelSourceVendor,
   roleNoteSchema,
   roleTagsSchema,
   type TopModel,
@@ -282,7 +282,7 @@ export function listLiveModelCatalog(
       machineRow === undefined || (machineRow.online && machineRow.acceptsAutoDispatch);
     if (runnableOnly && (!src.runnable || !isMachineDispatchable)) continue;
 
-    const vendor = accountVendorOfHarnessRuntime(src.runtime);
+    const vendor = modelSourceVendor(src);
     const isModelQuotaUsable = (wireId: string): boolean =>
       vendor === null ||
       machineRow === undefined ||

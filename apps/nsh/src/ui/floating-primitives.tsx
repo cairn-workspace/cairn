@@ -190,8 +190,13 @@ export function computeTrayPopoverOrigin(
   };
 }
 
+export function cornerOf(preset: SurfacePreset): number {
+  return Number(SURFACE_PRESETS[preset].borderRadius ?? 0);
+}
+
 export function FloatingWindow(props: {
   id: string;
+  corner: number;
   parent?: WindowRef;
   open: boolean;
   width?: number;
@@ -244,10 +249,14 @@ export function FloatingWindow(props: {
           <EscapeDismiss onEscape={props.onEscape!} />
         </If>
         <View
+          testID="floating-window-frame"
           style={{
             alignItems: "flex-start",
             justifyContent: "flex-start",
             opacity: (props.visible ?? true) ? 1 : 0,
+            overflow: "hidden",
+            borderRadius: props.corner * z(),
+            borderCurve: "continuous",
             ...(size() ?? {}),
           }}
         >

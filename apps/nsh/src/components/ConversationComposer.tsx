@@ -25,7 +25,6 @@ import {
   currentModelMeta,
   hostConfig,
   openSettings,
-  pickableModelGroups,
   quotedSnippet,
   selectedModelChoice,
   selectedModelLabel,
@@ -37,8 +36,6 @@ import {
 import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon, SendArrow } from "../ui/icons";
-import { NativeTooltip } from "../ui/native-tooltip";
-import { NativePressButton } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
 import { mentionIcon } from "./ComposerSuggestions";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -129,57 +126,31 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
 }
 
 export function ModelPickerPopover() {
-  const needsModelSetup = () => pickableModelGroups().length === 0 && !selectedModelChoice();
   const activeEffort = () => selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null;
-  effect(() => {
-    if (modelPickerOpen() && needsModelSetup()) {
-      queueMicrotask(() => {
-        modelPickerOpen.set(false);
-        openSettings("models", { addProvider: true });
-      });
-    }
-  });
   return (
-    <>
-      <If when={needsModelSetup()}>
-        <NativeTooltip text="接入模型服务商" testID="tooltip-model-picker">
-          <NativePressButton
-            testID="model-picker-trigger"
-            accessibilityLabel="待接入模型"
-            onPress={() => openSettings("models", { addProvider: true })}
-            class="h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
-          >
-            <Icon name="plus" size={12} tone="muted" />
-            <Text class="shrink-0 text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-              待接入模型
-            </Text>
-          </NativePressButton>
-        </NativeTooltip>
-      </If>
-      <If when={!needsModelSetup()}>
-        <ModelPickerControl
-          open={modelPickerOpen()}
-          onOpenChange={(open) => modelPickerOpen.set(open)}
-          selectedProvider={selectedModelChoice()?.provider}
-          selectedModelId={selectedModelChoice()?.modelId}
-          selectedLabel={selectedModelLabel()}
-          selectedEffort={activeEffort()}
-          thinkingLevels={currentModelMeta()?.thinkingLevels}
-          placement="top"
-          align="end"
-          zoom={appZoom()}
-          offset={14}
-          popoverTestID="model-picker-browser"
-          triggerTestID="model-picker-trigger"
-          onChooseModel={(m) => {
-            void chooseConversationModel(m.provider, m.modelId, m.label, m.thinkingDefault ?? null);
-          }}
-          onChooseEffort={(lv) => {
-            void chooseThinkingLevel(lv);
-          }}
-        />
-      </If>
-    </>
+    <ModelPickerControl
+      open={modelPickerOpen()}
+      onOpenChange={(open) => modelPickerOpen.set(open)}
+      selectedProvider={selectedModelChoice()?.provider}
+      selectedModelId={selectedModelChoice()?.modelId}
+      selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : "选择模型")}
+      unset={!selectedModelChoice()}
+      selectedEffort={activeEffort()}
+      thinkingLevels={currentModelMeta()?.thinkingLevels}
+      placement="top"
+      align="end"
+      zoom={appZoom()}
+      offset={14}
+      popoverTestID="model-picker-browser"
+      triggerTestID="model-picker-trigger"
+      onSetupModel={() => openSettings("models", { addProvider: true })}
+      onChooseModel={(m) => {
+        void chooseConversationModel(m.provider, m.modelId, m.label, m.thinkingDefault ?? null);
+      }}
+      onChooseEffort={(lv) => {
+        void chooseThinkingLevel(lv);
+      }}
+    />
   );
 }
 

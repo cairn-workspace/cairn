@@ -67,7 +67,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/WorkTrace.tsx", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarProjectsSection.tsx"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -285,14 +285,14 @@ export const FEATURES: readonly Feature[] = [
   settings("models", "模型与账号", "models-split-card", "Default model, accounts by vendor with their limits, model services, favourites.", ["src/components/ModelsSection.tsx", "src/components/AccountParts.tsx"]),
   {
     id: "add-provider", title: "添加模型来源", after: "settings-models", window: "settings", enter: [{ press: "provider-add" }], shows: "provider-sheet",
-    use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx"],
+    use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],
   },
   {
     id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [{ switchOn: "auto-switch-toggle" }], shows: "auto-switch-confirm-sheet",
     use: "Asks once before it is on. A task then moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
   },
   {
-    id: "account-login", title: "登录账号", after: "add-provider", window: "settings", enter: [{ press: "provider-choice-subscription" }, { press: "provider-vendor-antigravity" }, { choose: "Cairn 服务器" }], shows: "account-login-sheet",
+    id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-codex" }, { press: "account-add" }, { choose: "网页登录" }], shows: "account-login-sheet",
     use: "Opens the vendor's page and waits; a code from that page goes into `account-login-code`.", code: ["src/components/AccountLoginSheet.tsx"],
   },
   {
@@ -387,4 +387,14 @@ export function pathTo(id: string): readonly Feature[] {
   const feature = FEATURES.find((f) => f.id === id);
   if (!feature) throw new Error(`no feature called ${id}`);
   return feature.after ? [...pathTo(feature.after), feature] : [feature];
+}
+
+const SEEN_EVERYWHERE = ["coordinator", "settings-general"];
+
+export function pagesOf(files: readonly string[]): string[] {
+  const own = files.filter((file) => /^apps\/nsh\/(src\/|native\/|App\.tsx$)/.test(file)).map((file) => file.slice("apps/nsh/".length));
+  if (own.length === 0) return [];
+  const mapped = new Set(FEATURES.flatMap((feature) => feature.code));
+  const touched = FEATURES.filter((feature) => feature.code.some((file) => own.includes(file))).map((feature) => feature.id);
+  return [...new Set([...(own.some((file) => !mapped.has(file)) ? SEEN_EVERYWHERE : []), ...touched])];
 }

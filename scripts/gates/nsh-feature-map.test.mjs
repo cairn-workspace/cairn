@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { FEATURES, pathTo } from '../../apps/nsh/feature-map/map.ts';
+import { FEATURES, pagesOf, pathTo } from '../../apps/nsh/feature-map/map.ts';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '../../apps/nsh');
 const COMPONENTS = join(APP, 'src/components');
@@ -72,4 +72,17 @@ test('a new sheet that nobody listed is reported', () => {
   assert.deepEqual(unlisted(placesOf('<FormSheet testID="invite-friend-sheet" />'), FEATURES), [
     'invite-friend-sheet',
   ]);
+});
+
+test('a change is shown on the pages it touches, and shared code on the pages everyone sees', () => {
+  assert.deepEqual(pagesOf(['apps/nsh/src/components/SignInForm.tsx', 'apps/server/src/app.ts']), [
+    ...FEATURES.filter((one) => one.code.includes('src/components/SignInForm.tsx')).map(
+      (one) => one.id,
+    ),
+  ]);
+  assert.deepEqual(pagesOf(['apps/nsh/src/ui/a-new-shared-part.tsx']), [
+    'coordinator',
+    'settings-general',
+  ]);
+  assert.deepEqual(pagesOf(['apps/nsh/AGENTS.md', 'docs/README.md']), []);
 });

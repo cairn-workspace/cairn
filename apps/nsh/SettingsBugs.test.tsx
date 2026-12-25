@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BASE_BOOTSTRAP = {
   teamId: "team-demo",
@@ -23,7 +24,7 @@ async function openSettingsApp(extraNetwork: Record<string, unknown> = {}) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: BASE_BOOTSTRAP },
       "GET *api/teams/team-demo/projects*": { status: 200, body: BASE_BOOTSTRAP.projects },
@@ -127,4 +128,11 @@ test("returning to apps settings within TTL reuses cache without refetching", as
   await app.waitFor("settings-apps-section");
   await app.wait(100);
   expect(appsFetches).toBe(1);
+});
+
+test("opening settings defaults to the General section without needing a click", async () => {
+  const app = await openSettingsApp();
+  await app.waitFor("check-update-btn");
+  await app.waitFor("account-name");
+  expect(app.shows("GitHub · octocat")).toBe(true);
 });

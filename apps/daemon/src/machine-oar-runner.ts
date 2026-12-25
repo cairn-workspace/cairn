@@ -6,6 +6,7 @@ import {
   gitReceiptStreamPayload,
   type OarWorkerShipSpec,
   taskBranchForSession,
+  workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
 import {
   baseBranchGuardEnv,
@@ -353,6 +354,21 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
+          await appendAtNextOarSeq(ctx.append, {
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            record: {
+              at: Date.now(),
+              kind: 'tool',
+              payload: workspaceCheckoutStreamPayload({
+                branch: prepared.branch,
+                baseBranch: prepared.defaultBranch ?? null,
+                cwd: prepared.cwd,
+                status: 'ok',
+                reason: null,
+              }),
+            },
+          });
           const extra = await prepareAdditionalWorkspaces({
             workspaces,
             workspacesRoot: options.paths.workspacesDir,
@@ -481,6 +497,21 @@ export async function connectOarMachineRunner(
           );
           const reason = preparing.formatPrepareReason(detail);
           options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
+          await appendAtNextOarSeq(ctx.append, {
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            record: {
+              at: Date.now(),
+              kind: 'tool',
+              payload: workspaceCheckoutStreamPayload({
+                branch: taskBranch,
+                baseBranch: workspace.baseBranch ?? null,
+                cwd: null,
+                status: 'failed',
+                reason: detail,
+              }),
+            },
+          });
           await appendAtNextOarSeq(ctx.append, {
             sessionId: event.sessionId,
             runEpoch: event.runEpoch,

@@ -90,6 +90,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "usage", section: "app", label: "查看用量", icon: "bar-chart", keywords: ["usage", "quota"] },
   { id: "settings", section: "app", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
   { id: "git-settings", section: "app", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
+  { id: "docs", section: "app", label: "打开使用文档", icon: "book-open", keywords: ["docs", "documentation", "manual", "guide", "help", "文档", "手册"] },
   { id: "shortcuts", section: "app", label: "查看快捷键", icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"] },
   { id: "onboarding", section: "app", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"], devOnly: true },
 ];

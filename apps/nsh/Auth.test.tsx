@@ -1,4 +1,5 @@
 import { expect, open, test, type StubRequest } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {
   teamId: "team-demo",
@@ -110,7 +111,7 @@ test("denying a pending machine enrollment calls reject endpoint and dismisses t
     width: 1280,
     height: 820,
     storage: {
-      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_existing", name: "test" }),
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_existing", name: "test" }),
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
@@ -164,8 +165,8 @@ test("sign out still clears local credentials when server revoke fails", async (
     width: 1280,
     height: 820,
     storage: {
-      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_stale", name: "test" }),
-      "cairn.nsh.onboarding.done": "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_stale", name: "test" }),
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
@@ -187,8 +188,8 @@ test("sign out still clears local credentials when server revoke fails", async (
 });
 
 const signedIn = {
-  "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_ok", name: "test" }),
-  "cairn.nsh.onboarding.done": "1",
+  [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_ok", name: "test" }),
+  [STORAGE_KEYS.ONBOARDING_DONE]: "1",
 };
 
 test("the sign-in page keeps its height in every way to sign in, and Enter goes to the field that is still empty", async () => {
@@ -240,5 +241,5 @@ test("an address nobody answers at is named, and a token is checked before it re
   await app.type("pairing-token-input", "old");
   await app.press("pairing-confirm");
   await app.waitFor("text:这个设备令牌已失效，请换一个或用密码登录。");
-  expect(app.storage()["cairn.host.v1"]).toContain("https://cairn.test");
+  expect(app.storage()[STORAGE_KEYS.HOST]).toContain("https://cairn.test");
 });

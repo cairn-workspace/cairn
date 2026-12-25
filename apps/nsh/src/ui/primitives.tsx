@@ -1,5 +1,5 @@
-import type { AnimatedValue, ContextMenuEvent, JSX, LayoutAnimationAnimation, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, reduceMotion, signal, Text, token, View } from "nsh";
+import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
@@ -7,7 +7,7 @@ import type { CairnContextUsage } from "../api/types";
 import { formatCompactTokens } from "../lib/format";
 import {
   computeAnchoredOrigin,
-  FloatingSurface,
+  cornerOf, FloatingSurface,
   FloatingWindow,
   NativePressButton,
   shouldMovePopup,
@@ -16,11 +16,11 @@ import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
-import { SegmentButton } from "./option-row";
+import { SegmentedControl } from "./option-row";
 import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
-export { NativePressButton };
+export { NativePressButton, SegmentedControl };
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
@@ -50,6 +50,7 @@ export function MacButton(props: {
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
+  labelClass?: string;
   onPress?: () => void;
   menu?: () => MenuItems;
 }) {
@@ -60,10 +61,7 @@ export function MacButton(props: {
     if (primary()) return props.busy ? "bg-primary" : `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
     return off() ? "bg-foreground/[0.05]" : CONTROL_FILL;
   };
-  const tone = () => {
-    if (primary()) return "text-primary-foreground";
-    return props.disabled ? "text-muted-foreground" : "text-foreground";
-  };
+  const tone = () => (primary() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground");
   return (
     <Button
       testID={props.testID}
@@ -76,7 +74,7 @@ export function MacButton(props: {
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
-      <Text class={`text-[13px] ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
+      <Text class={`${props.labelClass ?? "text-[13px]"} ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
         {props.label}
       </Text>
       <If when={props.busy}>
@@ -433,52 +431,6 @@ export function SettingsRow(props: {
           <Icon name="chevron-right" size={16} tone="muted" />
         </If>
       </View>
-    </View>
-  );
-}
-
-const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300, bezier: [0.16, 1, 0.3, 1] };
-
-export function SegmentedControl(props: {
-  value: string;
-  options: readonly { id: string; label: string }[];
-  testIDPrefix?: string;
-  onChange: (id: string) => void;
-}) {
-  const spans = signal<Record<string, { left: number; width: number }>>({});
-  const chosen = () => spans()[props.value];
-  let fill: ViewRef | undefined;
-  const choose = (id: string) => {
-    if (id === props.value) return;
-    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
-    props.onChange(id);
-  };
-  return (
-    <View class="relative h-8 flex-row items-center gap-0.5">
-      <If when={chosen()}>
-        {(span) => (
-          <View
-            ref={(ref) => {
-              fill = ref ?? undefined;
-            }}
-            testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
-            style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
-            class={`h-8 rounded-[10px] ${FILL.selected}`}
-          />
-        )}
-      </If>
-      <Each of={props.options} key={(o) => o.id}>
-        {(opt) => (
-          <SegmentButton
-            testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
-            label={opt().label}
-            selected={props.value === opt().id}
-            sharedFill
-            onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
-            onPressDown={() => choose(opt().id)}
-          />
-        )}
-      </Each>
     </View>
   );
 }
@@ -885,7 +837,7 @@ export function NativePopover(props: {
     <>
       {props.trigger({ measure, toggle, warmAnchor, open: props.open })}
       <FloatingWindow
-        id={id}
+        id={id} corner={cornerOf("popover")}
         parent={host}
         open={props.open}
         width={props.width}

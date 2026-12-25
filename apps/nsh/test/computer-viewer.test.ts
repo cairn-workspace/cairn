@@ -9,3 +9,17 @@ test("the page that shows a computer is a script a browser can read", () => {
     expect(parse(script, { ecmaVersion: 2023 }).body.length).toBeGreaterThan(5);
   }
 });
+
+test("rendered viewer html includes touch-action, coarse-pointer mobile key row, and touch-keys bar", () => {
+  const page = buildComputerViewerHtml({
+    wsUrl: "wss://cairn.test/a",
+    wsProtocols: [],
+    acts: null,
+    title: "Studio Mac",
+    kind: "desktop",
+    interactive: true,
+  });
+  expect(page).toContain("touch-action: none");
+  expect(page).toContain('id="touch-keys"');
+  expect(page).toContain("pointer: coarse");
+});

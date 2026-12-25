@@ -25,10 +25,11 @@ import { computeTrayPopoverOrigin, FloatingSurface, FloatingWindow } from "../ui
 import { EmptyLine } from "../ui/feedback";
 import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
 import { LocalBadge, StatusDot } from "../ui/primitives";
-import { accountHosts } from "./AccountParts";
+import { accountDisplayHosts } from "./AccountParts";
 import { FILL } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
+const TRAY_CORNER = 24;
 const POPOVER_WIDTH = 348;
 
 function toneColorClass(tone: TrayStatusTone): string {
@@ -106,7 +107,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
     return buildTrayStatus({
       catalog: modelCatalog(),
       machines: boot?.machines ?? [],
-      hosts: accountHosts(),
+      hosts: accountDisplayHosts(),
       selfMachineId: selfMachineId(),
       defaultMachineId: selectedMachineId(),
       serverHostId: SERVER_HOST_ID,
@@ -169,6 +170,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
   return (
     <FloatingWindow
       id="tray-popover"
+      corner={TRAY_CORNER}
       open={trayPopoverOpen()}
       width={POPOVER_WIDTH}
       defaultPosition={position()}
@@ -182,7 +184,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
         preset="popover"
         testID="tray-popover"
         width={POPOVER_WIDTH}
-        style={{ borderRadius: 24 }}
+        style={{ borderRadius: TRAY_CORNER }}
         class="p-3.5 gap-3"
       >
         <View

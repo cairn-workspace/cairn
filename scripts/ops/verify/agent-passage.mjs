@@ -48,32 +48,43 @@ const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
 const DEPLOY_POLL_MS = 60_000;
+const DEPLOY_RECORD_SETTLE_POLL_MS = 3_000;
+const DEPLOY_RECORD_SETTLE_WINDOW_MS = 30_000;
 export const RUNNER_SELF_UPDATE_WINDOW_MS = 45 * 60_000;
 export const RUNNER_RECLAIM_FAILURE_LIMIT = 20;
 const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 const RUNNER_DISK_FLOOR_MB = 5120;
 
-export function probeHostDiskFree(targetPath = REPO_ROOT, statfsImpl = statfsSync) {
+function formatHostDiskStats(st, hostName = null) {
+  const blockSize = Number(st.bsize ?? 4096);
+  const availBlocks = Number(st.bavail ?? st.bfree ?? 0);
+  const totalBlocks = Number(st.blocks ?? 0);
+  const freeMb = Math.floor((availBlocks * blockSize) / (1024 * 1024));
+  const totalMb = Math.floor((totalBlocks * blockSize) / (1024 * 1024));
+  const freeGb = Number((freeMb / 1024).toFixed(1));
+  const totalGb = Number((totalMb / 1024).toFixed(1));
+  return {
+    ok: freeMb >= RUNNER_DISK_FLOOR_MB,
+    ...(hostName ? { host: hostName } : {}),
+    freeMb,
+    totalMb,
+    freeGb,
+    totalGb,
+    floorMb: RUNNER_DISK_FLOOR_MB,
+  };
+}
+
+export function probeHostDiskFree(
+  targetPath = REPO_ROOT,
+  statfsImpl = statfsSync,
+  hostName = hostname(),
+) {
   try {
-    const st = statfsImpl(targetPath);
-    const blockSize = Number(st.bsize ?? 4096);
-    const availBlocks = Number(st.bavail ?? st.bfree ?? 0);
-    const totalBlocks = Number(st.blocks ?? 0);
-    const freeMb = Math.floor((availBlocks * blockSize) / (1024 * 1024));
-    const totalMb = Math.floor((totalBlocks * blockSize) / (1024 * 1024));
-    const freeGb = Number((freeMb / 1024).toFixed(1));
-    const totalGb = Number((totalMb / 1024).toFixed(1));
-    return {
-      ok: freeMb >= RUNNER_DISK_FLOOR_MB,
-      freeMb,
-      totalMb,
-      freeGb,
-      totalGb,
-      floorMb: RUNNER_DISK_FLOOR_MB,
-    };
+    return formatHostDiskStats(statfsImpl(targetPath), hostName);
   } catch (error) {
     return {
       ok: true,
+      ...(hostName ? { host: hostName } : {}),
       freeMb: null,
       totalMb: null,
       freeGb: null,
@@ -659,14 +670,16 @@ export function evaluateHealth({
   }
 
   if (hostDisk !== null && hostDisk.freeMb !== null) {
+    const hostPrefix = hostDisk.host ? `host=${hostDisk.host} ` : '';
+    const hostLabel = hostDisk.host ? `${hostDisk.host} ` : '';
     checks.push({
       id: 'host-disk-free',
       ok: hostDisk.ok,
-      detail: `free=${hostDisk.freeGb}GB (${hostDisk.freeMb}MB) total=${hostDisk.totalGb}GB floor=${hostDisk.floorMb}MB`,
+      detail: `${hostPrefix}free=${hostDisk.freeGb}GB (${hostDisk.freeMb}MB) total=${hostDisk.totalGb}GB floor=${hostDisk.floorMb}MB`,
     });
     if (!hostDisk.ok) {
       errors.push(
-        `Host free disk ${hostDisk.freeMb} MB is below runner floor ${hostDisk.floorMb} MB`,
+        `Host ${hostLabel}free disk ${hostDisk.freeMb} MB is below runner floor ${hostDisk.floorMb} MB`,
       );
     }
   }
@@ -953,6 +966,24 @@ print(json.dumps({
     'deployedShaFile': read_trim(os.path.join(home, 'cairn-server', 'DEPLOYED_SHA')),
     'deployJson': read_json(os.path.join(home, '.cairn-server', 'server', 'deploy.json')),
 }))
+`.trim();
+}
+
+function buildRemoteDiskScript() {
+  return `
+import json, os, socket
+home = os.path.expanduser('~')
+host = socket.gethostname()
+try:
+    st = os.statvfs(home)
+    print(json.dumps({
+        'host': host,
+        'bsize': int(st.f_frsize or st.f_bsize or 4096),
+        'bavail': int(st.f_bavail),
+        'blocks': int(st.f_blocks),
+    }))
+except Exception as exc:
+    print(json.dumps({'host': host, 'error': str(exc)}))
 `.trim();
 }
 
@@ -1257,6 +1288,45 @@ export async function createTargetClient(
         });
         return parseRemoteJson(raw, 'remote deploy probe');
       },
+      probeHostDisk() {
+        const sshHost = env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST;
+        try {
+          const raw = runProdCommand('python3', ['-c', buildRemoteDiskScript()], undefined, {
+            env,
+            spawnFn,
+            host,
+          });
+          const parsed = parseRemoteJson(raw, 'remote disk probe');
+          const remoteHost =
+            typeof parsed?.host === 'string' && parsed.host.trim().length > 0
+              ? parsed.host.trim()
+              : sshHost;
+          if (parsed?.error) {
+            return {
+              ok: true,
+              host: remoteHost,
+              freeMb: null,
+              totalMb: null,
+              freeGb: null,
+              totalGb: null,
+              floorMb: RUNNER_DISK_FLOOR_MB,
+              error: String(parsed.error),
+            };
+          }
+          return formatHostDiskStats(parsed, remoteHost);
+        } catch (error) {
+          return {
+            ok: true,
+            host: sshHost,
+            freeMb: null,
+            totalMb: null,
+            freeGb: null,
+            totalGb: null,
+            floorMb: RUNNER_DISK_FLOOR_MB,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
       async readRunnerLatest() {
         return readRunnerLatestVersion(env, fetchImpl);
       },
@@ -1436,7 +1506,11 @@ function shortHostName(value) {
   );
 }
 
-export async function runHealth(client, opts, { now = Date.now } = {}) {
+export async function runHealth(
+  client,
+  opts,
+  { now = Date.now, probeLocalDisk = probeHostDiskFree } = {},
+) {
   const [userMe, deployRes, versionRes, teamsRes, runnerLatestMeta] = await Promise.all([
     client.requestJson('GET', '/api/user/me'),
     client.requestJson('GET', '/api/server/deploy'),
@@ -1479,7 +1553,10 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
       client.changedPaths ? client.changedPaths(from, to) : gitChangedPaths(from, to),
   });
 
-  const hostDisk = probeHostDiskFree(client.repoRoot ?? REPO_ROOT);
+  const hostDisk =
+    typeof client.probeHostDisk === 'function'
+      ? await client.probeHostDisk()
+      : probeLocalDisk(client.repoRoot ?? REPO_ROOT);
   const desktopLag = (await client.readDesktopReleaseLag?.()) ?? [];
   const health = evaluateHealth({
     target: client.target,
@@ -1604,6 +1681,27 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
     machines,
     hostDisk,
   };
+}
+
+function isOnlyDeployRecordLag(report) {
+  if (report.ok) return false;
+  const failed = report.checks.filter((c) => !c.ok);
+  return failed.length === 1 && failed[0].id === 'deploy-record-match';
+}
+
+async function runHealthWithDeployRecordSettle(client, opts, deps = {}) {
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+  let report = await runHealth(client, opts, { now });
+  if (client.target !== 'prod' || !isOnlyDeployRecordLag(report)) return report;
+  const deadline = now() + DEPLOY_RECORD_SETTLE_WINDOW_MS;
+  while (now() < deadline && isOnlyDeployRecordLag(report)) {
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    await sleep(Math.min(DEPLOY_RECORD_SETTLE_POLL_MS, remaining));
+    report = await runHealth(client, opts, { now });
+  }
+  return report;
 }
 
 async function waitForDeploy(client, opts, deps = {}) {
@@ -2272,7 +2370,7 @@ export async function runCli(argv, deps = {}) {
       case 'health':
         rawReport = opts.waitDeploy
           ? await waitForDeploy(client, opts, deps)
-          : await runHealth(client, opts);
+          : await runHealthWithDeployRecordSettle(client, opts, deps);
         break;
       case 'coordinator-task':
         rawReport = await runCoordinatorTask(client, opts);

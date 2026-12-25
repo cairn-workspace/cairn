@@ -1,4 +1,4 @@
-import { openUrl } from "nsh";
+import { appInfo, openUrl } from "nsh";
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
 import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
@@ -413,7 +413,7 @@ export async function openMacPermissionPane(
   const urls: Record<typeof pane, string> = {
     accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
     screen: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-    notifications: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+    notifications: `x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${appInfo().id}`,
     privacy: "x-apple.systempreferences:com.apple.preference.security?Privacy",
   };
   try {

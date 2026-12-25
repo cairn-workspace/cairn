@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +78,7 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     assert.match(source, /settings-window/);
     assert.match(source, /\.screenshot\(/);
     assert.doesNotMatch(source, /apps\/web|@playwright\/test|vite/i);
+    assert.doesNotMatch(source, /modules:/, 'real windows refuse stand-ins');
   });
 
   it('registers nsh-native in vp-registry.json, documents native AppKit evidence in SKILL.md, and drops stale vite matcher from cleanup.mjs', () => {
@@ -122,5 +125,36 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     assert.match(source, /modules:\s*\{\s*os:\s*\{\s*homedir:\s*\(\)\s*=>\s*"\/nobody"\s*\}\s*\}/);
     assert.match(source, /cairn\.cache\.bootstrap/);
     assert.match(source, /expect\([^)]*hostUrl[^)]*\)\.toBe\("http:\/\/127\.0\.0\.1:41234"\)/);
+  });
+
+  it('runs through the .claude/skills link that vp.mjs drives it by', () => {
+    const registry = JSON.parse(readFileSync(join(SKILL_DIR, 'vp-registry.json'), 'utf8'));
+    for (const [name, entry] of Object.entries(registry.features['nsh-native'].cases)) {
+      const run = spawnSync(process.execPath, [join(ROOT, entry.script), '--foreground'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+      });
+      assert.notEqual(run.status, 0, `${name} ended without doing anything`);
+      assert.match(run.stderr, /--foreground is forbidden/);
+    }
+  });
+
+  it('cuts and restores the connection the first-run walk uses, on the same address', async () => {
+    const { openLine } = await import(join(SKILL_DIR, 'scripts', 'drive-nsh-first-run.mjs'));
+    const upstream = createServer((_, response) => response.end('here'));
+    await new Promise((done) => upstream.listen(0, '127.0.0.1', done));
+    const line = await openLine(upstream.address().port);
+    const answer = async () => (await fetch(line.server)).text();
+    try {
+      assert.equal(await answer(), 'here');
+      await line.down();
+      await assert.rejects(answer());
+      await line.up();
+      assert.equal(await answer(), 'here');
+    } finally {
+      await line.down();
+      upstream.closeAllConnections();
+      upstream.close();
+    }
   });
 });

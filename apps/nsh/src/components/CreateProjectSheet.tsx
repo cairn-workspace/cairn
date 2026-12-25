@@ -8,6 +8,7 @@ import {
   browseProjectFolder,
   createNewProject,
   createProjectOpen,
+  selectView,
 } from "../store/app-store";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
 import { FieldFrame, SHEET_INPUT } from "../ui/fields";
@@ -87,7 +88,9 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
       ...(source() === "github" ? { repoKind: "github" as const, githubRepo: githubRepo().trim() } : {}),
     });
     saving.set(false);
-    if (created) close();
+    if (!created) return;
+    close();
+    if (!props?.onClose) selectView({ kind: "project", projectId: created });
   };
 
   return (

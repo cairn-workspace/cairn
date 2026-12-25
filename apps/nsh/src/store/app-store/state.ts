@@ -44,6 +44,7 @@ export const messages = signal<CairnMessage[]>([]);
 export const messagesLoading = signal(false);
 
 export const messagesError = signal<string | null>(null);
+export const messagesKept = signal(false);
 
 export const sendingMessage = signal(false);
 
@@ -112,6 +113,7 @@ export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
 export const searchOpen = signal<false | "all" | "tasks" | "tabs">(false);
 
 export const createProjectOpen = signal(false);
+export const modelNeededOpen = signal(false);
 
 export const rightOpen = signal(false);
 
@@ -190,7 +192,7 @@ export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen"
 
 export const settingsOpen = signal(false);
 
-export const settingsSection = signal<SettingsSectionId>("account");
+export const settingsSection = signal<SettingsSectionId>("general");
 
 export const pendingAddProvider = signal(false);
 
@@ -203,6 +205,7 @@ export const settingsCache = signal<Record<string, { loading: boolean; data?: un
 );
 
 export const onboardingOpen = signal(false);
+export const onboardingDue = signal<boolean | null>(null);
 
 export const onboardingStep = signal(0);
 

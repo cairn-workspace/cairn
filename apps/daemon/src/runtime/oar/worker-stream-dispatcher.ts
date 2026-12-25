@@ -340,7 +340,11 @@ export class OarWorkerSessionDispatcher {
   private emitError(error: unknown, sessionId: string): void {
     try {
       this.options.onError?.(error, sessionId);
-    } catch {}
+    } catch (handlerError) {
+      console.warn(
+        `[cairn-daemon] worker-stream-dispatcher: onError handler threw for session ${sessionId}: ${handlerError instanceof Error ? handlerError.message : String(handlerError)}`,
+      );
+    }
   }
 
   private async execute(

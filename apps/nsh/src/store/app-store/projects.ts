@@ -1,10 +1,17 @@
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
+import {
+  DEFAULT_SIDEBAR_GROUP,
+  nextNewGroupName,
+  normalizeInlineRename,
+  planGroupDissolve,
+  planGroupRename,
+} from "../../../../../packages/shared/src/sidebar-groups";
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {
@@ -43,9 +50,33 @@ export function tasksBySection(): {
   return defs.map((d) => ({ ...d, items: buckets.get(d.id) ?? [] })).filter((g) => g.items.length > 0);
 }
 
-export const DEFAULT_PROJECT_GROUP = "项目";
+export const DEFAULT_PROJECT_GROUP = DEFAULT_SIDEBAR_GROUP;
 
 export const projectOrder = signal<readonly string[]>([]);
+export const editingProjectId = signal<string | null>(null);
+export const editingGroupName = signal<string | null>(null);
+
+export function startEditingProject(projectId: string) {
+  batch(() => {
+    editingGroupName.set(null);
+    editingProjectId.set(projectId);
+  });
+}
+
+export function startEditingGroup(groupName: string) {
+  if (groupName === DEFAULT_PROJECT_GROUP) return;
+  batch(() => {
+    editingProjectId.set(null);
+    editingGroupName.set(groupName);
+  });
+}
+
+export function cancelSidebarInlineEdit() {
+  batch(() => {
+    editingProjectId.set(null);
+    editingGroupName.set(null);
+  });
+}
 
 export async function loadProjectOrder() {
   try {
@@ -93,6 +124,112 @@ function setProjectGroupLocally(projectId: string, group: string | null) {
   bootstrapData.update((data) =>
     data ? { ...data, projects: data.projects.map((p) => (p.id === projectId ? { ...p, group } : p)) } : data,
   );
+}
+
+function setProjectsGroupLocally(projectIds: readonly string[], group: string | null) {
+  const targets = new Set(projectIds);
+  bootstrapData.update((data) =>
+    data ? { ...data, projects: data.projects.map((p) => (targets.has(p.id) ? { ...p, group } : p)) } : data,
+  );
+}
+
+function setProjectNameLocally(projectId: string, name: string) {
+  bootstrapData.update((data) =>
+    data ? { ...data, projects: data.projects.map((p) => (p.id === projectId ? { ...p, name } : p)) } : data,
+  );
+}
+
+export async function renameSidebarProject(projectId: string, nextName: string): Promise<boolean> {
+  const project = activeProjects().find((p) => p.id === projectId);
+  if (!project) return false;
+  const trimmed = normalizeInlineRename(nextName, project.name);
+  if (!trimmed) return false;
+  const previousName = project.name;
+  setProjectNameLocally(projectId, trimmed);
+  const host = hostConfig();
+  if (!host) return true;
+  try {
+    await patchProject(host, projectId, { name: trimmed });
+    return true;
+  } catch {
+    setProjectNameLocally(projectId, previousName);
+    showToast("重命名项目失败，请重试");
+    return false;
+  }
+}
+
+export function createSidebarGroupForProject(projectId: string): string | null {
+  const moving = activeProjects().find((p) => p.id === projectId);
+  if (!moving) return null;
+  const newGroup = nextNewGroupName(
+    groupedProjects().map((g) => g.name),
+    DEFAULT_PROJECT_GROUP,
+  );
+  moveSidebarProject(projectId, { group: newGroup, beforeId: null });
+  batch(() => {
+    foldedGroups.update((prev) => ({ ...prev, [newGroup]: false }));
+    editingProjectId.set(null);
+    editingGroupName.set(newGroup);
+  });
+  return newGroup;
+}
+
+export async function renameSidebarGroup(oldGroup: string, nextGroup: string): Promise<boolean> {
+  const plan = planGroupRename(activeProjects(), oldGroup, nextGroup, DEFAULT_PROJECT_GROUP);
+  if (!plan) return false;
+  const previousFolded = foldedGroups();
+  animateLayout();
+  batch(() => {
+    setProjectsGroupLocally(plan.projectIds, plan.nextGroup);
+    if (plan.oldGroup in previousFolded) {
+      const nextFolded = { ...previousFolded };
+      nextFolded[plan.nextGroup] = Boolean(previousFolded[plan.oldGroup]);
+      delete nextFolded[plan.oldGroup];
+      foldedGroups.set(nextFolded);
+    }
+  });
+  const host = hostConfig();
+  if (!host) return true;
+  try {
+    await Promise.all(plan.projectIds.map((id) => patchProject(host, id, { group: plan.nextGroup })));
+    return true;
+  } catch {
+    batch(() => {
+      setProjectsGroupLocally(plan.projectIds, plan.oldGroup);
+      foldedGroups.set(previousFolded);
+    });
+    showToast("重命名分组失败，请重试");
+    return false;
+  }
+}
+
+export async function dissolveSidebarGroup(groupName: string): Promise<boolean> {
+  const plan = planGroupDissolve(activeProjects(), groupName, DEFAULT_PROJECT_GROUP);
+  if (!plan) return false;
+  const previousFolded = foldedGroups();
+  animateLayout();
+  batch(() => {
+    setProjectsGroupLocally(plan.projectIds, null);
+    if (plan.groupName in previousFolded) {
+      const nextFolded = { ...previousFolded };
+      delete nextFolded[plan.groupName];
+      foldedGroups.set(nextFolded);
+    }
+    if (editingGroupName() === plan.groupName) editingGroupName.set(null);
+  });
+  const host = hostConfig();
+  if (!host) return true;
+  try {
+    await Promise.all(plan.projectIds.map((id) => patchProject(host, id, { group: null })));
+    return true;
+  } catch {
+    batch(() => {
+      setProjectsGroupLocally(plan.projectIds, plan.groupName);
+      foldedGroups.set(previousFolded);
+    });
+    showToast("解散分组失败，请重试");
+    return false;
+  }
 }
 
 export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {
@@ -209,15 +346,15 @@ export function todosForProject(projectId: string): CairnTodo[] {
 export async function createNewProject(
   input: CreateProjectInput | string,
   icon?: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   const req: CreateProjectInput = typeof input === "string" ? { name: input, icon } : input;
   const clean = req.name.trim();
-  if (!host || !teamId || !clean) return false;
+  if (!host || !teamId || !clean) return null;
   try {
     const created = await createProject(host, teamId, { ...req, name: clean });
-    if (created?.id && (req.icon || req.color || req.group || req.description)) {
+    if (req.icon || req.color || req.group || req.description) {
       await patchProject(host, created.id, {
         ...(req.icon ? { icon: req.icon } : {}),
         ...(req.color ? { color: req.color } : {}),
@@ -226,10 +363,10 @@ export async function createNewProject(
       }).catch((err) => showToast(`项目已创建，但图标没有保存：${errorText(err)}`));
     }
     await sessionBridge.refreshBootstrapQuiet();
-    return true;
+    return created.id;
   } catch (err) {
     showToast(`创建项目失败：${errorText(err)}`);
-    return false;
+    return null;
   }
 }
 

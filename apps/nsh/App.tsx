@@ -8,6 +8,7 @@ import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
 import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
+import { AddProviderSheet } from "./src/components/ProviderChoices";
 import { stopThisComputer } from "./src/api/this-computer";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
@@ -21,10 +22,12 @@ import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
+import { openCairnDocs } from "./src/lib/docs-links";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
+import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
@@ -55,7 +58,6 @@ import {
   startAppUpdateChecks,
   connectAndBootstrap,
   reconnect,
-  loadOnboardingFlag,
   foldAllProjects,
   activeView,
   appZoom,
@@ -74,10 +76,13 @@ import {
   settingsOpen,
   settingsSection,
   shortcutsOpen,
+  traceLocale,
   resetZoom,
   stepZoom,
+  modelNeededOpen,
   needsPairing,
   openNewTab,
+  onboardingDue,
   onboardingOpen,
   openSettings,
   openOnboarding,
@@ -132,7 +137,6 @@ function Workspace() {
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
   });
-  void loadOnboardingFlag();
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
@@ -164,6 +168,9 @@ function Workspace() {
     });
     void convId;
   });
+
+  const gettingReady = () =>
+    onboardingDue() !== false && !onboardingOpen() && !needsPairing() && !["connected", "error"].includes(connectionState());
 
   const railWidth = signal(rightWidth());
   const rootSize = signal({ width: 1280, height: 820 });
@@ -249,7 +256,11 @@ function Workspace() {
         <OnboardingFlow />
       </If>
 
-      <If when={!needsPairing() && !onboardingOpen()}>
+      <If when={gettingReady()}>
+        <View testID="first-run-wait" class="flex-1 bg-onboard-bg" />
+      </If>
+
+      <If when={!needsPairing() && !onboardingOpen() && !gettingReady()}>
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
@@ -323,6 +334,15 @@ function Workspace() {
       <ToastBanner />
 
       <CreateProjectSheet />
+      <AddProviderSheet
+        window="main"
+        title="先接入一个模型，再发送这条消息"
+        open={modelNeededOpen()}
+        onClose={() => {
+          modelNeededOpen.set(false);
+          focusComposer();
+        }}
+      />
       <RenameTaskSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />
@@ -469,6 +489,8 @@ function App() {
       {
         label: "帮助",
         submenu: [
+          { label: "使用文档", onSelect: () => void openCairnDocs(traceLocale()) },
+          { type: "separator" },
           { label: "键盘快捷键", shortcut: "mod+/", onSelect: () => shortcutsOpen.set(true) },
         ],
       },
@@ -498,7 +520,7 @@ function App() {
         defaultSize={{ width: 1280, height: 820 }}
         minSize={{ width: 920, height: 600 }}
         backdrop={isMac ? "sidebar" : "none"}
-        titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
+        titleBar={desktopWindowTitleBar(platform.os)}
       >
         <Workspace />
       </Window>

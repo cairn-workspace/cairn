@@ -31,6 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -61,7 +62,7 @@ jobs:
           fi
 
           native_client=false
-          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|\.agents/skills/verify-cairn/scripts/|scripts/testing/install-nsh\.mjs$|scripts/testing/nsh-test-shard\.mjs$|scripts/testing/nsh-test-timings\.json$|\.github/workflows/ci\.yml$)'; then
             native_client=true
           fi
 
@@ -141,12 +142,21 @@ jobs:
       - name: Hotspot file size ratchet
         if: needs.changes.outputs.has-code != 'false'
         run: node scripts/gates/file-lines-ratchet.mjs
+      - name: Large tracked blob gate
+        run: node scripts/gates/large-blob-gate.mjs
       - name: Native client surface gate
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
+      - name: Native client storage keys gate
+        run: node --test scripts/gates/nsh-storage-keys-gate.test.mjs
+      - name: Native client reachability gate
+        if: needs.changes.outputs.has-code != 'false'
+        run: |
+          node scripts/gates/nsh-reachable-gate.mjs
+          node --test scripts/gates/nsh-reachable-gate.test.mjs
       - name: Native client reactive SVG gate
         run: node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
       - name: Native client feature map
-        run: node --test scripts/gates/nsh-feature-map.test.mjs
+        run: node --test scripts/gates/nsh-feature-map.test.mjs scripts/testing/verify-cairn-nsh.test.mjs
       - name: Native client desktop picture decoder
         run: node --test scripts/testing/nsh-desktop-screen.test.mjs
       - name: OAR zero-stale scan (strict)
@@ -230,7 +240,7 @@ jobs:
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 
@@ -242,7 +252,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -253,7 +263,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Vitest light shard ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: VITEST_PROJECT_SET=light node scripts/testing/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: VITEST_PROJECT_SET=light node scripts/testing/test-temp-run.mjs -- node scripts/testing/vitest-balanced-shard.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timings scripts/testing/vitest-light-timings.json
 
   vitest-integration:
     needs: changes
@@ -300,6 +310,10 @@ jobs:
     if: needs.changes.outputs.native-client == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -318,9 +332,14 @@ jobs:
       - name: Type check
         run: nsh check
         working-directory: apps/nsh
+      - name: Select native-client test shard ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node scripts/testing/nsh-test-shard.mjs --dir apps/nsh --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timings scripts/testing/nsh-test-timings.json --prune
       - name: Headless tests
         run: nsh test --jobs 2 < /dev/null
         working-directory: apps/nsh
+      - name: A new user's first ten minutes on a real empty server
+        if: matrix.shard == 1
+        run: node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native first-run
 
   check:
     needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, pack-smoke, native-client]

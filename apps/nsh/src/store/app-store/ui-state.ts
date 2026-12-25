@@ -4,15 +4,16 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, parseStructuredReleaseNotes, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, parseStructuredReleaseNotes, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
-import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { STORAGE_KEYS } from "../../lib/storage-keys";
 
-const APPEARANCE_KEY = "cairn.appearance";
+const APPEARANCE_KEY = STORAGE_KEYS.APPEARANCE;
 
-const COLOR_SCHEME_KEY = "cairn.color-scheme";
+const COLOR_SCHEME_KEY = STORAGE_KEYS.COLOR_SCHEME;
 
 export function applyAppearance(mode: "system" | "light" | "dark") {
   appearanceMode.set(mode);
@@ -49,22 +50,13 @@ export async function refreshMacPerms() {
   macPerms.set(await checkMacPermissions());
 }
 
-export const ONBOARD_KEY = "cairn.nsh.onboarding.done";
+export const ONBOARD_KEY = STORAGE_KEYS.ONBOARDING_DONE;
 
-export async function loadOnboardingFlag() {
-  try {
-    const done = await Storage.getItem(ONBOARD_KEY);
-    if (done === "1") onboardingOpen.set(false);
-  } catch {
-  }
-}
-
-export async function ensureOnboardingIfPending() {
-  try {
-    const done = await Storage.getItem(ONBOARD_KEY);
-    if (done !== "1" && !onboardingOpen()) openOnboarding();
-  } catch {
-  }
+export async function readOnboardingDue(): Promise<boolean> {
+  const done = await Storage.getItem(ONBOARD_KEY).catch(() => "1");
+  const due = done !== "1";
+  onboardingDue.set(due);
+  return due;
 }
 
 export function openOnboarding() {
@@ -77,7 +69,10 @@ export function openOnboarding() {
 }
 
 export function closeOnboarding(markDone = true) {
-  onboardingOpen.set(false);
+  batch(() => {
+    onboardingOpen.set(false);
+    if (markDone) onboardingDue.set(false);
+  });
   if (markDone) {
     void Storage.setItem(ONBOARD_KEY, "1").catch(() => {});
   }
@@ -104,7 +99,7 @@ export function toggleGroupFold(groupName: string) {
   foldedGroups.update((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
 }
 
-const NOTIFICATIONS_KEY = "cairn.notifications.v1";
+const NOTIFICATIONS_KEY = STORAGE_KEYS.NOTIFICATIONS;
 
 export async function loadNotificationPrefs() {
   const stored = await Storage.getItem(NOTIFICATIONS_KEY).catch(() => null);
@@ -129,7 +124,7 @@ export async function openNotificationSettings() {
   await openMacPermissionPane("notifications");
 }
 
-const ZOOM_KEY = "cairn.zoom";
+const ZOOM_KEY = STORAGE_KEYS.ZOOM;
 
 export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5] as const;
 
@@ -176,8 +171,8 @@ export function getAppVersionInfo() {
   }
 }
 
-const APP_VERSION_KEY = "cairn.app-version";
-const UPDATED_META_KEY = "cairn.updated-meta.v1";
+const APP_VERSION_KEY = STORAGE_KEYS.APP_VERSION;
+const UPDATED_META_KEY = STORAGE_KEYS.UPDATED_META;
 
 export interface UpdatedReleaseMeta {
   version: string;
@@ -187,10 +182,18 @@ export interface UpdatedReleaseMeta {
 export const updatedTo = signal<string | null>(null);
 export const updatedMeta = signal<UpdatedReleaseMeta | null>(null);
 
+const configuredUpdaterConfig = (): UpdaterConfigLike | null => {
+  const raw = (nshConfig as { updater?: UpdaterConfigLike }).updater;
+  return raw ?? null;
+};
+
 const configuredUpdaterUrl = () => {
-  const raw = (nshConfig as { updater?: { url?: string } }).updater?.url;
+  const raw = configuredUpdaterConfig()?.url;
   return typeof raw === "string" ? raw : null;
 };
+
+const configuredUpdaterManifestUrls = (): string[] =>
+  resolveOrderedUpdaterSources(configuredUpdaterConfig()).map((source) => source.url);
 
 export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
 export const appReleasePageUrl = (): string => resolveReleasePageUrl(configuredUpdaterUrl());
@@ -226,7 +229,7 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
     updatedMeta.set(matched);
     updatedTo.set(version);
     if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0) {
-      void fetchReleaseNotesForVersion(configuredUpdaterUrl(), version).then((notes) => {
+      void fetchReleaseNotesForVersion(configuredUpdaterManifestUrls(), version).then((notes) => {
         if (!notes || updatedTo() !== version) return;
         const hydrated = { version, notes };
         saveUpdatedMeta(hydrated);
@@ -239,10 +242,41 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
 
 const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
 const appUpdateManualFailure = signal(false);
+let activeUpdateSource: UpdaterSourceSpec | null = null;
+let lastFailedDownloadSourceId: string | null = null;
 const appUpdate = createAppUpdateController(
   {
-    check: () => checkForUpdate(),
-    download: (onProgress, signal) => downloadUpdate(onProgress, { signal }),
+    check: async () => {
+      const configured = resolveOrderedUpdaterSources(configuredUpdaterConfig());
+      const sources =
+        lastFailedDownloadSourceId && configured.length > 1
+          ? [
+              ...configured.filter((source) => source.id !== lastFailedDownloadSourceId),
+              ...configured.filter((source) => source.id === lastFailedDownloadSourceId),
+            ]
+          : configured;
+      const res = await checkUpdateWithFallback(
+        (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
+        { sources },
+      );
+      activeUpdateSource = res.source;
+      return res.update;
+    },
+    download: async (onProgress, signal) => {
+      try {
+        await downloadUpdate(onProgress, { signal });
+        lastFailedDownloadSourceId = null;
+      } catch (err) {
+        if (
+          activeUpdateSource &&
+          !(err instanceof Error && err.name === "AbortError") &&
+          !isSignatureVerificationError(err)
+        ) {
+          lastFailedDownloadSourceId = activeUpdateSource.id;
+        }
+        throw err;
+      }
+    },
     installAndRestart: async () => {
       await stopThisComputer();
       await installAndRestart();

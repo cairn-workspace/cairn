@@ -1,6 +1,7 @@
 import { expect, type OpenOptions, test } from "nsh/test";
 import { questionCardOf } from "./src/lib/pending-question";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const CHANNEL = {
   header: "渠道",
@@ -45,7 +46,7 @@ const start = (questions: unknown[], server: "answers" | "lags" | "refuses" = "a
       return { status: 200, body: { ok: true } };
     },
   };
-  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.nsh.onboarding.done": "1" }, network });
+  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" }, network });
 };
 
 const answers = (app: Awaited<ReturnType<typeof start>>) =>

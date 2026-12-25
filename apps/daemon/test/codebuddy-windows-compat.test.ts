@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { defaultRuntimeProbeTimeoutMs } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {
@@ -103,9 +104,10 @@ describe('CodeBuddy Windows compatibility in @xiechimon/cairn-cli', () => {
       const snapOk = await mgr.snapshot();
       const cbOk = snapOk.codebuddy?.accounts.find((a) => a.id === 'win-acct');
       expect(cbOk?.state).toBe('signed-in');
-      expect(seenInstallTimeouts.some((ms) => ms === 20_000)).toBe(true);
-      expect(seenAuthTimeouts[0]).toBe(20_000);
-      expect(seenModelTimeouts[0]).toBe(20_000);
+      const winTimeout = defaultRuntimeProbeTimeoutMs('win32');
+      expect(seenInstallTimeouts.some((ms) => ms === winTimeout)).toBe(true);
+      expect(seenAuthTimeouts[0]).toBe(winTimeout);
+      expect(seenModelTimeouts[0]).toBe(winTimeout);
 
       const mgrUnauth = new RunnerAccountsManager({
         home,

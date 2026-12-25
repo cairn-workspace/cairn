@@ -1,18 +1,13 @@
-import {
-  type ScrollRef,
-  platform,
-  Scroll,
-  signal,
-  Text,
-  View,
-} from "nsh";
+import { type ScrollRef, platform, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { HostContent } from "../api/auth-and-machines";
 import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
+import { openCairnDocs } from "../lib/docs-links";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
+import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
 import { deviceName, formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
@@ -85,6 +80,7 @@ import {
   settingsOpen,
   settingsSection,
   shortcutsOpen,
+  traceLocale,
   signOutHost,
   stepZoom,
   answerImRequest,
@@ -125,7 +121,7 @@ import {
 import type { BadgeGlyph } from "../ui/badge-glyphs";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, HeaderSearch, RowMenuButton, SheetRow, ToggleSwitch, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../ui/settings-parts";
-import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { CreateProjectSheet } from "./CreateProjectSheet";
@@ -662,7 +658,7 @@ function GeneralSection() {
             </Each>
           </View>
         </SettingsRow>
-        <SettingsRow label="界面缩放" description="⌘+ / ⌘− / ⌘0">
+        <SettingsRow label="界面缩放" description={shortcutText("⌘+ / ⌘− / ⌘0")}>
           <View class="flex-row items-center gap-1.5">
             <MacButton label="−" onPress={() => stepZoom(-1)} />
             <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
@@ -694,7 +690,10 @@ function GeneralSection() {
             <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
           </SettingsRow>
         </If>
-        <SettingsRow label="键盘快捷键" description="⌘/">
+        <SettingsRow label="使用文档" description="官网完整手册与故障排查">
+          <MacButton testID="open-docs-btn" label="打开…" onPress={() => void openCairnDocs(traceLocale())} />
+        </SettingsRow>
+        <SettingsRow label="键盘快捷键" description={shortcutText("⌘/")}>
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
@@ -1336,7 +1335,7 @@ export function SettingsWindow() {
     const q = sidebarSearch().trim().toLowerCase();
     if (!q) return NAV_GROUPS;
     const keywords: Partial<Record<SettingsSectionId, string>> = {
-      general: "通用 外观 主题 配色 缩放 通知 快捷键 更新 引导 general theme shortcuts",
+      general: "通用 外观 主题 配色 缩放 通知 快捷键 文档 手册 更新 引导 general theme shortcuts docs help",
       projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
@@ -1410,8 +1409,8 @@ export function SettingsWindow() {
       title="Cairn 设置"
       defaultSize={{ width: 960, height: 720 }}
       minSize={{ width: 680, height: 460 }}
-      backdrop="sidebar"
-      titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
+      backdrop={platform.os === "macos" ? "sidebar" : "none"}
+      titleBar={desktopWindowTitleBar(platform.os)}
     >
       <TooltipZoom.Provider value={() => 1}>
         <View testID="settings-window" class="flex-1 flex-row bg-background">

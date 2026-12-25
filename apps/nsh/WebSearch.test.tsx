@@ -1,6 +1,7 @@
 import { expect, type OpenOptions, type StubRequest, test } from "nsh/test";
 import type { WebSearchConfigResponse, WebSearchProviderStatus } from "../../packages/shared/src/web-search";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -34,7 +35,7 @@ async function start(network: Network) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.nsh.onboarding.done": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: { teamId: "team-demo", user: { id: "u1", name: "Alex Chen" }, projects: [], todos: [] } },
       ...network,

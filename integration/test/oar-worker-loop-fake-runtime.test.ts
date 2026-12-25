@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { runtimeInputIdForClientMessage } from '@cairn/oar-runtime';
 import type { StreamAppendRequest, StreamAppendResponse, StreamRecord } from '@cairn/shared';
 import {
+  REPLY_UI_VS_HTML_PROMPT,
   RUNNER_PROTOCOL_VERSION,
   streamReadResponseSchema,
   streamServerEventSchema,
@@ -357,7 +358,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
     expect(fakeRuntime.openedOptions).toHaveLength(1);
     expect(fakeRuntime.openedOptions[0]).toMatchObject({
       cwd: '/tmp/project',
-      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
       endTurnProcessesOnAbort: true,
       nativeMemoryDefault: 'off',
     });

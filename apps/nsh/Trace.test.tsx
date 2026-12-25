@@ -191,8 +191,8 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2 分", "Worked for 2m"]);
   const step = (title: string) => ({ key: title, kind: "tool" as const, title, detail: "", status: "done", icon: "plug" as const });
   const mixed = [step("Run Command"), step("Call Helper"), step("ToolSearch")];
-  expect(groupTitle(mixed, false, "zh")).toBe("运行命令 · 调用助手 · ToolSearch（3）");
-  expect(groupTitle(mixed, false, "en")).toBe("Run Command · Call Helper · ToolSearch (3)");
+  expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、调用助手和ToolSearch");
+  expect(groupTitle(mixed, false, "en")).toBe("Run a command, call helper and ToolSearch");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
 });
 
@@ -229,7 +229,7 @@ test("every runtime's file tools name what they did and to which file", () => {
   expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
   expect(steps?.[1].detail).toBe("");
   expect(steps?.[2].input).toBe("notes.md\nhello");
-  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 · 编辑 · 写入 · 上传附件 · list_issues（6）");
+  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和list_issues");
 });
 
 test("a write cut short by the record limit still reads as a file, not as broken JSON", () => {
@@ -450,4 +450,34 @@ test("a message's time names the day once it is no longer today", () => {
   ].map((d) => formatMessageTime(d.getTime(), now));
   expect(shown).toEqual(["07:05", "昨天 23:59", "周三 09:30", "12 月 15 日 09:30", "2025 年 12 月 15 日 09:30"]);
   expect(formatMessageTime(undefined, now)).toBe("");
+});
+
+test("tool outputs unwrap double-encoded MCP envelopes and pretty-print JSON while keeping shell output raw", () => {
+  const rec = (globalSeq: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const user = { id: "u", role: "user", content: "check", createdAt: 500 };
+  const doubleWrapped = JSON.stringify({
+    content: [{ type: "text", text: JSON.stringify({ action: "search", results: [], total: 0 }) }],
+  });
+  const records = [
+    rec(1, "user", { text: "check" }),
+    rec(2, "tool", { callId: "c1", stage: "started", tool: "cairn / memory_search", input: { action: "search", query: "release" } }),
+    rec(3, "tool", { callId: "c1", stage: "ended", result: "ok", content: [{ type: "text", text: doubleWrapped }] }),
+    rec(4, "tool", { callId: "c2", stage: "started", tool: "cairn / list_tasks", input: {} }),
+    rec(5, "tool", { callId: "c2", stage: "ended", result: "ok", content: [{ type: "text", text: '{"summary":"1 up_next","total":1}' }] }),
+    rec(6, "tool", { callId: "c3", stage: "started", tool: "bash", input: { command: "echo ok" } }),
+    rec(7, "tool", { callId: "c3", stage: "ended", result: "ok", content: [{ type: "text", text: '{"ok":true}' }] }),
+    rec(8, "tool", { callId: "c4", stage: "started", tool: "cairn / read_doc", input: {} }),
+    rec(9, "tool", { callId: "c4", stage: "ended", result: "ok", content: [{ type: "text", text: "Found 3 matches" }] }),
+    rec(10, "tool", { callId: "c5", stage: "started", tool: "cairn / broken_json", input: {} }),
+    rec(11, "tool", { callId: "c5", stage: "ended", result: "ok", content: [{ type: "text", text: '{"broken":' }] }),
+  ];
+  const steps = placeCoordinatorWork([user] as never, records, true).trailing?.steps ?? [];
+  expect(steps.map((s) => s.detail)).toEqual([
+    JSON.stringify({ action: "search", results: [], total: 0 }, null, 2),
+    JSON.stringify({ summary: "1 up_next", total: 1 }, null, 2),
+    '{"ok":true}',
+    "Found 3 matches",
+    '{"broken":',
+  ]);
 });
