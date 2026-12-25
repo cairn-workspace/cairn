@@ -159,7 +159,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
         <ArrowKeys onMove={move} />
         <View class="p-2">
           <If when={actions().length === 0}>
-            <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">{t("convMenu.noMatch")}</Text>
+            <Text class="px-3 py-4 text-[13px] text-muted-foreground">{t("convMenu.noMatch")}</Text>
           </If>
           <Each of={actions()} key={(a) => a.id}>
             {(a, index) => (
@@ -220,7 +220,7 @@ export function WorkerHelpersMenu() {
         }
       >
         <GlassFill corner={999} pressable />
-        <Text class="text-[12.5px] font-medium text-muted-foreground">
+        <Text class="text-[12px] font-medium text-muted-foreground">
           {[
             t("convMenu.assistantCount", { count: sessions().length }),
             ...(nativeAgents().length ? [t("convMenu.builtinCount", { count: nativeAgents().length })] : []),
@@ -369,7 +369,7 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
                   onPress={() => selectView(origin().view)}
                   class="rounded-md px-1.5 py-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                 >
-                  <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {origin().title}
                   </Text>
                 </Button>

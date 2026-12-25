@@ -191,7 +191,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     <If when={!session() && failure() === null}>
       <View class="flex-1 items-center justify-center gap-2.5 px-6">
         <Spinner size={16} />
-        <Text class="text-[12.5px] text-muted-foreground">{t("computerLive.connecting")}</Text>
+        <Text class="text-[12px] text-muted-foreground">{t("computerLive.connecting")}</Text>
       </View>
     </If>
     <If when={!session() ? failure() : null}>

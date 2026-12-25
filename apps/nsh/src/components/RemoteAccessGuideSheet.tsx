@@ -110,7 +110,7 @@ function CommandBlock(props: CommandBlockProps) {
         style={{ borderCurve: "continuous" }}
       >
         <Text
-          class="min-w-0 flex-1 font-mono text-[11.5px] leading-[17px] text-foreground"
+          class="min-w-0 flex-1 font-mono text-[11px] leading-[17px] text-foreground"
           style={{ userSelect: "text" }}
         >
           {props.display ?? props.command}

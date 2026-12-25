@@ -82,7 +82,7 @@ function TrayRow(props: { testID: string; mark: JSX.Element; title: string; deta
         <If when={props.dot !== false}>
           <StatusDot testID={props.dotTestID} tone={props.tone} size={6} />
         </If>
-        <Text class={`text-[11.5px] ${toneColorClass(props.tone)}`} style={{ numberOfLines: 1 }}>
+        <Text class={`text-[12px] ${toneColorClass(props.tone)}`} style={{ numberOfLines: 1 }}>
           {props.status}
         </Text>
       </View>
@@ -301,7 +301,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               </Text>
               <Text
                 testID="tray-runner-status"
-                class="text-[11.5px] text-muted-foreground"
+                class="text-[12px] text-muted-foreground"
                 style={{ numberOfLines: 1 }}
               >
                 {runnerSubtitle()}

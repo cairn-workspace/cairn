@@ -63,7 +63,7 @@ function Runs(props: { runs: MarkerRun[] }) {
   return (
     <Each of={props.runs} key="index">
       {(run) => (
-        <Text class={`${run().bold ? "font-semibold" : ""} ${run().italic ? "italic" : ""} ${run().code ? "font-mono text-[12.5px]" : ""}`}>{run().text}</Text>
+        <Text class={`${run().bold ? "font-semibold" : ""} ${run().italic ? "italic" : ""} ${run().code ? "font-mono text-[13px]" : ""}`}>{run().text}</Text>
       )}
     </Each>
   );

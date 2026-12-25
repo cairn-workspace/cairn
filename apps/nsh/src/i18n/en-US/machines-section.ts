@@ -1,8 +1,8 @@
 import type { zhCNMachinesSection } from "../zh-CN/machines-section";
 
 export const enUSMachinesSection: Record<keyof typeof zhCNMachinesSection, string> = {
-  "machinesSec.cpuCores": "{cores} cores",
-  "machinesSec.diskFree": "{gb} GB free",
+  "machinesSec.cpuCores": "{cores}\u00a0cores",
+  "machinesSec.diskFree": "{gb}\u00a0GB free",
   "machinesSec.removeTitle": "Remove device \"{name}\"?",
   "machinesSec.removeDesc": "It will no longer receive tasks and must pair again to reconnect.",
   "machinesSec.cancel": "Cancel",

@@ -5,6 +5,43 @@ export const REPLY_BLOCK_BORDER_WIDTH = 0.5;
 
 export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewStyles): TextViewStyles {
   return {
+    heading: {
+      fontWeight: "600",
+    },
+    heading1: {
+      fontSize: 20,
+      lineHeight: 26,
+      letterSpacing: -0.4,
+      marginTop: 22,
+      marginBottom: 8,
+    },
+    heading2: {
+      fontSize: 17,
+      lineHeight: 23,
+      letterSpacing: -0.25,
+      marginTop: 20,
+      marginBottom: 6,
+    },
+    heading3: {
+      fontSize: 15,
+      lineHeight: 22,
+      letterSpacing: -0.1,
+      marginTop: 18,
+      marginBottom: 6,
+    },
+    heading4: {
+      fontSize: 15,
+      lineHeight: 22,
+      marginTop: 16,
+      marginBottom: 4,
+    },
+    code: {
+      fontSize: 13,
+    },
+    codeBlockCode: {
+      fontSize: 13,
+      lineHeight: 20,
+    },
     codeBlock: {
       borderRadius: REPLY_BLOCK_RADIUS,
       borderWidth: REPLY_BLOCK_BORDER_WIDTH,

@@ -187,8 +187,8 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   expect(resolveTraceLocale("en")).toBe("en");
   expect(resolveTraceLocale("zh")).toBe("zh");
   expect(resolveTraceLocale(null)).toBe("zh");
-  expect([turnTitle(false, 88000, "zh"), turnTitle(false, 88000, "en")]).toEqual(["用时 1 分 28 秒", "Worked for 1m 28s"]);
-  expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2 分", "Worked for 2m"]);
+  expect([turnTitle(false, 88000, "zh"), turnTitle(false, 88000, "en")]).toEqual(["用时 1\u00a0分 28\u00a0秒", "Worked for 1m 28s"]);
+  expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2\u00a0分", "Worked for 2m"]);
   const step = (title: string) => ({ key: title, kind: "tool" as const, title, detail: "", status: "done", icon: "plug" as const });
   const mixed = [step("Run Command"), step("Call Helper"), step("ToolSearch")];
   expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、调用助手和ToolSearch");
@@ -425,7 +425,7 @@ test("bookkeeping between two pieces of a thought leaves it one thought, and tho
   expect(steps.map((s) => [s.kind, s.detail, s.underway])).toEqual([["thinking", "两个任务标题一样", false], ["tool", "", undefined]]);
   expect(groupOarRecords(records, true)[0]?.steps?.length).toBe(2);
   const thought = (detail: string, durationMs: number) => ({ key: detail, kind: "thinking", title: "Thinking", detail, icon: "message", durationMs, underway: false }) as never;
-  expect(groupTitle([thought("一", 2000), thought("二", 3000)], true, "zh")).toBe("思考了 5 秒");
+  expect(groupTitle([thought("一", 2000), thought("二", 3000)], true, "zh")).toBe("思考了 5\u00a0秒");
 });
 
 test("a question shown as a card is not repeated among the steps", () => {

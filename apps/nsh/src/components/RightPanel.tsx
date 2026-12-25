@@ -435,16 +435,16 @@ function ComputersTab() {
             </Text>
             <If when={self()}>
               <View class="rounded-full bg-foreground/[0.08] px-1.5 py-[1px]">
-                <Text class="text-[10.5px] font-medium text-muted-foreground">{t("rightPanel.local")}</Text>
+                <Text class="text-[11px] font-medium text-muted-foreground">{t("rightPanel.local")}</Text>
               </View>
             </If>
           </View>
           <View class="flex-row items-center gap-1">
             <If when={Boolean(parts().os)}>
               <Text class="font-mono text-[11px] text-muted-foreground">{parts().os}</Text>
-              <Text class="text-[11.5px] text-muted-foreground">·</Text>
+              <Text class="text-[12px] text-muted-foreground">·</Text>
             </If>
-            <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
               {parts().state}
             </Text>
           </View>
@@ -735,7 +735,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       <If when={state() === "ended"}>
         <View testID="terminal-ended" class="absolute left-3 right-3 top-1">
           <FloatingSurface preset="capsule" class="flex-row items-center gap-2 py-1 pl-4 pr-1">
-            <Text class="flex-1 text-[12.5px] text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
               {problem()}
             </Text>
             <MacButton testID="terminal-restart" label={props.tab.machineId ? t("rightPanel.reconnect") : t("rightPanel.reopen")} onPress={() => term && void start(term)} />

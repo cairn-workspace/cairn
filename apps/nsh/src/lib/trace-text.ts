@@ -1,4 +1,5 @@
 import type { OarStreamRecord } from "../api/types";
+import { nbUnit } from "./format";
 import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-trace";
 
 export type TraceLocale = "zh" | "en";
@@ -80,7 +81,7 @@ const zh: typeof en = {
   thinkingAbout: (headline) => `思考中：${headline}`,
   thought: "已思考",
   thoughtFor: (time) => `思考了 ${time}`,
-  minutes: (min, sec) => [min ? `${min} 分` : "", sec ? `${sec} 秒` : ""].filter(Boolean).join(" "),
+  minutes: (min, sec) => [min ? nbUnit(min, "分") : "", sec ? nbUnit(sec, "秒") : ""].filter(Boolean).join(" "),
   working: "处理中",
   worked: "已处理",
   workedFor: (time) => `用时 ${time}`,

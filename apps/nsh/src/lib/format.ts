@@ -445,12 +445,18 @@ export function formatCompactTokens(n: number): string {
   return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
 }
 
+export const NBSP = "\u00a0";
+
+export function nbUnit(value: string | number, unit: string): string {
+  return `${value}${NBSP}${unit}`;
+}
+
 export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace(/\.0$/, "")} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(1).replace(/\.0$/, "")} GB`;
+  if (!Number.isFinite(bytes) || bytes <= 0) return nbUnit(0, "B");
+  if (bytes < 1024) return nbUnit(Math.round(bytes), "B");
+  if (bytes < 1024 * 1024) return nbUnit((bytes / 1024).toFixed(1).replace(/\.0$/, ""), "KB");
+  if (bytes < 1024 ** 3) return nbUnit((bytes / 1024 ** 2).toFixed(1).replace(/\.0$/, ""), "MB");
+  return nbUnit((bytes / 1024 ** 3).toFixed(1).replace(/\.0$/, ""), "GB");
 }
 
 export function formatRelativeAge(ts?: string | number | null): string {
