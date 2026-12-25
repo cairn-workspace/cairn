@@ -4,6 +4,8 @@ import { enUSConversation } from "./en-US/conversation";
 import { enUSCore } from "./en-US/core";
 import { enUSLibCadenceFormat } from "./en-US/lib-cadence-format";
 import { enUSLibDevicesMcp } from "./en-US/lib-devices-mcp";
+import { enUSLibSearchVoice } from "./en-US/lib-search-voice";
+import { enUSLibWorkspace } from "./en-US/lib-workspace";
 import { enUSMachines } from "./en-US/machines";
 import { enUSMachinesSection } from "./en-US/machines-section";
 import { enUSMobile } from "./en-US/mobile";
@@ -35,6 +37,8 @@ export const enUS: Record<I18nKey, string> = {
   ...enUSUsageVoice,
   ...enUSLibCadenceFormat,
   ...enUSLibDevicesMcp,
+  ...enUSLibWorkspace,
+  ...enUSLibSearchVoice,
   "addProvider.loadingMachines": "Checking this device and signed-in accounts…",
   "addProvider.loadingMachinesHint": "Signed-in accounts appear automatically once the local engine starts",
   "addProvider.startLocalRunner": "Start Local Runner",

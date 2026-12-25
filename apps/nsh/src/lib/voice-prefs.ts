@@ -1,4 +1,5 @@
 import { signal, Storage } from "nsh";
+import { t } from "../i18n";
 import { STORAGE_KEYS } from "./storage-keys";
 
 export const VOICE_PREFS_STORE = STORAGE_KEYS.VOICE_PREFS;
@@ -22,16 +23,16 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
 };
 
 export const VOICE_LANGUAGE_LABELS: Record<VoiceLanguagePref, string> = {
-  "zh-CN": "中文",
+  get "zh-CN"() { return t("voicePrefs.lang.zh"); },
   "en-US": "English",
 };
 
 export const VOICE_LANGUAGE_ORDER: readonly VoiceLanguagePref[] = ["zh-CN", "en-US"];
 
 export const VOICE_TRIGGER_LABELS: Record<VoiceTriggerMode, string> = {
-  both: "点击或按住说话",
-  click: "仅点击切换",
-  hold: "仅按住说话",
+  get both() { return t("voicePrefs.trigger.both"); },
+  get click() { return t("voicePrefs.trigger.click"); },
+  get hold() { return t("voicePrefs.trigger.hold"); },
 };
 
 export const VOICE_TRIGGER_ORDER: readonly VoiceTriggerMode[] = ["both", "click", "hold"];

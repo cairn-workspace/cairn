@@ -1,4 +1,5 @@
 import type { ProjectBranchesResponse } from "../api/types";
+import { t } from "../i18n";
 
 export interface BranchPickerOption {
   value: string;
@@ -17,7 +18,7 @@ export function buildBranchPickerOptions(
   );
   const selected = currentBaseBranch?.trim() ?? "";
   const picked = defaultBranch !== null && selected === defaultBranch ? "" : selected;
-  const defaultLabel = defaultBranch ? `${defaultBranch}（默认）` : "默认分支";
+  const defaultLabel = defaultBranch ? t("branches.defaultWithName", { branch: defaultBranch }) : t("branches.defaultFallback");
 
   const options: BranchPickerOption[] = [
     {
@@ -67,11 +68,11 @@ export function formatBaseBranchTriggerLabel(
   const current = currentBaseBranch?.trim() ?? "";
   const def = defaultBranch?.trim() || null;
   if (current) {
-    if (def && current === def) return `${def}（默认）`;
+    if (def && current === def) return t("branches.defaultWithName", { branch: def });
     return current;
   }
-  if (def) return `${def}（默认）`;
-  return "默认分支";
+  if (def) return t("branches.defaultWithName", { branch: def });
+  return t("branches.defaultFallback");
 }
 
 export function nextBaseBranchPatchValue(optionValue: string): string | null {
