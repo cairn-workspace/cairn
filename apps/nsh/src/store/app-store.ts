@@ -318,7 +318,6 @@ export {
   openProjectSettings,
   updateProjectGitSettings,
   groupedProjects,
-  todoSection,
   todosForProject,
   createNewProject,
   browseProjectFolder,
