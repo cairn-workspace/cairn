@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export interface PhoneModelProviderInput {
   id: string;
   name: string;
@@ -40,7 +42,7 @@ export function buildPhoneModelsAccountRows(
     id: provider.id,
     title: provider.name,
     detailLabel:
-      provider.signedInCount > 0 ? `${provider.signedInCount} 个账号` : '未登录',
+      provider.signedInCount > 0 ? t('phoneSettings.accountCount', { count: provider.signedInCount }) : t('phoneSettings.signedOut'),
     level: 1,
     titleFontPx: 16,
     subtitleFontPx: 13,

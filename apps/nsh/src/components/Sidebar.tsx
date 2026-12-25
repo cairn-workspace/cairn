@@ -1,4 +1,5 @@
 import { DiskCard } from "./DiskCard";
+import { SidebarListOptionsButton } from "./SidebarListOptionsButton";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 import { UpdatedNotice } from "./UpdatedNotice";
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
@@ -8,6 +9,8 @@ import type {
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
+import { openCairnDocs } from "../lib/docs-links";
+import { t } from "../i18n";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
@@ -15,14 +18,15 @@ import {
   appZoom,
   activeView,
   bootstrapData,
-  connectAndBootstrap,
   connectionState,
   currentMachine,
+  openChangelogWindow,
   openNativeMenu,
   openOnboarding,
   isDevelopmentBuild,
   openSettings,
   searchOpen,
+  traceLocale,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSidebarFailed,
@@ -92,7 +96,7 @@ function machineNeedsAttention(m: CairnMachine): boolean {
 }
 
 function machineQuietSummary(m: CairnMachine): { text: string; attention: boolean } {
-  if (!m.online) return { text: "已离线", attention: false };
+  if (!m.online) return { text: t("sidebar.offline"), attention: false };
   const accounts = m.capabilities?.accounts;
   if (accounts) {
     const names: string[] = [];
@@ -105,10 +109,10 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
       names.push(vLabel);
       if (!attentionVendor && active.state === "limited") {
         attentionVendor = vLabel;
-        attentionKind = "额度已尽";
+        attentionKind = t("sidebar.quotaExhausted");
       } else if (!attentionVendor && (active.state === "needs-sign-in" || active.state === "expired")) {
         attentionVendor = vLabel;
-        attentionKind = "需重新登录";
+        attentionKind = t("sidebar.needsRelogin");
       }
     }
     if (attentionVendor) {
@@ -154,7 +158,7 @@ export function TopActionsCapsule() {
             side="left"
             shown={sidebarSlide.shown}
             testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
-            accessibilityLabel={sidebarOpen() ? "收起侧边栏" : "展开侧边栏"}
+            accessibilityLabel={sidebarOpen() ? t("sidebar.collapse") : t("sidebar.expand")}
             onPress={toggleSidebar}
           />
         </GlassPillGroup>
@@ -192,7 +196,7 @@ export function TopActionsCapsule() {
             active={open()}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel="查看执行机与账号"
+            accessibilityLabel={t("sidebar.viewRunners")}
             class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
           >
             {measure}
@@ -217,9 +221,9 @@ export function TopActionsCapsule() {
         <If when={drilledMachine() === null}>
           <View testID="place-popover-list" class="gap-1">
             <View class="flex-row items-center justify-between px-2.5 pt-1 pb-1.5">
-              <Text class="text-[13px] font-semibold text-foreground">执行机</Text>
+              <Text class="text-[13px] font-semibold text-foreground">{t("sidebar.runnersHeading")}</Text>
               <Text class="text-[12px] text-muted-foreground">
-                {machines().filter((m) => m.online).length}/{machines().length} 在线
+                <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{machines().filter((m) => m.online).length}/{machines().length}</Text>{t("sidebar.onlineSuffix")}
               </Text>
             </View>
             <Each of={machines()} key={(m) => m.id}>
@@ -229,15 +233,15 @@ export function TopActionsCapsule() {
                 const runningCount = () => m().running?.length ?? 0;
                 const line2 = () => {
                   const base = summary().text;
-                  if (m().online && runningCount() > 0 && !summary().attention && !base.includes("运行中")) {
-                    return `运行中 ${runningCount()} · ${base}`;
+                  if (m().online && runningCount() > 0 && !summary().attention && !base.includes(t("sidebar.runningToken"))) {
+                    return t("sidebar.runningPrefix", { count: runningCount(), base });
                   }
                   return base;
                 };
                 return (
                   <Button
                     testID={`place-option-${m().id}`}
-                    accessibilityLabel={`查看执行机账号 ${deviceName(m())}`}
+                    accessibilityLabel={t("sidebar.viewRunnerAccounts", { name: deviceName(m()) })}
                     onPress={() => openDrill(m().id)}
                     style={{ borderCurve: "continuous" }}
                     class={`flex-row items-center gap-2.5 rounded-[11px] px-2.5 py-2 ${
@@ -266,7 +270,7 @@ export function TopActionsCapsule() {
                             class="rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] shrink-0"
                             style={{ borderCurve: "continuous" }}
                           >
-                            <Text class="text-[11px] font-medium text-muted-foreground">默认</Text>
+                            <Text class="text-[11px] font-medium text-muted-foreground">{t("sidebar.defaultBadge")}</Text>
                           </View>
                         </If>
                       </View>
@@ -290,7 +294,7 @@ export function TopActionsCapsule() {
             <MenuActionRow
               testID="place-connect-more-btn"
               icon="settings"
-              label="管理执行机…"
+              label={t("sidebar.manageRunners")}
               onPress={() => {
                 open.set(false);
                 openSettings("machines");
@@ -303,21 +307,14 @@ export function TopActionsCapsule() {
           {(m) => {
             const parts = () => partitionMachineVendors(m());
             const isDefault = () => active()?.id === m().id;
-            const metaLine = () => {
-              const bits: string[] = [];
+            const osLine = () => {
               const os = m().capabilities?.osPlatform;
               const arch = m().capabilities?.arch;
-              if (os === "darwin") bits.push(arch ? `macOS ${arch}` : "macOS");
-              else if (os === "linux") bits.push(arch ? `Linux ${arch}` : "Linux");
-              else if (os) bits.push(os);
-              if (m().online) {
-                const rc = m().running?.length ?? 0;
-                bits.push(rc > 0 ? `运行中 ${rc}` : "空闲");
-              } else {
-                bits.push("离线");
-              }
-              return bits.join(" · ");
+              if (os === "darwin") return arch ? `macOS ${arch}` : "macOS";
+              if (os === "linux") return arch ? `Linux ${arch}` : "Linux";
+              return os ?? "";
             };
+            const runningCount = () => m().running?.length ?? 0;
             return (
               <View testID="place-popover-accounts" class="gap-2">
                 <View class="gap-1 pb-1.5 border-b-[0.5px] border-foreground/[0.08]">
@@ -340,25 +337,31 @@ export function TopActionsCapsule() {
                       </Text>
                     </Button>
                     <If when={isDefault()}>
-                      <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
+                      <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">{t("sidebar.defaultRunner")}</Text>
                     </If>
                     <If when={!isDefault()}>
                       <MacButton
                        
                         testID={`place-set-default-${m().id}`}
-                        label="设为默认"
+                        label={t("sidebar.setDefault")}
                         onPress={() => {
                           selectedMachineId.set(m().id);
                         }}
                       />
                     </If>
                   </View>
-                  <Text class="px-2 text-[12px] text-muted-foreground">{metaLine()}</Text>
+                  <Text class="px-2 text-[12px] text-muted-foreground">
+                    <If when={osLine()}>
+                      <Text class="font-mono text-[11px]">{osLine()}</Text>
+                      {" · "}
+                    </If>
+                    {!m().online ? t("sidebar.offlineShort") : runningCount() > 0 ? <>{t("sidebar.runningToken")} <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{runningCount()}</Text></> : t("sidebar.idle")}
+                  </Text>
                 </View>
 
                 <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
-                    <EmptyLine testID="sidebar-empty-machine-accounts" text="这台执行机还没有账号" align="center" class="py-4" />
+                    <EmptyLine testID="sidebar-empty-machine-accounts" text={t("sidebar.emptyAccounts")} align="center" class="py-4" />
                   </If>
                   <Each of={parts().managed} key={(entry) => entry[0]}>
                     {(entry) => {
@@ -377,7 +380,7 @@ export function TopActionsCapsule() {
                             <If when={m().online && (slot().detected || slot().canSignIn !== false)}>
                               <Button
                                 testID={`account-add-${vendor()}`}
-                                accessibilityLabel={`再添加一个 ${providerName(vendor())} 账号`}
+                                accessibilityLabel={t("sidebar.addAnotherAccount", { provider: providerName(vendor()) })}
                                 onPress={() => signIn(m(), vendor())}
                                 class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.055]"
                               >
@@ -418,12 +421,12 @@ export function TopActionsCapsule() {
                                       >
                                         {acc().plan ||
                                           (acc().state === "signed-in"
-                                            ? "已登录"
+                                            ? t("sidebar.signedIn")
                                             : acc().state === "limited"
-                                              ? "额度用尽"
+                                              ? t("sidebar.exhausted")
                                               : acc().state === "expired"
-                                                ? "登录已过期"
-                                                : "账号")}
+                                                ? t("sidebar.loginExpired")
+                                                : t("sidebar.accountFallback"))}
                                       </Text>
                                     </View>
                                     <If when={isCurrent()}>
@@ -454,7 +457,7 @@ export function TopActionsCapsule() {
                       >
                         <FoldChevron open={unmanagedOpen()} />
                         <Text class="text-[12px] text-muted-foreground">
-                          未托管账号 · {parts().unmanaged.length}
+                          {t("sidebar.unmanagedAccountsLabel")} · <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{parts().unmanaged.length}</Text>
                         </Text>
                       </Button>
                       <If when={unmanagedOpen()}>
@@ -471,7 +474,7 @@ export function TopActionsCapsule() {
                                   {providerName(entry()[0])}
                                 </Text>
                                 <Text
-                                  class="flex-1 text-right text-[11px] text-muted-foreground"
+                                  class="flex-1 text-right font-mono text-[11px] text-muted-foreground"
                                   style={{ numberOfLines: 1 }}
                                 >
                                   {entry()[1]?.detected?.identity ?? ""}
@@ -479,7 +482,7 @@ export function TopActionsCapsule() {
                                 <MacButton
                                   testID={`account-import-${entry()[0]}`}
                                  
-                                  label="导入"
+                                  label={t("sidebar.import")}
                                   onPress={() => signIn(m(), entry()[0])}
                                 />
                               </View>
@@ -495,12 +498,12 @@ export function TopActionsCapsule() {
                   <MenuActionRow
                     testID="account-add"
                     icon="plus"
-                    label="添加账号…"
+                    label={t("sidebar.addAccount")}
                     onPress={() =>
                       openNativeMenu(
                         signInOptions(m()).map(({ vendor, slot }) => ({
                           label: slot.detected?.identity
-                            ? `${providerName(vendor)}（导入 ${slot.detected.identity}）`
+                            ? t("sidebar.importLabel", { provider: providerName(vendor), identity: slot.detected.identity })
                             : providerName(vendor),
                           onSelect: () => signIn(m(), vendor),
                         })),
@@ -511,7 +514,7 @@ export function TopActionsCapsule() {
                 <MenuActionRow
                   testID="place-manage-accounts"
                   icon="settings"
-                  label="管理账号…"
+                  label={t("sidebar.manageAccounts")}
                   class="border-t-[0.5px] border-foreground/[0.08]"
                   onPress={() => {
                     open.set(false);
@@ -529,7 +532,7 @@ export function TopActionsCapsule() {
           <GlassIconButton
             testID="sidebar-search-btn"
             icon="search"
-            accessibilityLabel="搜索会话与项目"
+            accessibilityLabel={t("sidebar.searchLabel")}
             onPress={() => searchOpen.set("tasks")}
           />
         </If>
@@ -548,31 +551,13 @@ function AccountMenu() {
   return (
     <Button
       testID="open-settings-btn"
-      accessibilityLabel="账号与设置菜单"
+      accessibilityLabel={t("sidebar.accountMenuLabel")}
       onPress={() =>
         openNativeMenu([
-          {
-            label: "设置…",
-            symbol: "gearshape",
-            shortcut: "mod+,",
-            onSelect: () => openSettings("account"),
-          },
-          ...(isDevelopmentBuild()
-            ? [
-                {
-                  label: "引导流程",
-                  symbol: "sparkles",
-                  onSelect: () => openOnboarding(),
-                },
-              ]
-            : []),
-          {
-            label: "刷新数据",
-            symbol: "arrow.clockwise",
-            onSelect: () => {
-              void connectAndBootstrap();
-            },
-          },
+          { label: t("sidebar.settings"), symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings("account") },
+          { label: t("sidebar.docs"), symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
+          ...(isDevelopmentBuild() ? [{ label: t("sidebar.onboarding"), symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
+          { label: t("sidebar.changelog"), symbol: "doc.text", onSelect: () => openChangelogWindow() },
         ])
       }
       class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
@@ -689,10 +674,10 @@ function UpdateButton() {
 
 function UsageButton() {
   return (
-    <NativeTooltip text="用量" placement="top" testID="tooltip-usage">
+    <NativeTooltip text={t("sidebar.usage")} placement="top" testID="tooltip-usage">
       <NativePressButton
         testID="sidebar-usage-btn"
-        accessibilityLabel="用量"
+        accessibilityLabel={t("sidebar.usage")}
         onPress={() => openSettings("usage")}
         class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
       >
@@ -747,6 +732,7 @@ export function Sidebar() {
           <AccountMenu />
         </View>
         <UpdateButton />
+        <SidebarListOptionsButton />
         <UsageButton />
       </View>
     </View>

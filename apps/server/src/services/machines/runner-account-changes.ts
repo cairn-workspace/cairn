@@ -17,9 +17,7 @@ export type RunnerAccountChangeEvent = Extract<
 >;
 
 export type RunnerAccountChangeOutcome =
-  | RunnerAccountChangeResult
-  | { status: 'offline' }
-  | { status: 'unconfirmed' };
+  RunnerAccountChangeResult | { status: 'offline' } | { status: 'unconfirmed' };
 
 export const ACCOUNT_CHANGE_TIMEOUT_MS = 90_000;
 

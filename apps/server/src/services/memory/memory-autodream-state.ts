@@ -42,10 +42,7 @@ export interface AutoDreamState {
 }
 
 export type AutoDreamSkippedReason =
-  | 'locked'
-  | 'insufficient_sessions'
-  | 'interval_not_elapsed'
-  | 'no_memory_files';
+  'locked' | 'insufficient_sessions' | 'interval_not_elapsed' | 'no_memory_files';
 
 export interface AutoDreamResult {
   scope: MemoryScope;

@@ -331,7 +331,11 @@ export function loadPersistedVendors(statePath: string): {
     try {
       const raw = JSON.parse(readFileSync(statePath, 'utf8')) as Partial<PersistedAccountsFile>;
       if (raw && typeof raw === 'object') parsed = raw;
-    } catch {}
+    } catch (error) {
+      console.warn(
+        `[cairn-daemon] runner-accounts: failed to load persisted vendor state (${error instanceof Error ? error.message : String(error)}); falling back to empty defaults`,
+      );
+    }
   }
   for (const vendor of RUNNER_ACCOUNT_VENDORS) {
     const normalized = normalizeVendorState(parsed.vendors?.[vendor]);

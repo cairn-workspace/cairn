@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 export type PhoneOnboardingStepId = 'connect_computer' | 'models' | 'tools';
 
 export interface PhoneOnboardingStepSpec {
@@ -27,19 +29,19 @@ export function resolvePhoneOnboardingSteps(input: {
   return [
     {
       id: 'connect_computer',
-      title: '连接电脑',
+      title: t('phoneOnboarding.step.connectComputer'),
       useSystemAddButton: true,
       required: !input.hasConnectedComputer,
     },
     {
       id: 'models',
-      title: '模型与账号',
+      title: t('phoneOnboarding.step.models'),
       useSystemAddButton: true,
       required: false,
     },
     {
       id: 'tools',
-      title: '工具与集成',
+      title: t('phoneOnboarding.step.tools'),
       useSystemAddButton: true,
       required: false,
     },

@@ -51,7 +51,7 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
       baseUrl: 'https://api.anthropic.com',
       api: 'anthropic-messages',
       authHeader: false,
-      picks: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'],
+      picks: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'],
     },
     baseten: {
       baseUrl: 'https://inference.baseten.co/v1',
@@ -63,7 +63,7 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
       baseUrl: 'https://api.cerebras.ai/v1',
       api: 'openai-completions',
       authHeader: false,
-      picks: ['qwen-3.8-27b', 'gpt-oss-120b'],
+      picks: ['qwen-3.8-27b', 'inkling-2-small', 'gpt-oss-120b'],
     },
     'cloudflare-ai-gateway': {
       baseUrl:
@@ -119,13 +119,13 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
       baseUrl: 'https://api.minimax.io/anthropic',
       api: 'anthropic-messages',
       authHeader: false,
-      picks: ['MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7-highspeed'],
+      picks: ['MiniMax-M4-Highspeed', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash'],
     },
     'minimax-cn': {
       baseUrl: 'https://api.minimaxi.com/anthropic',
       api: 'anthropic-messages',
       authHeader: false,
-      picks: ['MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7-highspeed'],
+      picks: ['MiniMax-M4-Highspeed', 'MiniMax-M4', 'MiniMax-M3.1-Flash', 'DeepSeek-Flash'],
     },
     moonshotai: {
       baseUrl: 'https://api.moonshot.ai/v1',
@@ -228,25 +228,25 @@ export const PROVIDER_PRESET_META: Readonly<Record<string, ProviderPresetMeta>> 
       baseUrl: 'https://token-plan-ams.xiaomimimo.com/v1',
       api: 'openai-completions',
       authHeader: false,
-      picks: ['mimo-v2.6-pro', 'mimo-v2.6-flash'],
+      picks: ['mimo-v2.6-pro-ultraspeed', 'mimo-v2.6-pro', 'mimo-v2.6-flash'],
     },
     'xiaomi-token-plan-cn': {
       baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
       api: 'openai-completions',
       authHeader: false,
-      picks: ['mimo-v2.6-pro', 'mimo-v2.6-flash'],
+      picks: ['mimo-v2.6-pro-ultraspeed', 'mimo-v2.6-pro', 'mimo-v2.6-flash'],
     },
     'xiaomi-token-plan-sgp': {
       baseUrl: 'https://token-plan-sgp.xiaomimimo.com/v1',
       api: 'openai-completions',
       authHeader: false,
-      picks: ['mimo-v2.6-pro', 'mimo-v2.6-flash'],
+      picks: ['mimo-v2.6-pro-ultraspeed', 'mimo-v2.6-pro', 'mimo-v2.6-flash'],
     },
     'z-ai': {
       baseUrl: 'https://api.z.ai/api/coding/paas/v4',
       api: 'openai-completions',
       authHeader: false,
-      picks: ['glm-5.4', 'glm-5.3-highspeed', 'glm-5.3-flash', 'glm-5-turbo'],
+      picks: ['glm-5.4', 'glm-5.3-flash'],
     },
     'z-ai-coding-cn': {
       baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',

@@ -559,7 +559,8 @@ export function createRunnerStreamHandlers(options: {
               ...(channel.model !== undefined ? { model: channel.model } : {}),
               hints: channel.hints,
             })
-            .catch(() => {
+            .catch((err: unknown) => {
+              options.logger.machine(`Transcribe attach failed (${channel.id}): ${messageOf(err)}`);
               try {
                 ws.close(1011, 'failed');
               } catch {}
@@ -568,7 +569,8 @@ export function createRunnerStreamHandlers(options: {
         });
         ws.addEventListener('close', finishRelay);
         ws.addEventListener('error', finishRelay);
-      } catch {
+      } catch (err) {
+        options.logger.machine(`Transcribe relay open failed (${channel.id}): ${messageOf(err)}`);
         finishRelay();
       }
     },
@@ -639,12 +641,8 @@ export function createRunnerStreamHandlers(options: {
               finishRelay();
             });
         });
-        ws.addEventListener('close', () => {
-          finishRelay();
-        });
-        ws.addEventListener('error', () => {
-          finishRelay();
-        });
+        ws.addEventListener('close', finishRelay);
+        ws.addEventListener('error', finishRelay);
       } catch (error) {
         finishRelay();
         throw error;

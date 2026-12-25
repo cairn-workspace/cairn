@@ -13,7 +13,6 @@ import { savedThisComputer } from "../api/this-computer";
 import { t } from "../i18n";
 import { deviceName } from "../lib/format";
 import { isLoopbackOrigin } from "../lib/remote-url";
-import { joinWords } from "../lib/task-standing";
 import {
   beginAccountLogin,
   bootstrapData,
@@ -36,7 +35,7 @@ import { createSubscriptionState, SubscriptionTabBody } from "./ProviderSubscrip
 
 export type ChoiceId = "subscription" | "api" | "ollama";
 
-const BODY_HEIGHT = 388;
+const BODY_HEIGHT = 332;
 
 interface ApiPresetOption {
   id: string;
@@ -57,18 +56,18 @@ interface ProviderOAuthOption {
 const PROVIDER_OAUTH_OPTIONS: Readonly<Record<string, ProviderOAuthOption>> = {
   "openai-codex": {
     vendor: "codex",
-    label: "用 ChatGPT 网页登录",
-    detail: "打开浏览器授权登录 ChatGPT 账号，无需填写 API Key",
+    get label() { return t("providerChoices.oauth.chatgptLabel"); },
+    get detail() { return t("providerChoices.oauth.chatgptDetail"); },
   },
   openai: {
     vendor: "codex",
-    label: "用 ChatGPT 网页登录",
-    detail: "也可以直接用 ChatGPT 账号网页授权登录",
+    get label() { return t("providerChoices.oauth.chatgptLabel"); },
+    get detail() { return t("providerChoices.oauth.chatgptAltDetail"); },
   },
   xai: {
     vendor: "xai",
-    label: "用 xAI 网页登录",
-    detail: "打开浏览器授权登录 SuperGrok / X Premium，或填写下方 API Key",
+    get label() { return t("providerChoices.oauth.xaiLabel"); },
+    get detail() { return t("providerChoices.oauth.xaiDetail"); },
   },
 };
 
@@ -104,7 +103,7 @@ const API_PRESETS: readonly ApiPresetOption[] = [
   }).sort((a, b) => a.label.localeCompare(b.label, "en")),
   {
     id: "custom",
-    label: "自定义兼容接口",
+    get label() { return t("providerChoices.customCompat"); },
     group: "custom",
     api: "openai-completions",
     baseUrl: "https://api.example.com/v1",
@@ -113,12 +112,12 @@ const API_PRESETS: readonly ApiPresetOption[] = [
 ];
 
 const GROUP_FILTERS: readonly { id: "all" | PresetGroup | "custom"; label: string }[] = [
-  { id: "all", label: "全部" },
-  { id: "vendor", label: "直连厂商" },
-  { id: "subscription", label: "套餐" },
-  { id: "gateway", label: "网关" },
-  { id: "inference", label: "推理平台" },
-  { id: "cloud", label: "云平台" },
+  { id: "all", get label() { return t("providerChoices.group.all"); } },
+  { id: "vendor", get label() { return t("providerChoices.group.vendor"); } },
+  { id: "subscription", get label() { return t("providerChoices.group.subscription"); } },
+  { id: "gateway", get label() { return t("providerChoices.group.gateway"); } },
+  { id: "inference", get label() { return t("providerChoices.group.inference"); } },
+  { id: "cloud", get label() { return t("providerChoices.group.cloud"); } },
 ];
 
 interface LocalPreset {
@@ -141,9 +140,9 @@ const LOCAL_PRESETS: readonly LocalPreset[] = [
     url: "http://localhost:11434",
     apiKey: "ollama",
     providerId: "ollama-local",
-    displayName: "Ollama 本地模型",
-    start: "先打开 Ollama，或在终端运行 ollama serve。",
-    addModel: "Ollama 在运行，但还没有下载模型。用 ollama pull 下载一个再探测。",
+    get displayName() { return t("providerChoices.local.ollamaName"); },
+    get start() { return t("providerChoices.local.ollamaStart"); },
+    get addModel() { return t("providerChoices.local.ollamaAddModel"); },
   },
   {
     id: "lmstudio",
@@ -152,20 +151,20 @@ const LOCAL_PRESETS: readonly LocalPreset[] = [
     url: "http://localhost:1234",
     apiKey: "lm-studio",
     providerId: "lm-studio-local",
-    displayName: "LM Studio 本地模型",
-    start: "先在 LM Studio 的开发者页启动本地服务。",
-    addModel: "LM Studio 在运行，但还没有下载模型。下载一个再探测。",
+    get displayName() { return t("providerChoices.local.lmstudioName"); },
+    get start() { return t("providerChoices.local.lmstudioStart"); },
+    get addModel() { return t("providerChoices.local.lmstudioAddModel"); },
   },
   {
     id: "custom",
-    label: "自定义",
+    get label() { return t("providerChoices.local.customLabel"); },
     kind: "openai",
     url: "http://localhost:8000",
     apiKey: "local",
     providerId: "local-openai",
-    displayName: "自定义本地模型",
-    start: "确认服务已启动，端口没有写错。",
-    addModel: "服务在运行，但没有加载模型。",
+    get displayName() { return t("providerChoices.local.customName"); },
+    get start() { return t("providerChoices.local.customStart"); },
+    get addModel() { return t("providerChoices.local.customAddModel"); },
   },
 ];
 
@@ -176,22 +175,22 @@ function probeProblem(preset: LocalPreset, address: string, probe: LocalProbe): 
     case "empty":
       return preset.addModel;
     case "timeout":
-      return `${address} 没有回应。${preset.start}`;
+      return t("providerChoices.local.timeout", { address, start: preset.start });
     case "unreachable":
-      return `连不上 ${address}。${preset.start}`;
+      return t("providerChoices.local.unreachable", { address, start: preset.start });
     case "needsKey":
-      return preset.id === "custom" ? "这个服务需要 API Key，填好后再探测。" : "这个服务拒绝了访问，检查它的访问设置。";
+      return preset.id === "custom" ? t("providerChoices.local.authCustom") : t("providerChoices.local.authPreset");
     case "unexpected":
-      return `${address} 有回应，但不是 ${preset.id === "custom" ? "OpenAI 兼容" : preset.label} 接口。`;
+      return t("providerChoices.local.wrongProtocol", { address, kind: preset.id === "custom" ? t("providerChoices.local.openaiCompat") : preset.label });
     case "badAddress":
-      return `地址写得不对，格式像 ${preset.url}`;
+      return t("providerChoices.local.badUrl", { url: preset.url });
   }
 }
 
 function whereTasksRun(): string | null {
   const others = (bootstrapData()?.machines ?? []).filter((m) => m.id !== selfMachineId()).map(deviceName);
-  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台机器` : "", "上执行");
-  return hostConfig()?.source === "this-computer" ? null : "主对话在 Cairn 服务器上执行";
+  if (others.length > 0) return t("providerChoices.local.otherMachines", { names: others.slice(0, 2).join("、"), extra: others.length > 2 ? t("providerChoices.local.otherMachinesExtra", { count: others.length }) : "" });
+  return hostConfig()?.source === "this-computer" ? null : t("providerChoices.local.serverHost");
 }
 
 function ElsewhereNote(props: { address: string }) {
@@ -200,8 +199,8 @@ function ElsewhereNote(props: { address: string }) {
       {(where) => (
         <Text testID="local-elsewhere" class="text-[12px] leading-[17px] text-muted-foreground">
           {isLoopbackOrigin(localServerRoot(props.address))
-            ? `${where()}，那里的 localhost 指它自己。${joinWords("要用", savedThisComputer.name, "上的模型，请填它的局域网或 Tailscale 地址。")}`
-            : `${where()}，那里也要能访问这个地址。`}
+            ? t("providerChoices.local.localhostWarn", { where: where() ?? "", host: savedThisComputer.name })
+            : t("providerChoices.local.reachWarn", { where: where() ?? "" })}
         </Text>
       )}
     </If>
@@ -236,7 +235,7 @@ function ProviderTabFrame(props: {
         {props.children}
       </View>
       <If when={Boolean(props.onClose || props.primary)}>
-        <View class="h-[46px] flex-row items-center justify-between gap-3 pt-4">
+        <View class="h-[42px] flex-row items-center justify-between gap-3 pt-2.5">
           <If when={props.primary}>
             {(action) => (
               <ConfirmShortcut
@@ -321,7 +320,7 @@ function ApiKeyTab(props: {
   };
   const save = async () => {
     const chosen = preset();
-    const label = chosen.id === "custom" ? customLabel().trim() || "自定义服务商" : chosen.label;
+    const label = chosen.id === "custom" ? customLabel().trim() || t("providerChoices.customFallback") : chosen.label;
     const providerId =
       chosen.id === "custom"
         ? label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "custom"
@@ -369,7 +368,7 @@ function ApiKeyTab(props: {
         />
         <View
           class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
-          style={{ height: 110, borderCurve: "continuous" }}
+          style={{ height: 92, borderCurve: "continuous" }}
         >
           <AppScroll class="flex-1" fadeEdges={14} contentClass="p-1.5 flex-row flex-wrap gap-1">
             <If when={filtered().length === 0}>
@@ -404,14 +403,14 @@ function ApiKeyTab(props: {
               testID="provider-custom-label"
               value={customLabel()}
               onChange={(e) => customLabel.set(e.value)}
-              placeholder="名称（例如：公司网关）"
+              placeholder={t("providerChoices.customNamePlaceholder")}
               class={SHEET_INPUT}
             />
             <SegmentedControl
               testIDPrefix="provider-custom-api"
               value={customApi()}
               options={[
-                { id: "openai-completions", label: "OpenAI 兼容" },
+                { id: "openai-completions", label: t("providerChoices.local.openaiCompat") },
                 { id: "openai-responses", label: "Responses" },
                 { id: "anthropic-messages", label: "Anthropic" },
               ]}
@@ -541,7 +540,7 @@ function LocalModelsTab(props: {
         />
         <Input
           testID="provider-local-url"
-          accessibilityLabel="服务地址"
+          accessibilityLabel={t("providerChoices.serverUrlLabel")}
           value={url()}
           onChange={(e) => {
             url.set(e.value);
@@ -561,12 +560,12 @@ function LocalModelsTab(props: {
             }}
             onSubmit={() => void detect()}
             masked
-            placeholder="API Key（服务没有设就留空）"
+            placeholder={t("providerChoices.apiKeyPlaceholder")}
             class={SHEET_INPUT}
           />
         </If>
         <If when={checking()}>
-          <LoadingLine testID="local-checking" label={`正在探测 ${preset().label}…`} />
+          <LoadingLine testID="local-checking" label={t("providerChoices.probing", { label: preset().label })} />
         </If>
         <If when={found()}>
           {(result) => (
@@ -577,7 +576,7 @@ function LocalModelsTab(props: {
                     <BrandMark vendor="ollama" size={15} />
                   </If>
                   <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {`找到 ${result().models.length} 个模型${result().embeddings > 0 ? `，另有 ${result().embeddings} 个向量模型不能对话，已略过` : ""}`}
+                    {t("providerChoices.foundModels", { count: result().models.length, extra: result().embeddings > 0 ? t("providerChoices.foundEmbeddings", { count: result().embeddings }) : "" })}
                   </Text>
                 </View>
                 <MacButton
@@ -592,7 +591,7 @@ function LocalModelsTab(props: {
                 class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background"
                 style={{ borderCurve: "continuous" }}
               >
-                <AppScroll fadeEdges={14} style={{ maxHeight: 164 }} contentClass="px-3 py-1.5">
+                <AppScroll fadeEdges={14} style={{ maxHeight: 128 }} contentClass="px-3 py-1.5">
                   <Each of={result().models} key={(name) => name}>
                     {(name) => (
                       <View class="h-7 justify-center border-b-[0.5px] border-hairline/70 last:border-b-0">
@@ -658,7 +657,7 @@ export function ProviderChoices(props: {
   ];
 
   return (
-    <View testID="provider-choices" class="w-full gap-3">
+    <View testID="provider-choices" class="w-full gap-2.5">
       <SegmentedControl
         testIDPrefix="provider-choice"
         value={tab()}

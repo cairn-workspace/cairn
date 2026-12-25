@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import type { CairnProject, ProjectRepository } from "../api/types";
+import { t, type I18nKey } from "../i18n";
 import { deviceName } from "../lib/format";
 import { normalizeGithubRepoInput } from "../lib/git-settings";
 import { repositoryKey, repositoryName, repositoryTitle, withDefault, withoutRepository } from "../lib/project-repositories";
@@ -14,7 +15,10 @@ import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow } from "../u
 
 const machines = () => bootstrapData()?.machines ?? [];
 
-const KINDS = { github: "GitHub 仓库", local: "电脑上的文件夹" } as const;
+const KIND_KEYS: Record<"github" | "local", I18nKey> = {
+  github: "projectRepos.kind.github",
+  local: "projectRepos.kind.local",
+};
 
 function RepositoryRow(props: {
   repo: ProjectRepository;
@@ -24,7 +28,7 @@ function RepositoryRow(props: {
   onRemove: () => void;
 }) {
   const where = () => {
-    const branch = props.repo.baseBranch?.trim() || "默认分支";
+    const branch = props.repo.baseBranch?.trim() || t("projectRepos.defaultBranch");
     if (props.repo.repoKind === "github") return `GitHub · ${branch}`;
     const machine = machines().find((m) => m.id === props.repo.localMachineId);
     return [repositoryName(props.repo), machine && deviceName(machine), branch].filter(Boolean).join(" · ");
@@ -48,7 +52,7 @@ function RepositoryRow(props: {
         </Text>
       </View>
       <If when={props.first}>
-        <StatusBadge label="默认" tone="neutral" />
+        <StatusBadge label={t("projectRepos.defaultBadge")} tone="neutral" />
       </If>
       <If when={props.busy}>
         <View class="h-6 w-6 items-center justify-center">
@@ -58,12 +62,12 @@ function RepositoryRow(props: {
       <If when={!props.busy}>
         <RowMenuButton
           testID={`project-repo-menu-${repositoryName(props.repo)}`}
-          accessibilityLabel={`${repositoryName(props.repo)} 的操作`}
+          accessibilityLabel={t("projectRepos.actionsFor", { name: repositoryName(props.repo) })}
           onPress={() =>
             openNativeMenu([
-              { label: "设为默认", symbol: "checkmark.circle", disabled: props.first, onSelect: props.onDefault },
+              { label: t("projectRepos.setDefault"), symbol: "checkmark.circle", disabled: props.first, onSelect: props.onDefault },
               { type: "separator" },
-              { label: "从项目移除…", symbol: "trash", destructive: true, onSelect: props.onRemove },
+              { label: t("projectRepos.removeFromProject"), symbol: "trash", destructive: true, onSelect: props.onRemove },
             ])
           }
         />
@@ -99,8 +103,8 @@ function AddRepositorySheet(props: {
     return Boolean(next && props.taken.some((r) => repositoryKey(r) === repositoryKey(next)));
   };
   const hint = () => {
-    if (already()) return "已经在这个项目里";
-    return target().trim() && !repo() ? "写成 owner/repo 或仓库链接" : undefined;
+    if (already()) return t("projectRepos.alreadyAdded");
+    return target().trim() && !repo() ? t("projectRepos.invalidTarget") : undefined;
   };
   const close = () => {
     for (const field of [target, branch]) field.set("");
@@ -127,23 +131,23 @@ function AddRepositorySheet(props: {
       testID="add-repo-sheet"
       open={props.open}
       icon={<SettingsIconBadge icon="git-branch" size={24} />}
-      title="添加仓库"
-      confirm="添加"
+      title={t("projectRepos.addTitle")}
+      confirm={t("projectRepos.addConfirm")}
       busy={saving()}
       disabled={!repo() || already()}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="代码位置">
+        <SheetRow label={t("projectRepos.locationLabel")}>
           <PopUpButton
             testID="add-repo-kind"
-            accessibilityLabel="代码位置"
+            accessibilityLabel={t("projectRepos.locationLabel")}
             look="field"
-            value={KINDS[kind()]}
+            value={t(KIND_KEYS[kind()])}
             items={() =>
               (["github", "local"] as const).map((id) => ({
-                label: KINDS[id],
+                label: t(KIND_KEYS[id]),
                 checked: kind() === id,
                 onSelect: () => {
                   kind.set(id);
@@ -154,10 +158,10 @@ function AddRepositorySheet(props: {
           />
         </SheetRow>
         <If when={kind() === "local" && machines().length > 1}>
-          <SheetRow label="电脑">
+          <SheetRow label={t("projectRepos.computerLabel")}>
             <PopUpButton
               testID="add-repo-machine"
-              accessibilityLabel="电脑"
+              accessibilityLabel={t("projectRepos.computerLabel")}
               look="field"
               value={deviceName(machine())}
               items={() =>
@@ -166,7 +170,7 @@ function AddRepositorySheet(props: {
             />
           </SheetRow>
         </If>
-        <SheetRow label={kind() === "github" ? "仓库" : "文件夹"} hint={hint()}>
+        <SheetRow label={kind() === "github" ? t("projectRepos.repoLabel") : t("projectGit.folderLabel")} hint={hint()}>
           <View style={{ width: 280 }} class="flex-row items-center gap-1.5">
             <Input
               testID="add-repo-target"
@@ -174,21 +178,21 @@ function AddRepositorySheet(props: {
               value={target()}
               onChange={(e) => target.set(e.value)}
               onSubmit={() => void submit()}
-              placeholder={kind() === "github" ? "owner/repo 或仓库链接" : "/Users/you/Code/project"}
+              placeholder={kind() === "github" ? t("projectRepos.repoPlaceholder") : "/Users/you/Code/project"}
               class={`${SHEET_INPUT} min-w-0 flex-1`}
             />
             <If when={kind() === "local"}>
-              <SheetButton testID="add-repo-browse" label="选择…" disabled={picking()} onPress={() => void browse()} />
+              <SheetButton testID="add-repo-browse" label={t("projectRepos.browse")} disabled={picking()} onPress={() => void browse()} />
             </If>
           </View>
         </SheetRow>
-        <SheetRow label="目标分支" hint="可选">
+        <SheetRow label={t("projectGit.baseBranchLabel")} hint={t("projectRepos.optional")}>
           <Input
             testID="add-repo-branch"
             value={branch()}
             onChange={(e) => branch.set(e.value)}
             onSubmit={() => void submit()}
-            placeholder="仓库的默认分支"
+            placeholder={t("projectRepos.branchPlaceholder")}
             class={SHEET_INPUT}
             style={{ width: 280 }}
           />
@@ -211,11 +215,11 @@ export function ProjectRepositories(props: { project: CairnProject; repositories
   };
   const remove = async (repo: ProjectRepository) => {
     const answer = await AlertDialog.show({
-      title: `从「${props.project.name}」移除 ${repositoryTitle(repo)}？`,
-      description: "以后的任务不再用到它。仓库本身和已有的任务都保留。",
+      title: t("projectRepos.removeTitle", { project: props.project.name, repo: repositoryTitle(repo) }),
+      description: t("projectRepos.removeDesc"),
       actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "remove", label: "移除", role: "destructive" },
+        { id: "cancel", label: t("projectRepos.cancel"), role: "cancel" },
+        { id: "remove", label: t("projectRepos.remove"), role: "destructive" },
       ],
     });
     if (answer.action === "remove") await change(repositoryKey(repo), withoutRepository(props.repositories, repositoryKey(repo)));
@@ -238,8 +242,8 @@ export function ProjectRepositories(props: { project: CairnProject; repositories
           <Icon name="plus" size={16} tone="muted" />
         </View>
         <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-[13px] text-foreground">添加仓库</Text>
-          <Text class="text-[12px] text-muted-foreground">一个任务可以用到这里所有的仓库，没说明时在默认仓库里做。</Text>
+          <Text class="text-[13px] text-foreground">{t("projectRepos.addTitle")}</Text>
+          <Text class="text-[12px] text-muted-foreground">{t("projectRepos.addRowHint")}</Text>
         </View>
       </SettingsPressRow>
       <AddRepositorySheet

@@ -47,8 +47,7 @@ function isPlanSectionName(name: string): boolean {
 }
 
 type SectionMark =
-  | { kind: 'heading'; level: number; name: string }
-  | { kind: 'label'; name: string; rest: string };
+  { kind: 'heading'; level: number; name: string } | { kind: 'label'; name: string; rest: string };
 
 function sectionMark(line: string): SectionMark | null {
   const h = HEADING.exec(line);

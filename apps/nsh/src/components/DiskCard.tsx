@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { t } from "../i18n";
 import { deviceName } from "../lib/format";
 import { type DiskNotice, diskNotice } from "../lib/disk-notice";
 import { bootstrapData, openMachineSettings } from "../store/app-store";
@@ -29,7 +30,7 @@ export function DiskCard() {
                 <View style={{ position: "absolute", top: 0, left: 1 }}>
                   <DiskGauge percent={now().usedPercent} tone={now().level === "critical" ? "error" : "waiting"} />
                 </View>
-                <Text class="text-[11.5px] font-medium text-foreground">{`${now().usedPercent}%`}</Text>
+                <Text class="font-mono text-[11px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{`${now().usedPercent}%`}</Text>
               </View>
               <View>
                 <Text class="text-[12px] font-medium leading-[15px] text-foreground" style={{ numberOfLines: 2 }}>
@@ -45,10 +46,10 @@ export function DiskCard() {
                 </View>
               </View>
             </View>
-            <MacButton testID="disk-card-open" label={cleanable(now()) ? "清理空间" : "查看"} class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={() => (cleanable(now()) ? cleanupOpen.set(true) : openMachineSettings(now().machine.id))} />
+            <MacButton testID="disk-card-open" label={cleanable(now()) ? t("diskCard.cleanup") : t("diskCard.view")} class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={() => (cleanable(now()) ? cleanupOpen.set(true) : openMachineSettings(now().machine.id))} />
             <Button
               testID="disk-card-close"
-              accessibilityLabel="先不提醒"
+              accessibilityLabel={t("diskCard.dismiss")}
               onPress={() => dismissed.set(keyOf(now()))}
               style={{ position: "absolute", top: 5, right: 5 }}
               class="h-5 w-5 items-center justify-center rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"

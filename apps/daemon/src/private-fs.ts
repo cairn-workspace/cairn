@@ -73,7 +73,12 @@ export function sweepStalePrivateTemps(
       if (!deadWriter && !expired) continue;
       rmSync(path, { force: true });
       removed.push(name);
-    } catch {}
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.warn(`[private-fs] failed to reap stale temp file ${name}: ${detail}`);
+      }
+    }
   }
   return removed;
 }

@@ -147,12 +147,7 @@ export function endMergeTurn(deps: OarWorkerTodoSyncDeps, sessionId: string): vo
 }
 
 export type OarWorkerTerminalStatus =
-  | 'active'
-  | 'completed'
-  | 'failed'
-  | 'rate_limited'
-  | 'interrupted'
-  | 'disposed';
+  'active' | 'completed' | 'failed' | 'rate_limited' | 'interrupted' | 'disposed';
 
 export function todoPhaseForWorkerSessionStatus(
   status: OarSessionStatus,

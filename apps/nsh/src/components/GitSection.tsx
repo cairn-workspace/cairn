@@ -1,7 +1,9 @@
 import { cleanup, signal, Text, View } from "nsh";
 import type { CairnProject, CairnThreadPr } from "../api/types";
+import { t } from "../i18n";
+import { isBootstrapPending } from "../lib/async-list-state";
 import { presentRepoKind, projectRepoTarget } from "../lib/git-settings";
-import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet } from "../store/app-store";
+import { activeProjects, bootstrapData, connectionState, openProjectSettings, refreshBootstrapQuiet } from "../store/app-store";
 import { loadWorktrees, saveGitSettings, worktreesOpen } from "../store/git-settings";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -22,12 +24,12 @@ function ProjectGitRow(props: { project: CairnProject; prs: readonly CairnThread
           {props.project.name}
         </Text>
         <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? ` 等 ${count()} 个仓库` : ""}`}
+          {`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? t("git.extraRepos", { count: count() }) : ""}`}
         </Text>
       </View>
       <If when={hasRepo(props.project)}>
         <Text class="shrink-0 text-[12px] text-muted-foreground">
-          {[props.project.baseBranch?.trim() || "main", active() > 0 && `${active()} 个活跃 PR`].filter(Boolean).join(" · ")}
+          {[props.project.baseBranch?.trim() || "main", active() > 0 && t("git.activePrs", { count: active() })].filter(Boolean).join(" · ")}
         </Text>
       </If>
       <Icon name="chevron-right" size={16} tone="muted" />
@@ -48,7 +50,7 @@ export function GitPageActions() {
   };
   return (
     <GlassPillGroup>
-      <GlassIconButton testID="git-refresh" icon="refresh" accessibilityLabel="刷新工作树" loading={refreshing()} onPress={() => void refresh()} />
+      <GlassIconButton testID="git-refresh" icon="refresh" accessibilityLabel={t("git.refreshWorktrees")} loading={refreshing()} onPress={() => void refresh()} />
     </GlassPillGroup>
   );
 }
@@ -63,8 +65,8 @@ export function GitSection() {
   return (
     <View class="gap-5">
       <If when={!data()}>
-        <SettingsGroup title="Git 与 AutoFix">
-          <SkeletonRows inGroup count={4} label="加载 Git 与 AutoFix 设置" />
+        <SettingsGroup title={t("git.sectionTitle")}>
+          <SkeletonRows inGroup count={4} label={t("git.loading")} />
         </SettingsGroup>
       </If>
 
@@ -77,32 +79,37 @@ export function GitSection() {
           <SettingsGroup title="Pull Request">
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{settings() ? "默认开启 AutoFix" : "AutoFix"}</Text>
+                <Text class="text-[13px] font-medium text-foreground">{settings() ? t("git.autoFixDefaultTitle") : t("git.autoFixTitle")}</Text>
                 <Text class="text-[12px] text-muted-foreground">
-                  {settings() ? "新 PR 的检查没通过，或收到评审意见时，自动修复。" : "PR 检查没通过时自动修复。"}
+                  {settings() ? t("git.autoFixDefaultDesc") : t("git.autoFixDesc")}
                 </Text>
               </View>
               <If when={settings()}>
                 {(git) => (
                   <ToggleSwitch
                     testID="git-autofix-toggle"
-                    accessibilityLabel="默认开启 AutoFix"
+                    accessibilityLabel={t("git.autoFixDefaultTitle")}
                     checked={git().autoFixNewPrs}
                     onChange={(autoFixNewPrs) => void saveGitSettings({ autoFixNewPrs })}
                   />
                 )}
               </If>
               <If when={!settings()}>
-                <StatusBadge label="默认开启" tone="running" />
+                <StatusBadge label={t("git.autoFixDefaultBadge")} tone="running" />
               </If>
             </View>
           </SettingsGroup>
 
           <If when={settings()}>{(git) => <WorktreeSettings settings={git()} />}</If>
 
-          <SettingsGroup title="各项目的仓库">
-            <If when={projects().length === 0}>
-              <EmptyState title="暂无项目" detail="新建并关联本地文件夹或 GitHub 仓库后，可从这里打开它的 Git 设置。" />
+          <SettingsGroup title={t("git.projectsTitle")}>
+            <If when={projects().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+              <View testID="git-projects-loading" class="px-3 py-2">
+                <SkeletonRows count={2} label={t("git.projectsLoading")} inGroup />
+              </View>
+            </If>
+            <If when={projects().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+              <EmptyState title={t("git.emptyProjectsTitle")} detail={t("git.emptyProjectsDetail")} />
             </If>
 
             <Each of={projects()} key={(p) => p.id}>

@@ -78,12 +78,22 @@ export function loadOrCreateDesktopClientId(
   try {
     const raw = readFileSync(filePath, 'utf8').trim();
     if (raw.length > 0 && raw.length <= 128) return raw;
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn(
+        `[cairn-presence] failed to read desktop client id: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
   const generated = generateDesktopClientId(platform);
   try {
     mkdirSync(dirname(filePath), { recursive: true });
     writeFileSync(filePath, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
-  } catch {}
+  } catch (err) {
+    console.warn(
+      `[cairn-presence] failed to persist desktop client id: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
   return generated;
 }
 

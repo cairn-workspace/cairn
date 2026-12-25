@@ -1,5 +1,6 @@
 import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
+import { t } from "../i18n";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, stepDuration, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
@@ -243,13 +244,13 @@ function ToolStepRow(props: { step: WorkStep; active: boolean }) {
               : toolTitle(s().title, traceLocale())}
         </Text>
         <If when={Boolean(s().command)}>
-          <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
+          <Text class="font-mono text-[13px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
             {s().command?.replace(/\s+/g, " ").slice(0, 84)}
           </Text>
         </If>
       </If>
       <If when={Boolean(stepDuration(s().durationMs, traceLocale()))}>
-        <Text testID="work-tool-duration" class="text-[13px] text-muted-foreground/70 shrink-0" style={{ numberOfLines: 1 }}>
+        <Text testID="work-tool-duration" class="font-mono text-[12px] text-muted-foreground/70 shrink-0" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
           {stepDuration(s().durationMs, traceLocale())}
         </Text>
       </If>
@@ -284,7 +285,7 @@ function ImageStepGrid(props: { paths: string[] }) {
           return (
             <Button
               testID={`trace-image-tile-${name()}`}
-              accessibilityLabel={`查看 ${name()}`}
+              accessibilityLabel={t("workTrace.viewImage", { name: name() })}
               onPress={() => void openAttachment(localImage(rawPath(), `trace:${rawPath()}`), attachments())}
               style={{ borderCurve: "continuous", width: 120 }}
               class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] active:opacity-85"
@@ -346,7 +347,9 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
           <View class="flex-row items-center gap-1.5">
             <Icon name="image" size={15} tone="muted" />
             <Text class="text-[13.5px] text-muted-foreground">
-              {deduped() > 0 ? `查看了 ${allImgs().length} 张图片（另有 ${shownImgs().length} 张未在正文展示）` : `查看了 ${allImgs().length} 张图片`}
+              {deduped() > 0
+                ? t("workTrace.viewedImagesDeduped", { total: allImgs().length, hidden: shownImgs().length })
+                : t("workTrace.viewedImages", { total: allImgs().length })}
             </Text>
           </View>
           <If when={shownImgs().length > 0}>

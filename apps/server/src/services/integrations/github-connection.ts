@@ -34,10 +34,7 @@ export interface GithubTokenDeps {
 }
 
 export type GithubTokenReason =
-  | 'no-secret-box'
-  | 'no-github-connection'
-  | 'token-unreadable'
-  | 'github-disconnected';
+  'no-secret-box' | 'no-github-connection' | 'token-unreadable' | 'github-disconnected';
 
 type GithubConnectionRow = typeof githubConnection.$inferSelect;
 export type GithubConnectionPin = Pick<
@@ -45,8 +42,7 @@ export type GithubConnectionPin = Pick<
   'teamId' | 'createdAt' | 'connectionGeneration'
 >;
 export type GithubTokenAccess =
-  | { token: string; box: SecretBox; pin: GithubConnectionPin }
-  | { reason: GithubTokenReason };
+  { token: string; box: SecretBox; pin: GithubConnectionPin } | { reason: GithubTokenReason };
 
 function connectionPin(row: GithubConnectionPin): GithubConnectionPin {
   const { teamId, createdAt, connectionGeneration } = row;

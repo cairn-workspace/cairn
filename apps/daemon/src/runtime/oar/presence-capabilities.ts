@@ -22,6 +22,8 @@ import {
   type AcpReport,
   type AntigravityReport,
   type DevinReport,
+  isAccountVendor,
+  isRunnerOnlyAccountVendor,
   type MachineCapabilities,
   normalizeModelDisplayName,
   normalizeThinkingLevels,
@@ -29,6 +31,12 @@ import {
   type ThinkingLevel,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
+import type { ProviderCatalogCache } from './provider-catalog-cache.js';
+import {
+  createProviderDiscoveryState,
+  formatProbeError as formatError,
+  withAbortableProbeTimeout as withAbortableTimeout,
+} from './provider-refresh-schedule.js';
 import {
   type AgySessionlessInventorySnapshot,
   type AuthStatusSummary,
@@ -42,9 +50,7 @@ import {
 
 export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
-const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS: readonly number[] = [
-  15_000, 60_000, 300_000, 900_000,
-];
+const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS = [15_000, 60_000, 300_000, 900_000];
 const PROBE_SPAWN_WINDOW_MS = 3_600_000;
 const OVERLAY_DIR_PREFIX = 'cairn-overlay-';
 const DEFAULT_STALE_OVERLAY_MAX_AGE_MS = 10 * 60_000;
@@ -72,6 +78,10 @@ export interface OarPresenceCapabilitiesOptions {
     invalidate?(agentId?: string): void;
   };
   readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
+  readonly probeOneRuntime?: (runtimeId: string) => Promise<OarRuntimeInventoryEntry | undefined>;
+  readonly catalogCache?: ProviderCatalogCache;
+  readonly resolveRuntimeBinary?: (runtimeId: string) => string | undefined;
+  readonly refreshIntervalMs?: number;
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
@@ -84,16 +94,17 @@ export interface OarPresenceCapabilitiesOptions {
 }
 
 export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
-  if (value.antigravity?.installed === true && value.antigravity.authenticated === undefined) {
-    return true;
-  }
+  const agy = value.antigravity;
+  if (agy?.installed === true && agy.authenticated === undefined) return true;
   if (value.devin?.installed === true && value.devin.models === undefined) return true;
   return (value.runtimes ?? []).some(
-    (entry) =>
-      entry.installState === 'failed' ||
-      (entry.installState === 'available' &&
-        (entry.authState === 'unknown' ||
-          (entry.authState === 'logged_in' && entry.models === undefined))),
+    (e) =>
+      e.installState === 'failed' ||
+      (e.installState === 'available' &&
+        (e.authState === 'unknown' ||
+          (e.authState === 'logged_in' &&
+            e.models === undefined &&
+            !(isAccountVendor(e.runtime) && isRunnerOnlyAccountVendor(e.runtime))))),
   );
 }
 
@@ -125,48 +136,6 @@ export function cleanupStaleOverlayDirs(
     return removed;
   }
   return removed;
-}
-
-function formatError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-async function withAbortableTimeout<T>(
-  run: (signal: AbortSignal) => Promise<T>,
-  timeoutMs: number,
-  parentSignal?: AbortSignal,
-  onError?: (error: unknown) => void,
-): Promise<T | undefined> {
-  if (parentSignal?.aborted) return undefined;
-  const controller = new AbortController();
-  const onParentAbort = () => controller.abort();
-  parentSignal?.addEventListener('abort', onParentAbort, { once: true });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    let task: Promise<T | undefined>;
-    try {
-      task = Promise.resolve(run(controller.signal)).catch((error: unknown) => {
-        onError?.(error);
-        return undefined;
-      });
-    } catch (error) {
-      onError?.(error);
-      task = Promise.resolve(undefined);
-    }
-    return await Promise.race([
-      task,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          resolve(undefined);
-        }, timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-    parentSignal?.removeEventListener('abort', onParentAbort);
-  }
 }
 
 function mapThinkingLevels(
@@ -626,7 +595,34 @@ export function createOarPresenceCapabilitiesCollector(
 
   let cached: { value: OarPresenceCapabilities; expiresAt: number } | undefined;
   let inFlight: Promise<OarPresenceCapabilities> | undefined;
-  let cachedRuntimes: OarRuntimeInventoryEntry[] | undefined;
+  const probeOneOpt = options.probeOneRuntime;
+  const discovery = createProviderDiscoveryState({
+    ...(options.catalogCache ? { catalogCache: options.catalogCache } : {}),
+    ...(options.resolveRuntimeBinary ? { resolveRuntimeBinary: options.resolveRuntimeBinary } : {}),
+    ...(options.refreshIntervalMs !== undefined
+      ? { refreshIntervalMs: options.refreshIntervalMs }
+      : {}),
+    ...(probeOneOpt
+      ? {
+          probeOneRuntime: (id) =>
+            withAbortableTimeout(
+              () => probeOneOpt(id),
+              probeTimeoutMs,
+              signal,
+              (e) => log(`presence ${id} refresh failed: ${formatError(e)}`),
+            ),
+        }
+      : {}),
+    now,
+    ...(signal ? { signal } : {}),
+    log,
+    onUpdate: (runtimes) => {
+      cachedRuntimes = runtimes;
+      if (cached !== undefined) cached = { ...cached, value: { ...cached.value, runtimes } };
+      options.onRuntimesUpdate?.();
+    },
+  });
+  let cachedRuntimes: OarRuntimeInventoryEntry[] | undefined = discovery.getRuntimes();
   let runtimesInFlight: Promise<void> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let incompleteRetryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -639,16 +635,12 @@ export function createOarPresenceCapabilitiesCollector(
     const current = now();
     probeSpawnTimestamps.push(current);
     const cutoff = current - PROBE_SPAWN_WINDOW_MS;
-    while (probeSpawnTimestamps.length > 0 && (probeSpawnTimestamps[0] ?? 0) < cutoff) {
-      probeSpawnTimestamps.shift();
-    }
+    while ((probeSpawnTimestamps[0] ?? cutoff) < cutoff) probeSpawnTimestamps.shift();
   };
 
   const countProbeSpawnsLastHour = (): number => {
     const cutoff = now() - PROBE_SPAWN_WINDOW_MS;
-    while (probeSpawnTimestamps.length > 0 && (probeSpawnTimestamps[0] ?? 0) < cutoff) {
-      probeSpawnTimestamps.shift();
-    }
+    while ((probeSpawnTimestamps[0] ?? cutoff) < cutoff) probeSpawnTimestamps.shift();
     return probeSpawnTimestamps.length;
   };
 
@@ -664,6 +656,7 @@ export function createOarPresenceCapabilitiesCollector(
       'abort',
       () => {
         clearRefreshTimer();
+        discovery.stop();
         if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
         cleanupStaleOverlayDirs();
       },
@@ -671,35 +664,28 @@ export function createOarPresenceCapabilitiesCollector(
     );
   }
 
-  const startRuntimesProbe = (): void => {
-    if (options.probeRuntimes === undefined || signal?.aborted || runtimesInFlight !== undefined) {
-      return;
-    }
-    const probeFn = options.probeRuntimes;
-    recordSpawn();
-    runtimesInFlight = withAbortableTimeout<OarRuntimeInventoryEntry[]>(
-      async () => await probeFn(),
-      runtimesProbeTimeoutMs,
-      signal,
-      (error) => log(`presence runtimes probe failed: ${formatError(error)}`),
-    )
-      .then((runtimes) => {
-        if (runtimes !== undefined && runtimes.length > 0) {
-          cachedRuntimes = runtimes;
-          if (cached !== undefined) {
-            cached = { ...cached, value: { ...cached.value, runtimes } };
-          }
-          options.onRuntimesUpdate?.();
-        }
-      })
-      .finally(() => {
-        runtimesInFlight = undefined;
-      });
+  const startRuntimesProbe = (forceRefresh?: boolean): void => {
+    if (runtimesInFlight !== undefined) return;
+    const task = discovery.runInitialOrFullProbe({
+      ...(forceRefresh !== undefined ? { forceRefresh } : {}),
+      ...(options.probeRuntimes ? { probeRuntimes: options.probeRuntimes } : {}),
+      ...(options.probeOneRuntime ? { probeOneRuntime: options.probeOneRuntime } : {}),
+      timeoutMs: probeTimeoutMs,
+      runtimesTimeoutMs: runtimesProbeTimeoutMs,
+      ...(signal ? { signal } : {}),
+      recordSpawn,
+      withTimeout: withAbortableTimeout,
+      formatError,
+    });
+    if (task === undefined) return;
+    runtimesInFlight = task.finally(() => {
+      runtimesInFlight = undefined;
+    });
   };
 
   const probeAll = async (forceRefresh?: boolean): Promise<OarPresenceCapabilities> => {
     ensureStandardCliPathsInEnv();
-    startRuntimesProbe();
+    startRuntimesProbe(forceRefresh);
     const ctx: ProbeCtx = {
       timeoutMs: probeTimeoutMs,
       recordSpawn,

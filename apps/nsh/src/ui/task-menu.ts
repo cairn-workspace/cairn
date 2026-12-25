@@ -4,7 +4,8 @@ import { renameTodo } from "../api/cairn-client";
 import type { ActiveView, CairnTodo } from "../api/types";
 import { threadLink } from "../lib/thread-link";
 import { stepThread } from "../lib/thread-steps";
-import { activeTaskTodo, groupedProjects, hostConfig, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, todosForProject } from "../store/app-store";
+import { t } from "../i18n";
+import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, todosForProject, toggleTodoManualUnread } from "../store/app-store";
 
 export const renamingTask = signal<CairnTodo | null>(null);
 
@@ -62,6 +63,11 @@ export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePo
     [
       { label: "打开任务详情", symbol: "arrow.up.right.square", onSelect: () => openTask(todo) },
       { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
+      {
+        label: isTodoManualUnread(todo.id) ? t("sidebarOptions.markRead") : t("sidebarOptions.markUnread"),
+        symbol: isTodoManualUnread(todo.id) ? "envelope.open" : "envelope.badge",
+        onSelect: () => toggleTodoManualUnread(todo.id),
+      },
       {
         label: "停止并完成",
         symbol: "checkmark.circle",

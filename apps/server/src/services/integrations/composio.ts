@@ -444,13 +444,7 @@ export async function createComposioLink(
 }
 
 export type ComposioAccountStatus =
-  | 'INITIALIZING'
-  | 'INITIATED'
-  | 'ACTIVE'
-  | 'FAILED'
-  | 'EXPIRED'
-  | 'INACTIVE'
-  | string;
+  'INITIALIZING' | 'INITIATED' | 'ACTIVE' | 'FAILED' | 'EXPIRED' | 'INACTIVE' | string;
 
 export interface ComposioAccount {
   id: string;

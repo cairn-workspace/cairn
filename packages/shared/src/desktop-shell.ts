@@ -122,8 +122,7 @@ export interface DesktopTrayState {
 }
 
 export type DesktopTrayOpen =
-  | { kind: 'path'; path: string }
-  | { kind: 'command'; command: DesktopMenuCommand };
+  { kind: 'path'; path: string } | { kind: 'command'; command: DesktopMenuCommand };
 
 export function isAppPath(path: unknown): path is string {
   return typeof path === 'string' && /^\/app(?:[/?]|$)/.test(path);
@@ -276,8 +275,7 @@ export type NativeTrayItem = z.infer<typeof nativeTrayItemSchema>;
 export type NativeTrayMenu = z.infer<typeof nativeTrayMenuSchema>;
 
 export type NativeTrayMenuParseResult =
-  | { ok: true; menu: NativeTrayMenu; dropped: string[] }
-  | { ok: false; issues: string[] };
+  { ok: true; menu: NativeTrayMenu; dropped: string[] } | { ok: false; issues: string[] };
 
 const nativeTrayMenuEnvelopeSchema = z.strictObject({
   label: trayText,

@@ -1,5 +1,6 @@
 import { cleanup, computed, createMotion, effect, type JSX, keymap, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { t } from "../i18n";
 import { voicePrefs } from "../lib/voice-prefs";
 import { BAR_MS, type HeardLevel, type VoiceFallbackPrompt, voiceEngineItems, type VoiceInput } from "../lib/voice-input";
 import { bootstrapData, openNativeMenu, openSettings } from "../store/app-store";
@@ -31,7 +32,7 @@ export function VoiceButton(props: { voice: VoiceInput }) {
     openNativeMenu([
       ...voiceEngineItems(bootstrapData()?.machines ?? []),
       null,
-      { label: "语音输入设置…", onSelect: () => openSettings("voice") },
+      { label: t("voiceControls.settings"), onSelect: () => openSettings("voice") },
     ]);
   };
 
@@ -77,17 +78,17 @@ export function VoiceButton(props: { voice: VoiceInput }) {
       content={
         <View class="gap-0.5 py-0.5">
           <Text class="text-[12.5px] font-medium leading-[17px] text-popover-foreground">
-            点击听写，或按住说话
+            {t("voiceControls.tipHold")}
           </Text>
           <Text class="text-[12px] leading-[16px] text-muted-foreground">
-            右键切换识别引擎
+            {t("voiceControls.tipSwitch")}
           </Text>
         </View>
       }
     >
       <Button
         testID="composer-mic-btn"
-        accessibilityLabel="语音输入"
+        accessibilityLabel={t("voiceControls.label")}
         onPressDown={handleMouseDown}
         onPressUp={handleMouseUp}
         onPress={handlePress}
@@ -120,9 +121,9 @@ export function VoiceFallbackNotice(props: {
       </View>
       <View class="shrink-0 flex-row items-center gap-1.5">
         <If when={props.fallback.canUseSystemSpeech}>
-          <MacButton testID="voice-use-system" label="使用系统语音识别" onPress={props.onUseSystem} />
+          <MacButton testID="voice-use-system" label={t("voiceControls.useSystem")} onPress={props.onUseSystem} />
         </If>
-        <MacButton testID="voice-fallback-cancel" label="取消" onPress={props.onCancel} />
+        <MacButton testID="voice-fallback-cancel" label={t("voiceControls.cancel")} onPress={props.onCancel} />
       </View>
     </View>
   );
@@ -201,10 +202,10 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
       style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "auto" : "none" }}
       class="absolute inset-0 flex-row items-center gap-2"
     >
-      <NativeTooltip text="取消听写" keys={["Esc"]}>
+      <NativeTooltip text={t("voiceControls.cancelTooltip")} keys={["Esc"]}>
         <Button
           testID="voice-cancel"
-          accessibilityLabel="取消语音输入"
+          accessibilityLabel={t("voiceControls.cancelLabel")}
           onPress={props.voice.cancel}
           class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
         >
@@ -212,10 +213,10 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
         </Button>
       </NativeTooltip>
       <Waveform heard={props.voice.heard()} moving={listening()} />
-      <NativeTooltip text="停止并保留文字" keys={["↩"]}>
+      <NativeTooltip text={t("voiceControls.stopKeep")} keys={["↩"]}>
         <Button
           testID="voice-done"
-          accessibilityLabel={finishing() ? "正在整理" : "停止并保留文字"}
+          accessibilityLabel={finishing() ? t("voiceControls.finishing") : t("voiceControls.stopKeep")}
           disabled={finishing()}
           onPress={props.voice.finish}
           class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
@@ -228,10 +229,10 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           </If>
         </Button>
       </NativeTooltip>
-      <NativeTooltip text="停止并发送">
+      <NativeTooltip text={t("voiceControls.stopSend")}>
         <Button
           testID="voice-send"
-          accessibilityLabel="停止并发送"
+          accessibilityLabel={t("voiceControls.stopSend")}
           disabled={finishing()}
           onPress={props.onSend}
           class="h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-80"

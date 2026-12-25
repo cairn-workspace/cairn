@@ -1,5 +1,6 @@
 import { effect, signal, untracked } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "../i18n";
 import { SHEET_INPUT } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
@@ -34,15 +35,15 @@ export function RenameTaskSheet() {
       testID="rename-task-sheet"
       open={renamingTask() !== null}
       icon={<Icon name="compose" size={18} tone="fg" />}
-      title="重命名任务"
-      confirm="保存"
+      title={t("renameTask.title")}
+      confirm={t("renameTask.save")}
       busy={busy()}
       disabled={!title().trim()}
       onConfirm={() => void save()}
       onClose={() => renamingTask.set(null)}
     >
       <SheetCard>
-        <SheetRow label="任务名称">
+        <SheetRow label={t("renameTask.nameLabel")}>
           <Input
             testID="rename-task-input"
             autoFocus

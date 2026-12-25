@@ -67,7 +67,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarProjectsSection.tsx", "src/components/PhoneShell.tsx", "src/components/PhoneSettingsSheet.tsx"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts", "src/components/PhoneShell.tsx", "src/components/PhoneSettingsSheet.tsx"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -282,7 +282,7 @@ export const FEATURES: readonly Feature[] = [
     id: "project-icon", title: "项目图标与颜色", after: "project-page", window: "settings", enter: [{ press: "project-icon-btn" }], shows: "project-icon-popover",
     use: "Search an icon and pick one of the seven colours.", code: ["src/components/ProjectIconPicker.tsx", "src/lib/project-colors.ts"],
   },
-  settings("models", "模型与账号", "models-split-card", "Default model, accounts by vendor with their limits, model services, favourites.", ["src/components/ModelsSection.tsx", "src/components/AccountParts.tsx"]),
+  settings("models", "模型与账号", "models-split-card", "Default model, accounts by vendor with their limits, model services, favourites.", ["src/components/ModelsSection.tsx", "src/components/AccountParts.tsx", "src/components/AsyncCollection.tsx"]),
   {
     id: "add-provider", title: "添加模型来源", after: "settings-models", window: "settings", enter: [{ press: "provider-add" }], shows: "provider-sheet",
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],

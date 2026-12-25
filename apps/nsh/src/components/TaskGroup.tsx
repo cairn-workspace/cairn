@@ -1,3 +1,5 @@
+import { enUS } from "../i18n/en-US";
+import { zhCN } from "../i18n/zh-CN";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
@@ -29,11 +31,28 @@ export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey 
   return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
 }
 
+const COMMAND_LEADS = [zhCN["taskGroup.runningCommand"], enUS["taskGroup.runningCommand"]];
+
+function splitCommandDetail(text: string): { lead: string; cmd: string } | null {
+  const prefix = text.startsWith("\u200e") ? "\u200e" : "";
+  const rest = prefix ? text.slice(1) : text;
+  for (const label of COMMAND_LEADS) {
+    if (!rest.startsWith(label)) continue;
+    const after = rest.slice(label.length);
+    const ws = /^\s+/.exec(after);
+    if (ws && after.length > ws[0].length) {
+      return { lead: `${prefix}${label}${ws[0]}`, cmd: after.slice(ws[0].length) };
+    }
+  }
+  return null;
+}
+
 function TaskRow(props: { todo: CairnTodo }) {
   const t = () => props.todo;
   const sign = () => signOf(t());
   const moving = () => sign().state === "turning";
   const detail = () => withLatinSpaces(liveStep(t()) || taskStanding(t()));
+  const command = () => splitCommandDetail(detail());
   return (
     <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
       <Button
@@ -65,7 +84,17 @@ function TaskRow(props: { todo: CairnTodo }) {
           </If>
           <If when={!moving()}>
             <Text testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
-              {detail()}
+              <If when={command()}>
+                {(parts) => (
+                  <>
+                    {parts().lead}
+                    <Text class="font-mono text-[12px]" style={{ fontVariant: ["tabular-nums"] }}>
+                      {parts().cmd}
+                    </Text>
+                  </>
+                )}
+              </If>
+              <If when={!command()}>{detail()}</If>
             </Text>
           </If>
         </View>

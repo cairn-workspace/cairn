@@ -1,5 +1,6 @@
 import { createMotion, effect, type InputRef, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
+import { t } from "../i18n";
 import { secretReceipt, type SecretCardContent, secretTitle } from "../lib/secret-card";
 import { bootstrapData, declineSecret, saveSecret } from "../store/app-store";
 import { FieldFrame } from "../ui/fields";
@@ -110,7 +111,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     });
   });
   const refusal = (failed: { rejected: boolean; reason: string }) =>
-    failed.rejected ? `${props.card.label} 不认这个密钥，没有保存` : `没有保存：${failed.reason}`;
+    failed.rejected ? t("secretCard.rejected", { label: props.card.label }) : t("secretCard.saveFailed", { reason: failed.reason });
   const save = async () => {
     const typed = value().trim();
     if (!typed || busy()) return;
@@ -141,9 +142,9 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
   };
   const project = () => bootstrapData()?.projects.find((p) => p.id === props.card.projectId)?.name;
   const note = () => {
-    if (busy() === "save") return props.card.engine ? "正在测试" : "正在保存";
-    if (moved()) return "已放到这里，没有发出去";
-    return project() ? `加密保存，只给「${project()}」` : "加密保存，不会发到对话里";
+    if (busy() === "save") return props.card.engine ? t("secretCard.testing") : t("secretCard.saving");
+    if (moved()) return t("secretCard.moved");
+    return project() ? t("secretCard.projectHint", { project: project() ?? "" }) : t("secretCard.defaultHint");
   };
   return (
     <View
@@ -197,12 +198,12 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               onChange={(e) => put(e.value)}
               onSubmit={() => void save()}
               submitBehavior="submit"
-              placeholder={`粘贴 ${secretTitle(props.card)}`}
+              placeholder={t("secretCard.pastePlaceholder", { title: secretTitle(props.card) })}
               class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
             />
             <Button
               testID="secret-show"
-              accessibilityLabel={shown() ? "隐藏密钥" : "显示密钥"}
+              accessibilityLabel={shown() ? t("secretCard.hideKey") : t("secretCard.showKey")}
               onPress={() => shown.set(!shown())}
               class={`h-6 w-6 items-center justify-center rounded-full ${FILL.idle}`}
             >
@@ -220,11 +221,11 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               onPress={() => void leave()}
               class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
-              <Text class="text-[13px] text-foreground">{answered() ? "取消" : "不提供"}</Text>
+              <Text class="text-[13px] text-foreground">{answered() ? t("secretCard.cancel") : t("secretCard.decline")}</Text>
             </Button>
             <SheetButton
               testID="secret-save"
-              label="保存"
+              label={t("secretCard.save")}
               primary
               keys={["↵"]}
               busy={busy() === "save"}

@@ -1,5 +1,6 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { t } from "../i18n";
 import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -43,7 +44,7 @@ export function createQuestionSession(card: QuestionCard): QuestionSession {
     if (busy()) return false;
     const answer = answerFor(prompt(), { typed, checked: checked(), highlighted: highlighted() });
     if (!answer) {
-      if (typed.trim() && needsListedChoice(prompt())) showToast("这个问题只能从上面选一项");
+      if (typed.trim() && needsListedChoice(prompt())) showToast(t("question.needsChoice"));
       return false;
     }
     answers[step()] = answer;
@@ -131,16 +132,16 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
           class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
-          {open() ? "需要你回答" : withLatinSpaces(prompt().question)}
+          {open() ? t("question.needsAnswer") : withLatinSpaces(prompt().question)}
         </Text>
         <If when={total() > 1}>
-          <PagerButton testID="question-prev" icon="chevron-left" label="上一个问题" disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
+          <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
           <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {`${props.session.step() + 1} / ${total()}`}
           </Text>
-          <PagerButton testID="question-next" icon="chevron-right" label="下一个问题" disabled={props.session.step() === total() - 1} onPress={() => props.session.goTo(props.session.step() + 1)} />
+          <PagerButton testID="question-next" icon="chevron-right" label={t("question.next")} disabled={props.session.step() === total() - 1} onPress={() => props.session.goTo(props.session.step() + 1)} />
         </If>
-        <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
+        <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? t("question.collapse") : t("question.expand")} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Reveal open={open()}>
         <Text testID="question-text" class="px-2 pb-3 pt-2 text-[14px] leading-[23px] text-foreground">
@@ -172,7 +173,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               </If>
               <Text class={`shrink-0 ${OPTION_ROW.label}`}>{withLatinSpaces(option().label)}</Text>
               <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 2 }}>
-                {withLatinSpaces([option().recommended ? "推荐" : "", option().description ?? ""].filter(Boolean).join(" · "))}
+                {withLatinSpaces([option().recommended ? t("question.recommended") : "", option().description ?? ""].filter(Boolean).join(" · "))}
               </Text>
             </Button>
           )}
@@ -192,12 +193,12 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         disabled={props.session.busy()}
         class={`h-[30px] flex-row items-center gap-2 rounded-full pl-3 pr-[5px] ${FILL.idle} active:bg-foreground/[0.14]`}
       >
-        <Text class="text-[13px] text-foreground">不回答</Text>
+        <Text class="text-[13px] text-foreground">{t("question.skip")}</Text>
         <KeyCaps keys={["Esc"]} />
       </Button>
       <SheetButton
         testID="question-answer"
-        label={last() ? "回答" : "下一题"}
+        label={last() ? t("question.answer") : t("question.nextQuestion")}
         keys={["↵"]}
         primary
         busy={props.session.busy()}
@@ -213,7 +214,7 @@ function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession 
     <ReplyChips
       testID="suggested-answers"
       itemID="suggested-answer"
-      label="建议的回答"
+      label={t("question.suggested")}
       replies={answers().map((answer) => answer.label)}
       disabled={!props.session || props.session.busy()}
       keyed={!props.typing}
@@ -261,9 +262,9 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
 }
 
 function outcomeOf(card: QuestionCard, index: number): string {
-  if (card.status === "pending") return "等你回答";
+  if (card.status === "pending") return t("question.pending");
   if (card.status === "answered") return answerText(card.answers[index]);
-  return card.replaced ? "已换成新的确认" : "没有回答";
+  return card.replaced ? t("question.replaced") : t("question.unanswered");
 }
 
 function QuestionLine(props: { question: string; outcome: string | null; answered: boolean }) {

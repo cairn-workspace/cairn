@@ -15,6 +15,15 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { evaluateIssueReference } from '../../gates/issue-ref-gate.mjs';
 import { scanBranch } from '../security/secret-scan.mjs';
+import {
+  pruneCargoBuildDir,
+  prunePreviewDir,
+  reapStaleDevProcesses,
+  reclaimMergedWorktrees,
+} from './dev-disk-gc.mjs';
+
+const POST_LAND_GC_LOG_THRESHOLD_BYTES = 10 * 1024 * 1024;
+const BYTES_PER_MB = 1024 * 1024;
 
 export const DEFAULT_POLL_SECONDS = 15;
 const TRANSIENT_NET_ERROR_RE =
@@ -371,5 +380,42 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   console.log(
     `[land] landed ${head.slice(0, 9)} on main as ${outcome.mainSha} (pull request #${outcome.number})`,
   );
+  if (process.env.CAIRN_SKIP_POST_LAND_GC !== '1') {
+    try {
+      const gc = pruneCargoBuildDir(join(homedir(), '.cargo', 'cairn-nsh-build'), {
+        dryRun: false,
+      });
+      if (gc.freedBytes >= POST_LAND_GC_LOG_THRESHOLD_BYTES) {
+        console.log(
+          `[land] pruned ${Math.round(gc.freedBytes / BYTES_PER_MB)} MB stale cargo build-dir caches`,
+        );
+      }
+      const mainRepoRoot = join(homedir(), 'Code', 'cairn');
+      const worktreesDir = join(homedir(), 'Code', 'cairn-worktrees');
+      if (existsSync(mainRepoRoot) && existsSync(worktreesDir)) {
+        const wtResult = reclaimMergedWorktrees({
+          repoRoot: mainRepoRoot,
+          worktreesDir,
+          repo,
+          skipPaths: [process.cwd()],
+          dryRun: false,
+        });
+        if (wtResult.reclaimed.length > 0) {
+          console.log(`[land] reclaimed ${wtResult.reclaimed.length} merged worktree(s)`);
+        }
+        const procResult = reapStaleDevProcesses({ dryRun: false });
+        if (procResult.reapedCount > 0) {
+          console.log(`[land] reaped ${procResult.reapedCount} stale dev process(es)`);
+        }
+      }
+      const previewsDir = join(homedir(), '.cairn', 'previews');
+      if (existsSync(previewsDir)) {
+        const previewResult = prunePreviewDir(previewsDir, { dryRun: false });
+        if (previewResult.removedCount > 0) {
+          console.log(`[land] expired ${previewResult.removedCount} preview director(ies)`);
+        }
+      }
+    } catch {}
+  }
   process.exit(0);
 }

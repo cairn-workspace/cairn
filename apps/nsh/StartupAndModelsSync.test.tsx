@@ -299,6 +299,93 @@ test("empty DefaultModel route-model shows 待接入模型 CTA and opens AddProv
   await app.waitFor("provider-sheet");
 });
 
+test("dirty machine non-runnable dsh and fx sources never appear in ModelsSection, pickableModelGroups, or default choice", async () => {
+  const dirtyBoot = {
+    ...EMPTY_BOOT,
+    coordinatorChief: {
+      threadId: "c1",
+      chief: {
+        conversationId: "c1",
+        conversationModel: {
+          next: { provider: "dsh", modelId: "deepseek-official/deepseek-flash" },
+        },
+      },
+    },
+    routingSettings: {
+      rules: [],
+      ruleIssues: [],
+      coordinatorDefault: {
+        reason: "provider",
+        provider: "dsh",
+        modelId: "deepseek-official/deepseek-flash",
+      },
+    },
+    modelSources: {
+      sources: [
+        {
+          runtime: "dsh",
+          provider: "dsh",
+          providerLabel: "DSH",
+          installed: true,
+          runnable: false,
+          hostname: "MacBook Air",
+          machineId: "m1",
+          models: [
+            { id: "deepseek-official/deepseek-flash", name: "DeepSeek Flash" },
+            { id: "deepseek-official/deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+          ],
+        },
+        {
+          runtime: "fx",
+          provider: "fx",
+          providerLabel: "fx",
+          installed: true,
+          runnable: false,
+          hostname: "MacBook Air",
+          machineId: "m1",
+          models: [{ id: "fx-default", name: "FX Default" }],
+        },
+      ],
+    },
+    modelRouting: {
+      connections: [
+        {
+          id: "dsh:m1",
+          vendor: "dsh",
+          kind: "subscription",
+          models: ["deepseek-official/deepseek-flash"],
+          available: true,
+        },
+      ],
+    },
+  };
+
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1120,
+    height: 760,
+    colorScheme: "light",
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: dirtyBoot },
+      "GET *conversations/*": { status: 200, body: { messages: [] } },
+      "GET *oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *machines/server/accounts": { status: 200, body: { accounts: {} } },
+    },
+  });
+  await app.waitFor("model-picker-trigger");
+  expect(app.texts()).toContain("待接入模型");
+  expect(app.texts()).not.toContain("DeepSeek Flash");
+  expect(app.texts()).not.toContain("FX Default");
+
+  await app.press("model-picker-trigger");
+  expect(app.shows("model-picker-browser")).toBe(false);
+  await app.waitFor("models-empty-sources");
+  expect(app.shows("source-dsh")).toBe(false);
+  expect(app.shows("source-fx")).toBe(false);
+  expect(app.accessibility("route-model")?.label).toBe("接入模型");
+});
+
 test("cached connected model hydrates composer label immediately without flashing Auto", async () => {
   const app = await open("./App.tsx", {
     platform: "macos",

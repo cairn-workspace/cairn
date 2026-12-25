@@ -6,7 +6,13 @@ import {
   listMoveTargetGroups,
 } from "../../../../packages/shared/src/sidebar-groups";
 import {
+  filterSidebarTodos,
+  groupSidebarTodosByStatus,
+  type SidebarTaskState,
+} from "../lib/sidebar-list-options";
+import {
   activeTaskTodo,
+  activeTodos,
   activeView,
   bootstrapData,
   cancelSidebarInlineEdit,
@@ -29,7 +35,10 @@ import {
   selectView,
   startEditingGroup,
   startEditingProject,
+  isTodoManualUnread,
+  sidebarListOptions,
   tasksBySection,
+  todoSection,
   todosForProject,
   toggleGroupFold,
   toggleProjectFold,
@@ -42,6 +51,7 @@ import { Icon, projectIconName } from "../ui/icons";
 import { BranchLineRow, StatusDot } from "../ui/primitives";
 import { ELEVATION, FILL } from "../ui/surface-tokens";
 import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
+import { t } from "../i18n";
 import { projectColorValue } from "../lib/project-colors";
 import { taskTone, withLatinSpaces } from "../lib/task-standing";
 
@@ -128,7 +138,7 @@ function ProjectRow(props: {
       })),
       { type: "separator" },
       {
-        label: "新建分组…",
+        label: t("sidebarProjects.newGroup"),
         symbol: "folder.badge.plus",
         onSelect: () => {
           createSidebarGroupForProject(props.projectId);
@@ -138,50 +148,50 @@ function ProjectRow(props: {
     openNativeMenu(
       [
         {
-          label: "打开项目对话",
+          label: t("sidebarProjects.openChat"),
           symbol: "bubble.left",
           onSelect: () => selectView({ kind: "project", projectId: props.projectId }),
         },
         {
-          label: "重命名",
+          label: t("sidebarProjects.rename"),
           symbol: "pencil",
           onSelect: () => startEditingProject(props.projectId),
         },
         {
-          label: "移到分组",
+          label: t("sidebarProjects.moveToGroup"),
           symbol: "folder",
           submenu: moveSubmenu,
         },
         {
-          label: "项目设置…",
+          label: t("sidebarProjects.settings"),
           symbol: "gearshape",
           onSelect: () => openProjectSettings(props.projectId),
         },
         {
-          label: folded() ? "展开任务列表" : "折叠任务列表",
+          label: folded() ? t("sidebarProjects.expandTasks") : t("sidebarProjects.collapseTasks"),
           symbol: folded() ? "chevron.down" : "chevron.right",
           onSelect: () => toggleProjectFold(props.projectId),
         },
         { type: "separator" },
         {
-          label: "复制链接",
+          label: t("sidebarProjects.copyLink"),
           symbol: "link",
           onSelect: () => copyThreadLink({ kind: "project", projectId: props.projectId }),
         },
         {
-          label: "复制项目 ID",
+          label: t("sidebarProjects.copyId"),
           symbol: "doc.on.doc",
           onSelect: () => {
             void Clipboard.writeText(props.projectId);
           },
         },
         {
-          label: "归档项目",
+          label: t("sidebarProjects.archive"),
           symbol: "archivebox",
           onSelect: () => void archiveProject({ id: props.projectId, name: props.name }),
         },
         {
-          label: "刷新数据",
+          label: t("sidebarProjects.refresh"),
           symbol: "arrow.clockwise",
           onSelect: () => {
             void connectAndBootstrap();
@@ -216,7 +226,7 @@ function ProjectRow(props: {
       >
         <Button
           testID={`project-fold-${props.projectId}`}
-          accessibilityLabel={folded() ? `展开 ${props.name}` : `折叠 ${props.name}`}
+          accessibilityLabel={folded() ? t("sidebarProjects.expandNamed", { name: props.name }) : t("sidebarProjects.collapseNamed", { name: props.name })}
           onPress={() => toggleProjectFold(props.projectId)}
           class="h-6 w-6 items-center justify-center"
         >
@@ -235,7 +245,7 @@ function ProjectRow(props: {
         <If when={isEditing()}>
           <InlineRenameInput
             testID={`project-rename-input-${props.projectId}`}
-            accessibilityLabel="重命名项目"
+            accessibilityLabel={t("sidebarProjects.renameProjectLabel")}
             initialValue={props.name}
             class="h-6"
             onSave={(next) => renameSidebarProject(props.projectId, next)}
@@ -273,7 +283,7 @@ function ProjectRow(props: {
           <StatusDot tone="waiting" size={6} />
         </If>
         <If when={workers().length > 0}>
-          <Text class="text-[12px] text-muted-foreground pr-1.5">{workers().length}</Text>
+          <Text class="pr-1.5 font-mono text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{workers().length}</Text>
         </If>
       </ReorderableRow>
 
@@ -290,6 +300,8 @@ function ProjectRow(props: {
                   tone={taskTone(w())}
                   runtime={w().execution?.runtime}
                   active={selected()}
+                  unread={isTodoManualUnread(w().id)}
+                  unreadTestID={`worker-unread-dot-${w().id}`}
                   onPress={() => openTask(w())}
                   onContextMenu={(e) => openTaskMenu(w(), e)}
                 />
@@ -316,12 +328,12 @@ export function SidebarProjectsSection() {
     openNativeMenu(
       [
         {
-          label: "重命名",
+          label: t("sidebarProjects.rename"),
           symbol: "pencil",
           onSelect: () => startEditingGroup(groupName),
         },
         {
-          label: "解散分组",
+          label: t("sidebarProjects.dissolveGroup"),
           symbol: "folder.badge.minus",
           onSelect: () => void dissolveSidebarGroup(groupName),
         },
@@ -330,8 +342,91 @@ export function SidebarProjectsSection() {
     );
   };
 
+  const statusHeading = (id: SidebarTaskState): string => {
+    switch (id) {
+      case "needs_input":
+        return t("sidebarOptions.stateNeedsInput");
+      case "working":
+        return t("sidebarOptions.stateWorking");
+      case "failed":
+        return t("sidebarOptions.stateFailed");
+      case "up_next":
+        return t("sidebarOptions.stateUpNext");
+      case "resolved":
+        return t("sidebarOptions.stateResolved");
+    }
+  };
+
+  const filteredTodos = () => filterSidebarTodos(activeTodos(), sidebarListOptions(), todoSection);
+  const statusBuckets = () => groupSidebarTodosByStatus(filteredTodos(), todoSection);
+  const visibleGroups = () => {
+    const projectFilter = sidebarListOptions().projectId;
+    if (!projectFilter) return groupedProjects();
+    return groupedProjects()
+      .map((g) => ({ ...g, projects: g.projects.filter((p) => p.id === projectFilter) }))
+      .filter((g) => g.projects.length > 0);
+  };
+
   return (
-    <Each of={groupedProjects()} key={(g) => g.name}>
+    <View class="gap-1">
+      <If when={sidebarListOptions().groupBy === "status"}>
+        <Each of={statusBuckets()} key={(b) => b.id}>
+          {(bucket) => (
+            <View testID={`sidebar-status-group-${bucket().id}`} class="gap-0.5">
+              <View class="flex-row items-center justify-between px-2.5 py-1">
+                <Text class="text-[13px] text-muted-foreground">{statusHeading(bucket().id)}</Text>
+                <Text class="font-mono text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                  {bucket().items.length}
+                </Text>
+              </View>
+              <Each of={bucket().items} key={(w) => w.id}>
+                {(w, idx) => (
+                  <BranchLineRow
+                    testID={`worker-row-${w().id}`}
+                    isLast={idx() === bucket().items.length - 1}
+                    title={withLatinSpaces(w().title)}
+                    tone={taskTone(w())}
+                    runtime={w().execution?.runtime}
+                    active={activeTaskTodo()?.id === w().id}
+                    unread={isTodoManualUnread(w().id)}
+                    unreadTestID={`worker-unread-dot-${w().id}`}
+                    onPress={() => openTask(w())}
+                    onContextMenu={(e) => openTaskMenu(w(), e)}
+                  />
+                )}
+              </Each>
+            </View>
+          )}
+        </Each>
+        <If when={statusBuckets().length === 0}>
+          <EmptyLine testID="sidebar-empty-filtered" text={t("sidebarOptions.emptyFiltered")} class="px-3 py-2" />
+        </If>
+      </If>
+      <If when={sidebarListOptions().groupBy === "none"}>
+        <View testID="sidebar-flat-task-list" class="gap-0.5">
+          <Each of={filteredTodos()} key={(w) => w.id}>
+            {(w, idx) => (
+              <BranchLineRow
+                testID={`worker-row-${w().id}`}
+                isLast={idx() === filteredTodos().length - 1}
+                title={withLatinSpaces(w().title)}
+                tone={taskTone(w())}
+                runtime={w().execution?.runtime}
+                active={activeTaskTodo()?.id === w().id}
+                unread={isTodoManualUnread(w().id)}
+                unreadTestID={`worker-unread-dot-${w().id}`}
+                onPress={() => openTask(w())}
+                onContextMenu={(e) => openTaskMenu(w(), e)}
+              />
+            )}
+          </Each>
+          <If when={filteredTodos().length === 0}>
+            <EmptyLine testID="sidebar-empty-filtered" text={t("sidebarOptions.emptyFiltered")} class="px-3 py-2" />
+          </If>
+        </View>
+      </If>
+      <If when={sidebarListOptions().groupBy === "project"}>
+        <Each of={visibleGroups()} key={(g) => g.name}>
       {(group) => {
         const gFolded = () => Boolean(foldedGroups()[group().name]);
         const isEditing = () => editingGroupName() === group().name;
@@ -351,7 +446,7 @@ export function SidebarProjectsSection() {
               <If when={isEditing()}>
                 <InlineRenameInput
                   testID={`group-rename-input-${group().name}`}
-                  accessibilityLabel="重命名分组"
+                  accessibilityLabel={t("sidebarProjects.renameGroupLabel")}
                   initialValue={group().name}
                   class="h-6"
                   onSave={(next) => renameSidebarGroup(group().name, next)}
@@ -373,7 +468,7 @@ export function SidebarProjectsSection() {
                 <Button
                   testID="new-project-btn"
                   onPress={() => createProjectOpen.set(true)}
-                  accessibilityLabel="新建项目"
+                  accessibilityLabel={t("sidebarProjects.newProject")}
                   class="h-5 w-5 rounded-md items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-foreground/[0.055]"
                 >
                   <Icon name="plus" size={12} tone="muted" />
@@ -396,13 +491,15 @@ export function SidebarProjectsSection() {
                   )}
                 </Each>
                 <If when={group().projects.length === 0 && (connectionState() === "connected" || bootstrapData() !== null)}>
-                  <EmptyLine testID="sidebar-empty-projects" text="暂无项目" class="px-3 py-2" />
+                  <EmptyLine testID="sidebar-empty-projects" text={t("sidebarProjects.empty")} class="px-3 py-2" />
                 </If>
               </View>
             </If>
           </View>
         );
       }}
-    </Each>
+        </Each>
+      </If>
+    </View>
   );
 }

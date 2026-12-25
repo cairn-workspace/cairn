@@ -330,3 +330,71 @@ test("update controller and presenters track clamped download percentages and al
   expect(appUpdateSettingsSummary(ready).canRelaunch).toBe(true);
   expect(appUpdateSettingsSummary(ready).primary).toBe(true);
 });
+
+test("AccountMenu replaces refresh with Changelog and opens the scrollable multi-channel ChangelogWindow", async () => {
+  const app = await openApp("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      ...UPDATE_NETWORK,
+      "GET *api.github.com/repos/cairn-workspace/cairn/releases*": {
+        status: 200,
+        body: [
+          {
+            tag_name: "nsh-preview",
+            name: "Cairn Native preview (0.1.9410)",
+            prerelease: true,
+            draft: false,
+            published_at: "2026-12-22T18:18:30Z",
+            body: "# Cairn Preview 0.1.9410\n\n### New\n- 预览版独立更新日志窗口 (#6792)\n### Fixed\n- 修复滚动裁切 (#6793)",
+            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview",
+          },
+          {
+            tag_name: "nsh-canary",
+            name: "Cairn Native canary (0.1.9414)",
+            prerelease: true,
+            draft: false,
+            published_at: "2026-12-23T12:46:41Z",
+            body: "# Cairn Canary 0.1.9414\n\n### Improved\n- 金丝雀渠道构建提速 (#6766)",
+            html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary",
+          },
+        ],
+      },
+    },
+  });
+
+  await app.waitFor("open-settings-btn");
+  await app.press("open-settings-btn");
+  await app.waitUntil(() => app.menu() !== null);
+  const labels = app.menu()?.map((item) => item.label) ?? [];
+  expect(labels).toContain("更新日志");
+  expect(labels).not.toContain("刷新数据");
+
+  await app.chooseMenuItem("更新日志");
+  await app.waitFor("changelog-window");
+  await app.waitFor("changelog-window-scroll");
+  await app.waitUntil(() => app.texts().join(" ").includes("预览版独立更新日志窗口"), { timeout: 5000 });
+  expect(app.texts()).toContain("Preview");
+  expect(app.texts()).toContain("Canary");
+  expect(app.texts()).toContain("Stable");
+  expect(app.texts().join(" ")).toContain("0.1.9410");
+  expect(app.texts().join(" ")).toContain("2026-12-22");
+
+  await app.press("changelog-window-github");
+  expect(app.openedUrls()).toContain("https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview");
+
+  await app.press("changelog-tab-canary");
+  await app.waitUntil(() => app.texts().join(" ").includes("金丝雀渠道构建提速"), { timeout: 5000 });
+  expect(app.texts().join(" ")).toContain("0.1.9414");
+  await app.press("changelog-window-github");
+  expect(app.openedUrls()).toContain("https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary");
+
+  await app.press("changelog-tab-stable");
+  await app.waitFor("changelog-window-stable-empty");
+  expect(app.texts().join(" ")).toContain("正式版尚未发布，当前更新请查看预览版或金丝雀版");
+
+  await app.press("changelog-goto-preview");
+  await app.waitUntil(() => app.texts().join(" ").includes("预览版独立更新日志窗口"), { timeout: 5000 });
+});

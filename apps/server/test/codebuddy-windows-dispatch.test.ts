@@ -34,6 +34,15 @@ describe('CodeBuddy Windows dispatch in @xiechimon/cairn', () => {
       skills: [],
       runnerProtocolVersion: 6,
       runtimes: [codebuddyEntry],
+      accounts: {
+        codebuddy: {
+          activeAccountId: 'acct-win-cb',
+          accounts: [
+            { id: 'acct-win-cb', label: 'win-user@example.com', state: 'signed-in', paused: false },
+          ],
+          canSignIn: true,
+        },
+      },
     };
 
     db.insert(machine)

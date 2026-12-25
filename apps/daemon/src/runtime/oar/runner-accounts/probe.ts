@@ -28,13 +28,7 @@ import type {
 } from './types.js';
 
 export function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
-  return (
-    inst !== null &&
-    inst !== undefined &&
-    typeof inst === 'object' &&
-    'kind' in inst &&
-    inst.kind === 'available'
-  );
+  return Boolean(inst && typeof inst === 'object' && 'kind' in inst && inst.kind === 'available');
 }
 
 function usageWindowSortKey(window: MachineAccountUsageWindow): string {
@@ -52,8 +46,7 @@ function usageWindowSortKey(window: MachineAccountUsageWindow): string {
 }
 
 function compareUsageWindows(a: MachineAccountUsageWindow, b: MachineAccountUsageWindow): number {
-  const keyA = usageWindowSortKey(a);
-  const keyB = usageWindowSortKey(b);
+  const [keyA, keyB] = [usageWindowSortKey(a), usageWindowSortKey(b)];
   return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
 }
 
@@ -63,12 +56,11 @@ function canonicalUsageFingerprint(input: {
   readonly plan: string | undefined;
   readonly identity: string | undefined;
 }): string {
-  const sortedWindows = [...input.windows].sort(compareUsageWindows);
   return JSON.stringify({
     state: input.state,
     plan: input.plan ?? null,
     identity: input.identity ?? null,
-    windows: sortedWindows,
+    windows: [...input.windows].sort(compareUsageWindows),
   });
 }
 
@@ -155,9 +147,8 @@ export function devinCredentialsPathForEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): string {
   const resolved = runtimePrimaryStoreFile(resolveOarHarnessRuntime('devin'), env);
-  if (resolved === null) {
+  if (resolved === null)
     throw new Error('devinRuntime credentials store did not resolve a file path');
-  }
   return resolved;
 }
 
@@ -167,9 +158,7 @@ export function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>):
   const credPath = devinCredentialsPathForEnv(probeEnv);
   if (!existsSync(credPath)) return { kind: 'logged_out' };
   try {
-    return holdsDevinCliKey(readFileSync(credPath, 'utf8'))
-      ? { kind: 'logged_in' }
-      : { kind: 'logged_out' };
+    return { kind: holdsDevinCliKey(readFileSync(credPath, 'utf8')) ? 'logged_in' : 'logged_out' };
   } catch {
     return { kind: 'logged_out' };
   }
@@ -283,12 +272,17 @@ export async function probeRunnerAccount(
   const [authRaw, usageRaw] = await Promise.all([authPromise, usagePromise]);
   const nowMs = ctx.now();
 
+  const hasAuthProbe =
+    typeof authStatusFn === 'function' || vendor === 'devin' || vendor === 'opencode';
+
   let state: AccountState = 'unknown';
   let reason: StateReason =
     authRaw === null || authRaw === undefined
       ? availableInst === null
         ? 'no-cli'
-        : 'timeout'
+        : hasAuthProbe
+          ? 'timeout'
+          : 'unsupported'
       : 'cli-crash';
   let identity: string | undefined;
   let idIdentity: string | undefined;

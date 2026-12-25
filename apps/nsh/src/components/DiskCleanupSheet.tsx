@@ -2,16 +2,17 @@ import { signal, Text, View } from "nsh";
 import { Button, Checkbox } from "nsh/base";
 import { cleanMachineDisk } from "../api/disk-cleanup";
 import type { CleanupGroup } from "../api/types";
+import { t, type I18nKey } from "../i18n";
 import type { DiskNotice } from "../lib/disk-notice";
 import { deviceName } from "../lib/format";
 import { bootstrapData, hostConfig, openMachineSettings, refreshBootstrapQuiet, showToast } from "../store/app-store";
 import { DiskGauge, Icon } from "../ui/icons";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 
-const GROUPS: Record<CleanupGroup["id"], { label: string; hint: string; picked: boolean }> = {
-  worktrees: { label: "已结束的任务工作树", hint: "任务已合并，目录里没有未提交的改动", picked: true },
-  caches: { label: "构建与依赖缓存", hint: "下次构建会自动重建，第一次会慢一些", picked: true },
-  logs: { label: "历史运行日志", hint: "超过 14 天的任务输出和截图", picked: false },
+const GROUPS: Record<CleanupGroup["id"], { labelKey: I18nKey; hintKey: I18nKey; picked: boolean }> = {
+  worktrees: { labelKey: "diskCleanup.worktrees.label", hintKey: "diskCleanup.worktrees.hint", picked: true },
+  caches: { labelKey: "diskCleanup.caches.label", hintKey: "diskCleanup.caches.hint", picked: true },
+  logs: { labelKey: "diskCleanup.logs.label", hintKey: "diskCleanup.logs.hint", picked: false },
 };
 
 export const formatReclaimed = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
@@ -33,11 +34,11 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
     busy.set(true);
     try {
       const { freedMb } = await cleanMachineDisk(host, teamId, machine.id, chosen().map((group) => group.id));
-      showToast(`已在 ${deviceName(machine)} 释放 ${formatReclaimed(freedMb)}`, { tone: "ok" });
+      showToast(t("diskCleanup.toastFreed", { machine: deviceName(machine), amount: formatReclaimed(freedMb) }), { tone: "ok" });
       props.onClose();
       await refreshBootstrapQuiet();
     } catch (err) {
-      showToast(`没有清理：${err instanceof Error ? err.message : String(err)}`, { tone: "error" });
+      showToast(t("diskCleanup.toastFailed", { message: err instanceof Error ? err.message : String(err) }), { tone: "error" });
     } finally {
       busy.set(false);
     }
@@ -47,7 +48,7 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
     <FormSheet
       testID="disk-cleanup-sheet"
       open={props.open}
-      title="清理空间"
+      title={t("diskCleanup.title")}
       width={440}
       glass
       icon={
@@ -55,16 +56,16 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
           <View style={{ position: "absolute", top: 0, left: 0 }}>
             <DiskGauge percent={props.notice.usedPercent} tone={props.notice.level === "critical" ? "error" : "waiting"} />
           </View>
-          <Text class="text-[10px] font-medium text-foreground">{`${props.notice.usedPercent}%`}</Text>
+          <Text class="font-mono text-[10px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{`${props.notice.usedPercent}%`}</Text>
         </View>
       }
       onClose={props.onClose}
       footer={
         <Text testID="disk-cleanup-total" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-          {totalMb() > 0 ? `预计释放 ${formatReclaimed(totalMb())}` : "请先选择要清理的项目"}
+          {totalMb() > 0 ? t("diskCleanup.estimate", { amount: formatReclaimed(totalMb()) }) : t("diskCleanup.selectPrompt")}
         </Text>
       }
-      confirm={busy() ? "正在清理…" : "清理所选"}
+      confirm={busy() ? t("diskCleanup.confirmBusy") : t("diskCleanup.confirm")}
       busy={busy()}
       disabled={totalMb() <= 0}
       onConfirm={() => void clean()}
@@ -72,7 +73,7 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
       <View class="gap-3.5">
         <Button
           testID="disk-cleanup-machine"
-          accessibilityLabel={`查看 ${deviceName(props.notice.machine)}`}
+          accessibilityLabel={t("diskCleanup.viewMachine", { machine: deviceName(props.notice.machine) })}
           disabled={busy()}
           onPress={() => {
             props.onClose();
@@ -89,14 +90,14 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
         <SheetCard>
           <Each of={groups()} key={(group) => group.id}>
             {(group) => (
-              <SheetRow label={GROUPS[group().id].label} hint={GROUPS[group().id].hint}>
+              <SheetRow label={t(GROUPS[group().id].labelKey)} hint={t(GROUPS[group().id].hintKey)}>
                 <View class="flex-row items-center gap-2.5 shrink-0">
-                  <Text class="text-[12.5px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                  <Text class="font-mono text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                     {formatReclaimed(group().sizeMb)}
                   </Text>
                   <Checkbox
                     testID={`disk-cleanup-${group().id}`}
-                    accessibilityLabel={GROUPS[group().id].label}
+                    accessibilityLabel={t(GROUPS[group().id].labelKey)}
                     checked={picked(group().id)}
                     onChange={() => toggle(group().id)}
                     class="p-0"

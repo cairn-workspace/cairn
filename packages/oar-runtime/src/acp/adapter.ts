@@ -87,8 +87,7 @@ export interface AcpSessionOpenOptions {
 export type { AcpPromptImageInput };
 
 export type AcpControlResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string };
+  { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface AcpRuntimeSession {
   readonly agentId: string;

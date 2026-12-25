@@ -32,9 +32,7 @@ export interface SessionlessUnavailable {
 }
 
 export type SessionlessResult<T> =
-  | { readonly kind: 'ok'; readonly value: T }
-  | SessionlessUnsupported
-  | SessionlessUnavailable;
+  { readonly kind: 'ok'; readonly value: T } | SessionlessUnsupported | SessionlessUnavailable;
 
 /**
  * A live AGY sessionless inspector. The daemon owns the probes and already redacts

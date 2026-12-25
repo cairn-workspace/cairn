@@ -1,6 +1,9 @@
 import { createECDH, randomBytes } from 'node:crypto';
 import { afterEach, expect, test, vi } from 'vitest';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
+
+vi.mock('web-push', { spy: true });
+
 import { externalEffect, pushDigestItem, pushSubscription } from '../src/db/schema.js';
 import {
   isSilencedTodoPush,

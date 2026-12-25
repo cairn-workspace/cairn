@@ -1,3 +1,4 @@
+import { openCairnDocs } from "../lib/docs-links";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import browserMcpIcon from "../../assets/browser-mcp.svg";
@@ -13,6 +14,7 @@ import {
   type TailnetPeerInfo,
 } from "../api/cairn-client";
 import type { CairnMachine } from "../api/types";
+import { MachinesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { machineSubtitleLine } from "../lib/machine-subtitle";
@@ -47,13 +49,14 @@ import {
   settingsMachineId,
   renameMachineAccount,
   showToast,
+  traceLocale,
   updateAllMachineRuntimes,
   updateMachineRuntime,
 } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../ui/cua-permissions-card";
 import { Icon, MachineMark, Mark, SourceMark } from "../ui/icons";
-import { SegmentButton } from "../ui/option-row";
+import { SegmentedControl } from "../ui/option-row";
 import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusBadge, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
@@ -383,21 +386,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
-        <If when={!list().length}>
-          <SettingsGroup>
-            <View class="py-8 items-center gap-2.5">
-              <Icon name="monitor" size={20} tone="muted" />
-              <Text class="text-[13px] font-medium text-foreground">暂无设备</Text>
-              <Text class="text-[12px] text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
-              <MacButton
-                testID="machines-empty-add-btn"
-                label="添加设备…"
-                variant="primary"
-                onPress={() => addOpen.set(true)}
-              />
-            </View>
-          </SettingsGroup>
-        </If>
+        <MachinesEmptyOrLoading state={machineCollectionState(list().length)} onAdd={() => addOpen.set(true)} />
 
         <If when={list().length > 0}>
           <SettingsGroup title="已连接的设备" note={onlineNote(list())}>
@@ -771,26 +760,17 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         onClose={() => addOpen.set(false)}
       >
         <View class="gap-3">
-          <View class="flex-row items-center gap-1 rounded-[9px] bg-foreground/[0.06] p-1 self-start">
-            <SegmentButton
-              testID="add-machine-tab-desktop"
-              label="桌面端（免 CLI）"
-              selected={addTab() === "desktop"}
-              onPressDown={() => addTab.set("desktop")}
-            />
-            <SegmentButton
-              testID="add-machine-tab-tailnet"
-              label="Tailscale 一键接入"
-              selected={addTab() === "tailnet"}
-              onPressDown={() => addTab.set("tailnet")}
-            />
-            <SegmentButton
-              testID="add-machine-tab-cli"
-              label="命令行 CLI"
-              selected={addTab() === "cli"}
-              onPressDown={() => addTab.set("cli")}
-            />
-          </View>
+          <SegmentedControl
+            value={addTab()}
+            options={[
+              { id: "desktop", label: "桌面端（免 CLI）" },
+              { id: "tailnet", label: "Tailscale 一键接入" },
+              { id: "cli", label: "命令行 CLI" },
+            ]}
+            testIDPrefix="add-machine-tab"
+            fullWidth
+            onChange={(id) => addTab.set(id as "desktop" | "tailnet" | "cli")}
+          />
 
           <If when={addTab() !== "tailnet" && resolvingRoute() && candidates().length === 0}>
             <SheetCard>
@@ -855,7 +835,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <MacButton
                     testID="add-machine-download-desktop"
                     label="下载桌面端"
-                    onPress={() => void openUrl("https://cairne.org/docs/install/")}
+                    onPress={() => void openCairnDocs(traceLocale(), "install")}
                   />
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">

@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { t } from "../i18n";
 import { KeyCaps, shortcutText } from "../ui/key-cap";
 import { FormSheet, SheetButton, SheetCard } from "../ui/settings-parts";
 
@@ -14,57 +15,57 @@ interface ShortcutGroup {
 
 export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
-    title: "导航与搜索",
+    get title() { return t("shortcuts.group.nav"); },
     items: [
-      { label: "全局搜索 / 快速跳转", keys: ["⌘", "K"] },
-      { label: "在当前对话中查找", keys: ["⌘", "F"] },
-      { label: "下一个匹配", keys: ["⌘", "G"] },
-      { label: "上一个匹配", keys: ["⇧", "⌘", "G"] },
-      { label: "新对话", keys: ["⌘", "N"] },
-      { label: "聚焦主输入框", keys: ["⌘", "L"] },
-      { label: "上一个任务", keys: ["⌥", "⌘", "↑"] },
-      { label: "下一个任务", keys: ["⌥", "⌘", "↓"] },
-      { label: "重命名当前任务", keys: ["⌥", "⌘", "R"] },
-      { label: "后退", keys: ["⌘", "["] },
-      { label: "前进", keys: ["⌘", "]"] },
-      { label: "打开设置", keys: ["⌘", ","] },
-      { label: "快捷键帮助", keys: ["⌘", "/"] },
+      { get label() { return t("shortcuts.nav.search"); }, keys: ["⌘", "K"] },
+      { get label() { return t("shortcuts.nav.find"); }, keys: ["⌘", "F"] },
+      { get label() { return t("shortcuts.nav.nextMatch"); }, keys: ["⌘", "G"] },
+      { get label() { return t("shortcuts.nav.prevMatch"); }, keys: ["⇧", "⌘", "G"] },
+      { get label() { return t("shortcuts.nav.newChat"); }, keys: ["⌘", "N"] },
+      { get label() { return t("shortcuts.nav.focusComposer"); }, keys: ["⌘", "L"] },
+      { get label() { return t("shortcuts.nav.prevTask"); }, keys: ["⌥", "⌘", "↑"] },
+      { get label() { return t("shortcuts.nav.nextTask"); }, keys: ["⌥", "⌘", "↓"] },
+      { get label() { return t("shortcuts.nav.renameTask"); }, keys: ["⌥", "⌘", "R"] },
+      { get label() { return t("shortcuts.nav.back"); }, keys: ["⌘", "["] },
+      { get label() { return t("shortcuts.nav.forward"); }, keys: ["⌘", "]"] },
+      { get label() { return t("shortcuts.nav.settings"); }, keys: ["⌘", ","] },
+      { get label() { return t("shortcuts.nav.help"); }, keys: ["⌘", "/"] },
     ],
   },
   {
-    title: "对话与模型",
+    get title() { return t("shortcuts.group.chat"); },
     items: [
-      { label: "发送消息（回复中立即打断）", keys: ["↵"] },
-      { label: "排队等待当前回复结束", keys: ["⌘", "↵"] },
-      { label: "复制最新回复", keys: ["⇧", "⌘", "C"] },
-      { label: "添加文件", keys: ["⇧", "⌘", "K"] },
-      { label: "语音输入", keys: ["⇧", "⌘", "D"] },
-      { label: "切换模型与推理强度", keys: ["⇧", "⌘", "M"] },
-      { label: "菜单栏状态面板", keys: ["⇧", "⌘", "S"] },
+      { get label() { return t("shortcuts.chat.send"); }, keys: ["↵"] },
+      { get label() { return t("shortcuts.chat.queue"); }, keys: ["⌘", "↵"] },
+      { get label() { return t("shortcuts.chat.copyReply"); }, keys: ["⇧", "⌘", "C"] },
+      { get label() { return t("shortcuts.chat.attach"); }, keys: ["⇧", "⌘", "K"] },
+      { get label() { return t("shortcuts.chat.voice"); }, keys: ["⇧", "⌘", "D"] },
+      { get label() { return t("shortcuts.chat.model"); }, keys: ["⇧", "⌘", "M"] },
+      { get label() { return t("shortcuts.chat.tray"); }, keys: ["⇧", "⌘", "S"] },
     ],
   },
   {
-    title: "面板与标签页",
+    get title() { return t("shortcuts.group.panels"); },
     items: [
-      { label: "切换侧边栏", keys: ["⌘", "\\"] },
-      { label: "切换右侧面板", keys: ["⌘", "."] },
-      { label: "新建右侧标签页", keys: ["⌘", "T"] },
-      { label: "恢复刚关闭的标签页", keys: ["⇧", "⌘", "T"] },
-      { label: "搜索打开的标签页", keys: ["⇧", "⌘", "A"] },
-      { label: "关闭标签页或窗口", keys: ["⌘", "W"] },
-      { label: "任务", keys: ["⌥", "⇧", "⌘", "T"] },
-      { label: "成果", keys: ["⌥", "⇧", "⌘", "O"] },
-      { label: "电脑", keys: ["⌥", "⇧", "⌘", "C"] },
-      { label: "记忆", keys: ["⌥", "⇧", "⌘", "M"] },
-      { label: "打开终端标签页", keys: ["⌃", "⇧", "`"] },
+      { get label() { return t("shortcuts.panels.sidebar"); }, keys: ["⌘", "\\"] },
+      { get label() { return t("shortcuts.panels.right"); }, keys: ["⌘", "."] },
+      { get label() { return t("shortcuts.panels.newTab"); }, keys: ["⌘", "T"] },
+      { get label() { return t("shortcuts.panels.reopenTab"); }, keys: ["⇧", "⌘", "T"] },
+      { get label() { return t("shortcuts.panels.searchTabs"); }, keys: ["⇧", "⌘", "A"] },
+      { get label() { return t("shortcuts.panels.close"); }, keys: ["⌘", "W"] },
+      { get label() { return t("shortcuts.panels.tasks"); }, keys: ["⌥", "⇧", "⌘", "T"] },
+      { get label() { return t("shortcuts.panels.outputs"); }, keys: ["⌥", "⇧", "⌘", "O"] },
+      { get label() { return t("shortcuts.panels.computers"); }, keys: ["⌥", "⇧", "⌘", "C"] },
+      { get label() { return t("shortcuts.panels.memory"); }, keys: ["⌥", "⇧", "⌘", "M"] },
+      { get label() { return t("shortcuts.panels.terminal"); }, keys: ["⌃", "⇧", "`"] },
     ],
   },
   {
-    title: "窗口与缩放",
+    get title() { return t("shortcuts.group.window"); },
     items: [
-      { label: "放大界面", keys: ["⌘", "+"] },
-      { label: "缩小界面", keys: ["⌘", "−"] },
-      { label: "恢复实际大小", keys: ["⌘", "0"] },
+      { get label() { return t("shortcuts.window.zoomIn"); }, keys: ["⌘", "+"] },
+      { get label() { return t("shortcuts.window.zoomOut"); }, keys: ["⌘", "−"] },
+      { get label() { return t("shortcuts.window.zoomReset"); }, keys: ["⌘", "0"] },
     ],
   },
 ];
@@ -76,11 +77,11 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
       open={props.open}
       width={540}
       closeOnBackdropPress
-      title="键盘快捷键"
-      headerAccessory={<Text class="text-[12px] text-muted-foreground">按 {shortcutText("⌘/")} 随时打开</Text>}
+      title={t("shortcuts.title")}
+      headerAccessory={<Text class="text-[12px] text-muted-foreground">{t("shortcuts.hintPrefix")}{shortcutText("⌘/")}{t("shortcuts.hintSuffix")}</Text>}
       onClose={props.onClose}
       listHeight={500}
-      actions={<SheetButton testID="shortcuts-sheet-close" label="完成" primary onPress={props.onClose} />}
+      actions={<SheetButton testID="shortcuts-sheet-close" label={t("shortcuts.done")} primary onPress={props.onClose} />}
     >
       <Each of={SHORTCUT_GROUPS} key={(g) => g.title}>
         {(group) => (

@@ -2,6 +2,7 @@ import { isOarHarnessRuntimeId, resolveOarHarnessRuntime } from '@cairn/oar-runt
 import {
   ACTIVE_WORKER_SLOT_STATUSES,
   type AccountVendor,
+  type AcpAgentSource,
   accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
   type HarnessRuntime,
@@ -126,11 +127,14 @@ export function runnerCannotConnect(
 export function acpAgentAccountReady(
   machineRow: { capabilities?: MachineCapabilities | null },
   agentId: string,
+  source?: AcpAgentSource,
 ): boolean {
-  if (!isAccountVendor(agentId)) return true;
-  const slot = machineRow.capabilities?.accounts?.[agentId];
-  if (slot === undefined) return true;
-  return slot.accounts.some((entry) => entry.state === 'signed-in' || entry.state === 'limited');
+  if (isAccountVendor(agentId)) {
+    const slot = machineRow.capabilities?.accounts?.[agentId];
+    if (slot === undefined) return false;
+    return slot.accounts.some((entry) => entry.state === 'signed-in' || entry.state === 'limited');
+  }
+  return source === 'config';
 }
 
 export function runnerVendorSignedIn(
@@ -144,40 +148,17 @@ export function runnerVendorSignedIn(
   const accountVendor = isAccountVendor(vendor) ? vendor : accountVendorOfHarnessRuntime(vendor);
   if (accountVendor !== null) {
     const vendorAccounts = machineRow.capabilities?.accounts?.[accountVendor];
-    if (vendorAccounts !== undefined) {
-      return vendorAccounts.accounts.some(
-        (entry) => entry.state === 'signed-in' || entry.state === 'limited',
-      );
-    }
-  }
-  if (harness !== null) {
-    const invEntry = machineRow.capabilities?.runtimes?.find((entry) => entry.runtime === harness);
-    if (invEntry !== undefined) {
-      if (invEntry.installState === 'available' && invEntry.authState === 'logged_in') return true;
-      if (invEntry.authState === 'logged_out') return false;
-    }
-  }
-  if (harness === 'claude') {
-    if (machineRow.claudeCodeReport?.login !== undefined) {
-      return (
-        machineRow.claudeCodeReport.login.state === 'ok' ||
-        machineRow.claudeCodeReport.login.state === 'expiring'
-      );
-    }
-    if (machineRow.claudeCodeReport?.auth !== undefined) {
-      return machineRow.claudeCodeReport.auth.state === 'logged-in';
-    }
-    return false;
-  }
-  if (harness === 'antigravity') {
-    return machineRow.capabilities?.antigravity?.authenticated === true;
-  }
-  if (harness === 'devin') {
-    return machineRow.capabilities?.devin?.installed === true;
+    if (vendorAccounts === undefined) return false;
+    return vendorAccounts.accounts.some(
+      (entry) => entry.state === 'signed-in' || entry.state === 'limited',
+    );
   }
   if (harness === 'acp') {
     return (
-      machineRow.capabilities?.acp?.agents.some((entry) => entry.status === 'available') === true
+      machineRow.capabilities?.acp?.agents.some(
+        (entry) =>
+          entry.status === 'available' && acpAgentAccountReady(machineRow, entry.id, entry.source),
+      ) === true
     );
   }
   return false;
@@ -245,8 +226,10 @@ export function devinUsable(
             and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)),
           )
           .all();
+  const hasServerKey = providerHasServerApiKey(db, teamId, 'devin', snapshot?.providers);
   return rows.some(
-    (row) => machineRuntimeAvailable(row, 'devin') && runnerVendorSignedIn(row, 'devin'),
+    (row) =>
+      machineRuntimeAvailable(row, 'devin') && (runnerVendorSignedIn(row, 'devin') || hasServerKey),
   );
 }
 

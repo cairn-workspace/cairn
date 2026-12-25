@@ -37,8 +37,7 @@ import { connectionToken, readGithubConnectionStatus } from './github-connection
 import { assertSafeStdioCommand } from './mcp-paste-parser.js';
 
 export type GithubConnectorTarget =
-  | { kind: 'new'; slug: string }
-  | { kind: 'reconnect'; connectorId: string; authRevision: number };
+  { kind: 'new'; slug: string } | { kind: 'reconnect'; connectorId: string; authRevision: number };
 
 export interface McpOAuthState {
   registrations: Map<string, OAuthClientInformationFull>;

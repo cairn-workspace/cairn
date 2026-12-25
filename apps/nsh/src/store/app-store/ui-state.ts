@@ -2,9 +2,9 @@ import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
-import { isAvailable } from "nsh/desktop";
+import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, parseStructuredReleaseNotes, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, parseStructuredReleaseNotes, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -75,6 +75,13 @@ export function closeOnboarding(markDone = true) {
   });
   if (markDone) {
     void Storage.setItem(ONBOARD_KEY, "1").catch(() => {});
+  }
+  const update = appUpdateState();
+  if (update.phase === "ready" && update.version) {
+    showToast(`${update.version} 已在后台准备好，重启后生效`, {
+      tone: "ok",
+      action: { label: "立即重启", testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
+    });
   }
 }
 
@@ -181,6 +188,20 @@ export interface UpdatedReleaseMeta {
 
 export const updatedTo = signal<string | null>(null);
 export const updatedMeta = signal<UpdatedReleaseMeta | null>(null);
+export const changelogOpen = signal(false);
+
+export function openChangelogWindow() {
+  changelogOpen.set(true);
+  const win = Window.get("changelog");
+  if (win) {
+    win.restore();
+    win.focus();
+  }
+}
+
+export function closeChangelogWindow() {
+  changelogOpen.set(false);
+}
 
 const configuredUpdaterConfig = (): UpdaterConfigLike | null => {
   const raw = (nshConfig as { updater?: UpdaterConfigLike }).updater;
@@ -192,7 +213,7 @@ const configuredUpdaterUrl = () => {
   return typeof raw === "string" ? raw : null;
 };
 
-const configuredUpdaterManifestUrls = (): string[] =>
+export const configuredUpdaterManifestUrls = (): string[] =>
   resolveOrderedUpdaterSources(configuredUpdaterConfig()).map((source) => source.url);
 
 export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
@@ -223,7 +244,7 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
   if (!version) return;
   const last = await Storage.getItem(APP_VERSION_KEY).catch(() => null);
   if (last === version) return;
-  if (last) {
+  if (last && onboardingDue() !== true && !onboardingOpen()) {
     const meta = await readUpdatedMeta();
     const matched = meta && meta.version === version ? meta : { version, notes: null };
     updatedMeta.set(matched);
@@ -299,6 +320,23 @@ export const appUpdateProgress = () => appUpdateState().progress;
 export const appUpdateError = () => appUpdateState().error;
 export const appUpdateSidebarFailed = () =>
   appUpdateState().phase === "failed" && (appUpdateState().version !== null || appUpdateManualFailure());
+
+export function setAppUpdateStateForTest(next: AppUpdateState) {
+  appUpdateState.set(next);
+}
+
+export const onboardingMandatoryUpdate = (): { version: string; installing: boolean } | null => {
+  const state = appUpdateState();
+  const mode = resolveOnboardingUpdateMode({
+    onboardingActive: onboardingOpen(),
+    phase: state.phase,
+    currentVersion: getAppVersionInfo().version || nshConfig.version,
+    nextVersion: state.version,
+    notes: state.notes,
+  });
+  if (mode !== "mandatory-banner" || !state.version) return null;
+  return { version: state.version, installing: state.phase === "installing" };
+};
 
 export async function checkAppUpdate(manual: boolean) {
   const before = appUpdateState();

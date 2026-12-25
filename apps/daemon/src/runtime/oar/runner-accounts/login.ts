@@ -81,7 +81,12 @@ export async function startRunnerLogin(
   const emit = async (ev: MachineAccountLoginEventBody): Promise<void> => {
     try {
       await onEvent(ev);
-    } catch {}
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `[runner-accounts] failed to emit login event (${vendor}/${loginId}/${ev.state}): ${detail}`,
+      );
+    }
   };
 
   const existingId = opts.accountId?.trim();

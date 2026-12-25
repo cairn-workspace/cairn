@@ -7,8 +7,9 @@ import { diffWords, wordDiff } from "../lib/reply-ui/word-diff";
 import { APPEAR_MS, Appear } from "../ui/appear";
 import { FIELD_FOCUS } from "../ui/fields";
 import { Icon } from "../ui/icons";
+import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
-import { FILL, HOVER_FADE, SLIDER_THUMB } from "../ui/surface-tokens";
+import { FILL, HOVER_FADE } from "../ui/surface-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
 import { BarChart, LineChart, Ranges, ReplyDrawing } from "./ReplyCharts";
@@ -255,50 +256,68 @@ const Choice: Part = (props) => {
   const options = () => optionsOf(props.view);
   const cell = owned(() => props.view, "value", (value) => (value === undefined ? options()[0]?.value : value));
   const even = () => options().length <= 8 && options().every((option) => option.label.length <= 10);
+  const selectedId = () => {
+    const idx = options().findIndex((option) => option.value === cell.value());
+    return idx >= 0 ? String(idx) : "0";
+  };
   return (
-    <View
-      class={`w-full flex-row ${even() ? "rounded-full bg-foreground/[0.055] p-[3px] gap-0.5" : "flex-wrap gap-1.5"}`}
-      style={even() ? { borderCurve: "continuous" } : undefined}
+    <If
+      when={even()}
+      else={
+        <View class="w-full flex-row flex-wrap gap-1.5">
+          <Each of={options()} key="index">
+            {(option) => {
+              const on = () => cell.value() === option().value;
+              return (
+                <Button
+                  testID={`reply-choice-${option().label}`}
+                  accessibilityLabel={option().label}
+                  selected={on()}
+                  onPress={() => cell.change(option().value)}
+                  style={{ borderCurve: "continuous" }}
+                  class={`h-9 items-center justify-center rounded-full px-4 ${on() ? FILL.selected : PILL_IDLE}`}
+                >
+                  <Text class={`text-[13.5px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
+                </Button>
+              );
+            }}
+          </Each>
+        </View>
+      }
     >
-      <Each of={options()} key="index">
-        {(option) => {
-          const on = () => cell.value() === option().value;
-          return (
-            <Button
-              testID={`reply-choice-${option().label}`}
-              accessibilityLabel={option().label}
-              selected={on()}
-              onPress={() => cell.change(option().value)}
-              style={on() ? { ...SLIDER_THUMB, borderRadius: 999 } : { borderCurve: "continuous" }}
-              class={`h-9 items-center justify-center rounded-full ${even() ? "flex-1 px-2.5" : "px-4"} ${on() ? "" : even() ? FILL.idle : PILL_IDLE}`}
-            >
-              <Text class={`text-[13.5px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
-            </Button>
-          );
+      <SegmentedControl
+        value={selectedId()}
+        options={options().map((option, index) => ({
+          id: String(index),
+          label: option.label,
+          testID: `reply-choice-${option.label}`,
+          accessibilityLabel: option.label,
+        }))}
+        shape="pill"
+        fullWidth
+        onChange={(id) => {
+          const picked = options()[Number(id)];
+          if (picked) cell.change(picked.value);
         }}
-      </Each>
-    </View>
+      />
+    </If>
   );
 };
 
 function TabRow(props: { labels: string[]; at: number; onPick: (index: number) => void }) {
   return (
-    <View class="self-start flex-row flex-wrap gap-0.5 rounded-full bg-foreground/[0.055] p-[3px]">
-      <Each of={props.labels} key="index">
-        {(label, index) => (
-          <Button
-            testID={`reply-tab-${label()}`}
-            accessibilityLabel={label()}
-            selected={props.at === index()}
-            onPress={() => props.onPick(index())}
-            style={props.at === index() ? { ...SLIDER_THUMB, borderRadius: 999 } : undefined}
-            class={`h-7 items-center justify-center rounded-full px-3.5 ${props.at === index() ? "" : FILL.idle}`}
-          >
-            <Text class={`text-[13.5px] ${props.at === index() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label()}</Text>
-          </Button>
-        )}
-      </Each>
-    </View>
+    <SegmentedControl
+      value={String(props.at)}
+      options={props.labels.map((label, index) => ({
+        id: String(index),
+        label,
+        testID: `reply-tab-${label}`,
+        accessibilityLabel: label,
+      }))}
+      shape="pill"
+      framed
+      onChange={(id) => props.onPick(Number(id))}
+    />
   );
 }
 
@@ -324,22 +343,19 @@ const Steps: Part = (props) => {
   return (
     <View testID="reply-steps" class="w-full gap-3">
       <Text class="text-[13px] text-muted-foreground">{`第 ${now() + 1} 步，共 ${steps().length} 步`}</Text>
-      <View class="self-start flex-row gap-1 rounded-full bg-foreground/[0.055] p-[3px]">
-        <Each of={steps()} key="index">
-          {(_, index) => (
-            <Button
-              testID={`reply-step-${index() + 1}`}
-              accessibilityLabel={`第 ${index() + 1} 步`}
-              selected={now() === index()}
-              onPress={() => at.set(index())}
-              style={now() === index() ? { ...SLIDER_THUMB, borderRadius: 999 } : undefined}
-              class={`h-7 w-10 items-center justify-center rounded-full ${now() === index() ? "" : FILL.idle}`}
-            >
-              <Text class={`text-[13px] font-medium ${now() === index() ? "text-foreground" : "text-muted-foreground"}`}>{String(index() + 1)}</Text>
-            </Button>
-          )}
-        </Each>
-      </View>
+      <SegmentedControl
+        value={String(now())}
+        options={steps().map((_, index) => ({
+          id: String(index),
+          label: String(index + 1),
+          testID: `reply-step-${index + 1}`,
+          accessibilityLabel: `第 ${index + 1} 步`,
+          minWidth: 40,
+        }))}
+        shape="pill"
+        framed
+        onChange={(id) => at.set(Number(id))}
+      />
       <Each of={steps()[now()] ? [{ index: now(), view: steps()[now()]! }] : []} key={(one) => one.index}>
         {(one) => (
           <View class="gap-2">

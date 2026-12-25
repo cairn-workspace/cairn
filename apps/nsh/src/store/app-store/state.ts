@@ -296,7 +296,6 @@ type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab"
 
 export const recentlyClosed: ClosedTab[] = [];
 
-export const selfMachineId = signal<string | null>(null);
 
 export const trayPopoverOpen = signal(false);
 

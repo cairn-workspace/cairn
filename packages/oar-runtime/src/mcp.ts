@@ -203,8 +203,7 @@ function toolText(value: unknown): string {
 }
 
 type HostToolContentBlock =
-  | { type: 'text'; text: string }
-  | { type: 'image'; data: string; mimeType: string };
+  { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
 /**
  * A host tool may return `{ __mcpContent: [...] }` to emit MCP content blocks

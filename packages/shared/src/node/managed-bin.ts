@@ -158,7 +158,13 @@ export function activeManagedBin(root: string): ActiveManagedBin | null {
       const found = verifiedManagedBin(versionDir);
       if (found !== null) return { ...found, version: pointer.version, versionDir };
     }
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn(
+        `[managed-bin] failed to read current.json pointer: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
   const versionsDir = join(root, 'versions');
   try {
     const versions = readdirSync(versionsDir, { withFileTypes: true })

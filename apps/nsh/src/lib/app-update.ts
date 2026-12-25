@@ -44,8 +44,18 @@ export interface AppUpdateSettingsSummary {
   showProgress: boolean;
 }
 
-export const RELEASE_PREVIEW_URL = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview";
-export const RELEASE_CANARY_URL = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary";
+export {
+  type ChannelReleaseEntry,
+  type ChannelReleasesMap,
+  fetchAllChannelReleases,
+  RELEASE_CANARY_URL,
+  RELEASE_PREVIEW_URL,
+  RELEASE_STABLE_URL,
+  RELEASES_API_URL,
+  type ReleaseChannelId,
+  releasePageUrlForChannel,
+} from "./changelog-releases";
+import { RELEASE_CANARY_URL, RELEASE_PREVIEW_URL } from "./changelog-releases";
 
 export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Preview" {
   return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Preview";
@@ -543,3 +553,10 @@ export async function fetchReleaseNotesForVersion(
   }
   return null;
 }
+
+export {
+  parseRequiredMinVersion,
+  isVersionBelowMinimum,
+  resolveOnboardingUpdateMode,
+  type OnboardingUpdateMode,
+} from "./onboarding-update-policy";

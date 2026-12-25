@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { serviceTierSchema } from '../fast-mode.js';
 import { epochMs, messageArrivalSchema, nonBlankText, recordId } from './common.js';
 import { oarSessionAccountSchema } from './runner-accounts.js';
+import { extractTokenUsageCounts, type TokenUsageCounts } from './token-usage.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
 export const DEFAULT_CHECKPOINT_EVERY_RECORDS = 1000;
@@ -741,13 +742,6 @@ export interface RecordStream {
 const MAX_CHECKPOINT_OPEN_TOOLS = 256;
 const MAX_CHECKPOINT_MODELS = 64;
 
-interface CheckpointTokenTotals {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-}
-
 export interface StreamViewCheckpointAccumulator {
   foldedThroughSeq: number;
   recordCount: number;
@@ -755,7 +749,7 @@ export interface StreamViewCheckpointAccumulator {
   lastRecordAt: number;
   kindCounts: Record<string, number>;
   usage: StreamViewCheckpointUsage;
-  cumulativeUsageScopes: Map<string, CheckpointTokenTotals>;
+  cumulativeUsageScopes: Map<string, TokenUsageCounts>;
   models: string[];
   modelSet: Set<string>;
   openToolCalls: Map<string, StreamViewCheckpointOpenTool>;
@@ -935,42 +929,6 @@ function checkpointToolIsEnded(payload: Record<string, unknown>): boolean {
   return false;
 }
 
-function checkpointTokenCountsOf(object: Record<string, unknown>): CheckpointTokenTotals | null {
-  const input = checkpointFirstNonNegInt(object, [
-    'input',
-    'inputTokens',
-    'input_tokens',
-    'promptTokens',
-    'prompt_tokens',
-  ]);
-  const output = checkpointFirstNonNegInt(object, [
-    'output',
-    'outputTokens',
-    'output_tokens',
-    'completionTokens',
-    'completion_tokens',
-  ]);
-  const cacheRead = checkpointFirstNonNegInt(object, [
-    'cacheRead',
-    'cache_read',
-    'cacheReadTokens',
-    'cache_read_input_tokens',
-  ]);
-  const cacheWrite = checkpointFirstNonNegInt(object, [
-    'cacheWrite',
-    'cache_write',
-    'cacheWriteTokens',
-    'cache_write_input_tokens',
-  ]);
-  if (input === null && output === null && cacheRead === null && cacheWrite === null) return null;
-  return {
-    input: input ?? 0,
-    output: output ?? 0,
-    cacheRead: cacheRead ?? 0,
-    cacheWrite: cacheWrite ?? 0,
-  };
-}
-
 function checkpointTerminalStatusValue(value: unknown): StreamViewCheckpointTerminalStatus | null {
   const raw = checkpointNonEmptyString(value)?.toLowerCase();
   if (raw === undefined) return null;
@@ -1097,7 +1055,7 @@ export function foldStreamViewCheckpointRecord(
 
     const cumulativeTokensObj = checkpointPlainObject(usageObj?.tokens);
     if (cumulativeTokensObj !== null) {
-      const total = checkpointTokenCountsOf(cumulativeTokensObj);
+      const total = extractTokenUsageCounts(cumulativeTokensObj);
       if (total !== null) {
         const runtimeSessionId =
           typeof payload.runtimeSessionId === 'string' ? payload.runtimeSessionId : '';
@@ -1130,7 +1088,7 @@ export function foldStreamViewCheckpointRecord(
         acc.cumulativeUsageScopes.set(scopeKey, total);
       }
     } else {
-      const perCall = checkpointTokenCountsOf(usageObj ?? payload);
+      const perCall = extractTokenUsageCounts(usageObj ?? payload);
       if (perCall !== null) {
         acc.usage.input = checkpointAddSafeInt(acc.usage.input, perCall.input);
         acc.usage.output = checkpointAddSafeInt(acc.usage.output, perCall.output);

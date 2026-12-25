@@ -1,5 +1,6 @@
 import { cleanup, colorScheme, effect, openUrl, signal, Text, token, View, WebView } from "nsh";
 import { Button } from "nsh/base";
+import { t } from "../i18n";
 import { type Drawing, diagramDocument, drawDiagram, fitDrawing } from "../lib/diagram";
 import { projectColorValue } from "../lib/project-colors";
 import type { MessageFile } from "../lib/message-attachments";
@@ -39,7 +40,7 @@ export function PageView(props: {
         const height = measuredPageHeight(e.data);
         if (height !== null) return props.onHeight?.(height);
         const url = outputPreviewLinkFromMessage(e.data);
-        if (url) void openUrl(url).catch(() => showToast("无法打开链接"));
+        if (url) void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
       }}
       class="flex-1"
     />
@@ -53,11 +54,11 @@ function BlockBar(props: { title: string; openTestID: string; onOpen: () => void
         {props.title}
       </Text>
       <If when={props.copy}>
-        {(copy) => <CopyButton testID="diagram-copy" text={() => copy()()} label="复制图表源码" copiedLabel="已复制" revealOnHover />}
+        {(copy) => <CopyButton testID="diagram-copy" text={() => copy()()} label={t("liveBlocks.copySource")} copiedLabel={t("liveBlocks.copied")} revealOnHover />}
       </If>
       <Button
         testID={props.openTestID}
-        accessibilityLabel="在右侧打开"
+        accessibilityLabel={t("liveBlocks.openRight")}
         onPress={() => props.onOpen()}
         class="h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
       >
@@ -149,7 +150,7 @@ export function DiagramBlock(props: { drawing: Drawing; source: string }) {
       style={{ borderCurve: "continuous" }}
       onLayout={(e) => width.set(e.bounds.size.width)}
     >
-      <BlockBar title="图表" openTestID="diagram-open" onOpen={() => openDiagram(props.source, diagramDocument(props.drawing, diagramColors(), true))} copy={() => props.source} />
+      <BlockBar title={t("liveBlocks.diagramTitle")} openTestID="diagram-open" onOpen={() => openDiagram(props.source, diagramDocument(props.drawing, diagramColors(), true))} copy={() => props.source} />
       <If when={width() > 0}>
         <View class="items-center px-5 pb-5 pt-1">
           <View style={size()}>

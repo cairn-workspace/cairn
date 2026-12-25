@@ -101,7 +101,6 @@ export {
   currentMachine,
   currentConversationId,
   shortcutsOpen,
-  selfMachineId,
   trayPopoverOpen,
   trayPopoverAnchor,
   togglingMachineDispatch,
@@ -130,6 +129,20 @@ export {
   globalInstructions,
 } from "./app-store/state";
 export {
+  isTodoManualUnread,
+  loadSidebarListPrefs,
+  manualUnreadTodoIds,
+  markTodoRead,
+  markTodoUnread,
+  resetSidebarListOptions,
+  setSidebarGroupBy,
+  setSidebarHideFinishedAfterDays,
+  setSidebarProjectFilter,
+  sidebarListOptions,
+  toggleSidebarStateFilter,
+  toggleTodoManualUnread,
+} from "./app-store/sidebar-options";
+export {
   applyAppearance,
   applyColorScheme,
   loadLook,
@@ -154,6 +167,10 @@ export {
   updatedTo,
   updatedMeta,
   clearUpdatedNotice,
+  changelogOpen,
+  openChangelogWindow,
+  closeChangelogWindow,
+  configuredUpdaterManifestUrls,
   appReleaseChannel,
   appReleasePageUrl,
   appUpdateSnapshot,
@@ -162,6 +179,8 @@ export {
   appUpdateProgress,
   appUpdateError,
   appUpdateSidebarFailed,
+  onboardingMandatoryUpdate,
+  setAppUpdateStateForTest,
   checkAppUpdate,
   relaunchIntoUpdate,
   cancelAppUpdate,
@@ -402,6 +421,7 @@ export {
 } from "./app-store/sessions";
 export {
   hostTrayState,
+  selfMachineId,
   togglingLocalRunner,
   localRunnerError,
   localHostBridgeActive,

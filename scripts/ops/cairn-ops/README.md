@@ -44,15 +44,15 @@ sudo -n -l /usr/local/sbin/cairn-ops-run
 
 The installer needs `/usr/bin/node`, `/usr/bin/git`, `/usr/bin/flock`, `/usr/bin/env` and `/usr/bin/visudo`. It prints every change, skips satisfied ones on rerun, and with `--dry-run` changes nothing (it can run without sudo; unreadable root-only paths are reported as such). It validates the sudoers rule with `visudo -cf` before writing anything and installs:
 
-| Path | Owner and mode |
-| --- | --- |
-| `/usr/local/sbin/cairn-ops-run` | `root:root 0755` |
+| Path                                              | Owner and mode   |
+| ------------------------------------------------- | ---------------- |
+| `/usr/local/sbin/cairn-ops-run`                   | `root:root 0755` |
 | `/usr/local/lib/cairn-ops/run.mjs`, `layout.json` | `root:root 0644` |
-| `/etc/cairn-ops/tasks.json` | `root:root 0644` |
-| `/var/lib/cairn-ops`, `work/` | `root:root 0711` |
-| bare mirror `/var/lib/cairn-ops/cairn.git` | `root:root 0700` |
-| `/var/log/cairn-ops/run.log` | `root:root 0644` |
-| `/etc/sudoers.d/zz-cairn-ops` | `root:root 0440` |
+| `/etc/cairn-ops/tasks.json`                       | `root:root 0644` |
+| `/var/lib/cairn-ops`, `work/`                     | `root:root 0711` |
+| bare mirror `/var/lib/cairn-ops/cairn.git`        | `root:root 0700` |
+| `/var/log/cairn-ops/run.log`                      | `root:root 0644` |
+| `/etc/sudoers.d/zz-cairn-ops`                     | `root:root 0440` |
 
 The sudoers file is named `zz-` so it sorts after other drop-ins; sudo applies the last matching rule. It contains:
 

@@ -19,10 +19,12 @@ import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
 import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
+import { ChangelogWindow } from "./src/components/UpdatedNotice";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
+import { openCairnDocs } from "./src/lib/docs-links";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
@@ -63,6 +65,7 @@ import {
   appZoom,
   loadLook,
   loadNotificationPrefs,
+  loadSidebarListPrefs,
   loadRecentModels,
   loadServerAccounts,
   loadZoom,
@@ -76,6 +79,7 @@ import {
   settingsOpen,
   settingsSection,
   shortcutsOpen,
+  traceLocale,
   resetZoom,
   stepZoom,
   modelNeededOpen,
@@ -140,6 +144,7 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
+  void loadSidebarListPrefs();
   void loadVoicePrefs();
   void loadVoiceVocab();
   void loadNotificationPrefs();
@@ -349,6 +354,7 @@ function Workspace() {
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
 
       <SettingsWindow />
+      <ChangelogWindow />
     </View>
     </TooltipZoom.Provider>
   );
@@ -489,6 +495,8 @@ function App() {
       {
         label: "帮助",
         submenu: [
+          { label: "使用文档", onSelect: () => void openCairnDocs(traceLocale()) },
+          { type: "separator" },
           { label: "键盘快捷键", shortcut: "mod+/", onSelect: () => shortcutsOpen.set(true) },
         ],
       },

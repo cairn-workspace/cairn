@@ -2,6 +2,7 @@ import { writeFile } from "fs/promises";
 import { Clipboard, effect, type JSX, Scroll, signal, Text, View, WebView, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { pickSavePath } from "nsh/desktop";
+import { t } from "../i18n";
 import { formatCompactTokens, providerName } from "../lib/format";
 import {
   filterDaysByRange,
@@ -46,15 +47,15 @@ type SourceId = "coordinator" | "tasks" | "outside";
 type Breakdown = "models" | "projects" | "providers" | "machines" | "kinds" | "conversations";
 
 const SOURCES: readonly { id: SourceId; label: string; fill: string }[] = [
-  { id: "coordinator", label: "主对话", fill: "bg-heat-4" },
-  { id: "tasks", label: "任务", fill: "bg-heat-3" },
-  { id: "outside", label: "Cairn 之外", fill: "bg-heat-2" },
+  { id: "coordinator", get label() { return t("usage.kind.coordinator"); }, fill: "bg-heat-4" },
+  { id: "tasks", get label() { return t("usage.kind.tasks"); }, fill: "bg-heat-3" },
+  { id: "outside", get label() { return t("usage.kind.outside"); }, fill: "bg-heat-2" },
 ];
 
 const RANGES: readonly { id: UsageRange; label: string; title: string; span: number }[] = [
-  { id: "30d", label: "30 天", title: "近 30 天", span: 30 },
-  { id: "90d", label: "90 天", title: "近 90 天", span: 90 },
-  { id: "year", label: "一年", title: "过去一年", span: 365 },
+  { id: "30d", get label() { return t("usage.range.30d.label"); }, get title() { return t("usage.range.30d.title"); }, span: 30 },
+  { id: "90d", get label() { return t("usage.range.90d.label"); }, get title() { return t("usage.range.90d.title"); }, span: 90 },
+  { id: "year", get label() { return t("usage.range.year.label"); }, get title() { return t("usage.range.year.title"); }, span: 365 },
 ];
 
 function pctLabel(share: number): string {
@@ -65,7 +66,7 @@ function pctLabel(share: number): string {
 
 function dayLabel(date: string): string {
   const [, month, day] = date.split("-").map(Number);
-  return `${month}月${day}日`;
+  return t("usage.dayLabel", { month: month ?? 0, day: day ?? 0 });
 }
 
 function UsageBars(props: { bars: readonly UsageBar[]; hovered: string | null; onHover: (date: string | null) => void }) {
@@ -117,7 +118,7 @@ function UsageHeatmap(props: { grid: UsageGrid; onHover: (date: string | null) =
     <Scroll horizontal contentClass="pb-0.5">
       <View testID="usage-heatmap-grid" class="flex-row gap-1.5">
         <View class="pt-[15px]" style={{ gap: CELL_GAP }}>
-          <Each of={["一", "", "三", "", "五", "", ""]} key={(l, i) => `${i}:${l}`}>
+          <Each of={[t("usage.weekday.mon"), "", t("usage.weekday.wed"), "", t("usage.weekday.fri"), "", ""]} key={(l, i) => `${i}:${l}`}>
             {(label) => (
               <View
                 class="items-end justify-center pr-0.5"
@@ -149,7 +150,7 @@ function UsageHeatmap(props: { grid: UsageGrid; onHover: (date: string | null) =
                       numberOfLines: 1,
                     }}
                   >
-                    {m()}月
+                    {t("usage.monthLabel", { month: m() ?? 0 })}
                   </Text>
                 </If>
               )}
@@ -200,7 +201,7 @@ function BreakdownRow(props: { label: string; note?: string; tokens: number; pea
       <View class="h-1 w-24 overflow-hidden rounded-full bg-heat-0">
         <View class="h-1 rounded-full bg-heat-3" style={{ width: `${Math.max(3, Math.round((props.tokens / Math.max(1, props.peak)) * 100))}%` }} />
       </View>
-      <Text class="w-16 text-right text-[13px] text-foreground">{formatCompactTokens(props.tokens)}</Text>
+      <Text class="w-16 text-right font-mono text-[13px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{formatCompactTokens(props.tokens)}</Text>
     </View>
   );
 }
@@ -225,7 +226,7 @@ export function UsageSection() {
   const machineName = (id: string) =>
     machineOf(id)?.name ||
     (dailyUsage()?.machines ?? []).find((m) => m.id === id)?.name ||
-    "已移除的电脑";
+    t("usage.removedComputer");
   const shownRange = () => RANGES.find((r) => r.id === range())!;
   const summary = () =>
     usageSummary(filterDaysByRange(rawDays(), today(), range()), { models: dailyUsage()?.models, projects: knownProjects(), today: today() });
@@ -239,13 +240,13 @@ export function UsageSection() {
   const costNote = () => {
     const info = formatUsageCostSummary(summary());
     if (hoveredBar() || !info.display) return "";
-    return info.isPartial ? `其中有标价的部分约 ${info.display}` : `按标价约 ${info.display}`;
+    return info.isPartial ? t("usage.costPartial", { cost: info.display }) : t("usage.costTotal", { cost: info.display });
   };
   const metrics = () => [
-    { label: "用过的天数", value: `${summary().usedDays} 天` },
-    { label: "平均每天", value: formatCompactTokens(summary().usedDays > 0 ? Math.round(summary().total / summary().usedDays) : 0) },
-    { label: "缓存命中", value: pctLabel(summary().cacheHit ?? 0) },
-    { label: "跑过的任务", value: `${summary().tasksRun} 个` },
+    { label: t("usage.stat.days"), value: String(summary().usedDays), unit: t("usage.stat.daysUnit") },
+    { label: t("usage.stat.avgDaily"), value: formatCompactTokens(summary().usedDays > 0 ? Math.round(summary().total / summary().usedDays) : 0), unit: "" },
+    { label: t("usage.stat.cacheHit"), value: pctLabel(summary().cacheHit ?? 0), unit: "" },
+    { label: t("usage.stat.tasksRun"), value: String(summary().tasksRun), unit: t("usage.stat.tasksRunUnit") },
   ];
   const rows = (): { id: string; label: string; note?: string; tokens: number; mark?: () => JSX.Element }[] => {
     const s = summary();
@@ -263,14 +264,14 @@ export function UsageSection() {
         return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <MachineMark machine={machineOf(m.id)} size={18} /> }));
       case "kinds":
         return [
-          { id: "input", label: "输入", tokens: s.input },
-          { id: "output", label: "输出", tokens: s.output },
-          { id: "cache-read", label: "缓存读取", tokens: s.cacheRead },
-          { id: "cache-write", label: "缓存写入", tokens: s.cacheWrite },
+          { id: "input", label: t("usage.token.input"), tokens: s.input },
+          { id: "output", label: t("usage.token.output"), tokens: s.output },
+          { id: "cache-read", label: t("usage.token.cacheRead"), tokens: s.cacheRead },
+          { id: "cache-write", label: t("usage.token.cacheWrite"), tokens: s.cacheWrite },
         ].filter((k) => k.tokens > 0);
       case "conversations":
         return (conversationUsage()?.conversations ?? []).map((c) => ({
-          id: c.id, label: c.title || "未命名会话", note: c.kind === "coordinator" ? "主对话" : "任务", tokens: c.tokens,
+          id: c.id, label: c.title || t("usage.unnamedChat"), note: c.kind === "coordinator" ? t("usage.kind.coordinator") : t("usage.kind.tasks"), tokens: c.tokens,
           mark: () => <Icon name="message" size={16} tone="muted" />,
         }));
     }
@@ -288,7 +289,7 @@ export function UsageSection() {
       {
         theme: shareTheme(),
         hideProjectNames: hideProjects(),
-        rangeLabel: "过去一年",
+        rangeLabel: t("usage.range.year.title"),
         userName: bootstrapData()?.user?.displayName ?? bootstrapData()?.user?.name ?? undefined,
       },
     );
@@ -325,37 +326,37 @@ export function UsageSection() {
   const copySharePng = async () => {
     const url = pngDataUrl();
     if (!url) {
-      showToast("分享图仍在渲染，请稍候");
+      showToast(t("usage.shareRendering"));
       return;
     }
     try {
       await Clipboard.writeImage(url);
-      showToast("已复制高清分享图到剪贴板");
+      showToast(t("usage.shareCopied"));
     } catch (err) {
-      showToast(`复制失败：${err instanceof Error ? err.message : String(err)}`);
+      showToast(t("usage.shareCopyFailed", { message: err instanceof Error ? err.message : String(err) }));
     }
   };
 
   const saveSharePng = async () => {
     const url = pngDataUrl();
     if (!url) {
-      showToast("分享图仍在渲染，请稍候");
+      showToast(t("usage.shareRendering"));
       return;
     }
     savingPng.set(true);
     try {
       const target = await pickSavePath({
         fileName: `cairn-usage-${today()}.png`,
-        title: "导出用量分享图",
-        buttonLabel: "保存 PNG",
-        filters: [{ name: "PNG 图片", extensions: ["png"] }],
+        title: t("usage.shareExportTitle"),
+        buttonLabel: t("usage.shareSaveBtn"),
+        filters: [{ name: t("usage.shareFilterName"), extensions: ["png"] }],
       });
       if (!target) return;
       const bytes = dataUrlToPngBytes(url);
       await writeFile(target, bytes);
-      showToast(`已保存 PNG：${target.split("/").pop() ?? target}`);
+      showToast(t("usage.shareSaved", { name: target.split("/").pop() ?? target }));
     } catch (err) {
-      showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+      showToast(t("usage.shareSaveFailed", { message: err instanceof Error ? err.message : String(err) }));
     } finally {
       savingPng.set(false);
     }
@@ -376,7 +377,7 @@ export function UsageSection() {
         <View class="flex-1" />
         <RefreshButton
           testID="usage-refresh"
-          accessibilityLabel="刷新用量"
+          accessibilityLabel={t("usage.refreshLabel")}
           loading={dailyUsageLoading()}
           onPress={() => void loadDailyUsage()}
         />
@@ -400,7 +401,7 @@ export function UsageSection() {
               <MacButton
                 testID="usage-export-open-btn"
                
-                label="分享图…"
+                label={t("usage.shareBtn")}
                 onPress={openSharePopover}
               />
             </View>
@@ -412,8 +413,8 @@ export function UsageSection() {
                 testIDPrefix="usage-share-theme"
                 value={shareTheme()}
                 options={[
-                  { id: "dark", label: "深色" },
-                  { id: "light", label: "浅色" },
+                  { id: "dark", label: t("usage.themeDark") },
+                  { id: "light", label: t("usage.themeLight") },
                 ]}
                 onChange={(id) => {
                   shareTheme.set(id as "dark" | "light");
@@ -430,7 +431,7 @@ export function UsageSection() {
                 }`}
               >
                 <Text class="text-[12px] font-medium text-foreground">
-                  {hideProjects() ? "星号打码已开启" : "星号打码"}
+                  {hideProjects() ? t("usage.maskOn") : t("usage.maskOff")}
                 </Text>
               </Button>
             </View>
@@ -460,13 +461,13 @@ export function UsageSection() {
               <View class="flex-1" />
               <MacButton
                 testID="usage-export-copy-png"
-                label="复制图片"
+                label={t("usage.copyImage")}
                 disabled={!pngDataUrl()}
                 onPress={() => void copySharePng()}
               />
               <MacButton
                 testID="usage-export-save-png"
-                label="保存 PNG…"
+                label={t("usage.savePng")}
                 variant="primary"
                 busy={savingPng()}
                 disabled={!pngDataUrl()}
@@ -481,14 +482,14 @@ export function UsageSection() {
         <View class="gap-4 p-4">
           <If when={dailyUsageError()}>
             <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
-              <Text class="flex-1 text-[12px] text-muted-foreground">Cairn 的用量没有读出来：{dailyUsageError()}</Text>
-              <MacButton label="重试" onPress={() => void loadDailyUsage()} />
+              <Text class="flex-1 text-[12px] text-muted-foreground">{t("usage.loadError", { error: dailyUsageError() ?? "" })}</Text>
+              <MacButton label={t("usage.retry")} onPress={() => void loadDailyUsage()} />
             </View>
           </If>
           <View class="flex-row items-end gap-4">
             <View class="flex-1 gap-0.5">
               <Text testID="usage-readout" class="text-[12px] text-muted-foreground">
-                {hovered() ? dayLabel(hovered()!) : `${shownRange().title}总用量`}
+                {hovered() ? dayLabel(hovered()!) : t("usage.totalLabel", { title: shownRange().title })}
               </Text>
               <If when={firstLoad()}>
                 <View class="h-[34px] justify-center">
@@ -496,7 +497,7 @@ export function UsageSection() {
                 </View>
               </If>
               <If when={!firstLoad()}>
-                <Text testID="usage-total" class="text-[28px] font-semibold text-foreground leading-[34px]">
+                <Text testID="usage-total" class="font-mono text-[28px] font-semibold text-foreground leading-[34px]" style={{ fontVariant: ["tabular-nums"] }}>
                   {formatCompactTokens(headline())}
                 </Text>
               </If>
@@ -509,7 +510,7 @@ export function UsageSection() {
                     <View class={`h-2 w-2 rounded-[2.5px] ${source().fill}`} />
                     <Text class="text-[12px] text-muted-foreground">{source().label}</Text>
                   </View>
-                  <Text class="text-[13px] font-medium text-foreground">{formatCompactTokens(sourceTokens(source().id))}</Text>
+                  <Text class="font-mono text-[13px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{formatCompactTokens(sourceTokens(source().id))}</Text>
                 </View>
               )}
             </Each>
@@ -531,7 +532,7 @@ export function UsageSection() {
             {(m) => (
               <View class="flex-1 gap-0.5">
                 <Text class="text-[12px] text-muted-foreground">{m().label}</Text>
-                <Text class="text-[15px] font-medium text-foreground">{m().value}</Text>
+                <Text class="text-[15px] font-medium text-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{m().value}</Text>{m().unit ? ` ${m().unit}` : ""}</Text>
               </View>
             )}
           </Each>
@@ -539,7 +540,7 @@ export function UsageSection() {
       </View>
 
       <Text testID="usage-outside-note" class="px-1 text-[12px] text-muted-foreground leading-[17px]">
-        「Cairn 之外」是每台电脑上直接用 Claude Code、Codex、OpenCode 和 Antigravity 的量。电脑只把每天的合计发到你的 Cairn 服务器，对话内容和文件路径留在本机。
+        {t("usage.outsideNote")}
       </Text>
 
       <View testID="usage-breakdown" class="gap-2 rounded-[16px] border-[0.5px] border-hairline bg-card p-2" style={{ borderCurve: "continuous" }}>
@@ -548,25 +549,25 @@ export function UsageSection() {
             testIDPrefix="usage-breakdown"
             value={breakdown()}
             options={[
-              { id: "models", label: "模型" },
-              { id: "projects", label: "项目" },
-              { id: "providers", label: "服务商" },
-              { id: "machines", label: "电脑" },
-              { id: "kinds", label: "类型" },
-              { id: "conversations", label: "会话" },
+              { id: "models", label: t("usage.tab.models") },
+              { id: "projects", label: t("usage.tab.projects") },
+              { id: "providers", label: t("usage.tab.providers") },
+              { id: "machines", label: t("usage.tab.machines") },
+              { id: "kinds", label: t("usage.tab.kinds") },
+              { id: "conversations", label: t("usage.tab.conversations") },
             ]}
             onChange={(id) => breakdown.set(id as Breakdown)}
           />
           <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
-            {breakdown() === "conversations" ? "只含 Cairn 里的会话，过去一年" : breakdown() === "machines" ? `只含 Cairn 之外，${shownRange().title}` : shownRange().title}
+            {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : shownRange().title}
           </Text>
         </View>
         <AppScroll fadeEdges style={{ height: 300 }}>
           <If when={firstLoad()}>
-            <SkeletonRows label="正在读取用量" />
+            <SkeletonRows label={t("usage.loading")} />
           </If>
           <If when={!firstLoad() && rows().length === 0}>
-            <EmptyState title="这段时间还没有用量" />
+            <EmptyState title={t("usage.empty")} />
           </If>
           <Each of={firstLoad() ? [] : shownRows()} key={(r) => `${breakdown()}:${r.id}`}>
             {(row) => (

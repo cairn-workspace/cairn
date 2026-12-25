@@ -8,14 +8,7 @@ export interface DevinLocalStatus {
 }
 
 export type DevinLoginFailure =
-  | 'no-binary'
-  | 'spawn'
-  | 'exit'
-  | 'timeout'
-  | 'cancelled'
-  | 'busy'
-  | 'no-key'
-  | 'save';
+  'no-binary' | 'spawn' | 'exit' | 'timeout' | 'cancelled' | 'busy' | 'no-key' | 'save';
 
 export type DevinLoginOutcome =
   | { ok: true; subscription: DesktopSubscriptionMetadata }

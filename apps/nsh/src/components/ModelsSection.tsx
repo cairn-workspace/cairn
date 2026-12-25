@@ -2,6 +2,8 @@ import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
+import { t } from "../i18n";
+import { bootstrapPending, ModelsLoadingRows } from "./AsyncCollection";
 import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
@@ -10,6 +12,7 @@ import {
   accountVendorOf,
   configuredProviderKeySet,
   connectedAccountsOnHosts,
+  isNonRunnableModelSource,
   isUnconnectedVendorSource,
   quotaLines,
   sourceOfVendor,
@@ -83,7 +86,7 @@ const sources = computed<Source[]>(() => {
   };
   for (const group of modelCatalog()) {
     if (group.key === "favorites" || group.key === "auto") continue;
-    if (group.runnable === false || group.models.length === 0) continue;
+    if (group.runnable !== true || group.models.length === 0) continue;
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
     if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
     const label = providerName(group.key, group.label);
@@ -116,11 +119,13 @@ function DefaultModel(props: { onAddProvider: () => void }) {
   const settings = () => bootstrapData()?.routingSettings;
   const rule = () => settings()?.rules.find((r) => r.use === "coordinator");
   const saved = (): Route | null => {
-    const to = rule() ?? settings()?.coordinatorDefault;
+    const explicit = rule();
+    const to = explicit ?? settings()?.coordinatorDefault;
     if (!to?.provider || !to.modelId) return null;
     const configuredKeys = configuredProviderKeySet(bootstrapData()?.providers?.providers);
     if (isUnconnectedVendorSource(to.provider, configuredKeys, accountDisplayHosts())) return null;
-    return { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null };
+    if (!explicit && isNonRunnableModelSource(to.provider, modelCatalog())) return null;
+    return { provider: to.provider, modelId: to.modelId, level: explicit?.thinkingLevel ?? null };
   };
   const route = () => pending() ?? saved();
   const entry = () =>
@@ -130,7 +135,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
       .find((m) => m.provider === route()?.provider && m.modelId === route()?.modelId);
   const label = () => {
     const to = route();
-    return to?.modelId ? (entry()?.label ?? catalogLabel(to.provider, to.modelId)) : "未选择";
+    return to?.modelId ? (entry()?.label ?? catalogLabel(to.provider, to.modelId)) : t("models.unselected");
   };
 
   const save = async (next: Route) => {
@@ -141,7 +146,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
     } catch (err) {
       const moved = isConflict(err);
       if (moved) await refreshBootstrapQuiet();
-      showToast(moved ? "别处刚改过默认模型，已显示最新的，请再选一次" : "默认模型没有保存，请检查连接后再试");
+      showToast(moved ? t("models.defaultConflict") : t("models.defaultSaveFailed"));
     } finally {
       pending.set(null);
     }
@@ -151,15 +156,15 @@ function DefaultModel(props: { onAddProvider: () => void }) {
   const needsSetup = () => pickableModelGroups().length === 0 && (!route() || sources().length === 0);
 
   return (
-    <SettingsGroup title="默认模型">
+    <SettingsGroup title={t("models.defaultGroup")}>
       <SettingsRow
-        label="模型与推理"
+        label={t("models.defaultLabel")}
         description={
           needsSetup()
-            ? "接入模型服务商后可设置默认模型"
+            ? t("models.defaultHintEmpty")
             : unavailable()
-              ? "当前不可用，请更换"
-              : "未单独选过模型的主对话默认使用它"
+              ? t("models.defaultHintUnavailable")
+              : t("models.defaultHintActive")
         }
       >
         <View class="flex-row items-center gap-2">
@@ -167,7 +172,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
             {(fb) => (
               <MacButton
                 testID="route-model-switch-fallback"
-                label={`一键切换为 ${fb().label}`}
+                label={t("models.switchFallback", { label: fb().label })}
                 disabled={pending() !== null}
                 onPress={() => void save({ provider: fb().provider, modelId: fb().modelId, level: fb().thinkingDefault ?? null })}
               />
@@ -188,7 +193,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
             offset={8}
             popoverTestID="default-model-picker"
             triggerTestID="route-model"
-            emptyLabel="接入模型"
+            emptyLabel={t("models.emptyConnect")}
             onSetupModel={props.onAddProvider}
             onChooseModel={(m) => {
               void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
@@ -236,22 +241,22 @@ function RenameAccountSheet() {
       testID="account-rename-sheet"
       open={target() !== null}
       icon={<Icon name="user" size={18} tone="fg" />}
-      title="重命名账号"
-      confirm="保存"
+      title={t("models.renameTitle")}
+      confirm={t("models.renameSave")}
       busy={busy()}
       disabled={!(value().trim() || target()?.initial?.trim())}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="账号名称" hint="重命名后原邮箱会显示在名称右侧">
+        <SheetRow label={t("models.renameLabel")} hint={t("models.renameHint")}>
           <Input
             testID="account-rename-input"
             autoFocus
             value={value()}
             onChange={(e) => value.set(e.value)}
             onSubmit={() => void submit()}
-            placeholder={target()?.initial ?? "输入名称"}
+            placeholder={target()?.initial ?? t("models.renamePlaceholder")}
             class={SHEET_INPUT}
             style={{ width: 220 }}
           />
@@ -303,7 +308,7 @@ function AccountRow(props: {
             </If>
             <If when={props.account.hostLogin}>
               <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
-                原有登录
+                {t("models.hostLoginBadge")}
               </Text>
             </If>
             <If when={props.account.plan}>
@@ -322,28 +327,28 @@ function AccountRow(props: {
               class={`text-[11px] ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
               style={{ numberOfLines: 1 }}
             >
-              {trouble() ?? "不支持额度查询"}
+              {trouble() ?? t("models.quotaUnsupported")}
             </Text>
           </If>
         </View>
         <If when={props.current}>
-          <Text class="px-2 text-[12px] text-muted-foreground">使用中</Text>
+          <Text class="px-2 text-[12px] text-muted-foreground">{t("models.inUse")}</Text>
         </If>
         <If when={!props.current}>
           <MacButton
             testID={`account-use-${props.account.id}`}
-            label="使用"
+            label={t("models.use")}
             disabled={!props.host.online}
             onPress={() => void switchMachineAccount(props.host.id, props.vendor, props.account.id, info().primary)}
           />
         </If>
         <RowMenuButton
           testID={`account-menu-${props.account.id}`}
-          accessibilityLabel={`${info().primary} 的更多操作`}
+          accessibilityLabel={t("models.moreActions", { name: info().primary })}
           onPress={() =>
             openNativeMenu([
               {
-                label: "重命名…",
+                label: t("models.actionRename"),
                 disabled: !props.host.online,
                 onSelect: () =>
                   renameTarget.set({
@@ -354,7 +359,7 @@ function AccountRow(props: {
                   }),
               },
               {
-                label: "重新登录…",
+                label: t("models.actionRelogin"),
                 disabled: !props.host.online,
                 onSelect: () =>
                   void beginAccountLogin({
@@ -367,7 +372,7 @@ function AccountRow(props: {
               },
               { type: "separator" },
               {
-                label: "移除…",
+                label: t("models.actionRemove"),
                 destructive: true,
                 disabled: !props.host.online,
                 onSelect: () => void removeAccount(props.host, props.vendor, props.account),
@@ -389,12 +394,12 @@ function AutomaticSwitching() {
     <If when={automaticSwitching() !== null}>
       <SettingsGroup>
         <SettingsRow
-          label="额度用完自动切换"
-          description="某个账号额度用完时，等当前这一轮结束，再换到同一台执行机上同一服务商的下一个账号。"
+          label={t("models.autoSwitchLabel")}
+          description={t("models.autoSwitchDesc")}
         >
           <ToggleSwitch
             testID="auto-switch-toggle"
-            accessibilityLabel="额度用完自动切换账号"
+            accessibilityLabel={t("models.autoSwitchA11y")}
             checked={Boolean(automaticSwitching()) || asking()}
             onChange={(on) => {
               if (on) asking.set(true);
@@ -408,14 +413,14 @@ function AutomaticSwitching() {
         open={asking()}
         width={440}
         closeOnBackdropPress
-        title="开启自动切换？"
+        title={t("models.autoSwitchConfirmTitle")}
         onClose={() => asking.set(false)}
         actions={
           <>
-            <SheetButton testID="auto-switch-cancel" label="取消" onPress={() => asking.set(false)} />
+            <SheetButton testID="auto-switch-cancel" label={t("models.autoSwitchCancel")} onPress={() => asking.set(false)} />
             <SheetButton
               testID="auto-switch-confirm"
-              label="开启"
+              label={t("models.autoSwitchEnable")}
               primary
               onPress={() => {
                 void setAutomaticSwitching(true);
@@ -426,7 +431,7 @@ function AutomaticSwitching() {
         }
       >
         <Text class="text-[13px] leading-[20px] text-muted-foreground">
-          某个账号额度用完时，Cairn 在同一台执行机上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。
+          {t("models.autoSwitchBody")}
         </Text>
       </FormSheet>
     </If>
@@ -439,13 +444,13 @@ function VendorAccounts(props: { vendor: string }) {
   return (
     <View testID="vendor-accounts" class="gap-1">
       <View class="h-7 flex-row items-center justify-between">
-        <Text class="text-[12px] font-medium text-muted-foreground">账号</Text>
+        <Text class="text-[12px] font-medium text-muted-foreground">{t("models.accountsHeading")}</Text>
         <If when={offers().length > 0}>
-          <MacButton testID="account-add" label="添加账号…" menu={offers} />
+          <MacButton testID="account-add" label={t("models.addAccount")} menu={offers} />
         </If>
       </View>
       <If when={held().length === 0}>
-        <EmptyLine testID="models-empty-accounts" text="还没有登录账号" class="py-2" />
+        <EmptyLine testID="models-empty-accounts" text={t("models.emptyAccounts")} class="py-2" />
       </If>
       <Each of={held()} key={(h) => h.host.id}>
         {(h) => (
@@ -454,10 +459,10 @@ function VendorAccounts(props: { vendor: string }) {
               <MachineMark machine={h().host} size={20} />
               <Text class="text-[12px] font-medium text-foreground">{hostTitle(h().host)}</Text>
               <If when={!h().host.online}>
-                <Text class="text-[11px] text-muted-foreground">离线</Text>
+                <Text class="text-[11px] text-muted-foreground">{t("models.offline")}</Text>
               </If>
               <If when={h().host.id === SERVER_HOST_ID}>
-                <Text class="text-[11px] text-muted-foreground">只给主对话用</Text>
+                <Text class="text-[11px] text-muted-foreground">{t("models.coordinatorOnly")}</Text>
               </If>
             </View>
             <View class="pl-[26px]">
@@ -481,11 +486,11 @@ function VendorAccounts(props: { vendor: string }) {
                 {(found) => (
                   <View class="min-h-[38px] flex-row items-center gap-2">
                     <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                      {found().identity ?? "这台机器上已有登录"}
+                      {found().identity ?? t("models.detectedLogin")}
                     </Text>
                     <MacButton
                       testID={`account-import-${h().host.id}-${props.vendor}`}
-                      label="导入"
+                      label={t("models.import")}
                       disabled={!h().host.online}
                       onPress={() => void addAccount(h().host, props.vendor, "settings")}
                     />
@@ -564,12 +569,12 @@ function ModelLine(props: {
         {props.model.label}
       </Text>
       <If when={props.model.runnable === false}>
-        <Text class="shrink-0 text-[11px] text-muted-foreground">不可用</Text>
+        <Text class="shrink-0 text-[11px] text-muted-foreground">{t("models.unavailable")}</Text>
       </If>
       <If when={props.model.runnable !== false}>
         <Button
           testID={`model-favorite-${props.model.modelId}`}
-          accessibilityLabel={favorited() ? `取消收藏 ${props.model.label}` : `收藏 ${props.model.label}`}
+          accessibilityLabel={favorited() ? t("models.unfavorite", { label: props.model.label }) : t("models.favorite", { label: props.model.label })}
           disabled={togglingFavorite()}
           onPress={() => void onToggleFavorite()}
           class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-foreground/[0.12] ${
@@ -583,8 +588,8 @@ function ModelLine(props: {
         <ConnectionTest
           inRow
           testID={`model-test-${props.model.modelId}`}
-          label="测试"
-          accessibilityLabel={`测试 ${props.model.label}`}
+          label={t("models.test")}
+          accessibilityLabel={t("models.testModel", { label: props.model.label })}
           subject={props.model.modelId}
           run={() =>
             testModelConnection({
@@ -608,7 +613,7 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
     <View class="gap-0.5">
       <View class="min-h-7 flex-row items-center gap-2">
         <Text class="text-[12px] font-medium text-muted-foreground">
-          {props.titled ? props.offer.label : "模型"} · {props.offer.models.length}
+          {props.titled ? props.offer.label : t("models.offerFallback")} · {props.offer.models.length}
         </Text>
         <If when={endpoint()?.baseUrl}>
           {(url) => (
@@ -645,7 +650,7 @@ function ProjectModelOverrides() {
   return (
     <If when={rows().length > 0}>
       <View testID="project-model-overrides">
-        <SettingsGroup title="项目单独设置的模型">
+        <SettingsGroup title={t("models.projectOverridesGroup")}>
           <Each of={rows()} key={(r) => r.project.id}>
             {(row) => {
               const provider = () => row().override.provider ?? "";
@@ -657,7 +662,7 @@ function ProjectModelOverrides() {
                     <ModelMark provider={provider()} modelId={modelId()} size={15} />
                     <MacButton
                       testID={`project-model-reset-${row().project.id}`}
-                      label="重置为默认"
+                      label={t("models.resetToDefault")}
                       disabled={resettingId() === row().project.id}
                       onPress={() => void reset(row().project.id)}
                     />
@@ -710,28 +715,26 @@ export function ModelsSection() {
       <DefaultModel onAddProvider={() => adding.set(true)} />
       <ProjectModelOverrides />
       <View class="gap-1.5">
-        <Text class="px-3.5 text-[13px] font-medium text-foreground">账号与模型</Text>
+        <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
         <View
           testID="models-split-card"
           class="flex-row overflow-hidden rounded-[16px] bg-card"
           style={{ height: 460, borderCurve: "continuous" }}
         >
-          <If when={sources().length === 0}>
+          <If when={sources().length === 0 && bootstrapPending()}><ModelsLoadingRows /></If>
+          <If when={sources().length === 0 && !bootstrapPending()}>
             <View testID="models-empty-sources" class="flex-1 items-center justify-center px-8 py-10">
               <If when={!filter()}>
                 <View class="w-full max-w-[340px] items-center gap-3">
-                  <View
-                    class="h-11 w-11 items-center justify-center rounded-[12px] border border-foreground/[0.10] bg-foreground/[0.045]"
-                    style={{ borderCurve: "continuous" }}
-                  >
+                  <View class="h-11 w-11 items-center justify-center rounded-[12px] border border-foreground/[0.10] bg-foreground/[0.045]" style={{ borderCurve: "continuous" }}>
                     <Icon name="layers" size={20} tone="muted" />
                   </View>
                   <View class="items-center gap-1">
                     <Text class="text-center text-[14px] font-medium text-foreground">
-                      还没有接入模型服务商
+                      {t("models.emptyTitle")}
                     </Text>
                     <Text class="text-center text-[12.5px] leading-[18px] text-muted-foreground">
-                      接入订阅账号、API Key 或本地模型后即可开始对话
+                      {t("models.emptySubtitle")}
                     </Text>
                   </View>
                   <Button
@@ -741,13 +744,13 @@ export function ModelsSection() {
                     class={`mt-1 h-8 flex-row items-center justify-center gap-1.5 rounded-[8px] px-3.5 ${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`}
                   >
                     <Icon name="plus" size={16} tone="primary-fg" />
-                    <Text class="text-[13px] font-medium text-primary-foreground">添加服务商</Text>
+                    <Text class="text-[13px] font-medium text-primary-foreground">{t("models.addProvider")}</Text>
                   </Button>
                   <View testID="models-empty-import-slot" class="mt-0.5 min-h-[20px] w-full items-center justify-center" />
                 </View>
               </If>
               <If when={Boolean(filter())}>
-                <EmptyLine text="没有匹配的模型或服务商" align="center" />
+                <EmptyLine text={t("models.noMatch")} align="center" />
               </If>
             </View>
           </If>
@@ -793,7 +796,7 @@ export function ModelsSection() {
                   class={`h-8 w-full flex-row items-center justify-center gap-1.5 rounded-[8px] border border-foreground/[0.10] bg-foreground/[0.045] px-2.5 ${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`}
                 >
                   <Icon name="plus" size={16} tone="fg" />
-                  <Text class="text-[13px] text-foreground">添加服务商…</Text>
+                  <Text class="text-[13px] text-foreground">{t("models.addProviderEllipsis")}</Text>
                 </Button>
               </View>
             </View>
@@ -801,7 +804,7 @@ export function ModelsSection() {
               <If when={!current()}>
                 <EmptyLine
                   testID="models-empty-sources"
-                  text="没有匹配的模型或服务商"
+                  text={t("models.noMatch")}
                   align="center"
                   class="py-8"
                 />
@@ -811,7 +814,7 @@ export function ModelsSection() {
                 {(source) => (
                   <>
                     <If when={source().offers.length === 0}>
-                      <EmptyLine testID="models-empty-offers" text="还没有可用的模型" />
+                      <EmptyLine testID="models-empty-offers" text={t("models.emptyOffers")} />
                     </If>
                     <Each of={source().offers} key={(o) => o.key}>
                       {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}

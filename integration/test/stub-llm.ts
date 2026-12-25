@@ -30,8 +30,7 @@ function chunk(payload: object): string {
 }
 
 export type StubResponseSource =
-  | readonly StubResponse[]
-  | ((request: StubRequest, index: number) => StubResponse);
+  readonly StubResponse[] | ((request: StubRequest, index: number) => StubResponse);
 
 export async function startStubLlm(
   responses: StubResponseSource,

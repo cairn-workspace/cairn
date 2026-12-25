@@ -1,5 +1,6 @@
 import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { t, type I18nKey } from "../i18n";
 import { accountDisplay, quotaLines } from "../lib/accounts";
 import { providerName } from "../lib/format";
 import {
@@ -17,21 +18,21 @@ import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 import { QuotaRow } from "./AccountParts";
 
-const WAITING = {
-  starting: "正在启动登录…",
-  "open-url": "在打开的网页里完成登录，这里会自动继续。",
-  "enter-code": "登录后网页会显示一段代码，粘贴到下面。",
-  scan: "用手机 App 扫码并确认。",
-  completed: "登录成功，正在读取套餐和额度…",
-  failed: "",
-  cancelled: "已取消",
-} as const;
+const WAITING: Record<"starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled", I18nKey | null> = {
+  starting: "accountLogin.state.starting",
+  "open-url": "accountLogin.state.openUrl",
+  "enter-code": "accountLogin.state.enterCode",
+  scan: "accountLogin.state.scan",
+  completed: "accountLogin.state.completed",
+  failed: null,
+  cancelled: "accountLogin.state.cancelled",
+};
 
-const OUTCOME = {
-  added: "已添加",
-  "already-there": "重复登录：这台机器上已经有这个账号，没有再加一份。要加别的账号，请先在网页里换一个账号登录。",
-  "signed-in-again": "已重新登录",
-} as const;
+const OUTCOME: Record<"added" | "already-there" | "signed-in-again", I18nKey> = {
+  added: "accountLogin.outcome.added",
+  "already-there": "accountLogin.outcome.alreadyThere",
+  "signed-in-again": "accountLogin.outcome.signedInAgain",
+};
 
 export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const code = signal("");
@@ -51,9 +52,10 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const repeated = () => outcome()?.kind === "already-there";
   const line = () => {
     const result = outcome();
-    if (result) return OUTCOME[result.kind];
-    if (failed()) return `没有登录成功，账号没有变化。${status()?.error ?? ""}`;
-    return checking() ? "正在核对代码…" : WAITING[state()];
+    if (result) return t(OUTCOME[result.kind]);
+    if (failed()) return t("accountLogin.failed", { error: status()?.error ?? "" });
+    const key = WAITING[state()];
+    return checking() ? t("accountLogin.checking") : key ? t(key) : "";
   };
 
   const close = () => {
@@ -81,8 +83,11 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
       testID="account-login-sheet"
       open={login() !== null}
       icon={<EngineMark runtime={vendor()} size={22} />}
-      title={`${login()?.accountId ? "重新登录" : "添加"} ${providerName(vendor())} 账号`}
-      confirm={outcome() ? "完成" : failed() ? "重试" : "继续"}
+      title={t("accountLogin.title", {
+        action: login()?.accountId ? t("accountLogin.actionRelogin") : t("accountLogin.actionAdd"),
+        provider: providerName(vendor()),
+      })}
+      confirm={outcome() ? t("accountLogin.confirmDone") : failed() ? t("accountLogin.confirmRetry") : t("accountLogin.confirmContinue")}
       busy={checking() || state() === "starting" || (state() === "completed" && !outcome())}
       disabled={!outcome() && !failed() && !(asksCode() && code().trim().length > 0)}
       settled={outcome() !== null}
@@ -90,15 +95,15 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="保存在">
+        <SheetRow label={t("accountLogin.savedOn")}>
           <Text class="text-[13px] text-muted-foreground">{login()?.hostName ?? ""}</Text>
         </SheetRow>
-        <SheetRow label="备注名称" hint="可选，例如：工作号、个人号">
+        <SheetRow label={t("accountLogin.aliasLabel")} hint={t("accountLogin.aliasHint")}>
           <Input
             testID="account-login-label"
             value={customLabel()}
             onChange={(e) => customLabel.set(e.value)}
-            placeholder="留空则显示邮箱或默认名"
+            placeholder={t("accountLogin.aliasPlaceholder")}
             class={SHEET_INPUT}
             style={{ width: 210 }}
           />
@@ -127,7 +132,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
                 <View testID="account-login-outcome" class="gap-1.5">
                   <View class="flex-row items-center gap-1.5">
                     <Text class="text-[13px] font-medium text-foreground">
-                      {info()?.primary ?? "额度稍后会显示在账号列表里"}
+                      {info()?.primary ?? t("accountLogin.quotaPending")}
                     </Text>
                     <If when={info()?.secondary}>
                       {(sec) => <Text class="text-[12px] text-muted-foreground">{sec()}</Text>}
@@ -153,14 +158,14 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
                 <Text class="font-mono text-[18px] text-foreground" style={{ userSelect: "text" }}>
                   {userCode()}
                 </Text>
-                <CopyButton text={userCode} label="复制代码" copiedLabel="已复制代码" />
+                <CopyButton text={userCode} label={t("accountLogin.copyCode")} copiedLabel={t("accountLogin.copiedCode")} />
               </View>
             )}
           </If>
           <If when={status()?.qr}>
             {(qr) => (
               <Image
-                accessibilityLabel="登录二维码"
+                accessibilityLabel={t("accountLogin.qrLabel")}
                 src={`data:image/png;base64,${qr()}`}
                 class="self-center bg-white"
                 style={{ width: 200, height: 200, borderRadius: 10 }}
@@ -175,7 +180,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               value={code()}
               onChange={(e) => code.set(e.value)}
               onSubmit={proceed}
-              placeholder="粘贴代码"
+              placeholder={t("accountLogin.pasteCode")}
               class={`${SHEET_INPUT} font-mono ${checking() ? "opacity-60" : ""}`}
             />
           </If>
@@ -183,13 +188,13 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             {(url) => (
               <View class="flex-row items-center gap-1.5">
                 <Button testID="account-login-open" onPress={() => void openUrl(String(url()))} class="hover:opacity-70">
-                  <Text class="text-[12px] text-muted-foreground underline">再打开一次网页</Text>
+                  <Text class="text-[12px] text-muted-foreground underline">{t("accountLogin.reopenPage")}</Text>
                 </Button>
                 <CopyButton
                   testID="account-login-copy"
                   text={() => String(url())}
-                  label="复制链接，用别的浏览器登录"
-                  copiedLabel="已复制链接"
+                  label={t("accountLogin.copyLink")}
+                  copiedLabel={t("accountLogin.copiedLink")}
                 />
               </View>
             )}

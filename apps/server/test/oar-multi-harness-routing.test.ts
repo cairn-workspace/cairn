@@ -248,7 +248,25 @@ describe('OAR multi-harness direct host worker routing (s99)', () => {
           models: [],
           auth: { state: 'logged-in' },
         },
-        capabilities: { mcpServers: [], skills: [], devin: { installed: true } },
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          devin: { installed: true },
+          accounts: {
+            claude: {
+              activeAccountId: 'acct-claude-route',
+              accounts: [
+                { id: 'acct-claude-route', label: 'Claude', state: 'signed-in', paused: false },
+              ],
+            },
+            devin: {
+              activeAccountId: 'acct-devin-route',
+              accounts: [
+                { id: 'acct-devin-route', label: 'Devin', state: 'signed-in', paused: false },
+              ],
+            },
+          },
+        },
       })
       .where(eq(machineTable.id, machineId))
       .run();

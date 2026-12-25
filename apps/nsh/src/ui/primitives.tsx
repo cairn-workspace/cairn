@@ -458,66 +458,36 @@ function treeConnectorUri(isLast: boolean, height: number): string {
 }
 
 export function BranchLineRow(props: {
-  isLast: boolean;
-  title: string;
-  subtitle?: string;
-  tone: Tone;
-  runtime?: string | null;
-  active?: boolean;
-  onPress: () => void;
-  onContextMenu?: (e: ContextMenuEvent) => void;
-  testID?: string;
+  isLast: boolean; title: string; subtitle?: string; tone: Tone; runtime?: string | null;
+  active?: boolean; unread?: boolean; unreadTestID?: string;
+  onPress: () => void; onContextMenu?: (e: ContextMenuEvent) => void; testID?: string;
 }) {
   const height = () => (props.subtitle ? 52 : 32);
-  const showDotOverlay = () =>
-    props.tone === "running" || props.tone === "waiting" || props.tone === "error";
+  const showDotOverlay = () => props.tone === "running" || props.tone === "waiting" || props.tone === "error";
+  const dotTone = () => (props.tone === "running" ? "bg-status-running" : props.tone === "waiting" ? "bg-status-waiting" : "bg-status-error");
   return (
     <View class="flex-row items-center pl-1">
-    <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
-    <Button
-      testID={props.testID}
-      onPressDown={props.onPress}
-      onPress={props.onPress}
-      onContextMenu={props.onContextMenu}
-      style={{ height: height() - 2, borderCurve: "continuous" }}
-      class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
-        props.active ? FILL.selected : FILL.idle
-      }`}
-    >
-      <If when={hasEngineMark(props.runtime)}>
-        <View class="relative items-center justify-center shrink-0" style={{ width: 16, height: 16 }}>
-          <EngineMark runtime={props.runtime} size={15} />
-          <If when={showDotOverlay()}>
-            <View
-              style={{ position: "absolute", right: -1, bottom: -1, width: 6, height: 6 }}
-              class={`rounded-full ${
-                props.tone === "running"
-                  ? "bg-status-running"
-                  : props.tone === "waiting"
-                    ? "bg-status-waiting"
-                    : "bg-status-error"
-              }`}
-            />
-          </If>
-        </View>
-      </If>
-      <If when={!hasEngineMark(props.runtime)}>
-        <StatusDot tone={props.tone} size={6} />
-      </If>
-      <View class="flex-1 min-w-0 gap-0.5">
-        <Text
-          class={`${props.subtitle ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`}
-          style={{ numberOfLines: 1 }}
-        >
-          {props.title}
-        </Text>
-        <If when={props.subtitle}>
-          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-            {props.subtitle}
-          </Text>
+      <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
+      <Button
+        testID={props.testID} onPressDown={props.onPress} onPress={props.onPress} onContextMenu={props.onContextMenu}
+        style={{ height: height() - 2, borderCurve: "continuous" }}
+        class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${props.active ? FILL.selected : FILL.idle}`}
+      >
+        <If when={hasEngineMark(props.runtime)}>
+          <View class="relative items-center justify-center shrink-0" style={{ width: 16, height: 16 }}>
+            <EngineMark runtime={props.runtime} size={15} />
+            <If when={showDotOverlay()}>
+              <View style={{ position: "absolute", right: -1, bottom: -1, width: 6, height: 6 }} class={`rounded-full ${dotTone()}`} />
+            </If>
+          </View>
         </If>
-      </View>
-    </Button>
+        <If when={!hasEngineMark(props.runtime)}><StatusDot tone={props.tone} size={6} /></If>
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1 }}>{props.title}</Text>
+          <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.subtitle}</Text></If>
+        </View>
+        <If when={props.unread}><View testID={props.unreadTestID} style={{ width: 6, height: 6 }} class="shrink-0 rounded-full bg-accent" /></If>
+      </Button>
     </View>
   );
 }
@@ -600,7 +570,7 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
       <View class="gap-2.5 px-4 py-3.5">
         <View class="flex-row items-baseline gap-2">
           <Text class="flex-1 text-[13px] font-medium text-foreground">{known() ? `上下文已用 ${pct()}%` : "上下文"}</Text>
-          <Text class="text-[12px] text-muted-foreground">
+          <Text class={`text-[12px] text-muted-foreground ${known() ? "font-mono" : ""}`} style={known() ? { fontVariant: ["tabular-nums"] } : undefined}>
             {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : "发出消息后显示"}
           </Text>
         </View>

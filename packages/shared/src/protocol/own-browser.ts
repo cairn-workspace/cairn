@@ -10,9 +10,7 @@ export const OWN_BROWSER_EXTENSION_URL =
 export const OWN_BROWSER_COMMANDS_MAX_CHARS = 20_000;
 
 export type OwnBrowserSetup =
-  | { state: 'not-connected' }
-  | { state: 'pairing'; code: string | null }
-  | { state: 'paused' };
+  { state: 'not-connected' } | { state: 'pairing'; code: string | null } | { state: 'paused' };
 
 const SETUP_MARKER = /\[own-browser-setup: (not-connected|pairing|paused)(?: (\d{3} \d{3}))?\]/;
 

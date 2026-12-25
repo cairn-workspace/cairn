@@ -1,5 +1,6 @@
 import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untracked, View } from "nsh";
 import { Button, Input, TextView, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
+import { t } from "../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -148,7 +149,7 @@ function FindBar(props: { onClose: () => void }) {
   );
   const count = () => {
     if (query().trim().length === 0) return "";
-    return hits().length === 0 ? "无结果" : `${Math.min(index(), hits().length - 1) + 1}/${hits().length}`;
+    return hits().length === 0 ? t("find.noResults") : `${Math.min(index(), hits().length - 1) + 1}/${hits().length}`;
   };
   return (
     <View
@@ -164,19 +165,19 @@ function FindBar(props: { onClose: () => void }) {
         }}
         autoFocus
         value={query()}
-        placeholder="在对话中查找"
-        accessibilityLabel="在对话中查找"
+        placeholder={t("find.placeholder")}
+        accessibilityLabel={t("find.placeholder")}
         onChange={(e) => search(e.value)}
         onSubmit={() => stepFind(1)}
         submitBehavior="submit"
         class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
       />
-      <Text testID="find-count" class="shrink-0 text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
+      <Text testID="find-count" class="shrink-0 font-mono text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
       <View class="shrink-0 flex-row items-center">
-        <FindButton testID="find-previous" label="上一个" icon="chevron-up" disabled={hits().length === 0} onPress={() => stepFind(-1)} />
-        <FindButton testID="find-next" label="下一个" icon="chevron-down" disabled={hits().length === 0} onPress={() => stepFind(1)} />
+        <FindButton testID="find-previous" label={t("find.previous")} icon="chevron-up" disabled={hits().length === 0} onPress={() => stepFind(-1)} />
+        <FindButton testID="find-next" label={t("find.next")} icon="chevron-down" disabled={hits().length === 0} onPress={() => stepFind(1)} />
         <View class="mx-1 h-3.5 w-px bg-hairline" />
-        <FindButton testID="find-close" label="关闭查找" icon="close" onPress={close} />
+        <FindButton testID="find-close" label={t("find.close")} icon="close" onPress={close} />
       </View>
     </View>
   );
@@ -208,7 +209,7 @@ export function LatestButton(props: { shown: boolean; bottom: number; onPress: (
         <FloatingSurface preset="capsule">
           <Button
             testID="scroll-to-latest"
-            accessibilityLabel="回到最新消息"
+            accessibilityLabel={t("find.jumpLatest")}
             onPress={props.onPress}
             class="h-[34px] w-[34px] items-center justify-center rounded-full hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
           >

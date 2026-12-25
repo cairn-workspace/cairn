@@ -1,3 +1,5 @@
+import { filterSidebarTodos } from "../../lib/sidebar-list-options";
+import { sidebarListOptions } from "./sidebar-options";
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
@@ -25,7 +27,6 @@ export function todoSection(t: CairnTodo): string {
   return "up_next";
 }
 
-const SIDEBAR_TASK_SECTIONS = new Set(["needs_input", "working"]);
 
 export function tasksBySection(): {
   id: string;
@@ -340,7 +341,11 @@ export function groupedProjects(): { name: string; projects: CairnProject[] }[] 
 }
 
 export function todosForProject(projectId: string): CairnTodo[] {
-  return activeTodos().filter((t) => t.projectId === projectId && SIDEBAR_TASK_SECTIONS.has(todoSection(t)));
+  return filterSidebarTodos(
+    activeTodos().filter((t) => t.projectId === projectId),
+    sidebarListOptions(),
+    todoSection,
+  );
 }
 
 export async function createNewProject(
