@@ -2,6 +2,7 @@ import { hostname } from 'node:os';
 import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
+  acpAgentIdFromProvider,
   type HarnessRuntime,
   isAccountVendor,
   isDeprecatedPresetModel,
@@ -23,11 +24,8 @@ import { provider, team } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
 import { activeServerPiProviders } from '../machines/server-host-accounts.js';
-import {
-  acpAgentAccountReady,
-  runnerVendorSignedIn,
-  stepRuntimeFor,
-} from '../tasks/dispatch-eligibility.js';
+import { isKeylessEndpoint } from '../projects/source-tiers.js';
+import { acpAgentAccountReady, stepRuntimeFor } from '../tasks/dispatch-eligibility.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { getModelLiveness } from './model-liveness.js';
 import { builtinModelIds, inServerThinking, piThinking } from './provider-catalog.js';
@@ -197,36 +195,43 @@ export function listVendorModelSources(
     }
     return sawAccountInventory ? false : null;
   };
+  const configuredHarnessProviderIds = new Set(
+    providerRows
+      .filter((row) => row.apiKeyCipher !== null || isKeylessEndpoint(row.providerId))
+      .map((row) => row.providerId),
+  );
   const runnable = (source: ModelSource): boolean => {
     if (source.runtime === 'pi') {
-      return source.provider === undefined || stepRuntimeFor(source.provider) === 'pi';
+      return source.provider !== undefined && stepRuntimeFor(source.provider) === 'pi';
     }
     const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
     if (row === undefined) return false;
     if (source.runtime === 'acp') {
       if (!row.online) return false;
+      const acpAgentId = acpAgentIdFromProvider(source.provider);
+      if (acpAgentId === null) return false;
+      const agent = row.capabilities?.acp?.agents.find(
+        (entry) => entry.id === acpAgentId && entry.status === 'available',
+      );
+      if (agent === undefined) return false;
+      if (!acpAgentAccountReady(row, acpAgentId, agent.source)) return false;
       const acpVendor = modelSourceVendor(source);
-      if (acpVendor !== null) {
-        if (sourceHasUsableQuota(row, acpVendor, source.models) === false) return false;
-        if (!acpAgentAccountReady(row, acpVendor)) return false;
+      if (acpVendor !== null && sourceHasUsableQuota(row, acpVendor, source.models) !== true) {
+        return false;
       }
       return true;
     }
     if (!source.installed) return false;
-    if (source.runtime === 'devin') {
-      if (sourceHasUsableQuota(row, 'devin', source.models) === false) return false;
-      return runnerVendorSignedIn(row, 'devin');
-    }
     const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
-    if (sourceHasUsableQuota(row, invRuntimeId, source.models) === false) return false;
-    const invEntry = row.capabilities?.runtimes?.find((entry) => entry.runtime === invRuntimeId);
-    if (runnerVendorSignedIn(row, invRuntimeId)) {
-      return true;
+    const vendor = modelSourceVendor(source);
+    const hasConfiguredProvider =
+      (source.provider !== undefined && configuredHarnessProviderIds.has(source.provider)) ||
+      configuredHarnessProviderIds.has(source.runtime) ||
+      configuredHarnessProviderIds.has(invRuntimeId);
+    if (vendor !== null) {
+      return sourceHasUsableQuota(row, vendor, source.models) === true || hasConfiguredProvider;
     }
-    if (invEntry !== undefined) {
-      return invEntry.installState === 'available' && invEntry.authState !== 'logged_out';
-    }
-    return false;
+    return hasConfiguredProvider;
   };
   const claudeSources = listClaudeCodeSources(deps.db, teamId, machines);
   const devinSources = listDevinSources(deps.db, teamId, { machines });

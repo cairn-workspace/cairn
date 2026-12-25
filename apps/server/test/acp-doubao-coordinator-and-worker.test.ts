@@ -119,6 +119,33 @@ function doubaoCapabilities(
     mcpServers: [],
     skills: [],
     runnerProtocolVersion: 6,
+    ...(status === 'available'
+      ? {
+          accounts: {
+            doubao: {
+              activeAccountId: 'acct-doubao-1',
+              accounts: [
+                {
+                  id: 'acct-doubao-1',
+                  label: '豆包',
+                  identity: 'ID 12345',
+                  state: 'signed-in',
+                  paused: false,
+                },
+              ],
+              canSignIn: true,
+            },
+          },
+        }
+      : {
+          accounts: {
+            doubao: {
+              activeAccountId: null,
+              accounts: [],
+              canSignIn: true,
+            },
+          },
+        }),
     acp: {
       agents: [
         status === 'available'

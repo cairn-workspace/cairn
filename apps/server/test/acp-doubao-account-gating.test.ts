@@ -147,10 +147,11 @@ describe('ACP vendor account gating for Doubao', () => {
     });
   });
 
-  test('non-account ACP agents and legacy Doubao fixtures without accounts slot remain runnable', () => {
+  test('auto-discovered non-account ACP agents and Doubao without accounts slot stay fail-closed, while config ACP agents are runnable', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-    const kiroId = insertMachine(s, { name: 'kiro-runner' });
+    const kiroAutoId = insertMachine(s, { name: 'kiro-auto-runner' });
+    const kiroConfigId = insertMachine(s, { name: 'kiro-config-runner' });
     const legacyId = insertMachine(s, { name: 'legacy-doubao-runner' });
     s.db
       .update(machineTable)
@@ -159,7 +160,30 @@ describe('ACP vendor account gating for Doubao', () => {
         lastSeenAt: nowMs(),
         capabilities: acpCaps('kiro', 'Kiro CLI', [{ id: 'default', name: 'Kiro' }]),
       })
-      .where(eq(machineTable.id, kiroId))
+      .where(eq(machineTable.id, kiroAutoId))
+      .run();
+    s.db
+      .update(machineTable)
+      .set({
+        online: true,
+        lastSeenAt: nowMs(),
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          acp: {
+            agents: [
+              {
+                id: 'kiro-custom',
+                name: 'Kiro Custom',
+                status: 'available',
+                source: 'config',
+                models: [{ id: 'default', name: 'Kiro Custom' }],
+              },
+            ],
+          },
+        },
+      })
+      .where(eq(machineTable.id, kiroConfigId))
       .run();
     s.db
       .update(machineTable)
@@ -172,7 +196,8 @@ describe('ACP vendor account gating for Doubao', () => {
       .run();
 
     const sources = getModelSources({ db: s.db }, s.team.id).sources;
-    expect(sources.find((src) => src.provider === 'acp:kiro')?.runnable).toBe(true);
-    expect(sources.find((src) => src.provider === 'acp:doubao')?.runnable).toBe(true);
+    expect(sources.find((src) => src.provider === 'acp:kiro')?.runnable).toBe(false);
+    expect(sources.find((src) => src.provider === 'acp:kiro-custom')?.runnable).toBe(true);
+    expect(sources.find((src) => src.provider === 'acp:doubao')?.runnable).toBe(false);
   });
 });

@@ -67,6 +67,19 @@ export function isUnconnectedVendorSource(
   return accountsOnHosts(hosts, vendor).length > 0 && connectedAccountsOnHosts(hosts, vendor).length === 0;
 }
 
+export function isNonRunnableModelSource(
+  sourceKey: string,
+  catalog: readonly { key: string; runnable?: boolean }[],
+): boolean {
+  const aliases = new Set<string>([sourceKey]);
+  if (sourceKey === "claude-code") aliases.add("claude");
+  else if (sourceKey === "claude") aliases.add("claude-code");
+  const matches = catalog.filter(
+    (g) => g.key !== "favorites" && g.key !== "auto" && aliases.has(g.key),
+  );
+  return matches.length > 0 && matches.every((g) => g.runnable !== true);
+}
+
 export const canSignIn = (host: CairnMachine, vendor: string) => {
   const slot = host.capabilities?.accounts?.[vendor];
   return Boolean(host.online && slot && (slot.detected || slot.canSignIn !== false));

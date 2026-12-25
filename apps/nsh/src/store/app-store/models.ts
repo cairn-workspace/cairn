@@ -6,6 +6,7 @@ import { showToast } from "../../lib/toast";
 import {
   accountVendorOf,
   configuredProviderKeySet,
+  isNonRunnableModelSource,
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
 import { providerName } from "../../lib/format";
@@ -277,10 +278,13 @@ export function modelCatalog(): ProviderModelGroup[] {
     }
   }
 
+  const serverSourceRunnable = new Map<string, boolean>();
   for (const src of boot?.modelSources?.sources ?? []) {
     const key = src.provider || src.runtime || "other";
     const label = src.providerLabel || providerName(key);
     const vendor = src.provider || src.runtime || label;
+    if (src.runnable === true) serverSourceRunnable.set(key, true);
+    else if (!serverSourceRunnable.has(key)) serverSourceRunnable.set(key, false);
     ensureGroup(key, label, vendor, src.runnable);
     for (const m of src.models ?? []) {
       pushModel(
@@ -319,6 +323,7 @@ export function modelCatalog(): ProviderModelGroup[] {
 
   for (const conn of boot?.modelRouting?.connections ?? []) {
     const key = connectionSource(conn, boot?.providers?.providers ?? []);
+    if (serverSourceRunnable.get(key) === false) continue;
     const labelMap: Record<string, string> = {
       antigravity: "Antigravity",
       anthropic: "Anthropic",
@@ -392,7 +397,9 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
   if (!provider || !modelId || provider === "auto" || modelId === "auto") return null;
   const configuredKeys = configuredProviderKeySet(data.providers?.providers);
   if (isUnconnectedVendorSource(provider, configuredKeys, hostsForBootstrap(data))) return null;
-  const known = modelCatalog()
+  const catalog = modelCatalog();
+  if (isNonRunnableModelSource(provider, catalog)) return null;
+  const known = catalog
     .flatMap((g) => g.models)
     .find((m) => m.provider === provider && m.modelId === modelId);
   const label = known?.label ?? (ref ? null : (top?.label ?? top?.name)) ?? catalogLabel(provider, modelId);

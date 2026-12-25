@@ -10,6 +10,7 @@ import {
   accountVendorOf,
   configuredProviderKeySet,
   connectedAccountsOnHosts,
+  isNonRunnableModelSource,
   isUnconnectedVendorSource,
   quotaLines,
   sourceOfVendor,
@@ -83,7 +84,7 @@ const sources = computed<Source[]>(() => {
   };
   for (const group of modelCatalog()) {
     if (group.key === "favorites" || group.key === "auto") continue;
-    if (group.runnable === false || group.models.length === 0) continue;
+    if (group.runnable !== true || group.models.length === 0) continue;
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
     if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
     const label = providerName(group.key, group.label);
@@ -116,11 +117,13 @@ function DefaultModel(props: { onAddProvider: () => void }) {
   const settings = () => bootstrapData()?.routingSettings;
   const rule = () => settings()?.rules.find((r) => r.use === "coordinator");
   const saved = (): Route | null => {
-    const to = rule() ?? settings()?.coordinatorDefault;
+    const explicit = rule();
+    const to = explicit ?? settings()?.coordinatorDefault;
     if (!to?.provider || !to.modelId) return null;
     const configuredKeys = configuredProviderKeySet(bootstrapData()?.providers?.providers);
     if (isUnconnectedVendorSource(to.provider, configuredKeys, accountDisplayHosts())) return null;
-    return { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null };
+    if (!explicit && isNonRunnableModelSource(to.provider, modelCatalog())) return null;
+    return { provider: to.provider, modelId: to.modelId, level: explicit?.thinkingLevel ?? null };
   };
   const route = () => pending() ?? saved();
   const entry = () =>
