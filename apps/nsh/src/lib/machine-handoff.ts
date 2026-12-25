@@ -1,7 +1,7 @@
 import { isTerminalTodoPhase as isSharedTerminalTodoPhase } from "../../../../packages/shared/src/phase";
 import type { CairnMachine, CairnTodo, OarHandoffTarget } from "../api/types";
-import { t } from "../i18n";
-import { phrase } from "./phrase";
+import { getLocale, t } from "../i18n";
+import { joinWords } from "./task-standing";
 
 export function isTerminalTodoPhase(phase?: string | null): boolean {
   const normalized = (phase ?? "").toLowerCase();
@@ -44,7 +44,7 @@ export function normalizeHandoffTargets(
 
 export function formatHandoffError(targetName: string, err: unknown): string {
   const detail = err instanceof Error ? err.message.trim() : typeof err === "string" ? err.trim() : "";
-  return detail
-    ? phrase`${t("handoff.switchPrefix")} ${targetName} ${t("handoff.failedDetail", { detail })}`
-    : phrase`${t("handoff.switchPrefix")} ${targetName} ${t("handoff.failedRetry")}`;
+  const prefix = t("handoff.switchPrefix");
+  const tail = detail ? t("handoff.failedDetail", { detail }) : t("handoff.failedRetry");
+  return getLocale().startsWith("zh") ? joinWords(prefix, targetName, tail) : `${prefix} ${targetName} ${tail}`;
 }
