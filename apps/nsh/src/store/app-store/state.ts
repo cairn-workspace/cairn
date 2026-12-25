@@ -7,7 +7,7 @@ import type { ViewerSocket } from "../../lib/computer-viewer-html";
 import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
-import { createPageHeights } from "../../lib/page-heights";
+import { createWidgetHeights } from "../../lib/widget-heights";
 import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
@@ -390,4 +390,4 @@ export const sessionBridge: {
   connectAndBootstrap: async () => {},
 };
 
-export const pageHeights = createPageHeights(Storage);
+export const widgetHeights = createWidgetHeights(Storage);

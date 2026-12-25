@@ -86,7 +86,7 @@ export {
   settingsProjectId,
   settingsMachineId,
   settingsSkillId,
-  pageHeights,
+  widgetHeights,
   settingsCache,
   onboardingDue,
   onboardingOpen,

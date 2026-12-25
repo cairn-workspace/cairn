@@ -1,12 +1,9 @@
-import { cleanup, colorScheme, effect, openUrl, signal, Text, token, View, WebView } from "nsh";
+import { colorScheme, openUrl, signal, Text, token, View, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { type Drawing, diagramDocument, drawDiagram, fitDrawing } from "../lib/diagram";
 import { projectColorValue } from "../lib/project-colors";
-import type { MessageFile } from "../lib/message-attachments";
 import {
-  LIVE_PAGE_HEIGHT,
-  livePageHeight,
   measuredPageHeight,
   OUTPUT_PREVIEW_BRIDGE,
   outputPreviewDocument,
@@ -14,11 +11,10 @@ import {
   PAGE_HEIGHT_BRIDGE,
 } from "../lib/output-preview";
 import { widgetDocument } from "../lib/widget";
-import { hostConfig, openAttachment, openDiagram, openWidget, pageHeights, pageHtml, showToast } from "../store/app-store";
+import { openDiagram, openWidget, showToast, widgetHeights } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Icon } from "../ui/icons";
 import { Skeleton } from "../ui/loading";
-import { ReplyFile } from "./MessageAttachments";
 
 export function PageView(props: {
   testID: string;
@@ -74,61 +70,6 @@ function BlockBar(props: { title: string; openTestID: string; onOpen: () => void
 
 const BLOCK = "group w-full overflow-hidden rounded-[14px] border-[0.5px] border-foreground/[0.12]";
 
-export function LivePage(props: { part: MessageFile }) {
-  const html = signal<string | null>(null);
-  const failed = signal(false);
-  const loaded = signal(false);
-  const content = signal(pageHeights.of(props.part.attachmentId) ?? LIVE_PAGE_HEIGHT.initial);
-  effect(() => {
-    const host = hostConfig();
-    const id = props.part.attachmentId;
-    if (!host) return;
-    let live = true;
-    pageHtml(host, id).then((text) => live && html.set(text), () => live && failed.set(true));
-    cleanup(() => {
-      live = false;
-    });
-  });
-  const height = () => livePageHeight(content());
-  return (
-    <View>
-      <If when={failed()}>
-        <ReplyFile part={props.part} />
-      </If>
-      <If when={!failed()}>
-        <View testID={`live-page-${props.part.attachmentId}`} class={BLOCK} style={{ borderCurve: "continuous" }}>
-          <BlockBar title={props.part.label} openTestID="live-page-open" onOpen={() => void openAttachment(props.part)} />
-          <View class="border-t-[0.5px] border-foreground/[0.08]" style={{ height: height() }}>
-            <If when={html()}>
-              {(text) => (
-                <View class="flex-1" style={{ opacity: loaded() ? 1 : 0 }}>
-                  <PageView
-                    testID="live-page-view"
-                    html={text()}
-                    scrollable={content() > LIVE_PAGE_HEIGHT.max}
-                    onHeight={(measured) => {
-                      void pageHeights.keep(props.part.attachmentId, measured);
-                      content.set(measured);
-                    }}
-                    onLoad={() => loaded.set(true)}
-                  />
-                </View>
-              )}
-            </If>
-            <If when={!loaded()}>
-              <View testID="live-page-loading" class="gap-2.5 p-4" style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
-                <Skeleton width={220} height={14} radius={5} />
-                <Skeleton width={340} height={14} radius={5} />
-                <Skeleton width={280} height={14} radius={5} />
-              </View>
-            </If>
-          </View>
-        </View>
-      </If>
-    </View>
-  );
-}
-
 const DIAGRAM_SERIES = ["slate", "amber", "moss", "rose", "plum", "teal", "gray"] as const;
 
 const diagramColors = () => ({
@@ -177,11 +118,10 @@ const widgetColors = () => ({
   series: DIAGRAM_SERIES.map((name) => projectColorValue(name, colorScheme() === "dark")!),
 });
 
-const widgetHeights = new Map<string, number>();
 const WIDGET_HEIGHT = { initial: 240, max: 1600 };
 
 export function WidgetBlock(props: { widget: { title: string; html: string; closed: boolean }; streaming: boolean }) {
-  const measured = signal<number | null>(widgetHeights.get(props.widget.html) ?? null);
+  const measured = signal<number | null>(widgetHeights.of(props.widget.html) ?? null);
   const loaded = signal(false);
   const page = (opened = false) => widgetDocument(props.widget.html, widgetColors(), colorScheme() === "dark", opened);
   const height = () => Math.min(measured() ?? WIDGET_HEIGHT.initial, WIDGET_HEIGHT.max);
@@ -195,7 +135,7 @@ export function WidgetBlock(props: { widget: { title: string; html: string; clos
             html={page()}
             scrollable={(measured() ?? 0) > WIDGET_HEIGHT.max}
             onHeight={(next) => {
-              widgetHeights.set(props.widget.html, next);
+              void widgetHeights.keep(props.widget.html, next);
               measured.set(next);
             }}
             onLoad={() => loaded.set(true)}

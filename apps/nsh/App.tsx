@@ -105,7 +105,7 @@ import {
   tasksBySection,
   toggleSidebar,
   toggleTrayPopover,
-  pageHeights,
+  widgetHeights,
   pickAndUploadFiles,
 } from "./src/store/app-store";
 
@@ -159,7 +159,7 @@ function Workspace() {
   void loadVoiceVocab();
   void loadNotificationPrefs();
   void loadSavedHosts();
-  void pageHeights.load();
+  void widgetHeights.load();
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();

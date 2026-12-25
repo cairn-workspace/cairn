@@ -19,7 +19,7 @@ import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { approvalCard } from "../lib/approval";
-import { newestLivePage, pagesNotIn } from "../lib/message-attachments";
+import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel } from "../lib/task-standing";
@@ -105,7 +105,7 @@ export function TaskThreadTab(props: { todoId: string }) {
       ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
       : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
   );
-  const taskLivePageId = computed(() => (pagesNotIn(thread().artifacts, taskReplies()).length === 1 ? null : newestLivePage(taskReplies())));
+  const taskDrawnPages = computed(() => drawnPagesOf(taskReplies()));
   const taskRequest = () => (todo()?.spec ?? "").trim();
   const showBeforeLog = () => {
     const t = todo();
@@ -379,7 +379,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                     const isFirstUser = () => item().kind === "user" && idx() === groupedOar().findIndex((entry) => entry.kind === "user");
                     return (
                       <View class="w-full gap-2">
-                        <OarRecordRow item={item()} livePageId={taskLivePageId()} />
+                        <OarRecordRow item={item()} drawnPages={taskDrawnPages()} />
                         <TaskFirstRequestMeta show={isFirstUser} origin={taskOrigin} branch={checkoutBranch} />
                       </View>
                     );
@@ -453,7 +453,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                           />
                         </If>
                         <If when={!isUser() && text().length > 0}>
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} livePageId={taskLivePageId()} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={taskDrawnPages()} />
                         </If>
                       </View>
                     );

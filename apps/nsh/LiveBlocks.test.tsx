@@ -33,19 +33,29 @@ const start = async (messages: unknown[], pages: Record<string, unknown> = {}) =
 
 const PAGE = { status: 200, headers: { "content-type": "text/html" }, body: "<h1>ok</h1>" };
 
-test("the newest page is live in its reply, an older one is a file row, and it opens on the right", async () => {
+test("a page is a card with a picture of it, always the same size, and opens on the right", async () => {
   const app = await start([said("m1", page("old")), said("m2", page("new"))], { "GET *api/attachments/*": PAGE });
-  await app.waitFor("live-page-new");
-  expect(app.shows("live-page-old")).toBe(false);
-  expect(app.shows("reply-file-old")).toBe(true);
-  await app.press("live-page-open");
+  await app.waitFor("page-card-new");
+  expect(app.layout("page-card-new")!.height).toBe(236);
+  await app.waitFor("output-thumbnail-new");
+  expect(app.layout("page-card-new")!.height).toBe(236);
+  expect(app.layout("page-card-old")!.height).toBe(236);
+  await app.press("page-card-new");
   await app.waitFor("sandbox-webview");
 });
 
-test("a page that cannot be loaded falls back to its file row", async () => {
+test("several pages of one reply are file rows", async () => {
+  const app = await start([said("m1", `${page("a")}\n\n${page("b")}`)], { "GET *api/attachments/*": PAGE });
+  await app.waitFor("reply-file-a");
+  expect(app.shows("reply-file-b")).toBe(true);
+  expect(app.shows("page-card-picture")).toBe(false);
+});
+
+test("a page that cannot be loaded keeps the size of its card", async () => {
   const app = await start([said("m1", page("gone"))], { "GET *api/attachments/*": { status: 404, body: "" } });
-  await app.waitFor("reply-file-gone");
-  expect(app.shows("live-page-gone")).toBe(false);
+  await app.waitFor("page-card-gone");
+  expect(app.layout("page-card-gone")!.height).toBe(236);
+  expect(app.shows("output-thumbnail-gone")).toBe(false);
 });
 
 test("a diagram is drawn and opens on the right, one that cannot be drawn shows its source", async () => {

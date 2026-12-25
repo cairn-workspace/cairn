@@ -9,6 +9,7 @@ import iphoneUseIcon from "../../assets/iphone-use.png";
 import mobileMcpIcon from "../../assets/mobile-mcp.svg";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
+import { THUMBNAIL_LIMIT } from "../lib/message-attachments";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import {
   browserToShow,
@@ -258,8 +259,6 @@ function TasksTab() {
     </TopBarScroll>
   );
 }
-
-const THUMBNAIL_LIMIT = 6;
 
 function OutputsTab() {
   const width = signal(0);

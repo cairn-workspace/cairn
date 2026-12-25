@@ -152,12 +152,15 @@ function splitDiagrams(text: string): ({ source: string } | { text: string })[] 
   return pieces;
 }
 
-export function newestLivePage(replies: readonly string[]): string | null {
-  for (const text of [...replies].reverse()) {
-    const pages = splitReply(text).flatMap((part) => (part.kind === "file" && isPageFile(part.ext) ? [part.attachmentId] : []));
-    if (pages.length > 0) return pages.length === 1 ? pages[0]! : null;
-  }
-  return null;
+export const THUMBNAIL_LIMIT = 6;
+
+export function onlyPage(parts: readonly ReplyPart[]): string | null {
+  const pages = parts.flatMap((part) => (part.kind === "file" && isPageFile(part.ext) ? [part.attachmentId] : []));
+  return pages.length === 1 ? pages[0]! : null;
+}
+
+export function drawnPagesOf(replies: readonly string[]): ReadonlySet<string> {
+  return new Set(replies.flatMap((text) => onlyPage(splitReply(text)) ?? []).slice(-THUMBNAIL_LIMIT));
 }
 
 export function pagesNotIn(pages: readonly { fileName: string; attachmentId: string }[], replies: readonly string[]): MessageFile[] {

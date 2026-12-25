@@ -32,7 +32,7 @@ import {
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { mentionsAsText } from "../lib/mentions";
-import { newestLivePage, pagesNotIn } from "../lib/message-attachments";
+import { drawnPagesOf } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
 import { codeCardOf, isCardMessage } from "../lib/code-card";
 import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
@@ -121,7 +121,7 @@ import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind"
 import {
   AssistantReply,
   LiveReply,
-  livePageId,
+  drawnPages,
   replyFindBlocks,
   userFindBlock,
   CoordinatorWork,
@@ -497,7 +497,7 @@ export function ConversationPane() {
   const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
     const said = (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []));
-    livePageId.set(isOarView() && pagesNotIn(artifacts(), taskReplies()).length === 1 ? null : newestLivePage(said));
+    drawnPages.set(drawnPagesOf(isOarView() ? taskReplies() : said));
   });
   const taskAccount = computed(() =>
     resolveTaskAccountState({
