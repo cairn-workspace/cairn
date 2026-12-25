@@ -38,7 +38,7 @@ Invariants for `apps/server` (SQLite + Drizzle control plane). Update this file 
 
 ## Coordinator machine names
 
-- Every machine name the Coordinator model reads (`list_machines`, the routing prompt section, `list_tasks`, `inspect_task`, `dispatch_task`) comes from `coordinatorMachineNames` (`services/machines/machine-display.ts`, built on `cleanMachineDisplayName` in `@cairn/shared/machine-display-name`): owner alias, macOS computer name, `Windows 11`, or the Linux distro and version, never a raw hostname. Internal runners (`isInternalRunner`: `verify-mac-*` or tagged `internal`) are absent from all of them, `list_machines` carries no `hostname`, and a `dispatch_task` that names no machine returns no `machineName` (`coordinator-machine-names.test.ts`).
+- Every machine name the Coordinator model reads (`list_machines`, the routing prompt section, `list_tasks`, `inspect_task`, `dispatch_task`) comes from `coordinatorMachineNames` (`apps/server/src/services/machines/machine-display.ts`, built on `cleanMachineDisplayName` in `@cairn/shared/machine-display-name`): owner alias, macOS computer name, `Windows 11`, or the Linux distro and version, never a raw hostname. Internal runners (`isInternalRunner`: `verify-mac-*` or tagged `internal`) are absent from all of them, `list_machines` carries no `hostname`, and a `dispatch_task` that names no machine returns no `machineName` (`coordinator-machine-names.test.ts`).
 
 ## Channels, questions, schedules, credentials, and usage
 
