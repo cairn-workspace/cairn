@@ -14,6 +14,7 @@ import {
   type TailnetPeerInfo,
 } from "../api/cairn-client";
 import type { CairnMachine } from "../api/types";
+import { MachinesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { machineSubtitleLine } from "../lib/machine-subtitle";
@@ -385,21 +386,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
-        <If when={!list().length}>
-          <SettingsGroup>
-            <View class="py-8 items-center gap-2.5">
-              <Icon name="monitor" size={20} tone="muted" />
-              <Text class="text-[13px] font-medium text-foreground">暂无设备</Text>
-              <Text class="text-[12px] text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
-              <MacButton
-                testID="machines-empty-add-btn"
-                label="添加设备…"
-                variant="primary"
-                onPress={() => addOpen.set(true)}
-              />
-            </View>
-          </SettingsGroup>
-        </If>
+        <MachinesEmptyOrLoading state={machineCollectionState(list().length)} onAdd={() => addOpen.set(true)} />
 
         <If when={list().length > 0}>
           <SettingsGroup title="已连接的设备" note={onlineNote(list())}>

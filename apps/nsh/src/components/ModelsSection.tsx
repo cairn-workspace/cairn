@@ -2,6 +2,7 @@ import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
+import { bootstrapPending, ModelsLoadingRows } from "./AsyncCollection";
 import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
@@ -719,23 +720,17 @@ export function ModelsSection() {
           class="flex-row overflow-hidden rounded-[16px] bg-card"
           style={{ height: 460, borderCurve: "continuous" }}
         >
-          <If when={sources().length === 0}>
+          <If when={sources().length === 0 && bootstrapPending()}><ModelsLoadingRows /></If>
+          <If when={sources().length === 0 && !bootstrapPending()}>
             <View testID="models-empty-sources" class="flex-1 items-center justify-center px-8 py-10">
               <If when={!filter()}>
                 <View class="w-full max-w-[340px] items-center gap-3">
-                  <View
-                    class="h-11 w-11 items-center justify-center rounded-[12px] border border-foreground/[0.10] bg-foreground/[0.045]"
-                    style={{ borderCurve: "continuous" }}
-                  >
+                  <View class="h-11 w-11 items-center justify-center rounded-[12px] border border-foreground/[0.10] bg-foreground/[0.045]" style={{ borderCurve: "continuous" }}>
                     <Icon name="layers" size={20} tone="muted" />
                   </View>
                   <View class="items-center gap-1">
-                    <Text class="text-center text-[14px] font-medium text-foreground">
-                      还没有接入模型服务商
-                    </Text>
-                    <Text class="text-center text-[12.5px] leading-[18px] text-muted-foreground">
-                      接入订阅账号、API Key 或本地模型后即可开始对话
-                    </Text>
+                    <Text class="text-center text-[14px] font-medium text-foreground">还没有接入模型服务商</Text>
+                    <Text class="text-center text-[12.5px] leading-[18px] text-muted-foreground">接入订阅账号、API Key 或本地模型后即可开始对话</Text>
                   </View>
                   <Button
                     testID="provider-add"

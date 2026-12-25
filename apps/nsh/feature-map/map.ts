@@ -282,7 +282,7 @@ export const FEATURES: readonly Feature[] = [
     id: "project-icon", title: "项目图标与颜色", after: "project-page", window: "settings", enter: [{ press: "project-icon-btn" }], shows: "project-icon-popover",
     use: "Search an icon and pick one of the seven colours.", code: ["src/components/ProjectIconPicker.tsx", "src/lib/project-colors.ts"],
   },
-  settings("models", "模型与账号", "models-split-card", "Default model, accounts by vendor with their limits, model services, favourites.", ["src/components/ModelsSection.tsx", "src/components/AccountParts.tsx"]),
+  settings("models", "模型与账号", "models-split-card", "Default model, accounts by vendor with their limits, model services, favourites.", ["src/components/ModelsSection.tsx", "src/components/AccountParts.tsx", "src/components/AsyncCollection.tsx"]),
   {
     id: "add-provider", title: "添加模型来源", after: "settings-models", window: "settings", enter: [{ press: "provider-add" }], shows: "provider-sheet",
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],
