@@ -65,8 +65,11 @@ export function createCachedAccountProber(options: {
   let refreshDueAt = Number.POSITIVE_INFINITY;
   let changes = 0;
   let cachedAtChange = -1;
-  const unchangedSinceCached = () =>
-    cachedAtChange === changes ? cachedAccounts : options.cachedSnapshot?.();
+  const unchangedSinceCached = (): MachineCapabilities['accounts'] | undefined => {
+    if (cachedAtChange === changes) return cachedAccounts;
+    const partial = options.cachedSnapshot?.();
+    return partial !== undefined && Object.keys(partial).length > 0 ? partial : undefined;
+  };
 
   return {
     markDirty() {
