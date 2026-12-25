@@ -302,26 +302,27 @@ describe('MCP vocabulary (02 §7.2, r3 §6 matrix 1:1)', () => {
   });
 });
 
-describe('worker memory tools (02 §4.4/r5 §6: worker-step remoteTools memory trio)', () => {
-  it('the trio = MEMORY_TOOLS family, shapes pass remoteToolDefSchema', () => {
+describe('worker memory tools (unified memory_search + memory_write SSOT)', () => {
+  it('matches MEMORY_TOOLS family and passes remoteToolDefSchema', () => {
     expect(WORKER_MEMORY_REMOTE_TOOLS.map((t) => t.name)).toEqual([...MEMORY_TOOLS]);
+    expect([...MEMORY_TOOLS]).toEqual(['memory_search', 'memory_write']);
     for (const def of WORKER_MEMORY_REMOTE_TOOLS) {
       expect(remoteToolDefSchema.safeParse(def).success).toBe(true);
+      expect(def.replaySafe).toBe(true);
     }
-    expect(WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === 'memories')?.replaySafe).toBe(true);
-    for (const name of ['save_memory', 'update_memory', 'delete_memory']) {
-      expect(WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe).toBe(true);
-    }
-    const save = WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === 'save_memory');
-    expect(save).toBeDefined();
-    const props = (save as { parameters: { properties: Record<string, unknown> } }).parameters
+    const write = WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === 'memory_write');
+    expect(write).toBeDefined();
+    const props = (write as { parameters: { properties: Record<string, unknown> } }).parameters
       .properties;
     expect(Object.keys(props).sort()).toEqual([
+      'action',
+      'baseVersion',
       'content',
-      'correction',
-      'file',
-      'repeats',
-      'scope',
+      'newText',
+      'oldText',
+      'path',
+      'projectId',
+      'title',
     ]);
   });
 });

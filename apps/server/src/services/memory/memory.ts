@@ -6,6 +6,7 @@ import {
   MEMORY_INDEX_TITLE,
   type MemoryLayer,
   memoryRecordSchema,
+  TOOL_NAMES,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -112,7 +113,7 @@ export function boundMemoryIndex(content: string): { content: string; omitted: n
   return {
     content:
       omitted > 0
-        ? `${loaded}\n（MEMORY.md 后面还有 ${omitted} 行没有加载；Coordinator 在正常回合里用 memories 分页读全文，用 update_memory 合并或移出细节、删掉过时条目；过时的记忆文件用 delete_memory 删除，不为此另开后台回合）`
+        ? `${loaded}\n（MEMORY.md 后面还有 ${omitted} 行没有加载；Coordinator 在正常回合里用 ${TOOL_NAMES.memorySearch} 分页读全文，用 ${TOOL_NAMES.memoryWrite} 合并、移出细节或删除过时条目与记忆文件，不为此另开后台回合）`
         : loaded,
     omitted,
   };
