@@ -1,5 +1,4 @@
 import type { CairnMemory } from "../api/types";
-import { loadMemories, memories, removeMemory } from "../store/app-store";
 import type { WorkStep } from "./work-trace";
 
 export interface RememberedMemoryMeta {
@@ -92,12 +91,3 @@ export function resolveRememberedMemoryId(
   return null;
 }
 
-export async function undoRememberedMemory(meta: RememberedMemoryMeta): Promise<boolean> {
-  let targetId = resolveRememberedMemoryId(meta, memories());
-  if (!targetId) {
-    await loadMemories();
-    targetId = resolveRememberedMemoryId(meta, memories());
-  }
-  if (!targetId) return false;
-  return removeMemory(targetId);
-}

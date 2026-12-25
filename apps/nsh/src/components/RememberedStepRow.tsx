@@ -1,15 +1,26 @@
 import { signal, Text, View } from "nsh";
 import { Button, Collapsible } from "nsh/base";
 import {
+  type RememberedMemoryMeta,
   rememberedMetaOf,
-  undoRememberedMemory,
+  resolveRememberedMemoryId,
 } from "../lib/remembered-memory";
 import { TRACE_TEXT, toolTitle } from "../lib/trace-text";
 import type { WorkStep } from "../lib/work-trace";
-import { traceLocale } from "../store/app-store";
+import { loadMemories, memories, removeMemory, traceLocale } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { TYPE } from "../ui/typography-tokens";
+
+async function undoRememberedMemory(meta: RememberedMemoryMeta): Promise<boolean> {
+  let targetId = resolveRememberedMemoryId(meta, memories());
+  if (!targetId) {
+    await loadMemories();
+    targetId = resolveRememberedMemoryId(meta, memories());
+  }
+  if (!targetId) return false;
+  return removeMemory(targetId);
+}
 
 export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
   const open = signal(false);
