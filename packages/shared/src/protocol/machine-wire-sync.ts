@@ -146,6 +146,17 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/watch-url',
+    reason: '[design] OAR runner host-tool watch_url webhook inbox creation for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/unwatch-url',
+    reason:
+      '[design] OAR runner host-tool unwatch_url webhook inbox cancellation for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/attachments/read',
     reason: '[design] OAR runner host-tool attachment read for its owned session',
   },

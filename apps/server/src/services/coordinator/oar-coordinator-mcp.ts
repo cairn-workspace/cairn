@@ -105,6 +105,8 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.automations,
   TOOL_NAMES.sendLater,
   TOOL_NAMES.subscribePr,
+  TOOL_NAMES.watchUrl,
+  TOOL_NAMES.unwatchUrl,
   TOOL_NAMES.attachment,
 ] as const;
 

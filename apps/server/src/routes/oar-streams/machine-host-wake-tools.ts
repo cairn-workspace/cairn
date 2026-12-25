@@ -1,4 +1,4 @@
-import { MACHINE_API_ROUTES } from '@cairn/shared';
+import { automationFilterSchema, MACHINE_API_ROUTES } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -7,11 +7,15 @@ import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
 import {
+  cancelWatchUrl,
+  createWatchUrl,
   scheduleSendLater,
   subscribeToPrMerge,
+  WATCH_URL_MAX_TIMEOUT_SECONDS,
+  WATCH_URL_MIN_TIMEOUT_SECONDS,
   WORKER_SEND_LATER_PREFIX,
 } from '../../services/schedules/wake-tools.js';
-import { jsonBody } from '../helpers.js';
+import { jsonBody, requestOrigin } from '../helpers.js';
 import { oarHostToolSessionBindingShape } from './schemas.js';
 import { hostToolWorkerSession, machineRow } from './shared.js';
 
@@ -29,6 +33,25 @@ const oarHostToolSubscribePrBodySchema = z.object({
   prNumber: z.number().int().positive(),
   repo: z.string().trim().min(1).max(256).optional(),
   note: z.string().trim().min(1).max(16_000).optional(),
+});
+
+const oarHostToolWatchUrlBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+  requestId: z.string().min(1).max(256).optional(),
+  note: z.string().trim().min(1).max(16_000).optional(),
+  timeoutSeconds: z
+    .number()
+    .finite()
+    .min(WATCH_URL_MIN_TIMEOUT_SECONDS)
+    .max(WATCH_URL_MAX_TIMEOUT_SECONDS)
+    .optional(),
+  filter: automationFilterSchema.optional(),
+});
+
+const oarHostToolUnwatchUrlBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+  requestId: z.string().min(1).max(256).optional(),
+  watchId: z.string().trim().min(1).max(256),
 });
 
 function requireLinkedTodo(
@@ -88,5 +111,42 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
       },
     );
     return c.json(record);
+  });
+
+  app.post(MACHINE_API_ROUTES.oarWatchUrl, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolWatchUrlBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const targetTodo = requireLinkedTodo(ctx, runner.teamId, bound.id);
+    const record = createWatchUrl(
+      { db: ctx.db, hub: ctx.hub },
+      {
+        teamId: runner.teamId,
+        createdBy: `worker:${bound.id}`,
+        todoId: targetTodo.id,
+        projectId: targetTodo.projectId,
+        origin: requestOrigin(c),
+        ...(body.note !== undefined ? { note: body.note } : {}),
+        ...(body.timeoutSeconds !== undefined ? { timeoutSeconds: body.timeoutSeconds } : {}),
+        ...(body.filter !== undefined ? { filter: body.filter } : {}),
+      },
+    );
+    return c.json(record);
+  });
+
+  app.post(MACHINE_API_ROUTES.oarUnwatchUrl, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolUnwatchUrlBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const targetTodo = requireLinkedTodo(ctx, runner.teamId, bound.id);
+    const result = cancelWatchUrl(
+      { db: ctx.db, hub: ctx.hub, user: ctx.user },
+      {
+        teamId: runner.teamId,
+        watchId: body.watchId,
+        todoId: targetTodo.id,
+      },
+    );
+    return c.json(result);
   });
 }
