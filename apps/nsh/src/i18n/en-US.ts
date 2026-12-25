@@ -15,4 +15,9 @@ export const enUS: Record<I18nKey, string> = {
   ...enUSApps,
   ...enUSProjects,
   ...enUSConversation,
+  "addProvider.loadingMachines": "Checking this device and signed-in accounts…",
+  "addProvider.loadingMachinesHint": "Signed-in accounts appear automatically once the local engine starts",
+  "addProvider.startLocalRunner": "Start Local Runner",
+  "addProvider.startLocalService": "Start This Mac",
+  "addProvider.openDevices": "Manage Devices",
 };
