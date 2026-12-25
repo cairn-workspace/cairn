@@ -37,15 +37,18 @@ export function nshChannelReleaseTag(channel = DEFAULT_NSH_CHANNEL) {
 
 export function extractReleasePublishedSha(release) {
   if (release === null || release === undefined || typeof release !== 'object') return null;
+  const body = typeof release.body === 'string' ? release.body : '';
+  const match = /(?:\bcommit\s+|\/commits\/)([0-9a-f]{40})\b/i.exec(body);
+  if (match) {
+    return match[1].toLowerCase();
+  }
   if (
     typeof release.target_commitish === 'string' &&
     /^[0-9a-f]{40}$/i.test(release.target_commitish)
   ) {
     return release.target_commitish.toLowerCase();
   }
-  const body = typeof release.body === 'string' ? release.body : '';
-  const match = /(?:\bcommit\s+|\/commits\/)([0-9a-f]{40})\b/i.exec(body);
-  return match ? match[1].toLowerCase() : null;
+  return null;
 }
 
 export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
