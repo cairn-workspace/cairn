@@ -94,6 +94,7 @@ const architectureGroupSections = [
       ['13. Failure modes (FMEA)', '13. 故障模式与恢复 (FMEA)', 'docs/architecture/13-failure-modes-and-fmea'],
       ['14. Events and state catalog', '14. 领域事件与状态目录', 'docs/architecture/14-domain-events-and-state-catalog'],
       ['15. Contributor guide', '15. 贡献者与工程指南', 'docs/architecture/15-contributor-engineering-guide'],
+      ['16. Agent settings control plane', '16. Agent 设置控制面', 'docs/architecture/16-agent-settings-control-plane'],
     ],
   },
   {
