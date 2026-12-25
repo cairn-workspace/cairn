@@ -19,14 +19,11 @@ import type {
   MobileStreamHandle,
 } from './mobile-adapters.js';
 
-export {
-  createIphoneUseAdapter,
-  createMobileMcpSimctlAdapter,
-  createScrcpyAdbAdapter,
-  type MobileDeviceAdapter,
-  type MobileInputResult,
-  type MobileRawFrame,
-  type MobileStreamHandle,
+export type {
+  MobileDeviceAdapter,
+  MobileInputResult,
+  MobileRawFrame,
+  MobileStreamHandle,
 } from './mobile-adapters.js';
 
 export class MobileControlConflictError extends Error {

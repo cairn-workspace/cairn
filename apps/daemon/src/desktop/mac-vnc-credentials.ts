@@ -23,12 +23,6 @@ export const MAC_UNLOCK_KEYCHAIN_SERVICE = 'cairn.desktop.macos-unlock';
 export const MAC_UNLOCK_KEYCHAIN_ACCOUNT = 'cairn-macos-unlock';
 export const DEFAULT_MAC_UNLOCK_CACHE_TTL_MS = 60_000;
 
-export {
-  isKeychainItemNotFoundError,
-  runSecurityProcess,
-  SecurityCommandError,
-} from './mac-vnc-security-process.js';
-
 export interface LocalVncCredentialOptions {
   readonly cairnHome?: string;
   readonly env?: NodeJS.ProcessEnv;

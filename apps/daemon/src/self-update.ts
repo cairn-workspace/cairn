@@ -54,15 +54,10 @@ export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
 export {
   CAIRN_RUNNER_PID_ENV,
-  collectAncestorPids,
   type DeferredSwapRequest,
-  defaultParentPidLookup,
-  deferredSwapMarkerPath,
-  detectSelfUpgradeEscape,
   type EscapeCheckOptions,
   type ProcessParentLookup,
   type RunnerEscapeCheck,
-  writeDeferredSwapRequest,
 } from './self-update/escape-guard.js';
 export {
   type CreateRunnerSelfUpdaterOptions,

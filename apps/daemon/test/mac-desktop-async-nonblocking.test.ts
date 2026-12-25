@@ -18,12 +18,14 @@ import {
   createMacUnlockPresenceCache,
   DEFAULT_MAC_UNLOCK_CACHE_TTL_MS,
   hasMacUnlockCredentials,
-  isKeychainItemNotFoundError,
   loadMacUnlockCredentials,
-  runSecurityProcess,
-  SecurityCommandError,
   saveMacUnlockCredentials,
 } from '../src/desktop/mac-vnc-credentials.js';
+import {
+  isKeychainItemNotFoundError,
+  runSecurityProcess,
+  SecurityCommandError,
+} from '../src/desktop/mac-vnc-security-process.js';
 import { connectMacVncStream } from '../src/desktop/mac-vnc-stream.js';
 
 const tempDirs: string[] = [];

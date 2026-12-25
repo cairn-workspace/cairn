@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   createIphoneUseAdapter,
-  createMobileBridge,
   createMobileMcpSimctlAdapter,
   createScrcpyAdbAdapter,
-  MobileControlConflictError,
-} from '../src/mobile/mobile-bridge.js';
+} from '../src/mobile/mobile-adapters.js';
+import { createMobileBridge, MobileControlConflictError } from '../src/mobile/mobile-bridge.js';
 
 describe('daemon mobile live stream and control bridge', () => {
   it('manages session lifecycle, frame push, single-holder lock, and disconnect cleanup', async () => {
