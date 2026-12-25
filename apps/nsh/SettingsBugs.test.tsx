@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
+import { applyAppearance } from "./src/store/app-store";
 
 const BASE_BOOTSTRAP = {
   teamId: "team-demo",
