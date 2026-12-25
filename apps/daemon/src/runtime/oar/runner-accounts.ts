@@ -217,8 +217,12 @@ export class RunnerAccountsManager {
     }
     const envOptions = this.accountEnvOptions();
     ensureDir0700(accountDirFor(this.home, vendor, accountId));
-    if (vendor === 'antigravity') createAntigravityOwnStore(this.home, accountId, envOptions);
-    accountEnvFor(this.home, vendor, accountId, envOptions);
+    if (vendor === 'antigravity') {
+      createAntigravityOwnStore(this.home, accountId, envOptions);
+      accountProbeEnvFor(this.home, vendor, accountId, envOptions);
+    } else {
+      accountEnvFor(this.home, vendor, accountId, envOptions);
+    }
     const meta: StoredAccountMeta = {
       id: accountId,
       label: label?.trim() || accountId,

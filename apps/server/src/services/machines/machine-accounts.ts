@@ -191,6 +191,28 @@ export async function setMachineVendorActiveAccount(
     return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
   }
   const target = requireActiveMachine(ctx, input.teamId, input.machineId);
+  const storedAccount = parseStoredCapabilities(target.capabilities)?.accounts?.[
+    input.vendor
+  ]?.accounts.find((a) => a.id === input.accountId);
+  if (storedAccount !== undefined) {
+    const name = storedAccount.label || input.accountId;
+    if (storedAccount.paused) {
+      throw new HttpError(409, `Cannot switch to ${name}: account is paused. Resume it first.`);
+    }
+    if (
+      storedAccount.state === 'signed-out' ||
+      storedAccount.state === 'expired' ||
+      storedAccount.state === 'unknown'
+    ) {
+      const detail =
+        storedAccount.state === 'signed-out'
+          ? 'account is signed out. Sign in again first.'
+          : storedAccount.state === 'expired'
+            ? 'account session expired. Sign in again first.'
+            : 'account is not verified yet. Sign in or verify it first.';
+      throw new HttpError(409, `Cannot switch to ${name}: ${detail}`);
+    }
+  }
   noteManualAccountSelection(input.teamId, target.id, input.vendor);
   const row = await changeAccountsOnRunner(ctx, target, {
     type: 'machine.account.set_active',

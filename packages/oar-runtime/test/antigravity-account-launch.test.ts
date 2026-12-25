@@ -1,8 +1,22 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { accountDirFor, accountEnvFor } from '../src/account-env.js';
+import {
+  accountDirFor,
+  accountEnvFor,
+  accountProbeEnvFor,
+  createAntigravityOwnStore,
+} from '../src/account-env.js';
 import { resolveOarHarnessRuntime } from '../src/harness-registry.js';
 
 const dirs: string[] = [];
@@ -49,5 +63,26 @@ describe('the agy process of an Antigravity account reads that account credentia
     expect(argsB).toContain(join(home, 'accounts', 'antigravity', 'acct-b', '.gemini'));
     expect(argsB).toContain('force=1');
     expect(argsB).not.toContain(join(home, 'accounts', 'antigravity', 'acct-a', '.gemini'));
+  });
+
+  test('login/probe setup does not symlink host conversations, while session accountEnvFor links them (#7138)', () => {
+    const hostHome = scratch();
+    const hostConversations = join(hostHome, '.gemini', 'antigravity-cli', 'conversations');
+    mkdirSync(hostConversations, { recursive: true });
+    writeFileSync(join(hostConversations, 'huge-history.pb'), 'payload');
+    const runnerHome = join(hostHome, '.cairn');
+
+    createAntigravityOwnStore(runnerHome, 'acct_fresh', { hostHome });
+    const probeEnv = accountProbeEnvFor(runnerHome, 'antigravity', 'acct_fresh', { hostHome });
+    const storeConversations = join(
+      probeEnv.GEMINI_HOME as string,
+      'antigravity-cli',
+      'conversations',
+    );
+    expect(existsSync(storeConversations)).toBe(false);
+
+    accountEnvFor(runnerHome, 'antigravity', 'acct_fresh', { hostHome });
+    expect(lstatSync(storeConversations).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(storeConversations, 'huge-history.pb'), 'utf8')).toBe('payload');
   });
 });

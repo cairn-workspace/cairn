@@ -2,8 +2,10 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
+  rmdirSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -403,12 +405,22 @@ function syncAntigravityStoreSurface(
   store: string,
   effectiveHostHome: string,
   withinHostHome: boolean,
+  linkConversations: boolean,
 ): void {
   ensureDir0700(join(store, 'antigravity-cli'));
-  const conversationsTarget = withinHostHome
-    ? join(effectiveHostHome, '.gemini', 'antigravity-cli', 'conversations')
-    : join(home, 'accounts', 'antigravity', '_shared', 'conversations');
-  linkSharedHistorySubdir(conversationsTarget, join(store, 'antigravity-cli', 'conversations'));
+  if (linkConversations) {
+    const conversationsLink = join(store, 'antigravity-cli', 'conversations');
+    try {
+      const st = lstatSync(conversationsLink);
+      if (st.isDirectory() && !st.isSymbolicLink() && readdirSync(conversationsLink).length === 0) {
+        rmdirSync(conversationsLink);
+      }
+    } catch {}
+    const conversationsTarget = withinHostHome
+      ? join(effectiveHostHome, '.gemini', 'antigravity-cli', 'conversations')
+      : join(home, 'accounts', 'antigravity', '_shared', 'conversations');
+    linkSharedHistorySubdir(conversationsTarget, conversationsLink);
+  }
 
   if (!withinHostHome) return;
 
@@ -447,6 +459,7 @@ export function ensureAccountInheritedSurfaceLinks(
   vendor: OarRunnerAccountVendor,
   accountId: string,
   options?: AccountEnvOptions,
+  linkAntigravityConversations = true,
 ): void {
   const dir = accountDirFor(home, vendor, accountId);
   ensureDir0700(dir);
@@ -489,7 +502,13 @@ export function ensureAccountInheritedSurfaceLinks(
     case 'antigravity': {
       const store = antigravityOwnStoreDir(dir);
       if (existsSync(store)) {
-        syncAntigravityStoreSurface(home, store, effectiveHostHome, withinHostHome);
+        syncAntigravityStoreSurface(
+          home,
+          store,
+          effectiveHostHome,
+          withinHostHome,
+          linkAntigravityConversations,
+        );
       }
       return;
     }
@@ -544,29 +563,24 @@ export function createAntigravityOwnStore(
   const store = antigravityOwnStoreDir(accountDirFor(home, 'antigravity', accountId));
   ensureDir0700(store);
   const { effectiveHostHome, withinHostHome } = resolveHostContext(home, options);
-  syncAntigravityStoreSurface(home, store, effectiveHostHome, withinHostHome);
+  syncAntigravityStoreSurface(home, store, effectiveHostHome, withinHostHome, false);
 }
 
-export function accountProbeEnvFor(
+function resolveAccountEnv(
   home: string,
   vendor: OarRunnerAccountVendor,
   accountId: string,
-  options?: AccountEnvOptions,
-): Record<string, string> {
-  const env = accountEnvFor(home, vendor, accountId, options);
-  return vendor === 'antigravity' && env.GEMINI_HOME !== undefined
-    ? { ...env, HOME: dirname(env.GEMINI_HOME) }
-    : env;
-}
-
-export function accountEnvFor(
-  home: string,
-  vendor: OarRunnerAccountVendor,
-  accountId: string,
-  options?: AccountEnvOptions,
+  options: AccountEnvOptions | undefined,
+  linkAntigravityConversations: boolean,
 ): Record<string, string> {
   const dir = accountDirFor(home, vendor, accountId);
-  ensureAccountInheritedSurfaceLinks(home, vendor, accountId, options);
+  ensureAccountInheritedSurfaceLinks(
+    home,
+    vendor,
+    accountId,
+    options,
+    linkAntigravityConversations,
+  );
   switch (vendor) {
     case 'claude':
       stripClaudeAccountMcp(dir);
@@ -589,11 +603,28 @@ export function accountEnvFor(
       const stateDir = join(dir, 'state');
       const configDir = join(dir, 'config');
       if (vendor === 'opencode') stripOpenCodeAccountMcp(join(configDir, 'opencode'));
-      return {
-        XDG_DATA_HOME: dataDir,
-        XDG_STATE_HOME: stateDir,
-        XDG_CONFIG_HOME: configDir,
-      };
+      return { XDG_DATA_HOME: dataDir, XDG_STATE_HOME: stateDir, XDG_CONFIG_HOME: configDir };
     }
   }
+}
+
+export function accountProbeEnvFor(
+  home: string,
+  vendor: OarRunnerAccountVendor,
+  accountId: string,
+  options?: AccountEnvOptions,
+): Record<string, string> {
+  const env = resolveAccountEnv(home, vendor, accountId, options, false);
+  return vendor === 'antigravity' && env.GEMINI_HOME !== undefined
+    ? { ...env, HOME: dirname(env.GEMINI_HOME) }
+    : env;
+}
+
+export function accountEnvFor(
+  home: string,
+  vendor: OarRunnerAccountVendor,
+  accountId: string,
+  options?: AccountEnvOptions,
+): Record<string, string> {
+  return resolveAccountEnv(home, vendor, accountId, options, true);
 }

@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AvailableInstallation, LoginResult } from '@botiverse/oar';
 import {
   type AccountEnvOptions,
@@ -27,6 +29,33 @@ import type {
 
 export function cliMustOpenItsOwnBrowser(result: LoginResult): boolean {
   return result.kind === 'unsupported' && result.reason === 'browser_suppression_unavailable';
+}
+
+function readAntigravityVerificationFailure(geminiHome: string | undefined): string | null {
+  if (!geminiHome) return null;
+  const logPath = join(geminiHome, 'antigravity-cli', 'cli.log');
+  if (!existsSync(logPath)) return null;
+  let raw: string;
+  try {
+    raw = readFileSync(logPath, 'utf8');
+  } catch {
+    return null;
+  }
+  const tail = raw.length > 65_536 ? raw.slice(-65_536) : raw;
+  if (
+    !/PERMISSION_DENIED[\s\S]{0,120}(?:code\s*403|403)[\s\S]{0,120}Verify your account to continue|Verify your account to continue/i.test(
+      tail,
+    )
+  ) {
+    return null;
+  }
+  const urlMatch =
+    tail.match(/validation_url["']?\s*[:=]\s*["']?(https?:\/\/[^\s"'<>)]+)/i) ??
+    tail.match(/(https:\/\/support\.google\.com\/accounts[^\s"'<>)]*)/i);
+  const validationUrl = urlMatch?.[1];
+  return validationUrl
+    ? `Google requires account verification before Antigravity can be used. Verify your account at ${validationUrl} and sign in again.`
+    : 'Google requires account verification before Antigravity can be used. Verify your account and sign in again.';
 }
 
 export interface LoginFlowContext {
@@ -302,9 +331,39 @@ export async function startRunnerLogin(
     const result: LoginResult = cliMustOpenItsOwnBrowser(quiet) ? await signIn(true) : quiet;
     if (result.kind === 'logged_in') {
       ctx.resetAccountProbeCache(vendor, targetAccountId);
+      let probedIdentity: string | undefined;
+      if (isFresh && vendor === 'antigravity') {
+        const probed = await ctx.probeHostLogin(vendor, inst, {
+          env: loginEnv,
+          scopeKey: `account:${targetAccountId}`,
+        });
+        probedIdentity = probed.identity?.trim() || undefined;
+        const verifyError = readAntigravityVerificationFailure(loginEnv.GEMINI_HOME);
+        if (verifyError !== null) {
+          cleanupFreshDir();
+          await emit({ loginId, vendor, state: 'failed', error: verifyError });
+          return;
+        }
+        if (
+          !probed.loggedIn &&
+          probed.reason !== undefined &&
+          !result.account?.email?.trim() &&
+          probedIdentity === undefined
+        ) {
+          cleanupFreshDir();
+          await emit({
+            loginId,
+            vendor,
+            state: 'failed',
+            error: `Antigravity sign-in could not be verified (${probed.reason}). Verify your Google account and try again.`,
+          });
+          return;
+        }
+      }
       const resolvedLabel =
         label?.trim() ||
         result.account?.email?.trim() ||
+        probedIdentity ||
         (accountVendorSignsInOncePerRunner(vendor) ? ACCOUNT_VENDOR_NAMES[vendor] : undefined);
       const twinId = isFresh
         ? await ctx.signedInTwinOf(vendor, targetAccountId, result, inst)
