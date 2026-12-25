@@ -13,6 +13,7 @@ import { nowMs } from '../../../lib/ids.js';
 import {
   COORDINATOR_HELPER_BOUNDARY_NOTE,
   COORDINATOR_PROTOCOL_PROMPT,
+  MARKED_SENTENCE_PROMPT,
   SUGGESTED_REPLIES_PROMPT,
 } from '../../../prompts/coordinator.js';
 import { compactionStateBlock } from '../../conversations/compaction-state.js';
@@ -425,7 +426,7 @@ export function defaultAppendSystemPromptLoader(
       sections.push(machinesSection);
     }
     sections.push(REPLY_UI_VS_HTML_PROMPT);
-    sections.push(SUGGESTED_REPLIES_PROMPT);
+    sections.push(MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
     if (voiceOverlay !== null) {
       sections.push(voiceOverlay);
     }
