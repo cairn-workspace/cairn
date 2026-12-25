@@ -62,7 +62,7 @@ function seedCodexMachine(s: TestServer, machineId: string) {
         accounts: {
           codex: {
             activeAccountId: 'acct-codex-1',
-            accounts: [{ id: 'acct-codex-1', label: 'Codex', state: 'signed-in' }],
+            accounts: [{ id: 'acct-codex-1', label: 'Codex', state: 'signed-in', paused: false }],
           },
         },
       },
