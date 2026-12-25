@@ -1,0 +1,84 @@
+x-cairn-common: &cairn-common
+  image: ${CAIRN_IMAGE:-cairn:local}
+  build:
+    context: ../..
+    dockerfile: infra/docker/Dockerfile
+  restart: unless-stopped
+  stop_grace_period: 30s
+  volumes:
+    - cairn-data:/data
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:8787/app').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+      ]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 20s
+
+x-cairn-env-base: &cairn-env-base
+  CAIRN_REQUIRE_TOKEN: "1"
+  CAIRN_TOKEN: ${CAIRN_TOKEN:?Set CAIRN_TOKEN in .env.nat}
+  CAIRN_PASSWORD: ${CAIRN_PASSWORD:-}
+  CAIRN_VAPID_SUBJECT: ${CAIRN_VAPID_SUBJECT:-https://cairne.org}
+  CAIRN_LITESTREAM_BUCKET: ${CAIRN_LITESTREAM_BUCKET:-}
+  CAIRN_LITESTREAM_ENDPOINT: ${CAIRN_LITESTREAM_ENDPOINT:-}
+  CAIRN_LITESTREAM_PATH: ${CAIRN_LITESTREAM_PATH:-}
+  CAIRN_LITESTREAM_REGION: ${CAIRN_LITESTREAM_REGION:-}
+  LITESTREAM_ACCESS_KEY_ID: ${LITESTREAM_ACCESS_KEY_ID:-}
+  LITESTREAM_SECRET_ACCESS_KEY: ${LITESTREAM_SECRET_ACCESS_KEY:-}
+  CAIRN_CLERK_PUBLISHABLE_KEY: ${CAIRN_CLERK_PUBLISHABLE_KEY:-}
+  CAIRN_CLERK_ISSUER: ${CAIRN_CLERK_ISSUER:-}
+  CAIRN_CLERK_JWKS_URL: ${CAIRN_CLERK_JWKS_URL:-}
+  CAIRN_CLERK_OWNER_SUBS: ${CAIRN_CLERK_OWNER_SUBS:-}
+  CAIRN_CLERK_OWNER_EMAILS: ${CAIRN_CLERK_OWNER_EMAILS:-}
+  CAIRN_CLERK_AUTHORIZED_PARTIES: ${CAIRN_CLERK_AUTHORIZED_PARTIES:-}
+
+services:
+  cairn:
+    <<: *cairn-common
+    profiles: ["https-cf"]
+    expose:
+      - "8787"
+    environment:
+      <<: *cairn-env-base
+      CAIRN_WEB_ORIGIN: https://${CAIRN_DOMAIN:-}:${CAIRN_NAT_PORT:?Set CAIRN_NAT_PORT in .env.nat}
+
+  caddy-cf:
+    profiles: ["https-cf"]
+    image: ${CAIRN_CADDY_CF_IMAGE:-cairn-caddy-cf:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy-cf
+    restart: unless-stopped
+    depends_on:
+      cairn:
+        condition: service_healthy
+    ports:
+      - "${CAIRN_NAT_PORT:?Set CAIRN_NAT_PORT in .env.nat}:${CAIRN_NAT_PORT:?Set CAIRN_NAT_PORT in .env.nat}"
+    environment:
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+      CAIRN_DOMAIN: ${CAIRN_DOMAIN:-}
+      CAIRN_NAT_PORT: ${CAIRN_NAT_PORT:?Set CAIRN_NAT_PORT in .env.nat}
+    volumes:
+      - ./Caddyfile.nat:/etc/caddy/Caddyfile:ro
+      - caddy-nat-data:/data
+      - caddy-nat-config:/config
+
+  cairn-http:
+    <<: *cairn-common
+    profiles: ["http-direct"]
+    ports:
+      - "${CAIRN_NAT_PORT:?Set CAIRN_NAT_PORT in .env.nat}:8787"
+    environment:
+      <<: *cairn-env-base
+      CAIRN_WEB_ORIGIN: http://${CAIRN_PUBLIC_HOST:-}:${CAIRN_NAT_PORT:?Set CAIRN_NAT_PORT in .env.nat}
+
+volumes:
+  cairn-data:
+  caddy-nat-data:
+  caddy-nat-config:
