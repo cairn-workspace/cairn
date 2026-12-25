@@ -1,7 +1,7 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
 import { REQUEST_CODE_TOOL_DEF, REQUEST_SECRET_TOOL_DEF, TOOL_NAMES } from '@cairn/shared';
-import type { CoordinatorMcpDeps } from './oar-coordinator-mcp.js';
 import { handleRequestCode, handleRequestSecret } from './oar-coordinator-mcp-query.js';
+import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
 
 export function coordinatorCardTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
   return [
