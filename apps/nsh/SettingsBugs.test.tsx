@@ -151,38 +151,72 @@ test("remote settings explains server vs devices and organizes all 4 paths behin
   expect(app.shows("copy-remote-access-ai-prompt")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("Cloudflare Workers E2EE 中继");
 
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  applyAppearance("light");
   await app.press("pairing-new");
   await app.chooseMenuItem("远程接入方式…");
   await app.waitFor("relay-guide-sheet");
+  await app.waitFor("remote-access-tab-tailscale");
+  await app.waitFor("remote-access-tab-nat-vps");
+  await app.waitFor("remote-access-tab-ssh");
+  await app.waitFor("remote-access-tab-cloudflare");
   await app.waitFor("copy-tailscale-cmd");
-  await app.waitFor("copy-nat-vps-cmd");
-  await app.waitFor("copy-ssh-tunnel-cmd");
-  await app.waitFor("copy-relay-deploy-cmd");
   await app.waitFor("copy-remote-access-ai-prompt");
   await app.waitFor("open-relay-docs-btn");
 
-  const visible = app.texts().join(" ");
-  expect(visible).toContain("Tailscale 直连（推荐）");
-  expect(visible).toContain("tailscale up");
-  expect(visible).toContain("国内中转（NAT VPS · frp）");
-  expect(visible).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
-  expect(visible).toContain("SSH 反向隧道");
-  expect(visible).toContain("ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
-  expect(visible).toContain("Cloudflare Workers E2EE 中继");
-  expect(visible).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
-  expect(visible).toContain("复制给 AI");
-  expect(visible).toContain("查看文档…");
+  expect(app.shows("copy-nat-vps-cmd")).toBe(false);
+  expect(app.shows("copy-nat-vps-win-cmd")).toBe(false);
+  expect(app.shows("copy-ssh-tunnel-cmd")).toBe(false);
+  expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
+
+  const tailscaleVisible = app.texts().join(" ");
+  expect(tailscaleVisible).toContain("tailscale up");
+  expect(tailscaleVisible).toContain("复制给 AI");
+  expect(tailscaleVisible).toContain("查看文档…");
+  await app.screenshot(`${shotDir}/remote-guide-tailscale-light.png`).catch(() => undefined);
 
   await app.press("copy-remote-access-ai-prompt");
   await app.waitFor("copy-remote-access-ai-prompt-done");
-  const copied = app.clipboard() ?? "";
-  expect(copied).toContain("tailscale up");
-  expect(copied).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
-  expect(copied).toContain("ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
-  expect(copied).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
-  expect(copied).toContain("docs/deploy/nat-vps-relay.md");
-  expect(copied).toContain("docs/remote-access-tunnels.md");
-  expect(copied).toContain("CAIRN_REQUIRE_TOKEN=1");
+  const copiedTailscale = app.clipboard() ?? "";
+  expect(copiedTailscale).toContain("tailscale up");
+  expect(copiedTailscale).toContain("docs/remote-access-tunnels.md");
+  expect(copiedTailscale).toContain("CAIRN_REQUIRE_TOKEN=1");
+  expect(copiedTailscale).not.toContain("wrangler deploy");
+
+  await app.press("remote-access-tab-nat-vps");
+  await app.waitFor("copy-nat-vps-cmd");
+  await app.waitFor("copy-nat-vps-win-cmd");
+  expect(app.shows("copy-tailscale-cmd")).toBe(false);
+  const natVisible = app.texts().join(" ");
+  expect(natVisible).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
+  expect(natVisible).toContain("connect-home-windows.ps1");
+  await app.screenshot(`${shotDir}/remote-guide-nat-vps-light.png`).catch(() => undefined);
+
+  await app.press("copy-remote-access-ai-prompt");
+  await app.waitFor("copy-remote-access-ai-prompt-done");
+  const copiedNat = app.clipboard() ?? "";
+  expect(copiedNat).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
+  expect(copiedNat).toContain("connect-home-windows.ps1");
+  expect(copiedNat).toContain("docs/deploy/nat-vps-relay.md");
+  expect(copiedNat).toContain("CAIRN_REQUIRE_TOKEN=1");
+  expect(copiedNat).not.toContain("tailscale up");
+
+  applyAppearance("dark");
+  await app.screenshot(`${shotDir}/remote-guide-nat-vps-dark.png`).catch(() => undefined);
+  await app.press("remote-access-tab-tailscale");
+  await app.waitFor("copy-tailscale-cmd");
+  await app.screenshot(`${shotDir}/remote-guide-tailscale-dark.png`).catch(() => undefined);
+  applyAppearance("light");
+
+  await app.press("remote-access-tab-ssh");
+  await app.waitFor("copy-ssh-tunnel-cmd");
+  expect(app.shows("copy-tailscale-cmd")).toBe(false);
+  expect(app.texts().join(" ")).toContain("ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
+
+  await app.press("remote-access-tab-cloudflare");
+  await app.waitFor("copy-relay-deploy-cmd");
+  expect(app.shows("copy-ssh-tunnel-cmd")).toBe(false);
+  expect(app.texts().join(" ")).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
 });
 
 test("settings sidebar folds 7 lower-frequency pages under Advanced toggle", async () => {
