@@ -8,12 +8,7 @@ import {
 } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import {
-  chiefMessage,
-  chiefThread,
-  message as messageTable,
-  session,
-} from '../../db/schema.js';
+import { chiefMessage, chiefThread, message as messageTable, session } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 import { coordinatorProviders } from '../coordinator/credentials.js';

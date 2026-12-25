@@ -33,16 +33,21 @@ interface RecapCacheEntry {
 const MAX_RECAP_WORDS = 40;
 const MAX_CACHE_ENTRIES = 500;
 
-const SLEEPING_SESSION_STATUSES = new Set([
-  'warm_idle',
-  'disposed',
-  'completed',
-  'failed',
-  'aborted',
-  'interrupted',
-  'rate_limited',
-  'parked_offline',
-]);
+function isSleepingSessionStatus(status: string): boolean {
+  switch (status) {
+    case 'warm_idle':
+    case 'disposed':
+    case 'completed':
+    case 'failed':
+    case 'aborted':
+    case 'interrupted':
+    case 'rate_limited':
+    case 'parked_offline':
+      return true;
+    default:
+      return false;
+  }
+}
 
 const recapCacheByDb = new WeakMap<Db, Map<string, RecapCacheEntry>>();
 
@@ -299,7 +304,7 @@ export function getTaskThreadRecap(
   const phase = todoRow.phase as Phase;
   const sleeping =
     sessionStatus !== null
-      ? SLEEPING_SESSION_STATUSES.has(sessionStatus) || phase !== 'building'
+      ? isSleepingSessionStatus(sessionStatus) || phase !== 'building'
       : phase !== 'building';
 
   const goal =
