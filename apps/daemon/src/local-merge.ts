@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   CLIENT_ERROR_CODES,
   type LocalMergeCommand,
@@ -75,7 +75,45 @@ async function mergeCommit(
   }
 }
 
-export async function landLocalMerge(
+const repoMergeChains = new Map<string, Promise<void>>();
+
+function canonicalRepoKey(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
+async function withRepoMergeQueue<T>(dir: string, run: () => Promise<T>): Promise<T> {
+  const key = canonicalRepoKey(dir);
+  const previous = repoMergeChains.get(key) ?? Promise.resolve();
+  let release = () => {};
+  const next = new Promise<void>((res) => {
+    release = res;
+  });
+  const tail = previous.then(() => next);
+  repoMergeChains.set(key, tail);
+  await previous;
+  try {
+    return await run();
+  } finally {
+    release();
+    if (repoMergeChains.get(key) === tail) {
+      repoMergeChains.delete(key);
+    }
+  }
+}
+
+export function landLocalMerge(
+  dir: string,
+  command: LocalMergeCommand,
+  shouldStop: () => boolean = () => false,
+): Promise<LocalMergeResult> {
+  return withRepoMergeQueue(dir, () => executeLandLocalMerge(dir, command, shouldStop));
+}
+
+async function executeLandLocalMerge(
   dir: string,
   command: LocalMergeCommand,
   shouldStop: () => boolean = () => false,
