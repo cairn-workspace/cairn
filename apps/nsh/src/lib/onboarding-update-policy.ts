@@ -1,5 +1,3 @@
-import type { AppUpdatePhase } from "./app-update";
-
 const MIN_REQUIRED_VERSION_RE = /(?:minRequiredVersion|min-required-version)\s*[:=]\s*v?(\d+\.\d+\.\d+)/i;
 
 function parseSemver3(raw: string | null | undefined): [number, number, number] | null {
@@ -29,7 +27,7 @@ export type OnboardingUpdateMode = "hidden" | "mandatory-banner" | "post-onboard
 
 export function resolveOnboardingUpdateMode(input: {
   onboardingActive: boolean;
-  phase: AppUpdatePhase;
+  phase: string;
   currentVersion: string;
   nextVersion: string | null;
   notes: string | null;
