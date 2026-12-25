@@ -178,7 +178,7 @@ function NewTabMenu() {
       trigger={({ measure, toggle, warmAnchor }) => (
         <NativePressButton
           testID="right-newtab-btn"
-          accessibilityLabel="新增右侧标签页"
+          accessibilityLabel={t("rightPanel.newTab")}
           active={open()}
           onHover={warmAnchor}
           onPressDown={toggle}
@@ -212,10 +212,10 @@ function TasksTab() {
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!bootstrapData()}>
-        <SkeletonRows label="正在加载任务" />
+        <SkeletonRows label={t("rightPanel.loadingTasks")} />
       </If>
       <If when={bootstrapData() && sections().length === 0}>
-        <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
+        <EmptyState title={t("rightPanel.emptyTasksTitle")} detail={t("rightPanel.emptyTasksDetail")} />
       </If>
       <Each of={sections()} key={(s) => s.id}>
         {(sec) => {
@@ -276,7 +276,7 @@ function OutputsTab() {
   const thumbnails = () => new Set(shown().filter((o) => o.type === "page").slice(0, THUMBNAIL_LIMIT).map((o) => o.key));
   const label = () => {
     const type = chosen();
-    return type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type];
+    return type === "all" ? t("rightPanel.all") : OUTPUT_TYPE_NAMES[type];
   };
   const empty = () => outputs().length === 0;
   return (
@@ -284,11 +284,11 @@ function OutputsTab() {
       <If when={!empty()}>
         <NativePressButton
           testID="output-type"
-          accessibilityLabel={`成果类型：${label()}`}
+          accessibilityLabel={t("rightPanel.outputTypeLabel", { label: label() })}
           onPressDown={() =>
             openNativeMenu(
               (["all", ...types()] as const).map((type) => ({
-                label: type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type],
+                label: type === "all" ? t("rightPanel.all") : OUTPUT_TYPE_NAMES[type],
                 checked: chosen() === type,
                 onSelect: () => outputType.set(type),
               })),
@@ -301,13 +301,13 @@ function OutputsTab() {
         </NativePressButton>
       </If>
       <If when={artifactStatus() === "loading" && empty()}>
-        <SkeletonRows label="正在加载成果" />
+        <SkeletonRows label={t("rightPanel.loadingOutputs")} />
       </If>
       <If when={artifactStatus() === "failed"}>
-        <EmptyState title="成果没有加载出来" action={{ label: "重试", onPress: () => void loadArtifactsForActiveView() }} />
+        <EmptyState title={t("rightPanel.outputsError")} action={{ label: t("rightPanel.retry"), onPress: () => void loadArtifactsForActiveView() }} />
       </If>
       <If when={artifactStatus() === "ready" && empty()}>
-        <EmptyState title="还没有成果" detail="这个对话做出的网页、图片和文件会出现在这里。" />
+        <EmptyState title={t("rightPanel.emptyOutputsTitle")} detail={t("rightPanel.emptyOutputsDetail")} />
       </If>
       <View class="gap-4" onLayout={(e) => width.set(Math.round(e.bounds.size.width))}>
         <Each of={width() > 0 ? shown() : []} key={(o) => o.key}>
@@ -354,12 +354,12 @@ function BrowserTab() {
     <View class="flex-1">
       <If when={loadingFirst()}>
         <View class="px-4 pt-4">
-          <SkeletonRows label="正在查找应用浏览器" count={2} />
+          <SkeletonRows label={t("rightPanel.findingBrowsers")} count={2} />
         </View>
       </If>
       <If when={!loadingFirst() && !browser()}>
         <View testID="browser-tab-empty" class="flex-1">
-          <EmptyState title="当前没有正在运行的应用浏览器" detail="任务打开浏览器后会直接显示在这里。" />
+          <EmptyState title={t("rightPanel.emptyBrowsersTitle")} detail={t("rightPanel.emptyBrowsersDetail")} />
         </View>
       </If>
       <Each of={browser() ? [browser()!.id] : []} key={(id) => id}>
@@ -403,14 +403,14 @@ function ComputersTab() {
                 ? "Android"
                 : "";
     const state = !m.online
-      ? "离线"
+      ? t("rightPanel.offline")
       : self
-        ? "本机"
+        ? t("rightPanel.local")
         : headless
-          ? "无头"
+          ? t("rightPanel.headless")
           : desktop
             ? desktop.available
-              ? `桌面${desktop.detail}`
+              ? t("rightPanel.desktopDetail", { detail: desktop.detail })
               : desktop.detail
             : machineOsSummary(m);
     return { os: osLabel && !state.startsWith(osLabel) ? osLabel : "", state };
@@ -441,7 +441,7 @@ function ComputersTab() {
             </Text>
             <If when={self()}>
               <View class="rounded-full bg-foreground/[0.08] px-1.5 py-[1px]">
-                <Text class="text-[10.5px] font-medium text-muted-foreground">本机</Text>
+                <Text class="text-[10.5px] font-medium text-muted-foreground">{t("rightPanel.local")}</Text>
               </View>
             </If>
           </View>
@@ -460,19 +460,19 @@ function ComputersTab() {
             <If when={Boolean(desktopSurface())}>
               <MacButton
                 testID={desktopSurface()?.computerId ? `screen-${desktopSurface()!.computerId}` : undefined}
-                label="桌面"
+                label={t("rightPanel.desktop")}
                 disabled={!desktopSurface()?.available}
                 onPress={() => {
                   const target = desktopSurface();
                   if (target?.computerId && target.available) {
-                    launchComputerScreen(target.computerId, `${deviceName(m)} · 桌面`);
+                    launchComputerScreen(target.computerId, t("rightPanel.desktopTitle", { name: deviceName(m) }));
                   }
                 }}
               />
             </If>
             <MacButton
               testID={`machine-terminal-${m.id}`}
-              label="终端"
+              label={t("rightPanel.terminal")}
               onPress={() => addRightTab("terminal", { id: m.id, name: deviceName(m) })}
             />
           </View>
@@ -486,8 +486,8 @@ function ComputersTab() {
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground">设备状态没有加载出来</Text>
-          <MacButton label="重试" onPress={() => void loadComputers()} />
+          <Text class="flex-1 text-[12px] text-muted-foreground">{t("rightPanel.computersError")}</Text>
+          <MacButton label={t("rightPanel.retry")} onPress={() => void loadComputers()} />
         </View>
       </If>
 
@@ -495,9 +495,9 @@ function ComputersTab() {
         <View class="flex-row items-center justify-between px-2 pb-0.5">
           <View class="flex-row items-center gap-1.5">
             <Icon name="monitor" size={12} tone="muted" />
-            <Text class="text-[12px] font-medium text-muted-foreground">电脑</Text>
+            <Text class="text-[12px] font-medium text-muted-foreground">{t("rightPanel.computersHeading")}</Text>
           </View>
-          <Text class="text-[11px] text-muted-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{onlineDesktopMachines().length}</Text> 台在线</Text>
+          <Text class="text-[11px] text-muted-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{onlineDesktopMachines().length}</Text>{t("rightPanel.onlineCountSuffix")}</Text>
         </View>
         <DevicesEmptyOrLoading state={machineCollectionState(desktopMachines().length)} />
         <Each of={onlineDesktopMachines()} key={(m) => m.id}>
@@ -512,7 +512,7 @@ function ComputersTab() {
               class={`h-8 flex-row items-center gap-1.5 rounded-[9px] px-2 ${FILL.idle}`}
             >
               <FoldChevron open={offlineExpanded()} />
-              <Text class="text-[12px] text-muted-foreground">离线 · <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{offlineDesktopMachines().length}</Text></Text>
+              <Text class="text-[12px] text-muted-foreground">{t("rightPanel.offline")} · <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{offlineDesktopMachines().length}</Text></Text>
             </Button>
             <If when={offlineExpanded()}>
               <Each of={offlineDesktopMachines()} key={(m) => m.id}>
@@ -527,10 +527,10 @@ function ComputersTab() {
         <View class="flex-row items-center justify-between px-2 pb-0.5">
           <View class="flex-row items-center gap-1.5">
             <Icon name="smartphone" size={12} tone="muted" />
-            <Text class="text-[12px] font-medium text-muted-foreground">手机与模拟器</Text>
+            <Text class="text-[12px] font-medium text-muted-foreground">{t("rightPanel.mobileHeading")}</Text>
           </View>
           <If when={mobileMachines().length + connectedMobileMcps().length > 0}>
-            <Text class="text-[11px] text-muted-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{mobileMachines().length + connectedMobileMcps().length}</Text> 项就绪</Text>
+            <Text class="text-[11px] text-muted-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{mobileMachines().length + connectedMobileMcps().length}</Text>{t("rightPanel.mobileReadySuffix")}</Text>
           </If>
         </View>
         <Each of={mobileMachines()} key={(m) => m.id}>
@@ -592,7 +592,7 @@ function ComputersTab() {
                   {[preset().command, ...preset().args].filter(Boolean).join(" ")}
                 </Text>
               </View>
-              <MacButton label="管理" onPress={() => openSettings("machines")} />
+              <MacButton label={t("rightPanel.manage")} onPress={() => openSettings("machines")} />
               <StatusDot tone="running" size={6} />
             </View>
           )}
@@ -609,9 +609,9 @@ function ComputersTab() {
               <Icon name="smartphone" size={15} tone="muted" />
             </View>
             <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              接入 Mobile MCP / iPhone Use
+              {t("rightPanel.mobileConnectHint")}
             </Text>
-            <MacButton testID="computers-mobile-setup" label="去设置" onPress={() => openSettings("machines")} />
+            <MacButton testID="computers-mobile-setup" label={t("rightPanel.goSettings")} onPress={() => openSettings("machines")} />
           </View>
         </If>
       </View>
@@ -650,14 +650,14 @@ function TerminalTab(props: { tab: RightPanelTab }) {
     proc.on("exit", () => {
       if (mine !== attempt) return;
       child = null;
-      ended("终端已退出");
+      ended(t("rightPanel.terminalExited"));
     });
     state.set("live");
   };
 
   const startRemote = async (ref: TerminalRef, machineId: string, mine: number) => {
     const host = hostConfig();
-    if (!host) throw new Error("还没有连接 Cairn");
+    if (!host) throw new Error(t("rightPanel.notConnected"));
     const info = await openMachinePtyToken(host, machineId, { sessionKey: `nsh-${props.tab.id}`, cwd: startingFolder(machineId), ...size });
     if (mine !== attempt) return;
     const conn = await connectMachinePty(host, info, {
@@ -666,7 +666,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       onClose: () => {
         if (mine !== attempt) return;
         remote = null;
-        ended("连接已断开");
+        ended(t("rightPanel.connectionLost"));
       },
     });
     if (mine !== attempt) return conn.close();
@@ -714,7 +714,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
           if (first && term) void start(term);
           else remote?.resize(size.cols, size.rows);
         }}
-        accessibilityLabel="终端"
+        accessibilityLabel={t("rightPanel.terminal")}
         cursorClass="bg-foreground"
         cursorBlink
         onData={({ data }) => {
@@ -726,15 +726,15 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       <If when={state() === "starting" && props.tab.machineId}>
         <View class="flex-row items-center gap-2" style={{ position: "absolute", top: 4, left: 16 }}>
           <Spinner size={13} />
-          <Text class="text-[12px] text-muted-foreground">正在连接 {props.tab.title}…</Text>
+          <Text class="text-[12px] text-muted-foreground">{t("rightPanel.connecting", { title: props.tab.title })}</Text>
         </View>
       </If>
       <If when={state() === "failed"}>
         <View testID="terminal-failed" class="absolute inset-0 bg-background">
           <EmptyState
-            title={`连不上${props.tab.machineId ? ` ${props.tab.title}` : "终端"}`}
+            title={t("rightPanel.cannotConnect", { target: props.tab.machineId ? ` ${props.tab.title}` : t("rightPanel.terminal") })}
             detail={problem()}
-            action={{ label: "重新连接", onPress: () => term && void start(term) }}
+            action={{ label: t("rightPanel.reconnect"), onPress: () => term && void start(term) }}
           />
         </View>
       </If>
@@ -744,7 +744,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
             <Text class="flex-1 text-[12.5px] text-foreground" style={{ numberOfLines: 1 }}>
               {problem()}
             </Text>
-            <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
+            <MacButton testID="terminal-restart" label={props.tab.machineId ? t("rightPanel.reconnect") : t("rightPanel.reopen")} onPress={() => term && void start(term)} />
           </FloatingSurface>
         </View>
       </If>
@@ -775,9 +775,9 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
   const tabMenu = (): MenuItem[] => {
     const todo = taskTodo();
     return [
-      { label: "关闭", symbol: "xmark", onSelect: () => closeRightTab(props.tab.id) },
+      { label: t("rightPanel.close"), symbol: "xmark", onSelect: () => closeRightTab(props.tab.id) },
       {
-        label: "关闭其他标签页",
+        label: t("rightPanel.closeOthers"),
         disabled: rightTabs().length < 2,
         onSelect: () => {
           for (const t of rightTabs()) if (t.id !== props.tab.id) closeRightTab(t.id);
@@ -786,10 +786,10 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       ...(todo
         ? [
             { type: "separator" as const },
-            { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
-            { label: "停止并完成", symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
-            { label: "归档任务", symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
-            { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
+            { label: t("rightPanel.rename"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
+            { label: t("rightPanel.stopAndDone"), symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
+            { label: t("rightPanel.archiveTask"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
+            { label: t("rightPanel.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
           ]
         : []),
     ];
@@ -852,7 +852,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       <If when={!props.iconOnly}>
         <Button
           testID={`right-close-tab-${props.tab.id}`}
-          accessibilityLabel={`关闭 ${tabTitle()}`}
+          accessibilityLabel={t("rightPanel.closeNamed", { title: tabTitle() })}
           onPress={() => closeRightTab(props.tab.id)}
           style={{ position: "absolute", left: 5, top: 5 }}
           class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
@@ -933,7 +933,7 @@ export function RightToolbar(props: { width: number }) {
           <If when={overflow()}>
             <NativePressButton
               testID="right-tab-list"
-              accessibilityLabel="所有标签页"
+              accessibilityLabel={t("rightPanel.allTabs")}
               onPress={() =>
                 openNativeMenu(
                   rightTabs().map((t) => ({
@@ -959,7 +959,7 @@ export function RightToolbar(props: { width: number }) {
             <GlassIconButton
               testID="right-expand-btn"
               icon={rightExpanded() ? "minimize" : "maximize"}
-              accessibilityLabel={rightExpanded() ? "还原右侧面板" : "放大右侧面板"}
+              accessibilityLabel={rightExpanded() ? t("rightPanel.restorePanel") : t("rightPanel.expandPanel")}
               onPress={() => toggleRightExpanded()}
             />
           </If>
@@ -967,7 +967,7 @@ export function RightToolbar(props: { width: number }) {
             side="right"
             shown={rightSlide.shown}
             testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
-            accessibilityLabel={rightOpen() ? "收起右侧面板" : "展开右侧面板"}
+            accessibilityLabel={rightOpen() ? t("rightPanel.collapsePanel") : t("rightPanel.openPanel")}
             onPress={toggleRightPanel}
           />
         </GlassPillGroup>

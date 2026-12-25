@@ -19,7 +19,7 @@ import { ComposerDraftManager } from "../lib/composer-drafts";
 import { deviceName, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { findOfflineWorkerMachine } from "../lib/machine-handoff";
 import { newestLivePage } from "../lib/message-attachments";
-import { phrase } from "../lib/phrase";
+import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
@@ -96,14 +96,14 @@ function TaskThreadHelpersMenu(props: { todoId: string; sessionId: string }) {
               label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
               onSelect: () => void inspectTaskThreadHelper(props.todoId, h),
             })),
-            ...agents().map((path) => ({ label: "内置 · " + path.join(" / "), disabled: true })),
+            ...agents().map((path) => ({ label: tr("taskThread.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
           ])
         }
       >
         <Text class="text-[12.5px] font-medium text-muted-foreground">
           {[
-            "助手 " + sessions().length,
-            ...(agents().length ? ["内置 " + agents().length] : []),
+            tr("taskThread.assistantCount", { count: sessions().length }),
+            ...(agents().length ? [tr("taskThread.builtinCount", { count: agents().length })] : []),
           ].join(" · ")}
         </Text>
       </Button>
@@ -152,7 +152,7 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
               class="shrink text-[13px] text-muted-foreground"
               style={{ numberOfLines: 1 }}
             >
-              原执行机「{deviceName(machine())}」已离线
+              {tr("taskThread.offlineTitle", { name: deviceName(machine()) })}
             </Text>
             <If when={thread().handoffTargets.length > 0}>
               <View testID="machine-handoff-targets" class="flex-row flex-wrap items-center gap-0.5">
@@ -162,8 +162,8 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
                       testID={`machine-handoff-target-${target().machineId}`}
                       label={
                         thread().handoffBusyMachineId === target().machineId
-                          ? phrase`正在换到 ${target().name}…`
-                          : phrase`换到 ${target().name} 继续`
+                          ? tr("taskThread.switchingTo", { name: target().name })
+                          : tr("taskThread.switchTo", { name: target().name })
                       }
                       disabled={thread().handoffBusyMachineId !== null}
                       onPress={() => {
@@ -179,8 +179,8 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
           <If when={thread().handoffTargets.length === 0}>
             <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
               {thread().handoffTargetsLoading
-                ? "正在查找可用的在线执行机…"
-                : "暂无其他可用的在线执行机"}
+                ? tr("taskThread.searchingTargets")
+                : tr("taskThread.noTargets")}
             </Text>
           </If>
           <If when={thread().handoffError || thread().handoffTargetsError}>
@@ -363,7 +363,7 @@ export function TaskThreadTab(props: { todoId: string }) {
     <View testID={`task-thread-tab-${props.todoId}`} class="flex-1">
       <If when={!todo()}>
         <TopBarScroll surface="panel" contentClass="grow px-4 pt-4 pb-6">
-          <EmptyState title="找不到这个任务" detail="它可能已被归档或删除。" />
+          <EmptyState title={tr("taskThread.notFoundTitle")} detail={tr("taskThread.notFoundDetail")} />
         </TopBarScroll>
       </If>
 
@@ -387,14 +387,14 @@ export function TaskThreadTab(props: { todoId: string }) {
 
               <If when={!helper() && isOar()}>
                 <If when={thread().recordsLoading}>
-                  <SkeletonMessages label="正在加载任务执行记录" />
+                  <SkeletonMessages label={tr("taskThread.loadingOar")} />
                 </If>
                 <If when={thread().recordsError}>
                   <NoticeCard
                     tone="error"
-                    title="任务记录加载失败"
+                    title={tr("taskThread.oarError")}
                     detail={thread().recordsError ?? undefined}
-                    action={{ testID: "task-thread-retry", label: "重试", onPress: () => void reloadTaskThread(props.todoId) }}
+                    action={{ testID: "task-thread-retry", label: tr("taskThread.retry"), onPress: () => void reloadTaskThread(props.todoId) }}
                   />
                 </If>
                 <If when={hasEarlier()}>
@@ -465,14 +465,14 @@ export function TaskThreadTab(props: { todoId: string }) {
 
               <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
                 <If when={thread().messagesLoading}>
-                  <SkeletonMessages label="正在加载对话记录" />
+                  <SkeletonMessages label={tr("taskThread.loadingMessages")} />
                 </If>
                 <If when={thread().messagesError}>
                   <NoticeCard
                     tone="error"
-                    title="消息加载失败"
+                    title={tr("taskThread.messagesError")}
                     detail={thread().messagesError ?? undefined}
-                    action={{ testID: "task-thread-retry", label: "重试", onPress: () => void reloadTaskThread(props.todoId) }}
+                    action={{ testID: "task-thread-retry", label: tr("taskThread.retry"), onPress: () => void reloadTaskThread(props.todoId) }}
                   />
                 </If>
                 <Each of={visibleMessages()} key={(m) => m.id}>
@@ -526,7 +526,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 </If>
                 <NativePressButton
                   testID="task-thread-menu-btn"
-                  accessibilityLabel="任务操作"
+                  accessibilityLabel={tr("taskThread.actionsLabel")}
                   onPressDown={() => openTaskMenu(t())}
                   class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
                 >
@@ -549,7 +549,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   <ComposerEditor
                     testID="task-thread-composer-input"
                     session={composer}
-                    placeholder="继续交代这个任务…"
+                    placeholder={tr("taskThread.placeholder")}
                     onPasteFiles={() => {}}
                     class="mx-2 mt-1"
                   />
@@ -570,7 +570,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                     <If when={running() && !canSend()}>
                       <Button
                         testID="task-thread-stop-btn"
-                        accessibilityLabel="停止任务"
+                        accessibilityLabel={tr("taskThread.stopLabel")}
                         onPress={() => void stopTaskThreadRun(props.todoId)}
                         class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
                       >

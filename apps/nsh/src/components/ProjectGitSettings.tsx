@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { CairnProject } from "../api/types";
+import { t } from "../i18n";
 import { LANDING_MODE_OPTIONS, normalizeGithubRepoInput, presentLandingMode } from "../lib/git-settings";
 import { bootstrapData, updateProjectGitSettings } from "../store/app-store";
 import { SHEET_INPUT, SHEET_TEXTAREA } from "../ui/fields";
@@ -19,7 +20,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
   const machines = () => bootstrapData()?.machines ?? [];
   const machineLabel = () => {
     const id = props.project.localMachineId;
-    if (!id) return "自动选择";
+    if (!id) return t("projectGit.autoSelect");
     const found = machines().find((m) => m.id === id);
     return found?.name || found?.hostname || id;
   };
@@ -37,25 +38,25 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
     <View class="gap-4">
       <If when={props.project.repositories}>
         {(repositories) => (
-          <SettingsGroup title="代码仓库">
+          <SettingsGroup title={t("projectGit.repoGroup")}>
             <ProjectRepositories project={props.project} repositories={repositories()} />
           </SettingsGroup>
         )}
       </If>
-      <SettingsGroup title={props.project.repositories ? "分支与合并" : "代码仓库"}>
+      <SettingsGroup title={props.project.repositories ? t("projectGit.branchMergeGroup") : t("projectGit.repoGroup")}>
       <If when={!props.project.repositories && props.project.repoKind !== "github"}>
-        <SettingsRow label="文件夹" description={props.source} />
+        <SettingsRow label={t("projectGit.folderLabel")} description={props.source} />
       </If>
       <If when={!props.project.repositories && props.project.repoKind === "local" && machines().length > 0}>
-        <SettingsRow label="执行机" description="本地文件夹所在的执行机。">
+        <SettingsRow label={t("projectGit.runnerLabel")} description={t("projectGit.runnerDesc")}>
           <PopUpButton
             testID={`git-local-machine-${props.project.id}`}
-            accessibilityLabel={`${props.project.name} 执行机`}
+            accessibilityLabel={t("projectGit.runnerA11y", { name: props.project.name })}
             value={machineLabel()}
             disabled={busy()}
             items={() => [
               {
-                label: "自动选择",
+                label: t("projectGit.autoSelect"),
                 checked: !props.project.localMachineId,
                 onSelect: () => {
                   void applyPatch({ localMachineId: null });
@@ -74,7 +75,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
       </If>
 
       <If when={!props.project.repositories && props.project.repoKind === "github"}>
-        <SettingsRow label="GitHub 仓库" description={props.source}>
+        <SettingsRow label={t("projectGit.githubRepoLabel")} description={props.source}>
           <NativePopover
             testID={`git-repo-popover-${props.project.id}`}
             open={repoOpen()}
@@ -96,7 +97,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 {measure}
                 <MacButton
                   testID={`git-edit-repo-${props.project.id}`}
-                  label="修改仓库…"
+                  label={t("projectGit.editRepo")}
                   disabled={busy()}
                   onPress={toggle}
                 />
@@ -104,7 +105,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
             )}
           >
             <View class="p-3.5 gap-2.5">
-              <Text class="text-[13px] font-semibold text-foreground">修改 GitHub 仓库</Text>
+              <Text class="text-[13px] font-semibold text-foreground">{t("projectGit.editRepoTitle")}</Text>
               <Input
                 testID={`git-repo-input-${props.project.id}`}
                 value={repoDraft()}
@@ -119,16 +120,16 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 <Text class="text-[11px] text-status-error">{repoError()}</Text>
               </If>
               <View class="flex-row justify-end gap-2">
-                <MacButton label="取消" onPress={() => repoOpen.set(false)} />
+                <MacButton label={t("projectDetails.cancel")} onPress={() => repoOpen.set(false)} />
                 <MacButton
                   testID={`git-repo-save-${props.project.id}`}
                   variant="primary"
-                  label="保存"
+                  label={t("projectDetails.save")}
                   busy={busy()}
                   onPress={() => {
                     const normalized = normalizeGithubRepoInput(repoDraft());
                     if (!normalized) {
-                      repoError.set("格式应为 owner/repo");
+                      repoError.set(t("projectGit.repoFormatError"));
                       return;
                     }
                     void applyPatch({ githubRepo: normalized }).then((ok) => {
@@ -141,13 +142,13 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           </NativePopover>
         </SettingsRow>
       </If>
-      <SettingsRow label="目标分支" description={props.project.repositories ? "默认仓库的分支。新任务从这里拉出代码，做完也合回这里。" : "新任务从这个分支拉出代码，做完也合回这里。"}>
+      <SettingsRow label={t("projectGit.baseBranchLabel")} description={props.project.repositories ? t("projectGit.baseBranchDescMulti") : t("projectGit.baseBranchDescSingle")}>
         <ProjectBaseBranchPicker project={() => props.project} />
       </SettingsRow>
-      <SettingsRow label="交付方式" description="任务分支：做完停在自己的分支上，等你合并。目标分支：做完直接合进去。">
+      <SettingsRow label={t("projectGit.deliveryLabel")} description={t("projectGit.deliveryDesc")}>
         <PopUpButton
           testID={`git-landing-mode-${props.project.id}`}
-          accessibilityLabel={`${props.project.name} 交付方式`}
+          accessibilityLabel={t("projectGit.deliveryA11y", { name: props.project.name })}
           value={presentLandingMode(props.project.landingMode)}
           disabled={busy()}
           items={() =>
@@ -164,7 +165,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
 
       <If when={props.project.shipInstruction?.trim()}>
         <SettingsRow
-          label="合并说明"
+          label={t("projectGit.mergeInstructionsLabel")}
           description={props.project.shipInstruction?.trim()}
         >
           <NativePopover
@@ -185,7 +186,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 {measure}
                 <MacButton
                   testID={`git-edit-ship-${props.project.id}`}
-                  label="编辑…"
+                  label={t("projectGit.edit")}
                   disabled={busy()}
                   onPress={toggle}
                 />
@@ -194,26 +195,26 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           >
             <View class="p-3.5 gap-2.5">
               <View class="gap-0.5">
-                <Text class="text-[13px] font-semibold text-foreground">合并说明</Text>
-                <Text class="text-[12px] text-muted-foreground">你说「合并」时，任务会照着这里做。</Text>
+                <Text class="text-[13px] font-semibold text-foreground">{t("projectGit.mergeInstructionsLabel")}</Text>
+                <Text class="text-[12px] text-muted-foreground">{t("projectGit.mergeInstructionsHint")}</Text>
               </View>
               <Input
                 testID={`git-ship-input-${props.project.id}`}
-                accessibilityLabel="合并说明"
+                accessibilityLabel={t("projectGit.mergeInstructionsLabel")}
                 autoFocus
                 multiline
                 value={shipDraft()}
                 onChange={(e) => shipDraft.set(e.value)}
-                placeholder="例如：等 CI 全绿后用 squash 合并，标题写清改了什么。"
+                placeholder={t("projectGit.mergeInstructionsPlaceholder")}
                 style={{ borderCurve: "continuous" }}
                 class={`min-h-[96px] max-h-[220px] ${SHEET_TEXTAREA}`}
               />
               <View class="flex-row justify-end gap-2">
-                <MacButton label="取消" onPress={() => shipOpen.set(false)} />
+                <MacButton label={t("projectDetails.cancel")} onPress={() => shipOpen.set(false)} />
                 <MacButton
                   testID={`git-ship-save-${props.project.id}`}
                   variant="primary"
-                  label="保存"
+                  label={t("projectDetails.save")}
                   busy={busy()}
                   onPress={() => {
                     const clean = shipDraft().trim();

@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
+import { t } from "../i18n";
 import { deviceName, formatRelativeAge, phaseTone } from "../lib/format";
 import { formatPreparingElapsed, preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData } from "../store/app-store";
@@ -17,15 +18,15 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
     (phaseTone(props.todo.phase) === "running" || props.todo.phase === "queued" || props.todo.phase === "todo");
   const running = () => moving() && phaseTone(props.todo.phase) === "running";
   const status = () => {
-    if (over()) return "这个任务没有留下对话记录";
+    if (over()) return t("taskBeforeLog.noHistory");
     if (!running()) return withLatinSpaces(taskStanding(props.todo));
     const preparing = preparingLabel(execution()?.preparing);
     if (preparing) {
       const elapsed = formatPreparingElapsed(execution()?.preparing?.since);
-      return elapsed ? `${preparing} · 已用 ${elapsed}` : preparing;
+      return elapsed ? t("taskBeforeLog.elapsed", { preparing, elapsed }) : preparing;
     }
     const since = formatRelativeAge(props.todo.lastRunAt);
-    return `${since ? `${since}开工，` : ""}还没有传来第一条记录`;
+    return t("taskBeforeLog.waitingFirst", { prefix: since ? t("taskBeforeLog.sincePrefix", { since }) : "" });
   };
   return (
     <View testID="task-before-log-state" class="gap-1">
@@ -59,7 +60,7 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
               <MachineMark machine={on()} size={15} />
             </View>
             <Text class="text-[13px] leading-[19px] text-muted-foreground">
-              {on().online ? deviceName(on()) : `${deviceName(on())}（离线）`}
+              {on().online ? deviceName(on()) : t("taskBeforeLog.offlineSuffix", { name: deviceName(on()) })}
             </Text>
           </View>
         )}

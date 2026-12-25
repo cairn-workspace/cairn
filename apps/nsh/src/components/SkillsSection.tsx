@@ -1,6 +1,7 @@
 import { Clipboard, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
+import { t } from "../i18n";
 import { isBootstrapPending } from "../lib/async-list-state";
 import { groupSkillsBySource } from "../lib/settings-presenters";
 import {
@@ -36,11 +37,11 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
   const off = () => props.skill.enabled === false;
   const confirmRemove = async () => {
     const answer = await AlertDialog.show({
-      title: `移除技能「${name()}」？`,
-      description: "移除后新的对话不再使用它，可以在网页端的归档里恢复。",
+      title: t("skills.removeTitle", { name: name() }),
+      description: t("skills.removeDesc"),
       actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "移除", role: "destructive" },
+        { id: "cancel", label: t("skills.cancel"), role: "cancel" },
+        { id: "delete", label: t("skills.remove"), role: "destructive" },
       ],
     });
     if (answer.action === "delete") await removeSkill(skillKey(props.skill));
@@ -52,7 +53,7 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
     >
       <View class={`min-w-0 flex-1 gap-0.5 ${off() ? "opacity-60" : ""}`}>
         <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {off() ? `${name()}（已停用）` : name()}
+          {off() ? t("skills.disabledSuffix", { name: name() }) : name()}
         </Text>
         <If when={description().length > 0}>
           <Text class="text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: open() ? 0 : 2 }}>
@@ -65,24 +66,24 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
             onPress={() => open.update((v) => !v)}
             class="self-start rounded-[5px] hover:opacity-70"
           >
-            <Text class="text-[12px] font-medium text-foreground">{open() ? "收起" : "展开"}</Text>
+            <Text class="text-[12px] font-medium text-foreground">{open() ? t("skills.collapse") : t("skills.expand")}</Text>
           </Button>
         </If>
       </View>
       <RowMenuButton
         testID={`skill-menu-${skillKey(props.skill)}`}
-        accessibilityLabel={`${name()} 的操作`}
+        accessibilityLabel={t("skills.actionsFor", { name: name() })}
         onPress={() =>
           openNativeMenu([
-            { label: "查看 SKILL.md", symbol: "doc.text", onSelect: props.onRead },
-            { label: "复制名称", symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(name()) },
+            { label: t("skills.viewMd"), symbol: "doc.text", onSelect: props.onRead },
+            { label: t("skills.copyName"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(name()) },
             {
-              label: off() ? "启用" : "停用",
+              label: off() ? t("skills.enable") : t("skills.disable"),
               symbol: off() ? "checkmark.circle" : "pause.circle",
               onSelect: () => void toggleSkill(skillKey(props.skill), off()),
             },
             { type: "separator" },
-            { label: "移除", symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
+            { label: t("skills.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
           ])
         }
       />
@@ -109,15 +110,15 @@ function ImportSkillSheet() {
       testID="skill-sheet"
       open={importSkillOpen()}
       icon={<SettingsIconBadge icon="layers" size={24} />}
-      title="导入技能"
-      confirm={busy() ? "导入中…" : "导入"}
+      title={t("skills.importTitle")}
+      confirm={busy() ? t("skills.importing") : t("skills.import")}
       busy={busy()}
       disabled={source().trim().length === 0}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="来源" hint="GitHub 链接，或包含 SKILL.md 的文件夹">
+        <SheetRow label={t("skills.sourceLabel")} hint={t("skills.sourceHint")}>
           <View class="flex-row items-center gap-1.5">
             <Input
               testID="skill-source"
@@ -129,8 +130,8 @@ function ImportSkillSheet() {
               style={{ width: 200 }}
             />
             <MacButton
-              label="浏览"
-              accessibilityLabel="选择文件夹"
+              label={t("skills.browse")}
+              accessibilityLabel={t("skills.pickFolder")}
               onPress={() =>
                 void browseProjectFolder().then((path) => {
                   if (path) source.set(path);
@@ -161,25 +162,25 @@ export function SkillsSection() {
     <View testID="settings-skills-section" class="gap-5">
       <If when={!settingsQuery().trim()}>
         <SettingsGroup>
-          <SettingsRow label="全局指令" description="AGENTS.md，每个任务都会先读到">
-            <MacButton testID="instructions-edit" label="编辑…" onPress={() => void openGlobalInstructions()} />
+          <SettingsRow label={t("skills.globalInstructions")} description={t("skills.globalInstructionsDesc")}>
+            <MacButton testID="instructions-edit" label={t("skills.edit")} onPress={() => void openGlobalInstructions()} />
           </SettingsRow>
         </SettingsGroup>
       </If>
       <If when={shown().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
         <View testID="skills-loading" class="px-2 py-2">
-          <SkeletonRows count={3} label="正在加载技能…" />
+          <SkeletonRows count={3} label={t("skills.loading")} />
         </View>
       </If>
       <If when={shown().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
         <Text class="py-10 text-center text-[13px] text-muted-foreground">
-          {settingsQuery().trim() ? "没有匹配的技能" : "还没有安装技能"}
+          {settingsQuery().trim() ? t("skills.emptyMatch") : t("skills.empty")}
         </Text>
       </If>
       <Each of={groups()} key={(g) => g.key}>
         {(g) => (
           <View>
-            <SectionHeader title={g().title} detail={`${g().items.length} 个技能`} />
+            <SectionHeader title={g().title} detail={t("skills.countSuffix", { count: g().items.length })} />
             <SettingsGroup>
               <Each of={g().items} key={skillKey}>
                 {(s) => <SkillRow skill={s()} onRead={() => void read(s())} />}
@@ -195,7 +196,7 @@ export function SkillsSection() {
         width={600}
         icon={<SettingsIconBadge icon="layers" size={24} />}
         title={reading()?.name ?? ""}
-        confirm="复制全文"
+        confirm={t("skills.copyAll")}
         onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}
         onClose={() => reading.set(null)}
       >

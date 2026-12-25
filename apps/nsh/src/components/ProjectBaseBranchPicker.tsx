@@ -1,5 +1,6 @@
 import { effect, signal, Text, View } from "nsh";
 import type { CairnProject, ProjectBranchesResponse } from "../api/types";
+import { t } from "../i18n";
 import {
   buildBranchPickerOptions,
   filterBranchPickerOptions,
@@ -108,7 +109,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
               disabled={saving()}
               onHover={warmAnchor}
               onPressDown={toggle}
-              accessibilityLabel={`目标分支，${triggerLabel()}`}
+              accessibilityLabel={t("baseBranch.label", { branch: triggerLabel() })}
               class="h-7 max-w-[220px] rounded-[8px] bg-foreground/[0.06] px-2.5 flex-row items-center gap-1.5 hover:bg-foreground/[0.12]"
             >
               {measure}
@@ -117,7 +118,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                 class="min-w-0 shrink text-[12.5px] font-medium text-foreground"
                 style={{ numberOfLines: 1 }}
               >
-                {saving() ? "保存中…" : loading() && !branchesData() ? "加载分支…" : triggerLabel()}
+                {saving() ? t("baseBranch.saving") : loading() && !branchesData() ? t("baseBranch.loading") : triggerLabel()}
               </Text>
               <Icon name="chevron-down" size={16} tone="muted" />
             </NativePressButton>
@@ -128,12 +129,12 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
               testID="project-base-branch-search"
               value={query()}
               autoFocus
-              placeholder="搜索分支…"
+              placeholder={t("baseBranch.searchPlaceholder")}
               onChange={(v) => query.set(v)}
             />
             <If when={loading() && !branchesData()}>
               <View class="px-1 py-2">
-                <LoadingLine testID="project-base-branch-loading" label="正在加载分支…" />
+                <LoadingLine testID="project-base-branch-loading" label={t("baseBranch.loadingList")} />
               </View>
             </If>
             <If when={!loading() && loadError()}>
@@ -141,14 +142,14 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                 <Text class="text-[12px] text-status-error">{loadError()}</Text>
                 <MacButton
                   testID="project-base-branch-popover-retry"
-                  label="重试"
+                  label={t("baseBranch.retry")}
                   onPress={() => void fetchBranches(props.project().id)}
                 />
               </View>
             </If>
             <If when={branchesData()}>
               <If when={filteredOptions().length === 0}>
-                <EmptyState title="没有匹配的分支" detail="试试其他分支名关键词" />
+                <EmptyState title={t("baseBranch.emptyTitle")} detail={t("baseBranch.emptyDetail")} />
               </If>
               <If when={filteredOptions().length > 0}>
                 <AppScroll fadeEdges class="max-h-[220px]" contentClass="gap-0.5">
@@ -162,7 +163,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                         trailing={
                           <View class="flex-row items-center gap-1.5">
                             <If when={opt().isDefault}>
-                              <OptionDetail text="默认" />
+                              <OptionDetail text={t("baseBranch.defaultBadge")} />
                             </If>
                             <If when={opt().isCurrent}>
                               <Icon name="check" size={16} tone="fg" />
@@ -181,7 +182,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
         <If when={loadError()}>
           <MacButton
             testID="project-base-branch-retry"
-            label="重试"
+            label={t("baseBranch.retry")}
             onPress={() => void fetchBranches(props.project().id)}
           />
         </If>

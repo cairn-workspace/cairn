@@ -2,6 +2,7 @@ import { linkedSignal, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
 import type { CairnProject } from "../api/types";
+import { t, type I18nKey } from "../i18n";
 import type { ProjectColorName } from "../lib/project-colors";
 import { archiveProject, saveProjectDetails } from "../store/project-settings";
 import { FieldFrame, SHEET_TEXTAREA } from "../ui/fields";
@@ -28,11 +29,11 @@ export function ProjectNameRow(props: { project: CairnProject }) {
   };
   return (
     <SettingsGroup>
-      <SettingsRow label="名称与图标">
+      <SettingsRow label={t("projectDetails.nameIcon")}>
         <FieldFrame width={280} class="pr-1">
           <Input
             testID="project-rename"
-            accessibilityLabel="项目名称"
+            accessibilityLabel={t("projectDetails.nameLabel")}
             maxLength={NAME_MAX}
             value={draft()}
             onChange={(e) => draft.set(e.value)}
@@ -53,20 +54,20 @@ export function ProjectNameRow(props: { project: CairnProject }) {
   );
 }
 
-const TEXTS = {
+const TEXTS: Record<"description" | "instructions", { titleKey: I18nKey; hintKey: I18nKey; placeholderKey: I18nKey; max: number }> = {
   description: {
-    title: "目标",
-    hint: "Coordinator 拆任务时会参考。",
-    placeholder: "这个项目想做成什么？",
+    titleKey: "projectDetails.goal.title",
+    hintKey: "projectDetails.goal.hint",
+    placeholderKey: "projectDetails.goal.placeholder",
     max: 8_000,
   },
   instructions: {
-    title: "项目说明",
-    hint: "每个任务开始前都会读到。",
-    placeholder: "例如：改动后运行 pnpm lint；等检查全绿再用 squash 合并。",
+    titleKey: "projectDetails.instructions.title",
+    hintKey: "projectDetails.instructions.hint",
+    placeholderKey: "projectDetails.instructions.placeholder",
     max: 16_000,
   },
-} as const;
+};
 
 export function ProjectTextField(props: { project: CairnProject; field: keyof typeof TEXTS }) {
   const copy = TEXTS[props.field];
@@ -86,23 +87,23 @@ export function ProjectTextField(props: { project: CairnProject; field: keyof ty
   return (
     <View class="gap-1.5">
       <View class="h-6 flex-row items-center gap-2 px-3.5">
-        <Text class="text-[13px] font-medium text-foreground">{copy.title}</Text>
+        <Text class="text-[13px] font-medium text-foreground">{t(copy.titleKey)}</Text>
         <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {copy.hint}
+          {t(copy.hintKey)}
         </Text>
         <If when={changed()}>
-          <MacButton testID={`project-${props.field}-cancel`} label="取消" disabled={busy()} onPress={() => draft.set(null)} />
-          <MacButton testID={`project-${props.field}-save`} label="保存" variant="primary" busy={busy()} onPress={() => void save()} />
+          <MacButton testID={`project-${props.field}-cancel`} label={t("projectDetails.cancel")} disabled={busy()} onPress={() => draft.set(null)} />
+          <MacButton testID={`project-${props.field}-save`} label={t("projectDetails.save")} variant="primary" busy={busy()} onPress={() => void save()} />
         </If>
       </View>
       <Input
         testID={`project-${props.field}`}
-        accessibilityLabel={copy.title}
+        accessibilityLabel={t(copy.titleKey)}
         multiline
         maxLength={copy.max}
         value={draft() ?? saved()}
         onChange={(e) => draft.set(e.value)}
-        placeholder={copy.placeholder}
+        placeholder={t(copy.placeholderKey)}
         style={{ borderCurve: "continuous" }}
         class={`min-h-[72px] max-h-[220px] ${SHEET_TEXTAREA}`}
       />
@@ -114,10 +115,10 @@ export function ProjectArchiveRow(props: { project: CairnProject }) {
   const busy = signal(false);
   return (
     <SettingsGroup>
-      <SettingsRow label="归档项目" description="从左侧栏移走，对话和任务都保留，以后可以恢复。">
+      <SettingsRow label={t("projectDetails.archiveTitle")} description={t("projectDetails.archiveDesc")}>
         <MacButton
           testID="project-archive"
-          label="归档"
+          label={t("projectDetails.archiveAction")}
           busy={busy()}
           onPress={() => {
             busy.set(true);

@@ -1,4 +1,5 @@
 import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, computed, reduceMotion, signal, Text, token, untracked, View } from "nsh";
+import { t } from "../i18n";
 import { CHART_COLORS, chartData, labelStride, valueRange } from "../lib/reply-ui/chart";
 import { drawSvg, viewBoxOf } from "../lib/reply-ui/drawing";
 import type { UiView } from "../lib/reply-ui/element";
@@ -190,7 +191,7 @@ export function LineChart(props: { view: UiView }) {
       <Legend view={props.view} />
       <View
         testID="reply-line-chart"
-        accessibilityLabel={`折线图，${data().labels.map((_, index) => readout(props.view, data(), index).join("，")).join("；")}`}
+        accessibilityLabel={t("replyCharts.lineLabel", { summary: data().labels.map((_, index) => readout(props.view, data(), index).join("，")).join("；") })}
         onLayout={(e) => width.set(e.bounds.size.width)}
         onMouseMove={(e) => hovered.set(indexAt(e.position.x))}
         onMouseLeave={() => hovered.set(null)}
@@ -313,7 +314,7 @@ export function BarChart(props: { view: UiView }) {
       <Legend view={props.view} />
       <View
         testID="reply-bar-chart"
-        accessibilityLabel={`柱状图，${data().labels.map((label, index) => `${label} ${readout(props.view, data(), index).join("，")}`).join("；")}`}
+        accessibilityLabel={t("replyCharts.barLabel", { summary: data().labels.map((label, index) => `${label} ${readout(props.view, data(), index).join("，")}`).join("；") })}
         onLayout={(e) => width.set(e.bounds.size.width)}
         onMouseMove={(e) => hovered.set(indexAt(e.position.x, e.position.y))}
         onMouseLeave={() => hovered.set(null)}
@@ -415,7 +416,7 @@ export function ReplyDrawing(props: { view: UiView }) {
   return (
     <View
       testID="reply-drawing"
-      accessibilityLabel={props.view.words("aria-label") || "插图"}
+      accessibilityLabel={props.view.words("aria-label") || t("replyCharts.illustration")}
       class="w-full items-center"
       onLayout={(e) => width.set(e.bounds.size.width)}
     >

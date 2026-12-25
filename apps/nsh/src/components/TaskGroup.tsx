@@ -1,3 +1,5 @@
+import { enUS } from "../i18n/en-US";
+import { zhCN } from "../i18n/zh-CN";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
@@ -29,11 +31,20 @@ export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey 
   return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
 }
 
-const COMMAND_LEAD = /^(\u200e?(?:运行命令|Running command)\s+)(.+)$/;
+const COMMAND_LEADS = [zhCN["taskGroup.runningCommand"], enUS["taskGroup.runningCommand"]];
 
 function splitCommandDetail(text: string): { lead: string; cmd: string } | null {
-  const match = COMMAND_LEAD.exec(text);
-  return match ? { lead: match[1]!, cmd: match[2]! } : null;
+  const prefix = text.startsWith("\u200e") ? "\u200e" : "";
+  const rest = prefix ? text.slice(1) : text;
+  for (const label of COMMAND_LEADS) {
+    if (!rest.startsWith(label)) continue;
+    const after = rest.slice(label.length);
+    const ws = /^\s+/.exec(after);
+    if (ws && after.length > ws[0].length) {
+      return { lead: `${prefix}${label}${ws[0]}`, cmd: after.slice(ws[0].length) };
+    }
+  }
+  return null;
 }
 
 function TaskRow(props: { todo: CairnTodo; calm?: boolean }) {

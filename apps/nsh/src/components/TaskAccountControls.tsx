@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
+import { t } from "../i18n";
 import {
   accountDisplayName,
   accountLoginModeFor,
@@ -26,11 +27,15 @@ function triggerTaskAccountLogin(state: TaskAccountState, onClose?: () => void) 
   if (mode === "replace") {
     const held = state.slot?.accounts?.[0];
     void AlertDialog.show({
-      title: `替换 ${state.vendorLabel} 账号？`,
-      description: `${state.hostName} 只能登录一个 ${state.vendorLabel} 账号，${held?.identity ?? held?.label ?? "现在的账号"} 会先退出。`,
+      title: t("taskAccount.replaceTitle", { vendor: state.vendorLabel }),
+      description: t("taskAccount.replaceDesc", {
+        host: state.hostName,
+        vendor: state.vendorLabel,
+        held: held?.identity ?? held?.label ?? t("taskAccount.currentFallback"),
+      }),
       actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "replace", label: "替换", role: "destructive" },
+        { id: "cancel", label: t("taskAccount.cancel"), role: "cancel" },
+        { id: "replace", label: t("taskAccount.replace"), role: "destructive" },
       ],
     }).then((answer) => {
       if (answer.action === "replace") void beginAccountLogin({ ...target, mode: "replace" });
@@ -69,7 +74,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
         offset={8}
         trigger={({ measure, toggle, warmAnchor }) => (
           <NativeTooltip
-            text="切换任务账号（留在原机器、原工作区继续）"
+            text={t("taskAccount.switchTooltip")}
             disabled={open()}
             testID="tooltip-task-account"
           >
@@ -78,7 +83,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
               active={open()}
               onHover={warmAnchor}
               onPressDown={toggle}
-              accessibilityLabel={`任务账号，${st().currentAccountLabel}`}
+              accessibilityLabel={t("taskAccount.triggerLabel", { label: st().currentAccountLabel })}
               class="h-7 max-w-[180px] rounded-full px-2.5 flex-row items-center gap-1.5"
             >
               {measure}
@@ -89,7 +94,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
                 class="min-w-0 shrink text-[12.5px] font-medium text-foreground"
                 style={{ numberOfLines: 1 }}
               >
-                {busyId() ? "切换中…" : st().currentAccountLabel}
+                {busyId() ? t("taskAccount.switching") : st().currentAccountLabel}
               </Text>
               <Icon name="chevron-down" size={16} tone="muted" />
             </NativePressButton>
@@ -107,21 +112,21 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
                 {st().hostName}
               </Text>
               <Text class="text-[11.5px] text-muted-foreground">
-                {st().online ? "在线" : "离线"}
+                {st().online ? t("taskAccount.online") : t("taskAccount.offline")}
               </Text>
             </View>
             <Text class="text-[11.5px] text-muted-foreground">
-              留在原机器、原工作区接着原对话继续
+              {t("taskAccount.popoverHint")}
             </Text>
           </View>
 
           <If when={st().status === "offline"}>
             <View testID="task-account-offline" class="px-2 py-2 gap-1">
               <Text class="text-[12.5px] text-status-waiting font-medium">
-                {st().hostName} 当前离线，无法切换账号
+                {t("taskAccount.hostOffline", { host: st().hostName })}
               </Text>
               <Text class="text-[12px] text-muted-foreground">
-                当前仍保持账号 {st().currentAccountLabel} 不变，待执行机恢复在线后再试。
+                {t("taskAccount.hostOfflineDetail", { label: st().currentAccountLabel })}
               </Text>
             </View>
           </If>
@@ -162,7 +167,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
             <If when={st().status === "no-other-account"}>
               <View testID="task-account-empty" class="px-2 py-1.5 gap-0.5">
                 <Text class="text-[12px] text-muted-foreground leading-[17px]">
-                  {st().hostName} 上暂无其他可用的 {st().vendorLabel} 账号，无法直接切换。
+                  {t("taskAccount.noOtherAccounts", { host: st().hostName, vendor: st().vendorLabel })}
                 </Text>
               </View>
             </If>
@@ -173,7 +178,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
                   testID="task-account-login-btn"
                   selected={false}
                   icon={<Icon name="plus" size={OPTION_ROW.iconPx} tone="muted" />}
-                  label="在这台机器上登录账号"
+                  label={t("taskAccount.signInOnHost")}
                   onPressDown={() => triggerTaskAccountLogin(st(), () => open.set(false))}
                 />
               </View>
@@ -209,12 +214,12 @@ export function TaskAccountLimitNotice(props: {
             style={{ numberOfLines: 1 }}
           >
             {st().switching
-              ? `${st().currentAccountLabel} 额度已用完，正在自动切换账号…`
+              ? t("taskAccount.exhaustedSwitching", { label: st().currentAccountLabel })
               : st().status === "offline"
-                ? `${st().currentAccountLabel} 额度已用完（${st().hostName} 离线，无法切换账号）`
+                ? t("taskAccount.exhaustedOffline", { label: st().currentAccountLabel, host: st().hostName })
                 : st().status === "no-other-account"
-                  ? `${st().currentAccountLabel} 额度已用完（${st().hostName} 暂无其他可用账号）`
-                  : `${st().currentAccountLabel} 额度已用完，任务已暂停`}
+                  ? t("taskAccount.exhaustedNoOther", { label: st().currentAccountLabel, host: st().hostName })
+                  : t("taskAccount.exhaustedPaused", { label: st().currentAccountLabel })}
           </Text>
           <If when={st().status === "switchable"}>
             <Each of={st().otherAccounts} key={(a) => a.id}>
@@ -223,7 +228,7 @@ export function TaskAccountLimitNotice(props: {
                 return (
                   <DividerAction
                     testID={`task-account-limit-switch-${acc().id}`}
-                    label={busyId() === acc().id ? "切换中…" : `换到 ${label()} 继续`}
+                    label={busyId() === acc().id ? t("taskAccount.switching") : t("taskAccount.switchTo", { label: label() })}
                     disabled={busyId() !== null}
                     onPress={() => {
                       const sid = st().sessionId;
@@ -237,13 +242,13 @@ export function TaskAccountLimitNotice(props: {
           <If when={st().status === "no-other-account" && st().canSignIn}>
             <DividerAction
               testID="task-account-limit-login"
-              label="登录新账号"
+              label={t("taskAccount.signInNew")}
               onPress={() => triggerTaskAccountLogin(st())}
             />
           </If>
           <DividerAction
             testID="task-account-limit-model"
-            label="换模型"
+            label={t("taskAccount.swapModel")}
             onPress={props.onOpenModelPicker}
           />
         </EventDivider>

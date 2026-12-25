@@ -24,6 +24,7 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { quotaPeriod } from "../lib/accounts";
+import { t } from "../i18n";
 import { bootstrapData, openSettings } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { EventDivider } from "../ui/event-divider";
@@ -44,7 +45,11 @@ function buildCopySummary(headline: string, recap: QuotaUsageRecap): string {
   const lines = [headline];
   if (recap.totalTokens > 0) {
     lines.push(
-      `本 ${recap.windowHours} 小时窗口消耗 ${formatCompactTokens(recap.totalTokens)} tokens（${recap.consumerCount} 个任务和对话）`,
+      t("quotaRecap.windowUsed", {
+        hours: recap.windowHours,
+        tokens: formatCompactTokens(recap.totalTokens),
+        count: recap.consumerCount,
+      }),
     );
     for (const item of recap.topConsumers) {
       lines.push(
@@ -62,7 +67,7 @@ function taskOf(item: QuotaRecapConsumer) {
 function periodOf(account?: QuotaRecapAccount) {
   return account?.windowName
     ? quotaPeriod({ name: account.windowName, durationMs: account.windowDurationMs })
-    : "额度";
+    : t("quotaRecap.quotaLabel");
 }
 
 function sameMoment(a?: string, b?: string) {
@@ -206,7 +211,7 @@ function ExhaustedAccountStrip(props: {
                     style={{ fontVariant: ["tabular-nums"] }}
                   >
                     {resetLabel()}
-                    {isEarliest() ? " 最早" : " 重置"}
+                    {isEarliest() ? t("quotaRecap.earliest") : t("quotaRecap.reset")}
                   </Text>
                 </If>
               </View>
@@ -218,7 +223,7 @@ function ExhaustedAccountStrip(props: {
                   <View class="h-[5px] rounded-full bg-status-waiting" style={{ width: `${left() ?? 0}%` }} />
                 </View>
                 <Text class="text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                  {left() === null ? "余量未知" : <>剩 <Text class="font-mono">{left()}%</Text></>}
+                  {left() === null ? t("quotaRecap.unknown") : <>{t("quotaRecap.leftPrefix")}<Text class="font-mono">{left()}%</Text>{t("quotaRecap.leftSuffix")}</>}
                 </Text>
               </View>
             </View>
@@ -246,27 +251,31 @@ function UsageRecapCard(props: {
     formatResetMoment(primaryAccount()?.resetsAt);
   const headerTitle = () =>
     props.mode === "exhausted"
-      ? `${providerName(props.vendor)} · ${props.accountLabel ? `${props.accountLabel} 额度用完` : "全部账号已用完"}`
+      ? `${providerName(props.vendor)} · ${props.accountLabel ? t("quotaRecap.accountExhausted", { account: props.accountLabel }) : t("quotaRecap.allExhausted")}`
       : primaryAccount()?.identity ?? primaryAccount()?.label ?? providerName(props.vendor);
 
   const summaryText = () =>
     props.recap.totalTokens > 0
-      ? `本 ${props.recap.windowHours} 小时窗口消耗 ${formatCompactTokens(props.recap.totalTokens)} tokens · ${props.recap.consumerCount} 个任务和对话`
-      : `本 ${props.recap.windowHours} 小时窗口暂无已记录 token 消耗`;
+      ? t("quotaRecap.windowSummary", {
+          hours: props.recap.windowHours,
+          tokens: formatCompactTokens(props.recap.totalTokens),
+          count: props.recap.consumerCount,
+        })
+      : t("quotaRecap.windowEmpty", { hours: props.recap.windowHours });
 
   const footerText = () => {
     if (props.mode === "exhausted") {
       return props.earliestResetAt
-        ? `任务已暂停，预计 ${formatResetMoment(props.earliestResetAt)} 自动继续`
-        : "任务已暂停，等待额度恢复后自动继续";
+        ? t("quotaRecap.pausedResumeAt", { time: formatResetMoment(props.earliestResetAt) })
+        : t("quotaRecap.pausedWaiting");
     }
     const next = props.recap.nextAccountLabel ?? "";
     const left =
       props.recap.nextAccountLeftPercent !== undefined
-        ? `（剩 ${props.recap.nextAccountLeftPercent}%）`
+        ? t("quotaRecap.nextLeft", { pct: props.recap.nextAccountLeftPercent })
         : "";
-    const moved = props.moved && props.moved > 0 ? ` · ${props.moved} 个任务未中断` : "";
-    return next ? `已切至 ${next}${left}${moved}` : `已切换备用账号${moved}`;
+    const moved = props.moved && props.moved > 0 ? t("quotaRecap.moved", { count: props.moved }) : "";
+    return next ? t("quotaRecap.switchedTo", { next, left, moved }) : t("quotaRecap.switchedFallback", { moved });
   };
 
   return (
@@ -296,8 +305,8 @@ function UsageRecapCard(props: {
           <View class="shrink-0">
             <CopyButton
               testID={`recap-copy-${props.id}`}
-              label="复制本轮用量摘要"
-              copiedLabel="已复制"
+              label={t("quotaRecap.copySummary")}
+              copiedLabel={t("quotaRecap.copied")}
               text={() => buildCopySummary(props.headline, props.recap)}
             />
           </View>
@@ -309,13 +318,13 @@ function UsageRecapCard(props: {
               class="text-[12px] font-medium text-status-waiting"
               style={{ fontVariant: ["tabular-nums"] }}
             >
-              {periodOf(primaryAccount())}{primaryLeft() !== null ? ` 剩 ${primaryLeft()}%` : ""}
+              {periodOf(primaryAccount())}{primaryLeft() !== null ? t("quotaRecap.periodLeft", { pct: primaryLeft() ?? 0 }) : ""}
               {resetText() ? ` · ${resetText()}` : ""}
             </Text>
           </If>
           <If when={props.mode === "switched" && primaryAccount()?.weeklyLeftPercent !== undefined}>
             <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-              7 天 剩 {primaryAccount()!.weeklyLeftPercent}%
+              {t("quotaRecap.weeklyLeft", { pct: primaryAccount()!.weeklyLeftPercent ?? 0 })}
             </Text>
           </If>
           <If when={props.mode === "exhausted" && props.earliestResetAt}>
@@ -323,7 +332,7 @@ function UsageRecapCard(props: {
               class="text-[12px] font-medium text-status-waiting"
               style={{ fontVariant: ["tabular-nums"] }}
             >
-              {props.accountLabel ? "" : "最早 "}{formatResetMoment(props.earliestResetAt)} 重置
+              {t("quotaRecap.resetAt", { prefix: props.accountLabel ? "" : t("quotaRecap.earliestPrefix"), time: formatResetMoment(props.earliestResetAt) })}
             </Text>
           </If>
           <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -368,7 +377,7 @@ function UsageRecapCard(props: {
           onPress={() => openSettings("usage")}
           class={`shrink-0 flex-row items-center gap-0.5 rounded-[6px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
         >
-          <Text class="text-[12.5px] font-medium text-foreground">查看用量</Text>
+          <Text class="text-[12.5px] font-medium text-foreground">{t("quotaRecap.viewUsage")}</Text>
           <Icon name="chevron-right" size={12} tone="muted" />
         </Button>
       </View>
@@ -389,7 +398,7 @@ function RecapToggleButton(props: { testID: string; open: boolean; onPress: () =
           : "bg-foreground/[0.05] hover:bg-foreground/[0.085] active:bg-foreground/[0.12]"
       }`}
     >
-      <Text class="text-[12.5px] font-medium text-foreground">本轮用量</Text>
+      <Text class="text-[12.5px] font-medium text-foreground">{t("quotaRecap.turnUsage")}</Text>
       <FoldChevron open={props.open} ms={150} size={12} />
     </Button>
   );
