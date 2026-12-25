@@ -2,7 +2,7 @@ import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
-import type { CairnArtifact, CairnMessage } from "../api/types";
+import type { CairnArtifact, CairnMessage, CairnTodo } from "../api/types";
 import {
   extractRunnerOfflineNotice,
   formatMessageTime,
@@ -12,6 +12,7 @@ import {
 } from "../lib/format";
 import { t } from "../i18n";
 import { readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
+import type { ThreadReportItem } from "../lib/reported-tasks";
 import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
@@ -68,11 +69,21 @@ export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
       : [],
   );
 
-function ReplyText(props: { text: string; msgId: string; findKey: string; streaming?: boolean; awaited?: boolean }) {
+function ReplyText(props: {
+  text: string;
+  msgId: string;
+  findKey: string;
+  streaming?: boolean;
+  awaited?: boolean;
+  reports?: ReadonlyMap<string, ThreadReportItem>;
+  todos?: readonly CairnTodo[];
+}) {
   return (
     <FindableText
       findKey={props.findKey}
       markdown={props.awaited ? props.text : withoutMarks(props.text)}
+      reports={props.reports}
+      todos={props.todos}
       options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
       links="open"
       selectable
@@ -89,7 +100,17 @@ const REPLY_TEXT = `${READING} text-foreground/85`;
 
 export const livePageId = signal<string | null>(null);
 
-function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; awaited?: boolean; onReach?: () => void; livePageId?: string | null }) {
+function ReplyPartView(props: {
+  part: ReplyPart;
+  msgId: string;
+  scope: Scope | null;
+  streaming?: boolean;
+  awaited?: boolean;
+  onReach?: () => void;
+  livePageId?: string | null;
+  reports?: ReadonlyMap<string, ThreadReportItem>;
+  todos?: readonly CairnTodo[];
+}) {
   const activePageId = () => (props.livePageId !== undefined ? props.livePageId : livePageId());
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
   const marked = () => props.part.kind === "text" && props.part.marked === true;
@@ -102,10 +123,10 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} />}</If>
+      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} reports={props.reports} todos={props.todos} />}</If>
       <If when={marked() ? text() : null}>
         {(value) => (
-          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} />}>
+          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} reports={props.reports} todos={props.todos} />}>
             {(runs) => <MarkerText runs={runs()} on={props.awaited ?? false} class={REPLY_TEXT} />}
           </If>
         )}
@@ -134,8 +155,23 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; awaited?: boolean; onReach?: () => void; livePageId?: string | null }) {
+function ReplyBody(props: {
+  text: string;
+  msgId: string;
+  streaming?: boolean;
+  awaited?: boolean;
+  onReach?: () => void;
+  livePageId?: string | null;
+  reports?: readonly ThreadReportItem[];
+  todos?: readonly CairnTodo[];
+}) {
   const reply = computed(() => readReply(props.text));
+  const reportMap = computed(() => {
+    if (!props.reports?.length) return undefined;
+    const map = new Map<string, ThreadReportItem>();
+    for (const item of props.reports) map.set(item.todoId, item);
+    return map;
+  });
   let running = false;
   const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
   const scope = computed(() => {
@@ -151,7 +187,19 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; aw
   return (
     <>
       <Each of={reply().parts} key={(part) => part.key}>
-        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} awaited={props.awaited} onReach={props.onReach} livePageId={props.livePageId} />}
+        {(part) => (
+          <ReplyPartView
+            part={part()}
+            msgId={props.msgId}
+            scope={scope()}
+            streaming={props.streaming}
+            awaited={props.awaited}
+            onReach={props.onReach}
+            livePageId={props.livePageId}
+            reports={reportMap()}
+            todos={props.todos}
+          />
+        )}
       </Each>
       <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
     </>
@@ -166,10 +214,20 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; awaited?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function AssistantReply(props: {
+  text: string;
+  msgId: string;
+  at?: string | number | null;
+  leadsOn?: boolean;
+  awaited?: boolean;
+  tokenUsage?: StepTokenUsage;
+  livePageId?: string | null;
+  reports?: readonly ThreadReportItem[];
+  todos?: readonly CairnTodo[];
+}) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={props.msgId} awaited={props.awaited} livePageId={props.livePageId} />
+      <ReplyBody text={props.text} msgId={props.msgId} awaited={props.awaited} livePageId={props.livePageId} reports={props.reports} todos={props.todos} />
       <If when={!props.leadsOn}>
         <MessageActions
           testID="copy-reply"

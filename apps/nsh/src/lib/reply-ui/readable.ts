@@ -1,9 +1,10 @@
+import { mentionsAsText } from "../../../../../packages/shared/src/mentions";
 import { withoutMarks } from "../../../../../packages/shared/src/records/reply-mark";
 import { fillWords, stillScope, uiAsText } from "./element";
 import { splitUi } from "./parse";
 
 export function readableReply(marked: string): string {
-  const text = withoutMarks(marked);
+  const text = mentionsAsText(withoutMarks(marked));
   const pieces = splitUi(text);
   if (pieces.every((piece) => "text" in piece)) return text;
   const scope = stillScope(pieces.flatMap((piece) => ("block" in piece && piece.block.node?.type === "script" ? [piece.block.node.ast] : [])));

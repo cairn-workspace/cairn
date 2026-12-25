@@ -93,7 +93,8 @@ test("mixed steps read as a sentence, toolSummary carries description + duration
   ];
   expect(isPureSystemNoise(reportMessages[1])).toBe(false);
   const placed = placeReportedTasks(reportMessages);
-  expect(placed.before.get("m2")?.length).toBe(2);
+  expect(placed.forReply.get("m2")?.length).toBe(2);
+  expect(placed.standaloneBefore.size).toBe(0);
   expect(reportedBackHeading(2, "en")).toBe("2 tasks reported back");
 
   const origin = taskOriginConversation(
@@ -178,7 +179,7 @@ test("conversation renders reported-back task cards and pressing opens the task 
             { id: "m-user", role: "user", content: "Run both tasks", createdAt: 1 },
             { id: "rep-1", role: "system", content: { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "Fix parser", line: "All parser tests pass." }, createdAt: 2 },
             { id: "rep-2", role: "system", content: { kind: "thread-report", todoId: "t2", phase: "review", seqNum: 2, title: "Update docs", line: "Draft ready for review." }, createdAt: 3 },
-            { id: "m-reply", role: "assistant", content: "Both tasks reported back.", createdAt: 4 },
+            { id: "m-reply", role: "assistant", content: "[Fix parser](todo:t1) and [Update docs](todo:t2) reported back.", createdAt: 4 },
           ],
         },
       },
@@ -188,14 +189,12 @@ test("conversation renders reported-back task cards and pressing opens the task 
     },
   });
 
-  await app.waitFor("reported-tasks-heading");
-  const convTexts = app.texts().join(" ");
-  expect(convTexts).toContain("2 tasks reported back");
-  expect(convTexts).toContain("All parser tests pass.");
-  expect(convTexts).toContain("Draft ready for review.");
-  await maybeShoot(app, "01-reported-back-cards");
+  await app.waitFor("open-mention-t1");
+  expect(app.shows("reported-task-group")).toBe(false);
+  expect(app.shows("open-mention-t2")).toBe(true);
+  await maybeShoot(app, "01-reported-inline-chips");
 
-  await app.press("reported-task-t1");
+  await app.press("open-mention-t1");
   await app.waitFor("task-checkout-branch");
   await app.waitFor("task-origin-link");
   const taskTexts = app.texts().join(" ");
@@ -215,7 +214,7 @@ test("conversation renders reported-back task cards and pressing opens the task 
   await maybeShoot(app, "03-expanded-thinking-icon-and-summary-duration");
 
   await app.press("task-origin-link");
-  await app.waitFor("reported-tasks-heading");
+  await app.waitFor("open-mention-t1");
 });
 
 test("standalone task view shows top-bar origin breadcrumb that navigates back to parent conversation", async () => {

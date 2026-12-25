@@ -1,9 +1,11 @@
 import type { MarkerRun } from "../ui/marker-text";
 import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untracked, View } from "nsh";
-import { Button, Input, TextView, type TextViewCustomNode, type TextViewDocument, type TextViewInline, type TextViewProps, type TextViewRef } from "nsh/base";
+import { Button, Input, TextView, type TextViewBlock, type TextViewCustomNode, type TextViewDocument, type TextViewInline, type TextViewProps, type TextViewRef } from "nsh/base";
+import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
-import { type Mention, mentionPieces } from "../lib/mentions";
+import { type Mention, mentionPieces, parseMentionLink } from "../lib/mentions";
+import type { ThreadReportItem } from "../lib/reported-tasks";
 import { Icon } from "../ui/icons";
 import { SentMention } from "../ui/mention-chip";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -71,8 +73,112 @@ const search = (value: string) => {
 
 export const REPLY_MARKDOWN = { preserveLineBreaks: true } as const;
 
+const MENTION = "mention";
+
+function inlinePlainText(inlines: readonly TextViewInline[]): string {
+  return inlines
+    .map((inline) => {
+      switch (inline.type) {
+        case "text":
+        case "keyboard":
+          return inline.text;
+        case "code":
+          return inline.code;
+        case "math":
+          return inline.tex;
+        case "break":
+          return "\n";
+        case "strong":
+        case "emphasis":
+        case "strikethrough":
+        case "underline":
+        case "superscript":
+        case "subscript":
+        case "small":
+        case "highlight":
+        case "textStyle":
+        case "link":
+          return inlinePlainText(inline.content);
+        case "custom":
+          return inline.text ?? (inline.content ? inlinePlainText(inline.content) : "");
+        default:
+          return "";
+      }
+    })
+    .join("");
+}
+
+function mapInline(inline: TextViewInline): TextViewInline {
+  switch (inline.type) {
+    case "link": {
+      const mention = parseMentionLink(inline.url, inlinePlainText(inline.content));
+      if (mention) {
+        return { type: "custom", name: MENTION, text: `@${mention.label}`, data: mention };
+      }
+      return inline;
+    }
+    case "strong":
+    case "emphasis":
+    case "strikethrough":
+    case "underline":
+    case "superscript":
+    case "subscript":
+    case "small":
+      return { ...inline, content: inline.content.map(mapInline) };
+    case "highlight":
+    case "textStyle":
+      return { ...inline, content: inline.content.map(mapInline) };
+    default:
+      return inline;
+  }
+}
+
+function mapBlock(block: TextViewBlock): TextViewBlock {
+  switch (block.type) {
+    case "paragraph":
+    case "heading":
+      return { ...block, content: block.content.map(mapInline) };
+    case "blockquote":
+      return { ...block, children: block.children.map(mapBlock) };
+    case "list":
+      return {
+        ...block,
+        items: block.items.map((item) => ({ ...item, children: item.children.map(mapBlock) })),
+      };
+    case "details":
+      return {
+        ...block,
+        summary: block.summary.map(mapInline),
+        children: block.children.map(mapBlock),
+      };
+    case "table":
+      return {
+        ...block,
+        head: block.head.map((cell) => ({ ...cell, content: cell.content.map(mapInline) })),
+        rows: block.rows?.map((row) => row.map((cell) => ({ ...cell, content: cell.content.map(mapInline) }))),
+      };
+    default:
+      return block;
+  }
+}
+
+export function markdownDocumentOf(markdown: string, options?: TextViewProps["options"]): TextViewDocument {
+  const parsed = TextView.parse(markdown, options ?? REPLY_MARKDOWN);
+  return {
+    blocks: parsed.blocks.map(mapBlock),
+    ...(parsed.footnotes
+      ? {
+          footnotes: parsed.footnotes.map((footnote) => ({
+            ...footnote,
+            children: footnote.children.map(mapBlock),
+          })),
+        }
+      : {}),
+  };
+}
+
 export function markdownText(markdown: string): string {
-  return TextView.plainText(TextView.parse(markdown, REPLY_MARKDOWN));
+  return TextView.plainText(markdownDocumentOf(markdown, REPLY_MARKDOWN));
 }
 
 export const foundIn = (key: string): boolean => hits().some((hit) => hit.key === key);
@@ -107,8 +213,6 @@ export function markerRuns(markdown: string): MarkerRun[] | null {
   return read(only.content, { marked: false }) && runs.some((run) => run.marked) ? runs : null;
 }
 
-const MENTION = "mention";
-
 function documentOf(text: string): TextViewDocument {
   const content = text.split("\n").flatMap((line, i) => [
     ...(i > 0 ? [{ type: "break" as const }] : []),
@@ -121,17 +225,41 @@ function documentOf(text: string): TextViewDocument {
   return { blocks: [{ type: "paragraph", content }] };
 }
 
-const customNode = (node: TextViewCustomNode) =>
-  node.name === MENTION ? <SentMention mention={node.data as Mention} /> : null;
+const customNode = (node: TextViewCustomNode, reports?: ReadonlyMap<string, ThreadReportItem>, todos?: readonly CairnTodo[]) => {
+  if (node.name !== MENTION) return null;
+  const mention = node.data as Mention;
+  return (
+    <SentMention
+      mention={mention}
+      report={mention.kind === "todo" ? reports?.get(mention.id) : undefined}
+      todos={todos}
+    />
+  );
+};
 
 export function plainFindText(text: string): string {
   return TextView.plainText(documentOf(text));
 }
 
-export function FindableText(props: { findKey?: string; markdown?: string; plain?: string; class: string } & Omit<TextViewProps, "markdown" | "document" | "class">) {
+export function FindableText(
+  props: {
+    findKey?: string;
+    markdown?: string;
+    plain?: string;
+    reports?: ReadonlyMap<string, ThreadReportItem>;
+    todos?: readonly CairnTodo[];
+    class: string;
+  } & Omit<TextViewProps, "markdown" | "document" | "class">,
+) {
   const own = () => hits().filter((hit) => hit.key === props.findKey);
   const simple = () =>
     props.plain !== undefined && own().length === 0 && mentionPieces(props.plain).every((piece) => "text" in piece);
+  const doc = () =>
+    props.plain !== undefined
+      ? documentOf(props.plain)
+      : props.markdown !== undefined
+        ? markdownDocumentOf(props.markdown, props.options)
+        : undefined;
   const at = () => {
     const hit = current();
     return hit?.key === props.findKey ? own().indexOf(hit) : null;
@@ -149,9 +277,8 @@ export function FindableText(props: { findKey?: string; markdown?: string; plain
           ref={(view) => {
             if (props.findKey) views.set(props.findKey, view);
           }}
-          markdown={props.markdown}
-          document={props.plain === undefined ? undefined : documentOf(props.plain)}
-          renderCustom={props.plain !== undefined ? customNode : undefined}
+          document={doc()}
+          renderCustom={(node) => customNode(node, props.reports, props.todos)}
           options={props.options}
           links={props.links}
           selectable={props.selectable}

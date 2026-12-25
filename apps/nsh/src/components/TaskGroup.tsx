@@ -5,6 +5,7 @@ import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
 import { taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { liveStep } from "../store/app-store";
+import { EntityHover } from "../ui/entity-hover";
 import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { CARD_ROW } from "../ui/notice-card";
@@ -40,55 +41,57 @@ function TaskRow(props: { todo: CairnTodo }) {
   const detail = () => withLatinSpaces(liveStep(t()) || taskStanding(t()));
   const command = () => splitCommandDetail(detail());
   return (
-    <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
-      <Button
-        testID={`started-task-${t().id}`}
-        accessibilityLabel={`${t().title}，${taskStanding(t())}`}
-        onPress={() => openTask(t())}
-        onContextMenu={(e) => openTaskMenu(t(), e)}
-        style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
-        class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
-      >
-        <View class="h-[19px] shrink-0 justify-center">
-          <If when={hasEngineMark(t().execution?.runtime)}>
-            <View testID={`task-agent-${t().execution?.runtime}`}>
-              <EngineMark runtime={t().execution?.runtime} size={15} />
-            </View>
-          </If>
-          <If when={!hasEngineMark(t().execution?.runtime)}>
-            <Icon name="message" size={15} tone="muted" />
-          </If>
-        </View>
-        <View class="min-w-0 flex-1">
-          <Text class={CARD_ROW.title} style={ONE_LINE}>
-            {withLatinSpaces(t().title)}
-          </Text>
-          <If when={moving()}>
-            <ShimmerText testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
-              {detail()}
-            </ShimmerText>
-          </If>
-          <If when={!moving()}>
-            <Text testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
-              <If when={command()}>
-                {(parts) => (
-                  <>
-                    {parts().lead}
-                    <Text class="font-mono text-[12px]" style={{ fontVariant: ["tabular-nums"] }}>
-                      {parts().cmd}
-                    </Text>
-                  </>
-                )}
-              </If>
-              <If when={!command()}>{detail()}</If>
+    <EntityHover entity={{ kind: "todo", id: t().id, label: t().title }} class="w-full">
+      <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
+        <Button
+          testID={`started-task-${t().id}`}
+          accessibilityLabel={`${t().title}，${taskStanding(t())}`}
+          onPress={() => openTask(t())}
+          onContextMenu={(e) => openTaskMenu(t(), e)}
+          style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
+          class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
+        >
+          <View class="h-[19px] shrink-0 justify-center">
+            <If when={hasEngineMark(t().execution?.runtime)}>
+              <View testID={`task-agent-${t().execution?.runtime}`}>
+                <EngineMark runtime={t().execution?.runtime} size={15} />
+              </View>
+            </If>
+            <If when={!hasEngineMark(t().execution?.runtime)}>
+              <Icon name="message" size={15} tone="muted" />
+            </If>
+          </View>
+          <View class="min-w-0 flex-1">
+            <Text class={CARD_ROW.title} style={ONE_LINE}>
+              {withLatinSpaces(t().title)}
             </Text>
-          </If>
-        </View>
-        <View testID={`task-state-${t().id}`} class="h-[19px] w-4 shrink-0 justify-center">
-          <StateSign state={sign().state} tone={sign().tone} />
-        </View>
-      </Button>
-    </View>
+            <If when={moving()}>
+              <ShimmerText testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
+                {detail()}
+              </ShimmerText>
+            </If>
+            <If when={!moving()}>
+              <Text testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
+                <If when={command()}>
+                  {(parts) => (
+                    <>
+                      {parts().lead}
+                      <Text class="font-mono text-[12px]" style={{ fontVariant: ["tabular-nums"] }}>
+                        {parts().cmd}
+                      </Text>
+                    </>
+                  )}
+                </If>
+                <If when={!command()}>{detail()}</If>
+              </Text>
+            </If>
+          </View>
+          <View testID={`task-state-${t().id}`} class="h-[19px] w-4 shrink-0 justify-center">
+            <StateSign state={sign().state} tone={sign().tone} />
+          </View>
+        </Button>
+      </View>
+    </EntityHover>
   );
 }
 

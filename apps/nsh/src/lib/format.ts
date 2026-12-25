@@ -203,6 +203,17 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
   };
 }
 
+export function isSubstantiveAssistantReply(msg: CairnMessage, visibleText: string): boolean {
+  if (msg.role !== "assistant") return false;
+  if (turnFailureOf(msg.content) || isCardMessage(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) {
+    return false;
+  }
+  if (extractRunnerOfflineNotice(msg.content) || extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) {
+    return false;
+  }
+  return visibleText.trim().length > 0;
+}
+
 export function isPureSystemNoise(msg: CairnMessage): boolean {
   if (turnFailureOf(msg.content) || isCardMessage(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;

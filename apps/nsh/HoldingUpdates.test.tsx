@@ -149,7 +149,12 @@ const FLUSHED_MESSAGES = [
   say("rep-2", "system", { kind: "thread-report", todoId: "t2", phase: "failed", seqNum: 2, title: "Verify migration script", line: "Column type mismatch on users.role." }, 4100),
   say("rep-3", "system", { kind: "thread-report", todoId: "t4", phase: "needs-you", seqNum: 4, title: "Approve schema change", line: "Waiting for your confirmation." }, 4200),
   say("rep-4", "system", { kind: "thread-report", todoId: "t3", phase: "working", seqNum: 3, title: "Build macOS bundle", line: "Running cargo release." }, 4300),
-  say("sum-1", "assistant", "Catch-up summary: 1 done, 1 failed, 1 awaiting confirmation, and 1 still running.", 4400),
+  say(
+    "sum-1",
+    "assistant",
+    "<mark>Needs you: [Approve schema change](todo:t4).</mark>\nFailed: [Verify migration script](todo:t2).\nDone: [Audit auth routes](todo:t1).\nStill working: [Build macOS bundle](todo:t3).",
+    4400,
+  ),
 ];
 
 const BASE_TODOS = [
@@ -159,7 +164,7 @@ const BASE_TODOS = [
   todo("t4", "Approve schema change", { phase: "needs_input", seqNum: 4, execution: { runtime: "gemini" } }),
 ];
 
-test("renders quiet holding trace without top-right pill and flushes into two separate messages with flat ReportedTaskGroup cards", async () => {
+test("renders quiet holding trace without top-right pill and flushes into inline mention chips inside assistant reply", async () => {
   const harness = openWithHolding({
     holdingUpdates: HELD_STATE,
     messages: BASE_MESSAGES,
@@ -209,7 +214,7 @@ test("renders quiet holding trace without top-right pill and flushes into two se
 
   await app.press("holding-work-trace-flush");
   await app.waitUntil(() => harness.getFlushCalls() === 1 && !app.shows("holding-work-trace"));
-  await app.waitFor("reported-task-group");
+  await app.waitFor("open-mention-t4");
 
   expect(app.shows("holding-updates-pill")).toBe(false);
   expect(app.shows("task-group")).toBe(true);
@@ -217,26 +222,36 @@ test("renders quiet holding trace without top-right pill and flushes into two se
   expect(app.shows("started-task-t2")).toBe(true);
   expect(app.shows("started-task-t3")).toBe(true);
   expect(app.shows("started-task-t4")).toBe(true);
+  expect(app.shows("reported-task-group")).toBe(false);
 
-  expect(app.shows("reported-group-label-done")).toBe(false);
-  expect(app.shows("reported-group-label-failed")).toBe(false);
-  expect(app.shows("reported-group-label-needs-you")).toBe(false);
-  expect(app.shows("reported-group-label-working")).toBe(false);
-
-  expect(app.shows("reported-task-agent-t1")).toBe(true);
-  expect(app.shows("reported-task-agent-t2")).toBe(true);
-  expect(app.shows("reported-task-agent-t3")).toBe(true);
-  expect(app.shows("reported-task-agent-t4")).toBe(true);
-  expect(app.shows("reported-task-t1")).toBe(true);
-  expect(app.shows("reported-task-t2")).toBe(true);
-  expect(app.shows("reported-task-t3")).toBe(true);
-  expect(app.shows("reported-task-t4")).toBe(true);
+  expect(app.shows("open-mention-t1")).toBe(true);
+  expect(app.shows("open-mention-t2")).toBe(true);
+  expect(app.shows("open-mention-t3")).toBe(true);
+  expect(app.shows("open-mention-t4")).toBe(true);
 
   const flushedTaskGroupBox = app.layout("task-group")!;
-  const reportedGroupBox = app.layout("reported-task-group")!;
-  expect(reportedGroupBox.y).toBeGreaterThan(flushedTaskGroupBox.y + flushedTaskGroupBox.height + 20);
-  expect(app.texts().join(" ")).toContain("Catch-up summary: 1 done, 1 failed, 1 awaiting confirmation, and 1 still running.");
-  await captureShot(app, "step-4-flushed-two-messages");
+  const replyChipBox = app.layout("open-mention-t4")!;
+  expect(replyChipBox.y).toBeGreaterThan(flushedTaskGroupBox.y + flushedTaskGroupBox.height + 10);
+  await captureShot(app, "step-4-flushed-inline-chips");
+});
+
+test("renders compact single-row chip strip when thread reports arrive without a following reply", async () => {
+  const harness = openWithHolding({
+    holdingUpdates: null,
+    messages: [
+      ...BASE_MESSAGES,
+      say("rep-1", "system", { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "Audit auth routes", line: "All auth route tests passed." }, 4000),
+      say("rep-2", "system", { kind: "thread-report", todoId: "t2", phase: "failed", seqNum: 2, title: "Verify migration script", line: "Column type mismatch on users.role." }, 4100),
+    ],
+    todos: BASE_TODOS,
+    locale: "zh",
+  });
+  const app = await harness.open();
+  await app.waitFor("reported-task-group");
+  expect(app.shows("reported-task-t1")).toBe(true);
+  expect(app.shows("reported-task-t2")).toBe(true);
+  const stripBox = app.layout("reported-task-group")!;
+  expect(stripBox.height).toBeLessThan(40);
 });
 
 test("English locale uses concise held trace copy and flush trigger", () => {

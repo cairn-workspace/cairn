@@ -5,6 +5,7 @@ import {
   mentionsAsText,
   mentionsIn,
   mentionToken,
+  parseMentionLink,
 } from '../src/mentions.js';
 import { derivePlaceholderTitle } from '../src/task-meta.js';
 
@@ -33,5 +34,22 @@ describe('mentions in text', () => {
     const text = '让 [Deep](model:gw/deep) 看 [cairn](project:p1)';
     expect(mentionsAsText(text)).toBe('让 @Deep 看 @cairn');
     expect(derivePlaceholderTitle(text)).toBe('让 @Deep 看 @cairn');
+  });
+
+  test('parseMentionLink parses mention URLs and ignores non-mention links', () => {
+    expect(parseMentionLink('todo:t1', 'Fix login')).toEqual({
+      kind: 'todo',
+      id: 't1',
+      label: 'Fix login',
+    });
+    expect(parseMentionLink('model:gw/llama%204%28100%25%29', 'Llama')).toEqual({
+      kind: 'model',
+      id: 'gw/llama 4(100%)',
+      label: 'Llama',
+    });
+    expect(parseMentionLink('https://example.com', 'Docs')).toBeNull();
+    expect(parseMentionLink('attachment:x', 'File')).toBeNull();
+    expect(parseMentionLink('todo:', 'Empty')).toBeNull();
+    expect(parseMentionLink('todo:bad id', 'Space')).toBeNull();
   });
 });

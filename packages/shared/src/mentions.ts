@@ -31,6 +31,20 @@ export function mentionToken(mention: Mention): string {
   return `[${mention.label.replace(/[\\\]]/g, '\\$&')}](${mention.kind}:${encodeId(mention.id)})`;
 }
 
+export function parseMentionLink(url: string, label: string): Mention | null {
+  const colon = url.indexOf(':');
+  if (colon <= 0) return null;
+  const kind = url.slice(0, colon);
+  if (!(MENTION_KINDS as readonly string[]).includes(kind)) return null;
+  const rawId = url.slice(colon + 1);
+  if (!rawId || /[\s()]/.test(rawId)) return null;
+  return {
+    kind: kind as MentionKind,
+    id: decodeId(rawId),
+    label,
+  };
+}
+
 export function mentionPieces(text: string): MentionPiece[] {
   const pieces: MentionPiece[] = [];
   let at = 0;

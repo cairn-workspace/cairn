@@ -5,8 +5,10 @@ import { effortDisplayLabel, formatRelativeAge, machineSpecs, projectSubtitle } 
 import { aboutApp, CATEGORY_LABELS } from "../lib/mcp-directory";
 import type { Mention } from "../lib/mentions";
 import { isFavoriteModel } from "../lib/model-settings";
+import type { ThreadReportItem } from "../lib/reported-tasks";
 import { skillGroupOf } from "../lib/settings-presenters";
 import { taskAsk, taskStanding, withLatinSpaces } from "../lib/task-standing";
+import { reportFallbackLine } from "../lib/trace-text";
 import {
   activeTodos,
   appTrouble,
@@ -20,13 +22,14 @@ import {
   selectedThinkingLevel,
   settingsCache,
   tasksUnderWay,
+  traceLocale,
 } from "../store/app-store";
 import type { FloatingPlacement } from "./floating-primitives";
 import { AppMark, CairnMark, Icon, ProjectMark, SourceMark } from "./icons";
-import { appOf, machineOf, MentionIcon, modelMentionId, projectOf, skillOf, todoOf } from "./mention-icon";
+import { appOf, machineOf, MentionIcon, modelMentionId, projectOf, resolveTodo, skillOf } from "./mention-icon";
 import { NativeTooltip } from "./native-tooltip";
 import { Tag } from "./primitives";
-import { TaskSign } from "./state-sign";
+import { reportSign, StateSign, TaskSign } from "./state-sign";
 
 export type Entity = Omit<Mention, "kind"> & { kind: Mention["kind"] | "coordinator" };
 
@@ -104,17 +107,29 @@ function coordinatorCard(): Card {
   };
 }
 
-function taskCard(id: string): Card {
-  const todo = todoOf(id);
-  if (!todo) return gone(t("hover.archived"));
+function taskCard(id: string, report?: ThreadReportItem, todos?: readonly CairnTodo[]): Card {
+  const todo = resolveTodo(id, todos);
+  if (!todo) {
+    if (!report) return gone(t("hover.archived"));
+    const sign = reportSign(report.phase);
+    const snapshot = report.line?.trim();
+    return {
+      state: { mark: <StateSign state={sign.state} tone={sign.tone} />, text: reportFallbackLine(report.phase, traceLocale()) },
+      tag: t("hover.archived"),
+      rows: snapshot ? [[{ mark: glyph("message"), text: withLatinSpaces(snapshot) }]] : [],
+    };
+  }
   const { provider, modelId, machineId } = todo.execution ?? {};
   const project = projectOf(todo.projectId ?? "");
   const machine = machineId ? machineOf(machineId) : undefined;
+  const primaryLine = liveStep(todo) || taskAsk(todo);
+  const snapshot = report?.line?.trim();
   return {
     state: { mark: <TaskSign todo={todo} />, text: taskStanding(todo) },
     tag: modelId && catalogLabel(provider ?? "", modelId),
     rows: [
-      [{ text: liveStep(todo) || taskAsk(todo) }],
+      [{ text: primaryLine }],
+      ...(snapshot && snapshot !== primaryLine ? [[{ mark: glyph("message"), text: withLatinSpaces(snapshot) }]] : []),
       [
         { mark: <ProjectMark project={project} size={15} />, text: project?.name },
         { mark: machineId && <MentionIcon mention={{ kind: "machine", id: machineId, label: "" }} size={15} />, text: machine?.name },
@@ -158,14 +173,14 @@ function projectCard(id: string): Card {
   };
 }
 
-function cardOf(entity: Entity): Card {
+function cardOf(entity: Entity, report?: ThreadReportItem, todos?: readonly CairnTodo[]): Card {
   switch (entity.kind) {
     case "coordinator":
       return coordinatorCard();
     case "model":
       return modelCard(entity.id);
     case "todo":
-      return taskCard(entity.id);
+      return taskCard(entity.id, report, todos);
     case "machine":
       return machineCard(entity.id);
     case "project":
@@ -226,8 +241,8 @@ function CardTag(props: { label?: string | null }) {
   );
 }
 
-function HoverCard(props: { entity: Entity }) {
-  const card = () => cardOf(props.entity);
+function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[] }) {
+  const card = () => cardOf(props.entity, props.report, props.todos);
   const rows = () => card().rows.map((row) => row.filter((fact) => fact.text)).filter((row) => row.length > 0);
   return (
     <View class="w-[264px] gap-1.5 py-1.5">
@@ -265,22 +280,22 @@ function HoverCard(props: { entity: Entity }) {
   );
 }
 
-function CardMark(props: { entity: Entity }) {
+function CardMark(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[] }) {
   return (
-    <If when={props.entity.kind === "coordinator"} else={<MentionIcon mention={props.entity as Mention} size={18} />}>
+    <If when={props.entity.kind === "coordinator"} else={<MentionIcon mention={props.entity as Mention} size={18} report={props.report} todos={props.todos} />}>
       <CairnMark size={18} tone="fg" />
     </If>
   );
 }
 
-export function EntityHover(props: { entity: Entity; placement?: FloatingPlacement; class?: string; children: JSX.Element }) {
+export function EntityHover(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; placement?: FloatingPlacement; class?: string; children: JSX.Element }) {
   return (
     <NativeTooltip
       testID={`hover-${props.entity.kind}`}
       placement={props.placement}
       delay={CARD_DELAY_MS}
       class={props.class}
-      content={<HoverCard entity={props.entity} />}
+      content={<HoverCard entity={props.entity} report={props.report} todos={props.todos} />}
     >
       {props.children}
     </NativeTooltip>

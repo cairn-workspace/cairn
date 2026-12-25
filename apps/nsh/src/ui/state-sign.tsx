@@ -1,5 +1,6 @@
 import { Canvas, type CanvasRenderingContext2D, cleanup, effect, Path2D, reduceMotion, signal, untracked, View } from "nsh";
 import type { CairnTodo } from "../api/types";
+import type { ThreadReportPhase } from "../lib/reported-tasks";
 import { mergeState, taskTone } from "../lib/task-standing";
 import { type BrandToneKey, resolveToneColor } from "./icons";
 
@@ -127,7 +128,20 @@ export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey 
   return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
 }
 
-export function TaskSign(props: { todo?: CairnTodo }) {
-  const sign = () => (props.todo ? signOf(props.todo) : ({ state: "minus-circle", tone: "muted" } as const));
+export function reportSign(phase: ThreadReportPhase): { state: SignState; tone: BrandToneKey } {
+  if (phase === "failed") return { state: "x-circle", tone: "error" };
+  if (phase === "needs-you") return { state: "help", tone: "waiting" };
+  if (phase === "review") return { state: "check-circle", tone: "waiting" };
+  if (phase === "working") return { state: "turning", tone: "muted" };
+  return { state: "check-circle", tone: "muted" };
+}
+
+export function TaskSign(props: { todo?: CairnTodo; phase?: ThreadReportPhase }) {
+  const sign = () =>
+    props.todo
+      ? signOf(props.todo)
+      : props.phase
+        ? reportSign(props.phase)
+        : ({ state: "minus-circle", tone: "muted" } as const);
   return <StateSign state={sign().state} tone={sign().tone} />;
 }

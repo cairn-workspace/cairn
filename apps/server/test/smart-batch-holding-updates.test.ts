@@ -478,7 +478,27 @@ describe('presence-aware holding_updates smart batching', () => {
     expect(getThreadHoldingUpdates(server.db, threadId)).toBeNull();
   });
 
-  test('4-group batch summary groups Done / Failed / Still working / Needs you cleanly', () => {
+  test('adaptive batch summary orders priority groups and switches format at 4+ items', () => {
+    const small = formatHeldUpdatesSummary({
+      reason: 'active_chat_quiet',
+      items: [
+        { todoId: 'todo-done-1', title: 'Add unit tests', group: 'done', detail: '14/14 passed' },
+        {
+          todoId: 'todo-need-1',
+          title: 'Merge PR #6938',
+          group: 'needs_you',
+          detail: 'Waiting for merge approval',
+        },
+      ],
+    });
+    expect(small).toContain('[holding_updates:summary reason=active_chat_quiet total=2');
+    expect(small).toContain('1–2 concise natural sentences');
+    expect(small).toContain('<mark>...</mark>');
+    expect(small.indexOf('[Merge PR #6938](todo:todo-need-1)')).toBeLessThan(
+      small.indexOf('[Add unit tests](todo:todo-done-1)'),
+    );
+    expect(small.split('\n')).toHaveLength(1);
+
     const summary = formatHeldUpdatesSummary({
       reason: 'concurrent_workers',
       items: [
@@ -506,10 +526,20 @@ describe('presence-aware holding_updates smart batching', () => {
 
     expect(summary).toContain('[holding_updates:summary reason=concurrent_workers total=4');
     expect(summary).toContain('done=1 failed=1 still_working=1 needs_you=1');
+    expect(summary).toContain('compact heading-free status lines in priority order');
     expect(summary).toContain('[Add unit tests](todo:todo-done-1)');
     expect(summary).toContain('[Deploy staging](todo:todo-fail-1)');
     expect(summary).toContain('[Build macOS bundle](todo:todo-work-1)');
     expect(summary).toContain('[Merge PR #6938](todo:todo-need-1)');
+    expect(summary.indexOf('[Merge PR #6938](todo:todo-need-1)')).toBeLessThan(
+      summary.indexOf('[Deploy staging](todo:todo-fail-1)'),
+    );
+    expect(summary.indexOf('[Deploy staging](todo:todo-fail-1)')).toBeLessThan(
+      summary.indexOf('[Add unit tests](todo:todo-done-1)'),
+    );
+    expect(summary.indexOf('[Add unit tests](todo:todo-done-1)')).toBeLessThan(
+      summary.indexOf('[Build macOS bundle](todo:todo-work-1)'),
+    );
     expect(summary).not.toContain('## Done');
     expect(summary).not.toContain('## Failed');
     expect(summary).not.toContain('## Still working');

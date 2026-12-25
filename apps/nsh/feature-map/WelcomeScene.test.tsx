@@ -11,7 +11,7 @@ test("the welcome page plays one real round: thinking, four tasks, two reported 
   await app.waitUntil(() => app.texts().some((text) => /思考中|思考了/.test(text)), { timeout: 8000 });
   await app.waitUntil(() => placed(app, "reply-stat"), { timeout: 30_000 });
   expect(app.shows("live-page")).toBe(false);
-  for (const id of ["signups", "trip"]) expect(placed(app, `reported-task-${id}`)).toBe(true);
+  for (const id of ["signups", "trip"]) expect(placed(app, `open-mention-${id}`)).toBe(true);
 });
 
 test("the guide ends with permissions and does not explain Cairn a second time", async () => {
