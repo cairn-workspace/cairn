@@ -676,6 +676,7 @@ describe('push payload format', () => {
 
 describe('subscription retention', () => {
   test('keeps at most 20 subscriptions per user and removes the oldest', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     const s = bootServer();
     try {
       for (let i = 0; i < 21; i += 1) {
@@ -689,6 +690,7 @@ describe('subscription retention', () => {
       expect(subRows(s)).toHaveLength(20);
       expect(subRows(s).some((row) => row.endpoint.endsWith('-0'))).toBe(false);
     } finally {
+      nowSpy.mockRestore();
       s.dispose();
     }
   });

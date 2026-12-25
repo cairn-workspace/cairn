@@ -155,30 +155,30 @@ test('entityIdFromHref and active viewing suppression match todo links with quer
   expect(send).not.toHaveBeenCalled();
 });
 
-test('push subscription eviction above 20 uses deterministic (createdAt, id) tie-breaking', async () => {
+test('push subscription eviction above 20 uses deterministic (createdAt, rowid) tie-breaking', async () => {
   const s = bootServer();
   const fixedNow = 1_700_000_000_000;
   vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
 
-  const oldestSubId = '00000000-0000-0000-0000-000000000001';
-  const newestKeptId = 'zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz';
+  const firstInsertedHighId = 'zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz';
+  const secondInsertedLowId = '00000000-0000-0000-0000-000000000001';
   s.db
     .insert(pushSubscription)
     .values([
       {
-        id: newestKeptId,
+        id: firstInsertedHighId,
         userId: s.user.id,
         teamId: s.team.id,
-        endpoint: 'https://push.example/keep-z',
+        endpoint: 'https://push.example/evict-first-z',
         p256dh: 'k1',
         auth: 'a1',
         createdAt: fixedNow,
       },
       {
-        id: oldestSubId,
+        id: secondInsertedLowId,
         userId: s.user.id,
         teamId: s.team.id,
-        endpoint: 'https://push.example/evict-0',
+        endpoint: 'https://push.example/keep-second-0',
         p256dh: 'k0',
         auth: 'a0',
         createdAt: fixedNow,
@@ -206,6 +206,6 @@ test('push subscription eviction above 20 uses deterministic (createdAt, id) tie
     .from(pushSubscription)
     .all();
   expect(remaining).toHaveLength(20);
-  expect(remaining.some((r) => r.endpoint === 'https://push.example/evict-0')).toBe(false);
-  expect(remaining.some((r) => r.endpoint === 'https://push.example/keep-z')).toBe(true);
+  expect(remaining.some((r) => r.endpoint === 'https://push.example/evict-first-z')).toBe(false);
+  expect(remaining.some((r) => r.endpoint === 'https://push.example/keep-second-0')).toBe(true);
 });

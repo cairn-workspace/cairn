@@ -2,7 +2,7 @@ import {
   pushSubscriptionBodySchemaForHosts,
   pushSubscriptionDeleteBodySchema,
 } from '@cairn/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
@@ -238,7 +238,7 @@ export function createPushRoutes(ctx: AppContext) {
         .where(
           and(eq(pushSubscription.userId, ctx.user.id), eq(pushSubscription.teamId, ctx.team.id)),
         )
-        .orderBy(asc(pushSubscription.createdAt), asc(pushSubscription.id))
+        .orderBy(asc(pushSubscription.createdAt), sql`rowid ASC`)
         .all()
         .slice(0, -20);
       for (const row of oldest) {
