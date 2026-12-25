@@ -38,7 +38,6 @@ import { type ComposerEditorSession, createComposerEditor } from "../ui/composer
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon, SendArrow } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
-import { mentionIcon } from "./ComposerSuggestions";
 import { ModelPickerControl } from "./ModelPickerControl";
 
 export const modelPickerOpen = signal(false);
@@ -84,7 +83,6 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
       if (next === "" && isSending(scope)) return;
       draftManager.edit(scope, next);
     },
-    mentionIcon,
     onQueue,
   );
   composerSession = composer;
@@ -127,7 +125,6 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
 }
 
 export function ModelPickerPopover() {
-  const activeEffort = () => selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null;
   return (
     <ModelPickerControl
       open={modelPickerOpen()}
@@ -136,8 +133,9 @@ export function ModelPickerPopover() {
       selectedModelId={selectedModelChoice()?.modelId}
       selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : t("composer.selectModel"))}
       unset={!selectedModelChoice()}
-      selectedEffort={activeEffort()}
+      selectedEffort={selectedThinkingLevel() ?? null}
       thinkingLevels={currentModelMeta()?.thinkingLevels}
+      thinkingDefault={currentModelMeta()?.thinkingDefault}
       placement="top"
       align="end"
       zoom={appZoom()}

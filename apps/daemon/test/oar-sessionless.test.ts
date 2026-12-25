@@ -109,6 +109,14 @@ describe('AGY sessionless inventory and updates', () => {
     });
   });
 
+  test('passes on the effort a session uses when none is set', async () => {
+    const model = { id: 'm', effortLevels: ['low', 'medium'], defaultEffort: 'medium' };
+    const ops = createAgySessionlessOperations(
+      fakeRuntime({ listModels: async () => ({ kind: 'ok', models: [model] }) }),
+    );
+    await expect(ops.listModels()).resolves.toEqual({ kind: 'ok', value: [model] });
+  });
+
   test('reports an available update', async () => {
     const ops = createAgySessionlessOperations(
       fakeRuntime({

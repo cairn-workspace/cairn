@@ -28,6 +28,13 @@ export function todoSection(t: CairnTodo): string {
   return "up_next";
 }
 
+export function tasksUnderWay(todos: readonly CairnTodo[]): { working: number; waiting: number } {
+  const sections = todos.map(todoSection);
+  return {
+    working: sections.filter((one) => one === "working").length,
+    waiting: sections.filter((one) => one === "needs_input").length,
+  };
+}
 
 export function tasksBySection(): {
   id: string;

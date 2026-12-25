@@ -274,3 +274,46 @@ test("keeps project model override and shows toast when PATCH /api/projects/:id 
   await app.waitFor("重置项目模型失败，请检查连接后再试");
   expect(app.shows("project-model-overrides")).toBe(true);
 });
+
+test("the picker's star adds a model to 常用 without choosing it, one after another", async () => {
+  const app = await openModelSettings(modelSettingsBootstrap(), {
+    "PUT *api/teams/team-demo/top-models": {
+      status: 200,
+      body: {
+        models: [{ provider: "anthropic", modelId: "claude-sonnet-4-6", thinkingLevel: null }],
+        updatedAt: 101,
+      },
+    },
+  });
+  const saves = () => app.requests().filter((r) => r.method === "PUT" && r.url.includes("/top-models"));
+
+  await app.press("route-model");
+  await app.type("model-picker-search", "4");
+  await app.waitFor("model-star-gpt-5.4");
+  await app.press("model-star-claude-sonnet-4-6");
+  await app.press("model-star-gpt-5.4");
+  await app.waitUntil(() => saves().length === 2);
+  expect(JSON.parse(saves()[1]?.body ?? "{}")).toEqual({
+    models: [
+      { provider: "anthropic", modelId: "claude-sonnet-4-6", thinkingLevel: null },
+      { provider: "openai", modelId: "gpt-5.4", thinkingLevel: null },
+    ],
+    updatedAt: 101,
+  });
+  expect(app.shows("default-model-picker")).toBe(true);
+});
+
+test("a model unstarred in 常用 keeps its row until the list is left", async () => {
+  const app = await openModelSettings(
+    modelSettingsBootstrap({ topModels: [{ provider: "openai", modelId: "gpt-5.4", thinkingLevel: null }] }),
+    { "PUT *api/teams/team-demo/top-models": { status: 200, body: { models: [], updatedAt: 101 } } },
+  );
+  await app.press("route-model");
+  await app.press("provider-tab-favorites");
+  await app.press("model-star-gpt-5.4");
+  await app.waitUntil(() => app.requests().some((r) => r.method === "PUT"));
+  await app.wait(300);
+  expect(app.shows("model-option-gpt-5.4")).toBe(true);
+  await app.press("model-provider-anthropic");
+  await app.waitUntil(() => !app.shows("provider-tab-favorites"));
+});

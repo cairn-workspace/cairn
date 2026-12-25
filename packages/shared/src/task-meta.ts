@@ -1,4 +1,5 @@
 import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from './attachment-token.js';
+import { mentionsAsText } from './mentions.js';
 import { replyQuoteText } from './reply-quote.js';
 
 export const PLACEHOLDER_TITLE_FALLBACK = '未命名任务';
@@ -13,7 +14,7 @@ export function derivePlaceholderTitle(spec: string): string {
       if (fallback === '') fallback = token[1] ?? '';
       continue;
     }
-    const rendered = renderAttachmentTokensToLabels(line);
+    const rendered = mentionsAsText(renderAttachmentTokensToLabels(line));
     if (rendered === '') continue;
     return rendered.length > 50 ? `${rendered.slice(0, 50)}…` : rendered;
   }

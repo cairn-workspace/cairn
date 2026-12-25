@@ -393,7 +393,7 @@ export function createOarHostTools(
     {
       name: 'read_mention',
       description:
-        "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), or [label](machine:<id>). Pass ref as 'skill:<id>', 'project:<id>', or 'machine:<id>'.",
+        "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), [label](machine:<id>), [label](todo:<id>), or [label](app:<slug>). Pass ref as 'skill:<id>', 'project:<id>', 'machine:<id>', 'todo:<id>', or 'app:<slug>'. An app is a connected service: use its tools, named connector_<slug>__* or coming from its own MCP server when transport is stdio, for that part of the work, and tell the owner when it needs a new sign-in. [label](model:<provider/modelId>) names a model and needs no lookup: when the owner adds one mid-task, pass that ID as `model` to call_helper.",
       inputSchema: {
         type: 'object',
         properties: {

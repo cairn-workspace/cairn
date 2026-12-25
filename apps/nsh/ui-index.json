@@ -388,7 +388,6 @@
     ],
     "src/ui/composer-editor.tsx": [
       "ComposerEditor",
-      "MENTION_ICONS",
       "SUGGESTION_KEYS"
     ],
     "src/ui/connection-test.tsx": [
@@ -404,6 +403,9 @@
     ],
     "src/ui/drag-reorder.tsx": [
       "ReorderableRow"
+    ],
+    "src/ui/entity-hover.tsx": [
+      "EntityHover"
     ],
     "src/ui/event-divider.tsx": [
       "DividerAction",
@@ -448,6 +450,7 @@
     ],
     "src/ui/icons.tsx": [
       "AppBrandTile",
+      "AppMark",
       "BrandMark",
       "CairnMark",
       "DeviceMark",
@@ -460,6 +463,7 @@
       "MarksShown",
       "ModelMark",
       "NoticeSeal",
+      "ProjectMark",
       "SendArrow",
       "SfSymbol",
       "SourceMark",
@@ -485,6 +489,13 @@
     ],
     "src/ui/marker-text.tsx": [
       "MarkerText"
+    ],
+    "src/ui/mention-chip.tsx": [
+      "MentionChip",
+      "SentMention"
+    ],
+    "src/ui/mention-icon.tsx": [
+      "MentionIcon"
     ],
     "src/ui/moment-field.tsx": [
       "MomentField"
@@ -547,7 +558,8 @@
       "StatusBadge",
       "StatusDot",
       "TOOLBAR_BUTTON",
-      "TOOLBAR_ICON_SIZE"
+      "TOOLBAR_ICON_SIZE",
+      "Tag"
     ],
     "src/ui/refresh-button.tsx": [
       "RefreshButton"
@@ -598,7 +610,8 @@
       "SlidingPanel"
     ],
     "src/ui/state-sign.tsx": [
-      "StateSign"
+      "StateSign",
+      "TaskSign"
     ],
     "src/ui/surface-tokens.ts": [
       "APP_SHEET_SHADOW",

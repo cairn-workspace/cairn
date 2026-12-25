@@ -235,6 +235,7 @@ export function NativeTooltip(props: {
       >
         {props.children}
       </View>
+      <View class="absolute h-0 w-0">
       <FloatingWindow
         id={id}
         corner={cornerOf("tooltip")}
@@ -282,6 +283,7 @@ export function NativeTooltip(props: {
             </If>
           </FloatingSurface>
       </FloatingWindow>
+      </View>
     </>
   );
 }

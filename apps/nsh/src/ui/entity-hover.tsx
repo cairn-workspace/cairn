@@ -1,0 +1,288 @@
+import { type JSX, Text, View } from "nsh";
+import type { CairnTodo } from "../api/types";
+import { t } from "../i18n";
+import { effortDisplayLabel, formatRelativeAge, machineSpecs, projectSubtitle } from "../lib/format";
+import { aboutApp, CATEGORY_LABELS } from "../lib/mcp-directory";
+import type { Mention } from "../lib/mentions";
+import { isFavoriteModel } from "../lib/model-settings";
+import { skillGroupOf } from "../lib/settings-presenters";
+import { taskAsk, taskStanding, withLatinSpaces } from "../lib/task-standing";
+import {
+  activeTodos,
+  appTrouble,
+  bootstrapData,
+  catalogLabel,
+  liveStep,
+  modelCatalog,
+  modelMetaOf,
+  selectedModelChoice,
+  selectedModelLabel,
+  selectedThinkingLevel,
+  settingsCache,
+  tasksUnderWay,
+} from "../store/app-store";
+import type { FloatingPlacement } from "./floating-primitives";
+import { AppMark, CairnMark, Icon, ProjectMark, SourceMark } from "./icons";
+import { appOf, machineOf, MentionIcon, modelMentionId, projectOf, skillOf, todoOf } from "./mention-icon";
+import { NativeTooltip } from "./native-tooltip";
+import { Tag } from "./primitives";
+import { TaskSign } from "./state-sign";
+
+export type Entity = Omit<Mention, "kind"> & { kind: Mention["kind"] | "coordinator" };
+
+interface Fact {
+  mark?: JSX.Element;
+  text?: string | null;
+}
+
+interface Card {
+  state?: Fact;
+  tag?: string | null;
+  rows: Fact[][];
+}
+
+const CARD_DELAY_MS = 600;
+const glyph = (name: string) => <Icon name={name} size={15} tone="muted" />;
+const gone = (text: string): Card => ({ rows: [[{ mark: glyph("info"), text }]] });
+
+function catalogEntry(id: string) {
+  for (const group of modelCatalog()) {
+    if (group.key === "favorites") continue;
+    const model = group.models.find((candidate) => modelMentionId(candidate) === id);
+    if (model) return { group, model };
+  }
+  return null;
+}
+
+function choosesNow(id: string): boolean {
+  const choice = selectedModelChoice();
+  return choice !== null && modelMentionId(choice) === id;
+}
+
+function modelCard(id: string): Card {
+  const entry = catalogEntry(id);
+  if (!entry) return gone(t("hover.unusable"));
+  const { group, model } = entry;
+  const usable = group.runnable !== false && model.runnable !== false;
+  return {
+    tag: usable ? model.thinkingDefault && t("hover.model.default", { level: effortDisplayLabel(model.thinkingDefault) }) : t("hover.unusable"),
+    rows: [
+      [
+        { mark: <SourceMark provider={group.key} size={14} />, text: group.label },
+        { mark: glyph("zap"), text: model.supportsFastMode ? t("hover.model.fast") : null },
+      ],
+      [{ mark: glyph("brain"), text: model.thinkingLevels?.map(effortDisplayLabel).join(" / ") }],
+      [
+        { mark: <CairnMark size={14} tone="muted" />, text: choosesNow(id) ? t("hover.model.inUse") : null },
+        { mark: glyph("star"), text: isFavoriteModel(bootstrapData()?.topModels?.models, model.provider, model.modelId) ? t("hover.model.favorite") : null },
+      ],
+    ],
+  };
+}
+
+function underWay(todos: readonly CairnTodo[]): Fact {
+  const { working, waiting } = tasksUnderWay(todos);
+  const parts = [working > 0 && t("hover.tasks.working", { count: working }), waiting > 0 && t("hover.tasks.waiting", { count: waiting })].filter(Boolean);
+  return { mark: glyph("list-checks"), text: parts.join(" · ") };
+}
+
+function coordinatorCard(): Card {
+  const choice = selectedModelChoice();
+  const source = choice && modelMetaOf(choice) ? catalogEntry(modelMentionId(choice))?.group : undefined;
+  const level = selectedThinkingLevel() ?? modelMetaOf(choice)?.thinkingDefault;
+  const now = underWay(activeTodos());
+  return {
+    tag: choice && selectedModelLabel(),
+    rows: [
+      [{ text: t("hover.coordinator.about") }],
+      [{ ...now, text: now.text || t("hover.coordinator.idle") }],
+      [
+        { mark: source && <SourceMark provider={source.key} size={14} />, text: source?.label },
+        { mark: glyph("brain"), text: level && effortDisplayLabel(level) },
+      ],
+    ],
+  };
+}
+
+function taskCard(id: string): Card {
+  const todo = todoOf(id);
+  if (!todo) return gone(t("hover.archived"));
+  const { provider, modelId, machineId } = todo.execution ?? {};
+  const project = projectOf(todo.projectId ?? "");
+  const machine = machineId ? machineOf(machineId) : undefined;
+  return {
+    state: { mark: <TaskSign todo={todo} />, text: taskStanding(todo) },
+    tag: modelId && catalogLabel(provider ?? "", modelId),
+    rows: [
+      [{ text: liveStep(todo) || taskAsk(todo) }],
+      [
+        { mark: <ProjectMark project={project} size={15} />, text: project?.name },
+        { mark: machineId && <MentionIcon mention={{ kind: "machine", id: machineId, label: "" }} size={15} />, text: machine?.name },
+        { mark: glyph("clock"), text: formatRelativeAge(todo.lastRunAt) },
+      ],
+    ],
+  };
+}
+
+function machineCard(id: string): Card {
+  const machine = machineOf(id);
+  if (!machine) return gone(t("hover.removed"));
+  const { system, state, chip, memory, disk } = machineSpecs(machine);
+  return {
+    tag: state,
+    rows: [
+      [{ mark: glyph("cpu"), text: [system, chip].filter(Boolean).join(" · ") }],
+      [
+        { mark: glyph("memory-stick"), text: memory && t("hover.machine.memory", { size: memory }) },
+        { mark: glyph("hard-drive"), text: disk && t("hover.machine.disk", { left: disk }) },
+      ],
+    ],
+  };
+}
+
+function projectCard(id: string): Card {
+  const project = projectOf(id);
+  if (!project) return gone(t("hover.archived"));
+  const github = project.githubRepo || project.repoKind === "github";
+  const tasks = activeTodos().filter((todo) => todo.projectId === id);
+  return {
+    tag: tasks.length > 0 ? t("hover.project.tasks", { count: tasks.length }) : t("hover.project.noTasks"),
+    rows: [
+      [{ text: project.description?.trim() }],
+      [
+        { mark: github ? <AppMark slug="github" size={14} /> : glyph("folder"), text: projectSubtitle(project) || t("hover.project.noRepo") },
+        { mark: glyph("git-branch"), text: projectSubtitle(project) && project.baseBranch },
+      ],
+      [underWay(tasks)],
+    ],
+  };
+}
+
+function cardOf(entity: Entity): Card {
+  switch (entity.kind) {
+    case "coordinator":
+      return coordinatorCard();
+    case "model":
+      return modelCard(entity.id);
+    case "todo":
+      return taskCard(entity.id);
+    case "machine":
+      return machineCard(entity.id);
+    case "project":
+      return projectCard(entity.id);
+    case "app": {
+      const app = appOf(entity.id);
+      const about = aboutApp(entity.id, entity.label);
+      return {
+        tag: app ? (appTrouble(app) ?? t("hover.app.connected")) : settingsCache().apps?.data ? t("hover.app.missing") : "",
+        rows: [
+          [{ text: about?.description ?? t("hover.app.own") }],
+          [{ mark: glyph("grid"), text: about?.categories.filter((kind) => kind !== "other").map((kind) => CATEGORY_LABELS[kind]).join("、") }],
+        ],
+      };
+    }
+    case "skill": {
+      const skill = skillOf(entity.id);
+      if (!skill) return gone(t("hover.removed"));
+      const machines = skill.machineIds?.length;
+      return {
+        tag: skill.enabled === false ? t("hover.skill.off") : "",
+        rows: [
+          [{ text: skill.description?.replace(/\s+/g, " ").trim() }],
+          [
+            { mark: glyph("layers"), text: skillGroupOf(skill).title },
+            { mark: glyph("monitor"), text: skill.computerName ? null : machines ? t("hover.skill.machines", { count: machines }) : t("hover.skill.everywhere") },
+          ],
+        ],
+      };
+    }
+    case "agent":
+      return { rows: [] };
+  }
+}
+
+function FactItem(props: { fact: Fact; leads: boolean }) {
+  return (
+    <View class={`min-w-0 shrink flex-row items-start ${props.leads ? "gap-2" : "gap-1.5"}`}>
+      <If when={props.fact.mark}>
+        <View class={`h-[17px] shrink-0 items-center justify-center ${props.leads ? "w-[18px]" : "w-[15px]"}`}>{props.fact.mark}</View>
+      </If>
+      <Text class="min-w-0 shrink text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: 3 }}>
+        {props.fact.text}
+      </Text>
+    </View>
+  );
+}
+
+function CardTag(props: { label?: string | null }) {
+  return (
+    <If when={props.label}>
+      {(label) => (
+        <View class="h-[20px] shrink-0 justify-center">
+          <Tag label={label()} />
+        </View>
+      )}
+    </If>
+  );
+}
+
+function HoverCard(props: { entity: Entity }) {
+  const card = () => cardOf(props.entity);
+  const rows = () => card().rows.map((row) => row.filter((fact) => fact.text)).filter((row) => row.length > 0);
+  return (
+    <View class="w-[264px] gap-1.5 py-1.5">
+      <If when={card().state}>
+        {(state) => (
+          <View class="flex-row items-center justify-between gap-2">
+            <FactItem fact={state()} leads />
+            <CardTag label={card().tag} />
+          </View>
+        )}
+      </If>
+      <View class="flex-row items-start gap-2">
+        <If when={!card().state}>
+          <View class="h-[20px] w-[18px] shrink-0 items-center justify-center">
+            <CardMark entity={props.entity} />
+          </View>
+        </If>
+        <Text class="min-w-0 flex-1 text-[14px] leading-[20px] font-semibold text-popover-foreground" style={{ numberOfLines: 2 }}>
+          {withLatinSpaces(props.entity.label)}
+        </Text>
+        <If when={!card().state}>
+          <CardTag label={card().tag} />
+        </If>
+      </View>
+      <Each of={rows()} key="index">
+        {(row) => (
+          <View class="flex-row flex-wrap gap-x-3 gap-y-1">
+            <Each of={row()} key="index">
+              {(fact, index) => <FactItem fact={fact()} leads={index() === 0} />}
+            </Each>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function CardMark(props: { entity: Entity }) {
+  return (
+    <If when={props.entity.kind === "coordinator"} else={<MentionIcon mention={props.entity as Mention} size={18} />}>
+      <CairnMark size={18} tone="fg" />
+    </If>
+  );
+}
+
+export function EntityHover(props: { entity: Entity; placement?: FloatingPlacement; class?: string; children: JSX.Element }) {
+  return (
+    <NativeTooltip
+      testID={`hover-${props.entity.kind}`}
+      placement={props.placement}
+      delay={CARD_DELAY_MS}
+      class={props.class}
+      content={<HoverCard entity={props.entity} />}
+    >
+      {props.children}
+    </NativeTooltip>
+  );
+}

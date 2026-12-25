@@ -1,9 +1,11 @@
 import type { MarkerRun } from "../ui/marker-text";
 import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untracked, View } from "nsh";
-import { Button, Input, TextView, type TextViewDocument, type TextViewInline, type TextViewProps, type TextViewRef } from "nsh/base";
+import { Button, Input, TextView, type TextViewCustomNode, type TextViewDocument, type TextViewInline, type TextViewProps, type TextViewRef } from "nsh/base";
 import { t } from "../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
+import { type Mention, mentionPieces } from "../lib/mentions";
 import { Icon } from "../ui/icons";
+import { SentMention } from "../ui/mention-chip";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { GlassFill } from "../ui/glass-fill";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
@@ -105,13 +107,22 @@ export function markerRuns(markdown: string): MarkerRun[] | null {
   return read(only.content, { marked: false }) && runs.some((run) => run.marked) ? runs : null;
 }
 
+const MENTION = "mention";
+
 function documentOf(text: string): TextViewDocument {
   const content = text.split("\n").flatMap((line, i) => [
     ...(i > 0 ? [{ type: "break" as const }] : []),
-    { type: "text" as const, text: line },
+    ...mentionPieces(line).map((piece) =>
+      "text" in piece
+        ? { type: "text" as const, text: piece.text }
+        : { type: "custom" as const, name: MENTION, text: `@${piece.mention.label}`, data: piece.mention },
+    ),
   ]);
   return { blocks: [{ type: "paragraph", content }] };
 }
+
+const customNode = (node: TextViewCustomNode) =>
+  node.name === MENTION ? <SentMention mention={node.data as Mention} /> : null;
 
 export function plainFindText(text: string): string {
   return TextView.plainText(documentOf(text));
@@ -119,6 +130,8 @@ export function plainFindText(text: string): string {
 
 export function FindableText(props: { findKey?: string; markdown?: string; plain?: string; class: string } & Omit<TextViewProps, "markdown" | "document" | "class">) {
   const own = () => hits().filter((hit) => hit.key === props.findKey);
+  const simple = () =>
+    props.plain !== undefined && own().length === 0 && mentionPieces(props.plain).every((piece) => "text" in piece);
   const at = () => {
     const hit = current();
     return hit?.key === props.findKey ? own().indexOf(hit) : null;
@@ -128,16 +141,17 @@ export function FindableText(props: { findKey?: string; markdown?: string; plain
   });
   return (
     <View>
-      <If when={props.plain !== undefined && own().length === 0}>
+      <If when={simple()}>
         <Text class={props.class}>{props.plain}</Text>
       </If>
-      <If when={props.plain === undefined || own().length > 0}>
+      <If when={!simple()}>
         <TextView
           ref={(view) => {
             if (props.findKey) views.set(props.findKey, view);
           }}
           markdown={props.markdown}
           document={props.plain === undefined ? undefined : documentOf(props.plain)}
+          renderCustom={props.plain !== undefined ? customNode : undefined}
           options={props.options}
           links={props.links}
           selectable={props.selectable}

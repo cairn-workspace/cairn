@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MACHINE_API_ROUTES } from '@cairn/shared';
+import { MACHINE_API_ROUTES, parseConnectorToolName } from '@cairn/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { AppContext } from '../../context.js';
-import { attachment, chiefThread, machine, project, todo } from '../../db/schema.js';
+import { attachment, chiefThread, machine, mcpConnector, project, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { attachOarWorkerFile } from '../../services/conversations/agent-attachments.js';
 import { normalizeAttachmentIdRef } from '../../services/conversations/attachment-authorization.js';
+import { connectorToolDescriptorsForTeam } from '../../services/integrations/connector-broker.js';
 import { recordSkillUses } from '../../services/integrations/skill-lifecycle.js';
 import {
   listSkillFiles,
@@ -100,11 +101,11 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
     if (
       kind === undefined ||
       id === '' ||
-      (kind !== 'skill' && kind !== 'project' && kind !== 'machine')
+      !['skill', 'project', 'machine', 'todo', 'app'].includes(kind)
     ) {
       throw new HttpError(
         400,
-        "mention ref must be 'skill:<id>', 'project:<id>' or 'machine:<id>'",
+        "mention ref must be 'skill:<id>', 'project:<id>', 'machine:<id>', 'todo:<id>' or 'app:<slug>'",
       );
     }
     if (kind === 'skill') {
@@ -118,6 +119,41 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
         description: found.skill.description,
         content: readSkillFile(found.dir, 'SKILL.md') ?? '',
         files: listSkillFiles(found.dir),
+      });
+    }
+    if (kind === 'app') {
+      const row = ctx.db
+        .select()
+        .from(mcpConnector)
+        .where(and(eq(mcpConnector.slug, id), eq(mcpConnector.teamId, runner.teamId)))
+        .get();
+      if (row === undefined) throw new HttpError(404, `app ${id} not found`);
+      return c.json({
+        kind: 'app' as const,
+        id: row.slug,
+        name: row.label,
+        status: row.status,
+        transport: row.transport,
+        tools: connectorToolDescriptorsForTeam(ctx.db, runner.teamId)
+          .map((tool) => tool.name)
+          .filter((name) => parseConnectorToolName(name)?.slug === row.slug),
+      });
+    }
+    if (kind === 'todo') {
+      const row = ctx.db
+        .select()
+        .from(todo)
+        .where(and(eq(todo.id, id), eq(todo.teamId, runner.teamId)))
+        .get();
+      if (row === undefined) throw new HttpError(404, `todo ${id} not found`);
+      return c.json({
+        kind: 'todo' as const,
+        id: row.id,
+        seqNum: row.seqNum,
+        title: row.title,
+        phase: row.phase,
+        spec: row.spec,
+        projectId: row.projectId,
       });
     }
     if (kind === 'project') {

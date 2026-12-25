@@ -26,9 +26,8 @@ import {
   isRunnerOnlyAccountVendor,
   type MachineCapabilities,
   normalizeModelDisplayName,
-  normalizeThinkingLevels,
   type OarRuntimeInventoryEntry,
-  type ThinkingLevel,
+  reportedThinking,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
 import type { ProviderCatalogCache } from './provider-catalog-cache.js';
@@ -138,15 +137,6 @@ export function cleanupStaleOverlayDirs(
   return removed;
 }
 
-function mapThinkingLevels(
-  effortLevels: readonly string[] | undefined,
-): ThinkingLevel[] | undefined {
-  // Vendors use the ACP spelling for "off" (`none`) alongside canonical names;
-  // normalizeThinkingLevels maps aliases while keeping vendor order.
-  const mapped = effortLevels === undefined ? [] : normalizeThinkingLevels(effortLevels);
-  return mapped.length > 0 ? mapped : undefined;
-}
-
 function mapModels(
   models: readonly ModelSummary[],
   limit?: number,
@@ -159,15 +149,7 @@ function mapModels(
     if (id === '') continue;
     const name =
       normalizeModelDisplayName(id, model.displayName).slice(0, MAX_MODEL_TEXT_LENGTH) || id;
-    const thinkingLevels = mapThinkingLevels(model.effortLevels);
-    mapped.push({
-      id,
-      name,
-      ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
-      ...(thinkingLevels === undefined && model.effortUnavailableReason !== undefined
-        ? { thinkingUnknown: true as const }
-        : {}),
-    });
+    mapped.push({ id, name, ...reportedThinking(model) });
   }
   return mapped;
 }

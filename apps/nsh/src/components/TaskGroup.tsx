@@ -3,33 +3,19 @@ import { zhCN } from "../i18n/zh-CN";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
-import { phaseTone } from "../lib/format";
-import { mergeState, taskStanding, withLatinSpaces } from "../lib/task-standing";
-import { taskSteps } from "../store/app-store";
-import { type BrandToneKey, EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { taskStanding, withLatinSpaces } from "../lib/task-standing";
+import { liveStep } from "../store/app-store";
+import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { CARD_ROW } from "../ui/notice-card";
-import { type SignState, StateSign } from "../ui/state-sign";
+import { signOf, StateSign } from "../ui/state-sign";
 import { FILL } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 
+export { signOf };
+
 const ROW_WIDTH = 361;
 const ONE_LINE = { numberOfLines: 1 } as const;
-
-function liveStep(todo: CairnTodo): string {
-  return phaseTone(todo.phase) === "running" && !todo.waitingOn && !todo.quotaWait ? (taskSteps()[todo.oarSessionId ?? ""] ?? "") : "";
-}
-
-export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
-  const tone = phaseTone(todo.phase);
-  if (todo.waitingOn || todo.quotaWait || mergeState(todo) === "queued") return { state: "still", tone: "muted" };
-  if (tone === "running" || mergeState(todo) === "shipping") return { state: "turning", tone: "muted" };
-  if (tone === "waiting") return { state: "help", tone };
-  if (tone === "error") return { state: "x-circle", tone };
-  if (todo.phase === "queued" && todo.section !== "up_next") return { state: "turning", tone: "muted" };
-  if (todo.phase === "todo" || todo.phase === "queued") return { state: "still", tone: "muted" };
-  return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
-}
 
 const COMMAND_LEADS = [zhCN["taskGroup.runningCommand"], enUS["taskGroup.runningCommand"]];
 

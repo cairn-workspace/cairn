@@ -111,7 +111,7 @@ export function dedupeImChannels(connections: readonly ImConnectionRecord[]): Im
   });
 }
 
-function skillGroupOf(skill: CairnSkill): { key: string; title: string; order: number } {
+export function skillGroupOf(skill: CairnSkill): { key: string; title: string; order: number } {
   if (skill.computerName) return { key: `on:${skill.computerName}`, title: t("settingsPres.skillsOn", { computer: skill.computerName }), order: 3 };
   if (skill.source?.kind === "github") return { key: "github", title: t("settingsPres.skillsGithub"), order: 1 };
   if (skill.origin === "local" || skill.source) return { key: "local", title: t("settingsPres.skillsLocal"), order: 2 };

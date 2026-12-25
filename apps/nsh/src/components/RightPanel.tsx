@@ -235,13 +235,12 @@ function TasksTab() {
                   <Each of={shownItems()} key={(t) => t.id}>
                     {(t, idx) => (
                       <BranchLineRow
+                        todo={t()}
                         testID={`task-row-${t().id}`}
                         isLast={idx() === shownItems().length - 1}
                         active={activeTaskTodo()?.id === t().id}
                         title={withLatinSpaces(t().title)}
                         subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
-                        tone={taskTone(t())}
-                        runtime={t().execution?.runtime}
                         onPress={() => openTask(t())}
                         onContextMenu={(e) => openTaskMenu(t(), e)}
                       />

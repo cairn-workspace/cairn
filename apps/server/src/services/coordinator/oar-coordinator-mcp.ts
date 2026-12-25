@@ -144,7 +144,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). For additions or mid-run corrections to an already active/in-flight task, call steer_task instead of creating a duplicate todo. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). For additions or mid-run corrections to an already active/in-flight task, call steer_task instead of creating a duplicate todo. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -166,17 +166,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           projectId: {
             type: 'string',
             description:
-              'Optional Project ID or name (e.g. "release-notes", "cairn"). When the user names a project, pass its name or ID directly.',
+              'Optional Project ID or name (e.g. "release-notes", "cairn"). When the user names a project, pass its name or ID directly; `[name](project:<id>)` carries the ID.',
           },
           machineId: {
             type: 'string',
             description:
-              'Optional Runner machine ID or name (e.g. "tw-dev-trial"). Omit to use the default online Runner.',
+              'Optional Runner machine ID or name (e.g. "tw-dev-trial"). `[name](machine:<id>)` carries the ID. Omit to use the default online Runner.',
           },
           model: {
             type: 'string',
             description:
-              'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; call `list_models` first if unsure of the exact model ID, or omit to use the 1st available model in 常用模型.',
+              'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; call `list_models` first if unsure of the exact model ID, or omit to use the 1st available model in 常用模型. A model the owner named with @, `[name](model:<provider/modelId>)`, always wins; when several are named, dispatch once per model.',
           },
           accountId: {
             type: 'string',

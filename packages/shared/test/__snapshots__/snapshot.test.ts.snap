@@ -24858,6 +24858,18 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                           "const": true,
                           "type": "boolean",
                         },
+                        "thinkingDefault": {
+                          "enum": [
+                            "off",
+                            "minimal",
+                            "low",
+                            "medium",
+                            "high",
+                            "xhigh",
+                            "max",
+                          ],
+                          "type": "string",
+                        },
                         "thinkingDetails": {
                           "items": {
                             "additionalProperties": false,

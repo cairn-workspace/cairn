@@ -7,9 +7,13 @@ import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry, type Direct
 import { formatConnectorTransport } from "../lib/settings-presenters";
 import {
   addApp,
+  appNeedsLogin,
   appsCategory,
+  appTrouble,
   composioKeyFor,
   composioToolkits,
+  type ConnectedApp,
+  connectedApps,
   connectingAppId,
   githubCode,
   loadSettingsSection,
@@ -35,31 +39,6 @@ const CATEGORIES = (Object.keys(CATEGORY_LABELS) as (keyof typeof CATEGORY_LABEL
 );
 
 const customAppOpen = signal(false);
-
-interface ConnectedApp {
-  id: string;
-  catalogId?: string;
-  slug: string;
-  title: string;
-  transport: string;
-  status: string;
-}
-
-function connectedApps(): ConnectedApp[] {
-  const data = settingsCache().apps?.data;
-  const list = Array.isArray(data) ? data : ((data as { connectors?: unknown[] } | undefined)?.connectors ?? []);
-  return list.map((item, i) => {
-    const r = item as Record<string, unknown>;
-    return {
-      id: String(r.id ?? i),
-      catalogId: typeof r.catalogId === "string" ? r.catalogId : undefined,
-      slug: String(r.slug ?? r.label ?? "mcp").toLowerCase(),
-      title: String(r.label ?? r.slug ?? "MCP"),
-      transport: String(r.transport ?? "mcp"),
-      status: String(r.status ?? ""),
-    };
-  });
-}
 
 export function AppsPageActions() {
   return (
@@ -145,11 +124,8 @@ function CatalogGrid(props: { apps: readonly DirectoryAppEntry[] }) {
 }
 
 function ConnectedRow(props: { app: ConnectedApp }) {
-  const needsLogin = () => props.app.status === "needs_auth" || props.app.status === "revoked";
-  const state = () => {
-    if (needsLogin()) return t("apps.needsRelogin");
-    return props.app.status === "error" ? t("apps.connectError") : formatConnectorTransport(props.app.transport);
-  };
+  const needsLogin = () => appNeedsLogin(props.app);
+  const state = () => appTrouble(props.app) ?? formatConnectorTransport(props.app.transport);
   const confirmRemove = async () => {
     const answer = await AlertDialog.show({
       title: t("apps.removeTitle", { title: props.app.title }),
@@ -175,12 +151,14 @@ function ConnectedRow(props: { app: ConnectedApp }) {
           {state()}
         </Text>
       </View>
+      <If when={needsLogin()}>
+        <MacButton testID={`app-login-${props.app.id}`} label={t("apps.relogin")} onPress={() => void loginApp(props.app.id)} />
+      </If>
       <RowMenuButton
         testID={`app-menu-${props.app.id}`}
         accessibilityLabel={t("apps.actionsFor", { title: props.app.title })}
         onPress={() =>
           openNativeMenu([
-            needsLogin() && { label: t("apps.relogin"), symbol: "arrow.clockwise", onSelect: () => void loginApp(props.app.id) },
             { label: t("apps.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
           ])
         }

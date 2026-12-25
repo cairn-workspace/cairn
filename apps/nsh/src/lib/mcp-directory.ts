@@ -391,6 +391,11 @@ export function mergeDirectoryCatalog(
 
 const DEFAULT_MERGED = mergeDirectoryCatalog(DEFAULT_COMPOSIO_TOOLKITS);
 
+export function aboutApp(slug: string, name: string): DirectoryAppEntry | undefined {
+  const keys = [normalizeAppKey(slug), normalizeAppKey(name)];
+  return DEFAULT_MERGED.find((entry) => keys.includes(entry.key) || keys.includes(normalizeAppKey(entry.id)));
+}
+
 export function buildMcpDirectory(
   connected: readonly { catalogId?: string; slug?: string; title?: string }[],
   options?: {

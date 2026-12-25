@@ -638,8 +638,7 @@
       "status": "used"
     },
     "reported:ModelEntry.defaultEffort": {
-      "status": "exempt",
-      "reason": "Gap: #6799 carries it to the model picker"
+      "status": "used"
     },
     "reported:ModelEntry.effortUnavailableReason": {
       "status": "used"

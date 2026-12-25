@@ -41,6 +41,7 @@ import {
   toggleSidebar,
 } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
+import { EntityHover } from "../ui/entity-hover";
 import { dimmedBehind } from "../ui/app-focus";
 import {
   CairnMark,
@@ -700,26 +701,28 @@ export function Sidebar() {
       <TopBar />
 
       <TopBarScroll surface="translucent" contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
-        <Button
-          testID="nav-coordinator"
-          onPressDown={() => selectView({ kind: "coordinator" })}
-          onPress={() => selectView({ kind: "coordinator" })}
-          class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
-            isCoord() ? FILL.selected : FILL.idle
-          }`}
-        >
-          <CairnMark size={16} tone="fg" />
-          <Text
-            class={`flex-1 text-[13px] ${
-              isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+        <EntityHover entity={{ kind: "coordinator", id: "coordinator", label: "Coordinator" }} placement="right">
+          <Button
+            testID="nav-coordinator"
+            onPressDown={() => selectView({ kind: "coordinator" })}
+            onPress={() => selectView({ kind: "coordinator" })}
+            class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
+              isCoord() ? FILL.selected : FILL.idle
             }`}
           >
-            Coordinator
-          </Text>
-          <If when={connectionState() === "error"}>
-            <StatusDot tone="error" size={6} />
-          </If>
-        </Button>
+            <CairnMark size={16} tone="fg" />
+            <Text
+              class={`flex-1 text-[13px] ${
+                isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+              }`}
+            >
+              Coordinator
+            </Text>
+            <If when={connectionState() === "error"}>
+              <StatusDot tone="error" size={6} />
+            </If>
+          </Button>
+        </EntityHover>
 
         <SidebarProjectsSection />
       </TopBarScroll>

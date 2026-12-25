@@ -20,14 +20,13 @@ import {
   type ManagedInstallRuntime,
   modelSupportsFastMode,
   normalizeModelDisplayName,
-  normalizeThinkingLevels,
   OAR_HARNESS_CATALOG,
   type OarRuntimeAuthState,
   type OarRuntimeInstallState,
   type OarRuntimeInventoryEntry,
   type OarRuntimeModel,
   redactText,
-  type ThinkingLevel,
+  reportedThinking,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
 import { augmentPathEnv } from './acp/platform.js';
@@ -305,13 +304,6 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
   }
 }
 
-function mapThinkingLevels(levels: readonly string[] | undefined): ThinkingLevel[] | undefined {
-  // Vendors use the ACP spelling for "off" (`none`) alongside canonical names;
-  // normalizeThinkingLevels maps aliases while keeping vendor order.
-  const out = levels === undefined ? [] : normalizeThinkingLevels(levels);
-  return out.length > 0 ? out : undefined;
-}
-
 const MANAGED_CLI_RUNTIME_IMPLS: Readonly<Record<ManagedCliRuntime, ManagedRuntimeLike>> = {
   doubao: doubaoRuntime,
 };
@@ -519,7 +511,6 @@ export async function probeManagedRuntime(
         const id = m.id?.trim().slice(0, 256);
         if (!id) continue;
         const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
-        const thinkingLevels = mapThinkingLevels(m.effortLevels);
         const thinkingDetails = mapThinkingDetails(m.effortDetails);
         const serviceTierDetails = mapServiceTierDetails(m.serviceTierDetails, m.serviceTiers);
         const supportsFastMode = modelSupportsFastMode(id, {
@@ -529,11 +520,8 @@ export async function probeManagedRuntime(
         mapped.push({
           id,
           name,
-          ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
+          ...reportedThinking(m),
           ...(thinkingDetails !== undefined ? { thinkingDetails } : {}),
-          ...(thinkingLevels === undefined && m.effortUnavailableReason !== undefined
-            ? { thinkingUnknown: true as const }
-            : {}),
           ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
           ...(serviceTierDetails !== undefined ? { serviceTierDetails } : {}),
         });

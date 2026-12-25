@@ -120,6 +120,7 @@ export const enUSMachinesSection: Record<keyof typeof zhCNMachinesSection, strin
   "machinesSec.accountNameLabel": "Account name",
 
   "modelPicker.reasoning": "Effort",
+  "modelPicker.effortFixed": "Model default",
   "modelPicker.fastTooltip": "Fast: quicker replies, uses more quota",
   "modelPicker.emptyDefault": "Connect model",
   "modelPicker.searchResults": "Search results",

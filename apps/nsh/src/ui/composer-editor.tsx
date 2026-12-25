@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { signal } from "nsh";
 import { t } from "../i18n";
 import {
   createRichEditor,
@@ -9,14 +9,13 @@ import {
   type RichEditorPastedFiles,
   RichEditorPlugin,
   type RichEditorSession,
-  type RichNodeViewProps,
   splitListItem,
   StarterKit,
   suggestion,
 } from "nsh/base";
 import { composerDocText, composerTextDoc } from "../lib/composer-doc";
 import type { Mention } from "../lib/mentions";
-import { Icon } from "./icons";
+import { MentionChip } from "./mention-chip";
 
 const LINE_PX = 22;
 const MAX_TEXT_PX = 220;
@@ -48,24 +47,8 @@ export const SUGGESTION_KEYS = ["mention", "command"] as const;
 export type SuggestionKey = (typeof SUGGESTION_KEYS)[number];
 
 const LIST_KEYS = ["ArrowUp", "ArrowDown", "Enter", "Tab"];
-export const MENTION_ICONS: Record<Mention["kind"], string> = { project: "folder", skill: "layers", machine: "monitor", agent: "sparkles" };
 
-type MentionIcon = (mention: Mention) => string;
-
-function MentionChip(props: { view: RichNodeViewProps; icon: MentionIcon }) {
-  return (
-    <View
-      testID="composer-mention"
-      style={{ borderCurve: "continuous" }}
-      class={`h-[20px] flex-row items-center gap-1 rounded-[6px] px-1.5 ${props.view.selected ? "bg-foreground/[0.2]" : "bg-foreground/[0.08]"}`}
-    >
-      <Icon name={props.icon(props.view.node.attrs as Mention)} size={12} tone="fg" />
-      <Text class="text-[13px] leading-[18px] text-foreground">{props.view.node.attrs.label}</Text>
-    </View>
-  );
-}
-
-const mentionNode = (icon: MentionIcon) => defineExtension({
+const mentionNode = defineExtension({
   name: "mention",
   node: {
     group: "inline",
@@ -74,7 +57,7 @@ const mentionNode = (icon: MentionIcon) => defineExtension({
     selectable: false,
     attrs: { kind: { default: "skill" }, id: { default: "" }, label: { default: "" } },
   },
-  addNodeView: () => (view) => <MentionChip view={view} icon={icon} />,
+  addNodeView: () => (view) => <MentionChip testID="composer-mention" mention={view.node.attrs as unknown as Mention} selected={view.selected} />,
 });
 
 export interface ComposerEditorSession {
@@ -87,7 +70,6 @@ export interface ComposerEditorSession {
 export function createComposerEditor(
   onSubmit: () => void,
   onUserChange?: (text: string) => void,
-  mentionIcon: MentionIcon = (mention) => MENTION_ICONS[mention.kind],
   onQueue?: () => void,
 ): ComposerEditorSession {
   const text = signal("");
@@ -107,7 +89,7 @@ export function createComposerEditor(
       submit,
     ],
   });
-  const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode(mentionIcon)] });
+  const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode] });
   let settingContent = false;
   const syncDoc = () => {
     const next = composerDocText(editor.doc);

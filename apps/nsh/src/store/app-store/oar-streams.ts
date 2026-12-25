@@ -7,7 +7,8 @@ import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
 import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, handoffOarSession, sendOarInput, withdrawOarInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
-import type { HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
+import type { CairnTodo, HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
+import { phaseTone } from "../../lib/format";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
 
@@ -374,6 +375,9 @@ export function resetWorkerRecordState() {
 }
 
 export const taskSteps = signal<Record<string, string>>({});
+export function liveStep(todo: CairnTodo): string {
+  return phaseTone(todo.phase) === "running" && !todo.waitingOn && !todo.quotaWait ? (taskSteps()[todo.oarSessionId ?? ""] ?? "") : "";
+}
 const taskStreams = new Map<string, () => void>();
 const TASK_STEP_RECORDS = 60;
 

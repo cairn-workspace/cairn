@@ -573,7 +573,7 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
 
 const wordsOf = (body: string) => body || t("attachments.emptyMessage");
 
-export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
+export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(text).text).body);
 
 export function UserBubble(props: {
   text: string;
@@ -584,7 +584,7 @@ export function UserBubble(props: {
   onSendNow?: () => void;
   onWithdraw?: () => void;
 }) {
-  const parts = () => splitMessageAttachments(mentionsAsText(props.text));
+  const parts = () => splitMessageAttachments(props.text);
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
   const single = () => (parts().attachments.length === 1 ? parts().attachments[0]! : null);
@@ -609,7 +609,7 @@ export function UserBubble(props: {
           class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-55" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
-          <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
+          <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
             <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
           </If>
@@ -643,7 +643,7 @@ export function UserBubble(props: {
       <If when={!props.queued && parts().text.length > 0}>
         <MessageActions
           testID="copy-message"
-          text={() => parts().text}
+          text={() => mentionsAsText(parts().text)}
           label={traceText().copyMessage}
           copiedLabel={traceText().copied}
           time={formatMessageTime(props.at)}

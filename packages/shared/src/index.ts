@@ -58,6 +58,7 @@ export * from './mcp-builtin-conflict.js';
 export * from './mcp-oauth-relay.js';
 export * from './mdns.js';
 export * from './media-types.js';
+export * from './mentions.js';
 export * from './model-routing.js';
 export * from './noop.js';
 export * from './notification-text.js';

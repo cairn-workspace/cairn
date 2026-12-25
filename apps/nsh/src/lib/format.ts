@@ -15,8 +15,9 @@ import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
-import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
+import type { CairnMachine, CairnMessage, CairnProject, CairnTodo } from "../api/types";
 import { type I18nKey, t } from "../i18n";
+import { linuxDistroLabel } from "./system-icons";
 
 export function phaseTone(phase?: string | null): "running" | "waiting" | "error" | "done" {
   const p = (phase ?? "").toLowerCase();
@@ -529,3 +530,63 @@ export function providerName(key: string, label?: string) {
 }
 
 export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";
+
+function machineSystem(machine: CairnMachine): string {
+  const { osPlatform: os, osDistribution } = machine.capabilities ?? {};
+  if (os === "darwin") return "macOS";
+  if (os === "linux") return linuxDistroLabel(osDistribution);
+  return os === "windows" || os === "win32" ? "Windows" : (os ?? "");
+}
+
+const machineState = (machine: CairnMachine) => {
+  const running = machine.running?.length ?? 0;
+  return !machine.online
+    ? t("format.machine.offline")
+    : running > 0
+      ? t("format.machine.runningCount", { count: running })
+      : t("format.machine.idle");
+};
+
+const joined = (parts: readonly (string | undefined)[]) => parts.filter(Boolean).join(" · ");
+
+export function machineSpecs(machine: CairnMachine) {
+  const { arch, hardware } = machine.capabilities ?? {};
+  return {
+    system: machineSystem(machine),
+    state: machineState(machine),
+    chip: joined([arch, hardware?.cpuCores ? t("format.machine.cores", { count: hardware.cpuCores }) : ""]),
+    memory: hardware?.memoryTotalMb ? `${Math.max(1, Math.round(hardware.memoryTotalMb / 1024))} GB` : "",
+    disk:
+      hardware?.diskFreeMb !== undefined
+        ? t("format.machine.diskFree", { size: `${Math.round(hardware.diskFreeMb / 1024)} GB` })
+        : "",
+  };
+}
+
+export function machineSpecLine(machine: CairnMachine): string {
+  const { system, chip, memory, disk } = machineSpecs(machine);
+  return joined([system, chip, memory, disk]);
+}
+
+export function projectSubtitle(project: CairnProject): string {
+  if (project.githubRepo) return project.githubRepo;
+  if (project.localPath) return project.localPath;
+  if (project.repoKind === "github") return t("format.project.githubRepo");
+  if (project.repoKind === "local") return t("format.project.localFolder");
+  return "";
+}
+
+const EFFORT_LABELS: Record<string, string> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+};
+
+export function effortDisplayLabel(level?: string | null): string {
+  const key = (level ?? "").trim().toLowerCase();
+  return key ? (EFFORT_LABELS[key] ?? key) : t("format.effort.auto");
+}
