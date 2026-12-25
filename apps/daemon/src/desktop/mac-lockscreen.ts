@@ -181,7 +181,12 @@ export function runLockscreenCommand(
       if (stdoutBytes > MAX_LOCKSCREEN_STDOUT_BYTES) {
         try {
           child.kill('SIGKILL');
-        } catch {}
+        } catch (err) {
+          console.warn('[mac-lockscreen] failed to kill oversized lockscreen probe', {
+            file,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
         finishReject(new Error(`${file} exceeded stdout limit`));
         return;
       }

@@ -95,7 +95,12 @@ export function runSecurityProcess(
     const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
-      } catch {}
+      } catch (err) {
+        console.warn('[mac-vnc-credentials] failed to kill timed-out security command', {
+          binary,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
       finishReject(
         new SecurityCommandError(`${binary} timed out`, {
           exitCode: null,
@@ -112,7 +117,12 @@ export function runSecurityProcess(
       if (stdoutBytes > MAX_SECURITY_OUTPUT_BYTES) {
         try {
           child.kill('SIGKILL');
-        } catch {}
+        } catch (err) {
+          console.warn('[mac-vnc-credentials] failed to kill oversized security command', {
+            binary,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
         finishReject(
           new SecurityCommandError(`${binary} exceeded stdout limit`, {
             exitCode: null,
@@ -511,7 +521,11 @@ function currentSystemUsername(): string {
   try {
     const name = userInfo().username.trim();
     if (name !== '') return name;
-  } catch {}
+  } catch (err) {
+    console.warn('[mac-vnc-credentials] failed to read system userInfo', {
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
   return process.env.USER?.trim() || 'mac';
 }
 
