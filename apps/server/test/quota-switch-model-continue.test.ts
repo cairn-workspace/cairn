@@ -526,7 +526,7 @@ describe('quota exhausted -> switch model and continue', () => {
     });
   });
 
-  test('rolling-upgrade runner reporting codebuddy only in runtimes (no accounts.codebuddy key) still accepts codebuddy handoff', async () => {
+  test('rolling-upgrade runner reporting codebuddy only in runtimes (no accounts.codebuddy key) rejects codebuddy handoff', async () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());
     const now = Date.now();
@@ -602,13 +602,10 @@ describe('quota exhausted -> switch model and continue', () => {
     const res = await req(s.app, 'POST', `/api/oar/sessions/${sessionId}/handoff`, {
       model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: null },
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(400);
     expect(
       events.find((ev) => ev.type === 'oar.worker' && ev.sessionId === sessionId),
-    ).toMatchObject({
-      runtime: 'codebuddy',
-      model: 'hy4flash-free',
-    });
+    ).toBeUndefined();
   });
 
   test('POST /api/oar/sessions/:id/handoff with model: null resets to team default model instead of keeping rate-limited runtime', async () => {

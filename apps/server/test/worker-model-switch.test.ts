@@ -59,6 +59,12 @@ function seedCodexMachine(s: TestServer, machineId: string) {
             models: [{ id: 'gpt-5-3-codex', name: 'GPT-5.3 Codex' }],
           },
         ],
+        accounts: {
+          codex: {
+            activeAccountId: 'acct-codex-1',
+            accounts: [{ id: 'acct-codex-1', label: 'Codex', state: 'signed-in' }],
+          },
+        },
       },
     })
     .where(eq(machine.id, machineId))
