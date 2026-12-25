@@ -45,6 +45,17 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
   - Shared schema: `packages/shared/test/snapshot.test.ts`.
   - Field runtime value: live-stack `curl /api/...` JSON + read-only SQLite query.
 
+## Feature PR edge-case checklist
+
+Mark each category `PASS` or `N/A` (with brief reason) before landing a feature PR:
+
+- **空态** (Empty state): zero records, blank response, or unconfigured state renders cleanly.
+- **超长多语言** (Long / CJK / Unicode): long strings, CJK, emoji, and RTL text avoid truncation/overflow/parse breaks.
+- **断网超时** (Offline / timeout): aborted requests, slow backends, and timeouts recover without hanging.
+- **权限拒** (Auth / permission denied): 401/403, missing token, or cross-team access fails closed.
+- **并发连点** (Concurrency / double-click): duplicate submits and overlapping transitions remain idempotent.
+- **脏输入迁移** (Malformed input / migration): invalid payloads and legacy stored state degrade safely.
+
 ## Production checks
 
 Production (`tw-dev`) is read-only: confirm deployed SHA via `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <landed-sha>` and read via `node scripts/ops/verify/agent-passage.mjs api --target prod GET <path>` (`docs/ops/production-checks.md`; never read tokens).
