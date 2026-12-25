@@ -82,10 +82,9 @@ test("an empty page without the server keeps its greeting, and a message that ca
   expect(Math.abs(bar.y + bar.height / 2 - 410)).toBeLessThan(12);
   await app.type("composer-input", TEXT);
   await app.press("composer-send-btn");
-  await app.waitFor("toast-banner");
+  await app.waitFor("text:等待网络");
+  expect(app.texts().some((text) => text.includes(TEXT))).toBe(true);
   expect(app.texts().filter((text) => text.includes("连不上 cairn.test"))).toHaveLength(1);
-  expect(app.value("composer-input")).toBe(TEXT);
-  await app.press("toast-close");
   await app.waitFor("connection-notice");
 });
 

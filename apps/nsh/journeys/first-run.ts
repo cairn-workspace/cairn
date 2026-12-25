@@ -84,14 +84,13 @@ export function firstRunJourney(run: JourneyRun) {
     await app.waitUntil(() => app.value("composer-input") === MESSAGE);
     await seen("reopened-without-the-server");
     await app.press("composer-send-btn");
-    await app.waitFor("toast-banner", { timeout: 15_000 });
+    await app.waitFor("text:等待网络", { timeout: 15_000 });
+    expect(app.texts().some((text) => text.includes(MESSAGE))).toBe(true);
     expect(app.texts().filter((text) => text.includes("连不上"))).toHaveLength(1);
-    expect(app.value("composer-input")).toBe(MESSAGE);
     await seen("message-could-not-leave");
 
     line("up");
-    await app.waitUntil(() => !app.shows("connection-notice") && !app.shows("toast-banner"), { timeout: 20_000 });
-    expect(app.value("composer-input")).toBe(MESSAGE);
+    await app.waitUntil(() => !app.shows("connection-notice") && !app.texts().includes("等待网络"), { timeout: 20_000 });
     await seen("connected-again");
   }, 110_000);
 }

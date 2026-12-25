@@ -50,7 +50,7 @@ test("the sentence is drawn over until the user answers", async () => {
 });
 
 test("an answer that could not be sent leaves the sentence marked", async () => {
-  const app = await visit(marked);
+  const app = await visit(marked, { network: { "POST */messages*": { status: 500, body: { error: "server error" } } } });
   await app.press("quick-reply-2");
   await app.waitFor("text:/发送失败/");
   await new Promise((done) => setTimeout(done, 400));
