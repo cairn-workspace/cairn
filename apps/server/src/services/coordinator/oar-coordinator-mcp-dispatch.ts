@@ -55,6 +55,18 @@ export {
   supersedePriorFailedTodos,
 };
 
+export const DISPATCH_SCOPE_TOOL_PROPERTIES = {
+  issueId: {
+    type: 'string',
+    description: 'Optional issue identifier for dispatch-time scope reservation.',
+  },
+  plannedScopes: {
+    type: 'array',
+    items: { type: 'string' },
+    description: 'Optional repo-relative paths/prefixes to reserve against colliding workers.',
+  },
+} as const;
+
 export async function handleDispatchTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
@@ -64,6 +76,12 @@ export async function handleDispatchTask(
   const rawPrompt = str(args, 'prompt');
   const rawBriefing = str(args, 'briefing');
   const title = str(args, 'title');
+  const issueId = str(args, 'issueId');
+  const plannedScopes = Array.isArray(args.plannedScopes)
+    ? args.plannedScopes.filter(
+        (item): item is string => typeof item === 'string' && item.trim() !== '',
+      )
+    : undefined;
   const targetTodoId = str(args, 'todoId');
   const sourceTodoId = str(args, 'sourceTodoId');
   const supersedesTodoId = str(args, 'supersedesTodoId');
@@ -347,6 +365,8 @@ export async function handleDispatchTask(
     ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
     ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
     ...(helperPolicy !== undefined ? { helperPolicy } : {}),
+    ...(issueId !== undefined ? { issueId } : {}),
+    ...(plannedScopes !== undefined && plannedScopes.length > 0 ? { plannedScopes } : {}),
 
     grantPromptAttachments: false,
     ...(ownerAttachmentTexts.length > 0 ? { grantAttachmentTexts: [...ownerAttachmentTexts] } : {}),

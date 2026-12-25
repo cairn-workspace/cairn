@@ -83,7 +83,7 @@ function normalizeRepo(repo: string): string {
 }
 
 function normalizeIssueId(issueId: string | null | undefined): string | null {
-  const trimmed = issueId?.trim() ?? '';
+  const trimmed = (issueId?.trim() ?? '').replace(/^#+/, '').trim();
   return trimmed === '' ? null : trimmed;
 }
 
