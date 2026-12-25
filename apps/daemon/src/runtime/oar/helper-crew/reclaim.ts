@@ -125,7 +125,11 @@ export async function stopHelperImpl(
   if (agent) {
     try {
       await agent.interrupt();
-    } catch {}
+    } catch (error) {
+      console.warn(
+        `[cairn-daemon] helper-reclaim: interrupt failed for helper ${helperId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     await agent.close();
   }
   let cleanedUp = false;

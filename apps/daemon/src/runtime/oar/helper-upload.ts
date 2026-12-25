@@ -139,16 +139,27 @@ function readSpoolFile(path: string): {
     const raw = readFileSync(path, 'utf8');
     const records: HelperSpoolRecord[] = [];
     let lines = 0;
+    let corruptedLines = 0;
     for (const line of raw.split('\n')) {
       if (line === '') continue;
       lines += 1;
       try {
         const parsed: unknown = JSON.parse(line);
         if (isSpoolRecord(parsed)) records.push(parsed);
-      } catch {}
+      } catch {
+        corruptedLines += 1;
+      }
+    }
+    if (corruptedLines > 0) {
+      console.warn(
+        `[cairn-daemon] helper-upload: skipped ${corruptedLines} corrupted spool line(s) in ${path}`,
+      );
     }
     return { records, complete: raw.length === 0 || raw.endsWith('\n'), lines };
-  } catch {
+  } catch (error) {
+    console.warn(
+      `[cairn-daemon] helper-upload: failed to read spool ${path}: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return { records: [], complete: false, lines: 0 };
   }
 }
@@ -412,7 +423,11 @@ export async function backfillHelperSpools(options: {
         status: 'interrupted' as OarSessionStatus,
         runEpoch: entry.runEpoch,
       });
-    } catch {}
+    } catch (error) {
+      console.warn(
+        `[cairn-daemon] helper-upload: failed to post interrupted backfill status for session ${entry.sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     options.store.discard(entry.sessionId);
     backfilled += 1;
   }
