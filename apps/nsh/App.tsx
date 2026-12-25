@@ -20,6 +20,7 @@ import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
 import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
+import { ChangelogWindow } from "./src/components/UpdatedNotice";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
@@ -358,6 +359,7 @@ function Workspace() {
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
 
       <SettingsWindow />
+      <ChangelogWindow />
     </View>
     </TooltipZoom.Provider>
   );

@@ -1,15 +1,24 @@
-import { createMotion, Easing, reduceMotion, signal, Text, token, View } from "nsh";
+import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button, TextView } from "nsh/base";
+import { Window } from "nsh/desktop";
 import {
+  type ChannelReleasesMap,
+  fetchAllChannelReleases,
   formatReleaseNoteItemMarkdown,
   parseReleaseMeta,
   parseStructuredReleaseNotes,
+  type ReleaseChannelId,
   type ReleaseNoteKind,
+  releasePageUrlForChannel,
 } from "../lib/app-update";
 import {
   appReleaseChannel,
   appReleasePageUrl,
+  changelogOpen,
   clearUpdatedNotice,
+  closeChangelogWindow,
+  configuredUpdaterManifestUrls,
+  getAppVersionInfo,
   traceLocale,
   updatedMeta,
   updatedTo,
@@ -18,8 +27,11 @@ import { AppScroll } from "../ui/app-scroll";
 import { AppSheet } from "../ui/app-sheet";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { CheckSeal, Icon } from "../ui/icons";
-import { MacButton } from "../ui/primitives";
+import { Spinner } from "../ui/loading";
+import { TooltipZoom } from "../ui/native-tooltip";
+import { MacButton, SegmentedControl } from "../ui/primitives";
 import { GithubLinkButton, SheetFooter } from "../ui/settings-parts";
+import { desktopWindowTitleBar, TopBar } from "../ui/top-bar";
 
 const SECTION_ICON: Record<ReleaseNoteKind, string> = {
   highlights: "sparkles",
@@ -28,6 +40,86 @@ const SECTION_ICON: Record<ReleaseNoteKind, string> = {
   fixed: "wrench",
   other: "layers",
 };
+
+const CHANNEL_OPTIONS: readonly { id: ReleaseChannelId; label: string }[] = [
+  { id: "preview", label: "预览版 Preview" },
+  { id: "canary", label: "金丝雀版 Canary" },
+  { id: "stable", label: "正式版 Stable" },
+];
+
+const CHANNEL_DISPLAY: Record<ReleaseChannelId, string> = {
+  preview: "Preview",
+  canary: "Canary",
+  stable: "Stable",
+};
+
+const EMPTY_RELEASES: ChannelReleasesMap = { preview: [], canary: [], stable: [] };
+
+export function ReleaseNotesBody(props: {
+  title: string;
+  version: string;
+  channel: string;
+  date?: string | null;
+  notes: string | null | undefined;
+  locale?: string | null;
+  emptyText?: string;
+}) {
+  const sections = () => parseStructuredReleaseNotes(props.notes, props.locale);
+  const resolvedDate = () => props.date ?? parseReleaseMeta(props.notes).date ?? null;
+  const subtitle = () => (resolvedDate() ? `${props.channel} · ${resolvedDate()}` : props.channel);
+
+  return (
+    <View class="gap-4">
+      <View class="gap-1.5">
+        <Text class="text-title font-semibold leading-[24px] text-foreground">{props.title}</Text>
+        <View class="flex-row items-center gap-2">
+          <View class="rounded-full bg-fill px-2 py-0.5">
+            <Text class="font-mono text-note font-medium text-muted-foreground">{props.version}</Text>
+          </View>
+          <Text class="text-note text-muted-foreground">{subtitle()}</Text>
+        </View>
+      </View>
+
+      <If
+        when={sections().length > 0}
+        else={
+          <View class="py-4">
+            <Text class="text-body leading-[20px] text-muted-foreground">
+              {props.emptyText ?? "本次更新未附带详细说明，点击左下角 GitHub 图标查看完整提交记录。"}
+            </Text>
+          </View>
+        }
+      >
+        <View class="gap-5 pb-2 pt-1">
+          <Each of={sections()} key={(section) => `${section.kind}:${section.label}`}>
+            {(section) => (
+              <View class="gap-2">
+                <View class="flex-row items-center gap-1.5">
+                  <Icon name={SECTION_ICON[section().kind]} size={16} tone="muted" />
+                  <Text class="text-read font-semibold text-foreground">{section().label}</Text>
+                </View>
+                <View class="gap-2 pl-0.5">
+                  <Each of={section().items} key={(item, idx) => `${idx}:${item.text}`}>
+                    {(item) => (
+                      <View class="flex-row items-start gap-2">
+                        <Text class="mt-[1px] text-body leading-[20px] text-foreground/70">•</Text>
+                        <TextView
+                          selectable
+                          markdown={formatReleaseNoteItemMarkdown(item())}
+                          class="min-w-0 flex-1 text-body leading-[20px] text-foreground"
+                        />
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+    </View>
+  );
+}
 
 function UpdatedNoticePill(props: { version: string; onOpen: () => void; onClose: () => void }) {
   const motion = createMotion(
@@ -68,8 +160,6 @@ export function UpdatedNotice() {
   const releaseUrl = () => appReleasePageUrl();
   const rawNotes = () => updatedMeta()?.notes ?? null;
   const meta = () => parseReleaseMeta(rawNotes());
-  const sections = () => parseStructuredReleaseNotes(rawNotes(), traceLocale());
-  const subtitle = () => (meta().date ? `${channel()} · ${meta().date}` : channel());
 
   const openChangelog = () => {
     sheetOpen.set(true);
@@ -97,57 +187,16 @@ export function UpdatedNotice() {
             onClose={dismissAll}
           >
             <View class="gap-4">
-              <View class="gap-1.5">
-                <Text class="text-title font-semibold leading-[24px] text-foreground">
-                  {meta().headline ?? `已更新到 ${version()}`}
-                </Text>
-                <View class="flex-row items-center gap-2">
-                  <View class="rounded-full bg-fill px-2 py-0.5">
-                    <Text class="font-mono text-note font-medium text-muted-foreground">{version()}</Text>
-                  </View>
-                  <Text class="text-note text-muted-foreground">{subtitle()}</Text>
-                </View>
-              </View>
-
-              <If
-                when={sections().length > 0}
-                else={
-                  <View class="py-4">
-                    <Text class="text-body leading-[20px] text-muted-foreground">
-                      本次更新未附带详细说明，点击左下角 GitHub 图标查看完整提交记录。
-                    </Text>
-                  </View>
-                }
-              >
-                <AppScroll testID="changelog-scroll" style={{ maxHeight: 420 }} class="pr-1">
-                  <View class="gap-5 pb-2 pt-1">
-                    <Each of={sections()} key={(section) => `${section.kind}:${section.label}`}>
-                      {(section) => (
-                        <View class="gap-2">
-                          <View class="flex-row items-center gap-1.5">
-                            <Icon name={SECTION_ICON[section().kind]} size={16} tone="muted" />
-                            <Text class="text-read font-semibold text-foreground">{section().label}</Text>
-                          </View>
-                          <View class="gap-2 pl-0.5">
-                            <Each of={section().items} key={(item, idx) => `${idx}:${item.text}`}>
-                              {(item) => (
-                                <View class="flex-row items-start gap-2">
-                                  <Text class="mt-[1px] text-body leading-[20px] text-foreground/70">•</Text>
-                                  <TextView
-                                    selectable
-                                    markdown={formatReleaseNoteItemMarkdown(item())}
-                                    class="min-w-0 flex-1 text-body leading-[20px] text-foreground"
-                                  />
-                                </View>
-                              )}
-                            </Each>
-                          </View>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                </AppScroll>
-              </If>
+              <AppScroll testID="changelog-scroll" style={{ maxHeight: 420 }} class="pr-1">
+                <ReleaseNotesBody
+                  title={meta().headline ?? `已更新到 ${version()}`}
+                  version={version()}
+                  channel={channel()}
+                  date={meta().date}
+                  notes={rawNotes()}
+                  locale={traceLocale()}
+                />
+              </AppScroll>
 
               <View class="border-t-[0.5px] border-hairline">
                 <SheetFooter
@@ -169,5 +218,175 @@ export function UpdatedNotice() {
         </>
       )}
     </If>
+  );
+}
+
+export function ChangelogWindow() {
+  const defaultChannel = (): ReleaseChannelId =>
+    appReleaseChannel() === "Canary" ? "canary" : "preview";
+  const selectedChannel = signal<ReleaseChannelId>(defaultChannel());
+  const releases = signal<ChannelReleasesMap>(EMPTY_RELEASES);
+  const loading = signal(false);
+  const loaded = signal(false);
+  const usedFallback = signal(false);
+
+  const loadReleases = async (force = false) => {
+    if (loading() || (loaded() && !force)) return;
+    loading.set(true);
+    try {
+      const local = updatedMeta();
+      const result = await fetchAllChannelReleases(fetch, {
+        channel: defaultChannel(),
+        version: local?.version ?? null,
+        notes: local?.notes ?? null,
+        manifestUrls: configuredUpdaterManifestUrls(),
+      });
+      releases.set(result.releases);
+      usedFallback.set(result.usedFallback);
+      loaded.set(true);
+    } finally {
+      loading.set(false);
+    }
+  };
+
+  let wasOpen = false;
+  effect(() => {
+    const open = changelogOpen();
+    untracked(() => {
+      if (open && !wasOpen) {
+        queueMicrotask(() => {
+          selectedChannel.set(defaultChannel());
+          void loadReleases(false);
+        });
+      }
+      wasOpen = open;
+    });
+  });
+
+  const activeEntries = () => releases()[selectedChannel()];
+  const currentVersion = () => {
+    const v = getAppVersionInfo().version;
+    return typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
+  };
+
+  return (
+    <Window
+      id="changelog"
+      open={changelogOpen()}
+      onOpenChange={(e) => {
+        if (!e.open) closeChangelogWindow();
+      }}
+      onClosePress={closeChangelogWindow}
+      title="更新日志"
+      defaultSize={{ width: 620, height: 680 }}
+      minSize={{ width: 460, height: 400 }}
+      backdrop={platform.os === "macos" ? "sidebar" : "none"}
+      titleBar={desktopWindowTitleBar(platform.os)}
+    >
+      <TooltipZoom.Provider value={() => 1}>
+        <View testID="changelog-window" class="flex-1 bg-background">
+          <TopBar class="flex-row items-center justify-center px-20">
+            <Text class="text-body font-semibold text-foreground">更新日志</Text>
+          </TopBar>
+
+          <View class="border-b-[0.5px] border-hairline px-5 pb-3 pt-1">
+            <SegmentedControl
+              fullWidth
+              value={selectedChannel()}
+              testIDPrefix="changelog-tab"
+              options={CHANNEL_OPTIONS}
+              onChange={(id) => selectedChannel.set(id as ReleaseChannelId)}
+            />
+          </View>
+
+          <AppScroll testID="changelog-window-scroll" class="min-h-0 flex-1" contentClass="px-6 pt-5 pb-10 gap-6">
+            <If when={loading() && activeEntries().length === 0}>
+              <View testID="changelog-window-loading" class="items-center justify-center gap-2 py-16">
+                <Spinner size={18} />
+                <Text class="text-body text-muted-foreground">正在加载更新日志…</Text>
+              </View>
+            </If>
+
+            <If when={!(loading() && activeEntries().length === 0) && activeEntries().length > 0}>
+              <Each of={activeEntries()} key={(entry) => `${entry.channel}:${entry.tag}:${entry.version}`}>
+                {(entry, idx) => {
+                  const meta = () => parseReleaseMeta(entry().notes);
+                  const date = () =>
+                    entry().publishedAt ? entry().publishedAt!.slice(0, 10) : (meta().date ?? null);
+                  const title = () =>
+                    meta().headline ?? `Cairn ${CHANNEL_DISPLAY[entry().channel]} ${entry().version}`;
+                  return (
+                    <View class={idx() > 0 ? "border-t-[0.5px] border-hairline pt-6" : ""}>
+                      <ReleaseNotesBody
+                        title={title()}
+                        version={entry().version}
+                        channel={CHANNEL_DISPLAY[entry().channel]}
+                        date={date()}
+                        notes={entry().notes}
+                        locale={traceLocale()}
+                      />
+                    </View>
+                  );
+                }}
+              </Each>
+            </If>
+
+            <If when={!loading() && activeEntries().length === 0}>
+              <If
+                when={selectedChannel() === "stable"}
+                else={
+                  <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
+                    <Text class="text-read font-medium text-foreground">暂无可显示的更新记录</Text>
+                    <Text class="text-center text-body leading-[20px] text-muted-foreground">
+                      无法获取该渠道的发布说明，请检查网络或点击下方按钮在 GitHub 查看。
+                    </Text>
+                    <MacButton testID="changelog-window-retry" label="重新加载" onPress={() => void loadReleases(true)} />
+                  </View>
+                }
+              >
+                <View testID="changelog-window-stable-empty" class="items-center justify-center gap-3 py-16">
+                  <View class="h-10 w-10 items-center justify-center rounded-full bg-fill">
+                    <Icon name="layers" size={18} tone="muted" />
+                  </View>
+                  <Text class="text-read font-semibold text-foreground">正式版尚未发布</Text>
+                  <Text class="max-w-[340px] text-center text-body leading-[20px] text-muted-foreground">
+                    正式版尚未发布，当前更新请查看预览版或金丝雀版。
+                  </Text>
+                  <View class="flex-row items-center gap-2 pt-1">
+                    <MacButton
+                      testID="changelog-goto-preview"
+                      label="查看预览版"
+                      onPress={() => selectedChannel.set("preview")}
+                    />
+                    <MacButton
+                      testID="changelog-goto-canary"
+                      label="查看金丝雀版"
+                      onPress={() => selectedChannel.set("canary")}
+                    />
+                  </View>
+                </View>
+              </If>
+            </If>
+          </AppScroll>
+
+          <View class="shrink-0 flex-row items-center justify-between border-t-[0.5px] border-hairline bg-background px-5 py-3">
+            <GithubLinkButton
+              testID="changelog-window-github"
+              tooltipTestID="tooltip-changelog-window-github"
+              url={releasePageUrlForChannel(selectedChannel())}
+              label="在 GitHub 查看完整发布记录"
+            />
+            <View class="flex-row items-center gap-3">
+              <If when={usedFallback()}>
+                <Text class="text-note text-muted-foreground">已回退到本地缓存</Text>
+              </If>
+              <If when={currentVersion()}>
+                {(version) => <Text class="text-note text-muted-foreground">{`当前版本 ${version()}`}</Text>}
+              </If>
+            </View>
+          </View>
+        </View>
+      </TooltipZoom.Provider>
+    </Window>
   );
 }

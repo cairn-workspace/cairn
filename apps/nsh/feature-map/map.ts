@@ -279,6 +279,10 @@ export const FEATURES: readonly Feature[] = [
     use: "In-app release notes sheet with the update channel badge, notes list, and a dynamic GitHub Releases link.", code: ["src/components/UpdatedNotice.tsx", "src/lib/app-update.ts"],
   },
   {
+    id: "changelog-window", title: "更新日志", enter: [{ press: "open-settings-btn" }, { press: "account-menu-changelog" }], shows: "changelog-window", also: ["changelog-window-scroll"],
+    use: "Its own window with the release notes of 正式版, 预览版 and 金丝雀版, read from GitHub Releases, and a link to the full record.", code: ["src/components/UpdatedNotice.tsx", "src/lib/changelog-releases.ts"],
+  },
+  {
     id: "machine-asks-to-join", title: "有电脑请求加入", given: "another-computer-asks-to-join", enter: [], shows: "machine-enrollment-sheet",
     use: "Compare the code with the one on the other computer, then allow or refuse.", code: ["src/components/MachineEnrollmentSheet.tsx"],
   },

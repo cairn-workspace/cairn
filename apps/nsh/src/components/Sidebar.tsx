@@ -19,10 +19,10 @@ import {
   bootstrapData,
   connectionState,
   currentMachine,
+  openChangelogWindow,
   openNativeMenu,
   openSettings,
   searchOpen,
-  appReleasePageUrl,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSidebarFailed,
@@ -557,7 +557,7 @@ function AccountMenu() {
         { id: "manual", label: "使用手册", icon: "book-open", onSelect: () => void openCairnDocs(traceLocale()) },
         { id: "feedback", label: "发送反馈…", icon: "message", onSelect: web(CAIRN_LINKS.feedback) },
         { id: "community", label: "加入社区", icon: "people", after: "divider", onSelect: web(CAIRN_LINKS.community) },
-        { id: "changelog", label: "更新日志", icon: "megaphone", onSelect: web(appReleasePageUrl()) },
+        { id: "changelog", label: "更新日志", icon: "megaphone", onSelect: openChangelogWindow },
       ]}
       trigger={({ measure, toggle, warmAnchor, open }) => (
         <NativePressButton
