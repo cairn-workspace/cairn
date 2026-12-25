@@ -5,7 +5,8 @@ import type { ActiveView, CairnTodo } from "../api/types";
 import { threadLink } from "../lib/thread-link";
 import { stepThread } from "../lib/thread-steps";
 import { t } from "../i18n";
-import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, selectView, showToast, todosForProject, toggleTodoManualUnread } from "../store/app-store";
+import { quotaResumeArmed } from "../lib/task-standing";
+import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, selectView, showToast, todosForProject, toggleTodoManualUnread, toggleTodoQuotaResume } from "../store/app-store";
 
 export const renamingTask = signal<CairnTodo | null>(null);
 
@@ -58,6 +59,18 @@ export function openTask(todo: Pick<CairnTodo, "id" | "title" | "projectId">) {
   openTaskTab(todo);
 }
 
+export function quotaResumeMenuItems(todo: CairnTodo) {
+  if (!todo.quotaWait || todo.phase === "done" || todo.phase === "cancelled") return [];
+  const armed = quotaResumeArmed(todo);
+  return [
+    {
+      label: armed ? t("ui.taskMenu.cancelAutoResume") : t("ui.taskMenu.enableAutoResume"),
+      symbol: armed ? "clock.badge.xmark" : "clock.arrow.circlepath",
+      onSelect: () => void toggleTodoQuotaResume(todo.id, !armed),
+    },
+  ];
+}
+
 export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">, opts?: { inTaskTab?: boolean }) {
   openNativeMenu(
     [
@@ -75,6 +88,7 @@ export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePo
         symbol: isTodoManualUnread(todo.id) ? "envelope.open" : "envelope.badge",
         onSelect: () => toggleTodoManualUnread(todo.id),
       },
+      ...quotaResumeMenuItems(todo),
       {
         label: t("ui.taskMenu.stopAndDone"),
         symbol: "checkmark.circle",

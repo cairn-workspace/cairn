@@ -83,6 +83,8 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         call<T>('todos.patch', { todoId, body }),
       archive: <T = unknown>(todoId: string) => call<T>('todos.archive', { todoId }),
       unarchive: <T = unknown>(todoId: string) => call<T>('todos.unarchive', { todoId }),
+      resume: <T = { userResumeAt: number | null }>(todoId: string, resume: boolean) =>
+        call<T>('todos.resume', { todoId, resume }),
       stopAndDone: <T = unknown>(todoId: string) => call<T>('todos.stop-and-done', { todoId }),
       delete: <T = unknown>(todoId: string) => call<T>('todos.delete', { todoId }),
       orchestrate: <T = unknown>(todoId: string) => call<T>('todos.orchestrate', { todoId }),

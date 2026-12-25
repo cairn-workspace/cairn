@@ -300,6 +300,14 @@ export function unarchiveTodo(host: HostConfig, todoId: string): Promise<unknown
   return nshApiClient(host).todos.unarchive(todoId);
 }
 
+export function setTodoQuotaResume(
+  host: HostConfig,
+  todoId: string,
+  resume: boolean,
+): Promise<{ userResumeAt: number | null }> {
+  return nshApiClient(host).todos.resume<{ userResumeAt: number | null }>(todoId, resume);
+}
+
 export function stopAndDoneTodo(host: HostConfig, todoId: string): Promise<unknown> {
   return nshApiClient(host).todos.stopAndDone(todoId);
 }

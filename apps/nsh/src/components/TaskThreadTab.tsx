@@ -63,6 +63,7 @@ import { SharedComposerShell } from "./SharedComposerShell";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
+  TaskQuotaResumeNotice,
   TaskThreadHandoffBanner,
   TaskThreadHelperTrace,
   ThreadRecapBanner,
@@ -367,6 +368,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 </If>
                 <OutputsSummaryCard items={thread().artifacts} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
+                <TaskQuotaResumeNotice todo={todo} />
                 <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
               </If>
 
