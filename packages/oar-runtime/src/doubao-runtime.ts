@@ -24,6 +24,7 @@ import {
   doubaoInstallPrefix,
   resolveDoubaoBinary,
 } from './doubao-binary.js';
+import { readDoubaoAccountUsage } from './doubao-usage.js';
 
 export interface ScanLoginInteraction extends ProviderLoginInteraction {
   onScan?(qrPngBase64: string): void;
@@ -360,6 +361,7 @@ export function createDoubaoRuntime(opts: DoubaoRuntimeOptions = {}) {
     authStatus,
     login,
     logout,
+    accountUsage: readDoubaoAccountUsage,
   };
 }
 
