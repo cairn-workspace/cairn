@@ -277,7 +277,10 @@ export function writeCoordinatorQuotaExhaustedNotice(
       ) {
         return false;
       }
-    } catch {}
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(`[account-switch] ignoring malformed quota-exhausted notice row: ${detail}`);
+    }
   }
   const content = quotaExhaustedContentSchema.parse({
     kind: QUOTA_EXHAUSTED_KIND,
