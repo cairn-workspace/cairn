@@ -470,6 +470,18 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
+  "answer-needs-you": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [
+          ...COORDINATOR,
+          said("mk-u", "user", "登录检查的结果页做好了吗？", 3 * MIN),
+          said("mk-a", "assistant", "做好了，名称在左，结果在右，没通过的排在最前。\n\n有一处想听你的：五项现在全部列出，通过的也列，用户多的时候会嫌长。<mark>要不要改成**有问题的才展开**，通过的收成一行？</mark>", 2 * MIN),
+          said("quick-replies-mk", "system", JSON.stringify({ kind: "quick_replies", stepId: "mk", replies: ["改成只展开有问题的", "保持全部列出"] }), 2 * MIN),
+        ],
+      }),
+    },
+  },
   "agent-asks-for-code": {
     network: {
       "GET *api/conversations/coord-1/messages*": ok({

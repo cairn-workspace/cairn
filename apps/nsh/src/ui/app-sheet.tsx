@@ -1,3 +1,4 @@
+import { OwnPopoverWindows } from "./anchored-popover";
 import { type JSX, signal, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
@@ -72,7 +73,7 @@ export function AppSheet(props: {
         class="my-auto self-center p-0"
       >
         <FloatingSurface preset="sheet" width={width()} class="p-5">
-          {props.children}
+          <OwnPopoverWindows>{props.children}</OwnPopoverWindows>
         </FloatingSurface>
       </Dialog>
     );
@@ -118,7 +119,7 @@ export function AppSheet(props: {
       style={{ ...DRAWN_FRAME, width: width() }}
       class="my-auto self-center border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover"
     >
-      {props.children}
+      <OwnPopoverWindows>{props.children}</OwnPopoverWindows>
     </Dialog>
   );
 }

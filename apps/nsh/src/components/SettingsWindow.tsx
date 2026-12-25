@@ -145,6 +145,7 @@ import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
 import { loadWebSearch } from "../store/web-search";
+import { PopoverRoot } from "../ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
@@ -1380,6 +1381,7 @@ export function SettingsWindow() {
       titleBar={desktopWindowTitleBar(platform.os)}
     >
       <TooltipZoom.Provider value={() => 1}>
+        <PopoverRoot>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
           <View
             macos={{
@@ -1512,6 +1514,7 @@ export function SettingsWindow() {
         <NoticeCorner right={8 + actionsWidth() + 10} room={440}>
           <ToastBanner />
         </NoticeCorner>
+        </PopoverRoot>
       </TooltipZoom.Provider>
     </Window>
   );

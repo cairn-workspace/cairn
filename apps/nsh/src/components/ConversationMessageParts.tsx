@@ -31,7 +31,9 @@ import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
-import { FindableText, markdownText, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
+import { withoutMarks } from "../../../../packages/shared/src/records/reply-mark";
+import { MarkerText } from "../ui/marker-text";
+import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
 import { DiagramBlock, drawingOf, LivePage, WidgetBlock } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
@@ -57,33 +59,36 @@ export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
     part.kind === "text"
       ? [{
           key: findKeyOf(id, part.key),
-          text: markdownText(part.text),
+          text: markdownText(withoutMarks(part.text)),
         }]
       : [],
   );
 
-function ReplyText(props: { text: string; msgId: string; findKey: string; streaming?: boolean }) {
+function ReplyText(props: { text: string; msgId: string; findKey: string; streaming?: boolean; awaited?: boolean }) {
   return (
     <FindableText
       findKey={props.findKey}
-      markdown={props.text}
+      markdown={props.awaited ? props.text : withoutMarks(props.text)}
       options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
       links="open"
       selectable
       contextMenu={textViewMenu()}
       onContextMenuSelect={(e) => {
-        if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
+        if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: withoutMarks(props.text).slice(0, 200) });
       }}
-      class={`${READING} text-foreground/85`}
+      class={REPLY_TEXT}
     />
   );
 }
 
+const REPLY_TEXT = `${READING} text-foreground/85`;
+
 export const livePageId = signal<string | null>(null);
 
-function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
+function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; awaited?: boolean; onReach?: () => void; livePageId?: string | null }) {
   const activePageId = () => (props.livePageId !== undefined ? props.livePageId : livePageId());
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
+  const marked = () => props.part.kind === "text" && props.part.marked === true;
   const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope, props.streaming) : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
   const file = () => (props.part.kind === "file" && props.part.attachmentId !== activePageId() ? props.part : null);
@@ -93,7 +98,14 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} />}</If>
+      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} />}</If>
+      <If when={marked() ? text() : null}>
+        {(value) => (
+          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} />}>
+            {(runs) => <MarkerText runs={runs()} on={props.awaited ?? false} class={REPLY_TEXT} />}
+          </If>
+        )}
+      </If>
       <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
@@ -118,7 +130,7 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; onReach?: () => void; livePageId?: string | null }) {
+function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; awaited?: boolean; onReach?: () => void; livePageId?: string | null }) {
   const reply = computed(() => readReply(props.text));
   let running = false;
   const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
@@ -135,7 +147,7 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; on
   return (
     <>
       <Each of={reply().parts} key={(part) => part.key}>
-        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} livePageId={props.livePageId} />}
+        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} awaited={props.awaited} onReach={props.onReach} livePageId={props.livePageId} />}
       </Each>
       <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
     </>
@@ -150,10 +162,10 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; awaited?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
+      <ReplyBody text={props.text} msgId={props.msgId} awaited={props.awaited} livePageId={props.livePageId} />
       <If when={!props.leadsOn}>
         <MessageActions
           testID="copy-reply"

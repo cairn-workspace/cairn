@@ -18,6 +18,11 @@ export function staysPinned(pinned: boolean, atEnd: boolean, before: Place, now:
   return pinned && !readerMovedUp;
 }
 
+export const keepsSettling = (settling: boolean, scroll: { pinned: boolean; atEnd: boolean }): boolean => settling && scroll.pinned;
+
+export const followsGrowth = (page: { pinned: boolean; grew: boolean; atEnd: boolean; settling: boolean; reached: boolean }): boolean =>
+  page.pinned && page.grew && !page.atEnd && (!page.settling || page.reached);
+
 const PAGE_FOOT = 20;
 export const footUnderDock = (dock: number): number => Math.max(0, dock - 12);
 export const endOffset = (page: { top: number; dock: number; viewport: number }): number =>

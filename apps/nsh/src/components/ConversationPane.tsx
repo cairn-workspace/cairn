@@ -46,7 +46,7 @@ import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
-import { endInView, endOffset, footUnderDock, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { endInView, endOffset, footUnderDock, keepsHold, followsGrowth, keepsSettling, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -260,6 +260,7 @@ export function ConversationPane() {
   const farFromLatest = signal(false);
   let pinned = true;
   let settling = false;
+  let reached = false;
   let held = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
@@ -326,8 +327,9 @@ export function ConversationPane() {
     const grew = now.height > lastScroll.height;
     pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
     lastScroll = now;
-    if (!pinned || atEnd) settling = false;
-    else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
+    settling = keepsSettling(settling, { pinned, atEnd });
+    reached ||= atEnd;
+    if (followsGrowth({ pinned, grew, atEnd, settling, reached })) scrollRef?.scrollToEnd({ animated: false });
   };
 
   const holdStill = () => {
@@ -353,6 +355,7 @@ export function ConversationPane() {
     if (streaming > 0 || count > prevTailCount) answerSettling = false;
     prevTailCount = count + streaming;
     if (!pinned) return;
+    reached = false;
     settling = true;
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
@@ -417,6 +420,10 @@ export function ConversationPane() {
         !coordinatorWork().folded.has(m.id) &&
         !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
+  const awaitedReply = computed(() => {
+    const last = visibleMessages().findLast((message) => message.role === "user" || extractMessageText(visibleReply(message.content)).length > 0);
+    return last && last.role !== "user" ? last.id : null;
+  });
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
@@ -874,7 +881,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} awaited={msg().id === awaitedReply()} tokenUsage={msg().tokenUsage ?? undefined} />
                         </View>
                       </If>
                       </View>
