@@ -15,11 +15,11 @@ import {
   enrichFlushedWakePrompt,
   evaluateSmartPresence,
   flushHeldUpdatesNow,
-  formatHeldUpdatesSummary,
   getThreadHoldingUpdates,
   isStepHeldBySmartBatch,
   PRESENCE_AWAY_THRESHOLD_MS,
 } from '../src/services/coordinator/holding-updates.js';
+import { formatHeldUpdatesSummary } from '../src/services/coordinator/holding-updates-summary.js';
 import {
   addChiefWatch,
   ensureChief,

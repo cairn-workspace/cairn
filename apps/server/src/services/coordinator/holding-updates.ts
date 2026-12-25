@@ -14,11 +14,10 @@ import {
   type HoldingFlushReason,
 } from './holding-updates-summary.js';
 
-export {
-  type BatchSummaryItem,
-  formatHeldUpdatesSummary,
-  type HeldWakeItem,
-  type HoldingFlushReason,
+export type {
+  BatchSummaryItem,
+  HeldWakeItem,
+  HoldingFlushReason,
 } from './holding-updates-summary.js';
 
 /** 30-minute threshold for Rule 1 (unfocused >30m) and Rule 2 (continuously focused idle >30m). */

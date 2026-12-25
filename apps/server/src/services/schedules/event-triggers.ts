@@ -24,6 +24,7 @@ import {
   automationTriggerKey,
   evaluateAutomationFilter,
   evaluateAutomationIngress,
+  toRunRecord,
 } from './automation-pipeline.js';
 import {
   asRecord,
@@ -529,24 +530,7 @@ export function listTeamAutomationActivity(
     .orderBy(desc(automationRun.createdAt), desc(automationRun.id))
     .limit(cap)
     .all();
-  const runs: AutomationRunRecord[] = runRows.map((row) => ({
-    id: row.id,
-    scheduleId: row.scheduleId,
-    teamId: row.teamId,
-    threadId: row.threadId,
-    triggerKind: row.triggerKind,
-    triggerKey: row.triggerKey,
-    status: row.status,
-    precheckExitCode: row.precheckExitCode,
-    precheckOutput: row.precheckOutput,
-    tokensUsed: row.tokensUsed,
-    causedByAutomationId: row.causedByAutomationId,
-    error: row.error,
-    sessionId: row.sessionId,
-    createdAt: row.createdAt,
-    startedAt: row.startedAt,
-    finishedAt: row.finishedAt,
-  }));
+  const runs: AutomationRunRecord[] = runRows.map(toRunRecord);
   const deliveries = listEventDeliveryLogs(db, { ...input, limit: cap });
   return { runs, deliveries };
 }
