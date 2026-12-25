@@ -12,10 +12,8 @@ import {
 
 test('every path an agent writes memory through carries the same write criterion', () => {
   for (const tools of [WORKER_REMOTE_TOOLS, WORKER_REMOTE_TOOLS_GITHUB, CHIEF_REMOTE_TOOLS]) {
-    for (const name of ['save_memory', 'update_memory']) {
-      const description = tools.find((tool) => tool.name === name)?.description;
-      expect(description, name).toContain(MEMORY_WRITE_CRITERION);
-    }
+    const description = tools.find((tool) => tool.name === 'memory_write')?.description;
+    expect(description, 'memory_write').toContain(MEMORY_WRITE_CRITERION);
   }
   expect(COORDINATOR_MEMORY_FLUSH_PROMPT_HEAD).toContain(MEMORY_WRITE_CRITERION);
 });
@@ -62,39 +60,27 @@ test('the criterion states each rule and stays within its prompt budget', () => 
   expect(MEMORY_WRITE_CRITERION.length).toBeLessThanOrEqual(500);
 });
 
-test('save_memory warns on every runtime path that searchable files are not auto-loaded', () => {
+test('memory_write warns on every runtime path that topic files are not auto-loaded', () => {
   for (const tools of [WORKER_REMOTE_TOOLS, WORKER_REMOTE_TOOLS_GITHUB, CHIEF_REMOTE_TOOLS]) {
-    const description = tools.find((tool) => tool.name === 'save_memory')?.description ?? '';
+    const description = tools.find((tool) => tool.name === 'memory_write')?.description ?? '';
     expect(description).toContain('not auto-loaded on future turns');
     expect(description).toContain('Only MEMORY.md is always loaded');
   }
 });
 
-test('Coordinator and worker memory tools share one document contract and team memory cap', () => {
+test('Coordinator and worker memory tools share one two-tool SSOT contract and team memory cap', () => {
+  expect([...MEMORY_TOOLS]).toEqual(['memory_search', 'memory_write']);
   for (const name of MEMORY_TOOLS) {
     const worker = WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === name);
     const coordinator = CHIEF_REMOTE_TOOLS.find((t) => t.name === name);
     expect({ ...coordinator, description: '' }).toEqual({ ...worker, description: '' });
-    if (name === 'memory_search') {
-      expect(worker?.parameters).toMatchObject({
-        properties: { scope: { type: 'object' } },
-      });
-    } else if (name === 'memory_write') {
-      expect(worker?.parameters).toMatchObject({
-        properties: { op: { type: 'string' }, path: { type: 'string' } },
-      });
-    } else {
-      expect(worker?.parameters).toMatchObject({
-        properties: { scope: { type: 'string' }, file: { type: 'string' } },
-      });
-    }
   }
   expect(
-    WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === 'update_memory')?.parameters,
-  ).toMatchObject({ required: ['scope', 'file', 'baseVersion'] });
+    WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === 'memory_write')?.parameters,
+  ).toMatchObject({ required: ['action'] });
 
-  const description = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'update_memory')?.description;
-  expect(description).toContain('只在用户说"记住"或纠正你时调用');
+  const description = CHIEF_REMOTE_TOOLS.find((t) => t.name === 'memory_write')?.description;
   expect(description).toContain('2,000 字');
   expect(description).toContain('先合并或删掉旧条目');
+  expect(description).toContain('memory_search');
 });

@@ -8,7 +8,7 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { TOOL_NAMES } from '@cairn/shared';
+import { MEMORY_TOOL_CATALOG, TOOL_NAMES } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -444,46 +444,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleUpdateProject(deps, args),
     },
     {
-      name: TOOL_NAMES.memorySearch,
-      description:
-        'Search, list, inspect versions of, or page-read team/project Markdown memory. With action "read", pass a path to get a bounded page of content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page\'s version: if the file changes between pages the read is refused, so start the read again. Use that version as memory_write baseVersion.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          action: { type: 'string', enum: ['search', 'read', 'list', 'versions'] },
-          query: { type: 'string' },
-          path: { type: 'string' },
-          cursor: { type: 'string' },
-          projectId: { type: 'string' },
-          limit: { type: 'number' },
-        },
-        required: [],
-        additionalProperties: false,
-      },
+      name: MEMORY_TOOL_CATALOG.memorySearch.name,
+      description: MEMORY_TOOL_CATALOG.memorySearch.description,
+      inputSchema: MEMORY_TOOL_CATALOG.memorySearch.inputSchema,
       invoke: (args) => handleMemorySearch(deps, queryRuntime, args),
     },
     {
-      name: TOOL_NAMES.memoryWrite,
-      description:
-        'Atomically append, patch, create, update, or delete team/project Markdown memory. Prefer action "append" (with content) to add a new rule to MEMORY.md or a topic file without reading or rewriting the whole file, and action "patch" (with oldText, newText, and baseVersion from memory_search) for targeted edits; reserve update/write for full-file rewrites. A stale baseVersion or dropped protected line is refused.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          action: {
-            type: 'string',
-            enum: ['append', 'patch', 'create', 'update', 'delete', 'write'],
-          },
-          path: { type: 'string' },
-          title: { type: 'string' },
-          content: { type: 'string' },
-          oldText: { type: 'string' },
-          newText: { type: 'string' },
-          projectId: { type: 'string' },
-          baseVersion: { type: 'string' },
-        },
-        required: ['action'],
-        additionalProperties: false,
-      },
+      name: MEMORY_TOOL_CATALOG.memoryWrite.name,
+      description: MEMORY_TOOL_CATALOG.memoryWrite.description,
+      inputSchema: MEMORY_TOOL_CATALOG.memoryWrite.inputSchema,
       invoke: (args) => handleMemoryWrite(deps, queryRuntime, args),
     },
     {

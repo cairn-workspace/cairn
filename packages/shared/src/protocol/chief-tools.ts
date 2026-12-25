@@ -5,13 +5,12 @@ import { CHART_MAX_CATEGORIES, CHART_MAX_SERIES } from '../records/chat-chart.js
 import { recordId } from '../records/common.js';
 import { GLANCE_MAX_LINES, GLANCE_NOTE_MAX_CHARS } from '../records/diff-glance.js';
 import { RUNNER_OS } from '../records/machine-capabilities.js';
-import {
-  MEMORY_WRITE_CRITERION,
-  memoryToolParamsSchemas,
-  TEAM_MEMORY_MAX_CHARS,
-} from '../records/memory.js';
 import { TODO_TITLE_MAX_CHARS, todoOutputSchema } from '../records/todo.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
+import {
+  COORDINATOR_MEMORY_REMOTE_TOOLS,
+  WORKER_MEMORY_REMOTE_TOOLS,
+} from './memory-tool-catalog.js';
 import { TOOL_NAMES } from './tool-names.js';
 import {
   toolArraySchema as arr,
@@ -19,7 +18,12 @@ import {
   toolStringSchema as str,
 } from './tool-parameters.js';
 
-export { type RemoteToolDef, remoteToolDefSchema };
+export {
+  COORDINATOR_MEMORY_REMOTE_TOOLS,
+  type RemoteToolDef,
+  remoteToolDefSchema,
+  WORKER_MEMORY_REMOTE_TOOLS,
+};
 
 export const machineToolRelayBodySchema = z.object({
   name: z.string(),
@@ -254,83 +258,6 @@ const githubListParams = (max: number) =>
       perPage: githubPerPageParam(max),
     },
     ['projectId'],
-  );
-
-function memoryParameters(schema: z.ZodType) {
-  return z.toJSONSchema(schema, {
-    target: 'openapi-3.0',
-    override: ({ jsonSchema }) => {
-      if (jsonSchema.type === 'integer') jsonSchema.type = 'number';
-      for (const key of [
-        'additionalProperties',
-        'minLength',
-        'maxLength',
-        'pattern',
-        'minimum',
-        'maximum',
-      ])
-        delete jsonSchema[key];
-    },
-  });
-}
-
-export const WORKER_MEMORY_REMOTE_TOOLS: readonly RemoteToolDef[] = [
-  {
-    name: TOOL_NAMES.saveMemory,
-    description: `Create a searchable memory file in the scope (read on demand, not auto-loaded on future turns). Only MEMORY.md is always loaded; put rules that must apply on future turns in MEMORY.md (or link this file from MEMORY.md) with update_memory. Never overwrites: an occupied name returns 409. MEMORY.md is reserved; edit it with update_memory. There is no file count or content length limit. ${MEMORY_WRITE_CRITERION}`,
-    parameters: memoryParameters(memoryToolParamsSchemas.save_memory),
-    replaySafe: true,
-  },
-  {
-    name: TOOL_NAMES.updateMemory,
-    description: `Edit a memory document directly using its current baseVersion from memories. Supply content or one unique verbatim old_str and new_str; optionally renameTo or moveTo. restoreVersion selects a retained version id and restores it as a new version using the current live or deleted revision. Missing base returns 400, stale base or occupied destination returns 409. MEMORY.md cannot move or rename. Keep MEMORY.md to short one-line entries, move detail into files, and merge or drop stale lines. A long index write succeeds with a tidy reminder. GitHub issue fence text is rejected. ${MEMORY_WRITE_CRITERION}`,
-    parameters: memoryParameters(memoryToolParamsSchemas.update_memory),
-    replaySafe: true,
-  },
-  {
-    name: TOOL_NAMES.deleteMemory,
-    description:
-      'Soft delete a memory file, retaining versions for restoreVersion. Requires its current baseVersion. MEMORY.md cannot be deleted; empty it with update_memory.',
-    parameters: memoryParameters(memoryToolParamsSchemas.delete_memory),
-    replaySafe: true,
-  },
-  {
-    name: TOOL_NAMES.memories,
-    description:
-      'List MEMORY.md indexes and memory file names with first lines and revisions. Optional scope filters to team or a project id. Supply scope and file to read paged text or its deleted revision; versions:"list" lists retained earlier versions with ids. query searches names and full text. Follow nextOffset using offset until null; offsets count UTF-16 code units for file text, rows for listings and versions.',
-    parameters: memoryParameters(memoryToolParamsSchemas.memories),
-    replaySafe: true,
-  },
-  {
-    name: TOOL_NAMES.memorySearch,
-    description:
-      'Search the Markdown memory store with SQLite FTS5. Actions: search returns ranked paths, snippets and line references; list returns memory documents; read returns a bounded page with stable L<n>#<hash> line references; versions lists retained content snapshots. Use cursor pagination until nextCursor is null. Journal files are excluded unless includeJournal is true.',
-    parameters: memoryParameters(memoryToolParamsSchemas.memory_search),
-    replaySafe: true,
-  },
-  {
-    name: TOOL_NAMES.memoryWrite,
-    description:
-      'Write the Markdown memory store with optimistic concurrency. Every mutating op that touches an existing file requires its current sha256 baseVersion; stale bases return a structured 409. Supports append_index, create_file, replace, insert, append, delete, rename, move and restore. Owner-written rules are protected when actor is owner or protectOwnerRule is true. Secrets are redacted before they touch disk or the FTS index.',
-    parameters: memoryParameters(memoryToolParamsSchemas.memory_write),
-    replaySafe: true,
-  },
-];
-
-const COORDINATOR_UPDATE_MEMORY_DESCRIPTION = [
-  '在团队偏好里新增、修改或删除一条。只在用户说"记住"或纠正你时调用。',
-  MEMORY_WRITE_CRITERION,
-  '写陈述句。属于某个项目的事写进那个项目的记忆：scope 填项目 id；团队偏好里新写的一行提到项目名会被拒。',
-  `偏好总长不能超过 ${TEAM_MEMORY_MAX_CHARS.toLocaleString('en-US')} 字；超了会写入失败，先合并或删掉旧条目。`,
-  '用法：先用 memories 读 scope 的 MEMORY.md 拿到 baseVersion；传 content 整体替换，或传一段唯一的原文 old_str 和 new_str。restoreVersion 恢复保留的旧版本；记忆文件可以 renameTo 或 moveTo，MEMORY.md 不能。baseVersion 过期返回 409。',
-  '用户纠正你且值得记下时，写入时传 correction: true；已记过的，再传 repeats，填那一行原文或文件名。只标用户本人说的纠正。',
-].join('\n');
-
-export const COORDINATOR_MEMORY_REMOTE_TOOLS: readonly RemoteToolDef[] =
-  WORKER_MEMORY_REMOTE_TOOLS.map((tool) =>
-    tool.name === 'update_memory'
-      ? { ...tool, description: COORDINATOR_UPDATE_MEMORY_DESCRIPTION }
-      : tool,
   );
 
 const AUTOMATIONS_TOOL: RemoteToolDef = {
