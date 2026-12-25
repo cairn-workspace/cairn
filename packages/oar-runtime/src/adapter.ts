@@ -49,6 +49,7 @@ import {
   startHttpHostToolsBridge,
   supportsHttpMcpHostTools,
 } from './mcp.js';
+import { CLAUDE_CODE_CLIENT_NAME } from './mcp-tool-economy.js';
 import { outputLimitStop } from './output-limit.js';
 import { isTerminalOarAppendError, OarStreamRecordPump } from './record-pump.js';
 import {
@@ -427,6 +428,7 @@ export async function runOarWorkerSession(
         const httpBridge = await startHttpHostToolsBridge({
           tools: hostTools,
           instructions: bridgeInstructions,
+          clientName: runtime === 'claude' ? CLAUDE_CODE_CLIENT_NAME : undefined,
           ...bridgeAcl,
           ...(toolCallBudgetMs !== null ? { toolCallBudgetMs } : {}),
           ...(bridgeOptions.serverName !== undefined
