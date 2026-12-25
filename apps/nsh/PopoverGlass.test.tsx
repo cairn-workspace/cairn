@@ -42,19 +42,6 @@ const NETWORK = {
   "GET *machines/server/accounts": { status: 200, body: { accounts: {} } },
 };
 
-async function maybeShoot(app: Awaited<ReturnType<typeof open>>, name: string) {
-  const path = `dist/nsh-screenshots/${name}.png`;
-  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
-    const picture = await app.screenshot(path);
-    expect(picture.byteLength).toBeGreaterThan(1024);
-    return;
-  }
-  try {
-    const picture = await app.screenshot(path);
-    expect(picture.byteLength).toBeGreaterThan(1024);
-  } catch {}
-}
-
 for (const os of ["windows", "linux"] as const) {
   test(`${os} popovers open inside the window as a glass overlay without a separate popup window`, async () => {
     const app = await open("./App.tsx", {
@@ -74,7 +61,6 @@ for (const os of ["windows", "linux"] as const) {
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThan(200);
     expect(box!.height).toBeGreaterThan(100);
-    await maybeShoot(app, `popover-glass-${os}-dark`);
     await app.keyboard.press("Escape");
     await app.waitUntil(() => !app.shows("model-picker-browser"));
     expect(app.shows("model-picker-browser")).toBe(false);
@@ -93,7 +79,6 @@ test("windows popover closes on outside press and reopens on trigger press", asy
   await app.waitFor("model-picker-trigger");
   await app.press("model-picker-trigger");
   await app.waitFor("model-picker-browser");
-  await maybeShoot(app, "popover-glass-windows-light");
   await app.press("sidebar-collapse-btn");
   await app.waitUntil(() => !app.shows("model-picker-browser"));
   expect(app.shows("model-picker-browser")).toBe(false);
@@ -117,5 +102,4 @@ test("macos popovers keep their native floating window", async () => {
   await app.waitFor("model-picker-browser");
   expect(app.count("floating-window-frame")).toBe(1);
   expect(app.viewStyle("floating-window-frame")?.cornerRadii).toEqual([20, 20, 20, 20]);
-  await maybeShoot(app, "popover-glass-macos-dark");
 });

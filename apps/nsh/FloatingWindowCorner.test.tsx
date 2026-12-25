@@ -57,4 +57,8 @@ test("model picker floating window clips its root frame to 20pt corners", async 
   await app.waitFor("model-picker-browser");
   const frameStyle = app.viewStyle("floating-window-frame");
   expect(frameStyle?.cornerRadii).toEqual([20, 20, 20, 20]);
+  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
+    const picture = await app.screenshot("dist/nsh-screenshots/floating-window-corner-macos.png");
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  }
 });
