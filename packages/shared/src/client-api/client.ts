@@ -147,10 +147,8 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
     settings: {
       agentToolsGet: <T = unknown>(teamId: string) =>
         call<T>('settings.agent-tools-get', { teamId }),
-      agentToolsUpdate: <T = unknown>(
-        teamId: string,
-        groups: Partial<Record<string, boolean>>,
-      ) => call<T>('settings.agent-tools-update', { teamId, groups }),
+      agentToolsUpdate: <T = unknown>(teamId: string, groups: Partial<Record<string, boolean>>) =>
+        call<T>('settings.agent-tools-update', { teamId, groups }),
       agentSnapshot: <T = unknown>(teamId: string) =>
         call<T>('settings.agent-snapshot', { teamId }),
     },

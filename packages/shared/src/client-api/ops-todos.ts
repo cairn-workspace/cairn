@@ -1,4 +1,10 @@
-import { appendQuery, type CairnApiOpDef, defaultClientMessageId, enc } from './types.js';
+import {
+  appendQuery,
+  type CairnApiOpDef,
+  defaultClientMessageId,
+  enc,
+  TEAM_ID_PARAM,
+} from './types.js';
 
 export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
   {
@@ -10,14 +16,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     summary: 'Ask a non-mutating side question (/btw) on a coordinator thread.',
     agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',

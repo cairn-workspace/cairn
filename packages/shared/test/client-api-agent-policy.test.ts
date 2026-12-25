@@ -47,9 +47,10 @@ describe('CAIRN_API_OPS agentPolicy full-enumeration contract', () => {
   test('ops touching secrets, account deletion, or billing/extra-usage are strictly forbid', () => {
     for (const op of CAIRN_API_OPS) {
       if (isForbiddenCandidate(op)) {
-        expect(op.agentPolicy.risk, `${op.id} (${op.method} ${op.routeTemplate}) must be forbid`).toBe(
-          'forbid',
-        );
+        expect(
+          op.agentPolicy.risk,
+          `${op.id} (${op.method} ${op.routeTemplate}) must be forbid`,
+        ).toBe('forbid');
       }
     }
   });
@@ -99,11 +100,13 @@ describe('CAIRN_API_OPS agentPolicy full-enumeration contract', () => {
     const confirmOp = CAIRN_API_OPS.find((op) => op.agentPolicy.risk === 'confirm');
     expect(confirmOp).toBeDefined();
     if (!confirmOp) return;
-    expect(evaluateAgentOpAccess(confirmOp, { [confirmOp.agentPolicy.group]: true })).toMatchObject({
-      allowed: false,
-      status: 403,
-      reason: 'requires_confirmation',
-    });
+    expect(evaluateAgentOpAccess(confirmOp, { [confirmOp.agentPolicy.group]: true })).toMatchObject(
+      {
+        allowed: false,
+        status: 403,
+        reason: 'requires_confirmation',
+      },
+    );
   });
 
   test('summarizeAgentToolPolicies counts groups, risks, and blockedOps accurately', () => {

@@ -22,6 +22,15 @@ export interface CairnParamSpec {
 
 export type CairnOpInput = Record<string, unknown>;
 
+export const TEAM_ID_PARAM: CairnParamSpec = {
+  in: 'path',
+  type: 'string',
+  required: true,
+  cliFlag: 'team',
+  autoTeamId: true,
+  description: 'Team ID (defaults to instance team)',
+};
+
 export const AGENT_TOOL_GROUP_IDS = [
   'read-settings',
   'switch-runtime',

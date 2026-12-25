@@ -1,4 +1,4 @@
-import { type CairnApiOpDef, enc } from './types.js';
+import { type CairnApiOpDef, enc, TEAM_ID_PARAM } from './types.js';
 
 export const AGENT_SETTINGS_API_OPS: readonly CairnApiOpDef[] = [
   {
@@ -10,14 +10,7 @@ export const AGENT_SETTINGS_API_OPS: readonly CairnApiOpDef[] = [
     summary: 'Read persisted agent tool group toggles and policy summary.',
     agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
     },
     buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/settings/agent-tools`,
   },
@@ -30,14 +23,7 @@ export const AGENT_SETTINGS_API_OPS: readonly CairnApiOpDef[] = [
     summary: 'Update persisted agent tool group toggles.',
     agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       groups: {
         in: 'body',
         type: 'json',
@@ -69,14 +55,7 @@ export const AGENT_SETTINGS_API_OPS: readonly CairnApiOpDef[] = [
     summary: 'Read desensitized settings, active account, backup pool metadata, and quota summary.',
     agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
     },
     buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/settings/agent-snapshot`,
   },

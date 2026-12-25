@@ -32,6 +32,7 @@ import {
 } from '../../oar/worker-artifact-check.js';
 import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
+import { resolveCoordinatorRuntimeIdentity } from '../agent-settings-control-plane.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
 import { formatShadowIncrementalTurns } from '../shadow-compaction.js';
@@ -347,7 +348,7 @@ export function defaultAppendSystemPromptLoader(
   skillsDir?: string,
 ): AppendSystemPromptLoader {
   const promptCache = new Map<string, { readonly fingerprint: string; readonly prompt: string }>();
-  return ({ teamId, projectId, voiceMode, voiceLanguage }) => {
+  return ({ teamId, projectId, runtime, voiceMode, voiceLanguage }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
     const voiceOverlay = buildVoiceModeSystemPromptOverlay({
       active: voiceMode === true,
@@ -364,6 +365,7 @@ export function defaultAppendSystemPromptLoader(
       includeRoleMetadata: true,
     });
     const machinesSection = formatMachinesRoutingPromptSection(db, teamId);
+    const runtimeIdentity = resolveCoordinatorRuntimeIdentity(db, teamId, { runtime });
     const fingerprint = [
       teamMemFp,
       projMemFp,
@@ -372,6 +374,7 @@ export function defaultAppendSystemPromptLoader(
       shipRules,
       topModelsSection,
       machinesSection,
+      runtimeIdentity,
     ].join('\0');
     const cached = promptCache.get(cacheKey);
     if (cached !== undefined && cached.fingerprint === fingerprint) {
@@ -425,6 +428,7 @@ export function defaultAppendSystemPromptLoader(
     if (machinesSection !== '') {
       sections.push(machinesSection);
     }
+    sections.push(runtimeIdentity);
     sections.push(REPLY_UI_VS_HTML_PROMPT);
     sections.push(MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
     if (voiceOverlay !== null) {
