@@ -577,10 +577,14 @@ export interface CairnSchedule {
   pausedReason: string | null;
   todo: { title: string; projectName: string } | null;
   thread: { title: string; projectName: string } | null;
+  webhookUrl?: string | null;
+  webhookToken?: string | null;
+  sourceKind?: string | null;
+  sourceFile?: string | null;
 }
 
 export interface CreateScheduleInput {
-  kind: "cron" | "once";
+  kind: "cron" | "once" | "webhook";
   cron?: string;
   at?: number;
   chiefThreadId: string;

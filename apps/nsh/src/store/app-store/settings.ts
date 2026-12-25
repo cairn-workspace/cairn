@@ -225,6 +225,7 @@ export interface AutomationDraft {
   todoId?: string | null;
   projectId: string | null;
   prompt: string;
+  kind?: "cron" | "once" | "webhook";
   cron?: string;
   tz?: string;
   at?: number;
@@ -233,7 +234,7 @@ export interface AutomationDraft {
 export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
   const saved = await withHost(t("storeSettings.saveAutomationFailed"), async (host, teamId) => {
     const base = {
-      ...(draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
+      ...(draft.kind === "webhook" ? { kind: "webhook" as const } : draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
       tz: draft.tz ?? deviceZone(),
       prompt: draft.prompt.trim(),
