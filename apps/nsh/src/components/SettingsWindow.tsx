@@ -972,6 +972,8 @@ function ImSection() {
   );
 }
 
+const RELAY_DEPLOY_CMD = "cd infra/workers/relay-worker && npx wrangler deploy";
+
 function RemoteSection() {
   const showWebSessions = signal(false);
   const entry = () => settingsCache().remote;
@@ -1035,6 +1037,20 @@ function RemoteSection() {
             </SettingsRow>
           )}
         </Each>
+      </SettingsGroup>
+
+      <SettingsGroup title={t("settings.remote.relayGroup")}>
+        <SettingsRow label={RELAY_DEPLOY_CMD}>
+          <CopyButton
+            testID="copy-relay-deploy-cmd"
+            text={() => RELAY_DEPLOY_CMD}
+            label={t("settings.remote.relayCopyCmd")}
+            copiedLabel={t("settings.remote.relayCopiedCmd")}
+          />
+        </SettingsRow>
+        <SettingsRow label={t("settings.remote.relayGuideTitle")} description={t("settings.remote.relayGuideDesc")}>
+          <MacButton testID="open-relay-docs-btn" label={t("settings.remote.relayDocsBtn")} onPress={() => void openCairnDocs(traceLocale())} />
+        </SettingsRow>
       </SettingsGroup>
 
       <SettingsGroup title={entry()?.data ? t("settings.remote.pairedGroupCount", { count: presented().devices.length }) : t("settings.remote.pairedGroup")}>

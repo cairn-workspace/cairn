@@ -136,3 +136,17 @@ test("opening settings defaults to the General section without needing a click",
   await app.waitFor("account-name");
   expect(app.shows("GitHub · octocat")).toBe(true);
 });
+
+test("remote settings shows the Cloudflare Workers E2EE relay deploy command and docs button", async () => {
+  const app = await openSettingsApp({
+    "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
+    "GET *api/remote/devices": { status: 200, body: [] },
+  });
+  await app.press("settings-nav-remote");
+  await app.waitFor("copy-relay-deploy-cmd");
+  await app.waitFor("open-relay-docs-btn");
+  const visible = app.texts().join(" ");
+  expect(visible).toContain("E2EE 中继（Cloudflare Workers）");
+  expect(visible).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
+  expect(visible).toContain("部署到自己的 Cloudflare 免费账号，端到端加密零明文");
+});
