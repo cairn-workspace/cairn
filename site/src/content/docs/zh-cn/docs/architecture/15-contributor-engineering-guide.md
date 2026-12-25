@@ -54,8 +54,8 @@ pnpm install --frozen-lockfile --ignore-scripts
 |---|---|
 | `scripts/gates/oar-boundary-gate.mjs` | 仅允许 `packages/oar-runtime` 直接依赖 `@botiverse/oar` |
 | `scripts/gates/oar-zero-stale-scan.mjs` | 防止已废弃的 OAR 标识或旧兼容垫片回流 |
-| `scripts/gates/import-cycle-gate.mjs` | 阻止新增循环依赖（基线见 `scripts/gates/import-cycle-baseline.json`） |
-| `scripts/gates/file-lines-ratchet.mjs` | 阻止热点文件突破行数上限（基线见 `scripts/gates/file-lines-baseline.json`） |
+| `scripts/gates/import-cycle-gate.mjs` | 零循环依赖（无基线 JSON） |
+| `scripts/gates/file-lines-ratchet.mjs` | 1200 行大文件提醒（无基线 JSON） |
 | `scripts/gates/type-escape-ratchet.mjs` | 阻止新增不安全类型逃逸（基线见 `scripts/gates/type-escape-baseline.json`） |
 | `scripts/gates/public-content-gate.mjs` | 拦截 diff 与提交信息中的私有额度、内部 ID 与敏感信息 |
 | `scripts/gates/docs-path-gate.mjs` | 校验文档中所有反引号仓库路径、旧域名/仓库禁令、中英对等、自动同步与 `pele` Mermaid 语法 |

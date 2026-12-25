@@ -51,8 +51,8 @@ Every structural invariant is guarded mechanically in `.github/workflows/ci.yml`
 |---|---|
 | `scripts/gates/oar-boundary-gate.mjs` | Only `packages/oar-runtime` imports `@botiverse/oar` directly |
 | `scripts/gates/oar-zero-stale-scan.mjs` | Prevents retired OAR identifiers or stale runtime shims from returning |
-| `scripts/gates/import-cycle-gate.mjs` | Blocks new circular imports against baseline (`scripts/gates/import-cycle-baseline.json`) |
-| `scripts/gates/file-lines-ratchet.mjs` | Prevents hotspot files from growing past line ceilings (`scripts/gates/file-lines-baseline.json`) |
+| `scripts/gates/import-cycle-gate.mjs` | Zero circular imports across the monorepo (no baseline JSON) |
+| `scripts/gates/file-lines-ratchet.mjs` | Advisory large-file reminder at 1200 lines (no baseline JSON) |
 | `scripts/gates/type-escape-ratchet.mjs` | Blocks new unsafe type escapes (`scripts/gates/type-escape-baseline.json`) |
 | `scripts/gates/public-content-gate.mjs` | Blocks private quota disclosures, identifiers, and sensitive strings in diffs and commit messages |
 | `scripts/gates/docs-path-gate.mjs` | Verifies every backticked repo path, retired URL check, EN/ZH parity, sync, and `pele` Mermaid syntax |

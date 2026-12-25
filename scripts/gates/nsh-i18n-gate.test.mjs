@@ -46,7 +46,7 @@ test('extractPlaceholders extracts sorted unique interpolation tokens', () => {
   assert.deepEqual(extractPlaceholders('纯文本'), []);
 });
 
-test('repo nsh-i18n gate passes against committed baseline and migrated files are clean', () => {
+test('repo nsh-i18n gate enforces zero hardcoded Chinese without a baseline file', () => {
   const res = validateNshI18nGate({ rootDir: process.cwd() });
   assert.equal(
     res.ok,

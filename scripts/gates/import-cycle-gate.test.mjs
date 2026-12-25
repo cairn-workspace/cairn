@@ -289,11 +289,8 @@ test('subprocess fails immediately on non-circular error rules without hiding th
   assert.match(run.stderr, /\[no-cross-app-test-imports\]/);
 });
 
-test('repository import-cycle baseline stays at zero violations', () => {
-  const baseline = JSON.parse(
-    readFileSync(path.join(REPO_ROOT, 'scripts/gates/import-cycle-baseline.json'), 'utf8'),
-  );
-  assert.deepEqual(baseline.violations, []);
+test('repository import-cycle gate runs in strict zero-baseline mode', () => {
+  assert.equal(existsSync(path.join(REPO_ROOT, 'scripts/gates/import-cycle-baseline.json')), false);
 });
 
 test('only the nsh app may import the modules its runtime provides', () => {

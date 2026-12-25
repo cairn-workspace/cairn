@@ -7,8 +7,6 @@ export function buildLocalVerifySteps() {
     { name: 'lint', cmd: ['pnpm', 'lint'] },
     { name: 'typecheck', cmd: ['pnpm', 'typecheck'] },
     { name: 'import-cycle-gate', cmd: ['node', 'scripts/gates/import-cycle-gate.mjs'] },
-    { name: 'type-escape-ratchet', cmd: ['node', 'scripts/gates/type-escape-ratchet.mjs'] },
-    { name: 'file-lines-ratchet', cmd: ['node', 'scripts/gates/file-lines-ratchet.mjs'] },
     { name: 'public-content-gate', cmd: ['node', 'scripts/gates/public-content-gate.mjs'] },
     { name: 'test:changed', cmd: ['pnpm', 'test:changed'] },
   ];

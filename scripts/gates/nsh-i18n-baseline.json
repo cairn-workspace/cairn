@@ -1,6 +1,0 @@
-{
-  "issue": 6445,
-  "note": "Ratchet baseline of legacy apps/nsh/src files with hardcoded Chinese. Shrink only; never add new files.",
-  "count": 0,
-  "files": []
-}

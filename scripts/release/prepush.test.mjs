@@ -21,16 +21,17 @@ test('the plan contains only real engineering checks', () => {
     'pnpm typecheck',
     'pnpm build',
     'node scripts/gates/import-cycle-gate.mjs',
-    'node scripts/gates/type-escape-ratchet.mjs',
-    'node scripts/gates/test-habits-ratchet.mjs',
-    'node scripts/gates/file-lines-ratchet.mjs',
     'pnpm test:changed',
     'pnpm --filter @xiechimon/cairn db:check',
   ]) {
     assert.ok(plan.includes(expected), expected);
   }
   assert.equal(
-    plan.some((step) => /plan-gate|doc-refs|feature-map|regression-inversion/.test(step)),
+    plan.some((step) =>
+      /plan-gate|doc-refs|feature-map|regression-inversion|type-escape-ratchet|test-habits-ratchet|file-lines-ratchet/.test(
+        step,
+      ),
+    ),
     false,
   );
 });

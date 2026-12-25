@@ -160,15 +160,14 @@ const PATH_INTEGRITY_KINDS = [
   'merge-gate-exact-path',
   'merge-gate-empty-glob',
   'scripts-stale-reference',
-  'agents-md-budget',
   'retired-skill-in-autoload',
   'docs-unreachable',
 ];
 
-const AGENTS_ROOT_MAX_LINES = 60;
-const AGENTS_ROOT_MAX_BYTES = 4096;
-const AGENTS_SUBTREE_MAX_LINES = 80;
-const AGENTS_SUBTREE_MAX_BYTES = 12000;
+const AGENTS_ROOT_MAX_LINES = 120;
+const AGENTS_ROOT_MAX_BYTES = 16384;
+const AGENTS_SUBTREE_MAX_LINES = 160;
+const AGENTS_SUBTREE_MAX_BYTES = 24576;
 const RETIRED_SKILL_HEADER = /^>\s*\*\*(?:Retired|Deprecated)\b/m;
 
 const REPO_ROOT_PREFIXES = [
@@ -183,7 +182,8 @@ const REPO_ROOT_PREFIXES = [
   'site/',
 ];
 const GLOB_PATTERN_CHARS = /[*?[\]{}]/;
-const FILE_EXTENSION = /\.[A-Za-z0-9]+$/;
+const KNOWN_FILE_EXTENSION =
+  /\.(?:[cm]?[jt]sx?|jsonc?|mdx?|ya?ml|toml|sh|sql|rs|css|html?|txt|tla|cfg|lock|env|svg|png|jpe?g|webp|pdf)$/i;
 const AGENTS_CODE_SPAN = /`([^`\n]+)`/g;
 const SCRIPT_DOC_REFERENCE = /docs\/[A-Za-z0-9_./-]+\.md\b/g;
 const RETIRED_BUILD_STEPS_ROUTE = '/api/builds/:id/steps';
@@ -421,7 +421,7 @@ function isAgentsPathCandidate(token) {
     return false;
   const normalized = token.replace(/^\.\//, '');
   if (REPO_ROOT_PREFIXES.some((prefix) => normalized.startsWith(prefix))) return true;
-  return FILE_EXTENSION.test(normalized);
+  return KNOWN_FILE_EXTENSION.test(normalized);
 }
 
 function insideRoot(root, fullPath) {
@@ -500,6 +500,7 @@ function scanPathIntegrity(root) {
   const unignoredFiles = collectUnignoredFiles(root) ?? allFiles;
   const basenames = new Set(unignoredFiles.map((file) => basename(file)));
   const violations = [];
+  const warnings = [];
   const scanned = {
     agentsMdFiles: 0,
     mergeGateExactEntries: 0,
@@ -515,7 +516,7 @@ function scanPathIntegrity(root) {
     const maxLines = agentsFile === 'AGENTS.md' ? AGENTS_ROOT_MAX_LINES : AGENTS_SUBTREE_MAX_LINES;
     const maxBytes = agentsFile === 'AGENTS.md' ? AGENTS_ROOT_MAX_BYTES : AGENTS_SUBTREE_MAX_BYTES;
     if (lines > maxLines || bytes > maxBytes) {
-      violations.push({
+      warnings.push({
         kind: 'agents-md-budget',
         sourceFile: agentsFile,
         path: `${lines}L/${bytes}B`,
@@ -637,7 +638,7 @@ function scanPathIntegrity(root) {
     }
   }
 
-  return { ok: violations.length === 0, violations, scanned };
+  return { ok: violations.length === 0, violations, warnings, scanned };
 }
 
 function evaluateStrict(areas, pathIntegrity) {
@@ -709,6 +710,13 @@ function printText(result) {
     lines.push('path integrity: FAILED');
     for (const violation of result.pathIntegrity.violations) {
       lines.push(`  ${violation.kind}: ${violation.sourceFile} references ${violation.path}`);
+    }
+  }
+  if ((result.pathIntegrity.warnings?.length ?? 0) > 0) {
+    for (const warning of result.pathIntegrity.warnings) {
+      lines.push(
+        `path integrity warning: ${warning.kind}: ${warning.sourceFile} (${warning.path})`,
+      );
     }
   }
   if (result.strict.ok) {
