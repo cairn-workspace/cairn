@@ -1,4 +1,4 @@
-import { Each, If, Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { openCairnDocs } from "../lib/docs-links";
 import { traceLocale } from "../store/app-store";
