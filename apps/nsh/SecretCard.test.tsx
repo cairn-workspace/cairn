@@ -95,7 +95,7 @@ test("a key is filled in where it was asked for, and the card becomes its receip
   await app.waitFor("secret-receipt-secret-1");
   expect(answers(app)).toEqual([{ decision: "save", requestId: "secret-1", value: KEY }]);
   expect(said(app)).toContain("Tavily 已接通");
-  expect(said(app)).toContain("312 ms");
+  expect(said(app)).toContain("312\u00a0ms");
   expect(said(app)).not.toContain(KEY);
 });
 

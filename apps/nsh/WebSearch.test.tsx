@@ -185,7 +185,7 @@ test("a connection test sends the typed key and reports what the server measured
   await app.press("web-search-test");
   await app.waitUntil(() => shown(app) !== null);
   expect(sent).toEqual([{ provider: "brave", apiKey: "k-1" }]);
-  expect(shown(app)).toMatchObject({ ok: true, title: "Brave Search 连接正常", detail: "312 ms · 返回 1 条结果：Cairn terrier" });
+  expect(shown(app)).toMatchObject({ ok: true, title: "Brave Search 连接正常", detail: "312\u00a0ms · 返回 1 条结果：Cairn terrier" });
   await app.type("web-search-key-input", "2");
   await app.waitUntil(() => shown(app) === null);
 });

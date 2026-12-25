@@ -64,9 +64,6 @@ export const MARKDOWN_TYPOGRAPHY_STYLES: TextViewStyles = {
     marginTop: 12,
     marginBottom: 4,
   },
-  paragraph: {
-    marginBottom: 10,
-  },
   code: {
     fontSize: PROSE_TYPOGRAPHY.inlineCodePx,
   },
