@@ -32,7 +32,7 @@ import {
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { mentionsAsText } from "../lib/mentions";
-import { newestLivePage } from "../lib/message-attachments";
+import { newestLivePage, pagesNotIn } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
 import { codeCardOf, isCardMessage } from "../lib/code-card";
 import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
@@ -127,7 +127,6 @@ import {
   CoordinatorWork,
   ModelSwitchDivider,
   OarRecordRow,
-  OutputsSummaryCard,
   RunnerOfflineNoticeCard,
   TurnFailureRow,
 } from "./ConversationMessageParts";
@@ -146,6 +145,7 @@ import { CodeCard } from "./CodeCard";
 import { handKeyToCard, SecretCard } from "./SecretCard";
 import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
+import { TaskPages } from "./TaskPages";
 import { limitSignIn, TaskLimitNotice } from "./TaskLimitNotice";
 import { preparingLabel } from "../lib/task-standing";
 import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
@@ -494,8 +494,10 @@ export function ConversationPane() {
   const taskRequest = () => (currentTodo()?.spec ?? "").trim();
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
 
+  const taskReplies = computed(() => (isOarView() ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
   effect(() => {
-    livePageId.set(newestLivePage((readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []))));
+    const said = (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []));
+    livePageId.set(isOarView() && pagesNotIn(artifacts(), taskReplies()).length === 1 ? null : newestLivePage(said));
   });
   const taskAccount = computed(() =>
     resolveTaskAccountState({
@@ -727,7 +729,7 @@ export function ConversationPane() {
               <If when={oarReconnecting()}>
                 <TraceReconnecting />
               </If>
-              <OutputsSummaryCard items={artifacts()} />
+              <TaskPages items={artifacts()} replies={taskReplies} />
               <View class="w-full gap-1.5">
                 <MachineHandoffBanner />
                 <TaskLimitNotice todo={currentTodo} state={taskAccount} />

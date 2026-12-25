@@ -101,8 +101,6 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
 
   "convParts.copy": "Copy",
   "convParts.quote": "Quote & follow up",
-  "convParts.webArtifacts": "Web artifacts",
-  "convParts.version": "Version {seq}",
   "convParts.switchedTo": "Switched to {label}",
   "convParts.swapModel": "Switch model",
   "convParts.retrying": "Retrying…",

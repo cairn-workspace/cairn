@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { diagramDocument, drawDiagram, fitDrawing } from "../src/lib/diagram";
 import { DRAWN_DIAGRAM_TYPES } from "../../../packages/shared/src/records/reply-diagram";
-import { newestLivePage, readReply, splitReply } from "../src/lib/message-attachments";
+import { newestLivePage, pagesNotIn, readReply, splitReply } from "../src/lib/message-attachments";
 import { livePageHeight, measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
 import { widgetDocument } from "../src/lib/widget";
 
@@ -11,6 +11,13 @@ test("only the newest reply with one page shows it live", () => {
   expect(newestLivePage([page("a"), "好", page("b"), "完"])).toBe("b");
   expect(newestLivePage([page("a"), `${page("b")}\n\n${page("c")}`])).toBe(null);
   expect(newestLivePage(["好"])).toBe(null);
+});
+
+test("a page is left for the end of the task only when no reply holds it", () => {
+  const made = (id: string, fileName = `${id}.html`) => ({ fileName, attachmentId: id });
+  expect(pagesNotIn([made("a"), made("b")], [page("a")]).map((left) => left.attachmentId)).toEqual(["b"]);
+  expect(pagesNotIn([made("a2", "a.html")], [page("a")])).toEqual([]);
+  expect(pagesNotIn([made("a")], ["好"])).toEqual([{ kind: "file", key: "a", attachmentId: "a", label: "a.html", ext: "html" }]);
 });
 
 test("a finished diagram block stands on its own, an unfinished or other block stays text", () => {

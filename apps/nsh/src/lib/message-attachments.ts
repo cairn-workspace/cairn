@@ -160,6 +160,13 @@ export function newestLivePage(replies: readonly string[]): string | null {
   return null;
 }
 
+export function pagesNotIn(pages: readonly { fileName: string; attachmentId: string }[], replies: readonly string[]): MessageFile[] {
+  const said = replies.flatMap((text) => splitReply(text).flatMap((part) => (part.kind === "file" ? [part.attachmentId, part.label] : [])));
+  return pages
+    .filter((page) => !said.includes(page.attachmentId) && !said.includes(page.fileName))
+    .map((page) => ({ kind: "file", key: page.attachmentId, attachmentId: page.attachmentId, label: page.fileName, ext: "html" }));
+}
+
 export interface ReadReply {
   parts: ReplyPart[];
   scripts: Program[];

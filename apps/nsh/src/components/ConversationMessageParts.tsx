@@ -2,7 +2,7 @@ import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
-import type { CairnArtifact, CairnMessage, CairnTodo } from "../api/types";
+import type { CairnMessage, CairnTodo } from "../api/types";
 import {
   extractRunnerOfflineNotice,
   formatMessageTime,
@@ -23,7 +23,6 @@ import { settledCard } from "../lib/pending-question";
 import {
   activeTodos,
   type ModelSwitchMark,
-  openArtifact,
   quotedSnippet,
   retryingTurn,
   retryLastTurn,
@@ -292,37 +291,6 @@ export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: Readonl
         />
       </If>
     </View>
-  );
-}
-
-export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
-  return (
-    <If when={props.items.length > 0}>
-      <View class="w-full max-w-[540px] rounded-2xl border border-hairline bg-card/60 p-3 gap-2">
-        <Text class="text-[13px] font-semibold text-muted-foreground px-1">{t("convParts.webArtifacts")}</Text>
-        <Each of={props.items.slice(0, 4)} key={(a) => a.id}>
-          {(art) => (
-            <Button
-              testID={`output-card-${art().id}`}
-              onPress={() => void openArtifact(art())}
-              class="flex-row items-center gap-3 rounded-xl px-1.5 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-            >
-              <View class="h-10 w-10 rounded-xl bg-muted/80 items-center justify-center shrink-0">
-                <Icon name="code" size={16} tone="muted" />
-              </View>
-              <View class="flex-1 min-w-0">
-                <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                  {art().fileName}
-                </Text>
-                <Text class="font-mono text-[12px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
-                  {t("convParts.version", { seq: art().seq })}
-                </Text>
-              </View>
-            </Button>
-          )}
-        </Each>
-      </View>
-    </If>
   );
 }
 

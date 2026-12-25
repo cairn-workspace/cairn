@@ -19,7 +19,7 @@ import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { approvalCard } from "../lib/approval";
-import { newestLivePage } from "../lib/message-attachments";
+import { newestLivePage, pagesNotIn } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel } from "../lib/task-standing";
@@ -63,11 +63,12 @@ import { EmptyState } from "../ui/search-field";
 import { Reveal } from "../ui/reveal";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
-import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
+import { AssistantReply, OarRecordRow } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
+import { TaskPages } from "./TaskPages";
 import { TaskLimitNotice } from "./TaskLimitNotice";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
@@ -99,13 +100,12 @@ export function TaskThreadTab(props: { todoId: string }) {
   };
   const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
   const visibleMessages = () => thread().messages.filter((m) => !isPureSystemNoise(m));
-  const taskLivePageId = computed(() =>
-    newestLivePage(
-      isOar()
-        ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
-        : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
-    ),
+  const taskReplies = computed(() =>
+    isOar()
+      ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
+      : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
   );
+  const taskLivePageId = computed(() => (pagesNotIn(thread().artifacts, taskReplies()).length === 1 ? null : newestLivePage(taskReplies())));
   const taskRequest = () => (todo()?.spec ?? "").trim();
   const showBeforeLog = () => {
     const t = todo();
@@ -404,7 +404,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <If when={thread().reconnecting}>
                   <TraceReconnecting />
                 </If>
-                <OutputsSummaryCard items={thread().artifacts} />
+                <TaskPages items={thread().artifacts} replies={taskReplies} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
                 <TaskLimitNotice todo={todo} state={taskAccount} />
               </If>
