@@ -322,7 +322,11 @@ export const FEATURES: readonly Feature[] = [
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/components/WebSearchSection.tsx"],
   },
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
-  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/data/automation-templates.ts"]),
+  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/data/automation-templates.ts"]),
+  {
+    id: "automations-ledger", title: "自动化运行台账", after: "settings-automations", window: "settings", enter: [{ press: "automations-tab-ledger" }], shows: "automations-ledger-panel",
+    use: "Inspect recent automation runs and webhook deliveries, expand failure reasons and payload summaries, and retry.", code: ["src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts"],
+  },
   {
     id: "new-automation", title: "新建自动化", after: "settings-automations", window: "settings", enter: [{ press: "automation-new" }, { choose: "手动创建" }], shows: "automation-sheet",
     use: "What to do, where and when. The summary line says the next run.", code: ["src/components/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],

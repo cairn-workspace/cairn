@@ -1,3 +1,4 @@
+import type { AutomationActivityResponse, TriggerSyncResult } from "../lib/automation-ledger";
 import { run } from "process";
 import type {
   CairnSchedule,
@@ -88,6 +89,42 @@ export function deleteSchedule(host: HostConfig, id: string): Promise<unknown> {
 
 export function runSchedule(host: HostConfig, id: string): Promise<unknown> {
   return cairnFetch(host, `/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST", body: {} });
+}
+
+export function fetchAutomationActivity(
+  host: HostConfig,
+  opts?: { projectId?: string; status?: string; limit?: number },
+): Promise<AutomationActivityResponse> {
+  const qs = new URLSearchParams();
+  if (opts?.projectId) qs.set("projectId", opts.projectId);
+  if (opts?.status) qs.set("status", opts.status);
+  if (opts?.limit) qs.set("limit", String(opts.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return cairnFetch(host, `/api/schedules/activity${suffix}`);
+}
+
+export function syncProjectTriggers(host: HostConfig, projectId: string): Promise<TriggerSyncResult> {
+  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}/triggers/sync`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export async function sendWebhookTest(
+  webhookUrl: string,
+  payload: Record<string, unknown> = { event: "cairn.test", sentAt: Date.now() },
+): Promise<{ ok: boolean; status: number; body: string }> {
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const text = await res.text().catch(() => "");
+    return { ok: res.ok, status: res.status, body: text.slice(0, 200) };
+  } catch (err) {
+    return { ok: false, status: 0, body: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function connectApp(host: HostConfig, teamId: string, app: ConnectAppInput): Promise<ConnectAppResult> {
