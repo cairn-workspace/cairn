@@ -230,6 +230,10 @@
       "name": "填写密钥"
     },
     {
+      "id": "self-host-relay",
+      "name": "自部署中继"
+    },
+    {
       "id": "settings",
       "name": "设置"
     },
