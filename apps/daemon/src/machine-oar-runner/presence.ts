@@ -473,9 +473,7 @@ export function createPresenceController(options: {
               runEpoch: action.runEpoch,
             });
           } catch (err) {
-            options.logger.machine(
-              `worker abort failed (${action.sessionId}): ${err instanceof Error ? err.message : String(err)}`,
-            );
+            options.logger.machine(`worker abort failed (${action.sessionId}): ${messageOf(err)}`);
           }
         }
       }
