@@ -176,6 +176,13 @@ export function activeManagedBin(root: string): ActiveManagedBin | null {
       const found = verifiedManagedBin(versionDir);
       if (found !== null) return { ...found, version, versionDir };
     }
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn('[managed-bin] failed to scan managed binary versions', {
+        versionsDir,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   return null;
 }

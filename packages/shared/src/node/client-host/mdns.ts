@@ -193,7 +193,11 @@ export function createDefaultMdnsRunner(): MdnsCommandRunner {
         const timer = setTimeout(() => {
           try {
             child.kill('SIGTERM');
-          } catch {}
+          } catch (err) {
+            console.warn('[mdns] failed to kill discovery process', {
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
           finish();
         }, timeoutMs);
         child.stdout?.on('data', (chunk: Buffer | string) => {

@@ -88,7 +88,14 @@ function otelFileValues(path: string): NodeJS.ProcessEnv {
           if (parsed[key] !== undefined) values[key] = parsed[key];
         }
       }
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[otel] failed to read otel env file', {
+          path,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
     otelFileCache.set(path, values);
   }
   return values;
