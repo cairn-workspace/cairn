@@ -49,7 +49,7 @@ mount(() => (
 
     <OwnBrowserSetupCard
       card={STATES[active()]}
-      ownChromeReady={connected()}
+      ownChromeReady={connected}
       onCheckConnection={async () => connected()}
       onContinue={() => lastAction.set(`continued:${active()}`)}
       onSkip={() => lastAction.set(`skipped:${active()}`)}
@@ -63,21 +63,21 @@ mount(() => (
       <OwnBrowserSetupCard
         idPrefix="preview-step1"
         card={STATES["not-connected"]}
-        ownChromeReady={false}
+        ownChromeReady={() => false}
         onContinue={() => {}}
         onSkip={() => {}}
       />
       <OwnBrowserSetupCard
         idPrefix="preview-step2"
         card={STATES.pairing}
-        ownChromeReady={false}
+        ownChromeReady={() => false}
         onContinue={() => {}}
         onSkip={() => {}}
       />
       <OwnBrowserSetupCard
         idPrefix="preview-paused"
         card={STATES.paused}
-        ownChromeReady={false}
+        ownChromeReady={() => false}
         onContinue={() => {}}
         onSkip={() => {}}
       />

@@ -26,7 +26,7 @@ test("own browser setup card renders all steps, surfaces stuck step on retry, an
   expect(app.shows("482 910")).toBe(true);
 
   await app.press("own-browser-setup-retry");
-  await app.waitUntil(() => app.shows("Browser MCP"));
+  await app.waitUntil(() => app.shows("停在「安装扩展」"));
   await maybeShoot(app, "own-browser-setup-after");
 
   await app.press("simulate-connect");

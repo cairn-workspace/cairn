@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, openUrl, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import type { CairnMessage } from "../api/types";
 import { t } from "../i18n";
 import { describeBrowserCapability } from "../lib/local-capabilities";
@@ -18,7 +18,7 @@ const POLL_MS = 3_000;
 export function OwnBrowserSetupCard(props: {
   card: OwnBrowserSetupCardData;
   idPrefix?: string;
-  ownChromeReady?: boolean;
+  ownChromeReady?: () => boolean;
   onCheckConnection?: () => Promise<boolean>;
   onContinue: () => void;
   onSkip: () => void;
@@ -27,7 +27,7 @@ export function OwnBrowserSetupCard(props: {
   const stuckReason = signal<string | null>(null);
   const collapsed = signal(false);
   let lastCardId = props.card.id;
-  let wasReady = props.ownChromeReady === true;
+  let wasReady = untracked(() => props.ownChromeReady?.() === true);
   let autoContinuedId: string | null = null;
 
   const prefix = () => props.idPrefix ?? "own-browser-setup";
@@ -35,7 +35,7 @@ export function OwnBrowserSetupCard(props: {
 
   effect(() => {
     const id = props.card.id;
-    const ready = props.ownChromeReady === true;
+    const ready = props.ownChromeReady?.() === true;
     if (id !== lastCardId) {
       lastCardId = id;
       collapsed.set(false);
@@ -47,7 +47,7 @@ export function OwnBrowserSetupCard(props: {
       autoContinuedId = id;
       collapsed.set(true);
       stuckReason.set(null);
-      props.onContinue();
+      untracked(() => props.onContinue());
     }
     wasReady = ready;
   });
@@ -56,7 +56,7 @@ export function OwnBrowserSetupCard(props: {
     if (checking()) return;
     checking.set(true);
     try {
-      const ready = props.onCheckConnection ? await props.onCheckConnection() : props.ownChromeReady === true;
+      const ready = props.onCheckConnection ? await props.onCheckConnection() : props.ownChromeReady?.() === true;
       if (ready) {
         autoContinuedId = props.card.id;
         collapsed.set(true);
@@ -169,7 +169,7 @@ export function OwnBrowserSetupPanel(props: {
       {(card) => (
         <OwnBrowserSetupCard
           card={card()}
-          ownChromeReady={ownChromeReady()}
+          ownChromeReady={ownChromeReady}
           onCheckConnection={checkConnection}
           onContinue={() => {
             dismissedId.set(card().id);
