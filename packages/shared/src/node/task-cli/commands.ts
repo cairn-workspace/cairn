@@ -9,10 +9,12 @@ import {
   type TaskCliSubcommand,
   taskCliUsage,
 } from './args.js';
+import { executeChatSubcommand } from './chat-commands.js';
 import { requestTaskApi, streamTaskSse, type TaskCliClientOptions } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { executeInspectSubcommand } from './inspect-commands.js';
 import { executeLifecycleSubcommand } from './lifecycle-commands.js';
+import { executeMemorySubcommand } from './memory-commands.js';
 import { executeQuestionsSubcommand } from './questions-commands.js';
 import {
   buildSchemaPromptInstruction,
@@ -274,6 +276,10 @@ export async function executeTaskSubcommand(
 
   switch (subcommand) {
     case 'stop':
+      if (flagBool(flags, '--chat')) {
+        return executeChatSubcommand('stop-chat', positional, flags, json, client, io);
+      }
+      return executeLifecycleSubcommand(subcommand, positional, json, client, io);
     case 'cancel':
     case 'retry':
     case 'archive':
@@ -286,9 +292,13 @@ export async function executeTaskSubcommand(
     case 'artifacts':
     case 'helpers':
     case 'pr':
+      return executeInspectSubcommand(subcommand, positional, flags, json, client, io);
     case 'chat':
     case 'history':
-      return executeInspectSubcommand(subcommand, positional, flags, json, client, io);
+    case 'steer':
+      return executeChatSubcommand(subcommand, positional, flags, json, client, io);
+    case 'memory':
+      return executeMemorySubcommand(positional, flags, json, client, io);
     case 'api':
       return executeApiSubcommand(positional, flags, client, io);
     case 'run': {
