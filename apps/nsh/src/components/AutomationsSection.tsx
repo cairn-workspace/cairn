@@ -347,7 +347,7 @@ function AutomationSheet() {
           ? t("automations.pickFuture")
           : t("automations.summary", {
               cadence: describeCadence(cadence()),
-              zone: cadence().every !== "once" && current().zone ? t("automations.summaryZone", { zone: current().zone }) : "",
+              zone: cadence().every !== "once" && current().zone ? t("automations.summaryZone", { zone: current().zone ?? "" }) : "",
               project: projectName(),
             })}
       </Text>

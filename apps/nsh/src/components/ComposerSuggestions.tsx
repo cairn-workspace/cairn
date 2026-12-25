@@ -95,7 +95,7 @@ const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: ()
     ({ name, words, icon, ...command }): Row => ({
       ...command,
       id: `command-${name}`,
-      group: COMMANDS,
+      group: commandsGroup(),
       label: `/${name}`,
       keywords: words,
       icon: glyph(icon),
