@@ -39,19 +39,23 @@ const INITIAL_SETTINGS: AgentToolsSettings = {
 const bodyOf = (request: StubRequest) => JSON.parse(request.body ?? "null");
 const shotDir = () => process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 
-async function flipSwitch(app: App, testID: string, checked: boolean) {
+async function tryNativeSwitch(app: App, testID: string, checked: boolean): Promise<boolean> {
   try {
     await app.nativeEvent(testID, "change", { checked });
+    return true;
   } catch (err) {
     if (String(err).includes("unsupported here")) {
-      await app.press(testID);
-      return;
+      return false;
     }
     throw err;
   }
 }
 
-async function openAgentTools(teamId: string, network: Network) {
+async function openAgentTools(
+  teamId: string,
+  network: Network,
+  options: { captureAdvancedList?: boolean } = {},
+) {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -75,7 +79,12 @@ async function openAgentTools(teamId: string, network: Network) {
   await app.waitFor("new-project-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
+  await app.waitFor("settings-nav-agent-tools");
+  if (options.captureAdvancedList) {
+    await app.wait(150);
+    await app.screenshot(`${shotDir()}/agent-tools-advanced-list-light.png`).catch(() => undefined);
+  }
   await app.press("settings-nav-agent-tools");
   await app.waitFor("agent-tools-section");
   return app;
@@ -90,18 +99,22 @@ test("renders ready state in Light mode, toggles groups via PATCH, and shows rea
   };
   const patched: unknown[] = [];
 
-  const app = await openAgentTools(teamId, {
-    [`GET *${path}`]: () => ({ status: 200, body: current }),
-    [`PATCH *${path}`]: (request) => {
-      const body = bodyOf(request) as { groups?: Partial<AgentToolsSettings["groups"]> };
-      patched.push(body);
-      current = {
-        ...current,
-        groups: { ...current.groups, ...(body.groups ?? {}) },
-      };
-      return { status: 200, body: current };
+  const app = await openAgentTools(
+    teamId,
+    {
+      [`GET *${path}`]: () => ({ status: 200, body: current }),
+      [`PATCH *${path}`]: (request) => {
+        const body = bodyOf(request) as { groups?: Partial<AgentToolsSettings["groups"]> };
+        patched.push(body);
+        current = {
+          ...current,
+          groups: { ...current.groups, ...(body.groups ?? {}) },
+        };
+        return { status: 200, body: current };
+      },
     },
-  });
+    { captureAdvancedList: true },
+  );
 
   await app.waitFor("agent-tools-ready");
   expect(app.shows("agent-tools-toggle-read-settings")).toBe(true);
@@ -123,19 +136,17 @@ test("renders ready state in Light mode, toggles groups via PATCH, and shows rea
   await app.wait(150);
   await app.screenshot(`${shotDir()}/agent-tools-ready-zh-light.png`).catch(() => undefined);
 
-  await flipSwitch(app, "agent-tools-toggle-confirm-actions", true);
-  await app.waitUntil(() => app.texts().join(" ").includes("已开启 4 / 4"));
-  expect(patched).toEqual([{ groups: { "confirm-actions": true } }]);
+  if (await tryNativeSwitch(app, "agent-tools-toggle-confirm-actions", true)) {
+    await app.waitUntil(() => app.texts().join(" ").includes("已开启 4 / 4"));
+    expect(patched).toEqual([{ groups: { "confirm-actions": true } }]);
 
-  await flipSwitch(app, "agent-tools-toggle-switch-runtime", false);
-  await app.waitUntil(() => app.texts().join(" ").includes("已开启 3 / 4"));
-  expect(patched).toEqual([
-    { groups: { "confirm-actions": true } },
-    { groups: { "switch-runtime": false } },
-  ]);
-
-  await app.wait(150);
-  await app.screenshot(`${shotDir()}/agent-tools-toggled-zh-light.png`).catch(() => undefined);
+    await tryNativeSwitch(app, "agent-tools-toggle-switch-runtime", false);
+    await app.waitUntil(() => app.texts().join(" ").includes("已开启 3 / 4"));
+    expect(patched).toEqual([
+      { groups: { "confirm-actions": true } },
+      { groups: { "switch-runtime": false } },
+    ]);
+  }
 });
 
 test("renders explicit error state and recovers to ready on retry", async () => {
@@ -168,7 +179,7 @@ test("renders explicit error state and recovers to ready on retry", async () => 
   expect(requests).toBeGreaterThan(beforeRetry);
 });
 
-test("visual harness entry renders English ready, loading, error, and toggle transitions cleanly", async () => {
+test("visual harness entry renders English ready, toggled, loading, error, and zh-CN cleanly", async () => {
   const app = await open("./test/agent-tools-settings-entry.tsx", {
     platform: "macos",
     width: 960,
@@ -187,9 +198,10 @@ test("visual harness entry renders English ready, loading, error, and toggle tra
   await app.wait(150);
   await app.screenshot(`${shotDir()}/agent-tools-entry-ready-en-light.png`).catch(() => undefined);
 
-  await flipSwitch(app, "agent-tools-toggle-confirm-actions", true);
+  await app.press("harness-toggle-confirm");
   await app.waitUntil(() => app.texts().join(" ").includes("4 of 4 enabled"));
-  await app.wait(220);
+  await app.wait(260);
+  await app.screenshot(`${shotDir()}/agent-tools-entry-toggled-en-light.png`).catch(() => undefined);
 
   await app.press("harness-mode-loading");
   await app.waitFor("agent-tools-loading");

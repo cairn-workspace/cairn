@@ -75,6 +75,14 @@ mount(() => (
         <MacButton testID="harness-mode-loading" label="Loading" variant={mode() === "loading" ? "primary" : "default"} onPress={() => mode.set("loading")} />
         <MacButton testID="harness-mode-error" label="Error" variant={mode() === "error" ? "primary" : "default"} onPress={() => mode.set("error")} />
         <MacButton
+          testID="harness-toggle-confirm"
+          label={settings().groups["confirm-actions"] ? "Disable Confirm" : "Enable Confirm"}
+          onPress={() => {
+            mode.set("ready");
+            void handleToggle("confirm-actions", !settings().groups["confirm-actions"]);
+          }}
+        />
+        <MacButton
           testID="harness-toggle-locale"
           label={locale() === "en-US" ? "中文" : "English"}
           onPress={() => {
