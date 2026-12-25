@@ -379,8 +379,6 @@ export {
   askBtwForConversation,
   askBtwForTaskThread,
   taskRecapOf,
-  isTaskRecapDismissed,
-  dismissTaskRecap,
   loadTaskThreadRecap,
   type BtwCardEntry,
   type SideChatTurn,
