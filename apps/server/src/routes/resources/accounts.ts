@@ -1,4 +1,5 @@
 import {
+  machineAccountLimitResetRequestSchema,
   patchAccountSyncBodySchema,
   retryAccountSyncBodySchema,
   startAccountLoginBodySchema,
@@ -12,6 +13,7 @@ import type { AppContext } from '../../context.js';
 import { machine } from '../../db/schema.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
+import { redeemMachineVendorAccountLimitReset } from '../../services/machines/machine-account-limit-reset.js';
 import {
   cancelMachineAccountLogin,
   getMachineAccountLogin,
@@ -262,6 +264,25 @@ export function createAccountResourceRoutes(ctx: AppContext) {
           accountId: c.req.param('accountId'),
           ...(typeof body?.label === 'string' ? { label: body.label } : {}),
           ...(typeof body?.paused === 'boolean' ? { paused: body.paused } : {}),
+        }),
+      );
+    })
+
+    .post('/api/teams/:id/machines/:mid/accounts/:vendor/:accountId/limit-reset', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const vendor = parseAccountVendor(c.req.param('vendor'));
+      const parsed = machineAccountLimitResetRequestSchema.safeParse(await jsonBody(c));
+      if (!parsed.success) {
+        throw new HttpError(400, 'idempotencyKey is required');
+      }
+      return c.json(
+        await redeemMachineVendorAccountLimitReset(ctx, {
+          teamId,
+          machineId: c.req.param('mid'),
+          vendor,
+          accountId: c.req.param('accountId'),
+          idempotencyKey: parsed.data.idempotencyKey,
+          ...(parsed.data.resetId !== undefined ? { resetId: parsed.data.resetId } : {}),
         }),
       );
     })

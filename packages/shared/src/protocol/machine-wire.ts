@@ -31,7 +31,10 @@ import {
   stepFailureCodeSchema,
   stepFailureDetailSchema,
 } from '../task-failure.js';
-import { accountChangeRequestIdSchema } from './account-change-wire.js';
+import {
+  accountChangeRequestIdSchema,
+  machineAccountChangeStreamEventSchemas,
+} from './account-change-wire.js';
 import { machineAccountSyncStreamEventSchemas } from './account-sync-wire.js';
 import { machineToolRelayBodySchema } from './chief-tools.js';
 import {
@@ -665,19 +668,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     suspended: z.object({ appealUrl: httpsUrlSchema.optional() }).optional(),
     requestId: accountChangeRequestIdSchema.optional(),
   }),
-  z.object({
-    type: z.literal('machine.account.order'),
-    vendor: accountVendorSchema,
-    accountIds: z.array(z.string().min(1).max(64)).max(32),
-    requestId: accountChangeRequestIdSchema.optional(),
-  }),
-  z.object({
-    type: z.literal('machine.account.delete'),
-    vendor: accountVendorSchema,
-    accountId: z.string().min(1).max(64),
-    everywhere: z.literal(true).optional(),
-    requestId: accountChangeRequestIdSchema.optional(),
-  }),
+  ...machineAccountChangeStreamEventSchemas,
   z.object({ type: z.literal('machine.sync.clean_broken_symlinks') }),
   z.object({ type: z.literal('machine.accounts.refresh') }),
   ...machineAccountSyncStreamEventSchemas,

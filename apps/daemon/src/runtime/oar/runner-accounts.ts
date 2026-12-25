@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
-import type { AvailableInstallation, LoginResult } from '@botiverse/oar';
+import type { AvailableInstallation } from '@botiverse/oar';
 import {
   type AccountEnvOptions,
   accountDirFor,
@@ -49,6 +49,10 @@ import {
   resetVendorHostLoginRetry,
   resolveVendorHostLogin,
 } from './runner-accounts/host-login.js';
+import {
+  type RedeemLimitResetInput,
+  redeemRunnerAccountLimitReset,
+} from './runner-accounts/limit-reset.js';
 import {
   deduplicateVendorAccountEntries,
   findSignedInTwin,
@@ -170,10 +174,7 @@ export class RunnerAccountsManager {
     }
   }
 
-  private loadState(): {
-    vendors: Record<RunnerAccountVendor, StoredVendorState>;
-    migrated: boolean;
-  } {
+  private loadState() {
     return loadPersistedVendors(this.statePath);
   }
   private saveState(): void {
@@ -711,14 +712,16 @@ export class RunnerAccountsManager {
       deleteAccount: (v, id, opts) => this.deleteAccount(v, id, opts),
       clearSuspension: (v, id) => this.clearSuspension(v, id),
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
-      adoptAccountAsSystemLogin: (v, id) => this.adoptAccountAsSystemLogin(v, id),
+      adoptAccountAsSystemLogin: (v, id) =>
+        adoptVendorAccountAsSystemLogin(this.hostLoginContext(), v, id),
       probeAccount: (v, m, i, a) => this.probeAccount(v, m, i, a),
-      probeHostLogin: (v, i, a) => this.probeHostLogin(v, i, a),
+      probeHostLogin: (v, i, a) => probeVendorHostLogin(this.hostLoginContext(), v, i, a),
       importHostLogin: (v) => this.importHostLogin(v),
       cancelLogin: (id) => this.cancelLogin(id),
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
-      signedInTwinOf: (v, freshId, result, inst) => this.signedInTwinOf(v, freshId, result, inst),
+      signedInTwinOf: (v, freshId, result, inst) =>
+        findSignedInTwin(this.loginContext(), v, freshId, result, inst),
     };
   }
   private hostLoginContext(): HostLoginContext {
@@ -743,7 +746,8 @@ export class RunnerAccountsManager {
       setActive: (v, id) => this.setActive(v, id),
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
       probeAccount: (v, m, i, a) => this.probeAccount(v, m, i, a),
-      deduplicateVendorAccounts: (v, e) => this.deduplicateVendorAccounts(v, e),
+      deduplicateVendorAccounts: (v, e) =>
+        deduplicateVendorAccountEntries(this.loginContext(), v, e),
       adoptAccountAsSystemLogin: (v, id) => adoptVendorAccountAsSystemLogin(ctx, v, id),
       migrateCopiesToSystemLogin: (v, i) => migrateVendorCopiesToSystemLogin(ctx, v, i),
       probeHostLogin: (v, i, a) => probeVendorHostLogin(ctx, v, i, a),
@@ -776,20 +780,6 @@ export class RunnerAccountsManager {
     resetVendorHostLoginRetry(this.hostLoginContext(), opts.vendor);
     return startRunnerLogin(this.loginContext(), opts);
   }
-  private async signedInTwinOf(
-    vendor: RunnerAccountVendor,
-    freshId: string,
-    result: LoginResult,
-    installation: unknown,
-  ): Promise<string | null> {
-    return findSignedInTwin(this.loginContext(), vendor, freshId, result, installation);
-  }
-  private deduplicateVendorAccounts(
-    vendor: RunnerAccountVendor,
-    entries: readonly MachineAccountEntry[],
-  ): readonly MachineAccountEntry[] {
-    return deduplicateVendorAccountEntries(this.loginContext(), vendor, entries);
-  }
   submitLoginCode(loginId: string, code: string): boolean {
     const entry = this.activeLogins.get(loginId);
     if (entry?.submitCode === undefined) return false;
@@ -805,19 +795,27 @@ export class RunnerAccountsManager {
     return true;
   }
 
-  private adoptAccountAsSystemLogin(vendor: RunnerAccountVendor, accountId: string): void {
-    adoptVendorAccountAsSystemLogin(this.hostLoginContext(), vendor, accountId);
-  }
-  private async probeHostLogin(
-    vendor: RunnerAccountVendor,
-    installation?: unknown,
-    account?: { env: Record<string, string>; scopeKey: string },
-  ) {
-    return probeVendorHostLogin(this.hostLoginContext(), vendor, installation, account);
-  }
   async importHostLogin(vendor: RunnerAccountVendor): Promise<string | null> {
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     return importVendorHostLogin(this.hostLoginContext(), vendor);
+  }
+  redeemLimitReset(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    input: RedeemLimitResetInput,
+  ): Promise<void> {
+    return redeemRunnerAccountLimitReset(
+      {
+        owner: this,
+        accountExists: this.vendors[vendor].accounts[accountId] !== undefined,
+        runtime: this.runtimes[vendor],
+        env: accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions()),
+        timeoutMs: this.usageProbeTimeoutMs,
+      },
+      vendor,
+      accountId,
+      input,
+    );
   }
   cachedSnapshot = (): MachineAccountsCapabilities => this.progressive.snapshot();
   snapshot(): Promise<MachineAccountsCapabilities> {
