@@ -1,4 +1,4 @@
-import { expect, type OpenOptions, type StubRequest, test } from "nsh/test";
+import { type App, expect, type OpenOptions, type StubRequest, test } from "nsh/test";
 import type { AgentToolsSettings } from "./src/api/settings-and-integrations";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
@@ -38,6 +38,18 @@ const INITIAL_SETTINGS: AgentToolsSettings = {
 
 const bodyOf = (request: StubRequest) => JSON.parse(request.body ?? "null");
 const shotDir = () => process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+
+async function flipSwitch(app: App, testID: string, checked: boolean) {
+  try {
+    await app.nativeEvent(testID, "change", { checked });
+  } catch (err) {
+    if (String(err).includes("unsupported here")) {
+      await app.press(testID);
+      return;
+    }
+    throw err;
+  }
+}
 
 async function openAgentTools(teamId: string, network: Network) {
   const app = await open("./App.tsx", {
@@ -111,11 +123,11 @@ test("renders ready state in Light mode, toggles groups via PATCH, and shows rea
   await app.wait(150);
   await app.screenshot(`${shotDir()}/agent-tools-ready-zh-light.png`).catch(() => undefined);
 
-  await app.nativeEvent("agent-tools-toggle-confirm-actions", "change", { checked: true });
+  await flipSwitch(app, "agent-tools-toggle-confirm-actions", true);
   await app.waitUntil(() => app.texts().join(" ").includes("已开启 4 / 4"));
   expect(patched).toEqual([{ groups: { "confirm-actions": true } }]);
 
-  await app.nativeEvent("agent-tools-toggle-switch-runtime", "change", { checked: false });
+  await flipSwitch(app, "agent-tools-toggle-switch-runtime", false);
   await app.waitUntil(() => app.texts().join(" ").includes("已开启 3 / 4"));
   expect(patched).toEqual([
     { groups: { "confirm-actions": true } },
@@ -175,7 +187,7 @@ test("visual harness entry renders English ready, loading, error, and toggle tra
   await app.wait(150);
   await app.screenshot(`${shotDir()}/agent-tools-entry-ready-en-light.png`).catch(() => undefined);
 
-  await app.nativeEvent("agent-tools-toggle-confirm-actions", "change", { checked: true });
+  await flipSwitch(app, "agent-tools-toggle-confirm-actions", true);
   await app.waitUntil(() => app.texts().join(" ").includes("4 of 4 enabled"));
   await app.wait(220);
 
