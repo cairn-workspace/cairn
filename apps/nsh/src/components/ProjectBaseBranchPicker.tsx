@@ -115,7 +115,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
               {measure}
               <Icon name="git-branch" size={16} tone="muted" />
               <Text
-                class="min-w-0 shrink text-[12.5px] font-medium text-foreground"
+                class="min-w-0 shrink text-[13px] font-medium text-foreground"
                 style={{ numberOfLines: 1 }}
               >
                 {saving() ? t("baseBranch.saving") : loading() && !branchesData() ? t("baseBranch.loading") : triggerLabel()}
@@ -188,7 +188,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
         </If>
       </View>
       <If when={activeError()}>
-        <Text testID="project-base-branch-error" class="text-[11.5px] text-status-error">
+        <Text testID="project-base-branch-error" class="text-[12px] text-status-error">
           {activeError()}
         </Text>
       </If>

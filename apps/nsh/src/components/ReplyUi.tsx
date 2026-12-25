@@ -11,7 +11,8 @@ import { Icon } from "../ui/icons";
 import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
-import { FILL, HOVER_FADE } from "../ui/surface-tokens";
+import { FILL, HOVER_FADE, READING } from "../ui/surface-tokens";
+import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
 import { BarChart, LineChart, Ranges, ReplyDrawing } from "./ReplyCharts";
@@ -19,7 +20,6 @@ import { AttachmentImage } from "./MessageAttachments";
 
 type Part = (props: { view: UiView }) => JSX.Element;
 
-const WORDS = "text-[15px] leading-[23px]";
 const LINE = "border-foreground/[0.12]";
 const PILL = "h-9 flex-row items-center justify-center rounded-full px-4";
 const PILL_IDLE = `border ${LINE} ${FILL.idle} active:bg-foreground/[0.14]`;
@@ -39,7 +39,7 @@ const TONE_FILLS: Record<string, string> = {
 const toneOf = (view: UiView) => ({ green: "good", success: "good", yellow: "warning", red: "bad", error: "bad" })[view.words("tone")] ?? view.words("tone");
 
 function Words(props: { text: string; class?: string; style?: TextStyle }) {
-  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} class={`${WORDS} text-foreground ${props.class ?? ""}`} style={props.style} />;
+  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} class={`${READING} text-foreground ${props.class ?? ""}`} style={props.style} />;
 }
 
 function Items(props: { items: UiItem[]; inRow?: boolean }) {
@@ -49,7 +49,7 @@ function Items(props: { items: UiItem[]; inRow?: boolean }) {
         <If
           when={item().kind === "element" ? (item() as Extract<UiItem, { kind: "element" }>).element : null}
           else={
-            <If when={!props.inRow} else={<Text class={`shrink ${WORDS} text-foreground`}>{(item() as { text?: string }).text ?? ""}</Text>}>
+            <If when={!props.inRow} else={<Text class={`shrink ${READING} text-foreground`}>{(item() as { text?: string }).text ?? ""}</Text>}>
               <Words text={(item() as { text?: string }).text ?? ""} />
             </If>
           }
@@ -77,7 +77,7 @@ const Stack: Part = (props) => (
 const Card: Part = (props) => (
   <View testID="reply-card" class="w-full" style={{ gap: gapOf(props.view, 14) }}>
     <If when={props.view.words("title")}>
-      <Text class="text-[16px] font-semibold leading-[22px] text-foreground">{props.view.words("title")}</Text>
+      <Text class={`font-semibold text-foreground ${TYPE.sheetTitle}`}>{props.view.words("title")}</Text>
     </If>
     <Items items={props.view.items()} />
   </View>
@@ -107,7 +107,7 @@ const Row: Part = (props) => {
 const Divider: Part = () => <View class="h-px w-full bg-foreground/[0.1]" />;
 
 const Title: Part = (props) => (
-  <Text class={`font-semibold text-foreground ${props.view.words("size") === "large" ? "text-[22px] leading-[28px]" : "text-[17px] leading-[23px]"}`}>{props.view.text()}</Text>
+  <Text class={`text-foreground ${props.view.words("size") === "large" ? TYPE.headingLarge : TYPE.heading}`}>{props.view.text()}</Text>
 );
 
 const alignOf = (view: UiView) => ({ center: "text-center", right: "text-right", end: "text-right" })[view.words("align")] ?? "";
@@ -120,7 +120,7 @@ const PlainText: Part = (props) => {
       links="open"
       selectable
       styles={buildReplyMarkdownStyles(token("border"))}
-      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${WORDS} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
+      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
     />
   );
 };
@@ -137,7 +137,7 @@ const Stat: Part = (props) => {
   return (
     <View testID="reply-stat" class={`min-w-0 shrink gap-0.5 ${side()}`}>
       <Text class="text-[13px] leading-[18px] text-muted-foreground">{props.view.words("label")}</Text>
-      <Text class={`font-semibold text-foreground ${large() ? "text-[34px] leading-[40px]" : "text-[20px] leading-[26px]"}`} style={{ fontVariant: ["tabular-nums"] }}>
+      <Text class={`text-foreground ${large() ? TYPE.metricLarge : TYPE.metricMedium}`} style={TABULAR_STYLE}>
         {props.view.words("value") || props.view.text()}
       </Text>
       <If when={props.view.words("detail")}>
@@ -230,7 +230,7 @@ const Counter: Part = (props) => {
   return (
     <View class={`flex-row items-center gap-3 ${props.view.words("label") ? "w-full justify-between" : ""}`}>
       <If when={props.view.words("label")}>
-        <Text class={`${WORDS} text-foreground`}>{props.view.words("label")}</Text>
+        <Text class={`${READING} text-foreground`}>{props.view.words("label")}</Text>
       </If>
       <View class="flex-row items-center gap-2">
         <RoundButton testID="reply-counter-less" label={t("replyUi.decrease")} icon="minus" disabled={cell.value() <= min()} onPress={() => move(-step())} />
@@ -280,7 +280,7 @@ const Choice: Part = (props) => {
                   style={{ borderCurve: "continuous" }}
                   class={`h-9 items-center justify-center rounded-full px-4 ${on() ? FILL.selected : PILL_IDLE}`}
                 >
-                  <Text class={`text-[13.5px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
+                  <Text class={`text-[13px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
                 </Button>
               );
             }}
@@ -345,7 +345,7 @@ const Steps: Part = (props) => {
   const last = () => now() >= steps().length - 1;
   return (
     <View testID="reply-steps" class="w-full gap-3">
-      <Text class="text-[13px] text-muted-foreground">{t("replyUi.stepProgress", { current: now() + 1, total: steps().length })}</Text>
+      <Text class="text-[13px] text-muted-foreground" style={TABULAR_STYLE}>{t("replyUi.stepProgress", { current: now() + 1, total: steps().length })}</Text>
       <SegmentedControl
         value={String(now())}
         options={steps().map((_, index) => ({
@@ -363,7 +363,7 @@ const Steps: Part = (props) => {
         {(one) => (
           <View class="gap-2">
             <If when={one().view.words("title")}>
-              <Text class="text-[17px] font-semibold leading-[23px] text-foreground">{one().view.words("title")}</Text>
+              <Text class={`${TYPE.heading} text-foreground`}>{one().view.words("title")}</Text>
             </If>
             <Stack view={one().view} />
           </View>
@@ -394,7 +394,7 @@ const CheckRow: Part = (props) => {
       indicatorClass={`mt-[3.5px] h-4 w-4 shrink-0 items-center justify-center rounded-[4px] ${cell.value() ? "bg-primary" : `border border-foreground/25 ${FILL.idle}`}`}
       indicator={cell.value() ? <Icon name="check" size={12} tone="primary-fg" /> : undefined}
     >
-      <Text class={`min-w-0 flex-1 ${WORDS} ${cell.value() ? "text-muted-foreground" : "text-foreground"}`} style={{ textDecorationLine: cell.value() ? "line-through" : "none" }}>{label()}</Text>
+      <Text class={`min-w-0 flex-1 ${READING} ${cell.value() ? "text-muted-foreground" : "text-foreground"}`} style={{ textDecorationLine: cell.value() ? "line-through" : "none" }}>{label()}</Text>
     </Checkbox>
   );
 };
@@ -404,7 +404,7 @@ const SwitchRow: Part = (props) => {
   const label = () => props.view.words("label") || props.view.text();
   return (
     <View class="w-full flex-row items-center justify-between gap-3">
-      <Text class={`min-w-0 flex-1 ${WORDS} text-foreground`}>{label()}</Text>
+      <Text class={`min-w-0 flex-1 ${READING} text-foreground`}>{label()}</Text>
       <ToggleSwitch testID={`reply-switch-${label()}`} accessibilityLabel={label()} checked={cell.value()} onChange={cell.change} />
     </View>
   );

@@ -615,6 +615,11 @@
       "TopBar",
       "TopBarScroll"
     ],
+    "src/ui/typography-tokens.ts": [
+      "MEASURE",
+      "TABULAR_STYLE",
+      "TYPE"
+    ],
     "src/ui/value-slider.tsx": [
       "ValueSlider"
     ],
@@ -631,6 +636,6 @@
     "Shared Domain Reuse",
     "This Computer",
     "App Updates",
-    "Gates"
+    "Typography & Gates"
   ]
 }

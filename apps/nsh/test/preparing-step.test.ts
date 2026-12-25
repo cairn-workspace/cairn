@@ -29,9 +29,9 @@ test("formats elapsed time from preparing since timestamp", () => {
   expect(formatPreparingElapsed(Number.NaN, now)).toBe("");
   expect(formatPreparingElapsed(now + 5_000, now)).toBe("");
   expect(formatPreparingElapsed(now - 500, now)).toBe("");
-  expect(formatPreparingElapsed(now - 15_000, now)).toBe("15 秒");
-  expect(formatPreparingElapsed(now - 60_000, now)).toBe("1 分钟");
-  expect(formatPreparingElapsed(now - 65_000, now)).toBe("1 分 5 秒");
+  expect(formatPreparingElapsed(now - 15_000, now)).toBe("15\u00a0秒");
+  expect(formatPreparingElapsed(now - 60_000, now)).toBe("1\u00a0分钟");
+  expect(formatPreparingElapsed(now - 65_000, now)).toBe("1\u00a0分 5\u00a0秒");
 });
 
 test("taskStanding reports active preparing step and falls back when null or superseded", () => {

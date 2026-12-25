@@ -112,7 +112,7 @@ export function SideChatTab(props: { scope?: string }) {
         <View class="min-h-6 flex-row items-center justify-between gap-2">
           <Text
             testID="side-chat-mode-badge"
-            class="min-w-0 flex-1 text-[11.5px] text-muted-foreground/75"
+            class="min-w-0 flex-1 text-[12px] text-muted-foreground/75"
             style={{ numberOfLines: 1 }}
           >
             {modeCaption()}

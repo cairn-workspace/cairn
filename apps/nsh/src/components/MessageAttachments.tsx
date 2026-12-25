@@ -163,7 +163,7 @@ function AttachmentCard(props: {
               </If>
             </View>
             <View class="bg-background/85 px-2 py-1.5" style={{ borderRadius: 10, borderCurve: "continuous" }}>
-              <Text class="text-[11.5px] font-medium text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+              <Text class="text-[12px] font-medium text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
                 {value().label}
               </Text>
               <Text class="text-[11px] text-muted-foreground">{fileTypeName(value().ext)}</Text>
@@ -340,7 +340,7 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
             onPress={toggle}
             class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
           >
-            <Text class="text-[12.5px] text-muted-foreground">
+            <Text class="text-[12px] text-muted-foreground">
               {spread() ? t("attachments.collapse") : t("attachments.showAll", { count: props.items.length })}
             </Text>
             <Icon name={spread() ? "layers" : "grid"} size={16} tone="muted" />
@@ -523,7 +523,7 @@ export function QuoteBlock(props: { text: string; lines?: number }) {
   return (
     <View testID="quote-block" class="flex-row gap-2.5">
       <View class="w-[2px] shrink-0 rounded-full bg-foreground/[0.18]" />
-      <Text class="shrink text-[13.5px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
+      <Text class="shrink text-[13px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
         {props.text}
       </Text>
     </View>
@@ -769,11 +769,11 @@ export function MediaViewer(props: { width: number; height: number }) {
             }}
             class={`h-9 flex-row items-center gap-2.5 rounded-full px-4 ${VIEWER_CONTROL.plain}`}
           >
-            <Text class="shrink text-[14.5px] font-medium text-white" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+            <Text class="shrink text-[14px] font-medium text-white" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
               {item().label}
             </Text>
             <If when={count() > 1}>
-              <Text class="shrink-0 text-[13.5px] font-medium text-white/75" style={{ fontVariant: ["tabular-nums"] }}>
+              <Text class="shrink-0 text-[13px] font-medium text-white/75" style={{ fontVariant: ["tabular-nums"] }}>
                 {`${(shown()?.index ?? 0) + 1} / ${count()}`}
               </Text>
             </If>
@@ -786,7 +786,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
               <Icon name="external-link" size={15} tone="viewer" />
-              <Text class="text-[13.5px] font-medium text-white">{t("attachments.openDefault")}</Text>
+              <Text class="text-[13px] font-medium text-white">{t("attachments.openDefault")}</Text>
             </Button>
             <Button
               testID="media-viewer-close"

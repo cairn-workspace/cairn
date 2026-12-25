@@ -4,6 +4,7 @@ import { Button } from "nsh/base";
 import { pickSavePath } from "nsh/desktop";
 import { t } from "../i18n";
 import { formatCompactTokens, providerName } from "../lib/format";
+import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import {
   filterDaysByRange,
   formatUsageCostSummary,
@@ -497,7 +498,7 @@ export function UsageSection() {
                 </View>
               </If>
               <If when={!firstLoad()}>
-                <Text testID="usage-total" class="font-mono text-[28px] font-semibold text-foreground leading-[34px]" style={{ fontVariant: ["tabular-nums"] }}>
+                <Text testID="usage-total" class={`font-mono ${TYPE.metricPage} text-foreground`} style={TABULAR_STYLE}>
                   {formatCompactTokens(headline())}
                 </Text>
               </If>

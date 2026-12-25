@@ -14,7 +14,7 @@
 - Buttons that open popovers or act at once use `NativePressButton` (`onPressDown`).
 - Every visible copy button is `CopyButton` (`src/ui/copy-button.tsx`): it turns into a checkmark, without a toast. Only menu items confirm a copy with one.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.
-- Tasks the Coordinator started show in its conversation as one `TaskGroup` (`src/components/TaskGroup.tsx`) at the point where they were started, placed by `placeStartedTasks` (`src/lib/started-tasks.ts`); each task is a separate row that updates in place. A running row's detail is its latest step (`followTaskSteps`), else `taskStanding` (`src/lib/task-standing.ts`): show only what the server reported. Every task's right-click menu is `openTaskMenu` (`src/ui/task-menu.ts`).
+- Tasks started by Coordinator render as one `TaskGroup` (`src/components/TaskGroup.tsx`) via `placeStartedTasks` (`src/lib/started-tasks.ts`); detail comes from `followTaskSteps` or `taskStanding` (`src/lib/task-standing.ts`). Context menu: `openTaskMenu` (`src/ui/task-menu.ts`).
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
 - Glass on macOS casts the system's own faint shadow, which is all Raycast Agents shows: only the `composer` and `palette` presets add a `boxShadow`. Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt bar is `TopBar` + `TopBarScroll` (`src/ui/top-bar.tsx`), fading scrolled content. Back links: `BackButton`; popover icon rows: `MenuActionRow`.
@@ -31,7 +31,7 @@
 - Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`); the gate lists every allowed hover.
 
 ## Native Controls, Forms & References
-- On macOS a control is the system's own whenever AppKit has one that looks at least as good; looks decide, not packaging or CI cost. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the version drawn for other platforms. A sheet appears only when every `Mark` in it is drawn (`MarksShown` in `src/ui/app-sheet.tsx`).
+- On macOS prefer AppKit controls whenever they look at least as good. Switch, spinner, scroller, date field and sheet live in `native/src/macos.rs` and `src/ui/native-controls.tsx` (`ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField`, `AppSheet`). Sheets wait for every `Mark` (`MarksShown` in `src/ui/app-sheet.tsx`).
 - The crate pins every NSH crate to the version of the `nsh` CLI in `scripts/testing/install-nsh.mjs`; raise both together.
 - Tests drive a native control with `app.nativeEvent(testID, "change", …)`.
 - Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`. ⌘↩ confirms. Clear its state right at close.
@@ -54,7 +54,7 @@
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 
 ## Icons
-- Source of truth: `apps/nsh/scripts/sync-icons.mjs` generates `src/ui/glyph-registry.ts` (Raycast's own set, npm `@raycast/icons`; `lucide-react` redrawn at the same stroke weight only where Raycast has no such icon) and `src/ui/brand-registry.ts` (brand vectors from `simple-icons` plus official 4-color Slack).
+- Source of truth: `apps/nsh/scripts/sync-icons.mjs` generates `src/ui/glyph-registry.ts` (`@raycast/icons` + matched `lucide-react`) and `src/ui/brand-registry.ts` (`simple-icons` + Slack).
 - Draw UI icons through `Icon`: 16 by default, 18 in toolbars, 12 for a mark inside something small. The stroke weight belongs to the set, so `IconSize` lists the sizes and there is no weight to pass.
 - Coloured settings tiles are `SettingsIconBadge`; `src/ui/badge-glyphs.ts` draws each tile whole. A tile picks one of its seven skins (never a new colour), pictures a concrete object, and tints the picture with the skin's ink.
 - App/connector tiles use `AppBrandTile` with strict 3-tier fallback: `BRAND_REGISTRY` vector → remote/Composio `logoUrl` `<Image>` with `failedLogoUrls` cache → neutral 2-letter monogram.
@@ -65,16 +65,15 @@
 - Connector catalog (`src/lib/mcp-directory.ts`) joins native + `packages/shared` remote MCP + Composio toolkits (`${host.url}/data/composio/toolkits.json` with bundled fallback), deduplicated and paginated (`PAGE_SIZE = 40`).
 
 ## This Computer
-- `src/api/this-computer.ts` alone starts and stops what runs here: its own server, or its Runner for a remote server (`runsTasksHere` in the saved host). Quit and sign-out stop it.
+- `src/api/this-computer.ts` starts/stops what runs here (server or remote Runner via `runsTasksHere`); quit/sign-out stop it.
 
 ## App Updates
-- Updates use `nsh/updater` (`app-update.ts`, `app-store.ts`) and reuse `appUpdateSettingsSummary`, `appUpdateTooltip`, `UpdateProgressRing`, `NoticePill`.
-- Checks and downloads run in the background, and an update installs at quit; only the user restarts early.
-- `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
+- `nsh/updater` (`app-update.ts`, `app-store.ts`), `appUpdateSettingsSummary`, `appUpdateTooltip`, `UpdateProgressRing`, `NoticePill`; downloads in background, installs at quit; manifest/key in `nsh.json` `updater`.
 
-## Gates
+## Typography & Gates
+- Typography (`scripts/gates/nsh-typography-gate.test.mjs`): `src/ui/typography-tokens.ts` and `src/ui/reply-markdown-styles.ts`. Integer scale only; `>=20px` titles/metrics pair tight leading with negative tracking; 680px reading column, 15/24 prose vs 13/18 traces, 13px inline code, tabular nums, non-breaking units, optical CJK centering, proximity spacing outside `SheetCard`.
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits. CI runs `nsh check` and headless `*.test.tsx` on Linux (`native-client`, including the Rust crate) using the `nsh` pin in `scripts/testing/install-nsh.mjs`; raise both together.
 - Composer mentions are `[label](kind:id)` in text (`src/lib/mentions.ts`), as on the web; show owner text through `mentionsAsText`.
 - Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
-- **Use it as a new user**: before handing over a change people see, run `vp.mjs drive nsh-native first-run` (`verify-cairn` skill; real windows, empty server), look at its pictures, then try your own flow with a wrong value, a small window and no connection. New steps and problems found go into `journeys/first-run.ts`, which CI walks. Say in the pull request what you tried and what not.
+- **Use it as a new user**: run `vp.mjs drive nsh-native first-run` (`verify-cairn`), inspect screenshots, try wrong value, small window and offline; record new steps in `journeys/first-run.ts`.
 - UI acceptance and its HTML report: `ui-acceptance-report` skill.

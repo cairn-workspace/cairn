@@ -4,7 +4,7 @@ import { cleanMachineDisk } from "../api/disk-cleanup";
 import type { CleanupGroup } from "../api/types";
 import { t, type I18nKey } from "../i18n";
 import type { DiskNotice } from "../lib/disk-notice";
-import { deviceName } from "../lib/format";
+import { deviceName, nbUnit } from "../lib/format";
 import { bootstrapData, hostConfig, openMachineSettings, refreshBootstrapQuiet, showToast } from "../store/app-store";
 import { DiskGauge, Icon } from "../ui/icons";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
@@ -15,7 +15,7 @@ const GROUPS: Record<CleanupGroup["id"], { labelKey: I18nKey; hintKey: I18nKey; 
   logs: { labelKey: "diskCleanup.logs.label", hintKey: "diskCleanup.logs.hint", picked: false },
 };
 
-export const formatReclaimed = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+export const formatReclaimed = (mb: number): string => (mb >= 1024 ? nbUnit((mb / 1024).toFixed(1), "GB") : nbUnit(Math.round(mb), "MB"));
 
 export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onClose: () => void }) {
   const choice = signal<Partial<Record<CleanupGroup["id"], boolean>>>({});

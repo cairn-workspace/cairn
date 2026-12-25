@@ -65,7 +65,7 @@ test("buildTrayStatus merges opencode offers, reflects paused machines, and form
   expect(status.providers.some((p) => p.vendor && accountVendors.has(p.vendor))).toBe(false);
   expect(status.selfMachine?.id).toBe("m-self");
   expect(status.machines.map((m) => [m.id, m.isSelf, m.statusText, m.specText])).toEqual([
-    ["m-self", true, "运行中 1", "12 核 · 32 GB · 余 210 GB"],
+    ["m-self", true, "运行中 1", "12\u00a0核 · 32\u00a0GB · 余 210\u00a0GB"],
     ["m-remote", false, "已暂停派单", "Linux"],
   ]);
   expect(status.onlineMachineCount).toBe(2);

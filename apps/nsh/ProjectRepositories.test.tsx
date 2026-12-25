@@ -209,7 +209,7 @@ test("worktrees in use or on an offline computer stay, and the bulk removal leav
   await app.waitFor("git-refresh");
   await app.waitFor("worktree-w1");
   expect(app.shows("移除 1 个用完的…")).toBe(true);
-  expect(app.texts().join(" ")).toContain("3 GB");
+  expect(app.texts().join(" ")).toContain("3\u00a0GB");
 
   await app.press("worktree-menu-w2");
   expect(app.menu()?.find((m) => m.label === "移除（任务正在用）")?.disabled).toBe(true);
