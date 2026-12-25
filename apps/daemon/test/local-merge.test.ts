@@ -174,6 +174,7 @@ test('concurrent landLocalMerge calls on the same repo execute strictly serially
     await f.git(['commit', '-m', `feat: part ${i}`]);
     const head = await f.git(['rev-parse', branch]);
     commands.push({
+      projectId: 'proj-concurrent',
       buildId: `build-${i}`,
       defaultBranch: 'main',
       workBranch: branch,
