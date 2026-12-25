@@ -292,6 +292,31 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     buildBody: () => ({}),
   },
   {
+    id: 'todos.resume',
+    domain: 'todos',
+    action: 'resume',
+    method: 'POST',
+    routeTemplate: '/api/todos/:id/resume',
+    summary: 'Enable or cancel automatic quota resume for a paused task.',
+    params: {
+      todoId: {
+        in: 'path',
+        type: 'string',
+        required: true,
+        cliFlag: 'id',
+        description: 'Task (todo) ID',
+      },
+      resume: {
+        in: 'body',
+        type: 'boolean',
+        required: true,
+        description: 'Whether to auto-resume when quota recovers',
+      },
+    },
+    buildPath: (input) => `/api/todos/${enc(input.todoId, 'todoId')}/resume`,
+    buildBody: (input) => ({ resume: Boolean(input.resume) }),
+  },
+  {
     id: 'todos.stop-and-done',
     domain: 'todos',
     action: 'stop-and-done',

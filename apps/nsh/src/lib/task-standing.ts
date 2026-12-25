@@ -1,7 +1,7 @@
 import type { OarPreparing } from "../../../../packages/shared/src/records/stream";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { formatRelativeAge, phaseLabel, phaseTone } from "./format";
+import { formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
 
 export function preparingLabel(preparing?: OarPreparing | null): string {
   switch (preparing?.step) {
@@ -77,9 +77,36 @@ function mergeStanding(todo: CairnTodo): string {
   }
 }
 
+export function quotaResumeArmed(todo: Pick<CairnTodo, "quotaWait"> | null | undefined): boolean {
+  return todo?.quotaWait?.userResumeAt != null;
+}
+
+export function quotaResumeTime(
+  todo: Pick<CairnTodo, "quotaWait"> | null | undefined,
+  now = Date.now(),
+): string {
+  const wait = todo?.quotaWait;
+  if (!wait) return "";
+  return formatResetMoment(wait.userResumeAt ?? wait.probeAt, now);
+}
+
 export function taskStanding(todo: CairnTodo): string {
   if (todo.waitingOn?.on === "machine") return t("standing.waitingMachine");
-  if (todo.quotaWait) return todo.quotaWait.kind === "quota" ? t("standing.quotaWait") : t("standing.rateLimitWait");
+  if (todo.quotaWait) {
+    const time = quotaResumeTime(todo);
+    const armed = quotaResumeArmed(todo);
+    if (time) {
+      if (todo.quotaWait.kind === "quota") {
+        return armed
+          ? t("standing.quotaWaitAutoResumeAt", { time })
+          : t("standing.quotaWaitResumeAt", { time });
+      }
+      return armed
+        ? t("standing.rateLimitWaitAutoResumeAt", { time })
+        : t("standing.rateLimitWaitResumeAt", { time });
+    }
+    return todo.quotaWait.kind === "quota" ? t("standing.quotaWait") : t("standing.rateLimitWait");
+  }
   const merge = mergeStanding(todo);
   if (merge) return merge;
   if (asksWhileRunning(todo)) return t("standing.needsAnswer");

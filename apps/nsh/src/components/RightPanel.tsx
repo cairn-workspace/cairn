@@ -92,7 +92,7 @@ import {
 } from "../ui/primitives";
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
-import { copyThreadLink, openTask, openTaskMenu, renamingTask } from "../ui/task-menu";
+import { copyThreadLink, openTask, openTaskMenu, quotaResumeMenuItems, renamingTask } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { hostWindow } from "../ui/host-window";
@@ -782,6 +782,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         ? [
             { type: "separator" as const },
             { label: t("rightPanel.rename"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
+            ...quotaResumeMenuItems(todo),
             { label: t("rightPanel.stopAndDone"), symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
             { label: t("rightPanel.archiveTask"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
             { label: t("rightPanel.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },

@@ -141,6 +141,7 @@ import { handKeyToCard, SecretCard } from "./SecretCard";
 import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
+import { TaskQuotaResumeNotice } from "./TaskThreadBanners";
 import { preparingLabel } from "../lib/task-standing";
 import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
@@ -711,6 +712,7 @@ export function ConversationPane() {
               <OutputsSummaryCard items={artifacts()} />
               <View class="w-full gap-1.5">
                 <MachineHandoffBanner />
+                <TaskQuotaResumeNotice todo={currentTodo} />
                 <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
               </View>
             </If>

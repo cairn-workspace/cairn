@@ -32,6 +32,8 @@ export const zhCNUi = {
   "ui.taskMenu.copiedLink": "已复制链接",
   "ui.taskMenu.openDetails": "打开任务详情",
   "ui.taskMenu.renameEllipsis": "重命名…",
+  "ui.taskMenu.cancelAutoResume": "取消自动继续",
+  "ui.taskMenu.enableAutoResume": "恢复后自动继续",
   "ui.taskMenu.stopAndDone": "停止并完成",
   "ui.taskMenu.archive": "归档任务",
   "ui.taskMenu.copyLink": "复制链接",

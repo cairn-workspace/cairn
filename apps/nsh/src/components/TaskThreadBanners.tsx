@@ -3,18 +3,23 @@ import type { CairnTodo } from "../api/types";
 import { t as tr } from "../i18n";
 import { deviceName } from "../lib/format";
 import { findOfflineWorkerMachine } from "../lib/machine-handoff";
+import { quotaResumeArmed, quotaResumeTime } from "../lib/task-standing";
 import {
   bootstrapData,
   closeTaskThreadHelper,
   hostConfig,
   loadTaskThreadHandoffTargets,
   loadTaskThreadRecap,
+  quotaResumeBusyTodoId,
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
   taskRecapOf,
   taskThreadOf,
+  toggleTodoQuotaResume,
 } from "../store/app-store";
 import { DividerAction, EventDivider } from "../ui/event-divider";
+import { NoticeCard } from "../ui/notice-card";
+import { MacButton } from "../ui/primitives";
 import { HelperTrace } from "./ConversationMenus";
 
 export function ThreadRecapBanner(props: {
@@ -153,6 +158,78 @@ export function TaskThreadHandoffBanner(props: { todoId: string; todo: () => Cai
             </Text>
           </If>
         </View>
+      )}
+    </If>
+  );
+}
+
+export function TaskQuotaResumeNotice(props: { todo: () => CairnTodo | null | undefined }) {
+  const activeTodo = () => {
+    const item = props.todo();
+    if (!item?.quotaWait || item.phase === "done" || item.phase === "cancelled") return undefined;
+    return item;
+  };
+  const armed = () => quotaResumeArmed(activeTodo());
+  const timeText = () => quotaResumeTime(activeTodo());
+  const busy = () => {
+    const item = activeTodo();
+    return Boolean(item && quotaResumeBusyTodoId() === item.id);
+  };
+  const titleText = () => {
+    const wait = activeTodo()?.quotaWait;
+    if (!wait) return "";
+    const time = timeText();
+    const model = wait.modelId ? ` · ${wait.modelId}` : "";
+    if (wait.kind === "quota") {
+      if (armed()) {
+        return time
+          ? tr("quotaResume.quotaArmedTitle", { time, model })
+          : tr("quotaResume.quotaArmedTitleNoTime", { model });
+      }
+      return time
+        ? tr("quotaResume.quotaDisarmedTitle", { time, model })
+        : tr("quotaResume.quotaDisarmedTitleNoTime", { model });
+    }
+    if (armed()) {
+      return time
+        ? tr("quotaResume.capacityArmedTitle", { time, model })
+        : tr("quotaResume.capacityArmedTitleNoTime", { model });
+    }
+    return time
+      ? tr("quotaResume.capacityDisarmedTitle", { time, model })
+      : tr("quotaResume.capacityDisarmedTitleNoTime", { model });
+  };
+  const detailText = () =>
+    armed() ? tr("quotaResume.armedDetail") : tr("quotaResume.disarmedDetail");
+
+  return (
+    <If when={activeTodo()}>
+      {(item) => (
+        <NoticeCard
+          testID="task-quota-resume-notice"
+          titleTestID="task-quota-resume-title"
+          tone="waiting"
+          title={titleText()}
+          detail={detailText()}
+        >
+          <If when={armed()}>
+            <MacButton
+              testID="task-quota-resume-cancel"
+              label={busy() ? tr("quotaResume.updating") : tr("quotaResume.cancelButton")}
+              disabled={busy()}
+              onPress={() => void toggleTodoQuotaResume(item().id, false)}
+            />
+          </If>
+          <If when={!armed()}>
+            <MacButton
+              testID="task-quota-resume-enable"
+              variant="primary"
+              label={busy() ? tr("quotaResume.updating") : tr("quotaResume.enableButton")}
+              disabled={busy()}
+              onPress={() => void toggleTodoQuotaResume(item().id, true)}
+            />
+          </If>
+        </NoticeCard>
       )}
     </If>
   );
