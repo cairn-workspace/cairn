@@ -364,7 +364,6 @@ export async function createRealCliDriverSession(
 
     seedRoute(driver.server, 'coordinator');
     const machineId = insertMachine(driver.server, { name: 'eval-worker-tools', kind: 'local' });
-    seedRoute(driver.server, 'worker', { machineId });
     const machineToken = randomBytes(32).toString('hex');
     driver.server.db
       .update(machineTable)
@@ -496,9 +495,11 @@ export async function createRealCliDriverSession(
       probeCapabilities: async () => ({
         runtimes: [
           {
-            runtime: 'claude-code',
+            runtime: 'claude',
             installState: 'available',
             authState: 'logged_in',
+            installable: true,
+            probedAt: Date.now(),
             models: [],
           },
         ],
