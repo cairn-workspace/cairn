@@ -328,4 +328,133 @@ describe('transcribe relay and routes', () => {
       await h.close();
     }
   });
+
+  it('forwards model and vocabulary hints on POST /transcriptions for raw PCM and multipart uploads', async () => {
+    const h = createHarness();
+    try {
+      const baseUrl = await h.listen();
+      const wsBase = baseUrl.replace('http:', 'ws:');
+      const machineToken = 'cm_test_token_transcribe_6328_opts';
+      const { createHash } = await import('node:crypto');
+      h.db
+        .insert(machine)
+        .values({
+          id: 'm-voice-opts',
+          teamId: h.team.id,
+          name: 'Mac mini',
+          online: true,
+          tokenHash: createHash('sha256').update(machineToken).digest('hex'),
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            computerName: 'Mac mini',
+            transcribe: {
+              supported: true,
+              available: true,
+              engine: 'test-engine',
+              sampleRate: 16_000,
+              streaming: true,
+              models: [
+                {
+                  id: 'qwen3-asr-0.6b',
+                  label: 'Qwen3-ASR 0.6B',
+                  sizeBytes: 600_000_000,
+                  languages: 30,
+                  vocabulary: true,
+                  state: 'ready',
+                },
+                {
+                  id: 'whisper-large-v3-turbo',
+                  label: 'Whisper Turbo',
+                  sizeBytes: 1_500_000_000,
+                  languages: 99,
+                  vocabulary: true,
+                  state: 'ready',
+                },
+              ],
+            },
+          },
+        })
+        .run();
+
+      const seen: Array<{ model?: string; hints: string[] }> = [];
+      const unsub = h.machineHub.subscribeMachine(
+        h.team.id,
+        'm-voice-opts',
+        (ev) => {
+          if (ev.type !== 'machine.transcribe.open') return;
+          seen.push({ model: ev.channel.model, hints: [...ev.channel.hints] });
+          const runnerWs = new WebSocket(`${wsBase}/api/machine/transcribe/${ev.channel.id}`, {
+            headers: { Authorization: `Bearer ${machineToken}` },
+          });
+          runnerWs.on('open', () => {
+            runnerWs.send(JSON.stringify({ type: 'ready' }));
+          });
+          runnerWs.on('message', (data, isBinary) => {
+            if (isBinary) return;
+            const msg = JSON.parse(String(data)) as { type?: string };
+            if (msg.type === 'commit') {
+              runnerWs.send(JSON.stringify({ type: 'final', text: 'ok' }));
+              runnerWs.close();
+            }
+          });
+        },
+        () => {},
+      );
+
+      const pcm = Buffer.alloc(640, 5);
+      const rawRes = await fetch(`${baseUrl}/api/teams/${h.team.id}/transcriptions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-sample-rate': '16000',
+          'x-channels': '1',
+          'x-model': 'qwen3-asr-0.6b',
+          'x-vocabulary': JSON.stringify(['CairnNSH', 'transcribe-cpp']),
+        },
+        body: pcm,
+      });
+      expect(rawRes.status).toBe(200);
+
+      const form = new FormData();
+      form.append('audio', new Blob([pcm], { type: 'application/octet-stream' }), 'clip.pcm');
+      form.append('model', 'whisper-large-v3-turbo');
+      form.append('vocabulary', JSON.stringify(['AutoDream', 'Qwen3-ASR']));
+      const multipartRes = await fetch(`${baseUrl}/api/teams/${h.team.id}/transcriptions`, {
+        method: 'POST',
+        body: form,
+      });
+      expect(multipartRes.status).toBe(200);
+      unsub();
+
+      expect(seen).toHaveLength(2);
+      expect(seen[0]?.model).toBe('qwen3-asr-0.6b');
+      expect(seen[0]?.hints).toEqual(expect.arrayContaining(['CairnNSH', 'transcribe-cpp']));
+      expect(seen[1]?.model).toBe('whisper-large-v3-turbo');
+      expect(seen[1]?.hints).toEqual(expect.arrayContaining(['AutoDream', 'Qwen3-ASR']));
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('rejects malformed vocabulary payloads on POST /transcriptions', async () => {
+    const h = createHarness();
+    try {
+      const baseUrl = await h.listen();
+      const pcm = Buffer.alloc(320, 1);
+      const res = await fetch(`${baseUrl}/api/teams/${h.team.id}/transcriptions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/octet-stream',
+          'x-sample-rate': '16000',
+          'x-channels': '1',
+          'x-vocabulary': '{not-json-array',
+        },
+        body: pcm,
+      });
+      expect(res.status).toBe(400);
+    } finally {
+      await h.close();
+    }
+  });
 });
