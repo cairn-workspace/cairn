@@ -22,6 +22,8 @@ export const behaviorFamilySchema = z.enum([
   'stop-concurrency',
   'modality',
   'tool-format',
+  'multi-repo',
+  'cross-channel-im',
 ]);
 export type BehaviorFamily = z.infer<typeof behaviorFamilySchema>;
 
