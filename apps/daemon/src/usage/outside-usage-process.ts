@@ -3,6 +3,7 @@ import { homedir, setPriority } from 'node:os';
 import { promisify } from 'node:util';
 import { scanOutsideUsage } from '@cairn/oar-runtime/outside-usage';
 import { type OutsideUsageRow, outsideUsageRowSchema } from '@cairn/shared';
+import type { Command } from 'commander';
 import { z } from 'zod';
 
 export const OUTSIDE_USAGE_COMMAND = 'usage-scan';
@@ -48,4 +49,14 @@ export async function runOutsideUsageScan(options: {
     process.stderr.write(`usage-scan ${tool} failed: ${reason}\n`);
   });
   process.stdout.write(JSON.stringify(rows));
+}
+
+export function registerOutsideUsageCommand(program: Command): void {
+  program
+    .command(OUTSIDE_USAGE_COMMAND, { hidden: true })
+    .requiredOption('--since <ms>', 'count records from this time on', Number)
+    .option('--cairn-dir <path...>', 'directories whose runs Cairn already counts')
+    .action(async (opts: { since: number; cairnDir?: string[] }) => {
+      await runOutsideUsageScan({ since: opts.since, cairnDirs: opts.cairnDir ?? [] });
+    });
 }

@@ -11,6 +11,8 @@ export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
+  type LocalSessionSourceRoot,
+  localSessionSourceRoots,
   OAR_HARNESS_CONFIG_LOCATIONS,
   type OarHarnessConfigLocations,
   type OarHarnessMcpConfigFormat,
