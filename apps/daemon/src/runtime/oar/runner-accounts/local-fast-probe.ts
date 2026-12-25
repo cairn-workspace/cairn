@@ -14,6 +14,7 @@ import type { MachineVendorAccounts } from '@cairn/shared';
 import {
   computeCredentialFingerprint,
   type HostDiscoveryCacheEntry,
+  isFreshCachedSignedOut,
   readFreshCachedHostLogin,
 } from './host-discovery-cache.js';
 import { devinCredentialsPathForEnv, probeDevinLocalAuth } from './probe.js';
@@ -159,6 +160,22 @@ export function defaultHostProbeHooks(
   };
 }
 
+export function recordSignedOutInCache(params: {
+  readonly diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>;
+  readonly vendor: RunnerAccountVendor;
+  readonly platform: NodeJS.Platform;
+}): boolean {
+  const probeEnv = baseVendorProbeEnv(params.vendor, process.env, params.platform);
+  const fingerprint = computeCredentialFingerprint(
+    localCredentialPathsForVendor(params.vendor, probeEnv, params.platform),
+  );
+  if (fingerprint === undefined) return false;
+  const prev = params.diskCache[params.vendor];
+  if (prev?.loggedIn === false && prev.fingerprint === fingerprint) return false;
+  params.diskCache[params.vendor] = { loggedIn: false, fingerprint, cachedAt: Date.now() };
+  return true;
+}
+
 export function hydrateFastHostLogins(params: {
   readonly platform: NodeJS.Platform;
   readonly diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>;
@@ -179,6 +196,7 @@ export function hydrateFastHostLogins(params: {
     const probeEnv = baseVendorProbeEnv(vendor, process.env, params.platform);
     const localPaths = localCredentialPathsForVendor(vendor, probeEnv, params.platform);
     const fp = computeCredentialFingerprint(localPaths);
+    if (isFreshCachedSignedOut(params.diskCache, vendor, fp)) continue;
     const cached = readFreshCachedHostLogin(params.diskCache, vendor, fp);
     if (cached !== undefined && !params.hostLogins.has(vendor)) {
       params.hostLogins.set(

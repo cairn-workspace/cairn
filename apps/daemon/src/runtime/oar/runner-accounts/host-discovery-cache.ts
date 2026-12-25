@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import type { RunnerAccountVendor } from './types.js';
 
 export const HOST_DISCOVERY_CACHE_VERSION = 1;
+export const HOST_DISCOVERY_NEGATIVE_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface HostDiscoveryCacheEntry {
   readonly loggedIn: boolean;
@@ -71,9 +72,23 @@ export function readFreshCachedHostLogin(
   currentFingerprint: string | undefined,
 ): HostDiscoveryCacheEntry | undefined {
   const entry = cache[vendor];
-  if (!entry?.loggedIn) return undefined;
+  if (entry?.loggedIn !== true) return undefined;
   if (currentFingerprint !== undefined && entry.fingerprint !== currentFingerprint) {
     return undefined;
   }
   return entry;
+}
+
+export function isFreshCachedSignedOut(
+  cache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>,
+  vendor: RunnerAccountVendor,
+  currentFingerprint: string | undefined,
+  now: number = Date.now(),
+): boolean {
+  const entry = cache[vendor];
+  if (entry?.loggedIn !== false) return false;
+  if (currentFingerprint === undefined || entry.fingerprint !== currentFingerprint) {
+    return false;
+  }
+  return now - entry.cachedAt <= HOST_DISCOVERY_NEGATIVE_TTL_MS;
 }

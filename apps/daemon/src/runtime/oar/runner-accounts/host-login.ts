@@ -27,6 +27,7 @@ import {
   deferSlowVendorProbe,
   hydrateFastHostLogins,
   localCredentialPathsForVendor,
+  recordSignedOutInCache,
 } from './local-fast-probe.js';
 import { isAvailableInstallationSnapshot, probeDevinLocalAuth, withTimeout } from './probe.js';
 import {
@@ -540,6 +541,12 @@ export async function buildAccountsSnapshot(
       const detected = await ctx.detectHostLogin(vendor, inst);
       if (detected !== null) {
         persistConfirmed(vendor, detected.identity);
+      } else if (
+        !ctx.disableHostProbes &&
+        ctx.hostLoginSeenOut.has(vendor) &&
+        recordSignedOutInCache({ diskCache, vendor, platform: ctx.platform })
+      ) {
+        cacheDirty = true;
       }
       const cur = ctx.vendors[vendor];
       const probedEntries = await Promise.all(
