@@ -18,7 +18,7 @@ import {
 } from './base-branch-guard.js';
 import { createDesktopController } from './desktop/desktop-stream.js';
 import { commitEnv, runGit } from './git.js';
-import { createCachedAccountProber } from './machine-oar-runner/capabilities.js';
+import { createAccountProber } from './machine-oar-runner/capabilities.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
 import {
   buildCombinedGitReceipt,
@@ -131,10 +131,9 @@ export async function connectOarMachineRunner(
       disableHostProbes: true,
       log: (line) => options.logger.machine(line),
     });
-  const accountProber = createCachedAccountProber({
-    snapshot: () => accounts.snapshot(),
-    onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
-  });
+  const accountProber = createAccountProber(accounts, (error) =>
+    options.logger.machine(`account probe failed: ${messageOf(error)}`),
+  );
 
   const speech = startRunnerTranscribe(options, () => triggerPresenceIfConnected());
 
