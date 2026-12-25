@@ -65,9 +65,7 @@ export interface CairnUser {
 
 export type { MachineWorktree, ProjectBranchesResponse, ProjectRepository };
 
-export interface GitSettings extends SharedGitSettings {
-  autoArchiveMerged?: boolean;
-}
+export type GitSettings = Omit<SharedGitSettings, "autoArchiveMerged"> & { autoArchiveMerged?: boolean };
 
 export interface CairnProject {
   repositories?: ProjectRepository[];
