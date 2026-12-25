@@ -351,19 +351,19 @@ export async function resolveLocalVncPassword(options: {
   if (encrypted !== undefined && encrypted !== '') {
     return encrypted;
   }
-  const candidates: string[] = [];
-  if (options.cairnHome !== undefined && options.cairnHome !== '') {
-    candidates.push(join(options.cairnHome, 'vnc-password'));
-  }
-  const home = options.env?.HOME;
-  if (home !== undefined && home !== '') {
-    candidates.push(join(home, '.cairn-runner', 'vnc-password'));
-  }
+  const candidates = [
+    ...(options.cairnHome ? [join(options.cairnHome, 'vnc-password')] : []),
+    ...(options.env?.HOME ? [join(options.env.HOME, '.cairn-runner', 'vnc-password')] : []),
+  ];
   for (const file of candidates) {
     try {
       const text = (await readFile(file, 'utf8')).trim();
       if (text !== '') return text;
-    } catch {}
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn('[mac-vnc-stream] vnc-password read failed:', file, error);
+      }
+    }
   }
   return undefined;
 }

@@ -69,22 +69,23 @@ export function readExistingUtf8(filePath: string): string | undefined {
   }
 }
 
+function tryChmodFile(filePath: string, mode: number): void {
+  try {
+    chmodSync(filePath, mode);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.warn(`[skills-mcp-sync] failed to chmod ${filePath}: ${detail}`);
+  }
+}
+
 export function writeFileIfChanged(filePath: string, content: string, mode?: number): void {
   if (readExistingUtf8(filePath) === content) {
-    if (mode !== undefined) {
-      try {
-        chmodSync(filePath, mode);
-      } catch {}
-    }
+    if (mode !== undefined) tryChmodFile(filePath, mode);
     return;
   }
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, content, mode !== undefined ? { encoding: 'utf8', mode } : 'utf8');
-  if (mode !== undefined) {
-    try {
-      chmodSync(filePath, mode);
-    } catch {}
-  }
+  if (mode !== undefined) tryChmodFile(filePath, mode);
 }
 
 export function isValidSkillSlug(slug: string): boolean {
