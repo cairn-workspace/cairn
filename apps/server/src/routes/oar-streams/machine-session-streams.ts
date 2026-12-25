@@ -33,6 +33,10 @@ import {
   oarWorkerDispatchOf,
 } from '../../services/oar/oar-worker-dispatch-context.js';
 import {
+  formatTouchedFileOverlapAlert,
+  processWorkerStreamTouchedFiles,
+} from '../../services/oar/worker-scope-stream.js';
+import {
   holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
   suspendAccountOnProviderVerdict,
@@ -196,6 +200,23 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
             { err: error, sessionId },
             'OAR follow-up drain after unpark append failed',
           );
+        }
+      }
+      if (row.kind === 'worker' && acceptedRecords.length > 0 && row.projectId !== null) {
+        const meta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
+        const alerts = processWorkerStreamTouchedFiles({
+          db: ctx.db,
+          teamId: row.teamId,
+          repo: row.projectId,
+          sessionId,
+          records: acceptedRecords,
+          workspaceRoot: meta?.workspace?.repoKind === 'local' ? meta.workspace.localPath : null,
+        });
+        for (const alert of alerts) {
+          ctx.logger?.warn({ alert, sessionId }, formatTouchedFileOverlapAlert(alert));
+        }
+        if (alerts.length > 0) {
+          ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
         }
       }
       const recordsToProcess =
