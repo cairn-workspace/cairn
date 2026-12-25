@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type EvalComparisonSummary, renderHtmlReport } from './html-report.js';
@@ -679,19 +679,31 @@ function runSecurityVerify(): EvalRunReport {
   };
 }
 
-function runBehaviorViaSubprocess(opts: {
-  suiteName: string;
+export function parseCsvIds(raw: string | boolean | undefined): string[] | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const ids = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return ids.length > 0 ? ids : undefined;
+}
+
+export function buildBehaviorInvocation(opts: {
+  evalRoot?: string;
   split: string;
   model: string;
+  fallbackModel?: string;
   repeats: number;
   concurrency: number;
   ids?: string[];
   tmpOut: string;
-}): EvalRunReport {
+  baseEnv?: NodeJS.ProcessEnv;
+}): { args: string[]; env: NodeJS.ProcessEnv } {
+  const evalRoot = opts.evalRoot ?? EVAL_ROOT;
   const args = [
     '--import',
     'tsx',
-    join(EVAL_ROOT, 'behavior/runner.ts'),
+    join(evalRoot, 'behavior/runner.ts'),
     '--split',
     opts.split,
     '--repeats',
@@ -702,16 +714,66 @@ function runBehaviorViaSubprocess(opts: {
     opts.tmpOut,
   ];
   if (opts.ids && opts.ids.length > 0) args.push('--ids', opts.ids.join(','));
-  const r = spawnSync('node', args, {
+  const fallbackValue =
+    opts.fallbackModel === 'none'
+      ? ''
+      : opts.fallbackModel !== undefined
+        ? opts.fallbackModel
+        : opts.model;
+  return {
+    args,
+    env: {
+      ...(opts.baseEnv ?? process.env),
+      CAIRN_BEHAVIOR_MODEL: opts.model,
+      CAIRN_BEHAVIOR_FALLBACK_MODELS: fallbackValue,
+    },
+  };
+}
+
+export function buildSimpleSuiteInvocation(opts: {
+  evalRoot?: string;
+  suiteName: 'memory' | 'proactivity' | 'worker-tools';
+  model: string | undefined;
+  fallbackModel?: string;
+  split?: string;
+  repeats?: number;
+  tmpOut: string;
+  baseEnv?: NodeJS.ProcessEnv;
+}): { args: string[]; env: NodeJS.ProcessEnv } {
+  const evalRoot = opts.evalRoot ?? EVAL_ROOT;
+  const args = ['--import', 'tsx', join(evalRoot, `${opts.suiteName}/runner.ts`)];
+  if (opts.model !== undefined) args.push('--model', opts.model);
+  if (opts.fallbackModel !== undefined && opts.suiteName === 'worker-tools') {
+    args.push('--fallback-model', opts.fallbackModel);
+  }
+  if (opts.suiteName === 'worker-tools') {
+    if (opts.split !== undefined) args.push('--split', opts.split);
+    if (opts.repeats !== undefined) args.push('--repeats', String(opts.repeats));
+  }
+  args.push('--out', opts.tmpOut);
+  const env: NodeJS.ProcessEnv = { ...(opts.baseEnv ?? process.env) };
+  if (opts.model !== undefined) env.CAIRN_EVAL_MODEL = opts.model;
+  if (opts.fallbackModel !== undefined) env.CAIRN_EVAL_FALLBACK_MODEL = opts.fallbackModel;
+  return { args, env };
+}
+
+function runBehaviorViaSubprocess(opts: {
+  suiteName: string;
+  split: string;
+  model: string;
+  fallbackModel?: string;
+  repeats: number;
+  concurrency: number;
+  ids?: string[];
+  tmpOut: string;
+}): EvalRunReport {
+  const invocation = buildBehaviorInvocation(opts);
+  const r = spawnSync('node', invocation.args, {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     timeout: Math.max(25, opts.repeats * 20) * 60_000,
     stdio: ['ignore', 'inherit', 'inherit'],
-    env: {
-      ...process.env,
-      CAIRN_BEHAVIOR_MODEL: opts.model,
-      CAIRN_BEHAVIOR_FALLBACK_MODELS: opts.model,
-    },
+    env: invocation.env,
   });
   if (r.status !== 0 || !existsSync(opts.tmpOut)) {
     throw new Error(`behavior runner exited ${r.status}`);
@@ -721,26 +783,181 @@ function runBehaviorViaSubprocess(opts: {
 }
 
 function runSimpleSuiteViaSubprocess(
-  suiteName: 'memory' | 'proactivity',
+  suiteName: 'memory' | 'proactivity' | 'worker-tools',
   model: string | undefined,
   tmpOut: string,
+  opts?: { fallbackModel?: string; split?: string; repeats?: number },
 ): EvalRunReport {
-  const args = ['--import', 'tsx', join(EVAL_ROOT, `${suiteName}/runner.ts`), '--out', tmpOut];
-  if (model !== undefined) args.splice(3, 0, '--model', model);
-  const env =
-    model !== undefined ? { ...process.env, CAIRN_EVAL_MODEL: model } : { ...process.env };
-  const r = spawnSync('node', args, {
+  const invocation = buildSimpleSuiteInvocation({
+    suiteName,
+    model,
+    ...(opts?.fallbackModel !== undefined ? { fallbackModel: opts.fallbackModel } : {}),
+    ...(opts?.split !== undefined ? { split: opts.split } : {}),
+    ...(opts?.repeats !== undefined ? { repeats: opts.repeats } : {}),
+    tmpOut,
+  });
+  const r = spawnSync('node', invocation.args, {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     timeout: 20 * 60_000,
     stdio: ['ignore', 'pipe', 'inherit'],
-    env,
+    env: invocation.env,
   });
   if (r.status !== 0 || !existsSync(tmpOut)) {
     throw new Error(`${suiteName} runner exited ${r.status}`);
   }
   const raw = JSON.parse(readFileSync(tmpOut, 'utf8'));
   return normalizeSuiteResults(raw, suiteName, gitHeadSha());
+}
+
+export interface P0SuiteExecutors {
+  runSimpleSuite?: (
+    suiteName: 'memory' | 'proactivity' | 'worker-tools',
+    model: string | undefined,
+    outPath: string,
+    opts?: { fallbackModel?: string; split?: string; repeats?: number },
+  ) => EvalRunReport;
+  runBehaviorSuite?: (opts: {
+    suiteName: string;
+    split: string;
+    model: string;
+    fallbackModel?: string;
+    repeats: number;
+    concurrency: number;
+    ids?: string[];
+    tmpOut: string;
+  }) => EvalRunReport;
+}
+
+export interface P0SuiteSummary {
+  schema: 'cairn-eval-p0/1';
+  generatedAt: string;
+  gitSha: string;
+  model: string | null;
+  fallbackModel: string | null;
+  suites: string[];
+  individualReports: Record<string, string>;
+  html?: string;
+  counts: SplitSummary;
+  runs: EvalRunReport[];
+}
+
+export function runP0Suite(opts: {
+  evalRoot?: string;
+  model: string;
+  explicitModel?: string;
+  fallbackModel?: string;
+  split?: string;
+  ids?: string[];
+  limit?: number;
+  repeats?: number;
+  concurrency?: number;
+  outDir: string;
+  htmlPath?: string;
+  title?: string;
+  executors?: P0SuiteExecutors;
+}): P0SuiteSummary {
+  const evalRoot = opts.evalRoot ?? EVAL_ROOT;
+  const runSimple = opts.executors?.runSimpleSuite ?? runSimpleSuiteViaSubprocess;
+  const runBehavior = opts.executors?.runBehaviorSuite ?? runBehaviorViaSubprocess;
+  const outDir = resolve(opts.outDir);
+  mkdirSync(outDir, { recursive: true });
+
+  const suitePlan: Array<'memory' | 'proactivity' | 'worker-tools'> = ['memory', 'proactivity'];
+  if (existsSync(join(evalRoot, 'worker-tools', 'runner.ts'))) {
+    suitePlan.push('worker-tools');
+  }
+
+  const runs: EvalRunReport[] = [];
+  const individualReports: Record<string, string> = {};
+  const repeats = opts.repeats ?? 1;
+  const concurrency = opts.concurrency ?? 3;
+  const behaviorSplit = opts.split ?? 'dev';
+  const behaviorIds =
+    opts.ids && opts.ids.length > 0
+      ? opts.ids
+      : opts.split === undefined
+        ? selectSmokeIds(opts.limit ?? 5)
+        : undefined;
+
+  const recordSuite = (name: string, runFn: (rawOut: string) => EvalRunReport) => {
+    const rawOut = join(outDir, `raw-${name}.json`);
+    const reportOut = join(outDir, `${name}.json`);
+    let report: EvalRunReport;
+    try {
+      report = runFn(rawOut);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      report = {
+        schema: 'cairn-eval-run/1',
+        generatedAt: new Date().toISOString(),
+        gitSha: gitHeadSha(),
+        suite: name,
+        mode: 'live',
+        model: opts.model,
+        counts: summarizeCases([
+          { id: `${name}-runner`, verdict: 'INFRA_ERROR', reasons: [message] },
+        ]),
+        cases: [{ id: `${name}-runner`, verdict: 'INFRA_ERROR', reasons: [message] }],
+      };
+    }
+    writeFileSync(reportOut, `${JSON.stringify(report, null, 2)}\n`);
+    individualReports[name] = reportOut;
+    runs.push(report);
+  };
+
+  for (const name of suitePlan) {
+    recordSuite(name, (rawOut) =>
+      runSimple(
+        name,
+        name === 'memory' ? opts.explicitModel : (opts.explicitModel ?? opts.model),
+        rawOut,
+        {
+          ...(opts.fallbackModel !== undefined ? { fallbackModel: opts.fallbackModel } : {}),
+          ...(name === 'worker-tools' ? { split: opts.split ?? 'all', repeats } : {}),
+        },
+      ),
+    );
+  }
+
+  recordSuite('behavior', (rawOut) =>
+    runBehavior({
+      suiteName: 'behavior',
+      split: behaviorSplit,
+      model: opts.model,
+      ...(opts.fallbackModel !== undefined ? { fallbackModel: opts.fallbackModel } : {}),
+      repeats,
+      concurrency,
+      ...(behaviorIds && behaviorIds.length > 0 ? { ids: behaviorIds } : {}),
+      tmpOut: rawOut,
+    }),
+  );
+
+  let htmlDest: string | undefined;
+  if (opts.htmlPath) {
+    htmlDest = resolve(opts.htmlPath);
+    mkdirSync(dirname(htmlDest), { recursive: true });
+    writeFileSync(
+      htmlDest,
+      renderHtmlReport({
+        title: opts.title ?? 'Cairn P0 Eval Report',
+        runs,
+      }),
+    );
+  }
+
+  return {
+    schema: 'cairn-eval-p0/1',
+    generatedAt: new Date().toISOString(),
+    gitSha: gitHeadSha(),
+    model: opts.explicitModel ?? opts.model,
+    fallbackModel: opts.fallbackModel ?? null,
+    suites: runs.map((r) => r.suite),
+    individualReports,
+    ...(htmlDest !== undefined ? { html: htmlDest } : {}),
+    counts: summarizeCases(runs.flatMap((r) => r.cases)),
+    runs,
+  };
 }
 
 function parseFlags(argv: readonly string[]): Record<string, string | boolean> {
@@ -922,24 +1139,25 @@ function intakeBadCases(runFile: string, queueFile = DEFAULT_BAD_CASES_FILE) {
   };
 }
 
-function helpUsage(): string {
+export function helpUsage(): string {
   return [
-    'cairn-eval — Cairn 统一评测与验证命令行入口',
+    'cairn-eval (or `cairn eval`) — Cairn 统一评测与验证命令行入口',
     '',
     '常用命令:',
-    '  pnpm cairn-eval audit                                  盘点题库、分集与门禁状态',
-    '  pnpm cairn-eval list                                   列出全部评测套件',
-    '  pnpm cairn-eval cases [--suite S] [--split dev|holdout] [--limit N]  查看题目内容',
-    '  pnpm cairn-eval verify --suite security|html           跑安全/HTML 确定性门禁',
-    '  pnpm cairn-eval run --suite deterministic              跑确定性单测与契约套件',
-    '  pnpm cairn-eval run --suite smoke --model <M>          跑 5 题核心冒烟',
-    '  pnpm cairn-eval run --suite behavior --split all --repeats 3 --model <M>',
-    '  pnpm cairn-eval run --suite memory|proactivity --model <M>',
-    '  pnpm cairn-eval baseline capture --run <file> [--name <id>]',
-    '  pnpm cairn-eval baseline list',
-    '  pnpm cairn-eval compare --baseline <base.json> --run <curr.json>',
-    '  pnpm cairn-eval intake --run <curr.json> [--queue <bad-cases.json>]  提取 FAIL 坏案例',
-    '  pnpm cairn-eval report --runs <f1,f2> --html <out.html>',
+    '  cairn eval audit                                  盘点题库、分集与门禁状态',
+    '  cairn eval list                                   列出全部评测套件',
+    '  cairn eval cases [--suite S] [--split dev|holdout] [--limit N]  查看题目内容',
+    '  cairn eval verify --suite security|html           跑安全/HTML 确定性门禁',
+    '  cairn eval run --suite deterministic              跑确定性单测与契约套件',
+    '  cairn eval run --suite smoke --model <M> [--ids id1,id2] [--fallback-model <F>]',
+    '  cairn eval run --suite behavior --split all --repeats 3 --model <M> [--ids id1,id2] [--fallback-model <F>]',
+    '  cairn eval run --suite memory|proactivity --model <M> [--fallback-model <F>]',
+    '  cairn eval run --suite p0 --model <M> [--fallback-model <F>] [--split S] [--ids id1,id2] [--out <file>] [--html <out.html>]',
+    '  cairn eval baseline capture --run <file> [--name <id>]',
+    '  cairn eval baseline list',
+    '  cairn eval compare --baseline <base.json> --run <curr.json>',
+    '  cairn eval intake --run <curr.json> [--queue <bad-cases.json>]  提取 FAIL 坏案例',
+    '  cairn eval report --runs <f1,f2> --html <out.html>',
   ].join('\n');
 }
 
@@ -974,12 +1192,22 @@ export function main(argv = process.argv.slice(2)): number {
   }
   if (cmd === 'run') {
     const suite = String(flags.suite || 'deterministic');
-    const model = String(flags.model || DEFAULT_MODEL);
+    const explicitModel =
+      typeof flags.model === 'string' && flags.model.trim().length > 0
+        ? flags.model.trim()
+        : undefined;
+    const model = explicitModel ?? DEFAULT_MODEL;
+    const fallbackModel =
+      typeof flags['fallback-model'] === 'string' && flags['fallback-model'].trim().length > 0
+        ? flags['fallback-model'].trim()
+        : undefined;
     const split = String(flags.split || 'all');
+    const explicitSplit = typeof flags.split === 'string' ? flags.split : undefined;
     const repeats = Number(flags.repeats || 1);
     const concurrency = Number(flags.concurrency || 3);
     const limit = Number(flags.limit || 5);
-    const tmpOut = `/tmp/cairn-eval-${suite}-${Date.now()}.json`;
+    const ids = parseCsvIds(flags.ids);
+    const tmpOut = join(tmpdir(), `cairn-eval-${suite}-${Date.now()}.json`);
 
     let report: EvalRunReport;
     if (suite === 'deterministic') {
@@ -992,14 +1220,41 @@ export function main(argv = process.argv.slice(2)): number {
       writeOut(report, flags.out);
       return report.counts.fail + report.counts.infraError === 0 ? 0 : 1;
     }
+    if (suite === 'p0') {
+      const outDir =
+        typeof flags.out === 'string' && flags.out.length > 0
+          ? dirname(resolve(flags.out))
+          : join(tmpdir(), `cairn-eval-p0-${Date.now()}`);
+      const htmlPath =
+        typeof flags.html === 'string' && flags.html.length > 0 ? flags.html : undefined;
+      const title = typeof flags.title === 'string' ? flags.title : undefined;
+      const summary = runP0Suite({
+        model,
+        ...(explicitModel !== undefined ? { explicitModel } : {}),
+        ...(fallbackModel !== undefined ? { fallbackModel } : {}),
+        ...(explicitSplit !== undefined ? { split: explicitSplit } : {}),
+        ...(ids !== undefined ? { ids } : {}),
+        limit,
+        repeats,
+        concurrency,
+        outDir,
+        ...(htmlPath !== undefined ? { htmlPath } : {}),
+        ...(title !== undefined ? { title } : {}),
+      });
+      writeOut(summary, flags.out);
+      return summary.counts.infraError > 0 && summary.counts.pass + summary.counts.fail === 0
+        ? 1
+        : 0;
+    }
     if (suite === 'smoke') {
       report = runBehaviorViaSubprocess({
         suiteName: 'smoke',
         split: 'dev',
         model,
+        ...(fallbackModel !== undefined ? { fallbackModel } : {}),
         repeats,
         concurrency: Math.min(concurrency, 3),
-        ids: selectSmokeIds(limit),
+        ids: ids ?? selectSmokeIds(limit),
         tmpOut,
       });
     } else if (suite === 'behavior') {
@@ -1007,19 +1262,18 @@ export function main(argv = process.argv.slice(2)): number {
         suiteName: 'behavior',
         split,
         model,
+        ...(fallbackModel !== undefined ? { fallbackModel } : {}),
         repeats,
         concurrency,
+        ...(ids !== undefined ? { ids } : {}),
         tmpOut,
       });
     } else if (suite === 'memory' || suite === 'proactivity') {
-      const explicitModel =
-        typeof flags.model === 'string' && flags.model.trim().length > 0
-          ? flags.model.trim()
-          : undefined;
       report = runSimpleSuiteViaSubprocess(
         suite,
         suite === 'memory' ? explicitModel : (explicitModel ?? DEFAULT_MODEL),
         tmpOut,
+        fallbackModel !== undefined ? { fallbackModel } : undefined,
       );
     } else {
       console.error(`Unknown suite: ${suite}`);
