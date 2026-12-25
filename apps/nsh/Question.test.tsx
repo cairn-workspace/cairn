@@ -111,6 +111,7 @@ test("several questions are sent together, with every box that was ticked", asyn
 test("Escape leaves the question unanswered and gives the composer back", async () => {
   const app = await start([CHANNEL]);
   await app.waitFor("question-panel");
+  expect(app.shows("question-dismiss")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel")));
   await app.waitUntil(() => !app.shows("question-panel"));
@@ -123,6 +124,10 @@ test("an approval only accepts one of its own choices", async () => {
     { header: "批准", question: "允许合并到 main 吗？", options: [{ label: "允许", decision: "allow" }, { label: "拒绝", decision: "refuse" }] },
   ]);
   await app.waitFor("question-panel");
+  expect(app.shows("question-dismiss")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel"))).toBe(false);
+  expect(app.shows("question-panel")).toBe(true);
   await app.type("composer-input", "随便");
   await app.press("question-answer");
   expect(answers(app).length).toBe(0);
@@ -130,6 +135,29 @@ test("an approval only accepts one of its own choices", async () => {
   await app.press("question-option-1");
   await app.waitUntil(() => answers(app).length === 1);
   expect(answers(app)[0].answers[0].choices).toEqual(["允许"]);
+});
+
+test("an OAR sensitive approval card hides Skip and ignores Escape while allowing Decline", async () => {
+  const app = await start([
+    {
+      header: "Sensitive approval",
+      question: "Allow running production database migration?",
+      options: [
+        { label: "Approve", decision: "allow-once" },
+        { label: "Decline", decision: "refuse" },
+      ],
+    },
+  ]);
+  await app.waitFor("question-panel");
+  expect(app.shows("question-dismiss")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel"))).toBe(false);
+  expect(app.shows("question-panel")).toBe(true);
+  await app.press("question-option-2");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0]).toEqual({
+    answers: [{ header: "Sensitive approval", choices: ["Decline"] }],
+  });
 });
 
 test("folding the card leaves one line that still says what is asked", async () => {
