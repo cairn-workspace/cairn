@@ -104,7 +104,7 @@ export function AutomationLedgerPanel() {
         <InlineError
           testID="automations-ledger-error"
           message={t("automations.loadError")}
-          detail={automationActivityError()}
+          detail={automationActivityError() ?? undefined}
           onRetry={() => void loadAutomationActivity()}
         />
       </If>
