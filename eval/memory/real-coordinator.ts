@@ -18,6 +18,12 @@ import {
   writeMemoryDocumentAtomic,
 } from '../../apps/server/src/services/memory/memory-files.js';
 import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import { toolIsErrorFromPayload } from '../../apps/server/src/services/oar/run-timeline.js';
+import {
+  toolArgumentsOfPayload,
+  toolNameOfPayload,
+  toolOutputOfPayload,
+} from '../../apps/server/src/services/oar/run-timeline-shared.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { bareToolName, startShimBridge } from '../behavior/runner.js';
 import { isClaudeModelSpec, isDoubaoModelSpec } from '../harness/cli-model.js';
@@ -145,6 +151,65 @@ function parseMessageObject(content: unknown): Record<string, unknown> | null {
     return content as Record<string, unknown>;
   }
   return null;
+}
+
+export function extractMemorySearchIdsFromStreamRecords(
+  records: readonly { kind: string; payload: unknown }[],
+  relPathToEntryId: ReadonlyMap<string, string>,
+): { retrievedIds: string[]; toolCalls: ObservedMemoryToolCall[] } {
+  const retrievedIds: string[] = [];
+  const seenIds = new Set<string>();
+  const toolCalls: ObservedMemoryToolCall[] = [];
+  const openTools = new Map<string, { name: string; args: Record<string, unknown> }>();
+
+  for (const record of records) {
+    if (record.kind !== 'tool') continue;
+    if (record.payload === null || typeof record.payload !== 'object') continue;
+    const payload = record.payload as Record<string, unknown>;
+    const callId =
+      typeof payload.callId === 'string'
+        ? payload.callId
+        : typeof payload.call_id === 'string'
+          ? payload.call_id
+          : typeof payload.id === 'string'
+            ? payload.id
+            : null;
+    const rawName = bareToolName(toolNameOfPayload(payload));
+    const rawArgs = toolArgumentsOfPayload(payload);
+    const parsedArgs =
+      rawArgs !== null && typeof rawArgs === 'object' && !Array.isArray(rawArgs)
+        ? (rawArgs as Record<string, unknown>)
+        : {};
+    const opened = callId !== null ? openTools.get(callId) : undefined;
+    const resolvedName = rawName !== 'tool' ? rawName : (opened?.name ?? rawName);
+    const resolvedArgs = Object.keys(parsedArgs).length > 0 ? parsedArgs : (opened?.args ?? {});
+    if (callId !== null) {
+      openTools.set(callId, { name: resolvedName, args: resolvedArgs });
+    }
+    const output = toolOutputOfPayload(payload);
+    if (output === undefined || output === null) continue;
+    const isError = toolIsErrorFromPayload(payload);
+    const resultStr = typeof output === 'string' ? output : JSON.stringify(output);
+    toolCalls.push({
+      name: resolvedName,
+      arguments: resolvedArgs,
+      resultPreview: resultStr.slice(0, 600),
+      ...(isError ? { isError: true } : {}),
+    });
+    if (callId !== null) openTools.delete(callId);
+    const paths = extractPathsFromToolResult(output);
+    const looksLikeMemorySearch =
+      resolvedName === 'memory_search' || (resolvedName === 'tool' && paths.length > 0);
+    if (!looksLikeMemorySearch || isError) continue;
+    for (const relPath of paths) {
+      const entryId = relPathToEntryId.get(relPath);
+      if (entryId !== undefined && !seenIds.has(entryId)) {
+        seenIds.add(entryId);
+        retrievedIds.push(entryId);
+      }
+    }
+  }
+  return { retrievedIds, toolCalls };
 }
 
 export function extractMemorySearchIdsFromMessages(
@@ -298,6 +363,7 @@ export async function runReadCaseViaRealCoordinator(options: {
       modelId: 'mem-eval-model',
     });
 
+    const store = oarStreamStoreOf(s.ctx);
     coordinator = startCoordinator({
       machine: {
         db: s.db,
@@ -313,7 +379,7 @@ export async function runReadCaseViaRealCoordinator(options: {
         dataDir: s.dataDir,
       },
       storageDir,
-      oarStreamStore: oarStreamStoreOf(s.ctx),
+      oarStreamStore: store,
       logger: options.logger ?? SILENT_LOGGER,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
@@ -372,11 +438,21 @@ export async function runReadCaseViaRealCoordinator(options: {
       .orderBy(asc(chiefMessage.createdAt))
       .all();
 
+    const sessionId =
+      s.db
+        .select({ sessionId: chiefThread.sessionId })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, threadId))
+        .get()?.sessionId ?? '';
+    const streamRecords = sessionId !== '' ? store.readAll(sessionId) : [];
+    const fromStream = extractMemorySearchIdsFromStreamRecords(streamRecords, relPathToEntryId);
+    const fromMessages = extractMemorySearchIdsFromMessages(messages, relPathToEntryId);
+    const retrievedIds =
+      fromStream.retrievedIds.length > 0 ? fromStream.retrievedIds : fromMessages.retrievedIds;
+    const toolCalls =
+      fromStream.toolCalls.length > 0 ? fromStream.toolCalls : fromMessages.toolCalls;
+
     const bridgeErr = lane.lastBridgeError?.();
-    const { retrievedIds, toolCalls } = extractMemorySearchIdsFromMessages(
-      messages,
-      relPathToEntryId,
-    );
     const answer = extractCoordinatorReplyText(messages);
     if (answer === '' && bridgeErr) {
       throw new Error(`real_coordinator_bridge_error: ${bridgeErr}`);
