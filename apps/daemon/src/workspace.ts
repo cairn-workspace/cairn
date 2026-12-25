@@ -47,6 +47,8 @@ export {
   repoLabel,
 };
 
+const PROJECT_FOLDER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
 export interface WorkspaceManagerOpts {
   logger: DaemonLogger;
   orphanTtlMs?: number;
@@ -240,6 +242,15 @@ export class WorkspaceManager implements WorktreeOps {
 
   async reclaimArchivedProjectRepos(input: ReclaimArchivedProjectsInput): Promise<string[]> {
     return reclaimArchivedProjectRepos(this.reclaimContext(), input);
+  }
+
+  prepareProjectFolder(home: string, projectId: string): string {
+    if (!PROJECT_FOLDER_NAME.test(projectId)) {
+      throw new Error(`project id ${JSON.stringify(projectId)} cannot name a folder`);
+    }
+    const dir = join(home, 'projects', projectId);
+    mkdirSync(dir, { recursive: true });
+    return dir;
   }
 
   prepareScratch(workspacesRoot: string, sessionId: string): string {
