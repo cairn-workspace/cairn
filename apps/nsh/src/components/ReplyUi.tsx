@@ -392,7 +392,7 @@ const CheckRow: Part = (props) => {
       onChange={() => cell.change(!cell.value())}
       class="w-full flex-row items-start gap-2 p-0"
       indicatorClass={`mt-[3.5px] h-4 w-4 shrink-0 items-center justify-center rounded-[4px] ${cell.value() ? "bg-primary" : `border border-foreground/25 ${FILL.idle}`}`}
-      indicator={<If when={cell.value()}><Icon name="check" size={12} tone="primary-fg" /></If>}
+      indicator={cell.value() ? <Icon name="check" size={12} tone="primary-fg" /> : undefined}
     >
       <Text class={`min-w-0 flex-1 ${WORDS} ${cell.value() ? "text-muted-foreground" : "text-foreground"}`} style={{ textDecorationLine: cell.value() ? "line-through" : "none" }}>{label()}</Text>
     </Checkbox>
