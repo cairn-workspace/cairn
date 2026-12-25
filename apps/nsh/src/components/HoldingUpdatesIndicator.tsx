@@ -131,14 +131,13 @@ export function HoldingUpdatesPill() {
             <View class="flex-row justify-end pt-0.5">
               <MacButton
                 testID="holding-updates-popover-flush"
+                label={flushingHoldingUpdates() ? t("holdingUpdates.flushing") : t("holdingUpdates.flushNow")}
                 disabled={flushingHoldingUpdates()}
                 onPress={() => {
                   open.set(false);
                   void flushThreadHoldingUpdates();
                 }}
-              >
-                {flushingHoldingUpdates() ? t("holdingUpdates.flushing") : t("holdingUpdates.flushNow")}
-              </MacButton>
+              />
             </View>
           </View>
         </NativePopover>
