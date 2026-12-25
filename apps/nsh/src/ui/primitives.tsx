@@ -1,17 +1,15 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, signal, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, Image, platform, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
-import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
+import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Button } from "nsh/base";
 import type { CairnContextUsage } from "../api/types";
 import { t } from "../i18n";
 import { formatCompactTokens } from "../lib/format";
 import {
-  computeAnchoredOrigin,
-  cornerOf, FloatingSurface,
-  FloatingWindow,
+  NativePopover,
   NativePressButton,
-  shouldMovePopup,
+  type PopoverTrigger,
 } from "./floating-primitives";
 import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
@@ -22,7 +20,7 @@ import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
 import { GlassFill } from "./glass-fill";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
-export { NativePressButton, SegmentedControl };
+export { NativePopover, NativePressButton, type PopoverTrigger, SegmentedControl };
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
@@ -662,196 +660,3 @@ export function NativeMenuButton(props: {
   );
 }
 
-let popoverSerial = 0;
-const REOPEN_GUARD_MS = 100;
-const POPOVER_VIEWPORT_MARGIN = 8;
-const lastPopoverHeights = new Map<string, number>();
-const lastPopoverOrigins = new Map<string, { x: number; y: number }>();
-
-export type PopoverTrigger = {
-  measure: JSX.Element;
-  toggle: () => void;
-  warmAnchor: () => void;
-  open: boolean;
-};
-
-export function NativePopover(props: {
-  testID?: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  zoom: number;
-  width: number;
-  estimatedHeight?: number;
-  fixedHeight?: number;
-  placement: "top" | "bottom";
-  align: "start" | "center" | "end";
-  offset: number;
-  placeAgainst?: () => ViewRef | undefined;
-  holdOpen?: boolean;
-  trigger: (t: PopoverTrigger) => JSX.Element;
-  children: JSX.Element;
-}) {
-  const host = currentWindow();
-  const id = `popover-${++popoverSerial}`;
-  const heightKey = props.testID ?? id;
-  let triggerBox: ViewRef | undefined;
-  let popup: WindowRef | undefined;
-  let lastAppliedOrigin: { x: number; y: number } | undefined;
-  let closedAt = 0;
-  let lastToggledAt = 0;
-  const contentHeight = signal(
-    props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0,
-  );
-  const cachedOrigin = signal<{ x: number; y: number } | undefined>(lastPopoverOrigins.get(heightKey));
-  const placed = signal(false);
-
-  const computeOrigin = (
-    m: { pagePosition: { x: number; y: number }; bounds: { size: { width: number; height: number } } },
-    content: { origin: { x: number; y: number }; size: { width: number; height: number } },
-    height: number,
-  ) =>
-    computeAnchoredOrigin({
-      contentBounds: content,
-      displayBounds: host.state()?.display?.visibleBounds ?? null,
-      trigger: {
-        x: m.pagePosition.x,
-        y: m.pagePosition.y,
-        width: m.bounds.size.width,
-        height: m.bounds.size.height,
-      },
-      size: { width: props.width, height },
-      zoom: props.zoom,
-      placement: props.placement,
-      align: props.align,
-      offset: props.offset,
-      margin: POPOVER_VIEWPORT_MARGIN,
-    });
-
-  const warmAnchor = () => {
-    void (async () => {
-      const target = props.placeAgainst?.() ?? triggerBox;
-      const content = host.state()?.contentBounds;
-      const height =
-        props.fixedHeight || contentHeight() || lastPopoverHeights.get(heightKey) || props.estimatedHeight || 0;
-      if (!target || !content || height <= 0) return;
-      const m = await target.measure();
-      if (!m) return;
-      const next = computeOrigin(m, content, height);
-      lastPopoverOrigins.set(heightKey, next);
-      cachedOrigin.set(next);
-    })();
-  };
-
-  const close = () => {
-    if (!props.open) return;
-    closedAt = Date.now();
-    props.onOpenChange(false);
-  };
-  const toggle = () => {
-    const now = Date.now();
-    if (now - lastToggledAt < 60) return;
-    lastToggledAt = now;
-    if (props.open) close();
-    else if (now - closedAt > REOPEN_GUARD_MS) {
-      warmAnchor();
-      props.onOpenChange(true);
-    }
-  };
-
-  const place = async (overrideHeight?: number) => {
-    const target = props.placeAgainst?.() ?? triggerBox;
-    const content = host.state()?.contentBounds;
-    const height =
-      props.fixedHeight ||
-      overrideHeight ||
-      contentHeight() ||
-      lastPopoverHeights.get(heightKey) ||
-      props.estimatedHeight ||
-      0;
-    if (!content) {
-      placed.set(true);
-      return;
-    }
-    const m = await target?.measure();
-    if (!m || !popup || height === 0) return;
-    const next = computeOrigin(m, content, height);
-    lastPopoverOrigins.set(heightKey, next);
-    cachedOrigin.set(next);
-    if (shouldMovePopup(lastAppliedOrigin, next)) {
-      lastAppliedOrigin = next;
-      popup.setBounds({ origin: next });
-    }
-    placed.set(true);
-  };
-
-  effect(() => {
-    if (!props.open) {
-      placed.set(false);
-      lastAppliedOrigin = undefined;
-    } else {
-      const knownH = props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;
-      if (knownH > 0 && contentHeight() === 0) contentHeight.set(knownH);
-      const knownOrigin = cachedOrigin() ?? lastPopoverOrigins.get(heightKey);
-      if (knownOrigin && knownH > 0) placed.set(true);
-      void place();
-    }
-  });
-
-  const measure = (
-    <View
-      ref={(r) => {
-        triggerBox = r;
-        warmAnchor();
-      }}
-      onLayout={() => warmAnchor()}
-      style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
-    />
-  );
-
-  return (
-    <>
-      {props.trigger({ measure, toggle, warmAnchor, open: props.open })}
-      <FloatingWindow
-        id={id} corner={cornerOf("popover")}
-        parent={host}
-        open={props.open}
-        width={props.width}
-        height={props.fixedHeight ?? (contentHeight() || props.estimatedHeight)}
-        defaultPosition={cachedOrigin() ?? lastPopoverOrigins.get(heightKey)}
-        zoom={props.zoom}
-        visible={placed()}
-        onWindowRef={(w) => {
-          popup = w;
-          lastAppliedOrigin = cachedOrigin() ?? lastPopoverOrigins.get(heightKey);
-          void place();
-        }}
-        onFocusChange={(e) => {
-          if (!e.focused && !props.holdOpen) close();
-        }}
-        onOpenChange={(e) => {
-          if (!e.open) close();
-        }}
-        onEscape={close}
-      >
-        <FloatingSurface
-            preset="popover"
-            testID={props.testID}
-            width={props.width}
-            fixedHeight={props.fixedHeight}
-            zoom={props.zoom}
-            onLayout={(e) => {
-              if (props.fixedHeight) return;
-              const nextH = e.bounds.size.height;
-              if (nextH > 0 && Math.abs(nextH - contentHeight()) > 1) {
-                lastPopoverHeights.set(heightKey, nextH);
-                contentHeight.set(nextH);
-                void place(nextH);
-              }
-            }}
-          >
-            {props.children}
-          </FloatingSurface>
-      </FloatingWindow>
-    </>
-  );
-}
