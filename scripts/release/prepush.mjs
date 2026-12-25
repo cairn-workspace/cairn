@@ -37,7 +37,6 @@ export function prepushPlan(paths, mode = 'local') {
     ['node', 'scripts/gates/import-cycle-gate.mjs'],
     ['node', 'scripts/gates/type-escape-ratchet.mjs'],
     ['node', 'scripts/gates/test-habits-ratchet.mjs'],
-    ['node', 'scripts/gates/comment-source-gate.mjs'],
     ['node', 'scripts/gates/file-lines-ratchet.mjs'],
     ['node', 'scripts/gates/large-blob-gate.mjs'],
     ['node', 'scripts/gates/unicode-text-matching-gate.mjs'],

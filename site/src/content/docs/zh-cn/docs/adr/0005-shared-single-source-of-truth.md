@@ -18,4 +18,4 @@ description: "跨包枚举语义、协议头、正则、常量与站点配置统
 ## 影响与护栏
 
 - `packages/shared` 严禁反向引用 `apps/*` 或 `packages/oar-runtime`（`scripts/gates/import-cycle-gate.mjs`）。
-- 由 `scripts/gates/magic-constants-gate.mjs` 和 `scripts/gates/site-config-gate.test.mjs` 静态守护。
+- 由 `scripts/gates/site-config-gate.test.mjs` 静态守护。

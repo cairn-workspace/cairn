@@ -180,7 +180,11 @@ test('merge invariant: a non-draft pull request gets verify-core and vitest-ligh
     /case "\$NATIVE_CLIENT_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
   );
   const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(lightBlock, /if: needs\.changes\.outputs\.has-code != 'false'/);
+  assert.match(lightBlock, /if: needs\.changes\.outputs\.vitest-light == 'true'/);
+  assert.match(
+    checkBlock,
+    /case "\$VITEST_LIGHT_RESULT\/\$VITEST_LIGHT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
 });
 
 test('efficiency invariant: native-client restores the directory nsh builds in, and only main-scoped runs save it', () => {
