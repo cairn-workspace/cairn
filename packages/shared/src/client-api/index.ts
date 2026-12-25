@@ -9,6 +9,7 @@ export {
   listCliApiOps,
 } from './registry.js';
 export {
+  accountLimitResetPath,
   appendQuery,
   attachmentPath,
   buildOutgoingMessageBody,
@@ -23,4 +24,5 @@ export {
   defaultTimeZone,
   normalizeRouteTemplate,
   type OutgoingMessageInput,
+  oarApprovalPath,
 } from './types.js';

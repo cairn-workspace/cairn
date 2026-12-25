@@ -2,6 +2,7 @@ import type { Bounds, JSX, LayoutAnimationAnimation, ViewRef } from "nsh";
 import { effect, reduceMotion, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
+import { NativeTooltip } from "./native-tooltip";
 import { FILL, OPTION_ROW } from "./surface-tokens";
 
 export function OptionContent(props: { icon?: JSX.Element; label: string; detail?: string; trailing?: JSX.Element }) {
@@ -78,6 +79,7 @@ export interface SegmentedControlOption {
   icon?: string;
   testID?: string;
   accessibilityLabel?: string;
+  about?: string;
   minWidth?: number;
 }
 
@@ -194,23 +196,36 @@ export function SegmentedControl(props: {
         )}
       </If>
       <Each of={props.options} key={(o) => o.id}>
-        {(opt) => (
-          <SegmentButton
-            testID={opt().testID ?? (props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined)}
-            accessibilityLabel={opt().accessibilityLabel}
-            label={opt().label}
-            icon={opt().icon}
-            selected={props.value === opt().id}
-            sharedFill
-            fullWidth={props.fullWidth}
-            size={sizeKey()}
-            shape={shapeKey()}
-            minWidth={opt().minWidth}
-            onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
-            onPressDown={() => choose(opt().id)}
-            onDragOver={props.onDragOver ? () => drag(opt().id) : undefined}
-          />
-        )}
+        {(opt) => {
+          const place = (bounds: Bounds) =>
+            spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }));
+          const segment = (onLayout?: (bounds: Bounds) => void) => (
+            <SegmentButton
+              testID={opt().testID ?? (props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined)}
+              accessibilityLabel={opt().accessibilityLabel}
+              label={opt().label}
+              icon={opt().icon}
+              selected={props.value === opt().id}
+              sharedFill
+              fullWidth={props.fullWidth}
+              size={sizeKey()}
+              shape={shapeKey()}
+              minWidth={opt().minWidth}
+              onLayout={onLayout}
+              onPressDown={() => choose(opt().id)}
+              onDragOver={props.onDragOver ? () => drag(opt().id) : undefined}
+            />
+          );
+          return (
+            <If when={opt().about} else={segment(place)}>
+              {(about) => (
+                <NativeTooltip text={about()} onLayout={place} class={props.fullWidth ? "flex-1 min-w-0" : undefined}>
+                  {segment()}
+                </NativeTooltip>
+              )}
+            </If>
+          );
+        }}
       </Each>
     </View>
   );

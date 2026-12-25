@@ -18,6 +18,7 @@ import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
+import { approvalCard } from "../lib/approval";
 import { newestLivePage } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
@@ -33,6 +34,7 @@ import {
 } from "../lib/work-trace";
 import {
   activeTodos,
+  answerTaskApproval,
   bootstrapData,
   traceLocale,
   hostConfig,
@@ -42,6 +44,7 @@ import {
   sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
+  settledQuestions,
   showToast,
   stopTaskThreadRun,
   withdrawQueuedTaskThreadInput,
@@ -54,11 +57,13 @@ import { NativeTooltip } from "../ui/native-tooltip";
 import { NoticeCard } from "../ui/notice-card";
 import { NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
+import { Reveal } from "../ui/reveal";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
 import { modelPickerOpen } from "./ConversationComposer";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
+import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
@@ -155,7 +160,36 @@ export function TaskThreadTab(props: { todoId: string }) {
   });
   cleanup(() => draftManager.dispose());
 
+  const askedApproval = computed(
+    () =>
+      helper()
+        ? null
+        : (groupedOar().findLast(
+            (row) => row.approval && !row.approval.answered && !settledQuestions().has(row.approval.requestId),
+          )?.approval ?? null),
+    { equals: (a, b) => a?.requestId === b?.requestId },
+  );
+  const taskQuestion = computed<QuestionSession | null>(() => {
+    const ask = askedApproval();
+    if (!ask) return null;
+    return createQuestionSession(approvalCard(ask, tr("approval.title")), async (answers) => {
+      const option = ask.options.find((one) => one.label === answers[0]?.choices?.[0]);
+      if (option) await answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers);
+    });
+  });
+  const answerTaskQuestion = (session: QuestionSession) => {
+    if (session.submit(untracked(composer.text))) {
+      composer.setText("");
+      void draftManager.clear(scope);
+    }
+  };
+
   const sendDraft = async (mode?: MessageArrival) => {
+    const waiting = untracked(taskQuestion);
+    if (waiting) {
+      answerTaskQuestion(waiting);
+      return;
+    }
     const words = untracked(composer.text);
     if (!words.trim() || untracked(thread).sending) return;
     const sideChat = parseSideChatCommand(words);
@@ -462,6 +496,15 @@ export function TaskThreadTab(props: { todoId: string }) {
                     </View>
                   )}
                 </If>
+                <If when={taskQuestion()}>
+                  {(session) => (
+                    <Reveal open>
+                      <View class="pb-2">
+                        <QuestionPanel session={session()} typing={composer.text().trim().length > 0} live />
+                      </View>
+                    </Reveal>
+                  )}
+                </If>
                 <SharedComposerShell
                   testID="task-thread-composer-bar"
                   inputTestID="task-thread-composer-input"
@@ -469,14 +512,26 @@ export function TaskThreadTab(props: { todoId: string }) {
                   stopTestID="task-thread-stop-btn"
                   micTestID="task-thread-mic-btn"
                   session={composer}
-                  placeholder={voice.active() ? tr("convPane.placeholderListening") : tr("taskThread.placeholder")}
+                  placeholder={
+                    voice.active()
+                      ? tr("convPane.placeholderListening")
+                      : taskQuestion()
+                        ? tr("approval.placeholder")
+                        : tr("taskThread.placeholder")
+                  }
                   voice={voice}
                   canSend={canSend()}
                   busy={thread().sending}
                   running={running()}
+                  hideSend={taskQuestion() !== null}
                   stopLabel={tr("taskThread.stopLabel")}
                   onSend={() => void sendDraft()}
                   onStop={() => void stopTaskThreadRun(props.todoId)}
+                  trailing={
+                    <If when={taskQuestion()}>
+                      {(session) => <QuestionActions session={session()} onAnswer={() => answerTaskQuestion(session())} />}
+                    </If>
+                  }
                   leading={
                     <NativeTooltip text={tr("taskThread.actionsLabel")} testID="tooltip-task-thread-menu">
                       <NativePressButton

@@ -114,6 +114,14 @@
       "name": "导入技能"
     },
     {
+      "id": "install-progress",
+      "name": "电脑页 → 安装进度"
+    },
+    {
+      "id": "limit-reset",
+      "name": "用掉一次额度重置"
+    },
+    {
       "id": "local-mcp",
       "name": "接入本机设备 MCP"
     },
@@ -130,6 +138,10 @@
       "name": "执行电脑"
     },
     {
+      "id": "main-approval",
+      "name": "总管对话里等你同意"
+    },
+    {
       "id": "marked-sentence",
       "name": "荧光笔划出要你定的那句"
     },
@@ -140,6 +152,10 @@
     {
       "id": "mobile-live",
       "name": "手机与模拟器实时画面"
+    },
+    {
+      "id": "model-fast",
+      "name": "Fast 与等级说明"
     },
     {
       "id": "model-picker",
@@ -308,6 +324,10 @@
     {
       "id": "task-account-limit",
       "name": "任务的账号到达上限"
+    },
+    {
+      "id": "task-approval",
+      "name": "任务等你同意"
     },
     {
       "id": "task-computer-offline",

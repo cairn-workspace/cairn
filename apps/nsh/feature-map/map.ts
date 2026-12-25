@@ -9,6 +9,7 @@ export type Step =
   | { link: string };
 
 export type Situation =
+  | "task-asks-approval"
   | "server-unreachable"
   | "another-computer-asks-to-join"
   | "task-computer-offline"
@@ -21,7 +22,8 @@ export type Situation =
   | "desktop-app"
   | "agent-asks-for-a-key"
   | "answer-needs-you" | "agent-asks-for-code"
-  | "agent-asks-for-takeover";
+  | "agent-asks-for-takeover"
+  | "runtime-tells-more";
 
 export interface Feature {
   id: string;
@@ -112,6 +114,21 @@ export const FEATURES: readonly Feature[] = [
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",
     use: "Sources on the left, models on the right (`model-option-<id>`), effort at the foot (`effort-rail`). Applies to this conversation. `model-star-<id>` on a row adds the model to 常用 without choosing it.",
     code: ["src/components/ModelPickerControl.tsx", "src/components/FavoriteStar.tsx"],
+  },
+  {
+    id: "model-fast", title: "Fast 与等级说明", given: "runtime-tells-more", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-fast-toggle", also: ["effort-option-high"],
+    use: "Only for a model whose source reports `serviceTierDetails` and `thinkingDetails`. `model-picker-fast-toggle` switches the faster tier for this conversation; resting on a level says what it is for.",
+    code: ["src/components/ModelPickerControl.tsx", "src/store/app-store/models.ts"],
+  },
+  {
+    id: "task-approval", title: "任务等你同意", given: "runtime-tells-more", enter: [{ press: "worker-row-t-run" }], shows: "id:task-thread-tab-t-run >> question-panel", also: ["question-command", "question-answer"],
+    use: "Rare: agents run with full access, so this only appears for a runtime or command that cannot. The panel above the task's message box shows the command and the runtime's own choices.",
+    code: ["src/components/QuestionPanel.tsx", "src/lib/approval.ts", "src/lib/work-trace.ts", "src/components/TaskThreadTab.tsx"],
+  },
+  {
+    id: "main-approval", title: "总管对话里等你同意", given: "task-asks-approval", after: "coordinator", enter: [], shows: "question-panel", also: ["question-command", "question-answer"],
+    use: "The same panel in the Coordinator's conversation; the heading names the task that asks.",
+    code: ["src/components/QuestionPanel.tsx", "src/lib/pending-question.ts"],
   },
   {
     id: "picture", title: "查看图片", after: "coordinator", enter: [{ press: "message-image-shot-1" }], shows: "media-viewer",
@@ -317,10 +334,20 @@ export const FEATURES: readonly Feature[] = [
     id: "rename-account", title: "重命名账号", after: "settings-models", window: "settings", enter: [{ press: "source-claude" }, { press: "account-menu-acc-claude-2 >> nth=0" }, { choose: "重命名…" }], shows: "account-rename-sheet",
     use: "The name shown for this account everywhere.", code: ["src/components/ModelsSection.tsx"],
   },
+  {
+    id: "limit-reset", title: "用掉一次额度重置", given: "runtime-tells-more", after: "settings-models", window: "settings", enter: [{ press: "source-codex" }], shows: "limit-reset-acc-codex-1", also: ["limit-reset-use-acc-codex-1"],
+    use: "How many limit resets this account has and when the nearest one ends. `limit-reset-use-<id>` asks each time, then spends the one that ends first.",
+    code: ["src/components/LimitResetRow.tsx", "src/components/ModelsSection.tsx"],
+  },
   settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/components/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "machine-page", title: "电脑页", after: "settings-machines", window: "settings", enter: [{ press: "inspect-m1" }], shows: "machine-detail-m1",
     use: "Hardware, agent tools and updates, accounts; remove the computer from its menu.", code: ["src/components/MachinesSection.tsx"],
+  },
+  {
+    id: "install-progress", title: "电脑页 → 安装进度", given: "runtime-tells-more", after: "machine-page", window: "settings", enter: [], shows: "install-progress-codex",
+    use: "While an agent tool installs or updates: the step, how much is done, and the reason when it fails.",
+    code: ["src/components/InstallProgressLine.tsx", "src/components/MachinesSection.tsx"],
   },
   {
     id: "rename-machine-account", title: "电脑页 → 重命名账号", after: "machine-page", window: "settings", enter: [{ press: "label:备用 的操作" }, { choose: "重命名…" }], shows: "machine-account-rename-sheet",

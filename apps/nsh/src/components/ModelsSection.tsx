@@ -60,6 +60,7 @@ import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitc
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
 import { accountDisplayHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { FavoriteStar } from "./FavoriteStar";
+import { LimitResetRow } from "./LimitResetRow";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
 import { AppScroll } from "../ui/app-scroll";
@@ -114,7 +115,7 @@ const sources = computed<Source[]>(() => {
   return sortByProviderOrder(defaultOrdered, (s) => s, savedOrder, configuredProviders);
 });
 
-type Route = { provider: string; modelId: string; level: string | null };
+type Route = { provider: string; modelId: string; level: string | null; tier?: string | null };
 
 function DefaultModel(props: { onAddProvider: () => void }) {
   const pickerOpen = signal(false);
@@ -128,7 +129,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
     const configuredKeys = configuredProviderKeySet(bootstrapData()?.providers?.providers);
     if (isUnconnectedVendorSource(to.provider, configuredKeys, accountDisplayHosts())) return null;
     if (!explicit && isNonRunnableModelSource(to.provider, modelCatalog())) return null;
-    return { provider: to.provider, modelId: to.modelId, level: explicit?.thinkingLevel ?? null };
+    return { provider: to.provider, modelId: to.modelId, level: explicit?.thinkingLevel ?? null, tier: explicit?.serviceTier };
   };
   const route = () => pending() ?? saved();
   const entry = () =>
@@ -145,7 +146,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
     if (pending()) return;
     pending.set(next);
     try {
-      await saveCoordinator(next.provider, next.modelId, next.level, rule()?.updatedAt);
+      await saveCoordinator(next.provider, next.modelId, next.level, rule()?.updatedAt, next.tier);
     } catch (err) {
       const moved = isConflict(err);
       if (moved) await refreshBootstrapQuiet();
@@ -201,6 +202,11 @@ function DefaultModel(props: { onAddProvider: () => void }) {
             onSetupModel={props.onAddProvider}
             onChooseModel={(m) => {
               void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
+            }}
+            selectedTier={route()?.tier}
+            onChooseTier={(tier) => {
+              const to = route();
+              if (to) void save({ ...to, tier });
             }}
             onChooseEffort={(level) => {
               const to = route();
@@ -388,6 +394,7 @@ function AccountRow(props: {
       <Each of={quotas()} key={(q) => q.id}>
         {(q) => <QuotaRow line={q()} barWidth={72} />}
       </Each>
+      <LimitResetRow host={props.host} vendor={props.vendor} account={props.account} name={info().primary} />
     </ReorderableRow>
   );
 }

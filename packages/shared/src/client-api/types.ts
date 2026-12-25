@@ -105,3 +105,16 @@ export function attachmentPath(attachmentId: string, width?: number): string {
   const base = `/api/attachments/${enc(attachmentId, 'attachmentId')}`;
   return width !== undefined ? `${base}?w=${encodeURIComponent(String(width))}` : base;
 }
+
+export function accountLimitResetPath(
+  teamId: string,
+  machineId: string,
+  vendor: string,
+  accountId: string,
+): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/machines/${enc(machineId, 'machineId')}/accounts/${enc(vendor, 'vendor')}/${enc(accountId, 'accountId')}/limit-reset`;
+}
+
+export function oarApprovalPath(sessionId: string, requestId: string): string {
+  return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/approvals/${enc(requestId, 'requestId')}`;
+}

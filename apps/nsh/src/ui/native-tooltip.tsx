@@ -1,4 +1,4 @@
-import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
+import type { Bounds, JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { cleanup, context, effect, signal, Text, View } from "nsh";
 import { isPhone } from "../lib/phone";
 import { KeyCaps } from "./key-cap";
@@ -91,11 +91,12 @@ export function NativeTooltip(props: {
   class?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  onLayout?: (bounds: Bounds) => void;
   children: JSX.Element;
 }) {
   if (isPhone) {
     return (
-      <View class={props.class} style={props.style}>
+      <View onLayout={(e) => props.onLayout?.(e.bounds)} class={props.class} style={props.style}>
         {props.children}
       </View>
     );
@@ -225,6 +226,7 @@ export function NativeTooltip(props: {
           triggerRef = r;
         }}
         focusable={false}
+        onLayout={(e) => props.onLayout?.(e.bounds)}
         onMouseEnter={scheduleShow}
         onMouseLeave={() => hideNow(true)}
         onMouseMove={(e) => {

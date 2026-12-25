@@ -1,3 +1,4 @@
+import { InstallProgressLine } from "./InstallProgressLine";
 import { openCairnDocs } from "../lib/docs-links";
 import { fieldWidth } from "../lib/phone";
 import { t } from "../i18n";
@@ -550,7 +551,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
       <If when={selected()}>
         {(machine) => {
-          const installed = () => (machine().capabilities?.runtimes ?? []).filter((r) => r.installState === "available");
+          const installed = () => (machine().capabilities?.runtimes ?? []).filter((r) => r.installState === "available" || r.progress);
           const updatable = () => installed().filter((r) => canUpdateRuntime(r.runtime));
           const accounts = () =>
             Object.entries(machine().capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
@@ -623,29 +624,39 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
                 <Each of={installed()} key={(r) => r.runtime}>
                   {(r) => {
-                    const busy = () => updatingRuntime() === `${machine().id}:${r().runtime}`;
+                    const installing = () => Boolean(r().progress && !["completed", "failed"].includes(r().progress!.phase));
+                    const busy = () => installing() || updatingRuntime() === `${machine().id}:${r().runtime}`;
                     return (
-                      <View class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
+                      <View testID={`machine-runtime-${r().runtime}`} class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
                         <SourceMark provider={r().runtime} size={15} />
                         <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
                           {providerName(r().runtime)}
                         </Text>
-                        <Text class="text-[11px] text-muted-foreground font-mono" style={TABULAR_STYLE}>{versionNumber(r().version)}</Text>
-                        <Text class="w-14 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
-                          {r().authState === "logged_in"
-                            ? t("machinesSec.signedIn")
-                            : r().authState === "logged_out"
-                              ? t("machinesSec.signedOut")
-                              : r().authState === "unsupported"
-                                ? t("machinesSec.noAuthNeeded")
-                                : t("machinesSec.unknown")}
-                        </Text>
+                        <If
+                          when={r().progress?.phase === "completed" ? null : r().progress}
+                          else={
+                            <>
+                              <Text class="text-[11px] text-muted-foreground font-mono" style={TABULAR_STYLE}>{versionNumber(r().version)}</Text>
+                              <Text class="w-14 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
+                                {r().authState === "logged_in"
+                                  ? t("machinesSec.signedIn")
+                                  : r().authState === "logged_out"
+                                    ? t("machinesSec.signedOut")
+                                    : r().authState === "unsupported"
+                                      ? t("machinesSec.noAuthNeeded")
+                                      : t("machinesSec.unknown")}
+                              </Text>
+                            </>
+                          }
+                        >
+                          {(progress) => <InstallProgressLine runtime={r().runtime} progress={progress()} />}
+                        </If>
                         <If when={canUpdateRuntime(r().runtime)}>
                           <MacButton
                             testID={`machine-update-${r().runtime}`}
                             label={t("machinesSec.update")}
                             busy={busy()}
-                            disabled={!machine().online || updatingAll()}
+                            disabled={!machine().online || updatingAll() || installing()}
                             onPress={() => void runUpdateRuntime(machine().id, r().runtime)}
                           />
                         </If>

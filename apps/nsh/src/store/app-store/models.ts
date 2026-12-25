@@ -9,12 +9,13 @@ import {
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
-import { providerName } from "../../lib/format";
+import { phaseTone, providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
-import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
+import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
+import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
 import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
@@ -175,6 +176,7 @@ export async function saveCoordinator(
   modelId: string,
   thinkingLevel: string | null,
   expectedUpdatedAt?: number,
+  serviceTier: string | null = null,
 ) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
@@ -182,7 +184,7 @@ export async function saveCoordinator(
   const saved = await cairnFetch<NonNullable<CairnBootstrap["routingSettings"]>["rules"][number]>(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/routing-rules/coordinator`,
-    { method: "PATCH", body: { provider, modelId, thinkingLevel, expectedUpdatedAt } },
+    { method: "PATCH", body: { provider, modelId, thinkingLevel, expectedUpdatedAt, ...tierToSend({ provider, modelId, label: "", serviceTier }) } },
   );
   if (host !== hostConfig() || teamId !== bootstrapData()?.teamId) return;
   bootstrapData.update((data) =>
@@ -236,25 +238,7 @@ export function modelCatalog(): ProviderModelGroup[] {
     if (!item.modelId) return;
     if (seen.has(dedupeKey)) {
       const idx = g.models.findIndex((m) => m.provider === item.provider && m.modelId === item.modelId);
-      if (idx >= 0) {
-        const cur = g.models[idx];
-        const mergedThinking =
-          cur.thinkingLevels && cur.thinkingLevels.length > 0
-            ? cur.thinkingLevels
-            : item.thinkingLevels;
-        const mergedDefault = cur.thinkingDefault ?? item.thinkingDefault;
-        const supportsFastMode = cur.supportsFastMode || item.supportsFastMode;
-        const merged = { thinkingLevels: mergedThinking, thinkingDefault: mergedDefault, supportsFastMode };
-        if (cur.runnable === false && item.runnable === true && fromSource) {
-          g.models[idx] = { ...item, ...merged };
-        } else if (
-          mergedThinking !== cur.thinkingLevels ||
-          mergedDefault !== cur.thinkingDefault ||
-          supportsFastMode !== cur.supportsFastMode
-        ) {
-          g.models[idx] = { ...cur, ...merged };
-        }
-      }
+      if (idx >= 0) g.models[idx] = mergeCatalogItem(g.models[idx], item, fromSource);
       return;
     }
     seen.add(dedupeKey);
@@ -298,6 +282,8 @@ export function modelCatalog(): ProviderModelGroup[] {
           thinkingLevels: m.thinkingUnsettable ? [] : m.thinkingLevels,
           thinkingDefault: m.thinkingDefault,
           supportsFastMode: m.supportsFastMode,
+          thinkingDetails: m.thinkingDetails,
+          serviceTierDetails: m.serviceTierDetails,
           runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
           source: src.hostname,
         },
@@ -405,7 +391,7 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
     .find((m) => m.provider === provider && m.modelId === modelId);
   const label = known?.label ?? (ref ? null : (top?.label ?? top?.name)) ?? catalogLabel(provider, modelId);
   const thinkingLevel = (ref ? thread?.choice?.thinkingLevel : top?.thinkingLevel) ?? null;
-  return { provider, modelId, label, thinkingLevel };
+  return { provider, modelId, label, thinkingLevel, serviceTier: thread?.choice?.serviceTier ?? null };
 }
 
 export const coordinatorModelChoice = computed(() => {
@@ -529,7 +515,7 @@ function rememberChoice(v: ActiveView, model: ModelChoiceView) {
   if (v.kind === "coordinator") {
     const data = bootstrapData();
     if (!data?.coordinatorChief?.chief) return;
-    const { provider, modelId, thinkingLevel } = model;
+    const { provider, modelId, thinkingLevel, serviceTier } = model;
     const chief = data.coordinatorChief.chief;
     bootstrapData.set({
       ...data,
@@ -537,7 +523,7 @@ function rememberChoice(v: ActiveView, model: ModelChoiceView) {
         ...data.coordinatorChief,
         chief: {
           ...chief,
-          conversationModel: { ...chief.conversationModel, choice: { provider, modelId, thinkingLevel }, next: { provider, modelId } },
+          conversationModel: { ...chief.conversationModel, choice: { provider, modelId, thinkingLevel, serviceTier }, next: { provider, modelId } },
         },
       },
     });
@@ -547,16 +533,23 @@ function rememberChoice(v: ActiveView, model: ModelChoiceView) {
   viewFacts.update((all) => ({ ...all, [key]: { model, context: all[key]?.context ?? null } }));
 }
 
+export const fastTierOf = (sel: { provider?: string | null; modelId?: string | null } | null): OptionDetail | null =>
+  fastTierInCatalog(modelCatalog(), sel);
+
+export const tierToSend = (choice: ModelChoiceView): { serviceTier?: string | null } =>
+  tierPayloadForCatalog(modelCatalog(), choice);
+
 export async function chooseConversationModel(
   provider: string,
   modelId: string,
   label: string,
   thinkingLevel?: string | null,
+  serviceTier: string | null = null,
 ) {
   const level = thinkingLevel ?? null;
   const previous = selectedModelChoice();
   const modelChanged = !previous || previous.provider !== provider || previous.modelId !== modelId;
-  const chosen = { provider, modelId, label, thinkingLevel: level };
+  const chosen = { provider, modelId, label, thinkingLevel: level, serviceTier };
   showModelChoice(chosen);
 
   const host = hostConfig();
@@ -569,15 +562,18 @@ export async function chooseConversationModel(
     if (v.kind === "worker") {
       const sid = currentTodo()?.oarSessionId;
       if (sid) {
-        await setOarModel(host, sid, { provider, modelId, thinkingLevel: level });
+        const { applied } = (await setOarModel(host, sid, { provider, modelId, thinkingLevel: level, ...tierToSend(chosen) })) ?? {};
         rememberChoice(v, chosen);
         if (modelChanged) markModelSwitch(provider, modelId, label);
+        if (phaseTone(currentTodo()?.phase) === "running" && applied) {
+          showToast(t(applied === "now" ? "task.model.now" : "task.model.nextTurn", { name: label }));
+        }
         return;
       }
     }
     const threadId = currentConversationId();
     if (threadId && v.kind !== "worker") {
-      await setThreadModel(host, teamId, threadId, { provider, modelId, thinkingLevel: level });
+      await setThreadModel(host, teamId, threadId, { provider, modelId, thinkingLevel: level, ...tierToSend(chosen) });
       rememberChoice(v, chosen);
       if (modelChanged) markModelSwitch(provider, modelId, label);
       return;
@@ -592,5 +588,10 @@ export async function chooseThinkingLevel(level: string | null) {
   const sel = selectedModelChoice();
   selectedThinkingLevel.set(level);
   if (!sel) return;
-  await chooseConversationModel(sel.provider, sel.modelId, sel.label, level);
+  await chooseConversationModel(sel.provider, sel.modelId, sel.label, level, sel.serviceTier ?? null);
+}
+
+export async function chooseServiceTier(tier: string | null) {
+  const sel = selectedModelChoice();
+  if (sel) await chooseConversationModel(sel.provider, sel.modelId, sel.label, sel.thinkingLevel, tier);
 }

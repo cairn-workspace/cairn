@@ -21,6 +21,7 @@ import {
   appZoom,
   bootstrapData,
   chooseConversationModel,
+  chooseServiceTier,
   chooseThinkingLevel,
   coordinatorDraft,
   currentModelMeta,
@@ -148,6 +149,10 @@ export function ModelPickerPopover() {
       }}
       onChooseEffort={(lv) => {
         void chooseThinkingLevel(lv);
+      }}
+      selectedTier={selectedModelChoice()?.serviceTier}
+      onChooseTier={(tier) => {
+        void chooseServiceTier(tier);
       }}
     />
   );

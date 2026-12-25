@@ -6,7 +6,7 @@ import { resolveLocalMachineId } from "../../lib/local-machine-id";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
-import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
+import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 import { updateTaskThreadSession } from "./task-threads";
@@ -98,6 +98,17 @@ export async function dropMachineAccount(hostId: string, vendor: string, account
   await withHost(t("storeMachines.removeAccountFailed"), async (host, teamId) => {
     await deleteHostAccount(host, teamId, hostId, vendor, accountId);
     showToast(joinToast(t("storeMachines.removedPrefix"), label));
+    await refreshAccounts(hostId);
+  });
+}
+
+export async function useLimitReset(hostId: string, vendor: string, accountId: string, resetId?: string): Promise<boolean> {
+  return withHost(t("limitReset.failed"), async (host, teamId) => {
+    await redeemLimitReset(host, teamId, hostId, vendor, accountId, {
+      idempotencyKey: crypto.randomUUID(),
+      ...(resetId ? { resetId } : {}),
+    });
+    showToast(t("limitReset.done"));
     await refreshAccounts(hostId);
   });
 }

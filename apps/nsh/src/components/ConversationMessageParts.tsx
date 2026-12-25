@@ -17,6 +17,8 @@ import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
+import { approvalCard } from "../lib/approval";
+import { settledCard } from "../lib/pending-question";
 import {
   activeTodos,
   type ModelSwitchMark,
@@ -24,6 +26,7 @@ import {
   quotedSnippet,
   retryingTurn,
   retryLastTurn,
+  settledQuestions,
 } from "../store/app-store";
 import { openTask } from "../ui/task-menu";
 import { MessageActions } from "../ui/copy-button";
@@ -37,6 +40,7 @@ import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_M
 import { DiagramBlock, drawingOf, LivePage, WidgetBlock } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
@@ -212,7 +216,17 @@ export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: Readonl
         </EventDivider>
       </If>
 
-      <If when={it().kind === "question" || it().kind === "approval"}>
+      <If when={it().approval}>
+        {(ask) => (
+          <QuestionInConversation
+            card={settledCard(approvalCard(ask(), t("approval.title")), settledQuestions().get(ask().requestId))}
+            session={null}
+            typing={false}
+          />
+        )}
+      </If>
+
+      <If when={(it().kind === "question" || it().kind === "approval") && !it().approval}>
         <NoticeCard
           tone="waiting"
           title={it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}
