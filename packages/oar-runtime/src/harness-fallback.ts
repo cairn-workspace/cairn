@@ -37,6 +37,7 @@ export type HarnessControlMode =
   | 'native'
   | 'cold_reopen'
   | 'queued_turn'
+  | 'isolated_read_only'
   | 'credential_free_bridge'
   | 'handoff'
   | 'inline_first_turn'
@@ -91,8 +92,8 @@ export function planHarnessDegradations(input: HarnessDegradationInput): Harness
       ? { control: 'side_question', mode: 'native', reason: 'native side question' }
       : {
           control: 'side_question',
-          mode: 'queued_turn',
-          reason: 'no native side question; asked as a queued turn',
+          mode: 'isolated_read_only',
+          reason: 'no native side question; answered via cache-safe isolated read-only call',
         };
   const mcpRefusal =
     refused.mcpServers ??
@@ -147,6 +148,19 @@ export function declaredSessionCapabilities(
     runtime as Parameters<typeof installedSessionCapabilities>[0],
     installation,
   );
+}
+
+export function supportsNativeSideQuestion(
+  runtime: Partial<
+    Pick<
+      Runtime,
+      'id' | 'sideQuestion' | 'refusedSessionOptions' | 'manualCompaction' | 'sessionCapabilities'
+    >
+  >,
+  installation: AvailableInstallation,
+): boolean {
+  if (typeof runtime.sideQuestion !== 'function') return false;
+  return declaredSessionCapabilities(runtime, installation).sideQuestion === true;
 }
 
 const CONTEXT_OVERFLOW_RE =

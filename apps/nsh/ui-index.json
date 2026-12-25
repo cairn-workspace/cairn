@@ -494,6 +494,10 @@
     "src/ui/reply-chips.tsx": [
       "ReplyChips"
     ],
+    "src/ui/reply-markdown-styles.ts": [
+      "REPLY_BLOCK_BORDER_WIDTH",
+      "REPLY_BLOCK_RADIUS"
+    ],
     "src/ui/reveal.tsx": [
       "Arriving",
       "REVEAL_MS",

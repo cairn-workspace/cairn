@@ -4,6 +4,7 @@ import { createArtifactNoteRoutes } from './artifact-notes.js';
 import { registerArtifactRoutes } from './artifacts.js';
 import { createBootstrapRoutes } from './bootstrap.js';
 import { createBrowserRoutes } from './browser.js';
+import { createBtwAndRecapRoutes } from './btw-and-recap.js';
 import { createConversationRoutes } from './conversations.js';
 import { createChiefRoutes } from './coordinator.js';
 import { createCoreRoutes } from './core.js';
@@ -32,6 +33,7 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createBrowserRoutes(ctx))
     .route('/', createProjectRoutes(ctx))
     .route('/', createTodoRoutes(ctx))
+    .route('/', createBtwAndRecapRoutes(ctx))
     .route('/', createConversationRoutes(ctx))
     .route('/', createMessageFileRoutes(ctx))
     .route('/', createUploadRoutes(ctx))
