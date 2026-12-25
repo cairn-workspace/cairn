@@ -85,16 +85,20 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       {
         caseId: 'a',
         dimension: 'knowledge-update',
+        split: 'dev',
         passed: true,
         recallAtK: 1,
+        retrievalPassed: true,
         answerPassed: true,
         reasons: [],
       },
       {
         caseId: 'b',
         dimension: 'abstention',
+        split: 'dev',
         passed: false,
         recallAtK: 1,
+        retrievalPassed: true,
         answerPassed: false,
         reasons: ['missing_expected_fact'],
       },
@@ -111,7 +115,11 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       {
         id: 'cjk-smoke',
         dimension: 'single-session-extraction',
+        split: 'dev',
         sourceBenchmark: 'cairn',
+        distractorCount: 0,
+        crossLingual: false,
+        mustNotClaimActive: [],
         entries: [
           {
             id: 'old-cn',

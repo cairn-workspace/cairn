@@ -67,7 +67,7 @@ export function expandCaseEntriesWithDistractors(testCase: MemoryEvalCase): Memo
     }
     existingIds.add(candidateId);
     const templateIdx = (seed + i * 7) % DISTRACTOR_TEMPLATES.length;
-    const baseText = DISTRACTOR_TEMPLATES[templateIdx] ?? DISTRACTOR_TEMPLATES[0];
+    const baseText = DISTRACTOR_TEMPLATES[templateIdx] ?? DISTRACTOR_TEMPLATES[0] ?? '';
     const cycle = Math.floor(i / DISTRACTOR_TEMPLATES.length);
     const text = cycle === 0 ? baseText : `${baseText} (cycle ${cycle + 1}, batch #${i + 1})`;
     const tsMs = startMs + i * 6 * 3_600_000;
