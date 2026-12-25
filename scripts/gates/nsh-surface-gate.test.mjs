@@ -46,10 +46,7 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
     /const GLASS: ViewStyle = isMac\s*\? \{ glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS/,
   );
   assert.match(shell, /<FloatingSurface[\s\S]*?preset="composer"/);
-  const dock = pane.slice(
-    pane.indexOf('followDock('),
-    pane.indexOf('testID="composer-bar"'),
-  );
+  const dock = pane.slice(pane.indexOf('followDock('), pane.indexOf('testID="composer-bar"'));
   assert.ok(dock.length > 0);
   assert.match(dock, /<SharedComposerShell\b/);
   assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
