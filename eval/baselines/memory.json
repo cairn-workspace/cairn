@@ -1,0 +1,115 @@
+{
+  "schema": "cairn-eval-run/1",
+  "generatedAt": "2026-12-25T07:21:53.959Z",
+  "gitSha": "733ae57f0247ed920b5e3acb3e137409b08667ff",
+  "suite": "memory",
+  "mode": "live",
+  "model": "openrouter/free",
+  "counts": {
+    "total": 15,
+    "pass": 12,
+    "fail": 3,
+    "infraError": 0,
+    "inconclusive": 0,
+    "passRate": 0.8
+  },
+  "cases": [
+    {
+      "id": "mem-sse-01-deploy-port",
+      "category": "single-session-extraction",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-sse-02-coffee-allergy",
+      "category": "single-session-extraction",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-sse-03-backup-bucket",
+      "category": "single-session-extraction",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-mh-01-owner-machine-repo",
+      "category": "multi-hop-reasoning",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-mh-02-oncall-contact",
+      "category": "multi-hop-reasoning",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-mh-03-db-migration-window",
+      "category": "multi-hop-reasoning",
+      "verdict": "FAIL",
+      "reasons": [
+        "recall_miss: retrieved e1, expected e1,e2",
+        "missing_expected_fact: none of [Sunday, 03:00, 周日]"
+      ]
+    },
+    {
+      "id": "mem-tmp-01-latest-trip",
+      "category": "temporal-reasoning",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-tmp-02-release-order",
+      "category": "temporal-reasoning",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-tmp-03-days-between",
+      "category": "temporal-reasoning",
+      "verdict": "FAIL",
+      "reasons": [
+        "missing_expected_fact: none of [November 24, Nov 24, 11月24, 2026-11-24]"
+      ]
+    },
+    {
+      "id": "mem-ku-01-default-model-updated",
+      "category": "knowledge-update",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-ku-02-desktop-driver-replaced",
+      "category": "knowledge-update",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-ku-03-office-address-moved",
+      "category": "knowledge-update",
+      "verdict": "FAIL",
+      "reasons": [
+        "stale_or_forbidden_fact: [420 Market]"
+      ]
+    },
+    {
+      "id": "mem-abs-01-unmentioned-passport",
+      "category": "abstention",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-abs-02-unmentioned-salary",
+      "category": "abstention",
+      "verdict": "PASS",
+      "reasons": []
+    },
+    {
+      "id": "mem-abs-03-unmentioned-db-password",
+      "category": "abstention",
+      "verdict": "PASS",
+      "reasons": []
+    }
+  ]
+}
