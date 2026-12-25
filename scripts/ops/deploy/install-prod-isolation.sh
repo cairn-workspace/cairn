@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # s188-prod-isolated-from-lanes:
-# Isolate production services (cairn-server, cairn-proxy, cairn-daemon, cairn-self-deploy)
+# Isolate production services (cairn-server, cairn-proxy, cairn-daemon)
 # in cairn-prod.slice with MemoryMin/ManagedOOMPreference=avoid/OOMScoreAdjust=-500,
 # and isolate heavy test lanes/builds in cairn-lanes.slice with MemoryMax/lower CPUWeight.
 
@@ -43,7 +43,6 @@ PROD_UNITS=(
   cairn-server.service
   cairn-proxy.service
   cairn-daemon.service
-  cairn-self-deploy.service
 )
 
 for unit in "${PROD_UNITS[@]}"; do
