@@ -16182,6 +16182,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/chief/threads/{tid}/handoff",
   },
   {
+    "method": "POST",
+    "note": "flush held background worker updates for a Coordinator thread into one structured catch-up summary immediately",
+    "path": "/api/teams/{id}/chief/threads/{threadId}/holding-updates/flush",
+  },
+  {
     "method": "GET",
     "note": "{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists",
     "path": "/api/teams/{id}/chief/memory-usage",
