@@ -1,3 +1,4 @@
+import { AdvancedSection } from "./AdvancedSection";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { isPhone } from "../lib/phone";
 import {
@@ -126,11 +127,12 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import {
+  ADVANCED_NAV_ITEM,
   ADVANCED_NAV_ITEMS,
   ALL_SETTINGS_NAV_ITEMS,
   PRIMARY_NAV_ITEMS,
   filterSettingsNavItems,
-  shouldShowAdvancedSettings,
+  isAdvancedSettingsSection,
   type SettingsNavItem,
 } from "../lib/settings-nav";
 import { loadDataForSection } from "../store/settings-section-data";
@@ -1286,9 +1288,12 @@ export function PageActions(props: { section: SettingsSectionId }) {
   );
 }
 
-export function SettingsSectionBody(props: { section: SettingsSectionId; onManageAccounts: () => void }) {
+export function SettingsSectionBody(props: { section: SettingsSectionId; onManageAccounts: () => void; onOpen?: (id: SettingsSectionId) => void }) {
   return (
     <>
+      <If when={props.section === "advanced"}>
+        <AdvancedSection onOpen={(id) => props.onOpen?.(id)} />
+      </If>
       <If when={props.section === "general"}>
         <GeneralSection />
       </If>
@@ -1347,18 +1352,16 @@ export function SettingsWindow() {
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
   const currentTitle = () => ALL_SETTINGS_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? t("settings.fallbackTitle");
   const sidebarSearch = signal("");
-  const advancedExpanded = signal(false);
-  const primaryNavItems = () => filterSettingsNavItems(PRIMARY_NAV_ITEMS, sidebarSearch());
-  const advancedNavItems = () =>
-    filterSettingsNavItems(ADVANCED_NAV_ITEMS, sidebarSearch(), t("settings.group.advanced"));
-  const showAdvancedItems = () =>
-    shouldShowAdvancedSettings({
-      expanded: advancedExpanded(),
-      activeSection: activeId(),
-      query: sidebarSearch(),
-    });
+  const searching = () => sidebarSearch().trim().length > 0;
+  const navItems = () =>
+    searching()
+      ? [
+          ...filterSettingsNavItems(PRIMARY_NAV_ITEMS, sidebarSearch()),
+          ...filterSettingsNavItems(ADVANCED_NAV_ITEMS, sidebarSearch(), t("settings.group.advanced")),
+        ]
+      : [...PRIMARY_NAV_ITEMS, ADVANCED_NAV_ITEM];
   const renderNavItem = (sec: () => SettingsNavItem) => {
-    const active = () => activeId() === sec().id;
+    const active = () => activeId() === sec().id || (sec().id === "advanced" && !searching() && isAdvancedSettingsSection(activeId()));
     return (
       <Button
         testID={`settings-nav-${sec().id}`}
@@ -1366,7 +1369,7 @@ export function SettingsWindow() {
         onPress={() => navigateTo(sec().id)}
         style={{ borderCurve: "continuous" }}
         class={`h-8 flex-row items-center gap-2.5 rounded-[9px] px-2 ${
-          active() ? FILL.selected : "hover:bg-foreground/[0.055]"
+          active() ? FILL.selected : FILL.idle
         }`}
       >
         <SettingsIconBadge icon={sec().icon} size={22} />
@@ -1451,36 +1454,11 @@ export function SettingsWindow() {
                 onChange={(v) => sidebarSearch.set(v)}
               />
 
-              <If when={primaryNavItems().length > 0}>
-                <View class="gap-0.5">
-                  <Each of={primaryNavItems()} key={(s) => s.id}>
-                    {(sec) => renderNavItem(sec)}
-                  </Each>
-                </View>
-              </If>
-
-              <If when={advancedNavItems().length > 0}>
-                <View class="gap-0.5">
-                  <Button
-                    testID="settings-nav-advanced-toggle"
-                    onPress={() => advancedExpanded.set(!showAdvancedItems())}
-                    style={{ borderCurve: "continuous" }}
-                    class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 hover:bg-foreground/[0.055]"
-                  >
-                    <FoldChevron open={showAdvancedItems()} size={12} />
-                    <Text class="text-[11px] font-medium text-muted-foreground">
-                      {t("settings.group.advanced")}
-                    </Text>
-                  </Button>
-                  <If when={showAdvancedItems()}>
-                    <View class="gap-0.5">
-                      <Each of={advancedNavItems()} key={(s) => s.id}>
-                        {(sec) => renderNavItem(sec)}
-                      </Each>
-                    </View>
-                  </If>
-                </View>
-              </If>
+              <View class="gap-0.5">
+                <Each of={navItems()} key={(s) => s.id}>
+                  {(sec) => renderNavItem(sec)}
+                </Each>
+              </View>
             </TopBarScroll>
           </View>
 
@@ -1493,9 +1471,21 @@ export function SettingsWindow() {
                   onBack={goBack}
                   onForward={goForward}
                 />
-                <Text class="min-w-0 flex-1 text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                  {currentTitle()}
-                </Text>
+                <View class="min-w-0 flex-1 flex-row items-center gap-1">
+                  <If when={isAdvancedSettingsSection(activeId())}>
+                    <Button
+                      testID="settings-title-advanced"
+                      onPress={() => navigateTo("advanced")}
+                      class={`-ml-1.5 h-7 shrink-0 justify-center rounded-[8px] px-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+                    >
+                      <Text class="text-[15px] font-medium text-muted-foreground">{t("settings.group.advanced")}</Text>
+                    </Button>
+                    <Icon name="chevron-right" size={12} tone="muted" />
+                  </If>
+                  <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    {currentTitle()}
+                  </Text>
+                </View>
                 <View class="flex-row items-center" onLayout={(e) => actionsWidth.set(e.bounds.size.width)}>
                 <Each of={[activeId()]} key={(id) => id}>
                   {(id) => <PageActions section={id()} />}
@@ -1511,7 +1501,7 @@ export function SettingsWindow() {
               }}
               contentClass="px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full"
             >
-              <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} />
+              <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
             </TopBarScroll>
           </View>
         </View>

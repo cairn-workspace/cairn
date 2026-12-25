@@ -159,7 +159,7 @@ test("remote settings explains server vs devices and switches all 4 paths with t
     "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
     "GET *api/remote/devices": { status: 200, body: [] },
   });
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
   await app.press("settings-nav-remote");
   await app.waitFor("pairing-new");
   await app.waitFor("remote-access-subtitle");
@@ -291,7 +291,7 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
     },
     { colorScheme: "dark" },
   );
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
   await app.press("settings-nav-remote");
   await app.waitFor("pairing-new");
   await app.press("pairing-new");
@@ -310,22 +310,24 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
   await app.screenshot(`${shotDir}/remote-access-nat-vps-dark.png`).catch(() => undefined);
 });
 
-test("settings sidebar folds 8 lower-frequency pages under Advanced toggle", async () => {
+test("Advanced is one sidebar item whose page lists the lower-frequency pages", async () => {
   const app = await openSettingsApp();
-  for (const id of ["general", "projects", "models", "machines", "apps", "skills", "usage"]) {
+  const inside = ["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"];
+  for (const id of ["general", "projects", "models", "machines", "apps", "skills", "usage", "advanced"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(true);
   }
-  expect(app.shows("settings-nav-advanced-toggle")).toBe(true);
-  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]) {
-    expect(app.shows(`settings-nav-${id}`)).toBe(false);
-  }
-  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
-  await app.screenshot(`${shotDir}/settings-advanced-collapsed.png`).catch(() => undefined);
-  await app.press("settings-nav-advanced-toggle");
-  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]) {
-    expect(app.shows(`settings-nav-${id}`)).toBe(true);
-  }
-  await app.screenshot(`${shotDir}/settings-advanced-expanded.png`).catch(() => undefined);
-  await app.press("settings-nav-advanced-toggle");
-  expect(app.shows("settings-nav-git")).toBe(false);
+  for (const id of inside) expect(app.shows(`settings-nav-${id}`)).toBe(false);
+  await app.press("settings-nav-advanced");
+  for (const id of inside) expect(app.shows(`settings-nav-${id}`)).toBe(true);
+  await app.press("settings-nav-git");
+  expect(app.shows("settings-nav-secrets")).toBe(false);
+  expect(app.shows("settings-title-advanced")).toBe(true);
+  await app.press("settings-history-back");
+  expect(app.shows("settings-nav-git")).toBe(true);
+  await app.press("settings-nav-git");
+  await app.press("settings-title-advanced");
+  expect(app.shows("settings-nav-git")).toBe(true);
+  await app.type("settings-global-search", "git");
+  expect(app.shows("settings-nav-git")).toBe(true);
+  expect(app.shows("settings-nav-general")).toBe(false);
 });

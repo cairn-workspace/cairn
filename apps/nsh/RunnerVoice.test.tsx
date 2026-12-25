@@ -110,8 +110,8 @@ test("models are downloaded and removed from settings, and learned words go with
   expect(JSON.parse(session)).toEqual({ machineId: "m1", model: "qwen3-asr-0.6b", vocabulary: [] });
   await app.press("id:voice-fallback-cancel");
   await app.keyboard.press("cmd+,");
-  await app.waitFor("id:settings-nav-advanced-toggle");
-  await app.press("id:settings-nav-advanced-toggle");
+  await app.waitFor("id:settings-nav-advanced");
+  await app.press("id:settings-nav-advanced");
   await app.waitFor("id:settings-nav-voice");
   await app.press("id:settings-nav-voice");
   await app.waitFor("id:voice-settings-section");

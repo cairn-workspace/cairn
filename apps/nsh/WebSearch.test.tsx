@@ -44,7 +44,7 @@ async function start(network: Network) {
   await app.waitFor("new-project-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
   await app.press("settings-nav-web-search");
   return app;
 }
@@ -230,7 +230,6 @@ test("closing settings closes the key sheet for good", async () => {
   await app.waitUntil(() => !app.shows("settings-window"));
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
-  await app.press("settings-nav-web-search");
   await app.waitFor("web-search-routing");
   expect(app.shows("web-search-key-input")).toBe(false);
 });

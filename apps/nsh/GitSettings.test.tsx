@@ -172,7 +172,7 @@ async function openGitSettings(app: Awaited<ReturnType<typeof start>>) {
   await app.waitFor("new-project-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
   await app.press("settings-nav-git");
   await app.waitFor("git-autofix-summary");
 }

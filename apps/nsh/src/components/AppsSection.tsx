@@ -1,3 +1,4 @@
+import { ClippedText } from "../ui/clipped-text";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { fieldWidth } from "../lib/phone";
 import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
@@ -78,12 +79,8 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
     >
       <AppBrandTile slug={props.app.id} name={props.app.name} logoUrl={props.app.logoUrl} size={26} />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {props.app.name}
-        </Text>
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {props.app.description || props.app.categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
-        </Text>
+        <ClippedText class="text-[13px] font-medium text-foreground" text={props.app.name} />
+        <ClippedText class="text-[12px] text-muted-foreground" text={props.app.description || props.app.categories.map((c) => CATEGORY_LABELS[c]).join(" · ")} />
       </View>
       <View
         class={busy() ? "" : "opacity-0 group-hover:opacity-100"}
@@ -144,9 +141,7 @@ function ConnectedRow(props: { app: ConnectedApp }) {
     >
       <AppBrandTile slug={props.app.slug} name={props.app.title} size={26} />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {props.app.title}
-        </Text>
+        <ClippedText class="text-[13px] font-medium text-foreground" text={props.app.title} />
         <Text class={`text-[12px] ${needsLogin() || props.app.status === "error" ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
           {state()}
         </Text>

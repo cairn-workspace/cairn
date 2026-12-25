@@ -8,6 +8,14 @@ export type SettingsNavItem = {
   icon: BadgeGlyph;
 };
 
+export type AdvancedNavItem = SettingsNavItem & { detail: string };
+
+export const ADVANCED_NAV_ITEM: SettingsNavItem = {
+  id: "advanced",
+  get label() { return t("settings.group.advanced"); },
+  icon: "sliders",
+};
+
 export const PRIMARY_NAV_ITEMS: readonly SettingsNavItem[] = [
   { id: "general", get label() { return t("settings.nav.general"); }, icon: "settings" },
   { id: "projects", get label() { return t("settings.nav.projects"); }, icon: "folder" },
@@ -18,19 +26,20 @@ export const PRIMARY_NAV_ITEMS: readonly SettingsNavItem[] = [
   { id: "usage", get label() { return t("settings.nav.usage"); }, icon: "bar-chart" },
 ];
 
-export const ADVANCED_NAV_ITEMS: readonly SettingsNavItem[] = [
-  { id: "web-search", get label() { return t("settings.nav.webSearch"); }, icon: "search" },
-  { id: "im", get label() { return t("settings.nav.im"); }, icon: "message" },
-  { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe" },
-  { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key" },
-  { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone" },
-  { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock" },
-  { id: "tracing", get label() { return t("settings.nav.tracing"); }, icon: "route" },
-  { id: "git", label: "Git", icon: "git-branch" },
+export const ADVANCED_NAV_ITEMS: readonly AdvancedNavItem[] = [
+  { id: "web-search", get label() { return t("settings.nav.webSearch"); }, icon: "search", get detail() { return t("settings.detail.webSearch"); } },
+  { id: "im", get label() { return t("settings.nav.im"); }, icon: "message", get detail() { return t("settings.detail.im"); } },
+  { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe", get detail() { return t("settings.detail.remote"); } },
+  { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key", get detail() { return t("settings.detail.secrets"); } },
+  { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone", get detail() { return t("settings.detail.voice"); } },
+  { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock", get detail() { return t("settings.detail.automations"); } },
+  { id: "tracing", get label() { return t("settings.nav.tracing"); }, icon: "route", get detail() { return t("settings.detail.tracing"); } },
+  { id: "git", label: "Git", icon: "git-branch", get detail() { return t("settings.detail.git"); } },
 ];
 
 export const ALL_SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
   ...PRIMARY_NAV_ITEMS,
+  ADVANCED_NAV_ITEM,
   ...ADVANCED_NAV_ITEMS,
 ];
 
@@ -40,14 +49,6 @@ const ADVANCED_SECTION_SET: ReadonlySet<SettingsSectionId> = new Set(
 
 export function isAdvancedSettingsSection(id: SettingsSectionId): boolean {
   return ADVANCED_SECTION_SET.has(id);
-}
-
-export function shouldShowAdvancedSettings(args: {
-  expanded: boolean;
-  activeSection: SettingsSectionId;
-  query: string;
-}): boolean {
-  return args.expanded || args.query.trim().length > 0 || isAdvancedSettingsSection(args.activeSection);
 }
 
 function keywordsBySection(): Partial<Record<SettingsSectionId, string>> {

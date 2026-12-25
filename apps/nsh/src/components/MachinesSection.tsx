@@ -56,6 +56,7 @@ import {
   updateAllMachineRuntimes,
   updateMachineRuntime,
 } from "../store/app-store";
+import { ClippedText } from "../ui/clipped-text";
 import { CopyButton } from "../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../ui/cua-permissions-card";
 import { Icon, MachineMark, Mark, SourceMark } from "../ui/icons";
@@ -408,9 +409,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <MachineMark machine={m()} size={30} />
                     <View class="flex-1 min-w-0 gap-0.5">
                       <View class="flex-row items-center gap-2">
-                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                          {deviceName(m())}
-                        </Text>
+                        <ClippedText class="text-[13px] font-medium text-foreground" text={deviceName(m())} />
                         <If when={m().acceptsAutoDispatch === false}>
                           <Text class="text-[11px] text-status-waiting">{t("machinesSec.pausedDispatch")}</Text>
                         </If>
@@ -496,16 +495,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <LocalMcpIcon id={preset().id} size={32} />
                     <View class="flex-1 min-w-0 gap-0.5">
                       <View class="flex-row items-center gap-2">
-                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                          {preset().name}
-                        </Text>
-                        <Text class="shrink font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {cmdPreview()}
-                        </Text>
+                        <ClippedText class="text-[13px] font-medium text-foreground" text={preset().name} />
+                        <ClippedText class="font-mono text-[11px] text-muted-foreground" text={cmdPreview()} />
                       </View>
-                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {preset().description}
-                      </Text>
+                      <ClippedText class="text-[12px] text-muted-foreground" text={preset().description} />
                     </View>
                     <If
                       when={connected()}
@@ -569,9 +562,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <MachineMark machine={machine()} size={36} />
                   <View class="flex-1 min-w-0 gap-0.5">
                     <View class="flex-row items-center gap-2">
-                      <Text class="text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                        {deviceName(machine())}
-                      </Text>
+                      <ClippedText class="text-[15px] font-semibold text-foreground" text={deviceName(machine())} />
                       <StatusDot
                         tone={machine().online ? "running" : machine().starting ? "waiting" : "neutral"}
                         size={7}
@@ -629,9 +620,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     return (
                       <View testID={`machine-runtime-${r().runtime}`} class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
                         <SourceMark provider={r().runtime} size={15} />
-                        <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                          {providerName(r().runtime)}
-                        </Text>
+                        <ClippedText class="text-[13px] text-foreground" boxClass="flex-1" text={providerName(r().runtime)} />
                         <If
                           when={r().progress?.phase === "completed" ? null : r().progress}
                           else={
@@ -683,14 +672,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         <View class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
                           <SourceMark provider={a().vendor} size={15} />
                           <View class="flex-1 min-w-0 flex-row items-center gap-1.5">
-                            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                              {info().primary}
-                            </Text>
+                            <ClippedText class="text-[13px] text-foreground" text={info().primary} />
                             <If when={info().secondary}>
                               {(sec) => (
-                                <Text class="shrink text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                                  {sec()}
-                                </Text>
+                                <ClippedText class="text-[12px] text-muted-foreground" text={sec()} />
                               )}
                             </If>
                             <If when={a().account.plan}>
@@ -885,12 +870,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       <View class="flex-row items-center gap-2.5 px-3.5 py-2 border-b-[0.5px] border-hairline/60 last:border-b-0">
                         <Icon name="laptop" size={16} tone="muted" />
                         <View class="flex-1 min-w-0">
-                          <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                            {h().hostName}
-                          </Text>
-                          <Text class="text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
-                            {h().url}
-                          </Text>
+                          <ClippedText class="text-[13px] font-medium text-foreground" text={h().hostName} />
+                          <ClippedText class="text-[11px] font-mono text-muted-foreground" text={h().url} />
                         </View>
                         <CopyButton
                           testID={`copy-lan-${h().instanceId}`}
@@ -947,12 +928,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     >
                       <Icon name={p().os === "linux" ? "server" : "laptop"} size={16} tone="muted" />
                       <View class="flex-1 min-w-0 gap-0.5">
-                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                          {p().name}
-                        </Text>
-                        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {`${p().os} · ${badge()}`}
-                        </Text>
+                        <ClippedText class="text-[13px] font-medium text-foreground" text={p().name} />
+                        <ClippedText class="text-[12px] text-muted-foreground" text={`${p().os} · ${badge()}`} />
                       </View>
                       <If when={canAdd()}>
                         <MacButton

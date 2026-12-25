@@ -5,6 +5,7 @@ import { isBootstrapPending } from "../lib/async-list-state";
 import { presentRepoKind, projectRepoTarget } from "../lib/git-settings";
 import { activeProjects, bootstrapData, connectionState, openProjectSettings, refreshBootstrapQuiet } from "../store/app-store";
 import { loadWorktrees, saveGitSettings, worktreesOpen } from "../store/git-settings";
+import { ClippedText } from "../ui/clipped-text";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassIconButton, GlassPillGroup, SettingsGroup, SettingsPressRow, StatusBadge } from "../ui/primitives";
@@ -20,12 +21,8 @@ function ProjectGitRow(props: { project: CairnProject; prs: readonly CairnThread
   return (
     <SettingsPressRow testID={`git-project-${props.project.id}`} last={props.last} onPress={() => openProjectSettings(props.project.id)}>
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {props.project.name}
-        </Text>
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? t("git.extraRepos", { count: count() }) : ""}`}
-        </Text>
+        <ClippedText class="text-[13px] font-medium text-foreground" text={props.project.name} />
+        <ClippedText class="text-[12px] text-muted-foreground" text={`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? t("git.extraRepos", { count: count() }) : ""}`} />
       </View>
       <If when={hasRepo(props.project)}>
         <Text class="shrink-0 text-[12px] text-muted-foreground">
