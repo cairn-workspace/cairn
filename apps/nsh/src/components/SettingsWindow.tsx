@@ -126,6 +126,7 @@ import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { CreateProjectSheet } from "./CreateProjectSheet";
+import { RemoteAccessGuideSheet } from "./RemoteAccessGuideSheet";
 import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
@@ -847,6 +848,9 @@ function ImSection() {
 
   return (
     <View class="gap-4">
+      <Text testID="remote-access-subtitle" class="px-1 text-[12px] text-muted-foreground">
+        {t("settings.remote.subtitle")}
+      </Text>
       <If when={Boolean(entry()?.error)}>
         <InlineError
           testID="im-load-error"
@@ -972,7 +976,6 @@ function ImSection() {
   );
 }
 
-const RELAY_DEPLOY_CMD = "cd infra/workers/relay-worker && npx wrangler deploy";
 const relayGuideOpen = signal(false);
 
 function RemoteSection() {
@@ -1015,6 +1018,9 @@ function RemoteSection() {
 
   return (
     <View class="gap-4">
+      <Text testID="remote-access-subtitle" class="px-1 text-[12px] text-muted-foreground">
+        {t("settings.remote.subtitle")}
+      </Text>
       <If when={Boolean(entry()?.error)}>
         <InlineError
           testID="remote-load-error"
@@ -1040,31 +1046,7 @@ function RemoteSection() {
         </Each>
       </SettingsGroup>
 
-      <FormSheet
-        testID="relay-guide-sheet"
-        open={relayGuideOpen()}
-        icon={<SettingsIconBadge icon="globe" size={24} />}
-        title={t("settings.remote.relayGroup")}
-        named
-        width={520}
-        closeOnBackdropPress
-        onClose={() => relayGuideOpen.set(false)}
-        actions={<SheetButton testID="relay-guide-sheet-close" label={t("settings.remote.relayCloseBtn")} onPress={() => relayGuideOpen.set(false)} />}
-      >
-        <SheetCard>
-          <SheetRow label={RELAY_DEPLOY_CMD}>
-            <CopyButton
-              testID="copy-relay-deploy-cmd"
-              text={() => RELAY_DEPLOY_CMD}
-              label={t("settings.remote.relayCopyCmd")}
-              copiedLabel={t("settings.remote.relayCopiedCmd")}
-            />
-          </SheetRow>
-          <SheetRow label={t("settings.remote.relayGuideTitle")} hint={t("settings.remote.relayGuideDesc")}>
-            <MacButton testID="open-relay-docs-btn" label={t("settings.remote.relayDocsBtn")} onPress={() => void openCairnDocs(traceLocale())} />
-          </SheetRow>
-        </SheetCard>
-      </FormSheet>
+      <RemoteAccessGuideSheet open={relayGuideOpen()} onClose={() => relayGuideOpen.set(false)} />
 
       <SettingsGroup title={entry()?.data ? t("settings.remote.pairedGroupCount", { count: presented().devices.length }) : t("settings.remote.pairedGroup")}>
         <If when={!entry()?.data && !entry()?.error}>

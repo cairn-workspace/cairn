@@ -373,8 +373,8 @@ export const FEATURES: readonly Feature[] = [
     use: "A one-time code for the other device.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "self-host-relay", title: "自部署中继", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "自部署中继…" }], shows: "relay-guide-sheet",
-    use: "Cloudflare Workers E2EE relay deploy command and docs link.", code: ["src/components/SettingsWindow.tsx"],
+    id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
+    use: "All 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), Copy for AI prompt, and docs link.", code: ["src/components/SettingsWindow.tsx", "src/components/RemoteAccessGuideSheet.tsx"],
   },
   settings("secrets", "密钥", "secret-row-sec-1", "Names of the secrets agents may use; values are never shown.", ["src/components/SettingsWindow.tsx"]),
   {
