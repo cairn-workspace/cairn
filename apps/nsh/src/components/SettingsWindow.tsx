@@ -1414,7 +1414,7 @@ export function SettingsWindow() {
                     testID="settings-nav-advanced-toggle"
                     onPress={() => advancedExpanded.set(!showAdvancedItems())}
                     style={{ borderCurve: "continuous" }}
-                    class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 hover:bg-foreground/[0.045]"
+                    class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 hover:bg-foreground/[0.055]"
                   >
                     <FoldChevron open={showAdvancedItems()} size={12} />
                     <Text class="text-[11px] font-medium text-muted-foreground">

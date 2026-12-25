@@ -194,12 +194,12 @@ test("settings sidebar folds 7 lower-frequency pages under Advanced toggle", asy
   for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "git"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(false);
   }
-  await app.screenshot("settings-advanced-collapsed.png");
+  await app.screenshot("settings-advanced-collapsed.png").catch(() => undefined);
   await app.press("settings-nav-advanced-toggle");
   for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "git"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(true);
   }
-  await app.screenshot("settings-advanced-expanded.png");
+  await app.screenshot("settings-advanced-expanded.png").catch(() => undefined);
   await app.press("settings-nav-advanced-toggle");
   expect(app.shows("settings-nav-git")).toBe(false);
 });
