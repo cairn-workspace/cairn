@@ -1,8 +1,9 @@
+import { createCairnApiClient } from '../../client-api/index.js';
 import { OAR_QUESTION_SESSION_PREFIX, OAR_SESSION_PREFIX } from '../../protocol/markers.js';
 import { ACTION_PROPOSAL_CARD_MARKER } from '../../protocol/prompt-protocol-markers.js';
 import { ASK_USER_QUESTION_KIND } from '../../records/message.js';
 import { flagStr } from './args.js';
-import { requestTaskApi, type TaskCliClientOptions } from './client.js';
+import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import {
   type ChiefThreadSummary,
@@ -108,27 +109,16 @@ async function listPendingCards(
   teamId: string,
   taskFilter?: string,
 ): Promise<PendingCardEntry[]> {
+  const api = createCairnApiClient(taskApiTransport(client));
   let targetSessionId: string | null = null;
   if (taskFilter !== undefined) {
-    const todo = await requestTaskApi<TodoSummary>(
-      client,
-      'GET',
-      `/api/todos/${encodeURIComponent(taskFilter)}`,
-    );
+    const todo = await api.todos.get<TodoSummary>(taskFilter);
     targetSessionId = conversationIdOf(todo);
   }
-  const threads = await requestTaskApi<ChiefThreadSummary[]>(
-    client,
-    'GET',
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads`,
-  );
+  const threads = await api.chief.threads<ChiefThreadSummary[]>(teamId);
   const entries: PendingCardEntry[] = [];
   for (const thread of threads) {
-    const page = await requestTaskApi<MessagesResponse>(
-      client,
-      'GET',
-      `/api/conversations/${encodeURIComponent(thread.id)}/messages?limit=200`,
-    );
+    const page = await api.conversations.messages<MessagesResponse>(thread.id, 200);
     for (const msg of page.messages) {
       const card = parsePendingCardContent(msg.content);
       if (card === null) continue;
@@ -243,12 +233,10 @@ export async function executeQuestionsSubcommand(
         firstQuestion.options.length > 0
           ? { header: firstQuestion.header, choices: [answerText] }
           : { header: firstQuestion.header, text: answerText };
-      const result = await requestTaskApi<unknown>(
-        client,
-        'POST',
-        `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(card.threadId)}/questions/${encodeURIComponent(requestId)}/answer`,
-        { answers: [answerPayload] },
-      );
+      const api = createCairnApiClient(taskApiTransport(client));
+      const result = await api.chief.answer<unknown>(teamId, card.threadId, requestId, [
+        answerPayload,
+      ]);
       if (json) {
         io.writeOut(
           `${JSON.stringify({ ok: true, requestId, threadId: card.threadId, result })}\n`,
@@ -269,9 +257,9 @@ export async function executeQuestionsSubcommand(
         );
       }
       const card = await findPendingCard(client, teamId, requestId);
-      const basePath = `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(card.threadId)}/questions/${encodeURIComponent(requestId)}`;
+      const api = createCairnApiClient(taskApiTransport(client));
       if (subcommand === 'decline' && card.kind !== 'approval') {
-        const result = await requestTaskApi<unknown>(client, 'POST', `${basePath}/cancel`);
+        const result = await api.chief.cancel<unknown>(teamId, card.threadId, requestId);
         if (json) {
           io.writeOut(
             `${JSON.stringify({ ok: true, requestId, threadId: card.threadId, cancelled: true, result })}\n`,
@@ -284,9 +272,9 @@ export async function executeQuestionsSubcommand(
       const firstQuestion = card.questions[0];
       const decision = subcommand === 'approve' ? 'allow-once' : 'refuse';
       const chosenLabel = pickApprovalChoice(card, decision);
-      const result = await requestTaskApi<unknown>(client, 'POST', `${basePath}/answer`, {
-        answers: [{ header: firstQuestion?.header ?? 'Approval', choices: [chosenLabel] }],
-      });
+      const result = await api.chief.answer<unknown>(teamId, card.threadId, requestId, [
+        { header: firstQuestion?.header ?? 'Approval', choices: [chosenLabel] },
+      ]);
       if (json) {
         io.writeOut(
           `${JSON.stringify({

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const BASELINE_PATH = join(ROOT, 'scripts/gates/api-route-ssot-baseline.json');
-const SCAN_DIRS = ['apps/nsh/src'];
+const SCAN_DIRS = ['apps/nsh/src', 'packages/shared/src/node/task-cli'];
 const SOURCE_EXT_RE = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/;
 const IGNORED_DIRS = new Set(['node_modules', 'dist', 'build', '.git', 'test', '__tests__']);
 
@@ -147,7 +147,7 @@ function runCli() {
 
   if (!result.ok) {
     console.error(
-      '[api-route-ssot-ratchet] FAIL: net-new hardcoded client /api/ route literal(s) detected; prefer Hono Typed RPC (AppType):',
+      '[api-route-ssot-ratchet] FAIL: net-new hardcoded client /api/ route literal(s) detected; add to @cairn/shared/client-api instead:',
     );
     for (const v of result.violations) {
       console.error(`  - ${v.file}: ${v.count} > baseline ${v.ceiling} (+${v.count - v.ceiling})`);

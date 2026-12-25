@@ -1,6 +1,7 @@
 import type { Readable } from 'node:stream';
+import { createCairnApiClient } from '../../client-api/index.js';
 import { taskCliUsage } from './args.js';
-import { requestTaskApi, type TaskCliClientOptions } from './client.js';
+import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 
 export interface TaskCliIo {
@@ -86,11 +87,8 @@ export async function readStreamText(stream: Readable): Promise<string> {
 }
 
 export async function resolveDefaultTeamId(client: TaskCliClientOptions): Promise<string> {
-  const res = await requestTaskApi<{ instance?: { id?: string } | null; id?: string }>(
-    client,
-    'GET',
-    '/api/instance',
-  );
+  const api = createCairnApiClient(taskApiTransport(client));
+  const res = await api.instance.get<{ instance?: { id?: string } | null; id?: string }>();
   const teamId = res.instance?.id ?? res.id;
   if (!teamId) {
     throw new TaskCliError(

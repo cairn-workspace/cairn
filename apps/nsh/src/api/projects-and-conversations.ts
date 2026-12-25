@@ -1,3 +1,4 @@
+import { attachmentPath } from "../../../../packages/shared/src/client-api/index";
 import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
 import type { QuestionAnswer } from "../lib/pending-question";
@@ -17,7 +18,7 @@ import type {
   ProjectBranchesResponse,
 } from "./types";
 import { requestError } from "../lib/request-error";
-import { cairnFetch, newClientMessageId } from "./http";
+import { nshApiClient } from "./http";
 
 export async function fetchMessages(
   host: HostConfig,
@@ -28,14 +29,11 @@ export async function fetchMessages(
   activeRun?: unknown;
   holdingUpdates?: HoldingUpdatesState | null;
 }> {
-  const data = await cairnFetch<{
+  const data = await nshApiClient(host).conversations.messages<{
     messages?: CairnMessage[];
     activeRun?: unknown;
     holdingUpdates?: HoldingUpdatesState | null;
-  }>(
-    host,
-    `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
-  );
+  }>(conversationId, limit);
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun,
@@ -48,10 +46,9 @@ export function flushHoldingUpdates(
   teamId: string,
   threadId: string,
 ): Promise<{ ok: boolean; flushed: boolean }> {
-  return cairnFetch<{ ok: boolean; flushed: boolean }>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/holding-updates/flush`,
-    { method: "POST", body: {} },
+  return nshApiClient(host).chief.flushHolding<{ ok: boolean; flushed: boolean }>(
+    teamId,
+    threadId,
   );
 }
 
@@ -73,19 +70,11 @@ export function postClientPresence(
   teamId: string,
   body: ClientPresenceBody,
 ): Promise<{ ok: boolean; accepted?: boolean }> {
-  return cairnFetch<{ ok: boolean; accepted?: boolean }>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/presence`,
-    { method: "POST", body },
-  );
+  return nshApiClient(host).chief.presence<{ ok: boolean; accepted?: boolean }>(teamId, body);
 }
 
 export function retryFailedTurns(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/retry`,
-    { method: "POST" },
-  );
+  return nshApiClient(host).chief.retry(teamId, threadId);
 }
 
 interface OutgoingMessage {
@@ -95,31 +84,13 @@ interface OutgoingMessage {
   arrival?: MessageArrival;
 }
 
-function postMessage(host: HostConfig, path: string, message: OutgoingMessage): Promise<unknown> {
-  const tz = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return cairnFetch(host, path, {
-    method: "POST",
-    body: {
-      content: message.content,
-      clientMessageId: message.clientMessageId,
-      ...(message.projectId ? { projectId: message.projectId } : {}),
-      ...(message.arrival ? { arrival: message.arrival } : {}),
-      ...(tz ? { tz } : {}),
-    },
-  });
-}
-
 export function steerChiefMessage(
   host: HostConfig,
   teamId: string,
   threadId: string,
   messageId: string,
 ): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/steer`,
-    { method: "POST", body: {} },
-  );
+  return nshApiClient(host).chief.steer(teamId, threadId, messageId);
 }
 
 export function withdrawChiefMessage(
@@ -128,11 +99,7 @@ export function withdrawChiefMessage(
   threadId: string,
   messageId: string,
 ): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`,
-    { method: "DELETE" },
-  );
+  return nshApiClient(host).chief.withdraw(teamId, threadId, messageId);
 }
 
 export function sendConversationMessage(
@@ -140,27 +107,19 @@ export function sendConversationMessage(
   conversationId: string,
   message: OutgoingMessage,
 ): Promise<unknown> {
-  return postMessage(host, `/api/conversations/${encodeURIComponent(conversationId)}/messages`, message);
+  return nshApiClient(host).conversations.send(conversationId, message);
 }
 
 export function startConversation(host: HostConfig, teamId: string, message: OutgoingMessage): Promise<unknown> {
-  return postMessage(host, `/api/teams/${encodeURIComponent(teamId)}/chief/threads`, message);
+  return nshApiClient(host).chief.start(teamId, message);
 }
 
 export function stopChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/stop`,
-    { method: "POST", body: {} },
-  );
+  return nshApiClient(host).chief.stop(teamId, threadId);
 }
 
 export function retryChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/retry`,
-    { method: "POST", body: {} },
-  );
+  return nshApiClient(host).chief.retry(teamId, threadId);
 }
 
 export function ensureProjectChannel(
@@ -168,11 +127,7 @@ export function ensureProjectChannel(
   teamId: string,
   projectId: string,
 ): Promise<{ threadId?: string; id?: string }> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/channels/${encodeURIComponent(projectId)}`,
-    { method: "POST", body: {} },
-  );
+  return nshApiClient(host).chief.channel<{ threadId?: string; id?: string }>(teamId, projectId);
 }
 
 export function answerChiefQuestion(
@@ -182,27 +137,19 @@ export function answerChiefQuestion(
   requestId: string,
   answers: readonly QuestionAnswer[],
 ): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/answer`,
-    { method: "POST", body: { answers } },
-  );
+  return nshApiClient(host).chief.answer(teamId, threadId, requestId, answers);
 }
 
 export function cancelChiefQuestion(host: HostConfig, teamId: string, threadId: string, requestId: string): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/cancel`,
-    { method: "POST", body: {} },
-  );
+  return nshApiClient(host).chief.cancel(teamId, threadId, requestId);
 }
 
 export function answerSecretRequest(host: HostConfig, teamId: string, answer: SecretRequestAnswer): Promise<SecretRequestAnswered> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secret-requests`, { method: "POST", body: answer });
+  return nshApiClient(host).chief.answerSecret<SecretRequestAnswered>(teamId, answer);
 }
 
 export function answerCodeRequest(host: HostConfig, teamId: string, answer: CodeRequestAnswer): Promise<unknown> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/code-requests`, { method: "POST", body: answer });
+  return nshApiClient(host).chief.answerCode(teamId, answer);
 }
 
 export function createProject(
@@ -219,30 +166,24 @@ export function createProject(
     payload.kind = "github";
     payload.githubRepo = body.githubRepo;
   }
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/projects`, {
-    method: "POST",
-    body: payload,
-  });
+  return nshApiClient(host).projects.teamCreate<{ id: string; name?: string }>(teamId, payload);
 }
 
 export function fetchProjectBranches(
   host: HostConfig,
   projectId: string,
 ): Promise<ProjectBranchesResponse> {
-  return cairnFetch<ProjectBranchesResponse>(
-    host,
-    `/api/projects/${encodeURIComponent(projectId)}/branches`,
-  );
+  return nshApiClient(host).projects.branches<ProjectBranchesResponse>(projectId);
 }
 
 export function fetchAllProjects(host: HostConfig, teamId: string): Promise<CairnProject[]> {
-  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/projects?includeArchived=1`);
+  return nshApiClient(host).projects.teamLs<CairnProject[]>(teamId, { includeArchived: true });
 }
 
 export function setProjectArchived(host: HostConfig, projectId: string, archived: boolean): Promise<unknown> {
-  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}/${archived ? "archive" : "unarchive"}`, {
-    method: "POST",
-  });
+  return archived
+    ? nshApiClient(host).projects.archive(projectId)
+    : nshApiClient(host).projects.unarchive(projectId);
 }
 
 export function patchProject(
@@ -250,17 +191,11 @@ export function patchProject(
   projectId: string,
   body: PatchProjectInput,
 ): Promise<unknown> {
-  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}`, {
-    method: "PATCH",
-    body,
-  });
+  return nshApiClient(host).projects.patch(projectId, body);
 }
 
 export async function pickLocalFolder(host: HostConfig): Promise<string | null> {
-  const res = await cairnFetch<{ path?: string | null }>(host, "/api/fs/pick", {
-    method: "POST",
-    body: {},
-  });
+  const res = await nshApiClient(host).fs.pick<{ path?: string | null }>();
   return typeof res.path === "string" && res.path.trim().length > 0 ? res.path : null;
 }
 
@@ -279,20 +214,17 @@ export async function uploadAttachment(
   scope: "message" | "spec" = "message",
 ): Promise<UploadedAttachment> {
   const mimeType = file.type || "application/octet-stream";
-  const grant = await cairnFetch<{
+  const grant = await nshApiClient(host).uploads.grant<{
     uploadUrl: string;
     grant: string;
     key: string;
     attachmentId: string;
-  }>(host, "/api/uploads/grant", {
-    method: "POST",
-    body: {
-      kind: "attachment",
-      fileName: file.name,
-      mimeType,
-      size: file.size,
-      scope,
-    },
+  }>({
+    kind: "attachment",
+    fileName: file.name,
+    mimeType,
+    size: file.size,
+    scope,
   });
   const base = host.url.replace(/\/+$/, "");
   const uploadTarget = grant.uploadUrl.startsWith("http")
@@ -324,11 +256,11 @@ export async function attachmentSource(
   attachmentId: string,
   fallbackMime: string,
 ): Promise<string> {
-  const preview = fallbackMime === "image/jpeg" ? "?w=960" : "";
-  const res = await fetch(
-    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}${preview}`,
-    { headers: { Authorization: `Bearer ${host.token}` }, redirect: "error" },
-  );
+  const path = attachmentPath(attachmentId, fallbackMime === "image/jpeg" ? 960 : undefined);
+  const res = await fetch(`${host.url.replace(/\/+$/, "")}${path}`, {
+    headers: { Authorization: `Bearer ${host.token}` },
+    redirect: "error",
+  });
   if (!res.ok) throw requestError(res.status, "");
   const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || fallbackMime;
   const bytes = Buffer.from(await res.arrayBuffer()).toString("base64");
@@ -336,13 +268,10 @@ export async function attachmentSource(
 }
 
 async function fetchAttachment(host: HostConfig, attachmentId: string): Promise<Response> {
-  const res = await fetch(
-    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}`,
-    {
-      headers: { Authorization: `Bearer ${host.token}` },
-      redirect: "error",
-    },
-  );
+  const res = await fetch(`${host.url.replace(/\/+$/, "")}${attachmentPath(attachmentId)}`, {
+    headers: { Authorization: `Bearer ${host.token}` },
+    redirect: "error",
+  });
   if (!res.ok) throw requestError(res.status, "");
   return res;
 }
@@ -356,47 +285,32 @@ export async function fetchAttachmentBytes(host: HostConfig, attachmentId: strin
 }
 
 export function sendTodoMessage(host: HostConfig, todoId: string, content: string): Promise<unknown> {
-  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/messages`, {
-    method: "POST",
-    body: { content, clientMessageId: newClientMessageId() },
-  });
+  return nshApiClient(host).todos.send(todoId, content);
 }
 
 export function renameTodo(host: HostConfig, todoId: string, title: string): Promise<unknown> {
-  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, { method: "PATCH", body: { title } });
+  return nshApiClient(host).todos.patch(todoId, { title });
 }
 
 export function archiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/archive`, {
-    method: "POST",
-    body: {},
-  });
+  return nshApiClient(host).todos.archive(todoId);
 }
 
 export function unarchiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/unarchive`, {
-    method: "POST",
-    body: {},
-  });
+  return nshApiClient(host).todos.unarchive(todoId);
 }
 
 export function stopAndDoneTodo(host: HostConfig, todoId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/stop-and-done`, {
-    method: "POST",
-    body: {},
-  });
+  return nshApiClient(host).todos.stopAndDone(todoId);
 }
 
 export function deleteTodo(host: HostConfig, todoId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, {
-    method: "DELETE",
-  });
+  return nshApiClient(host).todos.delete(todoId);
 }
 
 export async function fetchMemories(host: HostConfig, teamId: string): Promise<CairnMemory[]> {
-  const data = await cairnFetch<CairnMemory[] | { memories?: CairnMemory[] }>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/memories`,
+  const data = await nshApiClient(host).memories.ls<CairnMemory[] | { memories?: CairnMemory[] }>(
+    teamId,
   );
   if (Array.isArray(data)) return data;
   return Array.isArray(data?.memories) ? data.memories : [];
@@ -408,19 +322,11 @@ export function patchMemory(
   memoryId: string,
   body: { title?: string; content: string },
 ): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/memories/${encodeURIComponent(memoryId)}`,
-    { method: "PATCH", body },
-  );
+  return nshApiClient(host).memories.patch(teamId, memoryId, body);
 }
 
 export function deleteMemory(host: HostConfig, teamId: string, memoryId: string): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/memories/${encodeURIComponent(memoryId)}`,
-    { method: "DELETE" },
-  );
+  return nshApiClient(host).memories.delete(teamId, memoryId);
 }
 
 export async function fetchDesignPages(
@@ -428,13 +334,14 @@ export async function fetchDesignPages(
   scope: "todos" | "threads",
   id: string,
 ): Promise<CairnArtifact[]> {
-  const data = await cairnFetch<{
+  const api = nshApiClient(host);
+  const data = await (scope === "todos" ? api.todos.design : api.chief.design)<{
     pages: {
       fileName: string;
       kind: string;
       current: { id: string; seq: number; attachmentId: string };
     }[];
-  }>(host, `/api/${scope}/${encodeURIComponent(id)}/design`);
+  }>(id);
   return data.pages
     .filter((page) => page.kind === "page")
     .map((page) => ({
@@ -450,26 +357,14 @@ export function fetchDailyUsage(
   teamId: string,
   days = 371,
 ): Promise<DailyUsageResponse> {
-  let tz = "UTC";
-  try {
-    const resolved = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (resolved) tz = resolved;
-  } catch {
-  }
-  return cairnFetch<DailyUsageResponse>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/usage/daily?days=${days}&tz=${encodeURIComponent(tz)}`,
-  );
+  return nshApiClient(host).usage.daily<DailyUsageResponse>(teamId, days);
 }
 
 export function fetchConversationUsage(
   host: HostConfig,
   teamId: string,
 ): Promise<ConversationUsageResponse> {
-  return cairnFetch<ConversationUsageResponse>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/usage/conversations`,
-  );
+  return nshApiClient(host).usage.conversations<ConversationUsageResponse>(teamId);
 }
 
 export async function fetchComposerDraft(
@@ -477,10 +372,7 @@ export async function fetchComposerDraft(
   teamId: string,
   scope: string,
 ): Promise<ComposerDraftSnapshot> {
-  const reply = await cairnFetch<unknown>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
-  );
+  const reply = await nshApiClient(host).drafts.get<unknown>(teamId, scope);
   return parseComposerDraftSnapshot(reply);
 }
 
@@ -490,11 +382,6 @@ export async function saveComposerDraft(
   scope: string,
   content: string,
 ): Promise<ComposerDraftSnapshot> {
-  const reply = await cairnFetch<unknown>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
-    { method: "PUT", body: { content } },
-  );
+  const reply = await nshApiClient(host).drafts.save<unknown>(teamId, scope, content);
   return parseComposerDraftSnapshot(reply);
 }
-

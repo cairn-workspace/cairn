@@ -1,3 +1,4 @@
+import { CAIRN_API_CLI_DOMAINS, listCliApiDomains } from '../../client-api/index.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 
 export const TASK_CLI_COMMANDS = new Set([
@@ -95,6 +96,7 @@ const BOOLEAN_FLAGS = new Set([
 
 export interface ParsedTaskCliArgs {
   readonly subcommand: TaskCliSubcommand | null;
+  readonly autoDomain: string | null;
   readonly positional: readonly string[];
   readonly flags: ReadonlyMap<string, string | true>;
 }
@@ -111,15 +113,22 @@ export function isTaskCliInvocation(args: readonly string[]): boolean {
       continue;
     }
     if (arg.startsWith('-')) return false;
-    return TASK_CLI_COMMANDS.has(arg as TaskCliSubcommand);
+    return TASK_CLI_COMMANDS.has(arg as TaskCliSubcommand) || CAIRN_API_CLI_DOMAINS.has(arg);
   }
   return false;
 }
 
-export function parseTaskCliArgs(argv: readonly string[]): ParsedTaskCliArgs {
+export function parseTaskCliArgs(
+  argv: readonly string[],
+  extraDomains?: ReadonlySet<string>,
+): ParsedTaskCliArgs {
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
   let subcommand: TaskCliSubcommand | null = null;
+  let autoDomain: string | null = null;
+
+  const isAutoDomain = (token: string): boolean =>
+    CAIRN_API_CLI_DOMAINS.has(token) || (extraDomains?.has(token) ?? false);
 
   for (let i = 0; i < argv.length; i += 1) {
     const raw = argv[i] ?? '';
@@ -131,15 +140,21 @@ export function parseTaskCliArgs(argv: readonly string[]): ParsedTaskCliArgs {
       const eqIdx = raw.indexOf('=');
       const key = raw.slice(0, eqIdx);
       const value = raw.slice(eqIdx + 1);
-      if (!VALUED_FLAGS.has(key)) {
+      if (autoDomain === null && !VALUED_FLAGS.has(key)) {
         throw new TaskCliError(`Unknown option ${key}.`, TASK_CLI_EXIT.usage, 'UNKNOWN_OPTION');
       }
       flags.set(key, value);
       continue;
     }
     if (!raw.startsWith('-') || raw === '-') {
-      if (subcommand === null && TASK_CLI_COMMANDS.has(raw as TaskCliSubcommand)) {
-        subcommand = raw as TaskCliSubcommand;
+      if (subcommand === null && autoDomain === null) {
+        if (TASK_CLI_COMMANDS.has(raw as TaskCliSubcommand)) {
+          subcommand = raw as TaskCliSubcommand;
+        } else if (isAutoDomain(raw)) {
+          autoDomain = raw;
+        } else {
+          positional.push(raw);
+        }
       } else {
         positional.push(raw);
       }
@@ -157,10 +172,20 @@ export function parseTaskCliArgs(argv: readonly string[]): ParsedTaskCliArgs {
       flags.set(raw, value);
       continue;
     }
+    if (autoDomain !== null && raw.startsWith('--')) {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('-')) {
+        flags.set(raw, true);
+      } else {
+        flags.set(raw, next);
+        i += 1;
+      }
+      continue;
+    }
     throw new TaskCliError(`Unknown option ${raw}.`, TASK_CLI_EXIT.usage, 'UNKNOWN_OPTION');
   }
 
-  return { subcommand, positional, flags };
+  return { subcommand, autoDomain, positional, flags };
 }
 
 export function flagStr(
@@ -225,5 +250,8 @@ export function taskCliUsage(command: string): string {
     `  ${prefix} api <METHOD> <PATH> [--data <json|@file|->] [--json]`,
     `  ${prefix} status [--json]`,
     `  ${prefix} open <dir> [--name <name>] [--json]`,
+    '',
+    `Auto-derived API domains (from @cairn/shared/client-api; run \`${command} <domain> --help\`):`,
+    `  ${listCliApiDomains().join(', ')}`,
   ].join('\n');
 }

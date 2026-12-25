@@ -1,6 +1,7 @@
+import { createCairnApiClient } from '../../client-api/index.js';
 import { flagStr, taskCliUsage } from './args.js';
 import { readTargetThreadOrProject, requireCoordinatorThreadId } from './chat-commands.js';
-import { requestTaskApi, type TaskCliClientOptions } from './client.js';
+import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { resolveDefaultTeamId, type TaskCliIo } from './shared-types.js';
 
@@ -40,11 +41,8 @@ export async function executeMemorySubcommand(
       throw new TaskCliError('--project must be non-empty.', TASK_CLI_EXIT.usage, 'INVALID_OPTION');
     }
     const teamId = await resolveDefaultTeamId(client);
-    const raw = await requestTaskApi<MemoryEntry[]>(
-      client,
-      'GET',
-      `/api/teams/${encodeURIComponent(teamId)}/memories`,
-    );
+    const api = createCairnApiClient(taskApiTransport(client));
+    const raw = await api.memories.ls<MemoryEntry[]>(teamId);
     const all = Array.isArray(raw) ? raw : [];
     const memories =
       projectFilter !== undefined ? all.filter((entry) => entry.projectId === projectFilter) : all;
@@ -80,11 +78,8 @@ export async function executeMemorySubcommand(
     const target = readTargetThreadOrProject(flags);
     const teamId = await resolveDefaultTeamId(client);
     const threadId = await requireCoordinatorThreadId(client, teamId, target);
-    const res = await requestTaskApi<CompactionResponse>(
-      client,
-      'GET',
-      `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/compactions/${encodeURIComponent(arg)}`,
-    );
+    const api = createCairnApiClient(taskApiTransport(client));
+    const res = await api.chief.compaction<CompactionResponse>(teamId, threadId, arg);
     if (json) {
       io.writeOut(`${JSON.stringify({ ok: true, threadId, ...res })}\n`);
     } else if (res.empty || !res.summary) {
