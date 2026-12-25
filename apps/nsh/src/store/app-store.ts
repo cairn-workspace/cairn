@@ -129,6 +129,20 @@ export {
   globalInstructions,
 } from "./app-store/state";
 export {
+  isTodoManualUnread,
+  loadSidebarListPrefs,
+  manualUnreadTodoIds,
+  markTodoRead,
+  markTodoUnread,
+  resetSidebarListOptions,
+  setSidebarGroupBy,
+  setSidebarHideFinishedAfterDays,
+  setSidebarProjectFilter,
+  sidebarListOptions,
+  toggleSidebarStateFilter,
+  toggleTodoManualUnread,
+} from "./app-store/sidebar-options";
+export {
   applyAppearance,
   applyColorScheme,
   loadLook,
@@ -304,6 +318,7 @@ export {
   openProjectSettings,
   updateProjectGitSettings,
   groupedProjects,
+  todoSection,
   todosForProject,
   createNewProject,
   browseProjectFolder,

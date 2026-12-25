@@ -64,6 +64,7 @@ import {
   appZoom,
   loadLook,
   loadNotificationPrefs,
+  loadSidebarListPrefs,
   loadRecentModels,
   loadServerAccounts,
   loadZoom,
@@ -141,6 +142,7 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
+  void loadSidebarListPrefs();
   void loadVoicePrefs();
   void loadVoiceVocab();
   void loadNotificationPrefs();

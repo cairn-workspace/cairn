@@ -1,4 +1,5 @@
 import { animateLayout } from "../../lib/animate-layout";
+import { markTodoRead } from "./sidebar-options";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
@@ -80,6 +81,7 @@ export function activateRightTab(tabId: string) {
 }
 
 export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">, index?: number) {
+  markTodoRead(todo.id);
   const tabs = rightTabs();
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === "task-thread" && t.todoId === todo.id);
