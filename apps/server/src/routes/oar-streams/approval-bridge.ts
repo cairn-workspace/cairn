@@ -8,7 +8,7 @@ import {
 import { and, eq, or } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
 import type { Db } from '../../db/client.js';
-import { chiefMessage, session } from '../../db/schema.js';
+import { chief, chiefMessage, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import {
   forwardOarApproval,
@@ -57,17 +57,41 @@ function textFromApprovalPayload(payload: Record<string, unknown>): string | und
   return undefined;
 }
 
+function isSessionLinkedToOwnerConversation(db: Db, row: typeof session.$inferSelect): boolean {
+  if (typeof row.parentChiefThreadId === 'string' && row.parentChiefThreadId.trim().length > 0) {
+    return true;
+  }
+  const linkedTodo = db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(and(eq(todo.teamId, row.teamId), eq(todo.latestBuildId, row.id)))
+    .get();
+  if (linkedTodo !== undefined) return true;
+  const existingChief = db
+    .select({ id: chief.id })
+    .from(chief)
+    .where(eq(chief.teamId, row.teamId))
+    .get();
+  return existingChief !== undefined;
+}
+
 export async function forwardRuntimeApprovalRecords(
   ctx: AppContext,
   row: typeof session.$inferSelect,
   records: ReadonlyArray<{ kind: string; payload: unknown }>,
 ): Promise<void> {
+  const linked = isSessionLinkedToOwnerConversation(ctx.db, row);
   for (const record of records) {
     if (record.kind !== 'approval' || !isRecord(record.payload)) continue;
     const payload = record.payload as Record<string, unknown>;
     if (payload.stage === 'answered') continue;
     const requestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
     if (requestId.length === 0) continue;
+    await oarStreamStoreOf(ctx).updateSessionStatus({
+      sessionId: row.id,
+      status: 'waiting_approval',
+    });
+    if (!linked) continue;
     const text = textFromApprovalPayload(payload);
     const command = commandFromApprovalPayload(payload);
     const type = typeof payload.type === 'string' ? payload.type : undefined;
@@ -81,10 +105,6 @@ export async function forwardRuntimeApprovalRecords(
         ...(type !== undefined ? { type } : {}),
         ...(command !== undefined ? { command } : {}),
       },
-    });
-    await oarStreamStoreOf(ctx).updateSessionStatus({
-      sessionId: row.id,
-      status: 'waiting_approval',
     });
     parkOarWorkerTodoForQuestion(
       {
