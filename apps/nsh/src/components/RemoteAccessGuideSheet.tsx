@@ -116,11 +116,10 @@ function CommandRow(props: {
         {(label) => <Text class="text-[11.5px] font-medium text-muted-foreground">{label()}</Text>}
       </If>
       <View class="flex-row items-center gap-2 rounded-md border-[0.5px] border-hairline bg-foreground/[0.04] px-2.5 py-1.5">
-        <Scroll horizontal class="min-w-0 flex-1" contentClass="items-center">
+        <Scroll horizontal class="min-w-0 flex-1" contentClass="flex-row items-center">
           <Text
-            class="font-mono text-[11.5px] leading-[16px] text-foreground"
-            numberOfLines={1}
-            style={{ userSelect: "text" }}
+            class="shrink-0 font-mono text-[11.5px] leading-[16px] text-foreground"
+            style={{ numberOfLines: 1, userSelect: "text" }}
           >
             {props.command}
           </Text>
