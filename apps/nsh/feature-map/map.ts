@@ -123,16 +123,12 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
-    also: ["task-state"], use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
+    use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
     code: ["src/components/TaskThreadTab.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-group" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
     use: "Pressing a step shows its command, output or diff; pressing again closes it.", code: ["src/components/WorkTrace.tsx"],
-  },
-  {
-    id: "helper", title: "任务里的助手", after: "task", enter: [{ press: "show-helpers" }, { choose: "pi · 已完成 · 123456" }], shows: "helper-inspector",
-    use: "Read only: what a helper of this task did. `close-helper` returns to the task.", code: ["src/components/ConversationPane.tsx"],
   },
   {
     id: "task-computer-offline", title: "执行电脑离线", given: "task-computer-offline", enter: [{ press: "worker-row-t-merge" }], shows: "machine-handoff-banner",

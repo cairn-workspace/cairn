@@ -16,7 +16,7 @@ import { EngineMark, Icon } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton, StatusDot } from "../ui/primitives";
-import { DividerAction, EventDivider } from "../ui/event-divider";
+import { CardActionPill, InlineActionCard } from "../ui/action-card";
 import { OPTION_ROW } from "../ui/surface-tokens";
 
 function triggerTaskAccountLogin(state: TaskAccountState, onClose?: () => void) {
@@ -45,7 +45,7 @@ function triggerTaskAccountLogin(state: TaskAccountState, onClose?: () => void) 
   void beginAccountLogin(mode ? { ...target, mode } : target);
 }
 
-export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
+export function TaskAccountPopover(props: { state: () => TaskAccountState; placement?: "top" | "bottom" }) {
   const open = signal(false);
   const st = () => props.state();
   const busyId = () => switchingSessionAccount();
@@ -69,7 +69,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
         onOpenChange={(next) => open.set(next)}
         width={300}
         estimatedHeight={220}
-        placement="bottom"
+        placement={props.placement ?? "bottom"}
         align="end"
         offset={8}
         trigger={({ measure, toggle, warmAnchor }) => (
@@ -200,8 +200,16 @@ export function TaskAccountLimitNotice(props: {
 
   return (
     <If when={st().status !== "unsupported" && st().rateLimited}>
-      <View testID="task-account-limit-notice" class="w-full gap-1">
-        <EventDivider testID="task-account-limit-divider">
+      <InlineActionCard testID="task-account-limit-notice" class="w-full p-3 gap-2.5">
+        <View class="flex-row items-center gap-2.5">
+          <View
+            style={{ borderCurve: "continuous" }}
+            class="h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border-[0.5px] border-hairline bg-background"
+          >
+            <If when={st().vendor} else={<Icon name="gauge" size={15} tone="waiting" />}>
+              {(vendor) => <EngineMark runtime={vendor()} size={15} />}
+            </If>
+          </View>
           <Text
             testID={
               st().status === "offline"
@@ -210,8 +218,8 @@ export function TaskAccountLimitNotice(props: {
                   ? "task-account-limit-no-account"
                   : undefined
             }
-            class="shrink text-[13px] text-muted-foreground"
-            style={{ numberOfLines: 1 }}
+            class="min-w-0 flex-1 text-[13px] font-medium text-foreground"
+            style={{ numberOfLines: 2 }}
           >
             {st().switching
               ? t("taskAccount.exhaustedSwitching", { label: st().currentAccountLabel })
@@ -221,12 +229,14 @@ export function TaskAccountLimitNotice(props: {
                   ? t("taskAccount.exhaustedNoOther", { label: st().currentAccountLabel, host: st().hostName })
                   : t("taskAccount.exhaustedPaused", { label: st().currentAccountLabel })}
           </Text>
+        </View>
+        <View class="flex-row flex-wrap items-center gap-1.5 pl-[38px]">
           <If when={st().status === "switchable"}>
             <Each of={st().otherAccounts} key={(a) => a.id}>
               {(acc) => {
                 const label = () => accountDisplayName(acc());
                 return (
-                  <DividerAction
+                  <CardActionPill
                     testID={`task-account-limit-switch-${acc().id}`}
                     label={busyId() === acc().id ? t("taskAccount.switching") : t("taskAccount.switchTo", { label: label() })}
                     disabled={busyId() !== null}
@@ -240,20 +250,19 @@ export function TaskAccountLimitNotice(props: {
             </Each>
           </If>
           <If when={st().status === "no-other-account" && st().canSignIn}>
-            <DividerAction
+            <CardActionPill
               testID="task-account-limit-login"
               label={t("taskAccount.signInNew")}
               onPress={() => triggerTaskAccountLogin(st())}
             />
           </If>
-          <DividerAction
+          <CardActionPill
             testID="task-account-limit-model"
             label={t("taskAccount.swapModel")}
             onPress={props.onOpenModelPicker}
           />
-        </EventDivider>
-      </View>
+        </View>
+      </InlineActionCard>
     </If>
   );
 }
-

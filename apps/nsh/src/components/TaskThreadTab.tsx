@@ -7,7 +7,6 @@ import {
   signal,
   Storage,
   Text,
-  token,
   untracked,
   View,
 } from "nsh";
@@ -21,10 +20,9 @@ import { findOfflineWorkerMachine } from "../lib/machine-handoff";
 import { newestLivePage } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
-import { preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
+import { preparingLabel } from "../lib/task-standing";
 import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
 import {
-  childrenOf,
   extractMessageWorkSteps,
   groupOarRecords,
   taskCheckoutBranch,
@@ -37,10 +35,8 @@ import {
   traceLocale,
   closeTaskThreadHelper,
   hostConfig,
-  inspectTaskThreadHelper,
   loadEarlierTaskThreadRecords,
   loadTaskThreadHandoffTargets,
-  openNativeMenu,
   reloadTaskThread,
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
@@ -56,11 +52,9 @@ import { DividerAction, EventDivider } from "../ui/event-divider";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { SkeletonMessages } from "../ui/loading";
-import { NativeTooltip } from "../ui/native-tooltip";
 import { NoticeCard } from "../ui/notice-card";
-import { glassCapsuleStyle, NativePressButton } from "../ui/primitives";
+import { NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-import { StateSign } from "../ui/state-sign";
 import { FILL } from "../ui/surface-tokens";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
@@ -72,44 +66,7 @@ import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControl
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { taskOriginConversation } from "../lib/task-origin";
 import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
-import { signOf } from "./TaskGroup";
-import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
-
-const HEADER_HEIGHT = 44;
-const headerFade = () => `linear-gradient(to bottom, ${token("panel").slice(0, 7)}ff 0px, ${token("panel").slice(0, 7)}ff 30px, ${token("panel").slice(0, 7)}00 ${HEADER_HEIGHT}px)`;
-
-const helperState = (status = "") => traceText().helperStates[status] ?? status;
-
-function TaskThreadHelpersMenu(props: { todoId: string; sessionId: string }) {
-  const thread = () => taskThreadOf(props.todoId);
-  const sessions = () => childrenOf(props.sessionId, thread().helperSessions);
-  const agents = () => thread().nativeAgents;
-  return (
-    <If when={sessions().length > 0 || agents().length > 0}>
-      <Button
-        testID="show-helpers"
-        style={glassCapsuleStyle}
-        class="h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
-        onPress={() =>
-          openNativeMenu([
-            ...sessions().map((h) => ({
-              label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-              onSelect: () => void inspectTaskThreadHelper(props.todoId, h),
-            })),
-            ...agents().map((path) => ({ label: tr("taskThread.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
-          ])
-        }
-      >
-        <Text class="text-[12.5px] font-medium text-muted-foreground">
-          {[
-            tr("taskThread.assistantCount", { count: sessions().length }),
-            ...(agents().length ? [tr("taskThread.builtinCount", { count: agents().length })] : []),
-          ].join(" · ")}
-        </Text>
-      </Button>
-    </If>
-  );
-}
+import { TraceReconnecting, WorkTraceDisclosure } from "./WorkTrace";
 
 function TaskThreadHelperTrace(props: { todoId: string }) {
   return (
@@ -379,7 +336,7 @@ export function TaskThreadTab(props: { todoId: string }) {
               }}
               onScroll={onTranscriptScroll}
               contentClass="grow px-4 pb-4 gap-4"
-              contentStyle={{ paddingTop: helper() ? 4 : HEADER_HEIGHT + 4 }}
+              contentStyle={{ paddingTop: 8 }}
             >
               <If when={helper()}>
                 <TaskThreadHelperTrace todoId={props.todoId} />
@@ -505,37 +462,6 @@ export function TaskThreadTab(props: { todoId: string }) {
             </TopBarScroll>
 
             <If when={!helper()}>
-              <View testID={`task-thread-header-${props.todoId}`} class="absolute inset-x-0 top-0 flex-row items-center gap-1.5 px-4"
-                style={{ height: HEADER_HEIGHT, backgroundImage: headerFade() }}>
-                <NativeTooltip text={taskStanding(t())} placement="bottom" testID="tooltip-task-state">
-                  <View
-                    testID="task-state"
-                    role="image"
-                    accessibilityLabel={taskStanding(t())}
-                    class="h-6 w-6 shrink-0 items-center justify-center"
-                  >
-                    <StateSign state={signOf(t()).state} tone={signOf(t()).tone} />
-                  </View>
-                </NativeTooltip>
-                <Text class="flex-1 min-w-0 text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {withLatinSpaces(taskStanding(t()))}
-                </Text>
-                <TaskAccountPopover state={taskAccount} />
-                <If when={t().oarSessionId}>
-                  {(sid) => <TaskThreadHelpersMenu todoId={props.todoId} sessionId={sid()} />}
-                </If>
-                <NativePressButton
-                  testID="task-thread-menu-btn"
-                  accessibilityLabel={tr("taskThread.actionsLabel")}
-                  onPressDown={() => openTaskMenu(t())}
-                  class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
-                >
-                  <Icon name="ellipsis-vertical" size={16} tone="muted" />
-                </NativePressButton>
-              </View>
-            </If>
-
-            <If when={!helper()}>
               <View
                 onLayout={(e) => composerHeight.set(e.bounds.size.height)}
                 style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
@@ -567,6 +493,15 @@ export function TaskThreadTab(props: { todoId: string }) {
                     <If when={!t().execution?.modelId}>
                       <View class="flex-1" />
                     </If>
+                    <TaskAccountPopover state={taskAccount} placement="top" />
+                    <NativePressButton
+                      testID="task-thread-menu-btn"
+                      accessibilityLabel={tr("taskThread.actionsLabel")}
+                      onPressDown={() => openTaskMenu(t())}
+                      class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+                    >
+                      <Icon name="ellipsis-vertical" size={16} tone="muted" />
+                    </NativePressButton>
                     <If when={running() && !canSend()}>
                       <Button
                         testID="task-thread-stop-btn"

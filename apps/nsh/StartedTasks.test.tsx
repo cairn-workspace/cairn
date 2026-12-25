@@ -178,7 +178,7 @@ test("the task panel and the open task say the same as the row in the conversati
   expect(app.shows("started-task-t2")).toBe(true);
   expect(times("排队合并，前面还有 2 个")).toBe(2);
   expect(app.shows("排队合并，前面还有 2 个")).toBe(true);
-  expect(app.shows("task-state")).toBe(true);
+  expect(app.shows("task-state")).toBe(false);
 });
 
 test("only tasks that were really created and still exist are listed, each once", () => {

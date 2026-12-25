@@ -102,10 +102,6 @@
       "name": "通用指令"
     },
     {
-      "id": "helper",
-      "name": "任务里的助手"
-    },
-    {
       "id": "import-skill",
       "name": "导入技能"
     },
@@ -325,6 +321,10 @@
   "uiComponents": {
     "src/ui/account-face.tsx": [
       "AccountFace"
+    ],
+    "src/ui/action-card.tsx": [
+      "CardActionPill",
+      "InlineActionCard"
     ],
     "src/ui/app-scroll.tsx": [
       "AppScroll"

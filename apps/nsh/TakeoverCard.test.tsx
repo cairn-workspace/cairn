@@ -74,6 +74,8 @@ test("waiting takeover card shows reason and countdown and opens live screen wit
     startedAt: Date.now(),
   });
   await app.waitFor("takeover-card-takeover-1");
+  await new Promise((r) => setTimeout(r, 300));
+  await maybeShoot(app, "pr2-takeover-card");
   const before = app.texts().join(" ");
   expect(before).toContain("需要你登录");
   expect(before).toContain("登录 GitHub");

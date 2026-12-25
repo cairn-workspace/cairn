@@ -5,7 +5,7 @@ import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type Questi
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
-import { KeyCaps } from "../ui/key-cap";
+import { CardActionPill } from "../ui/action-card";
 import { SheetButton } from "../ui/settings-parts";
 import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
@@ -187,15 +187,13 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   const last = () => props.session.step() === props.session.card.questions.length - 1;
   return (
     <View class="shrink-0 flex-row items-center gap-1.5">
-      <Button
+      <CardActionPill
         testID="question-dismiss"
-        onPress={props.session.dismiss}
+        label={t("question.skip")}
+        keys={["Esc"]}
         disabled={props.session.busy()}
-        class={`h-[30px] flex-row items-center gap-2 rounded-full pl-3 pr-[5px] ${FILL.idle} active:bg-foreground/[0.14]`}
-      >
-        <Text class="text-[13px] text-foreground">{t("question.skip")}</Text>
-        <KeyCaps keys={["Esc"]} />
-      </Button>
+        onPress={props.session.dismiss}
+      />
       <SheetButton
         testID="question-answer"
         label={last() ? t("question.answer") : t("question.nextQuestion")}
