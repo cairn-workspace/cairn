@@ -5,6 +5,7 @@ import { secretReceipt, type SecretCardContent, secretTitle } from "../lib/secre
 import { bootstrapData, declineSecret, saveSecret } from "../store/app-store";
 import { FieldFrame } from "../ui/fields";
 import { Icon } from "../ui/icons";
+import { CardActionPill, InlineActionCard } from "../ui/action-card";
 import { CARD_ROW } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
 import { SheetButton } from "../ui/settings-parts";
@@ -147,15 +148,13 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
     return project() ? t("secretCard.projectHint", { project: project() ?? "" }) : t("secretCard.defaultHint");
   };
   return (
-    <View
+    <InlineActionCard
       testID={`secret-card-${props.card.requestId}`}
-      ref={(ref) => {
+      wide={asking()}
+      cardRef={(ref) => {
         frame = ref ?? undefined;
       }}
-      style={{ borderCurve: "continuous" }}
-      class={`relative z-10 mt-1 max-w-full self-start overflow-hidden rounded-[16px] bg-background ${asking() ? "w-[520px]" : ""}`}
     >
-      <View class={`absolute inset-0 ${CARD_ROW.fill}`} />
       <View testID="secret-badge" class="absolute left-2.5 top-2.5 z-10">
         <CardBadge card={props.card} saved={!asking() && props.card.status === "saved"} />
       </View>
@@ -215,14 +214,12 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
             <Text testID="secret-note" role={problem() ? "alert" : undefined} class={`min-w-0 flex-1 text-[12px] leading-[17px] ${problem() ? "text-status-error" : "text-muted-foreground"}`}>
               {problem() || note()}
             </Text>
-            <Button
+            <CardActionPill
               testID="secret-decline"
+              label={answered() ? t("secretCard.cancel") : t("secretCard.decline")}
               disabled={busy() !== null}
               onPress={() => void leave()}
-              class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
-            >
-              <Text class="text-[13px] text-foreground">{answered() ? t("secretCard.cancel") : t("secretCard.decline")}</Text>
-            </Button>
+            />
             <SheetButton
               testID="secret-save"
               label={t("secretCard.save")}
@@ -235,6 +232,6 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
           </View>
         </View>
       </If>
-    </View>
+    </InlineActionCard>
   );
 }

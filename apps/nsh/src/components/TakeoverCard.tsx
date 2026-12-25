@@ -14,6 +14,7 @@ import {
   loadComputers,
 } from "../store/app-store";
 import { Icon } from "../ui/icons";
+import { InlineActionCard } from "../ui/action-card";
 import { CARD_ROW } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
 import { SheetButton } from "../ui/settings-parts";
@@ -97,12 +98,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
     <If
       when={props.card.outcome === "waiting"}
       else={
-        <View
-          testID={`takeover-receipt-${props.card.id}`}
-          style={{ borderCurve: "continuous" }}
-          class={`relative z-10 mt-1 max-w-full self-start flex-row items-center gap-3 overflow-hidden rounded-[16px] bg-background px-2.5 py-2`}
-        >
-          <View class={`absolute inset-0 ${CARD_ROW.fill}`} />
+        <InlineActionCard testID={`takeover-receipt-${props.card.id}`} row>
           <TakeoverBadge outcome={props.card.outcome} />
           <View class="min-w-0 shrink">
             <Text class={CARD_ROW.title}>{receipt().title}</Text>
@@ -118,15 +114,10 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
               onPress={() => void openAndTakeOver()}
             />
           </If>
-        </View>
+        </InlineActionCard>
       }
     >
-      <View
-        testID={`takeover-card-${props.card.id}`}
-        style={{ borderCurve: "continuous" }}
-        class="relative z-10 mt-1 w-[520px] max-w-full self-start overflow-hidden rounded-[16px] bg-background"
-      >
-        <View class={`absolute inset-0 ${CARD_ROW.fill}`} />
+      <InlineActionCard testID={`takeover-card-${props.card.id}`} wide>
         <View class="gap-3 p-2.5">
           <View class="flex-row items-start gap-3">
             <TakeoverBadge outcome="waiting" />
@@ -152,7 +143,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
             />
           </View>
         </View>
-      </View>
+      </InlineActionCard>
     </If>
   );
 }

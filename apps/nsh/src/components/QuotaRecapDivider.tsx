@@ -282,7 +282,7 @@ function UsageRecapCard(props: {
     <View
       testID={`recap-card-${props.id}`}
       style={{ borderCurve: "continuous" }}
-      class={`w-full max-w-[620px] self-center gap-2.5 rounded-[13px] border-[0.5px] bg-card px-3.5 py-3 ${props.mode === "exhausted" ? "border-status-waiting/35" : "border-foreground/[0.08]"}`}
+      class={`w-full max-w-[620px] self-center gap-2.5 rounded-[16px] border-[0.5px] bg-card px-3.5 py-3 ${props.mode === "exhausted" ? "border-status-waiting/35" : "border-foreground/[0.08]"}`}
     >
       <View class="gap-1.5">
         <View class="flex-row items-center justify-between gap-2">
