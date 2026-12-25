@@ -96,7 +96,7 @@ export function OwnBrowserSetupCard(props: {
         detail={detailText()}
       >
         <If when={stuckReason() !== null}>
-          <Text testID={`${prefix()}-stuck`} class="w-full text-[12px] text-status-failed">
+          <Text testID={`${prefix()}-stuck`} class="w-full text-[12px] text-destructive">
             {stuckReason()}
           </Text>
         </If>

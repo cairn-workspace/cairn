@@ -30,10 +30,10 @@ test("own browser setup card renders all steps, surfaces stuck step on retry, an
   await maybeShoot(app, "own-browser-setup-after");
 
   await app.press("simulate-connect");
-  await app.waitUntil(() => app.shows("continued:not-connected"));
+  await app.waitUntil(() => app.shows("text:continued:not-connected"));
 
   await app.press("mode-pairing");
   await app.waitFor("own-browser-setup-continue");
   await app.press("own-browser-setup-skip");
-  await app.waitUntil(() => app.shows("skipped:pairing"));
+  await app.waitUntil(() => app.shows("text:skipped:pairing"));
 });
