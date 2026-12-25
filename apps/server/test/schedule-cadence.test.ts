@@ -123,5 +123,19 @@ describe('schedule-cadence', () => {
         anchorMs,
       ),
     ).not.toThrow();
+    expect(() =>
+      assertWorkerScheduleInterval(
+        { kind: 'event', at: null, tz: 'UTC', cron: null },
+        anchorMs,
+        false,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkerScheduleInterval(
+        { kind: 'webhook', at: null, tz: 'UTC', cron: null },
+        anchorMs,
+        false,
+      ),
+    ).not.toThrow();
   });
 });
