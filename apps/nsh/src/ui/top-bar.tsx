@@ -1,6 +1,7 @@
 export { desktopWindowTitleBar } from "./window-title-bar";
-import { context, type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
+import { context, type JSX, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
+import { inFront } from "./app-focus";
 import { GlassFill } from "./glass-fill";
 import { Icon } from "./icons";
 import { barHeight, barTop, footRoom, isPhone } from "../lib/phone";
@@ -93,7 +94,7 @@ export function TopBarScroll(props: {
             style={{
               height: edge(SCRIM).height,
               pointerEvents: "none",
-              backgroundImage: topScrim(token(name()), scrolled(), lifecycle() === "active" ? edge(SCRIM) : edge(SCRIM_INACTIVE)),
+              backgroundImage: topScrim(token(name()), scrolled(), inFront() ? edge(SCRIM) : edge(SCRIM_INACTIVE)),
             }}
           />
         )}

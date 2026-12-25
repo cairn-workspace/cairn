@@ -74,12 +74,12 @@ function walkNshSrc(dirAbs, rootAbs, out = []) {
   return out;
 }
 
-export function collectReachableNshFiles(rootDir, entryRel = 'apps/nsh/App.tsx') {
+const ENTRIES = ['apps/nsh/App.tsx', 'apps/nsh/SceneApp.tsx'];
+
+export function collectReachableNshFiles(rootDir, entries = ENTRIES) {
   const rootAbs = path.resolve(rootDir);
-  const entryAbs = path.join(rootAbs, entryRel);
   const visited = new Set();
-  if (!fs.existsSync(entryAbs)) return visited;
-  const queue = [entryAbs];
+  const queue = entries.map((rel) => path.join(rootAbs, rel)).filter((abs) => fs.existsSync(abs));
   while (queue.length > 0) {
     const cur = queue.pop();
     const rel = toPosix(path.relative(rootAbs, cur));
@@ -94,13 +94,9 @@ export function collectReachableNshFiles(rootDir, entryRel = 'apps/nsh/App.tsx')
   return visited;
 }
 
-export function findUnreachableNshFiles(
-  rootDir,
-  entryRel = 'apps/nsh/App.tsx',
-  srcRel = 'apps/nsh/src',
-) {
+export function findUnreachableNshFiles(rootDir, entries = ENTRIES, srcRel = 'apps/nsh/src') {
   const rootAbs = path.resolve(rootDir);
-  const reachable = collectReachableNshFiles(rootAbs, entryRel);
+  const reachable = collectReachableNshFiles(rootAbs, entries);
   const allSrc = walkNshSrc(path.join(rootAbs, srcRel), rootAbs).sort();
   return allSrc.filter((rel) => !reachable.has(rel));
 }

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'apps/nsh/**'
+      - 'scripts/site/**'
       - 'packages/shared/src/data/site-config.json'
   workflow_run:
     workflows: ['nsh-build']
@@ -29,7 +31,11 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @cairn/site
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @cairn/site --filter @cairn/shared --filter "{.}"
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Build the homepage window from the app
+        run: node scripts/site/build-product-scene.mjs site/public/scene
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm --filter @cairn/site build

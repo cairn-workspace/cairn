@@ -125,11 +125,12 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
   return { text: machineActivity(m), attention: false };
 }
 
-const SIDEBAR_TOGGLE_LEFT = platform.os === "macos" ? 90 : 10;
+const BESIDE_WINDOW_BUTTONS = 90;
+const SIDEBAR_TOGGLE_LEFT = platform.os === "macos" ? BESIDE_WINDOW_BUTTONS : 10;
 const SIDEBAR_ACTIONS_INSET = 10;
 export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
-export function TopActionsCapsule() {
+export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   const open = signal(false);
   const drillMachineId = signal<string | null>(null);
   const unmanagedOpen = signal(false);
@@ -152,7 +153,7 @@ export function TopActionsCapsule() {
 
   return (
     <>
-      <View style={{ position: "absolute", top: 8, left: SIDEBAR_TOGGLE_LEFT }}>
+      <View style={{ position: "absolute", top: 8, left: props.windowButtons ? BESIDE_WINDOW_BUTTONS : SIDEBAR_TOGGLE_LEFT }}>
         <GlassPillGroup>
           <PanelToggleButton
             side="left"

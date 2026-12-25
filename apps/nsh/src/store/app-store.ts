@@ -260,6 +260,7 @@ export {
   closeHelper,
   inspectHelper,
   coordinatorRecords,
+  coordinatorSessions,
   resetHandoffState,
   loadHandoffTargets,
   runMachineHandoff,
@@ -393,6 +394,7 @@ export {
   type SideChatTurn,
 } from "./app-store/btw-and-recap";
 export {
+  emptyTaskThread,
   taskThreads,
   taskThreadOf,
   ensureTaskThreadLoaded,
@@ -492,3 +494,4 @@ export {
   scanLanHosts,
   resetLocalHostState,
 } from "./app-store/local-host";
+export { showWorkspace } from "./app-store/workspace-moves";

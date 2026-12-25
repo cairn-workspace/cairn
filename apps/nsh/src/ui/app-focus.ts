@@ -1,3 +1,6 @@
 import { lifecycle } from "nsh";
+import { isAvailable } from "nsh/desktop";
 
-export const dimmedBehind = () => (lifecycle() === "active" ? "" : "opacity-40");
+export const inFront = () => !isAvailable || lifecycle() === "active";
+
+export const dimmedBehind = () => (inFront() ? "" : "opacity-40");

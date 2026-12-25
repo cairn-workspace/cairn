@@ -2,7 +2,9 @@
 
 ## Deployment
 
-The public site is `https://cairne.org` (single source of truth: `packages/shared/src/data/site-config.json`). Astro and Starlight build `site/dist`; `.github/workflows/site-deploy.yml` deploys that output to Cloudflare Pages project `cairn-site` after changes under `site/` or `packages/shared/src/data/site-config.json` land on `main` (unless repository variable `CLOUDFLARE_PAGES_DEPLOY` is `off`).
+The public site is `https://cairne.org` (single source of truth: `packages/shared/src/data/site-config.json`). Astro and Starlight build `site/dist`; `.github/workflows/site-deploy.yml` deploys that output to Cloudflare Pages project `cairn-site` after changes under `site/`, `apps/nsh/`, `scripts/site/` or `packages/shared/src/data/site-config.json` land on `main` (unless repository variable `CLOUDFLARE_PAGES_DEPLOY` is `off`).
+
+The homepage window is the app's own `ProductScene` (`apps/nsh/SceneApp.tsx`), built with `node scripts/site/build-product-scene.mjs site/public/scene` before the site build. `site/public/img/window-*.webp` are pictures of its first moment, shown until it runs, with reduced motion and with data saving: take them again when that moment changes.
 
 ## Changelog
 

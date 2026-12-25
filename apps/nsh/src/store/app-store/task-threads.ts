@@ -83,7 +83,7 @@ const threadChildrenTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const threadHandoffRequests = new Map<string, number>();
 const threadHandoffSessions = new Map<string, string | null>();
 
-function emptyTaskThread(todoId: string): TaskThreadState {
+export function emptyTaskThread(todoId: string): TaskThreadState {
   return {
     todoId,
     sessionId: null,

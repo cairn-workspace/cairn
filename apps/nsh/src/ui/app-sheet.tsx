@@ -1,13 +1,14 @@
 import { OwnPopoverWindows } from "./anchored-popover";
 import { type JSX, signal, View } from "nsh";
 import { Dialog } from "nsh/base";
-import { currentWindow, Window } from "nsh/desktop";
+import { Window } from "nsh/desktop";
 import { isPhone } from "../lib/phone";
 import { FloatingSurface } from "./floating-primitives";
 import { type MarkGate, MarksShown } from "./icons";
 import { hasNativeControls, NativeSheet } from "./native-controls";
 import { PhoneSheet } from "./phone-sheet";
 import { APP_SHEET_SHADOW } from "./surface-tokens";
+import { hostWindow } from "./host-window";
 
 const DRAWN_FRAME = {
   borderRadius: 22,
@@ -88,7 +89,7 @@ export function AppSheet(props: {
     );
   }
   if (hasNativeControls) {
-    const host = currentWindow();
+    const host = hostWindow();
     return (
       <If when={props.open}>
         <Window

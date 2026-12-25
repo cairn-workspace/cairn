@@ -466,7 +466,7 @@ export function SidebarProjectsSection() {
                   onContextMenu={(e) => openGroupContextMenu(group().name, e.pagePosition)}
                   class="flex-1 flex-row items-center gap-1"
                 >
-                  <Text class="text-[13px] text-muted-foreground">{group().name}</Text>
+                  <Text class="text-[13px] text-muted-foreground">{isDefault() ? t("settings.nav.projects") : group().name}</Text>
                   <FoldChevron open={!gFolded()} />
                 </Button>
               </If>

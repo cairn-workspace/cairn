@@ -13,9 +13,11 @@ import { loadLocalHostConfig } from "../api/http";
 import { canUseThisComputer } from "../api/this-computer";
 import { barTop, isPhone } from "../lib/phone";
 import { CairnMark } from "../ui/icons";
+import { NativeTooltip } from "../ui/native-tooltip";
 import { MacButton } from "../ui/primitives";
 import { TYPE } from "../ui/typography-tokens";
 import { SignInForm } from "./SignInForm";
+import { WelcomeScene } from "./WelcomeScene";
 
 const FORM_HEIGHT = 480;
 const BIG_BUTTON = "h-[34px] rounded-[13px]";
@@ -31,24 +33,28 @@ function TextButton(props: { testID: string; label: string; onPress: () => void 
 
 function Welcome(props: { onServer: () => void }) {
   return (
-    <View testID="welcome" class="w-full max-w-[480px] items-center">
-      <CairnMark size={84} tone="fg" />
-      <Text class={`pt-7 ${TYPE.heroWelcome} text-foreground`}>{t("pairing.welcome")}</Text>
-      <Text class="pt-3 text-center text-[17px] leading-[26px] text-muted-foreground">
+    <View testID="welcome" class="max-h-full w-full max-w-[560px] items-center">
+      <WelcomeScene />
+      <Text class={`pt-9 ${TYPE.heroDisplay} text-foreground`}>{t("pairing.welcome")}</Text>
+      <Text class="pt-2 text-center text-[16px] leading-[24px] text-muted-foreground">
         {t("pairing.subtitle")}
       </Text>
-      <View class="w-[280px] gap-3 pt-10">
-        <MacButton
-          testID="pairing-this-computer-btn"
-          variant="primary"
-          class={START_BUTTON}
-          labelClass="text-[16px] font-medium"
-          label={t("pairing.startLocal")}
-          accessibilityLabel={t("pairing.startLocalLabel")}
-          busy={pairingBusy()}
-          onPress={() => void useThisComputer()}
-        />
-        <TextButton testID="pairing-use-server-btn" label={t("pairing.useServer")} onPress={props.onServer} />
+      <View class="w-[280px] gap-3 pt-7">
+        <NativeTooltip text={t("pairing.startAbout")} placement="right">
+          <MacButton
+            testID="pairing-this-computer-btn"
+            variant="primary"
+            class={START_BUTTON}
+            labelClass="text-[16px] font-medium"
+            label={t("pairing.startLocal")}
+            accessibilityLabel={t("pairing.startLocalLabel")}
+            busy={pairingBusy()}
+            onPress={() => void useThisComputer()}
+          />
+        </NativeTooltip>
+        <NativeTooltip text={t("pairing.serverAbout")} placement="bottom" class="self-center">
+          <TextButton testID="pairing-use-server-btn" label={t("pairing.useServer")} onPress={props.onServer} />
+        </NativeTooltip>
       </View>
       <View class="min-h-[40px] pt-2">
         <If when={Boolean(connectionError())}>
@@ -70,7 +76,7 @@ export function PairingView() {
   };
 
   return (
-    <View testID="pairing-view" class="flex-1 bg-background">
+    <View testID="pairing-view" class={`flex-1 ${onServerPage() ? "bg-background" : "bg-onboard-bg"}`}>
       <If when={!isPhone}>
         <TitleBar class="h-[48px] w-full" />
       </If>

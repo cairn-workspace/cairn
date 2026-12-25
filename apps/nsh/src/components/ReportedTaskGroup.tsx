@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
+import type { CairnTodo } from "../api/types";
 import { type ThreadReportItem, type ThreadReportPhase } from "../lib/reported-tasks";
 import { reportFallbackLine, reportedBackHeading } from "../lib/trace-text";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -31,12 +32,12 @@ function openReportedTask(report: ThreadReportItem) {
   openTaskTab({ id: report.todoId, title: report.title, projectId: null });
 }
 
-function ReportedTaskRow(props: { report: ThreadReportItem }) {
+function ReportedTaskRow(props: { report: ThreadReportItem; todos?: CairnTodo[] }) {
   const r = () => props.report;
   const sign = () => reportSign(r().phase);
   const detail = () => withLatinSpaces(r().line || reportFallbackLine(r().phase, traceLocale()));
   const runtime = () =>
-    bootstrapData()?.todos.find((item) => item.id === r().todoId)?.execution?.runtime;
+    (props.todos ?? bootstrapData()?.todos)?.find((item) => item.id === r().todoId)?.execution?.runtime;
   return (
     <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
       <Button
@@ -72,14 +73,14 @@ function ReportedTaskRow(props: { report: ThreadReportItem }) {
   );
 }
 
-export function ReportedTaskGroup(props: { reports: ThreadReportItem[] }) {
+export function ReportedTaskGroup(props: { reports: ThreadReportItem[]; todos?: CairnTodo[] }) {
   return (
     <View testID="reported-task-group" class="max-w-full gap-1.5" style={{ width: ROW_WIDTH }}>
       <Text testID="reported-tasks-heading" class="text-[13px] text-muted-foreground">
         {reportedBackHeading(props.reports.length, traceLocale())}
       </Text>
       <Each of={props.reports} key={(item) => item.todoId}>
-        {(item) => <ReportedTaskRow report={item()} />}
+        {(item) => <ReportedTaskRow report={item()} todos={props.todos} />}
       </Each>
     </View>
   );

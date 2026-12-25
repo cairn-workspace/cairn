@@ -27,6 +27,7 @@ import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outp
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { openOnboarding, readOnboardingDue, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+import { showWorkspace } from "./workspace-moves";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
@@ -225,7 +226,7 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     disposeAllTaskThreads();
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
-  bootstrapData.set(data);
+  showWorkspace(data);
   if (!data || activeView().kind === "coordinator") syncModelChoiceFromBootstrap(data, activeView());
   if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();

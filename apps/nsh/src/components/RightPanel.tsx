@@ -3,7 +3,7 @@ import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
 import { cleanup, effect, lifecycle, signal, Text, View } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
-import { currentWindow, type MenuItem } from "nsh/desktop";
+import { type MenuItem } from "nsh/desktop";
 import iphoneUseIcon from "../../assets/iphone-use.png";
 import mobileMcpIcon from "../../assets/mobile-mcp.svg";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
@@ -95,6 +95,7 @@ import { EmptyState } from "../ui/search-field";
 import { copyThreadLink, openTask, openTaskMenu, renamingTask } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { hostWindow } from "../ui/host-window";
 
 export const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
@@ -198,13 +199,14 @@ function NewTabMenu() {
   );
 }
 
+export const foldedTaskSections = signal<Record<string, boolean>>({ resolved: true });
+
 function TasksTab() {
-  const foldedSections = signal<Record<string, boolean>>({ resolved: true });
   const sections = () => tasksBySection();
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
 
   return (
-    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
+    <TopBarScroll testID="tasks-tab" surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!bootstrapData()}>
         <SkeletonRows label={t("rightPanel.loadingTasks")} />
       </If>
@@ -213,14 +215,14 @@ function TasksTab() {
       </If>
       <Each of={sections()} key={(s) => s.id}>
         {(sec) => {
-          const isFolded = () => Boolean(foldedSections()[sec().id]);
+          const isFolded = () => Boolean(foldedTaskSections()[sec().id]);
           const shownItems = () => sec().items;
           return (
             <View class="gap-0.5">
               <Button
                 testID={`tasks-section-${sec().id}`}
                 onPress={() =>
-                  foldedSections.update((prev) => ({ ...prev, [sec().id]: !prev[sec().id] }))
+                  foldedTaskSections.update((prev) => ({ ...prev, [sec().id]: !prev[sec().id] }))
                 }
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
@@ -871,7 +873,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
 }
 
 export function RightToolbar(props: { width: number }) {
-  const windowRightInset = () => currentWindow().titleBar().right;
+  const windowRightInset = () => hostWindow().titleBar().right;
   const tabSpace = () => props.width - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
   const overflow = () =>

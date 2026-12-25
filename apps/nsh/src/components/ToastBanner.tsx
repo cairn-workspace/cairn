@@ -1,5 +1,5 @@
 import { createMotion, Easing, effect, type JSX, reduceMotion, signal, untracked, View, type ViewRef } from "nsh";
-import { currentWindow } from "nsh/desktop";
+import { hostWindow } from "../ui/host-window";
 import { dismissToast, pauseToastDismiss, resumeToastDismiss, type ToastItem, toastMessage, toastState, toastTone } from "../lib/toast";
 import { NoticePill } from "../ui/notice-pill";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
@@ -17,7 +17,7 @@ export function NoticeCorner(props: { below?: boolean; right?: number; room?: nu
       style={{
         position: "absolute",
         top: props.below ? TOP_BAR_HEIGHT + 4 : TOOLBAR_TOP,
-        right: props.right ?? EDGE + currentWindow().titleBar().right,
+        right: props.right ?? EDGE + hostWindow().titleBar().right,
         maxWidth: props.room ?? "100%",
         pointerEvents: "box-none",
       }}

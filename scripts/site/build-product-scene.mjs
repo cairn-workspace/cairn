@@ -1,0 +1,60 @@
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const apps = resolve(dirname(fileURLToPath(import.meta.url)), '../../apps');
+const app = join(apps, 'nsh');
+const out = resolve(process.argv[2] ?? join(app, '.nsh/product-scene'));
+
+const STAND_INS = {
+  'cairn/native':
+    'export const LocalHost: any = { available: () => false };\nexport const Microphone: any = { present: () => false, allowed: () => false };\n',
+  'nsh-extra':
+    'export const Speech: any = { available: async () => true };\nexport const Share: any = { share: async () => {} };\n',
+};
+
+const CODE_FONT = `<style>@font-face{font-family:"Cairn Mono";src:url("/fonts/jetbrains-mono-var.woff2") format("woff2");font-weight:100 800}</style><script>document.fonts.load('12px "Cairn Mono"')</script>`;
+
+const work = mkdtempSync(join(apps, '.product-scene-'));
+try {
+  for (const part of ['src', 'assets', 'tokens.json'])
+    cpSync(join(app, part), join(work, part), { recursive: true });
+  const {
+    tailwind,
+    theme,
+    resolve: resolving,
+    version,
+  } = JSON.parse(readFileSync(join(app, 'nsh.json'), 'utf8'));
+  const alias = { ...resolving.alias };
+  for (const [module, source] of Object.entries(STAND_INS)) {
+    const file = `./stand-in-${module.replace('/', '-')}.ts`;
+    writeFileSync(join(work, file), source);
+    alias[module] = file;
+  }
+  writeFileSync(
+    join(work, 'nsh.json'),
+    JSON.stringify({
+      name: 'Cairn',
+      id: 'dev.cairn.scene',
+      version,
+      theme,
+      tailwind: {
+        ...tailwind,
+        fontFamily: { mono: 'ui-monospace, Cascadia Mono, Cairn Mono, monospace' },
+      },
+      resolve: { alias },
+    }),
+  );
+  cpSync(join(app, 'SceneApp.tsx'), join(work, 'App.tsx'));
+  const made = join(work, '.package');
+  execFileSync('nsh', ['package', '--target', 'web', '-o', made], { cwd: work, stdio: 'inherit' });
+  cpSync(join(made, 'Cairn'), out, {
+    recursive: true,
+    filter: (file) => !/\.(?:br|gz)$/.test(file),
+  });
+  const page = join(out, 'index.html');
+  writeFileSync(page, readFileSync(page, 'utf8').replace('</title>', `</title>\n${CODE_FONT}`));
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}

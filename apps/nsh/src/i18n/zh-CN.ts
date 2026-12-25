@@ -15,6 +15,7 @@ import { zhCNOnboarding } from "./zh-CN/onboarding";
 import { zhCNProjects } from "./zh-CN/projects";
 import { zhCNProjectsDetail } from "./zh-CN/projects-detail";
 import { zhCNProviders } from "./zh-CN/providers";
+import { zhCNScene } from "./zh-CN/scene";
 import { zhCNSettings } from "./zh-CN/settings";
 import { zhCNSidebarPanel } from "./zh-CN/sidebar-panel";
 import { zhCNUi } from "./zh-CN/ui";
@@ -22,6 +23,7 @@ import { zhCNUsageVoice } from "./zh-CN/usage-voice";
 
 export const zhCN = {
   ...zhCNCore,
+  ...zhCNScene,
   ...zhCNMobile,
   ...zhCNMachines,
   ...zhCNMachinesSection,

@@ -107,3 +107,4 @@ playwright-report/
 # OAR probe local artifacts
 .cairn-probe-results/
 packages/oar-probes/.ui-probe-dist/
+site/public/scene/

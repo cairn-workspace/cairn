@@ -1,5 +1,5 @@
 import { desks } from './desks.js';
-import { product } from './product.js';
+import { productWindow } from './window.js';
 import { constellation } from './constellation.js';
 
 const root = document.documentElement;
@@ -265,8 +265,8 @@ function write() {
     );
 }
 const office = $('.office');
-const app = $('.app');
-const demo = product(app);
+const app = $('.product-window');
+const demo = productWindow(app, { saveData: navigator.connection?.saveData });
 const team = desks(office, say);
 function renderMotionControl() {
   root.classList.toggle('paused', hold || reduced.matches);
@@ -300,17 +300,15 @@ function tick(now) {
     syncMotion();
     return;
   }
-  if (document.hidden || reduced.matches || hold || install.open) return;
+  const still = document.hidden || reduced.matches || hold || install.open;
+  demo.play(!still && visible.has(app));
+  if (still) return;
   const dt = last ? Math.min(now - last, 100) : 0;
   last = now;
   let running = false;
   if (visible.has(office)) {
     running = true;
     team.step(dt);
-  }
-  if (visible.has(app)) {
-    running = true;
-    demo.step(dt);
   }
   if (visible.has(sky)) {
     running = true;
