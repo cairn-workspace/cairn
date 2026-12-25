@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { OAR_RUNNER_ONLY_ACCOUNT_VENDORS } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   isFreshCachedSignedOut,
@@ -669,6 +670,66 @@ process.stdin.on('data', (c) => {
       else process.env.HOME = prevHome;
       if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
       else process.env.XDG_DATA_HOME = prevXdg;
+    }
+  });
+
+  test('runner-only vendors preserve confirmed hostLogins on installation timeout while omitting unavailable or cold-start slots', async () => {
+    for (const vendor of OAR_RUNNER_ONLY_ACCOUNT_VENDORS) {
+      for (const deferSlowDoubao of [true, false]) {
+        const cachePath = join(makeTempDir('cairn-ro-cache-'), 'host-discovery-cache.json');
+        const notifyChange = vi.fn();
+        const emitted: Array<{ detected: unknown }> = [];
+        const { ctx } = createContext({
+          probeTimeoutMs: 120,
+          hostDiscoveryCachePath: cachePath,
+          deferSlowDoubao,
+          notifyChange,
+          onVendorSnapshot: (v, data) => {
+            if (v === vendor) emitted.push({ detected: data.detected });
+          },
+        });
+        ctx.hostLogins.set(vendor, { identity: `${vendor}-user` });
+        ctx.hostLoginSeenOut.add(vendor);
+        ctx.detectHostLogin = (v, i) => detectVendorHostLogin(ctx, v, i);
+        ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
+        ctx.runtimes[vendor] = {
+          installation: () => new Promise<never>(() => {}),
+        } as unknown as RunnerAccountRuntime;
+
+        const snap = await buildAccountsSnapshot(ctx);
+        expect(snap[vendor]?.detected, `${vendor}:defer=${deferSlowDoubao}`).toEqual({
+          identity: `${vendor}-user`,
+        });
+        expect(ctx.hostLogins.get(vendor), `${vendor}:defer=${deferSlowDoubao}`).toEqual({
+          identity: `${vendor}-user`,
+        });
+        expect(emitted.at(-1)?.detected, `${vendor}:defer=${deferSlowDoubao}`).toEqual({
+          identity: `${vendor}-user`,
+        });
+        await Promise.resolve();
+        expect(
+          notifyChange,
+          `${vendor}:defer=${deferSlowDoubao}:notifyChange`,
+        ).not.toHaveBeenCalled();
+        if (existsSync(cachePath)) {
+          const disk = loadHostDiscoveryCache(cachePath);
+          expect(disk[vendor]?.loggedIn, `${vendor}:defer=${deferSlowDoubao}`).not.toBe(false);
+        }
+      }
+
+      const coldTimeout = createContext({ probeTimeoutMs: 120 });
+      coldTimeout.runtimes[vendor] = {
+        installation: () => new Promise<never>(() => {}),
+      } as unknown as RunnerAccountRuntime;
+      const coldSnap = await buildAccountsSnapshot(coldTimeout.ctx);
+      expect(coldSnap[vendor], `${vendor}:cold-timeout`).toBeUndefined();
+
+      const notFound = createContext({ probeTimeoutMs: 120 });
+      notFound.runtimes[vendor] = {
+        installation: async () => ({ kind: 'not_found' }),
+      } as unknown as RunnerAccountRuntime;
+      const notFoundSnap = await buildAccountsSnapshot(notFound.ctx);
+      expect(notFoundSnap[vendor], `${vendor}:not-found`).toBeUndefined();
     }
   });
 });
