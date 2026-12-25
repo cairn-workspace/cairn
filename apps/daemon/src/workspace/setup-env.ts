@@ -211,7 +211,10 @@ export async function runWorkspaceHookStage(
       }
       try {
         await removeStaleWorktree(cwd);
-      } catch {}
+      } catch (cleanupErr) {
+        const detail = cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr);
+        ctx.logger.workspace(`failed to remove stale worktree after setup hook error: ${detail}`);
+      }
       throw new Error(workspaceHookErrorMessage(err.note), { cause: err });
     }
     throw err;

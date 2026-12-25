@@ -60,7 +60,10 @@ export function materializeSkillDirectory(
         if (curExec !== wantExec) {
           chmodSync(destPath, wantExec ? 0o755 : 0o644);
         }
-      } catch {}
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        warnings.push(`${warningPrefix}: failed to update permissions for "${safeRel}": ${detail}`);
+      }
     }
     keepRelPaths.add(safeRel);
     sanitizedFiles.push(
