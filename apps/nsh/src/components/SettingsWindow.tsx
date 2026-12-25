@@ -119,7 +119,14 @@ import {
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
-import type { BadgeGlyph } from "../ui/badge-glyphs";
+import {
+  ADVANCED_NAV_ITEMS,
+  ALL_SETTINGS_NAV_ITEMS,
+  PRIMARY_NAV_ITEMS,
+  filterSettingsNavItems,
+  shouldShowAdvancedSettings,
+  type SettingsNavItem,
+} from "../lib/settings-nav";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, HeaderSearch, RowMenuButton, SheetRow, ToggleSwitch, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../ui/settings-parts";
 import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../ui/top-bar";
@@ -144,41 +151,7 @@ import { VoiceSection } from "./VoiceSection";
 import { WebSearchSection } from "./WebSearchSection";
 import { FILL } from "../ui/surface-tokens";
 
-type NavItem = { id: SettingsSectionId; label: string; icon: BadgeGlyph };
 
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  {
-    get title() { return t("settings.group.general"); },
-    items: [
-      { id: "general", get label() { return t("settings.nav.general"); }, icon: "settings" },
-      { id: "projects", get label() { return t("settings.nav.projects"); }, icon: "folder" },
-      { id: "usage", get label() { return t("settings.nav.usage"); }, icon: "bar-chart" },
-    ],
-  },
-  {
-    get title() { return t("settings.group.ai"); },
-    items: [
-      { id: "models", get label() { return t("settings.nav.models"); }, icon: "models" },
-      { id: "machines", get label() { return t("settings.nav.machines"); }, icon: "monitor" },
-      { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone" },
-      { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock" },
-      { id: "skills", get label() { return t("settings.nav.skills"); }, icon: "layers" },
-    ],
-  },
-  {
-    get title() { return t("settings.group.integrations"); },
-    items: [
-      { id: "git", label: "Git", icon: "git-branch" },
-      { id: "apps", get label() { return t("settings.nav.apps"); }, icon: "plug" },
-      { id: "web-search", get label() { return t("settings.nav.webSearch"); }, icon: "search" },
-      { id: "im", get label() { return t("settings.nav.im"); }, icon: "message" },
-      { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe" },
-      { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key" },
-    ],
-  },
-];
-
-const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 function loadDataForSection(id: SettingsSectionId) {
   if (id === "usage" || id === "account") {
@@ -1322,33 +1295,34 @@ export function SettingsWindow() {
   const histIdx = signal(0);
 
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
-  const currentTitle = () => ALL_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? t("settings.fallbackTitle");
+  const currentTitle = () => ALL_SETTINGS_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? t("settings.fallbackTitle");
   const sidebarSearch = signal("");
-  const filteredNavGroups = () => {
-    const q = sidebarSearch().trim().toLowerCase();
-    if (!q) return NAV_GROUPS;
-    const keywords: Partial<Record<SettingsSectionId, string>> = {
-      general: t("settings.keywords.general"),
-      projects: t("settings.keywords.projects"),
-      usage: t("settings.keywords.usage"),
-      models: t("settings.keywords.models"),
-      machines: t("settings.keywords.machines"),
-      voice: t("settings.keywords.voice"),
-      automations: t("settings.keywords.automations"),
-      skills: t("settings.keywords.skills"),
-      git: t("settings.keywords.git"),
-      apps: t("settings.keywords.apps"),
-      "web-search": t("settings.keywords.webSearch"),
-      im: t("settings.keywords.im"),
-      remote: t("settings.keywords.remote"),
-      secrets: t("settings.keywords.secrets"),
-    };
-    return NAV_GROUPS.map((g) => ({
-      ...g,
-      items: g.items.filter((item) =>
-        `${item.label} ${g.title} ${keywords[item.id] ?? ""}`.toLowerCase().includes(q),
-      ),
-    })).filter((g) => g.items.length > 0);
+  const advancedExpanded = signal(false);
+  const primaryNavItems = () => filterSettingsNavItems(PRIMARY_NAV_ITEMS, sidebarSearch());
+  const advancedNavItems = () =>
+    filterSettingsNavItems(ADVANCED_NAV_ITEMS, sidebarSearch(), t("settings.group.advanced"));
+  const showAdvancedItems = () =>
+    shouldShowAdvancedSettings({
+      expanded: advancedExpanded(),
+      activeSection: activeId(),
+      query: sidebarSearch(),
+    });
+  const renderNavItem = (sec: () => SettingsNavItem) => {
+    const active = () => activeId() === sec().id;
+    return (
+      <Button
+        testID={`settings-nav-${sec().id}`}
+        onPressDown={() => navigateTo(sec().id)}
+        onPress={() => navigateTo(sec().id)}
+        style={{ borderCurve: "continuous" }}
+        class={`h-8 flex-row items-center gap-2.5 rounded-[9px] px-2 ${
+          active() ? FILL.selected : "hover:bg-foreground/[0.055]"
+        }`}
+      >
+        <SettingsIconBadge icon={sec().icon} size={22} />
+        <Text class="text-[13px] text-foreground">{sec().label}</Text>
+      </Button>
+    );
   };
 
   const resetPage = () => {
@@ -1426,37 +1400,36 @@ export function SettingsWindow() {
                 onChange={(v) => sidebarSearch.set(v)}
               />
 
-              <Each of={filteredNavGroups()} key={(g) => g.title}>
-                {(group) => (
-                  <View class="gap-0.5">
-                    <Each of={group().items} key={(s) => s.id}>
-                      {(sec) => {
-                        const active = () => activeId() === sec().id;
-                        return (
-                          <Button
-                            testID={`settings-nav-${sec().id}`}
-                            onPressDown={() => navigateTo(sec().id)}
-                            onPress={() => navigateTo(sec().id)}
-                            style={{ borderCurve: "continuous" }}
-                            class={`h-8 flex-row items-center gap-2.5 rounded-[9px] px-2 ${
-                              active() ? FILL.selected : "hover:bg-foreground/[0.055]"
-                            }`}
-                          >
-                            <SettingsIconBadge icon={sec().icon} size={22} />
-                            <Text
-                              class={`text-[13px] ${
-                                "text-foreground"
-                              }`}
-                            >
-                              {sec().label}
-                            </Text>
-                          </Button>
-                        );
-                      }}
-                    </Each>
-                  </View>
-                )}
-              </Each>
+              <If when={primaryNavItems().length > 0}>
+                <View class="gap-0.5">
+                  <Each of={primaryNavItems()} key={(s) => s.id}>
+                    {(sec) => renderNavItem(sec)}
+                  </Each>
+                </View>
+              </If>
+
+              <If when={advancedNavItems().length > 0}>
+                <View class="gap-0.5">
+                  <Button
+                    testID="settings-nav-advanced-toggle"
+                    onPress={() => advancedExpanded.set(!showAdvancedItems())}
+                    style={{ borderCurve: "continuous" }}
+                    class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 hover:bg-foreground/[0.045]"
+                  >
+                    <FoldChevron open={showAdvancedItems()} size={14} />
+                    <Text class="text-[11px] font-medium text-muted-foreground">
+                      {t("settings.group.advanced")}
+                    </Text>
+                  </Button>
+                  <If when={showAdvancedItems()}>
+                    <View class="gap-0.5">
+                      <Each of={advancedNavItems()} key={(s) => s.id}>
+                        {(sec) => renderNavItem(sec)}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+              </If>
             </TopBarScroll>
           </View>
 

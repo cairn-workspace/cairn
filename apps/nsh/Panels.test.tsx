@@ -110,6 +110,7 @@ test("a form's pop-up is as wide as its value", async () => {
   const app = await start({ "GET *api/teams/team-demo/secrets": { status: 200, body: { secrets: [] } } });
   await app.waitFor("composer-input");
   await app.keyboard.press("mod+,");
+  await app.press("settings-nav-advanced-toggle");
   await app.press("settings-nav-secrets");
   await app.press("secret-new");
   await app.waitFor("secret-delivery");

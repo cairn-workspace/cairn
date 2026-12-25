@@ -4,6 +4,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.group.general": "General",
   "settings.group.ai": "AI & Runners",
   "settings.group.integrations": "Integrations & Security",
+  "settings.group.advanced": "Advanced",
   "settings.nav.general": "General",
   "settings.nav.projects": "Projects",
   "settings.nav.usage": "Usage",
