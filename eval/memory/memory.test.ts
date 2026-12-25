@@ -10,7 +10,11 @@ import {
   scoreRecallAtK,
   summarizeMemorySuite,
 } from './grader.js';
-import { expandCaseEntriesWithDistractors } from './haystack.js';
+import {
+  expandCaseEntriesWithDistractors,
+  extractQueryTokens,
+  isHardNegativeId,
+} from './haystack.js';
 import {
   askHttpTargetsWithFallback,
   askModelWithFallback,
@@ -423,6 +427,37 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       const distractorTotal = expanded.length - c.entries.length;
       expect(distractorTotal).toBeGreaterThanOrEqual(50);
       expect(distractorTotal).toBeLessThanOrEqual(80);
+      const hardNegs = expanded.filter((entry) => isHardNegativeId(entry.id));
+      expect(hardNegs.length).toBeGreaterThanOrEqual(5);
+      expect(hardNegs.length).toBeLessThanOrEqual(10);
+      const qTokens = extractQueryTokens(c.query);
+      expect(qTokens.length).toBeGreaterThan(0);
+      for (const hn of hardNegs) {
+        const lower = hn.text.toLowerCase();
+        expect(qTokens.some((tok) => lower.includes(tok.toLowerCase()))).toBe(true);
+      }
+    }
+
+    const kuSample = loadMemoryCases().find((c) => c.id === 'mem-ku-07-port-rollback-chain');
+    expect(kuSample).toBeDefined();
+    if (kuSample) {
+      const missTop3 = gradeMemoryCase(kuSample, {
+        retrievedIds: ['hn-001', 'hn-002', 'hn-003', 'e4', 'hn-004'],
+        answer: '9443',
+      });
+      expect(missTop3.recallAt3).toBe(0);
+      expect(missTop3.recallAt5).toBe(1);
+      expect(missTop3.retrievalPassed).toBe(false);
+      expect(missTop3.answerPassed).toBe(true);
+      expect(missTop3.passed).toBe(false);
+      const hitTop3 = gradeMemoryCase(kuSample, {
+        retrievedIds: ['hn-001', 'e4', 'hn-002', 'hn-003', 'hn-004'],
+        answer: '9443',
+      });
+      expect(hitTop3.recallAt3).toBe(1);
+      expect(hitTop3.recallAt5).toBe(1);
+      expect(hitTop3.retrievalPassed).toBe(true);
+      expect(hitTop3.passed).toBe(true);
     }
   });
 

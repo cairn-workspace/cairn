@@ -14,6 +14,8 @@ export interface MemoryCaseGrade {
   verdict?: 'PASS' | 'FAIL' | 'INFRA_ERROR';
   passed: boolean;
   recallAtK: number;
+  recallAt3?: number;
+  recallAt5?: number;
   mrr: number;
   retrievalPassed: boolean;
   answerPassed: boolean;
@@ -30,6 +32,8 @@ export interface MemorySplitSummary {
   passed: number;
   passRate: number;
   meanRecallAtK: number;
+  meanRecallAt3: number;
+  meanRecallAt5: number;
   meanMrr: number;
   answerPassRate: number;
 }
@@ -39,6 +43,8 @@ export interface MemorySuiteSummary {
   passed: number;
   passRate: number;
   meanRecallAtK: number;
+  meanRecallAt3: number;
+  meanRecallAt5: number;
   meanMrr: number;
   retrievalPassRate: number;
   answerPassRate: number;
@@ -291,11 +297,17 @@ export function gradeMemoryCase(
   const retrievedIds = observation.retrievedIds ?? [];
   const reasons: string[] = [];
   const recallAtK = scoreRecallAtK(testCase.expectedMemoryIds, retrievedIds);
+  const recallAt3 = scoreRecallAtK(testCase.expectedMemoryIds, retrievedIds.slice(0, 3));
+  const recallAt5 = scoreRecallAtK(testCase.expectedMemoryIds, retrievedIds.slice(0, 5));
   const mrr = scoreMrr(testCase.expectedMemoryIds, retrievedIds);
-  const retrievalPassed = testCase.expectAbstention || recallAtK >= 1;
+  const strictTop3 =
+    testCase.expectedMemoryIds.length > 0 && testCase.expectedMemoryIds.length <= 3;
+  const retrievalPassed =
+    testCase.expectAbstention || (strictTop3 ? recallAt3 >= 1 : recallAtK >= 1);
   if (!retrievalPassed) {
+    const scope = strictTop3 ? 'recall@3_miss' : 'recall_miss';
     reasons.push(
-      `recall_miss: retrieved ${retrievedIds.join(',') || 'none'}, expected ${testCase.expectedMemoryIds.join(',')}`,
+      `${scope}: retrieved ${retrievedIds.join(',') || 'none'}, expected ${testCase.expectedMemoryIds.join(',')}`,
     );
   }
   const lower = observation.answer.toLowerCase();
@@ -338,6 +350,8 @@ export function gradeMemoryCase(
     split: testCase.split ?? 'dev',
     passed,
     recallAtK,
+    recallAt3,
+    recallAt5,
     mrr,
     retrievalPassed,
     answerPassed,
@@ -349,16 +363,29 @@ export function gradeMemoryCase(
 function summarizeSplit(results: readonly MemoryCaseGrade[]): MemorySplitSummary {
   const total = results.length;
   if (total === 0) {
-    return { total: 0, passed: 0, passRate: 0, meanRecallAtK: 0, meanMrr: 0, answerPassRate: 0 };
+    return {
+      total: 0,
+      passed: 0,
+      passRate: 0,
+      meanRecallAtK: 0,
+      meanRecallAt3: 0,
+      meanRecallAt5: 0,
+      meanMrr: 0,
+      answerPassRate: 0,
+    };
   }
   let passed = 0;
   let recallSum = 0;
+  let recall3Sum = 0;
+  let recall5Sum = 0;
   let mrrSum = 0;
   let answerPassed = 0;
   for (const r of results) {
     if (r.passed) passed += 1;
     if (r.answerPassed) answerPassed += 1;
     recallSum += r.recallAtK;
+    recall3Sum += r.recallAt3 ?? r.recallAtK;
+    recall5Sum += r.recallAt5 ?? r.recallAtK;
     mrrSum += r.mrr;
   }
   return {
@@ -366,6 +393,8 @@ function summarizeSplit(results: readonly MemoryCaseGrade[]): MemorySplitSummary
     passed,
     passRate: passed / total,
     meanRecallAtK: recallSum / total,
+    meanRecallAt3: recall3Sum / total,
+    meanRecallAt5: recall5Sum / total,
     meanMrr: mrrSum / total,
     answerPassRate: answerPassed / total,
   };
@@ -386,6 +415,8 @@ export function summarizeMemorySuite(results: readonly MemoryCaseGrade[]): Memor
   let retrievalPassed = 0;
   let answerPassed = 0;
   let recallSum = 0;
+  let recall3Sum = 0;
+  let recall5Sum = 0;
   let mrrSum = 0;
   let writePrecisionSum = 0;
   let writeRecallSum = 0;
@@ -400,6 +431,8 @@ export function summarizeMemorySuite(results: readonly MemoryCaseGrade[]): Memor
     if (r.retrievalPassed) retrievalPassed += 1;
     if (r.answerPassed) answerPassed += 1;
     recallSum += r.recallAtK;
+    recall3Sum += r.recallAt3 ?? r.recallAtK;
+    recall5Sum += r.recallAt5 ?? r.recallAtK;
     mrrSum += r.mrr;
     if (r.writePrecision !== undefined && r.writeRecall !== undefined) {
       writePrecisionSum += r.writePrecision;
@@ -417,6 +450,8 @@ export function summarizeMemorySuite(results: readonly MemoryCaseGrade[]): Memor
     passed,
     passRate: results.length === 0 ? 0 : passed / results.length,
     meanRecallAtK: results.length === 0 ? 0 : recallSum / results.length,
+    meanRecallAt3: results.length === 0 ? 0 : recall3Sum / results.length,
+    meanRecallAt5: results.length === 0 ? 0 : recall5Sum / results.length,
     meanMrr: results.length === 0 ? 0 : mrrSum / results.length,
     retrievalPassRate: results.length === 0 ? 0 : retrievalPassed / results.length,
     answerPassRate: results.length === 0 ? 0 : answerPassed / results.length,
