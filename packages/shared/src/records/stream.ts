@@ -631,6 +631,8 @@ export const oarWorkerDispatchRequestSchema = z.object({
   clientMessageId: nonBlankText.max(200).optional(),
   helperPolicy: helperPolicySchema.optional(),
   serviceTier: serviceTierSchema.optional(),
+  issueId: nonBlankText.max(200).optional(),
+  plannedScopes: z.array(nonBlankText.max(500)).max(64).optional(),
 });
 export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSchema>;
 

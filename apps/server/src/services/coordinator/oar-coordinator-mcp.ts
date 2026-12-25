@@ -26,6 +26,7 @@ import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list
 import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
+  DISPATCH_SCOPE_TOOL_PROPERTIES,
   handleDispatchTask,
   handleShipTask,
   handleSteerTask,
@@ -213,6 +214,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Default true. Pass false only when the owner asks to record the task for later without running it now (e.g. "先记下来，先别开始"): the task is saved under Up next with no Worker. Start it later with dispatch_task and its todoId.',
           },
+          ...DISPATCH_SCOPE_TOOL_PROPERTIES,
           clientMessageId: { type: 'string' },
         },
         required: [],

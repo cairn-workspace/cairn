@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
   accountVendorOfHarnessRuntime,
-  assertNoServerFilesystemPathInRemoteDispatch,
   canonicalHarnessWireModel,
   DISPATCH_REJECT_CODES,
   isFastModeServiceTier,
@@ -45,6 +44,10 @@ import {
   workerAccountOnRunner,
   workerDispatchRunner,
 } from './worker-dispatch-runner-selection.js';
+import {
+  dispatchOrParkWithScopeLease,
+  isSessionWaitingOnScopeLease,
+} from './worker-scope-dispatch.js';
 
 export type WorkerModelFallback = NonNullable<OarWorkerDispatchResponse['modelFallback']>;
 
@@ -448,20 +451,15 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         });
         return { row: parked, created: true };
       }
-      if (runner === null) {
-        const parked = await deps.store.updateSessionStatus({
-          sessionId: row.id,
-          status: 'parked_offline',
-        });
-        return { row: parked, created: true };
-      }
-      if (runner.kind === 'remote') {
-        assertNoServerFilesystemPathInRemoteDispatch(event, [deps.dataDir]);
-      }
-      if (!deps.machineHub.sendToMachine(runner.id, event)) {
-        await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
-        throw new HttpError(409, 'Runner is offline.');
-      }
+      const delivery = await dispatchOrParkWithScopeLease(
+        deps,
+        row,
+        projectId,
+        body,
+        runner,
+        event,
+      );
+      if (!delivery.dispatched) return { row: delivery.row, created: true };
       if (body.parentChiefThreadId) {
         guardStore.activeDispatchIndex.set(dedupKey, {
           teamId: deps.teamId,
@@ -534,6 +532,7 @@ export function resumeParkedOarWorkersForMachine(
 
   let resumed = 0;
   for (const row of parkedRows) {
+    if (isSessionWaitingOnScopeLease(deps.db, row.id)) continue;
     const meta = deps.store.readSessionMetadata(row.id);
     if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') continue;
     const projectId = meta.projectId ?? null;

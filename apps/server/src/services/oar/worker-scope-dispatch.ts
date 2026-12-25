@@ -1,0 +1,307 @@
+import {
+  assertNoServerFilesystemPathInRemoteDispatch,
+  type HelperPolicy,
+  MIN_SUPPORTED_RUNNER_PROTOCOL,
+  runnerOutOfWindow,
+} from '@cairn/shared';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { machine, project, session, todo } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
+import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
+import { buildOarWorkerEvent, workspaceOnRunner } from './worker-dispatch-event-plan.js';
+import {
+  isRunnerEligibleForDispatch,
+  sessionRow,
+  workerAccountOnRunner,
+} from './worker-dispatch-runner-selection.js';
+import { acquireWorkerScopeLease, releaseWorkerScopeLease } from './worker-scope-leases.js';
+
+interface PendingScopeWait {
+  readonly sessionId: string;
+  readonly projectId: string;
+  readonly issueId?: string | null;
+  readonly plannedScopes?: readonly string[];
+  readonly preferredMachineId: string | null;
+  readonly helperPolicy?: HelperPolicy;
+}
+
+const pendingScopeWaitsByDb = new WeakMap<object, Map<string, PendingScopeWait>>();
+
+function pendingMapOf(db: object): Map<string, PendingScopeWait> {
+  let map = pendingScopeWaitsByDb.get(db);
+  if (map === undefined) {
+    map = new Map();
+    pendingScopeWaitsByDb.set(db, map);
+  }
+  return map;
+}
+
+export function isSessionWaitingOnScopeLease(db: object, sessionId: string): boolean {
+  return pendingMapOf(db).has(sessionId);
+}
+
+export function clearPendingScopeWait(db: object, sessionId: string): void {
+  pendingMapOf(db).delete(sessionId);
+}
+
+export async function dispatchOrParkWithScopeLease(
+  deps: OarWorkerDispatchDeps,
+  row: NonNullable<ReturnType<typeof sessionRow>>,
+  projectId: string | null,
+  body: {
+    readonly issueId?: string | null;
+    readonly plannedScopes?: readonly string[];
+    readonly helperPolicy?: HelperPolicy;
+  },
+  runner: { readonly id: string; readonly kind: string } | null,
+  event: ReturnType<typeof buildOarWorkerEvent>,
+): Promise<{
+  readonly row: NonNullable<ReturnType<typeof sessionRow>>;
+  readonly dispatched: boolean;
+}> {
+  if (runner === null) {
+    const parked = await deps.store.updateSessionStatus({
+      sessionId: row.id,
+      status: 'parked_offline',
+    });
+    return { row: parked, dispatched: false };
+  }
+  if (runner.kind === 'remote') {
+    assertNoServerFilesystemPathInRemoteDispatch(event, [deps.dataDir]);
+  }
+  const scope = await reserveWorkerScopeAtDispatch(deps, {
+    sessionId: row.id,
+    projectId,
+    issueId: body.issueId,
+    plannedScopes: body.plannedScopes,
+    preferredMachineId: runner.id,
+    helperPolicy: body.helperPolicy,
+  });
+  if (!scope.reserved) return { row: scope.parkedRow, dispatched: false };
+  if (!deps.machineHub.sendToMachine(runner.id, event)) {
+    releaseWorkerScopeLease(deps.db, row.id);
+    await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  return { row, dispatched: true };
+}
+
+async function reserveWorkerScopeAtDispatch(
+  deps: OarWorkerDispatchDeps,
+  input: {
+    readonly sessionId: string;
+    readonly projectId: string | null;
+    readonly issueId?: string | null;
+    readonly plannedScopes?: readonly string[];
+    readonly preferredMachineId: string | null;
+    readonly helperPolicy?: HelperPolicy;
+  },
+): Promise<
+  | { readonly reserved: true }
+  | {
+      readonly reserved: false;
+      readonly parkedRow: NonNullable<ReturnType<typeof sessionRow>>;
+    }
+> {
+  if (input.projectId === null) return { reserved: true };
+  const result = acquireWorkerScopeLease(deps.db, {
+    sessionId: input.sessionId,
+    teamId: deps.teamId,
+    repo: input.projectId,
+    ...(input.issueId !== undefined ? { issueId: input.issueId } : {}),
+    ...(input.plannedScopes !== undefined ? { plannedScopes: input.plannedScopes } : {}),
+  });
+  if (result.acquired) return { reserved: true };
+
+  pendingMapOf(deps.db).set(input.sessionId, {
+    sessionId: input.sessionId,
+    projectId: input.projectId,
+    ...(input.issueId !== undefined ? { issueId: input.issueId } : {}),
+    ...(input.plannedScopes !== undefined ? { plannedScopes: input.plannedScopes } : {}),
+    preferredMachineId: input.preferredMachineId,
+    ...(input.helperPolicy !== undefined ? { helperPolicy: input.helperPolicy } : {}),
+  });
+  const now = nowMs();
+  deps.db
+    .update(session)
+    .set({ status: 'parked_offline', machineId: null, updatedAt: now })
+    .where(eq(session.id, input.sessionId))
+    .run();
+  deps.logger?.warn(
+    {
+      event: 'worker_scope_serialized',
+      sessionId: input.sessionId,
+      blockerSessionId: result.conflict.blockerSessionId,
+      conflictKind: result.conflict.kind,
+      repo: result.conflict.repo,
+    },
+    'serialized colliding worker dispatch behind active scope lease',
+  );
+  const parkedRow = sessionRow(deps.db, input.sessionId);
+  if (parkedRow === undefined) {
+    throw new Error(`OAR worker session ${input.sessionId} missing after scope park`);
+  }
+  return { reserved: false, parkedRow };
+}
+
+function selectRunnerForUnblockedWorker(
+  deps: OarWorkerDispatchDeps,
+  input: {
+    readonly sessionId: string;
+    readonly projectId: string;
+    readonly preferredMachineId: string | null;
+    readonly runtime: NonNullable<ReturnType<typeof sessionRow>>['runtime'];
+    readonly model?: string;
+    readonly accountId?: string;
+  },
+) {
+  const candidates = deps.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)))
+    .orderBy(asc(machine.id))
+    .all();
+  const ordered =
+    input.preferredMachineId === null
+      ? candidates
+      : [
+          ...candidates.filter((m) => m.id === input.preferredMachineId),
+          ...candidates.filter((m) => m.id !== input.preferredMachineId),
+        ];
+  const proj = deps.db
+    .select({ repoKind: project.repoKind, localMachineId: project.localMachineId })
+    .from(project)
+    .where(eq(project.id, input.projectId))
+    .get();
+  const linkedTodo = deps.db
+    .select({ routeOverride: todo.routeOverride })
+    .from(todo)
+    .where(eq(todo.latestBuildId, input.sessionId))
+    .get();
+  for (const runner of ordered) {
+    if (!runner.online || !runner.acceptsAutoDispatch) continue;
+    if (!deps.machineHub.isConnected(runner.id)) continue;
+    if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) continue;
+    if (
+      proj?.repoKind === 'local' &&
+      (proj.localMachineId !== null ? proj.localMachineId !== runner.id : runner.kind !== 'local')
+    ) {
+      continue;
+    }
+    if (
+      !isRunnerEligibleForDispatch(deps, runner, {
+        runtime: input.runtime,
+        model: input.model,
+        explicitAccountId: input.accountId,
+        requiredCapabilities: linkedTodo?.routeOverride?.requiredCapabilities ?? null,
+      })
+    ) {
+      continue;
+    }
+    if (
+      workspaceOnRunner(deps, {
+        sessionId: input.sessionId,
+        projectId: input.projectId,
+        runnerId: runner.id,
+      }) === 'unreachable'
+    ) {
+      continue;
+    }
+    return runner;
+  }
+  return null;
+}
+
+export function resumeScopeUnblockedWorkers(
+  deps: OarWorkerDispatchDeps,
+  sessionIds: readonly string[],
+): number {
+  const pendingMap = pendingMapOf(deps.db);
+  let resumed = 0;
+  for (const sessionId of sessionIds) {
+    const pending = pendingMap.get(sessionId);
+    if (pending === undefined) continue;
+    const row = sessionRow(deps.db, sessionId);
+    if (row === undefined || row.status !== 'parked_offline' || row.machineId !== null) {
+      pendingMap.delete(sessionId);
+      continue;
+    }
+    const meta = deps.store.readSessionMetadata(row.id);
+    if (meta === null || typeof meta.prompt !== 'string' || meta.prompt.trim() === '') {
+      pendingMap.delete(sessionId);
+      continue;
+    }
+    const lease = acquireWorkerScopeLease(deps.db, {
+      sessionId: row.id,
+      teamId: deps.teamId,
+      repo: pending.projectId,
+      ...(pending.issueId !== undefined ? { issueId: pending.issueId } : {}),
+      ...(pending.plannedScopes !== undefined ? { plannedScopes: pending.plannedScopes } : {}),
+    });
+    if (!lease.acquired) continue;
+
+    const runner = selectRunnerForUnblockedWorker(deps, {
+      sessionId: row.id,
+      projectId: pending.projectId,
+      preferredMachineId: pending.preferredMachineId,
+      runtime: row.runtime,
+      model: meta.model,
+      accountId: meta.accountId,
+    });
+    if (runner === null) {
+      releaseWorkerScopeLease(deps.db, row.id);
+      pendingMap.delete(sessionId);
+      continue;
+    }
+    const now = nowMs();
+    const claimed = deps.db
+      .update(session)
+      .set({ machineId: runner.id, status: 'opening', updatedAt: now })
+      .where(
+        and(
+          eq(session.id, row.id),
+          eq(session.status, 'parked_offline'),
+          isNull(session.machineId),
+        ),
+      )
+      .run();
+    if (claimed.changes !== 1) {
+      releaseWorkerScopeLease(deps.db, row.id);
+      pendingMap.delete(sessionId);
+      continue;
+    }
+    const effectiveAccountId =
+      meta.accountId ?? workerAccountOnRunner(deps, runner, row.runtime, meta.model);
+    const event = buildOarWorkerEvent(deps, {
+      sessionId: row.id,
+      runtime: row.runtime,
+      runEpoch: row.runEpoch,
+      clientMessageId: row.dispatchClientMessageId ?? row.id,
+      prompt: meta.prompt,
+      projectId: pending.projectId,
+      runner,
+      ...(meta.model !== undefined ? { model: meta.model } : {}),
+      ...(meta.serviceTier !== undefined ? { serviceTier: meta.serviceTier } : {}),
+      ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
+      ...(pending.helperPolicy !== undefined ? { helperPolicy: pending.helperPolicy } : {}),
+    });
+    if (!deps.machineHub.sendToMachine(runner.id, event)) {
+      deps.db
+        .update(session)
+        .set({ machineId: null, status: 'parked_offline', updatedAt: nowMs() })
+        .where(and(eq(session.id, row.id), eq(session.machineId, runner.id)))
+        .run();
+      releaseWorkerScopeLease(deps.db, row.id);
+      continue;
+    }
+    pendingMap.delete(sessionId);
+    deps.db
+      .update(todo)
+      .set({ phase: 'building', phaseAt: now, lastRunAt: now })
+      .where(and(eq(todo.latestBuildId, row.id), eq(todo.phase, 'queued')))
+      .run();
+    resumed += 1;
+  }
+  return resumed;
+}
