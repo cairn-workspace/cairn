@@ -10,6 +10,7 @@ This tree is intentionally small. It documents the current system for users and 
 - `third-party-notices.md` — required notices
 - `deploy/self-hosted-vps.md` — self-hosted VPS deployment
 - `deploy/tailscale-mobile.md` — Tailscale mobile access
+- `deploy/webhook-ingress.md` — scoped public webhook ingress (`/api/webhook/*`)
 - `remote-access-tunnels.md` — E2EE Relay (Noise_NK), SSH tunnel URI, and multi-transport failover
 
 ## Maintainers
