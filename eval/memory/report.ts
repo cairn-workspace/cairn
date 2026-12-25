@@ -53,7 +53,7 @@ export function buildMemoryHtmlReport(options: {
     mode: options.mode === 'retrieval-only' ? 'deterministic' : 'live',
     gitSha: gitShortSha(),
     model: options.model,
-    createdAt: new Date().toISOString(),
+    generatedAt: new Date().toISOString(),
     counts,
     splits,
     cases: results.map((item) => ({
