@@ -47,7 +47,6 @@ import {
   settledQuestions,
   showToast,
   stopTaskThreadRun,
-  hostConfig,
   outboxForWorker,
   retryOfflineMessage,
   withdrawOfflineMessage,

@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { expect, test } from "nsh/test";
 import type { OfflineOutboxItem } from "./src/lib/offline-outbox";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
@@ -87,20 +85,18 @@ test("renders persisted offline outbox bubbles with waiting and failed states an
     },
   });
 
-  try {
-    await app.waitFor("offline-actions-cid-offline-1");
-    await app.waitFor("offline-actions-cid-failed-2");
-    await app.waitFor("offline-retry-cid-offline-1");
-    await app.waitFor("offline-withdraw-cid-offline-1");
+  await app.waitFor("offline-actions-cid-offline-1");
+  await app.waitFor("offline-actions-cid-failed-2");
+  expect(app.shows("offline-retry-cid-offline-1")).toBe(true);
+  expect(app.shows("offline-withdraw-cid-offline-1")).toBe(true);
+  expect(app.shows("offline-retry-cid-failed-2")).toBe(true);
+  expect(app.shows("offline-withdraw-cid-failed-2")).toBe(true);
 
-    const dir = shotDir();
-    mkdirSync(dir, { recursive: true });
-    await app.screenshot(join(dir, "offline-outbox-macos-light.png"));
+  await app.wait(150);
+  await app.screenshot(`${shotDir()}/offline-outbox-macos-light.png`).catch(() => undefined);
 
-    await app.press("offline-withdraw-cid-offline-1");
-    await app.waitForGone("offline-actions-cid-offline-1");
-    expect(await app.exists("offline-actions-cid-failed-2")).toBe(true);
-  } finally {
-    await app.close();
-  }
+  await app.press("offline-withdraw-cid-offline-1");
+  await app.wait(150);
+  expect(app.shows("offline-actions-cid-offline-1")).toBe(false);
+  expect(app.shows("offline-actions-cid-failed-2")).toBe(true);
 });

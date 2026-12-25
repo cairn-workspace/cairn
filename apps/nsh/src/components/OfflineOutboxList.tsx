@@ -1,4 +1,4 @@
-import { Each, View } from "nsh";
+import { View } from "nsh";
 import type { OfflineOutboxItem } from "../lib/offline-outbox";
 import { UserBubble } from "./MessageAttachments";
 
@@ -8,8 +8,8 @@ export function OfflineOutboxList(props: {
   onWithdraw: (clientMessageId: string) => void;
 }) {
   return (
-    <Each of={props.items()} key={(item) => item.clientMessageId}>
-      {(item) => (
+    <Each of={props.items()} key={(item: OfflineOutboxItem) => item.clientMessageId}>
+      {(item: () => OfflineOutboxItem) => (
         <View class="w-full items-end">
           <UserBubble
             text={item().content}
