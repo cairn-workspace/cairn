@@ -31,6 +31,7 @@ import { TooltipZoom } from "./src/ui/native-tooltip";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
+import { PopoverRoot } from "./src/ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
@@ -275,6 +276,7 @@ function Workspace() {
             }
       }
     >
+      <PopoverRoot>
       <If when={needsPairing()}>
         <PairingView />
       </If>
@@ -383,6 +385,7 @@ function Workspace() {
 
       <SettingsWindow />
       <ChangelogWindow />
+      </PopoverRoot>
     </View>
     </TooltipZoom.Provider>
   );

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { endInView, endOffset, keepsHold, staysPinned } from "../src/lib/transcript-follow";
+import { endInView, endOffset, followsGrowth, keepsHold, keepsSettling, staysPinned } from "../src/lib/transcript-follow";
 
 test("a hidden transcript says nothing about where its reader is", () => {
   expect(endInView({ offset: 1823, viewport: 820, content: 2643 })).toBe(true);
@@ -29,4 +29,18 @@ test("a page that fits does not move when its rows do, and one that overflows mo
   expect(end(320) - end(420)).toBe(0);
   expect(end(900) - end(1000)).toBe(-100);
   expect(end(560) - end(660)).toBe(-80);
+});
+
+test("reaching the end does not stop the follow while the page is still being laid out", () => {
+  expect(keepsSettling(true, { pinned: true, atEnd: true })).toBe(true);
+  expect(keepsSettling(true, { pinned: false, atEnd: false })).toBe(false);
+  expect(keepsSettling(false, { pinned: true, atEnd: true })).toBe(false);
+});
+
+test("a picture that loads after the page first reached its end keeps the end in view", () => {
+  const page = { pinned: true, grew: true, atEnd: false, settling: true, reached: true };
+  expect(followsGrowth(page)).toBe(true);
+  expect(followsGrowth({ ...page, reached: false })).toBe(false);
+  expect(followsGrowth({ ...page, pinned: false })).toBe(false);
+  expect(followsGrowth({ ...page, settling: false, reached: false })).toBe(true);
 });

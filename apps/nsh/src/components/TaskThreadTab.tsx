@@ -21,7 +21,7 @@ import { newestLivePage } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel } from "../lib/task-standing";
-import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { endInView, followsGrowth, keepsHold, keepsSettling, staysPinned } from "../lib/transcript-follow";
 import { createVoiceInput } from "../lib/voice-input";
 import {
   extractMessageWorkSteps,
@@ -127,6 +127,7 @@ export function TaskThreadTab(props: { todoId: string }) {
   let scrollRef: ScrollRef | undefined;
   let pinned = true;
   let settling = false;
+  let reached = false;
   let held = false;
   let prevTailCount = 0;
   let prevHelperId: string | undefined;
@@ -237,8 +238,9 @@ export function TaskThreadTab(props: { todoId: string }) {
     const grew = now.height > lastScroll.height;
     pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
     lastScroll = now;
-    if (!pinned || atEnd) settling = false;
-    else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
+    settling = keepsSettling(settling, { pinned, atEnd });
+    reached ||= atEnd;
+    if (followsGrowth({ pinned, grew, atEnd, settling, reached })) scrollRef?.scrollToEnd({ animated: false });
   };
 
   effect(() => {
@@ -256,6 +258,7 @@ export function TaskThreadTab(props: { todoId: string }) {
     const isInitial = prevTailCount === 0;
     prevTailCount = count;
     if (!pinned) return;
+    reached = false;
     settling = true;
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
