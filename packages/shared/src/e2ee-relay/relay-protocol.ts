@@ -88,3 +88,54 @@ export function parseRelayPairingLink(raw: string): RelayPairingPayload | null {
   });
   return res.success ? res.data : null;
 }
+
+const wssOrHttpUrlSchema = z
+  .string()
+  .url()
+  .refine((u) => u.startsWith('https://') || u.startsWith('http://'), {
+    message: 'url must use http:// or https://',
+  });
+
+const wsRelayUrlSchema = z
+  .string()
+  .url()
+  .refine((u) => u.startsWith('wss://') || u.startsWith('ws://'), {
+    message: 'relayUrl must use ws:// or wss://',
+  });
+
+export const hostPairingPayloadSchema = z
+  .object({
+    url: wssOrHttpUrlSchema,
+    code: z.string().min(1).max(256),
+    environmentId: z.string().min(1).max(128),
+    relayUrl: wsRelayUrlSchema.optional(),
+  })
+  .strict();
+export type HostPairingPayload = z.infer<typeof hostPairingPayloadSchema>;
+
+export function buildHostPairingLink(input: HostPairingPayload): string {
+  const valid = hostPairingPayloadSchema.parse(input);
+  const params = new URLSearchParams({
+    url: valid.url,
+    code: valid.code,
+    env: valid.environmentId,
+  });
+  if (valid.relayUrl) params.set('relay', valid.relayUrl);
+  return `${RELAY_PAIR_SCHEME}?${params.toString()}`;
+}
+
+export function parseHostPairingLink(raw: string): HostPairingPayload | null {
+  const trimmed = raw.trim();
+  const lowerPrefix = `${RELAY_PAIR_SCHEME}?`;
+  if (!trimmed.toLowerCase().startsWith(lowerPrefix)) return null;
+  const query = trimmed.slice(lowerPrefix.length);
+  const params = new URLSearchParams(query);
+  const relayRaw = params.get('relay');
+  const res = hostPairingPayloadSchema.safeParse({
+    url: params.get('url') ?? '',
+    code: params.get('code') ?? '',
+    environmentId: params.get('env') ?? '',
+    ...(relayRaw ? { relayUrl: relayRaw } : {}),
+  });
+  return res.success ? res.data : null;
+}

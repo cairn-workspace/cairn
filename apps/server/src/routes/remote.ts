@@ -197,7 +197,19 @@ export function createRemoteRoutes(ctx: AppContext) {
       requireTokenAuthEnabled();
       c.header('cache-control', 'no-store');
       const issued = issuePairingGrant(ctx.db);
-      return c.json({ ...issued, environmentId: r.environmentId }, 201);
+      const rawRelayUrl = process.env.CAIRN_RELAY_URL?.trim() ?? '';
+      const relayUrl =
+        rawRelayUrl.startsWith('wss://') || rawRelayUrl.startsWith('ws://')
+          ? rawRelayUrl
+          : undefined;
+      return c.json(
+        {
+          ...issued,
+          environmentId: r.environmentId,
+          ...(relayUrl ? { relayUrl } : {}),
+        },
+        201,
+      );
     })
     .delete('/api/remote/pairing/:id', (c) => {
       requireTokenAuthEnabled();

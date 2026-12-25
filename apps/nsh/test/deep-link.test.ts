@@ -121,6 +121,36 @@ test("parses valid machine enrollment authorization deep links", () => {
   });
 });
 
+test("parses valid cairn://pair deep links with optional relay endpoint", () => {
+  expect(
+    parseDeepLink(
+      "cairn://pair?url=https%3A%2F%2Fdevbox.tailnet.ts.net&code=PAIR-1234&env=env_1&relay=wss%3A%2F%2Frelay.cairn.example%2Fv1",
+    ),
+  ).toEqual({
+    ok: true,
+    route: {
+      kind: "pair",
+      url: "https://devbox.tailnet.ts.net",
+      code: "PAIR-1234",
+      environmentId: "env_1",
+      relayUrl: "wss://relay.cairn.example/v1",
+    },
+  });
+  expect(parseDeepLink("cairn://pair?url=http%3A%2F%2F192.168.1.5%3A8787&code=C1&env=e1")).toEqual({
+    ok: true,
+    route: {
+      kind: "pair",
+      url: "http://192.168.1.5:8787",
+      code: "C1",
+      environmentId: "e1",
+    },
+  });
+  expect(parseDeepLink("cairn://pair?url=javascript%3Aalert(1)&code=C1&env=e1").ok).toBe(false);
+  expect(
+    parseDeepLink("cairn://pair?url=https%3A%2F%2Fa.example&code=C1&env=e1&relay=http%3A%2F%2Fbad").ok,
+  ).toBe(false);
+});
+
 test("rejects invalid, unexpected-scheme, and malicious URLs safely", () => {
   const rejected = [
     "",

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
 import { describe, it } from 'vitest';
+import { createNodeRelayServer } from './node-server.ts';
 import worker, {
   RelayRoom,
   resolveLocationHint,
@@ -156,5 +158,83 @@ describe('relay-worker hardening', () => {
     clientWs.bufferedAmount = 1_000_000;
     room.webSocketMessage(hostWs as never, 'frame-3');
     assert.equal(clientWs.closed?.code, 1013);
+  });
+});
+
+describe('standalone Node relay server', () => {
+  it('serves /health, enforces /v1/register + token auth, relays frames, and buffers during reconnect grace', async () => {
+    const server = createNodeRelayServer({
+      RELAY_REGISTRATION_KEY: 'node-reg-key',
+      RELAY_TOKEN_SECRET: 'node-token-secret',
+      RESUME_GRACE_S: '20',
+      LOCATION_HINT: 'auto',
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const baseHttp = `http://127.0.0.1:${port}`;
+    const baseWs = `ws://127.0.0.1:${port}`;
+
+    try {
+      const health = (await (await fetch(`${baseHttp}/health`)).json()) as {
+        ok: boolean;
+        runtime: string;
+        authRequired: boolean;
+      };
+      assert.equal(health.ok, true);
+      assert.equal(health.runtime, 'node');
+      assert.equal(health.authRequired, true);
+
+      const unauthReg = await fetch(`${baseHttp}/v1/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer wrong' },
+        body: JSON.stringify({ roomId: 'room_node1', role: 'host' }),
+      });
+      assert.equal(unauthReg.status, 401);
+
+      const issue = async (role: 'host' | 'client') => {
+        const res = await fetch(`${baseHttp}/v1/register`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer node-reg-key' },
+          body: JSON.stringify({ roomId: 'room_node1', role }),
+        });
+        assert.equal(res.status, 200);
+        return ((await res.json()) as { token: string }).token;
+      };
+
+      const hostToken = await issue('host');
+      const clientToken = await issue('client');
+
+      const hostWs = new WebSocket(
+        `${baseWs}/v1/rooms/room_node1?role=host&token=${encodeURIComponent(hostToken)}`,
+      );
+      await new Promise<void>((resolve, reject) => {
+        hostWs.addEventListener('open', () => resolve(), { once: true });
+        hostWs.addEventListener('error', (e) => reject(e), { once: true });
+      });
+
+      hostWs.send('buffered-while-offline');
+      await new Promise((r) => setTimeout(r, 30));
+
+      const clientWs = new WebSocket(
+        `${baseWs}/v1/rooms/room_node1?role=client&token=${encodeURIComponent(clientToken)}`,
+      );
+      const firstClientMsg = await new Promise<string>((resolve, reject) => {
+        clientWs.addEventListener('message', (ev) => resolve(String(ev.data)), { once: true });
+        clientWs.addEventListener('error', (e) => reject(e), { once: true });
+      });
+      assert.equal(firstClientMsg, 'buffered-while-offline');
+
+      const hostEcho = new Promise<string>((resolve) => {
+        hostWs.addEventListener('message', (ev) => resolve(String(ev.data)), { once: true });
+      });
+      clientWs.send('client-reply');
+      assert.equal(await hostEcho, 'client-reply');
+
+      hostWs.close();
+      clientWs.close();
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
