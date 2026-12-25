@@ -7,6 +7,7 @@ import {
   attachment,
   chiefThread,
   machine,
+  mcpConnector,
   project,
   session as sessionTable,
 } from '../src/db/schema.js';
@@ -14,6 +15,7 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { grantWorkerAttachments } from '../src/services/oar/oar-worker-dispatch.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from(
@@ -198,6 +200,57 @@ describe('machine-host-attachments routes', () => {
       kind: 'machine',
       id: r.id,
       name: 'mention-runner',
+    });
+
+    const task = createTodo(s.svc, {
+      teamId: s.team.id,
+      projectId,
+      title: 'Fix login',
+      spec: 'Keep ?next',
+      createdBy: s.user.id,
+      ownerId: s.user.id,
+    });
+    expect((await post('todo:missing')).status).toBe(404);
+    const todoRes = await post(`todo:${task.id}`);
+    expect(todoRes.status).toBe(200);
+    expect(await todoRes.json()).toMatchObject({
+      kind: 'todo',
+      id: task.id,
+      title: 'Fix login',
+      spec: 'Keep ?next',
+    });
+
+    const at = nowMs();
+    s.db
+      .insert(mcpConnector)
+      .values({
+        id: newRecordId(),
+        teamId: s.team.id,
+        slug: 'linear',
+        label: 'Linear',
+        transport: 'http',
+        url: 'https://mcp.linear.app/mcp',
+        origin: 'cairn',
+        headerNames: [],
+        authKind: 'none',
+        authRevision: 1,
+        tokenGeneration: 1,
+        status: 'connected',
+        toolsJson: [{ name: 'search', inputSchema: { type: 'object' } }],
+        createdAt: at,
+        updatedAt: at,
+      })
+      .run();
+    expect((await post('app:missing')).status).toBe(404);
+    const appRes = await post('app:linear');
+    expect(appRes.status).toBe(200);
+    expect(await appRes.json()).toEqual({
+      kind: 'app',
+      id: 'linear',
+      name: 'Linear',
+      status: 'connected',
+      transport: 'http',
+      tools: ['connector_linear__search'],
     });
 
     const skillRes = await post('skill:demo-skill');

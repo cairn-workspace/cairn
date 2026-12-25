@@ -19,7 +19,6 @@ test("app-store facade re-exports the exact same signal and action instances fro
   expect(appStore.toggleSidebar).toBe(uiStateStore.toggleSidebar);
   expect(appStore.ZOOM_STEPS).toBe(uiStateStore.ZOOM_STEPS);
   expect(appStore.modelCatalog).toBe(modelsStore.modelCatalog);
-  expect(appStore.recentModels).toBe(modelsStore.recentModels);
   expect(appStore.SERVER_HOST_ID).toBe(machinesStore.SERVER_HOST_ID);
   expect(appStore.accountLogin).toBe(machinesStore.accountLogin);
   expect(appStore.coordinatorRecords).toBe(oarStreamsStore.coordinatorRecords);
@@ -47,7 +46,6 @@ test("app-store preserves public signals, computed values, and domain actions", 
     "rightTabs",
     "outputs",
     "projectOrder",
-    "recentModels",
     "accountLogin",
     "schedules",
     "sidebarOpen",

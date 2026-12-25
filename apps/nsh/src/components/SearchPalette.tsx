@@ -1,10 +1,9 @@
 import { phoneNav } from "../mobile/phone-nav";
 import { barTop, isPhone } from "../lib/phone";
-import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, View, windowSize } from "nsh";
+import { cleanup, effect, keymap, Overlay, signal, Text, View, windowSize } from "nsh";
 import { t } from "../i18n";
 import { Button, Command } from "nsh/base";
 import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
-import { projectColorValue } from "../lib/project-colors";
 import { openCairnDocs } from "../lib/docs-links";
 import {
   buildSearchItems,
@@ -41,13 +40,13 @@ import {
   setRightTab,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { CairnMark, Icon, projectIconName } from "../ui/icons";
+import { CairnMark, Icon, ProjectMark } from "../ui/icons";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentedControl } from "../ui/option-row";
 import { KeyCaps } from "../ui/key-cap";
-import { StatusDot } from "../ui/primitives";
+import { TaskSign } from "../ui/state-sign";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
@@ -123,22 +122,16 @@ function openTarget(target: SearchTarget, onNewConversation: () => void) {
 
 function SearchIcon(props: { item: SearchItem | undefined }) {
   const name = () => props.item?.icon ?? "search";
-  const dark = () => colorScheme() === "dark";
   return (
     <>
-      <If when={props.item?.tone}>{(tone) => <StatusDot tone={tone()} size={7} />}</If>
-      <If when={!props.item?.tone && name() === "cairn"}>
+      <If when={props.item?.todo}>{(todo) => <TaskSign todo={todo()} />}</If>
+      <If when={!props.item?.todo && name() === "cairn"}>
         <CairnMark size={OPTION_ROW.iconPx} tone="fg" />
       </If>
-      <If when={!props.item?.tone && name() !== "cairn" && props.item?.target.kind === "project"}>
-        <Icon
-          name={projectIconName(props.item?.projectIcon ?? props.item?.icon, props.item?.label)}
-          size={OPTION_ROW.iconPx}
-          tone="fg"
-          color={projectColorValue(props.item?.projectColor ?? null, dark())}
-        />
+      <If when={!props.item?.todo && name() !== "cairn" && props.item?.target.kind === "project"}>
+        <ProjectMark project={{ icon: props.item?.projectIcon ?? props.item?.icon, name: props.item?.label, color: props.item?.projectColor }} size={OPTION_ROW.iconPx} />
       </If>
-      <If when={!props.item?.tone && name() !== "cairn" && props.item?.target.kind !== "project"}>
+      <If when={!props.item?.todo && name() !== "cairn" && props.item?.target.kind !== "project"}>
         <Icon name={name()} size={OPTION_ROW.iconPx} tone="fg" />
       </If>
     </>
@@ -146,7 +139,6 @@ function SearchIcon(props: { item: SearchItem | undefined }) {
 }
 
 function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: string | null }) {
-  const dark = () => colorScheme() === "dark";
   const isTask = () => props.item?.target.kind === "task";
   return (
     <>
@@ -154,12 +146,7 @@ function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: s
       <If when={!props.shortcutLabel}>
         <View class="shrink-0 flex-row items-center gap-1.5">
           <If when={isTask() && props.item?.projectIcon}>
-            <Icon
-              name={projectIconName(props.item?.projectIcon, props.item?.detail)}
-              size={12}
-              tone="muted"
-              color={projectColorValue(props.item?.projectColor ?? null, dark())}
-            />
+            <ProjectMark project={{ icon: props.item?.projectIcon, name: props.item?.detail, color: props.item?.projectColor }} size={12} tone="muted" />
           </If>
           <If when={props.item?.detail}>
             <OptionDetail text={props.item?.detail ?? ""} />

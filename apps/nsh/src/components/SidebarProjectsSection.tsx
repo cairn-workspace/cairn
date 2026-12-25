@@ -48,6 +48,7 @@ import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, projectIconName } from "../ui/icons";
+import { EntityHover } from "../ui/entity-hover";
 import { BranchLineRow, StatusDot } from "../ui/primitives";
 import { ELEVATION, FILL } from "../ui/surface-tokens";
 import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
@@ -253,31 +254,33 @@ function ProjectRow(props: {
           />
         </If>
         <If when={!isEditing()}>
-          <Button
-            testID={`project-open-${props.projectId}`}
-            onPressDown={() => selectView({ kind: "project", projectId: props.projectId })}
-            onPress={() => {
-              const now = Date.now();
-              if (isDoubleClickPress(1, now, lastPressAt)) {
-                lastPressAt = 0;
-                startEditingProject(props.projectId);
-                return;
-              }
-              lastPressAt = now;
-              selectView({ kind: "project", projectId: props.projectId });
-            }}
-            onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
-            class="flex-1 h-7 justify-center"
-          >
-            <Text
-              class={`text-[13px] ${
-                isSelected() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
-              }`}
-              style={{ numberOfLines: 1 }}
+          <EntityHover entity={{ kind: "project", id: props.projectId, label: props.name }} placement="right" class="flex-1">
+            <Button
+              testID={`project-open-${props.projectId}`}
+              onPressDown={() => selectView({ kind: "project", projectId: props.projectId })}
+              onPress={() => {
+                const now = Date.now();
+                if (isDoubleClickPress(1, now, lastPressAt)) {
+                  lastPressAt = 0;
+                  startEditingProject(props.projectId);
+                  return;
+                }
+                lastPressAt = now;
+                selectView({ kind: "project", projectId: props.projectId });
+              }}
+              onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
+              class="flex-1 h-7 justify-center"
             >
-              {props.name}
-            </Text>
-          </Button>
+              <Text
+                class={`text-[13px] ${
+                  isSelected() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+                }`}
+                style={{ numberOfLines: 1 }}
+              >
+                {props.name}
+              </Text>
+            </Button>
+          </EntityHover>
         </If>
         <If when={props.hasWaiting}>
           <StatusDot tone="waiting" size={6} />
@@ -293,18 +296,19 @@ function ProjectRow(props: {
             {(w, idx) => {
               const selected = () => activeTaskTodo()?.id === w().id;
               return (
-                <BranchLineRow
-                  testID={`worker-row-${w().id}`}
-                  isLast={idx() === workers().length - 1}
-                  title={withLatinSpaces(w().title)}
-                  tone={taskTone(w())}
-                  runtime={w().execution?.runtime}
-                  active={selected()}
-                  unread={isTodoManualUnread(w().id)}
-                  unreadTestID={`worker-unread-dot-${w().id}`}
-                  onPress={() => openTask(w())}
-                  onContextMenu={(e) => openTaskMenu(w(), e)}
-                />
+                <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
+                  <BranchLineRow
+                    todo={w()}
+                    testID={`worker-row-${w().id}`}
+                    isLast={idx() === workers().length - 1}
+                    title={withLatinSpaces(w().title)}
+                    active={selected()}
+                    unread={isTodoManualUnread(w().id)}
+                    unreadTestID={`worker-unread-dot-${w().id}`}
+                    onPress={() => openTask(w())}
+                    onContextMenu={(e) => openTaskMenu(w(), e)}
+                  />
+                </EntityHover>
               );
             }}
           </Each>
@@ -381,18 +385,19 @@ export function SidebarProjectsSection() {
               </View>
               <Each of={bucket().items} key={(w) => w.id}>
                 {(w, idx) => (
-                  <BranchLineRow
-                    testID={`worker-row-${w().id}`}
-                    isLast={idx() === bucket().items.length - 1}
-                    title={withLatinSpaces(w().title)}
-                    tone={taskTone(w())}
-                    runtime={w().execution?.runtime}
-                    active={activeTaskTodo()?.id === w().id}
-                    unread={isTodoManualUnread(w().id)}
-                    unreadTestID={`worker-unread-dot-${w().id}`}
-                    onPress={() => openTask(w())}
-                    onContextMenu={(e) => openTaskMenu(w(), e)}
-                  />
+                  <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
+                    <BranchLineRow
+                      todo={w()}
+                      testID={`worker-row-${w().id}`}
+                      isLast={idx() === bucket().items.length - 1}
+                      title={withLatinSpaces(w().title)}
+                      active={activeTaskTodo()?.id === w().id}
+                      unread={isTodoManualUnread(w().id)}
+                      unreadTestID={`worker-unread-dot-${w().id}`}
+                      onPress={() => openTask(w())}
+                      onContextMenu={(e) => openTaskMenu(w(), e)}
+                    />
+                  </EntityHover>
                 )}
               </Each>
             </View>
@@ -406,18 +411,19 @@ export function SidebarProjectsSection() {
         <View testID="sidebar-flat-task-list" class="gap-0.5">
           <Each of={filteredTodos()} key={(w) => w.id}>
             {(w, idx) => (
-              <BranchLineRow
-                testID={`worker-row-${w().id}`}
-                isLast={idx() === filteredTodos().length - 1}
-                title={withLatinSpaces(w().title)}
-                tone={taskTone(w())}
-                runtime={w().execution?.runtime}
-                active={activeTaskTodo()?.id === w().id}
-                unread={isTodoManualUnread(w().id)}
-                unreadTestID={`worker-unread-dot-${w().id}`}
-                onPress={() => openTask(w())}
-                onContextMenu={(e) => openTaskMenu(w(), e)}
-              />
+              <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
+                <BranchLineRow
+                  todo={w()}
+                  testID={`worker-row-${w().id}`}
+                  isLast={idx() === filteredTodos().length - 1}
+                  title={withLatinSpaces(w().title)}
+                  active={activeTaskTodo()?.id === w().id}
+                  unread={isTodoManualUnread(w().id)}
+                  unreadTestID={`worker-unread-dot-${w().id}`}
+                  onPress={() => openTask(w())}
+                  onContextMenu={(e) => openTaskMenu(w(), e)}
+                />
+              </EntityHover>
             )}
           </Each>
           <If when={filteredTodos().length === 0}>

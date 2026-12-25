@@ -2,7 +2,7 @@ import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
-const start = (supportsFastMode?: true) =>
+const start = (supportsFastMode?: true, thinking: object = { thinkingLevels: ["low", "high"] }) =>
   open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -29,7 +29,7 @@ const start = (supportsFastMode?: true) =>
                 provider: "openai",
                 providerLabel: "OpenAI",
                 runnable: true,
-                models: [{ id: "gpt-6-sol", name: "GPT-6 Sol", thinkingLevels: ["low", "high"], ...(supportsFastMode ? { supportsFastMode } : {}) }],
+                models: [{ id: "gpt-6-sol", name: "GPT-6 Sol", ...thinking, ...(supportsFastMode ? { supportsFastMode } : {}) }],
               },
             ],
           },
@@ -62,4 +62,27 @@ test("a model the server reports as fast-capable offers Fast, and turning it on 
   await app.press("model-picker-fast-toggle");
   await app.waitFor("model-fast-indicator");
   expect(app.texts().join(" ")).not.toMatch(/⚡|#\d{4}/);
+});
+
+const effortsOf = async (thinking: object) => {
+  const app = await start(undefined, thinking);
+  await openDefaultPicker(app);
+  return app;
+};
+
+test("the level the runtime reports as its default is the one shown, with no extra choice beside it", async () => {
+  const app = await effortsOf({ thinkingLevels: ["low", "medium", "high"], thinkingDefault: "medium" });
+  expect(app.shows("effort-option-default")).toBe(false);
+  expect(app.accessibility("effort-option-medium")?.selected).toBe(true);
+});
+
+test("a runtime that names no default gets a choice that leaves it to the runtime", async () => {
+  const app = await effortsOf({ thinkingLevels: ["low", "high"] });
+  expect(app.shows("effort-option-default")).toBe(true);
+});
+
+test("a model without reported levels offers none", async () => {
+  const app = await effortsOf({});
+  expect(app.shows("effort-fixed")).toBe(true);
+  expect(app.shows("effort-option-low")).toBe(false);
 });

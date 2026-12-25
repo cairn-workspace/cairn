@@ -70,7 +70,6 @@ import {
   loadLook,
   loadNotificationPrefs,
   loadSidebarListPrefs,
-  loadRecentModels,
   loadServerAccounts,
   loadZoom,
   loadProjectOrder,
@@ -159,7 +158,6 @@ function Workspace() {
   void loadVoicePrefs();
   void loadVoiceVocab();
   void loadNotificationPrefs();
-  void loadRecentModels();
   void loadSavedHosts();
   void pageHeights.load();
   void loadServerAccounts();

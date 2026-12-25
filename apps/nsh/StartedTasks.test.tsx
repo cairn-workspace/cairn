@@ -94,7 +94,7 @@ test("each task is a row of its own with the same shape in every state", async (
     const sign = app.layout(`task-state-${ids[i]}`)!;
     expect([row.x + row.width - sign.x - sign.width, sign.y - row.y]).toEqual([12, 9]);
   }
-  expect(app.count("task-ring-turning")).toBe(1);
+  expect(app.count("task-ring-turning")).toBe(2);
   for (const sign of ["task-ring-still", "task-help", "task-x-circle", "task-check-circle", "task-minus-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
 });
 
@@ -107,7 +107,7 @@ test("a task about to start already turns, one behind another task stays still",
   const app = await start(TWO, [todo("t1", "修复登录", { phase: "queued" }), todo("t2", "写更新日志", { phase: "queued", section: "up_next" })]);
   await app.waitFor("text:准备开工");
   expect(app.texts()).toContain("等前置任务完成");
-  expect([app.count("task-ring-turning"), app.count("task-ring-still")]).toEqual([1, 1]);
+  expect([app.count("task-ring-turning"), app.count("task-ring-still")]).toEqual([2, 1]);
 });
 
 test("each row says what the task needs from the owner, and opens the task", async () => {

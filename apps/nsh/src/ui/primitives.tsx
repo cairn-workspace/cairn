@@ -3,7 +3,7 @@ import { Canvas, type CanvasRenderingContext2D, Image, platform, signal, Text, t
 import type { ViewRef } from "nsh";
 import { type MenuItem } from "nsh/desktop";
 import { Button } from "nsh/base";
-import type { CairnContextUsage } from "../api/types";
+import type { CairnContextUsage, CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { formatCompactTokens } from "../lib/format";
 import { isPhone } from "../lib/phone";
@@ -17,6 +17,7 @@ import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
+import { TaskSign } from "./state-sign";
 import { SegmentedControl } from "./option-row";
 import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
 import { GlassFill } from "./glass-fill";
@@ -148,6 +149,18 @@ export function StatusDot(props: { tone: Tone; size?: number; testID?: string })
 export function LocalBadge() {
   return (
     <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">{t("ui.primitives.local")}</Text>
+  );
+}
+
+export function Tag(props: { label: string; testID?: string }) {
+  return (
+    <Text
+      testID={props.testID}
+      class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] leading-[16px] text-muted-foreground"
+      style={{ borderCurve: "continuous", numberOfLines: 1 }}
+    >
+      {props.label}
+    </Text>
   );
 }
 
@@ -463,13 +476,12 @@ function treeConnectorUri(isLast: boolean, height: number): string {
 }
 
 export function BranchLineRow(props: {
-  isLast: boolean; title: string; subtitle?: string; tone: Tone; runtime?: string | null;
+  isLast: boolean; todo: CairnTodo; title: string; subtitle?: string;
   active?: boolean; unread?: boolean; unreadTestID?: string;
   onPress: () => void; onContextMenu?: (e: ContextMenuEvent) => void; testID?: string;
 }) {
   const height = () => (props.subtitle ? 52 : 32);
-  const showDotOverlay = () => props.tone === "running" || props.tone === "waiting" || props.tone === "error";
-  const dotTone = () => (props.tone === "running" ? "bg-status-running" : props.tone === "waiting" ? "bg-status-waiting" : "bg-status-error");
+  const runtime = () => props.todo.execution?.runtime;
   return (
     <View class="flex-row items-center pl-1">
       <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
@@ -478,20 +490,17 @@ export function BranchLineRow(props: {
         style={{ height: height() - 2, borderCurve: "continuous" }}
         class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${props.active ? FILL.selected : FILL.idle}`}
       >
-        <If when={hasEngineMark(props.runtime)}>
-          <View class="relative items-center justify-center shrink-0" style={{ width: 16, height: 16 }}>
-            <EngineMark runtime={props.runtime} size={15} />
-            <If when={showDotOverlay()}>
-              <View style={{ position: "absolute", right: -1, bottom: -1, width: 6, height: 6 }} class={`rounded-full ${dotTone()}`} />
-            </If>
-          </View>
-        </If>
-        <If when={!hasEngineMark(props.runtime)}><StatusDot tone={props.tone} size={6} /></If>
+        <View class="h-4 w-4 shrink-0 items-center justify-center">
+          <If when={hasEngineMark(runtime())} else={<Icon name="message" size={15} tone="muted" />}>
+            <EngineMark runtime={runtime()} size={15} />
+          </If>
+        </View>
         <View class="flex-1 min-w-0 gap-0.5">
           <Text class={`${props.subtitle || props.unread ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`} style={{ numberOfLines: 1 }}>{props.title}</Text>
           <If when={props.subtitle}><Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>{props.subtitle}</Text></If>
         </View>
         <If when={props.unread}><View testID={props.unreadTestID} style={{ width: 6, height: 6 }} class="shrink-0 rounded-full bg-accent" /></If>
+        <TaskSign todo={props.todo} />
       </Button>
     </View>
   );

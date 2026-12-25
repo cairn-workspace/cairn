@@ -85,6 +85,7 @@ export {
   pendingAddProvider,
   settingsProjectId,
   settingsMachineId,
+  settingsSkillId,
   pageHeights,
   settingsCache,
   onboardingDue,
@@ -211,9 +212,8 @@ export {
   modelCatalog,
   coordinatorModelChoice,
   conversationContext,
+  modelMetaOf,
   currentModelMeta,
-  recentModels,
-  loadRecentModels,
   pickableModelGroups,
   syncModelChoiceFromBootstrap,
   modelSwitchMarks,
@@ -221,7 +221,6 @@ export {
   chooseThinkingLevel,
 } from "./app-store/models";
 export type {
-  RecentModel,
   ModelSwitchMark,
 } from "./app-store/models";
 export {
@@ -267,14 +266,22 @@ export {
   hasEarlierRecords,
   loadEarlierRecords,
   taskSteps,
+  liveStep,
   followTaskSteps,
   sendQueuedOarInput,
   withdrawQueuedOarInput,
 } from "./app-store/oar-streams";
 export {
+  appNeedsLogin,
+  appTrouble,
+  connectedApps,
+} from "./app-store/connected-apps";
+export type { ConnectedApp } from "./app-store/connected-apps";
+export {
   openSettings,
   openAddProviderSettings,
   openMachineSettings,
+  openSkillSettings,
   loadMemories,
   saveMemoryEdit,
   removeMemory,
@@ -313,6 +320,7 @@ export type {
 } from "./app-store/settings";
 export {
   todoSection,
+  tasksUnderWay,
   tasksBySection,
   DEFAULT_PROJECT_GROUP,
   projectOrder,

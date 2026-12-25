@@ -6,7 +6,7 @@ import { Window } from "nsh/desktop";
 import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -15,6 +15,11 @@ const GITHUB_DEVICE_POLL_INTERVAL_MS = 2_000;
 export function openMachineSettings(machineId: string) {
   settingsMachineId.set(machineId);
   openSettings("machines");
+}
+
+export function openSkillSettings(skillId: string) {
+  settingsSkillId.set(skillId);
+  openSettings("skills");
 }
 
 export function openSettings(section?: SettingsSectionId, options?: { addProvider?: boolean }) {

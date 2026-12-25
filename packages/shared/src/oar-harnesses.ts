@@ -370,6 +370,7 @@ export const oarRuntimeModelSchema = z.object({
   id: z.string().min(1).max(256),
   name: z.string().min(1).max(256),
   thinkingLevels: z.array(thinkingLevelSchema).max(12).optional(),
+  thinkingDefault: thinkingLevelSchema.optional(),
   thinkingDetails: z.array(modelOptionDetailSchema).max(12).optional(),
   thinkingUnknown: z.literal(true).optional(),
   supportsFastMode: z.literal(true).optional(),

@@ -64,7 +64,7 @@ export const oarHostToolAttachmentReadBodySchema = z.object({
 export const oarHostToolMentionReadBodySchema = z.object({
   sessionId: recordId,
   runEpoch: z.number().int().positive(),
-  kind: z.enum(['skill', 'project', 'machine']).optional(),
+  kind: z.enum(['skill', 'project', 'machine', 'todo', 'app']).optional(),
   id: z.string().min(1).max(200).optional(),
   ref: z.string().min(1).max(300).optional(),
 });

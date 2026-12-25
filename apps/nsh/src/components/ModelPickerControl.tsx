@@ -1,33 +1,30 @@
 import { isPhone } from "../lib/phone";
-import { effect, signal, Text, View } from "nsh";
+import { effect, signal, Text, untracked, View } from "nsh";
 import { t } from "../i18n";
+import { effortDisplayLabel } from "../lib/format";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
-import { modelCatalog, openSettings, pickableModelGroups, recentModels } from "../store/app-store";
+import { modelCatalog, openSettings, pickableModelGroups } from "../store/app-store";
+import { AppScroll } from "../ui/app-scroll";
+import { EntityHover } from "../ui/entity-hover";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
+import { modelMentionId } from "../ui/mention-icon";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton, SegmentedControl } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
-import { AppScroll } from "../ui/app-scroll";
+import { FavoriteStar } from "./FavoriteStar";
+
+export { effortDisplayLabel };
 
 const MODEL_LABEL_MAX_PX = 180;
+const UNREPORTED = "default";
 const fastModeEnabled = signal(false);
 
 function supportsFastMode(provider?: string | null, modelId?: string | null): boolean {
   return modelCatalog().some((group) =>
     group.models.some((m) => m.provider === provider && m.modelId === modelId && m.supportsFastMode === true),
   );
-}
-
-export function effortDisplayLabel(level?: string | null): string {
-  const v = (level ?? "").trim().toLowerCase();
-  if (!v || v === "auto") return "Auto";
-  if (v === "low") return "Low";
-  if (v === "medium") return "Medium";
-  if (v === "high") return "High";
-  if (v === "max") return "Max";
-  return level ?? "Auto";
 }
 
 function ModelRow(props: {
@@ -37,35 +34,46 @@ function ModelRow(props: {
   label: string;
   checked: boolean;
   onPress: () => void;
+  onStar: () => void;
 }) {
   return (
-    <OptionRow
-      testID={props.testID}
-      icon={<ModelMark provider={props.provider} modelId={props.modelId} size={OPTION_ROW.iconPx} />}
-      label={props.label}
-      selected={props.checked}
-      onPress={props.onPress}
-      trailing={
-        <If when={props.checked}>
-          <Icon name="check" size={16} tone="fg" />
-        </If>
-      }
-    />
+    <View class="group relative">
+      <EntityHover entity={{ kind: "model", id: modelMentionId(props), label: props.label }} placement="right">
+        <OptionRow
+          testID={props.testID}
+          icon={<ModelMark provider={props.provider} modelId={props.modelId} size={OPTION_ROW.iconPx} />}
+          label={props.label}
+          selected={props.checked}
+          onPress={props.onPress}
+          trailing={
+            <View class="shrink-0 flex-row items-center pr-7">
+              <If when={props.checked}>
+                <Icon name="check" size={16} tone="fg" />
+              </If>
+            </View>
+          }
+        />
+      </EntityHover>
+      <View class="absolute right-1.5 top-1.5">
+        <FavoriteStar testID={`model-star-${props.modelId}`} model={props} onToggle={props.onStar} />
+      </View>
+    </View>
   );
 }
 
 function EffortRail(props: {
   levels: readonly string[];
   active: string | null;
+  byDefault?: string;
   showFast?: boolean;
   onSelect: (level: string | null) => void;
 }) {
   let lastWheelAt = 0;
-  const stops = () => ["__auto__", ...props.levels];
-  const activeStop = () => props.active ?? "__auto__";
+  const stops = () => (props.byDefault || props.levels.length === 0 ? props.levels : [UNREPORTED, ...props.levels]);
+  const activeStop = () => props.active ?? props.byDefault ?? UNREPORTED;
 
   const selectStop = (stop: string) => {
-    const next = stop === "__auto__" ? null : stop;
+    const next = stop === UNREPORTED ? null : stop;
     if (next !== props.active) props.onSelect(next);
   };
 
@@ -92,19 +100,26 @@ function EffortRail(props: {
     >
       <Text class="text-[12px] text-muted-foreground shrink-0">{t("modelPicker.reasoning")}</Text>
       <View class="flex-row items-center gap-1">
-        <SegmentedControl
-          value={activeStop()}
-          options={stops().map((stop) => ({
-            id: stop,
-            label: stop === "__auto__" ? "Auto" : effortDisplayLabel(stop),
-            testID: stop === "__auto__" ? "effort-option-auto" : `effort-option-${stop}`,
-          }))}
-          testIDPrefix="effort-option"
-          size="sm"
-          shape="pill"
-          onChange={selectStop}
-          onDragOver={selectStop}
-        />
+        <If when={stops().length === 0}>
+          <Text testID="effort-fixed" class="px-2 text-[12px] text-muted-foreground">
+            {t("modelPicker.effortFixed")}
+          </Text>
+        </If>
+        <If when={stops().length > 0}>
+          <SegmentedControl
+            value={activeStop()}
+            options={stops().map((stop) => ({
+              id: stop,
+              label: effortDisplayLabel(stop === UNREPORTED ? null : stop),
+              testID: `effort-option-${stop}`,
+            }))}
+            testIDPrefix="effort-option"
+            size="sm"
+            shape="pill"
+            onChange={selectStop}
+            onDragOver={selectStop}
+          />
+        </If>
         <If when={Boolean(props.showFast)}>
           <NativeTooltip text={t("modelPicker.fastTooltip")}>
             <SegmentButton
@@ -145,6 +160,7 @@ export function ModelPickerControl(props: {
   unset?: boolean;
   selectedEffort: string | null;
   thinkingLevels?: readonly string[];
+  thinkingDefault?: string;
   placement?: "top" | "bottom";
   align?: "start" | "end";
   zoom?: number;
@@ -158,7 +174,7 @@ export function ModelPickerControl(props: {
   onChooseEffort: (level: string | null) => void;
 }) {
   const query = signal("");
-  const activeKey = signal<string>("__recent__");
+  const activeKey = signal<string>("__favorites__");
   const groups = () => pickableModelGroups();
   const offersFast = () => supportsFastMode(props.selectedProvider, props.selectedModelId);
   const needsModelSetup = () => groups().length === 0 && !(props.selectedProvider && props.selectedModelId);
@@ -192,16 +208,23 @@ export function ModelPickerControl(props: {
   const pickableSet = () =>
     new Set(groups().flatMap((g) => g.models.map((m) => `${m.provider}:${m.modelId}`)));
 
-  const favorites = () => {
+  const kept = signal<PickedModelOption[] | null>(null);
+  const showTab = (key: string) => {
+    query.set("");
+    kept.set(null);
+    activeKey.set(key);
+  };
+  const keepRows = () => {
+    if (untracked(kept) === null && untracked(resolvedKey) === "__favorites__") kept.set(untracked(favorites));
+  };
+
+  const favorites = (): PickedModelOption[] => {
     const pickable = pickableSet();
     const favGroup = modelCatalog().find((g) => g.key === "favorites");
     return (favGroup?.models ?? []).filter((m) => pickable.has(`${m.provider}:${m.modelId}`));
   };
 
-  const recent = () => {
-    const pickable = pickableSet();
-    return recentModels().filter((m) => pickable.has(`${m.provider}:${m.modelId}`));
-  };
+  const offersFavorites = () => favorites().length > 0 || kept() !== null;
 
   const unavailableFallback = () => {
     const selected =
@@ -214,31 +237,28 @@ export function ModelPickerControl(props: {
 
   const resolvedKey = () => {
     const cur = activeKey();
-    if (cur === "__favorites__" && favorites().length > 0) return cur;
-    if (cur === "__recent__" && recent().length > 0) return cur;
+    if (cur === "__favorites__" && offersFavorites()) return cur;
     if (groups().some((g) => g.key === cur)) return cur;
-    if (recent().length > 0) return "__recent__";
     if (favorites().length > 0) return "__favorites__";
     return groups()[0]?.key ?? "";
   };
 
   const currentGroup = () => groups().find((g) => g.key === resolvedKey()) ?? null;
 
-  const rightModels = () => {
+  const rightModels = (): PickedModelOption[] => {
     const q = query().trim().toLowerCase();
     if (q) {
       return groups().flatMap((g) =>
         g.models.filter((m) => `${m.label} ${m.modelId} ${g.label}`.toLowerCase().includes(q)),
       );
     }
-    if (resolvedKey() === "__favorites__") return favorites();
-    if (resolvedKey() === "__recent__") return recent();
+    if (resolvedKey() === "__favorites__") return kept() ?? favorites();
     return currentGroup()?.models ?? [];
   };
 
   const searching = () => query().trim().length > 0;
   const listHeight = () => {
-    const rows = groups().length + (recent().length > 0 ? 1 : 0) + (favorites().length > 0 ? 1 : 0);
+    const rows = groups().length + (offersFavorites() ? 1 : 0);
     const shown = Math.max(MODEL_PICKER.minRows, Math.min(MODEL_PICKER.maxRows, rows));
     return shown * OPTION_ROW.heightPx + 16;
   };
@@ -247,14 +267,12 @@ export function ModelPickerControl(props: {
   const rightTitle = () => {
     if (query().trim().length > 0) return t("modelPicker.searchResults");
     if (resolvedKey() === "__favorites__") return t("modelPicker.favorites");
-    if (resolvedKey() === "__recent__") return t("modelPicker.recent");
     return currentGroup()?.label ?? t("modelPicker.modelsFallback");
   };
 
-  const levels = () => {
-    const raw = props.thinkingLevels ?? [];
-    return raw.length > 0 ? raw : ["low", "medium", "high"];
-  };
+  const levels = () => props.thinkingLevels ?? [];
+  const offersEffort = () => levels().length > 0;
+  const effort = () => props.selectedEffort ?? props.thinkingDefault ?? null;
 
   return (
     <>
@@ -275,160 +293,150 @@ export function ModelPickerControl(props: {
       </If>
       <If when={!needsModelSetup()}>
         <NativePopover
-      testID={props.popoverTestID ?? "model-picker-browser"}
-      zoom={props.zoom ?? 1}
-      open={props.open}
-      onOpenChange={(open) => {
-        props.onOpenChange(open);
-        if (!open) query.set("");
-        else if (props.selectedProvider && groups().some((g) => g.key === props.selectedProvider)) {
-          activeKey.set(props.selectedProvider);
-        }
-      }}
-      width={MODEL_PICKER.width}
-      estimatedHeight={listHeight() + MODEL_PICKER.footerHeight + bannerHeight()}
-      fixedHeight={listHeight() + MODEL_PICKER.footerHeight + bannerHeight()}
-      placement={props.placement ?? "top"}
-      align={props.align ?? "end"}
-      offset={props.offset ?? 14}
-      trigger={({ measure, toggle, warmAnchor }) => (
-        <NativeTooltip
-          text={t("modelPicker.triggerTooltip")}
-          keys={["⇧", "⌘", "M"]}
-          disabled={props.tooltipDisabled ?? props.open}
-          testID="tooltip-model-picker"
-        >
-          <NativePressButton
-            testID={props.triggerTestID ?? "model-picker-trigger"}
-            active={props.open}
-            onHover={warmAnchor}
-            onPressDown={toggle}
-            accessibilityLabel={[t("modelPicker.switchLabel"), props.selectedLabel, !props.unset ? effortDisplayLabel(props.selectedEffort) : ""].filter(Boolean).join(t("core.commaSep"))}
-            class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
-          >
-            {measure}
-            <ModelMark
-              provider={props.selectedProvider}
-              modelId={props.selectedModelId ?? props.selectedLabel}
-              size={15}
-              ink="fg"
-            />
-            <Text
-              class="min-w-0 shrink text-[13px] font-medium text-foreground"
-              style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}
+          testID={props.popoverTestID ?? "model-picker-browser"}
+          zoom={props.zoom ?? 1}
+          open={props.open}
+          onOpenChange={(open) => {
+            props.onOpenChange(open);
+            kept.set(null);
+            if (!open) query.set("");
+            else if (props.selectedProvider && groups().some((g) => g.key === props.selectedProvider)) {
+              activeKey.set(props.selectedProvider);
+            }
+          }}
+          width={MODEL_PICKER.width}
+          estimatedHeight={listHeight() + MODEL_PICKER.footerHeight + bannerHeight()}
+          fixedHeight={listHeight() + MODEL_PICKER.footerHeight + bannerHeight()}
+          placement={props.placement ?? "top"}
+          align={props.align ?? "end"}
+          offset={props.offset ?? 14}
+          trigger={({ measure, toggle, warmAnchor }) => (
+            <NativeTooltip
+              text={t("modelPicker.triggerTooltip")}
+              keys={["⇧", "⌘", "M"]}
+              disabled={props.tooltipDisabled ?? props.open}
+              testID="tooltip-model-picker"
             >
-              {props.selectedLabel}
-            </Text>
-            <If when={!props.unset}>
-              <Text class="shrink-0 text-[13px] text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
+              <NativePressButton
+                testID={props.triggerTestID ?? "model-picker-trigger"}
+                active={props.open}
+                onHover={warmAnchor}
+                onPressDown={toggle}
+                accessibilityLabel={[
+                  t("modelPicker.switchLabel"),
+                  props.selectedLabel,
+                  !props.unset && offersEffort() && effortDisplayLabel(effort()),
+                ]
+                  .filter(Boolean)
+                  .join(t("core.commaSep"))}
+                class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
+              >
+                {measure}
+                <ModelMark
+                  provider={props.selectedProvider}
+                  modelId={props.selectedModelId ?? props.selectedLabel}
+                  size={15}
+                  ink="fg"
+                />
+                <Text
+                  class="min-w-0 shrink text-[13px] font-medium text-foreground"
+                  style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}
+                >
+                  {props.selectedLabel}
+                </Text>
+                <If when={!props.unset && offersEffort()}>
+                  <Text class="shrink-0 text-[13px] text-muted-foreground">{effortDisplayLabel(effort())}</Text>
+                </If>
+                <If when={offersFast() && fastModeEnabled()}>
+                  <View testID="model-fast-indicator" accessibilityLabel={t("modelPicker.fastEnabled")} class="shrink-0">
+                    <Icon name="zap" size={12} tone="muted" />
+                  </View>
+                </If>
+              </NativePressButton>
+            </NativeTooltip>
+          )}
+        >
+          <View class="w-full">
+            <If when={unavailableFallback()}>
+              {(fb) => (
+                <View class="h-10 border-b-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2">
+                  <Text class="min-w-0 flex-1 text-[12px] text-status-waiting" style={{ numberOfLines: 1 }}>
+                    {t("modelPicker.unavailable")}
+                  </Text>
+                  <MacButton
+                    testID="model-picker-switch-fallback"
+                    label={t("modelPicker.switchTo", { label: fb().label })}
+                    onPress={() => choose(fb())}
+                  />
+                </View>
+              )}
             </If>
-            <If when={offersFast() && fastModeEnabled()}>
-              <View testID="model-fast-indicator" accessibilityLabel={t("modelPicker.fastEnabled")} class="shrink-0">
-                <Icon name="zap" size={12} tone="muted" />
+            <View class="flex-row" style={{ height: listHeight() }}>
+              <View class="border-r-[0.5px] border-foreground/[0.08] shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
+                <AppScroll fadeEdges class="flex-1" contentClass="p-2">
+                  <If when={offersFavorites()}>
+                    <OptionRow
+                      testID="provider-tab-favorites"
+                      icon={<Icon name="star" size={OPTION_ROW.iconPx} tone="fg" />}
+                      label={t("modelPicker.favorites")}
+                      selected={resolvedKey() === "__favorites__" && !searching()}
+                      onPressDown={() => showTab("__favorites__")}
+                      trailing={<OptionDetail text={String(favorites().length)} />}
+                    />
+                  </If>
+                  <Each of={groups()} key={(g) => g.key}>
+                    {(g) => (
+                      <OptionRow
+                        testID={`model-provider-${g().key}`}
+                        icon={<SourceMark provider={g().key} size={OPTION_ROW.iconPx} />}
+                        label={g().label}
+                        selected={resolvedKey() === g().key && !searching()}
+                        onPressDown={() => showTab(g().key)}
+                        trailing={<OptionDetail text={String(g().models.length)} />}
+                      />
+                    )}
+                  </Each>
+                </AppScroll>
               </View>
-            </If>
-          </NativePressButton>
-        </NativeTooltip>
-      )}
-    >
-      <View class="w-full">
-        <If when={unavailableFallback()}>
-          {(fb) => (
-            <View class="h-10 border-b-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2">
-              <Text class="min-w-0 flex-1 text-[12px] text-status-waiting" style={{ numberOfLines: 1 }}>
-                {t("modelPicker.unavailable")}
-              </Text>
-              <MacButton
-                testID="model-picker-switch-fallback"
-                label={t("modelPicker.switchTo", { label: fb().label })}
-                onPress={() => choose(fb())}
+              <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
+                <OptionHeading label={rightTitle()} />
+                <If when={rightModels().length === 0}>
+                  <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">{t("modelPicker.emptyMatch")}</Text>
+                </If>
+                <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
+                  {(m) => (
+                    <ModelRow
+                      testID={`model-option-${m().modelId}`}
+                      provider={m().provider}
+                      modelId={m().modelId}
+                      label={m().label}
+                      checked={isCurrent(m().provider, m().modelId, m().label)}
+                      onPress={() => choose(m())}
+                      onStar={keepRows}
+                    />
+                  )}
+                </Each>
+              </AppScroll>
+            </View>
+            <EffortRail
+              levels={levels()}
+              active={props.selectedEffort ?? null}
+              byDefault={props.thinkingDefault}
+              showFast={offersFast()}
+              onSelect={props.onChooseEffort}
+            />
+            <View class="border-t-[0.5px] border-foreground/[0.08]">
+              <SearchField
+                bare
+                testID="model-picker-search"
+                autoFocus={!isPhone}
+                value={query()}
+                onChange={(v) => query.set(v)}
+                placeholder={t("modelPicker.searchPlaceholder")}
               />
             </View>
-          )}
-        </If>
-        <View class="flex-row" style={{ height: listHeight() }}>
-          <View class="border-r-[0.5px] border-foreground/[0.08] shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
-            <AppScroll fadeEdges class="flex-1" contentClass="p-2">
-              <If when={favorites().length > 0}>
-                <OptionRow
-                  testID="provider-tab-favorites"
-                  icon={<Icon name="sparkles" size={OPTION_ROW.iconPx} tone="fg" />}
-                  label={t("modelPicker.favorites")}
-                  selected={resolvedKey() === "__favorites__" && !searching()}
-                  onPressDown={() => {
-                    query.set("");
-                    activeKey.set("__favorites__");
-                  }}
-                  trailing={<OptionDetail text={String(favorites().length)} />}
-                />
-              </If>
-              <If when={recent().length > 0}>
-                <OptionRow
-                  testID="provider-tab-recent"
-                  icon={<Icon name="star" size={OPTION_ROW.iconPx} tone="fg" />}
-                  label={t("modelPicker.recent")}
-                  selected={resolvedKey() === "__recent__" && !searching()}
-                  onPressDown={() => {
-                    query.set("");
-                    activeKey.set("__recent__");
-                  }}
-                  trailing={<OptionDetail text={String(recent().length)} />}
-                />
-              </If>
-              <Each of={groups()} key={(g) => g.key}>
-                {(g) => (
-                  <OptionRow
-                    testID={`model-provider-${g().key}`}
-                    icon={<SourceMark provider={g().key} size={OPTION_ROW.iconPx} />}
-                    label={g().label}
-                    selected={resolvedKey() === g().key && !searching()}
-                    onPressDown={() => {
-                      query.set("");
-                      activeKey.set(g().key);
-                    }}
-                    trailing={<OptionDetail text={String(g().models.length)} />}
-                  />
-                )}
-              </Each>
-            </AppScroll>
           </View>
-          <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
-            <OptionHeading label={rightTitle()} />
-            <If when={rightModels().length === 0}>
-              <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">{t("modelPicker.emptyMatch")}</Text>
-            </If>
-            <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
-              {(m) => (
-                <ModelRow
-                  testID={`model-option-${m().modelId}`}
-                  provider={m().provider}
-                  modelId={m().modelId}
-                  label={m().label}
-                  checked={isCurrent(m().provider, m().modelId, m().label)}
-                  onPress={() => choose(m())}
-                />
-              )}
-            </Each>
-          </AppScroll>
-        </View>
-        <EffortRail
-          levels={levels()}
-          active={props.selectedEffort}
-          showFast={offersFast()}
-          onSelect={props.onChooseEffort}
-        />
-        <View class="border-t-[0.5px] border-foreground/[0.08]">
-          <SearchField
-            bare
-            testID="model-picker-search"
-            autoFocus={!isPhone}
-            value={query()}
-            onChange={(v) => query.set(v)}
-            placeholder={t("modelPicker.searchPlaceholder")}
-          />
-        </View>
-      </View>
-    </NativePopover>
+        </NativePopover>
       </If>
     </>
   );

@@ -1,5 +1,5 @@
 import { LITERAL_TEXT } from "../ui/literal-text";
-import { Clipboard, signal, Text, View } from "nsh";
+import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
 import { t } from "../i18n";
@@ -15,6 +15,7 @@ import {
   readSkill,
   removeSkill,
   settingsQuery,
+  settingsSkillId,
   toggleSkill,
 } from "../store/app-store";
 import { SkeletonRows } from "../ui/loading";
@@ -159,6 +160,13 @@ export function SkillsSection() {
     const text = await readSkill(skillKey(skill));
     if (text !== null) reading.set({ name: skill.name ?? "", text });
   };
+  effect(() => {
+    const wanted = settingsSkillId();
+    if (!wanted) return;
+    settingsSkillId.set("");
+    const skill = untracked(bootstrapData)?.skills?.find((candidate) => candidate.id === wanted);
+    if (skill) untracked(() => void read(skill));
+  });
   return (
     <View testID="settings-skills-section" class="gap-5">
       <If when={!settingsQuery().trim()}>

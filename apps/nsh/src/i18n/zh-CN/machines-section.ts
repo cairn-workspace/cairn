@@ -118,6 +118,7 @@ export const zhCNMachinesSection = {
   "machinesSec.accountNameLabel": "账号名称",
 
   "modelPicker.reasoning": "推理",
+  "modelPicker.effortFixed": "由模型决定",
   "modelPicker.fastTooltip": "Fast：回复更快，额度消耗更多",
   "modelPicker.emptyDefault": "待接入模型",
   "modelPicker.searchResults": "搜索结果",

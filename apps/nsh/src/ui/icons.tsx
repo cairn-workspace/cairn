@@ -1,4 +1,5 @@
 import type { CairnMachine } from "../api/types";
+import { projectColorValue } from "../lib/project-colors";
 import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
 import deviceAndroidIcon from "../../assets/device-android.svg";
 import deviceIpadIcon from "../../assets/device-ipad.svg";
@@ -331,6 +332,20 @@ function monogramOf(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || "?";
 }
 
+export function AppMark(props: { slug: string; name?: string; size: number }) {
+  const known = () => BRAND_REGISTRY[normalizeBrandSlug(props.slug)];
+  return (
+    <If when={known()} else={<Icon name="plug" size={iconSizeWithin(props.size)} tone="fg" />}>
+      {(entry) => (
+        <Mark
+          src={colorScheme() === "dark" ? entry().dark : entry().light}
+          style={{ width: props.size, height: props.size, objectFit: "contain" }}
+        />
+      )}
+    </If>
+  );
+}
+
 export function AppBrandTile(props: {
   slug: string;
   name?: string;
@@ -529,6 +544,17 @@ export function projectIconName(icon?: string | null, name?: string | null): str
   if (n.includes("offer") || n.includes("coffee")) return "coffee";
   if (n.includes("cairn")) return "cloud";
   return "folder";
+}
+
+export function ProjectMark(props: { project?: { icon?: string | null; name?: string | null; color?: string | null } | null; size: IconSize; tone?: BrandToneKey }) {
+  return (
+    <Icon
+      name={projectIconName(props.project?.icon, props.project?.name)}
+      size={props.size}
+      tone={props.tone ?? "fg"}
+      color={projectColorValue(props.project?.color, colorScheme() === "dark")}
+    />
+  );
 }
 
 function brandUri(brand: BrandRef, dark: boolean): string | ImageAsset | null {

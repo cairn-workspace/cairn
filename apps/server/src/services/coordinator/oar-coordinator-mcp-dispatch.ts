@@ -43,6 +43,7 @@ import {
   str,
   threadAuthorizedAttachmentIdsInText,
 } from './oar-coordinator-mcp-validation.js';
+import { modelNamedByOwner } from './owner-named-model.js';
 import { safeTaskLink } from './service.js';
 
 export {
@@ -98,6 +99,10 @@ export async function handleDispatchTask(
   if (lineageTodoId !== undefined && (!lineageTodoRow || lineageTodoRow.teamId !== deps.teamId)) {
     throw notFound(`todo ${lineageTodoId}`);
   }
+  const explicitMachineId = str(args, 'machineId');
+  const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
+  const modelArg = str(args, 'model');
+  const ownerModel = modelNamedByOwner(deps, modelArg, machineId);
   if (args.start === false) {
     if (targetTodoRow !== null) {
       throw new HttpError(
@@ -122,6 +127,7 @@ export async function handleDispatchTask(
         { rawPrompt, rawBriefing, turnOrigin },
       );
       return recordTodoWithoutStarting(deps, {
+        model: ownerModel,
         prompt: resolved.storedPrompt,
         title: title ?? lineageTodoRow.title,
         projectId: str(args, 'projectId') ?? lineageTodoRow.projectId,
@@ -147,6 +153,7 @@ export async function handleDispatchTask(
             }
           : turnOrigin;
       return recordTodoWithoutStarting(deps, {
+        model: ownerModel,
         prompt: renderTaskText(mergedOrigin.request ?? substantiveTurnRequest),
         title,
         projectId: str(args, 'projectId'),
@@ -158,6 +165,7 @@ export async function handleDispatchTask(
       throw new HttpError(400, 'start: false needs a prompt or briefing to record.');
     }
     return recordTodoWithoutStarting(deps, {
+      model: ownerModel,
       prompt: recordPrompt,
       title,
       projectId: str(args, 'projectId'),
@@ -175,20 +183,18 @@ export async function handleDispatchTask(
       ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
       : undefined;
   const projectId = resolvedProject?.id ?? rawProjectId;
-  const explicitMachineId = str(args, 'machineId');
-  const machineId = explicitMachineId ?? targetTodoRow?.routeOverride?.machineId;
-  const modelArg = str(args, 'model');
   const accountId = str(args, 'accountId');
   const rawHelperPolicy = str(args, 'helperPolicy');
   const helperPolicy =
     rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
   const clientMessageId = str(args, 'clientMessageId');
   const parsedModel =
-    modelArg !== undefined
+    ownerModel ??
+    (modelArg !== undefined
       ? resolveTopModelRef(deps.db, deps.teamId, modelArg, {
           ...(machineId !== undefined ? { machineId } : {}),
         })
-      : null;
+      : null);
   if (modelArg !== undefined && parsedModel === null) {
     const slash = modelArg.trim().indexOf('/');
     const hint =

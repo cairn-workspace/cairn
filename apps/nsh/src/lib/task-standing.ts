@@ -91,6 +91,11 @@ export function taskStanding(todo: CairnTodo): string {
   return todo.hasChanges && todo.phase !== "waiting_merge" ? t("standing.withChanges", { phase: phaseLabel(todo.phase) }) : phaseLabel(todo.phase);
 }
 
+export function taskAsk(todo: CairnTodo): string {
+  const first = (todo.spec ?? "").split("\n").map((line) => line.replace(/^[#>*\-\s]+/, "").trim()).find(Boolean) ?? "";
+  return first === todo.title.trim() ? "" : first;
+}
+
 const isSaidByHeading = (section: string | null | undefined, standing: string) =>
   (section === "working" && standing === t("format.phase.running")) ||
   (section === "failed" && standing === t("format.phase.failed")) ||

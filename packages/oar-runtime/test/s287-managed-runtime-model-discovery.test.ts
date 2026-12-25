@@ -128,8 +128,18 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
           listModels: async () => ({
             kind: 'ok' as const,
             models: [
-              { id: 'with-none', displayName: 'With none', effortLevels: ['none', 'high'] },
-              { id: 'only-none', displayName: 'Only none', effortLevels: ['none'] },
+              {
+                id: 'with-none',
+                displayName: 'With none',
+                effortLevels: ['none', 'high'],
+                defaultEffort: 'high',
+              },
+              {
+                id: 'only-none',
+                displayName: 'Only none',
+                effortLevels: ['none'],
+                defaultEffort: 'swift',
+              },
             ],
           }),
         } as never,
@@ -140,6 +150,8 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
       'high',
     ]);
     expect(entry.models?.find((m) => m.id === 'only-none')?.thinkingLevels).toEqual(['off']);
+    expect(entry.models?.find((m) => m.id === 'with-none')?.thinkingDefault).toBe('high');
+    expect(entry.models?.find((m) => m.id === 'only-none')?.thinkingDefault).toBeUndefined();
   });
 
   it('tells a model whose effort menu the runtime could not read from one that has none', async () => {

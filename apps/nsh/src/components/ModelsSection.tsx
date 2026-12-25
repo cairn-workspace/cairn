@@ -59,6 +59,7 @@ import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
 import { accountDisplayHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { FavoriteStar } from "./FavoriteStar";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
 import { AppScroll } from "../ui/app-scroll";
@@ -189,6 +190,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
             selectedLabel={label()}
             selectedEffort={route()?.level ?? null}
             thinkingLevels={entry()?.thinkingLevels}
+            thinkingDefault={entry()?.thinkingDefault}
             placement="bottom"
             align="end"
             zoom={1}
@@ -552,17 +554,7 @@ function ModelLine(props: {
   providerId?: string;
   subscriptionVendor?: string | null;
 }) {
-  const togglingFavorite = signal(false);
   const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
-  const favorited = () =>
-    isFavoriteModel(bootstrapData()?.topModels?.models, props.model.provider, props.model.modelId);
-
-  const onToggleFavorite = async () => {
-    if (togglingFavorite()) return;
-    togglingFavorite.set(true);
-    await toggleFavoriteModel(props.model.provider, props.model.modelId);
-    togglingFavorite.set(false);
-  };
 
   return (
     <View class="group h-8 flex-row items-center gap-2">
@@ -574,17 +566,7 @@ function ModelLine(props: {
         <Text class="shrink-0 text-[11px] text-muted-foreground">{t("models.unavailable")}</Text>
       </If>
       <If when={props.model.runnable !== false}>
-        <Button
-          testID={`model-favorite-${props.model.modelId}`}
-          accessibilityLabel={favorited() ? t("models.unfavorite", { label: props.model.label }) : t("models.favorite", { label: props.model.label })}
-          disabled={togglingFavorite()}
-          onPress={() => void onToggleFavorite()}
-          class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-foreground/[0.12] ${
-            favorited() ? "bg-foreground/[0.06]" : "opacity-0 group-hover:opacity-100"
-          }`}
-        >
-          <Icon name="star" size={16} tone={favorited() ? "fg" : "muted"} />
-        </Button>
+        <FavoriteStar testID={`model-favorite-${props.model.modelId}`} model={props.model} />
       </If>
       <If when={canTest()}>
         <ConnectionTest

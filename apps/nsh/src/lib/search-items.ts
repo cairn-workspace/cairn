@@ -29,6 +29,7 @@ export interface SearchItem {
   projectIcon?: string;
   projectColor?: string | null;
   model?: string;
+  todo?: CairnTodo;
   tone?: "running" | "waiting" | "error" | "done";
   keywords: string[];
   target: SearchTarget;
@@ -145,6 +146,7 @@ export function buildSearchItems(input: {
       projectIcon: project?.icon ?? undefined,
       projectColor: project?.color ?? null,
       model: shortModel,
+      todo,
       tone: taskTone(todo),
       keywords: [projectName, status, shortModel ?? "", todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
       target: { kind: "task", todoId: todo.id, projectId: todo.projectId ?? null },

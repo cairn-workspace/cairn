@@ -1113,8 +1113,6 @@ test("the model picker lists only usable providers, puts recently used models on
   expect(app.layout("text:已切换到 DeepSeek V4.1 Flash")!.y > app.layout("text:帮我看看今天的任务")!.y).toBe(true);
 
   await app.press("model-picker-trigger");
-  await app.waitFor("provider-tab-recent");
-  await app.press("provider-tab-recent");
   await app.waitFor("model-option-deepseek-v4.1-flash");
   await app.press("effort-option-max");
   await app.waitFor("text:Max");
@@ -1129,7 +1127,6 @@ test("the model picker lists only usable providers, puts recently used models on
   expect(app.texts()).toContain("39.5K / 960K");
   expect(app.texts().join(" ")).toContain("会自动压缩");
   await app.keyboard.press("escape");
-  expect(app.storage()[STORAGE_KEYS.RECENT_MODELS]).toContain("deepseek-v4.1-flash");
 });
 
 

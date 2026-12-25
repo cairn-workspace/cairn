@@ -16,9 +16,6 @@ import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, put
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
-import { loadRecentModels, type RecentModel, recentModels, rememberRecentModel } from "./recent-models";
-
-export { loadRecentModels, type RecentModel, recentModels };
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -90,11 +87,15 @@ export function catalogLabel(provider: string, id: string) {
   return src?.models?.find((m) => m.id === id)?.name || id;
 }
 
-export async function toggleFavoriteModel(
-  provider: string,
-  modelId: string,
-  thinkingLevel: string | null = null,
-): Promise<boolean> {
+let favoriteSaves: Promise<unknown> = Promise.resolve();
+
+export function toggleFavoriteModel(provider: string, modelId: string, thinkingLevel: string | null = null): Promise<boolean> {
+  const saved = favoriteSaves.then(() => saveFavoriteToggle(provider, modelId, thinkingLevel));
+  favoriteSaves = saved;
+  return saved;
+}
+
+async function saveFavoriteToggle(provider: string, modelId: string, thinkingLevel: string | null): Promise<boolean> {
   const host = hostConfig();
   const data = bootstrapData();
   const teamId = data?.teamId;
@@ -262,7 +263,7 @@ export function modelCatalog(): ProviderModelGroup[] {
 
   const tops = boot?.topModels?.models ?? [];
   if (tops.length > 0) {
-    ensureGroup("favorites", t("storeModels.favorites"), "sparkles", true);
+    ensureGroup("favorites", t("storeModels.favorites"), "star", true);
     for (const m of tops) {
       const modelId = m.modelId ?? m.id ?? m.name ?? "";
       const provider = m.provider ?? m.providerId ?? m.vendor ?? "auto";
@@ -474,16 +475,17 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
   }
 }
 
-export function currentModelMeta(): ModelCatalogItem | null {
-  const sel = selectedModelChoice();
-  if (!sel) return null;
+export function modelMetaOf(choice: { provider: string; modelId: string } | null | undefined): ModelCatalogItem | null {
+  if (!choice) return null;
   for (const g of modelCatalog()) {
     if (g.key === "favorites") continue;
-    const hit = g.models.find((m) => m.provider === sel.provider && m.modelId === sel.modelId);
+    const hit = g.models.find((m) => m.provider === choice.provider && m.modelId === choice.modelId);
     if (hit) return hit;
   }
   return null;
 }
+
+export const currentModelMeta = (): ModelCatalogItem | null => modelMetaOf(selectedModelChoice());
 
 export function pickableModelGroups(): ProviderModelGroup[] {
   const boot = bootstrapData();
@@ -554,7 +556,6 @@ export async function chooseConversationModel(
   const level = thinkingLevel ?? null;
   const previous = selectedModelChoice();
   const modelChanged = !previous || previous.provider !== provider || previous.modelId !== modelId;
-  if (modelChanged && provider !== "auto") rememberRecentModel({ provider, modelId, label });
   const chosen = { provider, modelId, label, thinkingLevel: level };
   showModelChoice(chosen);
 

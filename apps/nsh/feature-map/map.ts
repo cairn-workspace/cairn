@@ -85,7 +85,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "composer-mention", title: "@ 和 / 列表", after: "coordinator", enter: [{ type: "/", into: "composer-input" }], shows: "composer-suggestions",
-    use: "`/` lists skills, `@` lists projects, tasks and computers. ↑↓ moves, ↩ inserts, Esc closes.",
+    use: "`/` lists skills, `@` lists projects, starred models (the first three while none is starred), connected apps, skills, computers and tasks; typing finds any other model. ↑↓ moves, ↩ inserts, Esc closes.",
     code: ["src/components/ComposerSuggestions.tsx", "src/lib/mentions.ts"],
   },
   {
@@ -110,8 +110,8 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",
-    use: "Sources on the left, models on the right (`model-option-<id>`), effort at the foot (`effort-rail`). Applies to this conversation.",
-    code: ["src/components/ModelPickerControl.tsx"],
+    use: "Sources on the left, models on the right (`model-option-<id>`), effort at the foot (`effort-rail`). Applies to this conversation. `model-star-<id>` on a row adds the model to 常用 without choosing it.",
+    code: ["src/components/ModelPickerControl.tsx", "src/components/FavoriteStar.tsx"],
   },
   {
     id: "picture", title: "查看图片", after: "coordinator", enter: [{ press: "message-image-shot-1" }], shows: "media-viewer",

@@ -3,14 +3,34 @@ import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked,
 import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
 import { t } from "../i18n";
 import { deviceName } from "../lib/format";
-import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
-import { activeProjects, activeTodos, bootstrapData, activeView, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
-import { MENTION_ICONS, SUGGESTION_KEYS, type SuggestionKey } from "../ui/composer-editor";
+import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
+import {
+  activeProjects,
+  activeTodos,
+  activeView,
+  appNeedsLogin,
+  appTrouble,
+  bootstrapData,
+  connectedApps,
+  loadSettingsSection,
+  loginApp,
+  modelCatalog,
+  openSettings,
+  pickableModelGroups,
+  pickAndUploadFiles,
+  pickAndUploadImages,
+  searchOpen,
+  setRightTab,
+  stopActiveRun,
+} from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
+import { SUGGESTION_KEYS, type SuggestionKey } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { Icon, MachineMark, projectIconName } from "../ui/icons";
+import { Icon } from "../ui/icons";
+import { MentionIcon, modelMentionId } from "../ui/mention-icon";
 import { OptionDetail, OptionDivider, OptionHeading, OptionRow } from "../ui/option-row";
+import { Tag } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { renameCurrentTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
@@ -19,21 +39,20 @@ const commandsGroup = () => t("composerSuggest.group.commands");
 const TOP_CLEARANCE_PX = 60;
 const MAX_LIST_PX = 292;
 const PAD_PX = 8;
+const STARTING_MODELS = 3;
 const LIST_METRICS: ListMetrics = { row: OPTION_ROW.heightPx, divider: OPTION_ROW.dividerPx, pad: PAD_PX, heading: () => OPTION_ROW.headingPx };
 
 interface Row extends Suggestion {
   icon: () => JSX.Element;
   mention?: Mention;
   insert?: string;
+  login?: () => void;
   run?: () => void;
 }
 
 const glyph = (name: string) => () => <Icon name={name} size={OPTION_ROW.iconPx} tone="fg" />;
 
-export function mentionIcon(mention: Mention): string {
-  if (mention.kind !== "project") return MENTION_ICONS[mention.kind];
-  return projectIconName(activeProjects().find((project) => project.id === mention.id)?.icon, mention.label);
-}
+const mentions = (mention: Mention) => ({ mention, icon: () => <MentionIcon mention={mention} size={OPTION_ROW.iconPx} /> });
 
 const skillRows = (): Row[] =>
   (bootstrapData()?.skills ?? []).flatMap((skill) =>
@@ -45,21 +64,49 @@ const skillRows = (): Row[] =>
             label: skill.name,
             detail: skill.description?.replace(/\s+/g, " ") ?? "",
             blocked: skill.enabled === false ? t("composerSuggest.skillDisabled") : undefined,
-            icon: glyph(MENTION_ICONS.skill),
-            mention: { kind: "skill" as const, id: skill.id, label: skill.name },
+            ...mentions({ kind: "skill", id: skill.id, label: skill.name }),
           },
         ]
       : [],
   );
 
-const mentionRows = (): Row[] => [
+const modelRows = (searching: boolean): Row[] => {
+  const pickable = pickableModelGroups().flatMap((group) => group.models.map((model) => ({ ...model, from: group.label })));
+  const same = (a: { provider: string; modelId: string }, b: { provider: string; modelId: string }) => modelMentionId(a) === modelMentionId(b);
+  const favorites = modelCatalog().find((group) => group.key === "favorites")?.models ?? [];
+  const usual = favorites.map((kept) => pickable.find((model) => same(model, kept)) ?? { ...kept, from: "" });
+  const rest = pickable.filter((model) => !usual.some((kept) => same(model, kept)));
+  const listed = searching ? [...usual, ...rest] : usual.length > 0 ? usual : pickable.slice(0, STARTING_MODELS);
+  return listed.map((model) => ({
+    id: `model-${modelMentionId(model)}`,
+    group: t("composerSuggest.group.models"),
+    label: model.label,
+    detail: model.from,
+    keywords: [model.modelId],
+    blocked: model.from ? undefined : t("composerSuggest.unusable"),
+    ...mentions({ kind: "model", id: modelMentionId(model), label: model.label }),
+  }));
+};
+
+const mentionRows = (searching: boolean): Row[] => [
   ...activeProjects().map(
     (project): Row => ({
       id: `project-${project.id}`,
       group: t("composerSuggest.group.projects"),
       label: project.name,
-      icon: glyph(projectIconName(project.icon, project.name)),
-      mention: { kind: "project", id: project.id, label: project.name },
+      ...mentions({ kind: "project", id: project.id, label: project.name }),
+    }),
+  ),
+  ...modelRows(searching),
+  ...connectedApps().map(
+    (app): Row => ({
+      id: `app-${app.slug}`,
+      group: t("composerSuggest.group.apps"),
+      label: app.title,
+      detail: appTrouble(app),
+      keywords: [app.slug],
+      login: appNeedsLogin(app) ? () => void loginApp(app.id) : undefined,
+      ...mentions({ kind: "app", id: app.slug, label: app.title }),
     }),
   ),
   ...skillRows(),
@@ -69,13 +116,21 @@ const mentionRows = (): Row[] => [
       group: t("composerSuggest.group.computers"),
       label: deviceName(machine),
       detail: machine.online ? t("composerSuggest.online") : t("composerSuggest.offline"),
-      icon: () => <MachineMark machine={machine} size={OPTION_ROW.iconPx} />,
-      mention: { kind: "machine", id: machine.id, label: deviceName(machine) },
+      ...mentions({ kind: "machine", id: machine.id, label: deviceName(machine) }),
     }),
   ),
   ...activeTodos().flatMap((todo): Row[] =>
     todo.seqNum
-      ? [{ id: `todo-${todo.id}`, group: t("composerSuggest.group.tasks"), label: todo.title, detail: `#${todo.seqNum}`, keywords: [String(todo.seqNum)], icon: glyph("check"), insert: `#${todo.seqNum} ` }]
+      ? [
+          {
+            id: `todo-${todo.id}`,
+            group: t("composerSuggest.group.tasks"),
+            label: todo.title,
+            detail: `#${todo.seqNum}`,
+            keywords: [String(todo.seqNum)],
+            ...mentions({ kind: "todo", id: todo.id, label: todo.title }),
+          },
+        ]
       : [],
   ),
 ];
@@ -106,6 +161,11 @@ const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: ()
   ...skillRows(),
 ];
 
+const firstChoice = (rows: Row[]) => {
+  const ready = rows.findIndex((row) => !row.blocked && !row.login);
+  return ready >= 0 ? ready : stepSuggestion(rows, -1, 1);
+};
+
 export interface ComposerSuggestions {
   rows: () => Row[];
   highlighted: () => number;
@@ -113,18 +173,29 @@ export interface ComposerSuggestions {
   choose: (row: Row) => void;
 }
 
-export function createComposerSuggestions(editor: RichEditorSession, state: { running: () => boolean; quiet: () => boolean; pickModel: () => void }): ComposerSuggestions {
+export function createComposerSuggestions(
+  editor: RichEditorSession,
+  state: { running: () => boolean; quiet: () => boolean; pickModel: () => void },
+): ComposerSuggestions {
   const active = signal<{ key: SuggestionKey; query: string } | null>(null);
   const highlighted = signal(0);
   const keyCounts = new Map<SuggestionKey, number>();
   const rows = computed(() => {
     const now = active();
     if (!now || state.quiet()) return [];
-    return matchSuggestions(now.key === "mention" ? mentionRows() : commandRows({ running: state.running(), inTask: activeView().kind === "worker" }, state.pickModel), now.query);
+    const list =
+      now.key === "mention"
+        ? mentionRows(now.query.trim().length > 0)
+        : commandRows({ running: state.running(), inTask: activeView().kind === "worker" }, state.pickModel);
+    return matchSuggestions(list, now.query);
   });
   const choose = (row: Row) => {
     const key = untracked(active)?.key;
     if (!key || row.blocked) return;
+    if (row.login) {
+      row.login();
+      return;
+    }
     editor.run(
       replaceSuggestion(
         row.mention ? [{ type: "mention", attrs: { ...row.mention } }, { type: "text", text: " " }] : (row.insert ?? ""),
@@ -158,9 +229,10 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
       }
       const query = now.query ?? "";
       const last = untracked(active);
+      if (last?.key !== key && key === "mention") void loadSettingsSection("apps");
       if (last?.key !== key || last.query !== query) {
         active.set({ key, query });
-        highlighted.set(stepSuggestion(untracked(rows), -1, 1));
+        highlighted.set(firstChoice(untracked(rows)));
       }
       const shown = untracked(rows).length > 0;
       if (now.open !== shown) editor.run(setSuggestionOpen(shown, key));
@@ -228,7 +300,13 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
                           if (!row().blocked) props.suggestions.highlight(index());
                         }}
                         detail={row().group === commandsGroup() ? undefined : (row().blocked ?? row().detail)}
-                        trailing={row().group === commandsGroup() ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
+                        trailing={
+                          row().login ? (
+                            <Tag label={t("composerSuggest.login")} />
+                          ) : row().group === commandsGroup() ? (
+                            <OptionDetail text={row().blocked ?? row().detail ?? ""} />
+                          ) : undefined
+                        }
                       />
                     </View>
                   </View>

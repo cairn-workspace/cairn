@@ -183,7 +183,7 @@ test("concurrent running tasks preserve shimmer sweep and spinning rings with mo
   await app.waitFor("text:\u200e运行命令 pnpm test auth");
   await app.press("right-toggle-btn");
   await app.waitFor("task-row-t5");
-  expect(app.count("task-ring-turning")).toBe(4);
+  expect(app.count("task-ring-turning")).toBe(12);
   for (const id of ["t1", "t2", "t3", "t4"]) {
     const stateStyle = app.viewStyle(`task-state-${id}`);
     expect(stateStyle).toBeDefined();

@@ -56,7 +56,6 @@ import { NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
-import { mentionIcon } from "./ComposerSuggestions";
 import { modelPickerOpen } from "./ConversationComposer";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
@@ -196,7 +195,6 @@ export function TaskThreadTab(props: { todoId: string }) {
       if (next === "" && sendingWords !== null) return;
       draftManager.edit(scope, next);
     },
-    mentionIcon,
     () => {
       if (!untracked(voice.active)) void sendDraft("queue");
     },

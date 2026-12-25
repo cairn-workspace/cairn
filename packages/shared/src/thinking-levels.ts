@@ -101,6 +101,22 @@ export function normalizeThinkingLevels(values: Iterable<string>): ThinkingLevel
   return out;
 }
 
+export function reportedThinking(model: {
+  readonly effortLevels?: readonly string[];
+  readonly defaultEffort?: string;
+  readonly effortUnavailableReason?: string;
+}): { thinkingLevels?: ThinkingLevel[]; thinkingDefault?: ThinkingLevel; thinkingUnknown?: true } {
+  const levels = normalizeThinkingLevels(model.effortLevels ?? []);
+  if (levels.length === 0)
+    return model.effortUnavailableReason === undefined ? {} : { thinkingUnknown: true };
+  const [byDefault] = normalizeThinkingLevels(
+    model.defaultEffort === undefined ? [] : [model.defaultEffort],
+  );
+  return byDefault !== undefined && levels.includes(byDefault)
+    ? { thinkingLevels: levels, thinkingDefault: byDefault }
+    : { thinkingLevels: levels };
+}
+
 export function distinctThinkingLevels(
   supported: readonly ThinkingLevel[],
   sentAs: Partial<Record<ThinkingLevel, string | null>>,
