@@ -5837,6 +5837,63 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "idempotencyKey": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "resetId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.account.redeem_limit_reset",
+          "type": "string",
+        },
+        "vendor": {
+          "enum": [
+            "claude",
+            "codex",
+            "devin",
+            "opencode",
+            "antigravity",
+            "codebuddy",
+            "xai",
+            "grok",
+            "copilot",
+            "doubao",
+            "cursor",
+            "qwen",
+            "kimi",
+            "minimax-code",
+            "qoder",
+            "z-ai",
+            "factory",
+          ],
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "vendor",
+        "accountId",
+        "idempotencyKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "type": {
           "const": "machine.sync.clean_broken_symlinks",
           "type": "string",
@@ -17170,6 +17227,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -17456,6 +17565,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
@@ -17744,6 +17905,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -18030,6 +18243,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
@@ -18318,6 +18583,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -18604,6 +18921,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
@@ -18892,6 +19261,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -19178,6 +19599,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
@@ -19466,6 +19939,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -19752,6 +20277,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
@@ -20040,6 +20617,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -20326,6 +20955,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
@@ -20614,6 +21295,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -20900,6 +21633,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
@@ -21188,6 +21973,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -21475,6 +22312,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minLength": 1,
                             "type": "string",
                           },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
+                          },
                           "limitedUntil": {
                             "maximum": 9007199254740991,
                             "minimum": 0,
@@ -21761,6 +22650,58 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maxLength": 120,
                             "minLength": 1,
                             "type": "string",
+                          },
+                          "limitResets": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "available": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer",
+                              },
+                              "resets": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "expiresAt": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer",
+                                    },
+                                    "id": {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    "status": {
+                                      "enum": [
+                                        "available",
+                                        "redeeming",
+                                        "redeemed",
+                                        "unknown",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "title": {
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                  ],
+                                  "type": "object",
+                                },
+                                "maxItems": 32,
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "available",
+                            ],
+                            "type": "object",
                           },
                           "limitedUntil": {
                             "maximum": 9007199254740991,

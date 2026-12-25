@@ -579,8 +579,7 @@
       "status": "used"
     },
     "runtime-member:redeemLimitReset": {
-      "status": "exempt",
-      "reason": "Gap: to be adopted, listed in #6810"
+      "status": "used"
     },
     "runtime-member:refusedSessionOptions": {
       "status": "used"
