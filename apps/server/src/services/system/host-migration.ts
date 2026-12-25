@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
@@ -15,10 +15,7 @@ import {
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  AES_256_GCM_ALGORITHM,
-  AES_256_GCM_IV_BYTES,
   AES_256_GCM_KEY_BYTES,
-  AES_256_GCM_TAG_BYTES,
   chiefIdFormat,
   type HostMigrationCounts,
   type HostMigrationEnrollRunner,
@@ -27,7 +24,6 @@ import {
   type HostMigrationStatus,
   hostMigrationStatusSchema,
   REMOTE_RUNNER_SUBDIR,
-  SECRET_BOX_ENVELOPE_VERSION,
 } from '@cairn/shared';
 import * as tar from 'tar';
 import type { Db } from '../../db/client.js';
@@ -35,7 +31,7 @@ import { defaultOwnerName, seed } from '../../db/seed.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import { newMachineToken } from '../../lib/keys.js';
-import type { KeySecretBox } from '../../lib/secret-box.js';
+import { createAesGcmEnvelopeCodec, type KeySecretBox } from '../../lib/secret-box.js';
 import { invalidateSkillSourcesCache } from '../integrations/skill-source-store.js';
 import { invalidateSkillHashCacheUnder, invalidateSkillScanCache } from '../integrations/skills.js';
 import { clearOarStreamTailCache } from '../oar/oar-stream-tail-cache.js';
@@ -144,31 +140,9 @@ function unb64(s: string): Buffer {
 }
 
 function makeEphemeralBox(key: Buffer) {
-  // same envelope format as SecretBox but standalone
   if (key.length !== AES_256_GCM_KEY_BYTES) throw new Error('bad ephemeral key');
-  return {
-    key,
-    seal(plaintext: string): string {
-      const iv = randomBytes(AES_256_GCM_IV_BYTES);
-      const cipher = createCipheriv(AES_256_GCM_ALGORITHM, key, iv);
-      const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-      const body = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]);
-      return `${SECRET_BOX_ENVELOPE_VERSION}:${body.toString('base64')}`;
-    },
-    open(envelope: string): string {
-      const sep = envelope.indexOf(':');
-      const version = sep >= 0 ? envelope.slice(0, sep) : '';
-      if (version !== SECRET_BOX_ENVELOPE_VERSION)
-        throw new Error(`unknown envelope version: ${version}`);
-      const body = Buffer.from(envelope.slice(sep + 1), 'base64');
-      const iv = body.subarray(0, AES_256_GCM_IV_BYTES);
-      const authTag = body.subarray(body.length - AES_256_GCM_TAG_BYTES);
-      const ciphertext = body.subarray(AES_256_GCM_IV_BYTES, body.length - AES_256_GCM_TAG_BYTES);
-      const decipher = createDecipheriv(AES_256_GCM_ALGORITHM, key, iv);
-      decipher.setAuthTag(authTag);
-      return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-    },
-  };
+  const box = createAesGcmEnvelopeCodec(key);
+  return { key: box.keyBytes, seal: box.seal, open: box.open };
 }
 
 function hasTable(sqlite: SqliteDb, name: string): boolean {

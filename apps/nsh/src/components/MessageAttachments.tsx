@@ -1,7 +1,7 @@
 import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
-import type { PendingAttachment } from "../api/types";
+import type { PendingAttachment } from "../api/types"; import { t } from "../i18n";
 import { formatMessageTime } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
 import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
@@ -77,7 +77,7 @@ function LoadedImage(props: {
           <Icon name="image" size={18} tone="muted" />
           <If when={box().width > 80}>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              无法加载 {props.image.label}
+              {t("attachments.loadFailed", { label: props.image.label })}
             </Text>
           </If>
         </View>
@@ -94,7 +94,7 @@ export function AttachmentImage(props: {
   return (
     <Button
       testID={`message-image-${props.image.attachmentId}`}
-      accessibilityLabel={`查看 ${props.image.label}`}
+      accessibilityLabel={t("attachments.viewNamed", { label: props.image.label })}
       onPress={() => void openAttachment(props.image)}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90`}
     >
@@ -129,7 +129,7 @@ function AttachmentCard(props: {
   return (
     <Button
       testID={`${image() ? "message-image" : "reply-file"}-${props.item.attachmentId}`}
-      accessibilityLabel={image() ? `查看 ${props.item.label}` : `打开 ${props.item.label}`}
+      accessibilityLabel={image() ? t("attachments.viewNamed", { label: props.item.label }) : t("attachments.openNamed", { label: props.item.label })}
       onPress={() => void open()}
       style={{
         ...CARD,
@@ -226,7 +226,7 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
     opening.set(false);
   };
   return (
-    <Button testID={`artifact-${props.output.key}`} accessibilityLabel={`打开 ${props.output.name}`} onPress={() => void open()} class="gap-1.5 hover:opacity-90">
+    <Button testID={`artifact-${props.output.key}`} accessibilityLabel={t("attachments.openNamed", { label: props.output.name })} onPress={() => void open()} class="gap-1.5 hover:opacity-90">
       <View
         class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
         style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
@@ -256,7 +256,7 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
           {props.output.name}
         </Text>
         <If when={(props.output.artifact?.seq ?? 0) > 1}>
-          <Text class="shrink-0 text-[12px] text-muted-foreground">版本 {props.output.artifact?.seq}</Text>
+          <Text class="shrink-0 text-[12px] text-muted-foreground">{t("attachments.version", { seq: props.output.artifact?.seq ?? "" })}</Text>
         </If>
       </View>
     </Button>
@@ -341,7 +341,7 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
             class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
           >
             <Text class="text-[12.5px] text-muted-foreground">
-              {spread() ? "收起" : `显示全部 ${props.items.length} 个`}
+              {spread() ? t("attachments.collapse") : t("attachments.showAll", { count: props.items.length })}
             </Text>
             <Icon name={spread() ? "layers" : "grid"} size={16} tone="muted" />
           </Button>
@@ -454,7 +454,7 @@ function PendingTile(props: { file: PendingAttachment }) {
       <NativeTooltip text={props.file.error ?? props.file.fileName}>
         <Button
           testID={`pending-${props.file.id}`}
-          accessibilityLabel={`${failed() ? "重新上传" : "查看"} ${props.file.fileName}`}
+          accessibilityLabel={`${failed() ? t("attachments.reupload") : t("attachments.view")} ${props.file.fileName}`}
           onPress={press}
           style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
           class={FILE_TILE}
@@ -467,7 +467,7 @@ function PendingTile(props: { file: PendingAttachment }) {
                 ext={ext()}
                 busy={props.file.uploading}
                 failed={failed()}
-                detail={props.file.uploading ? "上传中…" : failed() ? "上传失败，点按重试" : fileTypeName(ext())}
+                detail={props.file.uploading ? t("attachments.uploading") : failed() ? t("attachments.uploadFailedRetry") : fileTypeName(ext())}
               />
             }
           >
@@ -477,7 +477,7 @@ function PendingTile(props: { file: PendingAttachment }) {
       </NativeTooltip>
       <Button
         testID={`remove-${props.file.id}`}
-        accessibilityLabel={`移除 ${props.file.fileName}`}
+        accessibilityLabel={t("attachments.removeNamed", { name: props.file.fileName })}
         onPress={() => removePendingAttachment(props.file.id)}
         style={{ position: "absolute", top: -REMOVE_OVERHANG, right: -REMOVE_OVERHANG, boxShadow: REMOVE_SHADOW }}
         class={`h-5 w-5 items-center justify-center rounded-full bg-background focus-visible:opacity-100 active:bg-muted ${failed() ? "" : "opacity-0 group-hover:opacity-100"}`}
@@ -548,12 +548,12 @@ export function FileCard(props: {
   return (
     <Button
       testID={props.testID}
-      accessibilityLabel={`打开 ${props.label}`}
+      accessibilityLabel={t("attachments.openNamed", { label: props.label })}
       onPress={() => void open()}
       style={{ borderRadius: 12, borderCurve: "continuous" }}
       class={`max-w-full ${props.align === "end" ? "self-end" : "self-start"} ${FILE_TILE}`}
     >
-      <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? "正在打开…" : (props.detail ?? fileTypeName(props.ext))} />
+      <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? t("attachments.opening") : (props.detail ?? fileTypeName(props.ext))} />
     </Button>
   );
 }
@@ -570,7 +570,7 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
   );
 }
 
-const wordsOf = (body: string) => body || "(空消息)";
+const wordsOf = (body: string) => body || t("attachments.emptyMessage");
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
@@ -616,25 +616,25 @@ export function UserBubble(props: {
       </If>
       <If when={props.queued}>
         <View testID={props.queuedId ? `queued-actions-${props.queuedId}` : "queued-actions"} class="flex-row items-center gap-2 pr-1">
-          <Text class="text-[12px] text-muted-foreground">排队中</Text>
+          <Text class="text-[12px] text-muted-foreground">{t("attachments.queued")}</Text>
           <If when={props.onSendNow}>
             <Button
               testID={props.queuedId ? `queued-send-now-${props.queuedId}` : "queued-send-now"}
-              accessibilityLabel="立即发送"
+              accessibilityLabel={t("attachments.sendNow")}
               onPress={props.onSendNow}
               class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
             >
-              <Text class="text-[12px] font-medium text-foreground">立即发送</Text>
+              <Text class="text-[12px] font-medium text-foreground">{t("attachments.sendNow")}</Text>
             </Button>
           </If>
           <If when={props.onWithdraw}>
             <Button
               testID={props.queuedId ? `queued-withdraw-${props.queuedId}` : "queued-withdraw"}
-              accessibilityLabel="撤回"
+              accessibilityLabel={t("attachments.recall")}
               onPress={props.onWithdraw}
               class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
             >
-              <Text class="text-[12px] text-muted-foreground">撤回</Text>
+              <Text class="text-[12px] text-muted-foreground">{t("attachments.recall")}</Text>
             </Button>
           </If>
         </View>
@@ -684,7 +684,7 @@ function ViewerVideo(props: { file: MessageFile; width: number; height: number }
         <Spinner size={22} />
       </If>
       <If when={failed()}>
-        <Text class="text-[13px] text-white/70">无法播放 {props.file.label}</Text>
+        <Text class="text-[13px] text-white/70">{t("attachments.cannotPlay", { label: props.file.label })}</Text>
       </If>
       <If when={failed() ? null : src()}>
         {(path) => (
@@ -717,7 +717,7 @@ export function MediaViewer(props: { width: number; height: number }) {
   const arrow = (side: "left" | "right") => (
     <Button
       testID={`media-viewer-${side}`}
-      accessibilityLabel={side === "left" ? "上一个" : "下一个"}
+      accessibilityLabel={side === "left" ? t("attachments.previous") : t("attachments.next")}
       onPress={() => step(side === "left" ? -1 : 1)}
       style={{
         position: "absolute",
@@ -786,11 +786,11 @@ export function MediaViewer(props: { width: number; height: number }) {
               class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
               <Icon name="external-link" size={15} tone="viewer" />
-              <Text class="text-[13.5px] font-medium text-white">用默认应用打开</Text>
+              <Text class="text-[13.5px] font-medium text-white">{t("attachments.openDefault")}</Text>
             </Button>
             <Button
               testID="media-viewer-close"
-              accessibilityLabel="关闭"
+              accessibilityLabel={t("attachments.close")}
               onPress={close}
               style={VIEWER_CONTROL.style}
               class={`h-9 w-9 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}

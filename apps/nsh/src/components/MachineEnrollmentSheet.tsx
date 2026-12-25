@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { t } from "../i18n";
 import {
   activePendingEnrollment,
   approveMachineEnrollment,
@@ -20,7 +21,7 @@ export function MachineEnrollmentSheet() {
       open={current() !== null}
       width={460}
       icon={<Icon name="laptop" size={20} tone="fg" />}
-      title="允许新执行机加入？"
+      title={t("machineEnroll.title")}
       onClose={() => {
         const entry = current();
         if (entry && !enrollmentActionBusy()) dismissMachineEnrollment(entry.enrollId);
@@ -31,21 +32,21 @@ export function MachineEnrollmentSheet() {
             <View class="flex-1 flex-row items-center justify-between gap-2">
               <SheetButton
                 testID="machine-enrollment-later-btn"
-                label="稍后"
+                label={t("machineEnroll.later")}
                 disabled={enrollmentActionBusy()}
                 onPress={() => dismissMachineEnrollment(entry().enrollId)}
               />
               <View class="flex-row items-center gap-2">
                 <SheetButton
                   testID="machine-enrollment-deny-btn"
-                  label="拒绝"
+                  label={t("machineEnroll.deny")}
                   disabled={enrollmentActionBusy()}
                   onPress={() => void denyMachineEnrollment(entry().enrollId)}
                 />
                 <SheetButton
                   testID="machine-enrollment-approve-btn"
                   primary
-                  label="允许"
+                  label={t("machineEnroll.allow")}
                   busy={enrollmentActionBusy()}
                   disabled={enrollmentActionBusy()}
                   onPress={() => void approveMachineEnrollment(entry().enrollId)}
@@ -60,16 +61,16 @@ export function MachineEnrollmentSheet() {
         {(entry) => (
           <View class="gap-4">
             <Text class="text-[13px] leading-[19px] text-muted-foreground">
-              请确认验证码与对方终端显示的一致。
+              {t("machineEnroll.confirmCode")}
             </Text>
 
             <SheetCard>
-              <SheetRow label="电脑">
+              <SheetRow label={t("machineEnroll.computer")}>
                 <Text class="text-[13px] font-medium text-foreground">
-                  {entry().name || "未命名的电脑"}
+                  {entry().name || t("machineEnroll.unnamed")}
                 </Text>
               </SheetRow>
-              <SheetRow label="验证码">
+              <SheetRow label={t("machineEnroll.code")}>
                 <Text
                   testID="machine-enrollment-code"
                   class="font-mono text-[16px] font-semibold tracking-wider text-foreground"

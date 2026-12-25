@@ -1,6 +1,7 @@
 import { effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnMemory } from "../api/types";
+import { t } from "../i18n";
 import { formatRelativeAge } from "../lib/format";
 import { memoryPreview } from "../lib/memory-preview";
 import { bootstrapData, loadMemories, memories, memoriesError, memoriesLoading, removeMemory, saveMemoryEdit } from "../store/app-store";
@@ -32,11 +33,11 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
     const memory = editing();
     if (!memory) return;
     const answer = await AlertDialog.show({
-      title: `删除「${nameOf(memory)}」？`,
-      description: "以后的任务不再读到它，删除后无法恢复。",
+      title: t("memories.deleteTitle", { name: nameOf(memory) }),
+      description: t("memories.deleteDesc"),
       actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "删除", role: "destructive" },
+        { id: "cancel", label: t("memories.cancel"), role: "cancel" },
+        { id: "delete", label: t("memories.delete"), role: "destructive" },
       ],
     });
     if (answer.action === "delete") await run((held) => removeMemory(held.id));
@@ -49,18 +50,18 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
       title={editing() ? nameOf(editing()!) : ""}
       named
       headerAccessory={
-        <Text class="text-[12px] text-muted-foreground">{editing() ? `更新于 ${formatRelativeAge(editing()!.updatedAt)}` : ""}</Text>
+        <Text class="text-[12px] text-muted-foreground">{editing() ? t("memories.updatedAt", { age: formatRelativeAge(editing()!.updatedAt) }) : ""}</Text>
       }
-      confirm="保存"
+      confirm={t("memories.save")}
       busy={busy()}
       disabled={!draft().trim() || (editing() !== null && draft() === textOf(editing()!))}
       onConfirm={() => void run((memory) => saveMemoryEdit(memory.id, draft(), memory.title ?? undefined))}
       onClose={props.onClose}
-      footer={<SheetButton testID="memory-delete" label="删除…" disabled={busy()} onPress={() => void askToRemove()} />}
+      footer={<SheetButton testID="memory-delete" label={t("memories.deleteEllipsis")} disabled={busy()} onPress={() => void askToRemove()} />}
     >
       <Input
         testID="memory-editor"
-        accessibilityLabel="记忆内容"
+        accessibilityLabel={t("memories.contentLabel")}
         autoFocus
         multiline
         value={draft()}
@@ -107,11 +108,11 @@ export function ProjectMemories(props: { projectId: string }) {
     if (props.projectId) untracked(() => void loadMemories());
   });
   return (
-    <SettingsGroup title="项目记忆" note={mine().length > 0 ? `${mine().length} 条` : undefined}>
+    <SettingsGroup title={t("memories.projectTitle")} note={mine().length > 0 ? t("memories.countSuffix", { count: mine().length }) : undefined}>
       <View testID="project-memories" class="-mx-2 py-1.5">
         <If when={mine().length === 0}>
           <Text class="px-2 py-1.5 text-[13px] text-muted-foreground">
-            {memoriesError() ? "记忆没有加载出来" : memoriesLoading() ? "正在加载…" : "Cairn 在这个项目里记住的约定会出现在这里。"}
+            {memoriesError() ? t("memories.loadError") : memoriesLoading() ? t("memories.loading") : t("memories.emptyProjectHint")}
           </Text>
         </If>
         <Each of={shown()} key={(m) => m.id}>
@@ -124,7 +125,7 @@ export function ProjectMemories(props: { projectId: string }) {
             style={{ borderCurve: "continuous" }}
             class={`rounded-[10px] px-2 py-2 ${FILL.idle}`}
           >
-            <Text class="text-[13px] text-muted-foreground">{all() ? "收起" : `显示全部 ${mine().length} 条`}</Text>
+            <Text class="text-[13px] text-muted-foreground">{all() ? t("memories.collapse") : t("memories.showAll", { count: mine().length })}</Text>
           </Button>
         </If>
       </View>
@@ -136,7 +137,7 @@ export function ProjectMemories(props: { projectId: string }) {
 export function MemoryPanel() {
   const editing = signal<CairnMemory | null>(null);
   const query = signal("");
-  const scope = (id?: string | null) => (id ? (bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "项目") : "全局");
+  const scope = (id?: string | null) => (id ? (bootstrapData()?.projects.find((p) => p.id === id)?.name ?? t("memories.scopeProjectFallback")) : t("memories.scopeGlobal"));
   const matches = () => {
     const wanted = query().trim().toLowerCase();
     return memories().filter(
@@ -146,27 +147,27 @@ export function MemoryPanel() {
   const groups = () => {
     const byScope = new Map<string, CairnMemory[]>();
     for (const m of matches()) byScope.set(scope(m.projectId), [...(byScope.get(scope(m.projectId)) ?? []), m]);
-    return [...byScope].map(([name, items]) => ({ name, items })).sort((a, b) => Number(b.name === "全局") - Number(a.name === "全局"));
+    return [...byScope].map(([name, items]) => ({ name, items })).sort((a, b) => Number(b.name === t("memories.scopeGlobal")) - Number(a.name === t("memories.scopeGlobal")));
   };
   const loadingFirst = () => memoriesLoading() && memories().length === 0;
 
   return (
     <View class="flex-1">
       <View class="px-3 pb-2 pt-1">
-        <SearchField testID="memory-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索记忆" />
+        <SearchField testID="memory-search" value={query()} onChange={(v) => query.set(v)} placeholder={t("memories.searchPlaceholder")} />
       </View>
       <AppScroll fadeEdges class="flex-1" contentClass="px-3 pb-6 min-h-full">
         <If when={loadingFirst()}>
-          <SkeletonRows label="正在加载记忆" icon={false} count={5} />
+          <SkeletonRows label={t("memories.loadingList")} icon={false} count={5} />
         </If>
         <If when={memoriesError()}>
-          <EmptyState title="记忆没有加载出来" detail={memoriesError() ?? undefined} action={{ label: "重试", onPress: () => void loadMemories() }} />
+          <EmptyState title={t("memories.loadError")} detail={memoriesError() ?? undefined} action={{ label: t("memories.retry"), onPress: () => void loadMemories() }} />
         </If>
         <If when={!memoriesLoading() && !memoriesError() && memories().length === 0}>
-          <EmptyState title="还没有记忆" detail="Cairn 记住的偏好和约定会出现在这里。" />
+          <EmptyState title={t("memories.emptyTitle")} detail={t("memories.emptyDetail")} />
         </If>
         <If when={memories().length > 0 && matches().length === 0}>
-          <EmptyState title="没有匹配的记忆" />
+          <EmptyState title={t("memories.emptyMatch")} />
         </If>
         <Each of={groups()} key={(g) => g.name}>
           {(group) => (

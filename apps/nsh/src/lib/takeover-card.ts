@@ -6,6 +6,7 @@ import {
   takeoverMinutesLeft,
 } from "../../../../packages/shared/src/protocol/takeover-card";
 import type { ComputerRecord } from "../api/types";
+import { t } from "../i18n";
 
 export {
   type TakeoverCardContent,
@@ -29,14 +30,14 @@ export function takeoverReceipt(card: TakeoverCardContent): {
 } {
   if (card.outcome === "handed-back") {
     return {
-      title: card.endedAt !== null ? `已交还 · ${takeoverClockTime(card.endedAt)}` : "已交还",
-      detail: "Coordinator 已继续",
+      title: card.endedAt !== null ? t("takeoverCard.handedBackAt", { time: takeoverClockTime(card.endedAt) }) : t("takeoverCard.handedBack"),
+      detail: t("takeoverCard.handedBackDetail"),
       retryable: false,
     };
   }
   return {
-    title: "没有完成",
-    detail: "这一步已停止，可以再来一次",
+    title: t("takeoverCard.incompleteTitle"),
+    detail: t("takeoverCard.incompleteDetail"),
     retryable: true,
   };
 }
@@ -44,7 +45,7 @@ export function takeoverReceipt(card: TakeoverCardContent): {
 export function takeoverTargetTitle(computer: ComputerRecord): string {
   const machineName = computer.machine?.name?.trim() ?? "";
   if (computer.kind === "browser") {
-    return machineName ? `${machineName} · 浏览器` : "应用浏览器";
+    return machineName ? t("takeoverCard.targetBrowserWithName", { name: machineName }) : t("takeoverCard.targetBrowser");
   }
-  return machineName || "远程电脑";
+  return machineName || t("takeoverCard.targetComputer");
 }
