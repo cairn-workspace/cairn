@@ -99,3 +99,21 @@ test('fetchNshPublishedSha reads 40-char target_commitish or /commits/<sha> when
     shaB,
   );
 });
+
+test('fetchNshPublishedSha prefers body /commits/<sha> over a stale 40-char target_commitish', () => {
+  const staleSha = 'd'.repeat(40);
+  const freshSha = 'e'.repeat(40);
+  assert.equal(
+    fetchNshPublishedSha({
+      repo: 'cairn-workspace/cairn',
+      channel: 'canary',
+      gh: () =>
+        JSON.stringify({
+          tag_name: 'nsh-canary',
+          target_commitish: staleSha,
+          body: `# Cairn Canary 0.1.9544\n\nFull history: https://github.com/cairn-workspace/cairn/commits/${freshSha}\n`,
+        }),
+    }),
+    freshSha,
+  );
+});
