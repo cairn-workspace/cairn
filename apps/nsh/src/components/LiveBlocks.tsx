@@ -27,23 +27,25 @@ export function PageView(props: {
   onLoad?: () => void;
 }) {
   return (
-    <WebView
-      testID={props.testID}
-      html={outputPreviewDocument(props.html)}
-      allowNavigation={[]}
-      incognito
-      scrollable={props.scrollable}
-      injectedJavaScriptBeforeContentLoaded={OUTPUT_PREVIEW_BRIDGE}
-      injectedJavaScript={props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
-      onLoad={() => props.onLoad?.()}
-      onMessage={(e) => {
-        const height = measuredPageHeight(e.data);
-        if (height !== null) return props.onHeight?.(height);
-        const url = outputPreviewLinkFromMessage(e.data);
-        if (url) void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
-      }}
-      class="flex-1"
-    />
+    <View class="flex-1 bg-white">
+      <WebView
+        testID={props.testID}
+        html={outputPreviewDocument(props.html)}
+        allowNavigation={[]}
+        incognito
+        scrollable={props.scrollable}
+        injectedJavaScriptBeforeContentLoaded={OUTPUT_PREVIEW_BRIDGE}
+        injectedJavaScript={props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
+        onLoad={() => props.onLoad?.()}
+        onMessage={(e) => {
+          const height = measuredPageHeight(e.data);
+          if (height !== null) return props.onHeight?.(height);
+          const url = outputPreviewLinkFromMessage(e.data);
+          if (url) void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
+        }}
+        class="flex-1"
+      />
+    </View>
   );
 }
 

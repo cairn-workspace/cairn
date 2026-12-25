@@ -17,7 +17,7 @@ import {
 import type { CairnMachine } from "../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { accountDisplay } from "../lib/accounts";
-import { deviceName, machineActivity, providerName } from "../lib/format";
+import { deviceName, machineActivity, providerName, versionNumber } from "../lib/format";
 import { machineSubtitleLine } from "../lib/machine-subtitle";
 import {
   buildStdioConnectorBody,
@@ -628,7 +628,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
                           {providerName(r().runtime)}
                         </Text>
-                        <Text class="text-[11.5px] text-muted-foreground font-mono">{r().version ?? ""}</Text>
+                        <Text class="text-[11.5px] text-muted-foreground font-mono">{versionNumber(r().version)}</Text>
                         <Text class="w-14 text-right text-[11.5px] text-muted-foreground">
                           {r().authState === "logged_in"
                             ? t("machinesSec.signedIn")
