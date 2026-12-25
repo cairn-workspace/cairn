@@ -37,7 +37,10 @@ function matchesSameLogicalMessage(existing: CairnMessage, candidate: CairnMessa
   if (existingKey !== null && candidateKey !== null && existingKey === candidateKey) {
     return true;
   }
-  return matchesOptimisticUserByText(existing, candidate);
+  return (
+    matchesOptimisticUserByText(existing, candidate) ||
+    matchesOptimisticUserByText(candidate, existing)
+  );
 }
 
 export function appendOptimisticMessage(
@@ -130,6 +133,13 @@ export function reconcileFetchedSnapshot(
     const firstId = cleanLatest[0]?.id;
     const overlap = firstId ? cleanShown.findIndex((m) => m.id === firstId) : -1;
     merged = overlap > 0 ? [...cleanShown.slice(0, overlap), ...cleanLatest] : [...cleanLatest];
+    for (const candidate of cleanShown) {
+      if (!isOptimisticMessage(candidate)) continue;
+      if (merged.some((existing) => matchesSameLogicalMessage(existing, candidate))) {
+        continue;
+      }
+      merged.push(candidate);
+    }
   } else {
     merged = [...cleanLatest];
     const preserveLive = lastLiveWriteAt >= fetchStartedAt;

@@ -1370,7 +1370,12 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
     const payload = response as { message?: CairnMessage; thread?: CairnChiefThread } | undefined;
     if (payload?.message?.id) {
       const saved = payload.message;
-      if (convId) noteLiveWrite(convId);
+      if (convId) {
+        noteLiveWrite(convId);
+        for (const buf of activeFetchBuffers) {
+          if (buf.convId === convId) buf.items.push(saved);
+        }
+      }
       messages.update((prev) => reconcileServerAck(prev, localId, saved, convId ? tombstonesFor(convId) : undefined));
     }
     if (convId && payload?.thread?.pending) {

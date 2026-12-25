@@ -107,3 +107,26 @@ test("long paginated conversation keeps loaded prefix before overlap and merges 
   });
   expect(merged.map((m) => m.id)).toEqual(["srv-0", "srv-1", "srv-2", "srv-3"]);
 });
+
+test("short conversation dedupes persisted user message without clientMessageId against optimistic local-*", () => {
+  const opt = msg("local-cid-11", "user", "same prompt");
+  const savedWithoutCid = msg("srv-11", "user", "same prompt");
+  const merged = reconcileFetchedSnapshot([opt], [savedWithoutCid], [], {
+    pageSize: 50,
+    fetchStartedAt: 1000,
+    lastLiveWriteAt: 1200,
+  });
+  expect(merged.map((m) => m.id)).toEqual(["srv-11"]);
+});
+
+test("long paginated conversation rescues unpersisted optimistic local-* message at the tail", () => {
+  const m1 = msg("srv-1", "user", "page-start");
+  const m2 = msg("srv-2", "assistant", "page-end");
+  const opt = msg("local-cid-12", "user", "pending send", "cid-12");
+  const merged = reconcileFetchedSnapshot([m1, m2, opt], [m1, m2], [], {
+    pageSize: 2,
+    fetchStartedAt: 1000,
+    lastLiveWriteAt: 500,
+  });
+  expect(merged.map((m) => m.id)).toEqual(["srv-1", "srv-2", "local-cid-12"]);
+});
