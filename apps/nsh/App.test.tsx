@@ -1731,7 +1731,7 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.press("machine-update-all-m1");
   await app.waitUntil(() => updates.includes("claude") && updates.includes("codex"));
   await app.waitFor("toast-banner >> nth=0");
-  await app.press("toast-banner >> nth=0");
+  await app.press("toast-close >> nth=0");
   await app.waitUntil(() => !app.shows("toast-banner"), { timeout: 2000 });
 });
 

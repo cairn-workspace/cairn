@@ -40,7 +40,10 @@ test('shadow, glass, popup windows, press effects and copy buttons come from the
 test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  assert.match(tokens, /const GLASS: ViewStyle = \{ glassEffect: "regular interactive"/);
+  assert.match(
+    tokens,
+    /const GLASS: ViewStyle = (?:isMac|hasGlass)\s*\? \{ glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS/,
+  );
   const dock = pane.slice(
     pane.indexOf('composerHeight.set('),
     pane.indexOf('testID="composer-bar"'),
@@ -56,18 +59,49 @@ test('every floating surface shares the composer glass, with no fill under it', 
   for (const name of [
     'popover',
     'palette',
-    'toast',
     'notice',
     'pill',
     'menu',
     'composer',
     'question',
     'sheet',
+    'tooltip',
+    'bar',
+    'capsule',
   ]) {
-    assert.match(presets, new RegExp(`\\n  ${name}: hasGlass\\s*\\? \\{ \\.\\.\\.GLASS,`), name);
+    assert.match(presets, new RegExp(`\\n  ${name}: \\{ \\.\\.\\.GLASS,`), name);
   }
   const shell = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
   assert.doesNotMatch(shell, /bg-popover\/\d+|glassTintColor/);
+});
+
+test('a glass shell draws the shared glass pane, which macOS leaves to the system', () => {
+  const shells = sources(APP).filter((path) =>
+    /surfaceShellClass\("(?:capsule|pill)"\)|\bglassCapsuleStyle\}/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.ok(shells.length > 4);
+  for (const path of shells) {
+    const source = readFileSync(path, 'utf8');
+    const count = (pattern) => source.match(pattern)?.length ?? 0;
+    assert.equal(
+      count(/<GlassFill\b/g),
+      count(
+        /<(?:View|Button)\b(?:(?!\n\s*<)[\s\S])*?(?:surfaceShellClass\("capsule"\)|\bglassCapsuleStyle\})/g,
+      ),
+      relative(APP, path),
+    );
+  }
+  assert.match(readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8'), /<GlassFill /);
+});
+
+test('a popup window brings its own ground, since the system may draw nothing behind it', () => {
+  const pane = readFileSync(join(APP, 'src/ui/glass-fill.tsx'), 'utf8');
+  assert.match(pane, /when=\{popup\}[\s\S]*?bg-popover border /);
+  for (const path of sources(APP)) {
+    assert.doesNotMatch(readFileSync(path, 'utf8'), /material: "blur"/, relative(APP, path));
+  }
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {

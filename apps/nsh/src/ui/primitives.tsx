@@ -22,6 +22,7 @@ import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
 import { SegmentedControl } from "./option-row";
 import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
+import { GlassFill } from "./glass-fill";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 export { NativePressButton, SegmentedControl };
@@ -206,6 +207,7 @@ export function GlassCircleButton(props: {
       style={{ ...glassCapsuleStyle, width: dim(), height: dim() }}
       class={`group items-center justify-center shrink-0 ${surfaceShellClass("capsule")}`}
     >
+      <GlassFill corner={999} />
       <View
         class={`items-center justify-center rounded-full group-active:bg-foreground/[0.14] ${
           props.active ? FILL.selected : "group-hover:bg-foreground/[0.055]"
@@ -302,6 +304,7 @@ export function GlassPillGroup(props: { children?: JSX.Element; class?: string }
       style={glassCapsuleStyle}
       class={`h-9 flex-row items-center px-1 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
+      <GlassFill corner={999} />
       {props.children}
     </View>
   );
@@ -324,6 +327,7 @@ export function NavHistoryPill(props: {
       style={SURFACE_PRESETS.capsule}
       class={`h-9 flex-row items-center px-1 ${surfaceShellClass("capsule")}`}
     >
+      <GlassFill corner={999} />
       <Button
         testID="settings-history-back"
         accessibilityLabel={t("ui.primitives.back")}

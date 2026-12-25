@@ -153,6 +153,7 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
 
   "liveBlocks.openLinkFailed": "Could not open link",
   "liveBlocks.copySource": "Copy diagram source",
+  "liveBlocks.copyWidget": "Copy HTML",
   "liveBlocks.copied": "Copied",
   "liveBlocks.openRight": "Open on right",
   "liveBlocks.diagramTitle": "Diagram",

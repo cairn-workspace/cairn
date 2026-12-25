@@ -11,9 +11,10 @@ import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
 import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
+import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
@@ -155,6 +156,24 @@ export async function saveSecret(requestId: string, value: string): Promise<{ re
 
 export async function declineSecret(requestId: string) {
   await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
+  await loadCurrentMessages();
+}
+
+export async function linkCode(requestId: string, repository: Extract<CodeRequestAnswer, { decision: "link" }>["repository"]): Promise<string | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return t("storeSessions.notConnected");
+  try {
+    await answerCodeRequest(host, teamId, { decision: "link", requestId, repository });
+  } catch (err) {
+    return errorText(err);
+  }
+  await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
+  return null;
+}
+
+export async function declineCode(requestId: string) {
+  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerCodeRequest(host, teamId, { decision: "cancel", requestId }));
   await loadCurrentMessages();
 }
 

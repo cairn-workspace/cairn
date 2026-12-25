@@ -319,6 +319,16 @@ describe('a finished task gives its workspace back', () => {
     expect(existsSync(kept)).toBe(true);
   });
 
+  test('a project folder takes no part in reclaim and refuses an id that leaves it', async () => {
+    const folder = ws.prepareProjectFolder(root, PROJECT_ID_21);
+    writeFileSync(join(folder, 'notes.txt'), 'x');
+    expect(ws.prepareProjectFolder(root, PROJECT_ID_21)).toBe(folder);
+    expect(existsSync(join(folder, 'notes.txt'))).toBe(true);
+    for (const id of ['../../etc', '..', '', 'a/b']) {
+      expect(() => ws.prepareProjectFolder(root, id)).toThrow(/cannot name a folder/);
+    }
+  });
+
   test('a project private clone dir is never listed, reclaimed or swept, even if its id is asked for', async () => {
     await ws.prepare({ ...prepareInput(SESSION_A), projectId: PROJECT_ID_21 });
     const projectDir = join(root, PROJECT_ID_21);

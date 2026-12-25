@@ -1,8 +1,9 @@
 import { expect, test } from "nsh/test";
 import { diagramDocument, drawDiagram, fitDrawing } from "../src/lib/diagram";
 import { DRAWN_DIAGRAM_TYPES } from "../../../packages/shared/src/records/reply-diagram";
-import { newestLivePage, splitReply } from "../src/lib/message-attachments";
-import { livePageHeight, measuredPageHeight } from "../src/lib/output-preview";
+import { newestLivePage, readReply, splitReply } from "../src/lib/message-attachments";
+import { livePageHeight, measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
+import { widgetDocument } from "../src/lib/widget";
 
 const page = (id: string) => `![${id}.html](attachment:t/${id}.html)`;
 
@@ -60,4 +61,21 @@ test("every kind on the shared list is drawn, and others stay source", () => {
   expect(Object.keys(SOURCES).sort()).toEqual([...DRAWN_DIAGRAM_TYPES].sort());
   expect(Object.entries(SOURCES).filter(([, source]) => !drawDiagram(source, 640)).map(([kind]) => kind)).toEqual([]);
   expect(drawDiagram('packet-beta\n 0-15: "Port"', 640)).toBe(null);
+});
+
+test("a widget fence stands on its own with everything inside it, also while it is written", () => {
+  const html = "<style>\np{margin:0}\n</style>\n<svg viewBox=\"0 0 1 1\"></svg>";
+  const reply = readReply(`前\n\n\`\`\`widget 一天\n${html}\n\`\`\`\n\n后`);
+  expect(reply.parts.map((part) => part.kind)).toEqual(["text", "widget", "text"]);
+  expect(reply.parts[1]).toMatchObject({ title: "一天", html, closed: true });
+  expect(reply.waiting).toBe(false);
+  expect(readReply(`前\n\n\`\`\`widget 一天\n${html}`).waiting).toBe(true);
+});
+
+test("a widget wears the app's colours in both themes and asks for nothing outside", () => {
+  const colors = { ground: "#101010", foreground: "#eeeeee", muted: "#999999", tile: "#222222", line: "#333333", accent: "#ffffff", accentForeground: "#000000", series: ["#8fb0d6"] };
+  const page = widgetDocument("<p>1</p>", colors, true);
+  for (const part of ["--scheme:dark", "--ground:#101010", "--c1:#8fb0d6", "prefers-reduced-motion"]) expect(page).toContain(part);
+  expect(/https?:|@import|url\(/.test(page)).toBe(false);
+  expect(outputPreviewDocument(page)).toContain("default-src 'none'");
 });

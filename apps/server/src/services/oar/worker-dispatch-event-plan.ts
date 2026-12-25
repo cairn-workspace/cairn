@@ -47,10 +47,12 @@ import {
   repositoriesOfProjectRow,
 } from '../projects/git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
+import { buildLazySkillsIndexBlock } from './lazy-skills-index.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
 
+import { projectFolderRunner } from './project-folder-runner.js';
 import {
   resolveWorkerRoute,
   workerDispatchEnv,
@@ -126,6 +128,7 @@ function recordDispatchMetadata(
     sessionId: string;
     prompt: string;
     workspace?: OarWorkerWorkspace | undefined;
+    projectFolder?: string | undefined;
     additionalWorkspaces?: readonly OarWorkerAdditionalWorkspace[] | undefined;
     projectId: string | null;
     model?: string | undefined;
@@ -159,6 +162,7 @@ function recordDispatchMetadata(
       ...(existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {}),
       prompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
+      ...(input.projectFolder !== undefined ? { projectFolder: input.projectFolder } : {}),
       ...(input.additionalWorkspaces !== undefined && input.additionalWorkspaces.length > 0
         ? { additionalWorkspaces: [...input.additionalWorkspaces] }
         : existing?.additionalWorkspaces !== undefined
@@ -212,7 +216,8 @@ function usableLocalPath(path: string | null | undefined): string | undefined {
 }
 
 export type OarWorkerPlacement =
-  { kind: 'repo-worktree'; workspace: OarWorkerWorkspace } | { kind: 'scratch' };
+  | { kind: 'repo-worktree'; workspace: OarWorkerWorkspace }
+  | { kind: 'scratch'; projectFolder?: string };
 
 function resolveFreshProjectPlacement(
   db: Db,
@@ -220,13 +225,8 @@ function resolveFreshProjectPlacement(
   sessionId?: string | null,
 ): OarWorkerPlacement {
   const projectRow = db.select().from(project).where(eq(project.id, projectId)).get();
-  if (
-    projectRow === undefined ||
-    projectRow.repoKind === null ||
-    projectRow.repoKind === 'hosted'
-  ) {
-    return { kind: 'scratch' };
-  }
+  if (projectRow === undefined || projectRow.repoKind === 'hosted') return { kind: 'scratch' };
+  if (projectRow.repoKind === null) return { kind: 'scratch', projectFolder: projectId };
   const repo = projectRepoRef(projectRow, '');
   const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
   const branch =
@@ -297,26 +297,14 @@ export function resolveOarWorkerPlacement(
   if (metadata?.workspace !== undefined) {
     return { kind: 'repo-worktree', workspace: metadata.workspace };
   }
-  if (metadata?.prompt !== undefined) return { kind: 'scratch' };
+  if (metadata?.prompt !== undefined) {
+    const { projectFolder } = metadata;
+    return { kind: 'scratch', ...(projectFolder !== undefined ? { projectFolder } : {}) };
+  }
   if (input.projectId !== null) {
     return resolveFreshProjectPlacement(deps.db, input.projectId, input.sessionId);
   }
   return { kind: 'scratch' };
-}
-
-export function buildLazySkillsIndexBlock(
-  skills: ReadonlyArray<{ id: string; name: string; description?: string | null }>,
-): string {
-  if (skills.length === 0) return '';
-  const lines = skills.map((s) => {
-    const desc = s.description ? ` — ${s.description}` : '';
-    return `- ${s.name}${desc} (URI: skill://${s.id}/SKILL.md)`;
-  });
-  return [
-    '## Available Skills (Lazy Index)',
-    'Load full skill instructions only when relevant to the task via skill://<id>/SKILL.md:',
-    ...lines,
-  ].join('\n');
 }
 
 export function buildOarWorkerEventPlan(
@@ -415,6 +403,7 @@ export function buildOarWorkerEventPlan(
           ),
         );
   const workspace = placement.kind === 'repo-worktree' ? placement.workspace : undefined;
+  const projectFolder = placement.kind === 'scratch' ? placement.projectFolder : undefined;
   const additionalWorkspaces = resolveAdditionalWorkspacesForRunner(deps, {
     sessionId: input.sessionId,
     projectId,
@@ -429,6 +418,7 @@ export function buildOarWorkerEventPlan(
     prompt: input.prompt,
     ...(input.promptOrigin !== undefined ? { promptOrigin: input.promptOrigin } : {}),
     ...(workspace !== undefined ? { workspace } : {}),
+    ...(projectFolder !== undefined ? { projectFolder } : {}),
     ...(additionalWorkspaces.length > 0 ? { additionalWorkspaces } : {}),
     runEpoch: input.runEpoch,
     clientMessageId: input.clientMessageId,
@@ -452,6 +442,7 @@ export function buildOarWorkerEventPlan(
         sessionId: input.sessionId,
         prompt: input.prompt,
         ...(workspace !== undefined ? { workspace } : {}),
+        ...(projectFolder !== undefined ? { projectFolder } : {}),
         ...(additionalWorkspaces.length > 0 ? { additionalWorkspaces } : {}),
         projectId,
         model: resolved.model,
@@ -694,6 +685,10 @@ export async function resolveLocalProjectDispatchTarget(
     return unwrapSelection(tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions));
   }
   const freshPlacement = resolveFreshProjectPlacement(deps.db, input.projectId);
+  if (freshPlacement.kind === 'scratch' && input.requestedMachineId === undefined) {
+    const runner = projectFolderRunner(deps, input.projectId, runnerOptions);
+    if (runner !== null) return { runner };
+  }
   const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
   if (
     projectRow === undefined ||

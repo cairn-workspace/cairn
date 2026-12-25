@@ -38,7 +38,7 @@ export const enUSCore: Record<keyof typeof zhCNCore, string> = {
   "addProvider.detectedHeadingMachine": "Detected on {name}",
   "addProvider.selectAll": "Select all",
   "addProvider.deselectAll": "Deselect all",
-  "addProvider.detectedFallback": "Local login detected, select to import",
+  "addProvider.detectedFallback": "Signed in",
   "addProvider.otherVendors": "Other available providers",
   "addProvider.chooseVendor": "Choose a subscription provider",
   "addProvider.clickDirectLogin": "Click to sign in directly",

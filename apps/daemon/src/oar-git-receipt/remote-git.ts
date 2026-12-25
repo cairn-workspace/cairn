@@ -139,7 +139,12 @@ export async function runRemoteGit(
           env: gitCredentialEnv(fresh),
           timeoutMs: opts.timeoutMs,
         });
-      } catch {}
+      } catch (err) {
+        console.warn('[remote-git] credential refresh retry failed', {
+          what: opts.what,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   }
   return result;

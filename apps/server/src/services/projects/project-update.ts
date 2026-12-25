@@ -173,10 +173,6 @@ export async function updateProject(
     }
     const primary = normalized[0];
     const nextRepoKind = primary?.repoKind ?? null;
-    const primaryChanged =
-      nextRepoKind !== row.repoKind ||
-      (primary?.repoKind === 'github' && primary.githubRepo !== row.githubRepo) ||
-      (primary?.repoKind === 'local' && primary.localPath !== row.localPath);
     const description =
       body.description !== undefined
         ? body.description !== null && body.description.trim() !== ''
@@ -223,7 +219,7 @@ export async function updateProject(
       (tx) => {
         assertProjectWritable(tx, row.teamId, row.id);
         assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
-        if (nextRepoKind !== row.repoKind && primaryChanged) assertNoRunningWork(tx, id);
+        if (row.repoKind !== null && nextRepoKind !== row.repoKind) assertNoRunningWork(tx, id);
         tx.update(project).set(repoValues).where(eq(project.id, id)).run();
       },
       { behavior: 'immediate' },
@@ -452,7 +448,7 @@ export async function updateProject(
       assertProjectWritable(tx, row.teamId, row.id);
       assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
 
-      if (conversion !== undefined) assertNoRunningWork(tx, id);
+      if (conversion !== undefined && row.repoKind !== null) assertNoRunningWork(tx, id);
       tx.update(project).set(values).where(eq(project.id, id)).run();
     },
     { behavior: 'immediate' },

@@ -59,12 +59,9 @@ export type PushOutcome =
   | { status: 'delivered'; count: number; failedCount: number; id: string }
   | { status: 'no-subscription' | 'all-expired' | 'failed' | 'unknown'; id: string };
 
-export interface PushMessage {
-  title: string;
-  body: string;
-  href: string;
-  tag: string;
-}
+import type { PushMessage } from './push-types.js';
+
+export type { PushMessage };
 
 const TTL = 60 * 60;
 const GONE_STATUSES = new Set([404, 410]);

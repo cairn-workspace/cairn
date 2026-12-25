@@ -1,4 +1,5 @@
 import { spawn as spawnChild } from 'node:child_process';
+import { join } from 'node:path';
 import type { FailureClass } from '@botiverse/oar';
 import { loadRepoInstructionBackfillPrompt, type OarStreamRecordPart } from '@cairn/oar-runtime';
 import {
@@ -36,6 +37,7 @@ import {
   messageOf,
   type OarMachineRunnerHandle,
   type OarMachineRunnerOptions,
+  PROJECT_FOLDER_WORKER_NOTE,
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
@@ -66,6 +68,7 @@ import {
 } from './runtime/oar/worker-stream.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
+import { isScratchDir } from './workspace/paths.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
@@ -308,7 +311,7 @@ export async function connectOarMachineRunner(
     activeSessionIds.add(event.sessionId);
     keepAwake.claim();
     try {
-      const { workspace, ...eventWithoutWorkspace } = event;
+      const { workspace, projectFolder, ...eventWithoutWorkspace } = event;
       let resolvedEvent: OarWorkerRunInput;
       if (workspace !== undefined) {
         const taskBranch = workspace.branch ?? taskBranchForSession(event.sessionId);
@@ -525,13 +528,16 @@ export async function connectOarMachineRunner(
           });
         }
       } else {
-        const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
+        const scratchDir = join(options.paths.workspacesDir, event.sessionId);
+        const ownFolder = projectFolder !== undefined && !isScratchDir(scratchDir);
+        const sessionDir = ownFolder
+          ? workspaces.prepareProjectFolder(options.paths.home, projectFolder)
+          : workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
+        const note = ownFolder ? PROJECT_FOLDER_WORKER_NOTE : SCRATCH_NO_REPO_WORKER_NOTE;
         boundWorkspace = handlers.workspaceFiles.bind(sessionDir) ?? undefined;
         preparing.report('starting-agent');
-        const appendSystemPrompt =
-          eventWithoutWorkspace.appendSystemPrompt === undefined
-            ? SCRATCH_NO_REPO_WORKER_NOTE
-            : `${eventWithoutWorkspace.appendSystemPrompt}\n\n${SCRATCH_NO_REPO_WORKER_NOTE}`;
+        const written = eventWithoutWorkspace.appendSystemPrompt;
+        const appendSystemPrompt = written === undefined ? note : `${written}\n\n${note}`;
         resolvedEvent = {
           ...eventWithoutWorkspace,
           cwd: sessionDir,

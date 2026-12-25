@@ -11,6 +11,7 @@ Invariants for `apps/daemon` (outbound execution plane). Update this file in the
 ## Workspaces, Git safety, and helpers
 
 - Active repo worktrees receive disjoint loopback port blocks from `WorkspacePortAllocator` (`apps/daemon/src/workspace-port-allocator.ts`) and release them on exit, reclaim, or dispose.
+- A project without a repository keeps its files in `<home>/projects/<projectId>` (`prepareProjectFolder`), outside the workspaces that are reclaimed; work without a project gets a scratch folder per session (`workspace-reclaim.test.ts`).
 - Base branches move only during a ship turn via `apps/daemon/src/base-branch-guard.ts`. Custom ship verdicts outlive the worker turn via `scripts/ops/landing/ship-outcome.mjs` (`s133-task-ship.test.ts`).
 - Published task branch tips are leased at `refs/cairn/published/<branch>` (`readPublishedTip` / `recordPublishedTip` in `apps/daemon/src/git.ts`) so rewrites publish with `--force-with-lease` pinned to that SHA while foreign advances rebase or park.
 - Per-session remote Git / `gh` credentials come from `OarSessionGitCredential` (`apps/daemon/src/oar-git-credential.ts`, `apps/daemon/src/machine-oar-runner.ts`, `apps/daemon/src/oar-git-receipt.ts`, `apps/daemon/test/oar-git-credential.test.ts`), refreshed on 401/expiry and disposed at epoch end. `packages/shared/src/node/shell-env.ts` tombstones host `CAIRN_*` env vars while allowing runner-owned credential, task title, helper lineage, and port-block keys.

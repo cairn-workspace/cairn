@@ -396,6 +396,12 @@ export function openDiagram(source: string, html: string) {
   openOutputPreview({ artifact: { id, attachmentId: "", fileName: t("storePanels.chart"), seq: 0 }, id, title: t("storePanels.chart"), subtitle: t("storePanels.chart"), html });
 }
 
+export function openWidget(title: string, html: string) {
+  const id = `widget:${title}`;
+  const name = title || t("storePanels.chart");
+  openOutputPreview({ artifact: { id, attachmentId: "", fileName: name, seq: 0 }, id, title: name, subtitle: name, html });
+}
+
 export async function loadComputers() {
   const host = hostConfig();
   if (!host) return;

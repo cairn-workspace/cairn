@@ -50,6 +50,10 @@
       "name": "更新内容"
     },
     {
+      "id": "code-card",
+      "name": "关联代码"
+    },
+    {
       "id": "composer-add",
       "name": "输入框的 + 菜单"
     },
@@ -417,6 +421,10 @@
       "FOLD_TURN_MS",
       "FoldChevron"
     ],
+    "src/ui/glass-fill.tsx": [
+      "GlassFill",
+      "InPopupWindow"
+    ],
     "src/ui/glyph-registry.ts": [
       "GLYPHS"
     ],
@@ -427,7 +435,6 @@
       "AppBrandTile",
       "BrandMark",
       "CairnMark",
-      "CheckSeal",
       "DeviceMark",
       "DiskGauge",
       "DocumentShape",
@@ -437,6 +444,7 @@
       "Mark",
       "MarksShown",
       "ModelMark",
+      "NoticeSeal",
       "SendArrow",
       "SfSymbol",
       "SourceMark",
@@ -445,6 +453,9 @@
     ],
     "src/ui/key-cap.tsx": [
       "KeyCaps"
+    ],
+    "src/ui/liquid-glass.ts": [
+      "LIQUID_GLASS"
     ],
     "src/ui/literal-text.ts": [
       "LITERAL_TEXT"
@@ -476,6 +487,9 @@
     "src/ui/notice-card.tsx": [
       "CARD_ROW",
       "NoticeCard"
+    ],
+    "src/ui/notice-pill.tsx": [
+      "NoticePill"
     ],
     "src/ui/option-row.tsx": [
       "OptionContent",
@@ -569,9 +583,6 @@
     "src/ui/state-sign.tsx": [
       "StateSign"
     ],
-    "src/ui/status-glass-pill.tsx": [
-      "StatusGlassPill"
-    ],
     "src/ui/surface-tokens.ts": [
       "APP_SHEET_SHADOW",
       "ATTACHMENT_CARD_HOVER_SHADOW",
@@ -581,16 +592,17 @@
       "ELEVATION",
       "FILL",
       "FLOATING_SHADOW",
+      "GLASS_PANE",
       "HEATMAP_BG_CLASSES",
       "HOVER_FADE",
       "MOBILE_BEZEL_COLORS",
-      "NOTICE_INK",
       "ONBOARDING_HERO_BADGE_SHADOW",
       "ONBOARDING_HERO_RING_SHADOW",
       "OPTION_ROW",
       "READING",
       "REMOVE_SHADOW",
       "SHIMMER_MASK",
+      "SIDEBAR_GROUND",
       "SLIDER_THUMB",
       "SURFACE_PRESETS",
       "SWITCH_THUMB_SHADOW",
@@ -598,7 +610,8 @@
       "THEME_PREVIEW_LOOKS",
       "THEME_PREVIEW_SHADOW",
       "TRAFFIC_LIGHT_DOTS",
-      "VIEWER_CONTROL"
+      "VIEWER_CONTROL",
+      "WINDOW_BACKDROP"
     ],
     "src/ui/takeover-seat.tsx": [
       "TakeoverHint",

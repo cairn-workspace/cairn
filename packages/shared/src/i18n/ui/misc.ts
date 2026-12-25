@@ -36,5 +36,9 @@ export const UI_MISC = {
     zh: '需要 {name} 的密钥：{description}',
     en: 'Needs the key for {name}: {description}',
   },
+  'misc.code_request.notice': {
+    zh: '「{project}」需要关联代码：{description}',
+    en: 'Link the code of "{project}": {description}',
+  },
   'misc.question.with_options': { zh: '{question}（{options}）', en: '{question} ({options})' },
 } as const satisfies Record<string, UiText>;

@@ -89,6 +89,7 @@ export const machineOarWorkerEventSchema = z
     runtime: harnessRuntimeSchema,
     prompt: oarWorkerDispatchRequestSchema.shape.prompt,
     workspace: oarWorkerWorkspaceSchema.optional(),
+    projectFolder: recordId.optional(),
     additionalWorkspaces: z.array(oarWorkerAdditionalWorkspaceSchema).optional(),
     runEpoch: z.number().int().positive(),
     clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,

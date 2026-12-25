@@ -10,6 +10,7 @@ import { projectColorValue } from "../lib/project-colors";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData, createProjectOpen, groupedProjects, openSettings, searchOpen, selectView, tasksBySection, todosForProject } from "../store/app-store";
 import { AccountFace } from "../ui/account-face";
+import { GlassFill } from "../ui/glass-fill";
 import { CairnMark, EngineMark, hasEngineMark, Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassCircleButton, StatusDot } from "../ui/primitives";
@@ -161,8 +162,9 @@ export function PhoneHome() {
         accessibilityLabel={t("phone.askCoordinator")}
         onPress={askCoordinator}
         style={{ ...SURFACE_PRESETS.capsule, position: "absolute", left: 16, right: 16, bottom: Math.max(ASK_GAP_PX, footRoom()), height: ASK_PX }}
-        class={`flex-row items-center px-5 ${surfaceShellClass("capsule")}`}
+        class={`group flex-row items-center px-5 ${surfaceShellClass("capsule")}`}
       >
+        <GlassFill corner={999} pressable />
         <Text class="text-[15px] text-muted-foreground">{t("phone.askCoordinatorPlaceholder")}</Text>
       </Button>
       </If>

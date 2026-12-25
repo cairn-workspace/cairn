@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
@@ -11,6 +11,7 @@ import type {
   OarWorkerRunResult,
 } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
+import { WorkspaceManager } from '../src/workspace.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -870,6 +871,58 @@ describe('OAR worker runner worktree preparation', () => {
     expect(receivedEvents[0]?.appendSystemPrompt).toContain('.cairn-scratch-session');
     expect(receivedEvents[0]?.appendSystemPrompt).toContain('no usable repository');
     expect(gitReceiptOutputs(appendBodies)).toEqual([]);
+  });
+
+  test('tasks of a project without a repository share one lasting folder', async () => {
+    const first = '01a0b880-aaaa-7000-8000-000000000020';
+    const second = '01a0b880-aaaa-7000-8000-000000000021';
+    const older = '01a0b880-aaaa-7000-8000-000000000022';
+    const projectFolder = '01a0b880-dddd-7000-8000-000000000001';
+    const olderDir = new WorkspaceManager({ logger: fakeLogger() }).prepareScratch(
+      workspacesRoot,
+      older,
+    );
+    const frame = (sessionId: string) => ({
+      type: 'oar.worker',
+      sessionId,
+      runtime: 'antigravity',
+      prompt: 'Write the weekly report',
+      projectFolder,
+      runEpoch: 1,
+      clientMessageId: `cm-${sessionId}`,
+    });
+    const seen: Record<string, string[]> = {};
+    const { receivedEvents } = await runFramesThroughRunner(
+      [frame(first), frame(second), frame(older)],
+      {
+        expectInvocations: 3,
+        expectTerminalStatusCount: 3,
+        runSession: async (event, adapter) => {
+          seen[event.sessionId] = readdirSync(event.cwd as string);
+          writeFileSync(join(event.cwd as string, `${event.sessionId}.md`), 'draft\n');
+          await appendTerminalReceipt(adapter, event, 0);
+          await adapter.reportStatus({
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+          });
+          return {
+            status: 'completed',
+            runtimeSessionId: `rt-${event.sessionId}`,
+            unackedRecords: [],
+          };
+        },
+      },
+    );
+    const of = (id: string) => receivedEvents.find((event) => event.sessionId === id);
+    const folder = of(first)?.cwd as string;
+    expect(folder.endsWith(join('projects', projectFolder))).toBe(true);
+    expect(folder.startsWith(workspacesRoot)).toBe(false);
+    expect(of(second)?.cwd).toBe(folder);
+    expect(of(first)?.appendSystemPrompt).toContain("project's own folder");
+    expect(readdirSync(folder).sort()).toEqual([`${first}.md`, `${second}.md`]);
+    expect(of(older)?.cwd).toBe(olderDir);
   });
 
   test('prepares github workspaces on cairn/task-<sessionId>, pushes distinct task branches without force to the remote, records git receipts, and refuses unreachable remotes without falling back to scratch', async () => {

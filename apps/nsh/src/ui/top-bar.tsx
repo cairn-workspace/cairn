@@ -1,6 +1,7 @@
 export { desktopWindowTitleBar } from "./window-title-bar";
 import { context, type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
+import { GlassFill } from "./glass-fill";
 import { Icon } from "./icons";
 import { barHeight, barTop, footRoom, isPhone } from "../lib/phone";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
@@ -36,8 +37,9 @@ function PhoneBar(props: { children?: JSX.Element }) {
             accessibilityLabel={to().label}
             onPress={() => to().go()}
             style={{ ...SURFACE_PRESETS.capsule, width: PHONE_BUTTON_PX, height: PHONE_BUTTON_PX }}
-            class={`shrink-0 items-center justify-center ${surfaceShellClass("capsule")}`}
+            class={`group shrink-0 items-center justify-center ${surfaceShellClass("capsule")}`}
           >
+            <GlassFill corner={999} pressable />
             <Icon name="back" size={18} tone="fg" />
           </Button>
         )}

@@ -27,6 +27,9 @@ export const MERGE_STEP_NOTE =
 export const SCRATCH_NO_REPO_WORKER_NOTE =
   'This workspace is a scratch folder with no attached project git repository (.cairn-scratch-session); no usable repository is attached to this workspace by default.';
 
+export const PROJECT_FOLDER_WORKER_NOTE =
+  "This workspace is the project's own folder; the project has no repository linked. Files that earlier tasks of this project left are here, and what you leave is there for the next task, so look at what exists first, keep it tidy, and do not delete work you did not make. Another task of this project may be using it at the same time.";
+
 export interface OarRunnerRelease {
   readonly version: string | null;
   readonly autoUpdate: () => RunnerAutoUpdateReport;

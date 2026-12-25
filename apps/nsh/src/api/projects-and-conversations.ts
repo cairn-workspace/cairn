@@ -1,3 +1,4 @@
+import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
 import type { QuestionAnswer } from "../lib/pending-question";
 import { type ComposerDraftSnapshot, parseComposerDraftSnapshot } from "../lib/composer-drafts";
@@ -198,6 +199,10 @@ export function cancelChiefQuestion(host: HostConfig, teamId: string, threadId: 
 
 export function answerSecretRequest(host: HostConfig, teamId: string, answer: SecretRequestAnswer): Promise<SecretRequestAnswered> {
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/secret-requests`, { method: "POST", body: answer });
+}
+
+export function answerCodeRequest(host: HostConfig, teamId: string, answer: CodeRequestAnswer): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/code-requests`, { method: "POST", body: answer });
 }
 
 export function createProject(
