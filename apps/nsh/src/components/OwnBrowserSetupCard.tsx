@@ -110,7 +110,7 @@ export function OwnBrowserSetupCard(props: {
         <If when={copy().primaryKind === "install"}>
           <MacButton
             testID={`${prefix()}-install`}
-            tone="primary"
+            variant="primary"
             label={copy().primaryLabel}
             onPress={() => void openUrl(OWN_BROWSER_EXTENSION_URL)}
           />
@@ -118,7 +118,7 @@ export function OwnBrowserSetupCard(props: {
         <If when={copy().primaryKind === "continue"}>
           <MacButton
             testID={`${prefix()}-continue`}
-            tone="primary"
+            variant="primary"
             label={copy().primaryLabel}
             onPress={() => {
               collapsed.set(true);
