@@ -104,7 +104,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'GET',
     path: '/api/server/deploy',
-    note: 'deploy.json next to server.db, written by deploy-self.sh (#2427)',
+    note: 'deploy.json next to server.db, when whoever deployed the server wrote one (#2427)',
   },
   {
     method: 'GET',

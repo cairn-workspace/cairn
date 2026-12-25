@@ -8,6 +8,8 @@ Type=oneshot
 WorkingDirectory=%h/deploy-build
 Environment=TMPDIR=%h/.cache/ctl
 Environment=CAIRN_LOCAL_HEAVY=1
+ExecStartPre=/usr/bin/git -C %h/deploy-build fetch -q origin main
+ExecStartPre=/usr/bin/git -C %h/deploy-build checkout -q --detach origin/main
 ExecStart=/usr/bin/env node %h/deploy-build/scripts/ops/verify/main-path-probe.mjs
 TimeoutStartSec=900
 Nice=10

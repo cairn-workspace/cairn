@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
@@ -46,7 +38,7 @@ test('retained eval units run from the stable eval checkout and never touch the 
     const text = unit(name);
     assert.match(text, /%h\/cairn-eval\/repo/);
     assert.doesNotMatch(text, /\.claude\/worktrees/);
-    assert.doesNotMatch(text, /cairn-(server|daemon|self-deploy|trace-store)/);
+    assert.doesNotMatch(text, /cairn-(server|daemon|trace-store)/);
   }
 });
 
@@ -59,154 +51,57 @@ test('scorecard and unknown-bugs-nightly units prepare through eval-checkout.sh 
   }
 });
 
-test('eval-checkout.sh clones locally, follows DEPLOYED_SHA, and fails without moving', (t) => {
+test('eval-checkout.sh follows main of the upstream repository, and stays put when it cannot be read', (t) => {
   const root = makeTestTempDir('eval-checkout-');
   t.after(() => releaseTestTempDir(root));
+  const upstream = join(root, 'upstream');
   const source = join(root, 'source');
   const checkout = join(root, 'eval', 'repo');
-  const deployedShaFile = join(root, 'DEPLOYED_SHA');
-  mkdirSync(source, { recursive: true });
-  execFileSync('git', ['init', '--quiet', '-b', 'main', source]);
-
-  const commitFile = (name, message) => {
-    writeFileSync(join(source, name), `${message}\n`);
-    git(source, ['add', name]);
-    git(source, ['commit', '--quiet', '-m', message]);
-    return git(source, ['rev-parse', 'HEAD']);
+  mkdirSync(upstream, { recursive: true });
+  execFileSync('git', ['init', '--quiet', '-b', 'main', upstream]);
+  const commit = (name) => {
+    writeFileSync(join(upstream, name), `${name}\n`);
+    git(upstream, ['add', name]);
+    git(upstream, ['commit', '--quiet', '-m', name]);
+    return git(upstream, ['rev-parse', 'HEAD']);
   };
-  const first = commitFile('one.txt', 'first');
-
-  const env = {
-    ...process.env,
-    CAIRN_LOCAL_REPO: source,
-    CAIRN_FALLBACK_REPO: join(root, 'no-fallback'),
-    CAIRN_EVAL_CHECKOUT: checkout,
-    CAIRN_DEPLOYED_SHA_FILE: deployedShaFile,
-  };
-  const run = (args = []) => spawnSync(checkoutScript, args, { env, encoding: 'utf8' });
-  const head = () => git(checkout, ['rev-parse', 'HEAD']);
-
-  writeFileSync(deployedShaFile, `${first}\n`);
-  const initial = run();
-  assert.equal(initial.status, 0, initial.stderr);
-  assert.equal(initial.stdout.trim(), `eval checkout at ${first}`);
-  assert.equal(existsSync(join(checkout, '.git')), true);
-  assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
-  assert.equal(head(), first);
-
-  const second = commitFile('two.txt', 'second');
-  assert.equal(git(source, ['rev-parse', 'main']), second);
-  writeFileSync(deployedShaFile, `${second}\n`);
-  git(checkout, ['remote', 'set-url', 'origin', '/nonexistent/old-origin']);
-  writeFileSync(join(checkout, 'one.txt'), 'TAMPERED\n');
-  const moved = run();
-  assert.equal(moved.status, 0, moved.stderr);
-  assert.equal(moved.stdout.trim(), `eval checkout at ${second}`);
-  assert.equal(head(), second);
-  assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
-  assert.equal(git(checkout, ['status', '--porcelain', '--untracked-files=no']), '');
+  const first = commit('one.txt');
+  execFileSync('git', ['clone', '--quiet', upstream, source]);
 
   const bin = join(root, 'bin');
   const pnpmLog = join(root, 'pnpm-args');
   mkdirSync(bin);
-  const fakePnpm = join(bin, 'pnpm');
-  writeFileSync(fakePnpm, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "$PNPM_LOG"\n');
-  chmodSync(fakePnpm, 0o755);
-  const installEnv = {
-    ...env,
+  writeFileSync(join(bin, 'pnpm'), '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" >> "$PNPM_LOG"\n', {
+    mode: 0o755,
+  });
+  const env = {
+    ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
     PNPM_LOG: pnpmLog,
+    CAIRN_LOCAL_REPO: source,
+    CAIRN_EVAL_CHECKOUT: checkout,
   };
-  const installed = spawnSync(checkoutScript, ['--install'], {
-    env: installEnv,
-    encoding: 'utf8',
-  });
-  assert.equal(installed.status, 0, installed.stderr);
+  const run = (args = []) => spawnSync(checkoutScript, args, { env, encoding: 'utf8' });
+  const head = () => git(checkout, ['rev-parse', 'HEAD']);
+
+  const initial = run();
+  assert.equal(initial.status, 0, initial.stderr);
+  assert.equal(initial.stdout.trim(), `eval checkout at ${first}`);
+
+  const second = commit('two.txt');
+  writeFileSync(join(checkout, 'one.txt'), 'TAMPERED\n');
+  const moved = run(['--install']);
+  assert.equal(moved.status, 0, moved.stderr);
+  assert.equal(head(), second);
+  assert.equal(git(checkout, ['status', '--porcelain', '--untracked-files=no']), '');
   assert.equal(
     readFileSync(pnpmLog, 'utf8'),
     `--dir\n${checkout}\ninstall\n--frozen-lockfile\n--ignore-scripts\n--reporter=silent\n`,
   );
+
+  git(source, ['remote', 'set-url', 'origin', join(root, 'gone')]);
+  assert.notEqual(run().status, 0);
   assert.equal(head(), second);
-
-  const absentSha = '0'.repeat(40);
-  writeFileSync(deployedShaFile, `${absentSha}\n`);
-  const absent = run();
-  assert.notEqual(absent.status, 0);
-  assert.match(absent.stderr, new RegExp(absentSha));
-  assert.equal(head(), second);
-
-  writeFileSync(deployedShaFile, 'not a sha\n');
-  const garbage = run();
-  assert.notEqual(garbage.status, 0);
-  assert.match(garbage.stderr, /invalid deployed sha/);
-  assert.equal(head(), second);
-
-  rmSync(deployedShaFile);
-  const missing = run();
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /deployed sha file not found/);
-  assert.equal(head(), second);
-});
-
-test('eval-checkout.sh resolves DEPLOYED_SHA locally from stale-main origin/main and detached deploy-build HEAD', (t) => {
-  const root = makeTestTempDir('eval-checkout-remote-ref-');
-  t.after(() => releaseTestTempDir(root));
-  const upstream = join(root, 'upstream');
-  const source = join(root, 'source');
-  const deployBuild = join(root, 'deploy-build');
-  const checkout = join(root, 'eval', 'repo');
-  const deployedShaFile = join(root, 'DEPLOYED_SHA');
-  mkdirSync(upstream, { recursive: true });
-  execFileSync('git', ['init', '--quiet', '-b', 'main', upstream]);
-
-  const commitUpstream = (name, message) => {
-    writeFileSync(join(upstream, name), `${message}\n`);
-    git(upstream, ['add', name]);
-    git(upstream, ['commit', '--quiet', '-m', message]);
-    return git(upstream, ['rev-parse', 'HEAD']);
-  };
-  const first = commitUpstream('one.txt', 'first');
-  execFileSync('git', ['clone', '--quiet', upstream, source]);
-  execFileSync('git', ['clone', '--quiet', upstream, deployBuild]);
-
-  const env = {
-    ...process.env,
-    CAIRN_LOCAL_REPO: source,
-    CAIRN_FALLBACK_REPO: deployBuild,
-    CAIRN_EVAL_CHECKOUT: checkout,
-    CAIRN_DEPLOYED_SHA_FILE: deployedShaFile,
-  };
-  const run = () => spawnSync(checkoutScript, [], { env, encoding: 'utf8' });
-  const head = () => git(checkout, ['rev-parse', 'HEAD']);
-
-  writeFileSync(deployedShaFile, `${first}\n`);
-  const initial = run();
-  assert.equal(initial.status, 0, initial.stderr);
-  assert.equal(head(), first);
-
-  const second = commitUpstream('two.txt', 'second');
-  git(source, ['fetch', '--quiet', 'origin', 'main']);
-  git(source, ['remote', 'set-url', 'origin', '/nonexistent/upstream']);
-  assert.equal(git(source, ['rev-parse', 'refs/heads/main']), first);
-  assert.equal(git(source, ['rev-parse', 'refs/remotes/origin/main']), second);
-
-  writeFileSync(deployedShaFile, `${second}\n`);
-  const fromRemoteRef = run();
-  assert.equal(fromRemoteRef.status, 0, fromRemoteRef.stderr);
-  assert.equal(head(), second);
-  assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
-
-  const third = commitUpstream('three.txt', 'third');
-  git(deployBuild, ['fetch', '--quiet', 'origin', 'main']);
-  git(deployBuild, ['checkout', '--quiet', '--detach', third]);
-  assert.equal(git(deployBuild, ['rev-parse', 'refs/heads/main']), first);
-  assert.equal(git(deployBuild, ['rev-parse', 'HEAD']), third);
-
-  writeFileSync(deployedShaFile, `${third}\n`);
-  const fromDeployBuild = run();
-  assert.equal(fromDeployBuild.status, 0, fromDeployBuild.stderr);
-  assert.equal(head(), third);
-  assert.equal(git(checkout, ['remote', 'get-url', 'origin']), source);
 });
 
 test('eval-checkout.sh is executable and installer sets up only retained eval units without origin/main', () => {
@@ -228,7 +123,6 @@ function installerFixture(t) {
   const source = join(root, 'source');
   const bin = join(root, 'bin');
   const log = join(root, 'installer-calls.log');
-  const deployedShaFile = join(root, 'DEPLOYED_SHA');
   mkdirSync(home, { recursive: true });
   mkdirSync(source, { recursive: true });
   mkdirSync(bin, { recursive: true });
@@ -238,7 +132,7 @@ function installerFixture(t) {
   git(source, ['add', 'package.json']);
   git(source, ['commit', '--quiet', '-m', 'fixture']);
   const sha = git(source, ['rev-parse', 'HEAD']);
-  writeFileSync(deployedShaFile, `${sha}\n`);
+  git(source, ['remote', 'add', 'origin', source]);
 
   const executable = (name, text) => {
     const path = join(bin, name);
@@ -258,7 +152,6 @@ function installerFixture(t) {
     PATH: `${bin}:${process.env.PATH}`,
     INSTALL_LOG: log,
     CAIRN_LOCAL_REPO: source,
-    CAIRN_DEPLOYED_SHA_FILE: deployedShaFile,
   };
   return { root, home, source, bin, log, sha, env };
 }
