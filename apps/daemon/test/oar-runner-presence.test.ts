@@ -9,6 +9,7 @@ import {
   buildOarRunnerPresenceCapabilities,
   probeComputerName,
   probeOsDistribution,
+  probeOsVersion,
 } from '../src/machine-oar-runner/capabilities.js';
 
 describe('OAR runner presence capabilities', () => {
@@ -112,6 +113,52 @@ describe('OAR runner presence capabilities', () => {
     );
     expect(mergeReportedCapabilities(null, parseReportedCapabilities(raw)!).osDistribution).toBe(
       'ubuntu',
+    );
+  });
+});
+
+describe('OS version probe', () => {
+  const release = (id: string, versionId?: string) =>
+    `ID=${id}\n${versionId === undefined ? '' : `VERSION_ID="${versionId}"\n`}`;
+
+  test('reads the Linux VERSION_ID as at most major.minor and omits it for rolling releases', () => {
+    expect(probeOsVersion('linux', () => release('ubuntu', '24.04'))).toBe('24.04');
+    expect(probeOsVersion('linux', () => release('debian', '12'))).toBe('12');
+    expect(probeOsVersion('linux', () => release('alpine', '3.20.0'))).toBe('3.20');
+    expect(probeOsVersion('linux', () => release('arch'))).toBeUndefined();
+    expect(probeOsVersion('linux', () => release('ubuntu', 'bad version'))).toBeUndefined();
+    expect(
+      probeOsVersion('linux', () => {
+        throw new Error('ENOENT');
+      }),
+    ).toBeUndefined();
+  });
+
+  test('maps the Windows kernel build to 10 or 11 and ignores other platforms', () => {
+    expect(probeOsVersion('win32', () => '', () => '10.0.22631')).toBe('11');
+    expect(probeOsVersion('win32', () => '', () => '10.0.19045')).toBe('10');
+    expect(probeOsVersion('win32', () => '', () => '6.3.9600')).toBeUndefined();
+    expect(probeOsVersion('darwin', () => release('ubuntu', '24.04'))).toBeUndefined();
+  });
+
+  test('reports osVersion beside osDistribution in presence capabilities', () => {
+    const raw = buildOarRunnerPresenceCapabilities(
+      {
+        osDistribution: 'ubuntu',
+        osVersion: '24.04',
+        disk: { freeMb: 40_960, floorMb: 2_048, blocked: false, reclaimed: 0 },
+        runtimes: {},
+        release: {
+          version: null,
+          autoUpdate: () => ({ supported: false, state: 'unsupported', reason: 'development' }),
+        },
+        machineTools: undefined,
+        desktop: undefined,
+      },
+      { platform: 'linux', arch: 'x64', host: 'tw-dev' },
+    );
+    expect(mergeReportedCapabilities(null, parseReportedCapabilities(raw)!).osVersion).toBe(
+      '24.04',
     );
   });
 });
