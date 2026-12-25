@@ -19,6 +19,7 @@
     "@types/ws": "8.18.2",
     "@xiechimon/cairn": "workspace:*",
     "@xiechimon/cairn-cli": "workspace:*",
+    "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.4",
     "tsx": "4.23.16",
