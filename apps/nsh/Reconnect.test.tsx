@@ -110,12 +110,11 @@ test("the notice about a lost server moves nothing in the conversation", async (
   await app.waitFor("text:改好了");
   const places = () => ["text:改好了", "composer-bar"].map((name) => app.layout(name)!.y);
   const lost = places();
+  const notice = app.layout("connection-notice")!;
   await app.keyboard.press("mod+shift+c");
   await app.waitFor("toast-banner");
-  await app.waitUntil(() => {
-    const toast = app.layout("toast-banner")!;
-    return app.layout("connection-notice")!.y >= toast.y + toast.height;
-  });
+  await app.waitUntil(() => app.layout("toast-banner")!.y >= notice.y + notice.height);
+  expect(app.layout("connection-notice")!.y).toBe(notice.y);
   up = true;
   await app.press("connection-retry");
   await app.waitUntil(() => !app.shows("connection-notice"));

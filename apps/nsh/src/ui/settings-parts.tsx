@@ -13,6 +13,7 @@ import { AppSheet } from "./app-sheet";
 import { footMask } from "./scroll-edge";
 import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
+import { GlassFill } from "./glass-fill";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 function EscapeKey(props: { onEscape: () => void }) {
@@ -49,6 +50,7 @@ export function HeaderSearch(props: {
       }}
       class={`h-9 shrink-0 flex-row items-center overflow-hidden ${surfaceShellClass("capsule")}`}
     >
+      <GlassFill corner={999} />
       <Button
         testID={`${props.testID}-open`}
         accessibilityLabel={t("ui.settingsParts.search")}

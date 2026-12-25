@@ -10,6 +10,7 @@ import {
   toastState,
   toastTone,
 } from "../src/lib/toast";
+import { emsOf, SLIDE_REST_MS, slideMs, slidesWhenLong } from "../src/lib/notice-line";
 
 test("showToast and dismissToast update toastState and toastMessage atomically", () => {
   dismissToast();
@@ -67,4 +68,16 @@ test("a failure stays longer than a confirmation, and long text gets time to be 
   expect(toastDuration({ message: "长".repeat(80) })).toBe(8200);
   expect(toastDuration({ message: "长".repeat(400) })).toBe(12_000);
   expect(toastDuration({ message: "保存失败", durationMs: 50 })).toBe(50);
+});
+
+test("a line that slides has shown its last word before the notice goes away", () => {
+  const ROOM = 330;
+  const FONT = 13;
+  for (const unit of ["存", "word "])
+    for (let n = 1; n < 140; n++) {
+      const message = unit.repeat(n);
+      if (!slidesWhenLong(message)) continue;
+      const over = emsOf(message) * FONT - ROOM + 14;
+      if (over > 0) expect(SLIDE_REST_MS + slideMs(over)).toBeLessThan(toastDuration({ message, tone: "ok" }));
+    }
 });
