@@ -50,7 +50,7 @@ export function buildMemoryHtmlReport(options: {
   const report: EvalRunReport = {
     schema: 'cairn-eval-run/1',
     suite: options.suiteLabel,
-    mode: options.mode === 'retrieval-only' ? 'offline' : 'live',
+    mode: options.mode === 'retrieval-only' ? 'deterministic' : 'live',
     gitSha: gitShortSha(),
     model: options.model,
     createdAt: new Date().toISOString(),
