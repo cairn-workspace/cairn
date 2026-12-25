@@ -3,6 +3,7 @@ import { homedir } from "os";
 import { run as runProcess } from "process";
 import { getLocale, t } from "../../i18n";
 import { resolveLocalMachineId } from "../../lib/local-machine-id";
+import { pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
@@ -97,6 +98,11 @@ export async function updateAllMachineRuntimes(machineId: string, runtimes: read
 export async function dropMachineAccount(hostId: string, vendor: string, accountId: string, label: string) {
   await withHost(t("storeMachines.removeAccountFailed"), async (host, teamId) => {
     await deleteHostAccount(host, teamId, hostId, vendor, accountId);
+    if (hostId === SERVER_HOST_ID) {
+      serverAccounts.update((current) => pruneAccountFromMap(current, vendor, accountId));
+    } else {
+      bootstrapData.update((boot) => pruneMachineAccountFromBootstrap(boot, hostId, vendor, accountId));
+    }
     showToast(joinToast(t("storeMachines.removedPrefix"), label));
     await refreshAccounts(hostId);
   });

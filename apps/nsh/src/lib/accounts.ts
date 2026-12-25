@@ -200,3 +200,50 @@ export function quotaLines(account: MachineAccountEntry): QuotaLine[] {
       : [],
   );
 }
+
+export function pruneAccountFromMap<T extends Record<string, MachineVendorAccounts | undefined>>(
+  accounts: T | null | undefined,
+  vendor: string,
+  accountId: string,
+): T | null {
+  if (!accounts) return null;
+  const slot = accounts[vendor];
+  if (!slot) return accounts;
+  const remaining = slot.accounts.filter((entry) => entry.id !== accountId);
+  if (remaining.length === slot.accounts.length) return accounts;
+  const nextActive =
+    slot.activeAccountId === accountId ? (remaining[0]?.id ?? null) : slot.activeAccountId;
+  return {
+    ...accounts,
+    [vendor]: {
+      ...slot,
+      activeAccountId: nextActive,
+      accounts: remaining,
+    },
+  } as T;
+}
+
+export function pruneMachineAccountFromBootstrap<T extends { machines: readonly CairnMachine[] }>(
+  boot: T | null | undefined,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+): T | null {
+  if (!boot) return null;
+  let changed = false;
+  const machines = boot.machines.map((machine) => {
+    if (machine.id !== hostId) return machine;
+    const current = machine.capabilities?.accounts;
+    const nextAccounts = pruneAccountFromMap(current, vendor, accountId);
+    if (!nextAccounts || nextAccounts === current) return machine;
+    changed = true;
+    return {
+      ...machine,
+      capabilities: {
+        ...machine.capabilities,
+        accounts: nextAccounts,
+      },
+    };
+  });
+  return changed ? { ...boot, machines } : boot;
+}
