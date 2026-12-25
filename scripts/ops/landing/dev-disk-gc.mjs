@@ -5,8 +5,20 @@ import { isAbsolute, join, resolve, sep } from 'node:path';
 
 export const DEFAULT_KEEP_PER_CRATE = 2;
 export const DEFAULT_INCREMENTAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_STALE_PROCESS_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+export const DEFAULT_PREVIEW_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
 const BYTES_PER_MB = 1024 * 1024;
+const MS_PER_HOUR = 60 * 60 * 1000;
+const MS_PER_MINUTE = 60 * 1000;
+const MS_PER_SECOND = 1000;
+const HOURS_PER_DAY = 24;
 const DEFAULT_PR_SCAN_LIMIT = 400;
+
+const PROTECTED_PROC_RE =
+  /Cairn Dev|nsh run|browsermcp|mac-oom-guard|\bclaude\b|\bcodex\b|cairn-runner|antigravity|fsmonitor--daemon/i;
+const EPHEMERAL_DEV_PROC_RE =
+  /http\.server|\bserve\.py\b|\bpreview\.mjs\b|vitest\/dist\/workers|cairn-oar-mcp-bridge|\bmini-relay\.mjs\b|vite\.js\s+--port|\.cairn\/workspaces\/[^/\s]+\/.*\btsx\b/i;
 
 function isStrictlyInside(root, target) {
   const resolvedRoot = resolve(root);
@@ -239,6 +251,145 @@ export function pruneCargoBuildDir(buildDir, options = {}) {
   return { freedBytes, removedCount, keptCount, removed };
 }
 
+export function prunePreviewDir(previewDir, options = {}) {
+  if (!isAbsolute(previewDir)) {
+    throw new Error(`Preview dir must be an absolute path: ${previewDir}`);
+  }
+  const resolvedRoot = resolve(previewDir);
+  if (!existsSync(resolvedRoot)) {
+    return { freedBytes: 0, removedCount: 0, keptCount: 0, removed: [] };
+  }
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_PREVIEW_MAX_AGE_MS;
+  const dryRun = options.dryRun !== false;
+  const nowMs = options.nowMs ?? Date.now();
+
+  let freedBytes = 0;
+  let removedCount = 0;
+  let keptCount = 0;
+  const removed = [];
+
+  let entries = [];
+  try {
+    entries = readdirSync(resolvedRoot);
+  } catch {
+    return { freedBytes, removedCount, keptCount, removed };
+  }
+  for (const name of entries) {
+    const entryDir = join(resolvedRoot, name);
+    let stat;
+    try {
+      stat = lstatSync(entryDir);
+    } catch {
+      continue;
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) continue;
+    const ageMs = nowMs - newestMtimeMs(entryDir);
+    if (ageMs > maxAgeMs) {
+      const bytes = safeRemoveDir(resolvedRoot, entryDir, dryRun);
+      freedBytes += bytes;
+      removedCount += 1;
+      removed.push({ path: entryDir, bytes });
+    } else {
+      keptCount += 1;
+    }
+  }
+  return { freedBytes, removedCount, keptCount, removed };
+}
+
+function extractReferencedPaths(command) {
+  const paths = [];
+  for (const match of command.matchAll(/(?:--directory|--socket)\s+(\/\S+)/g)) {
+    paths.push(match[1]);
+  }
+  for (const match of command.matchAll(/\bpreview\.mjs\s+(\/\S+)/g)) {
+    paths.push(match[1]);
+  }
+  for (const match of command.matchAll(/(\/\S*\.cairn\/workspaces\/[^/\s]+)/g)) {
+    paths.push(match[1]);
+  }
+  return paths;
+}
+
+export function selectStaleDevProcesses(processes, options = {}) {
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_STALE_PROCESS_MAX_AGE_MS;
+  const selfPid = options.selfPid ?? process.pid;
+  const sharedPreviewDir = options.sharedPreviewDir ?? join(homedir(), '.cairn', 'previews');
+  const pathExists = options.pathExists ?? existsSync;
+  const stale = [];
+
+  for (const proc of processes) {
+    if (!proc || proc.pid === selfPid || proc.ppid === selfPid) continue;
+    const command = proc.command ?? '';
+    if (!EPHEMERAL_DEV_PROC_RE.test(command)) continue;
+    if (PROTECTED_PROC_RE.test(command)) continue;
+    if (sharedPreviewDir && command.includes(sharedPreviewDir)) continue;
+
+    const refs = extractReferencedPaths(command);
+    const missingPath = refs.find((ref) => !pathExists(ref));
+    if (missingPath) {
+      stale.push({ ...proc, reason: 'missing-target-path', missingPath });
+      continue;
+    }
+    if (typeof proc.ageMs === 'number' && proc.ageMs > maxAgeMs) {
+      stale.push({ ...proc, reason: 'older-than-max-age' });
+    }
+  }
+  return stale;
+}
+
+function parseElapsedMs(etime) {
+  const trimmed = etime.trim();
+  const daySplit = trimmed.split('-');
+  const days = daySplit.length === 2 ? Number(daySplit[0]) : 0;
+  const clockPart = daySplit.length === 2 ? daySplit[1] : daySplit[0];
+  const parts = clockPart.split(':').map((value) => Number(value));
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  let hours = 0;
+  let minutes = 0;
+  let seconds = 0;
+  if (parts.length === 3) [hours, minutes, seconds] = parts;
+  else if (parts.length === 2) [minutes, seconds] = parts;
+  else if (parts.length === 1) [seconds] = parts;
+  return (
+    (days * HOURS_PER_DAY + hours) * MS_PER_HOUR + minutes * MS_PER_MINUTE + seconds * MS_PER_SECOND
+  );
+}
+
+function listProcesses() {
+  const out = execFileSync('ps', ['-eo', 'pid=,ppid=,etime=,command='], { encoding: 'utf8' });
+  const list = [];
+  for (const line of out.split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(line);
+    if (!match) continue;
+    list.push({
+      pid: Number(match[1]),
+      ppid: Number(match[2]),
+      ageMs: parseElapsedMs(match[3]),
+      command: match[4],
+    });
+  }
+  return list;
+}
+
+export function reapStaleDevProcesses(options = {}) {
+  const dryRun = options.dryRun !== false;
+  const processes = options.processes ?? listProcesses();
+  const stale = selectStaleDevProcesses(processes, options);
+  const reaped = [];
+  const killFn = options.killFn ?? ((pid, signal) => process.kill(pid, signal));
+  for (const proc of stale) {
+    if (!dryRun) {
+      try {
+        killFn(proc.pid, 'SIGTERM');
+      } catch {
+        continue;
+      }
+    }
+    reaped.push(proc);
+  }
+  return { reapedCount: reaped.length, reaped };
+}
+
 export function selectReclaimableWorktrees(worktrees) {
   const reclaimable = [];
   const kept = [];
@@ -292,52 +443,16 @@ function loadPrStatesByBranch(repo) {
   return byBranch;
 }
 
-function parseArgs(argv) {
-  const args = {
-    dryRun: true,
-    cargoOnly: false,
-    keepPerCrate: DEFAULT_KEEP_PER_CRATE,
-    buildDir: join(homedir(), '.cargo', 'cairn-nsh-build'),
-    worktreesDir: join(homedir(), 'Code', 'cairn-worktrees'),
-    repoRoot: join(homedir(), 'Code', 'cairn'),
-    repo: process.env.CAIRN_REPO ?? 'cairn-workspace/cairn',
-  };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token === '--apply') args.dryRun = false;
-    else if (token === '--dry-run') args.dryRun = true;
-    else if (token === '--cargo-only') args.cargoOnly = true;
-    else if (token === '--keep-per-crate' && argv[i + 1]) {
-      args.keepPerCrate = Math.max(1, Number(argv[i + 1]));
-      i += 1;
-    } else if (token === '--build-dir' && argv[i + 1]) {
-      args.buildDir = argv[i + 1];
-      i += 1;
-    } else if (token === '--worktrees-dir' && argv[i + 1]) {
-      args.worktreesDir = argv[i + 1];
-      i += 1;
-    } else if (token === '--repo-root' && argv[i + 1]) {
-      args.repoRoot = argv[i + 1];
-      i += 1;
-    } else if (token === '--repo' && argv[i + 1]) {
-      args.repo = argv[i + 1];
-      i += 1;
-    }
-  }
-  return args;
-}
-
-function formatMb(bytes) {
-  return `${Math.round(bytes / BYTES_PER_MB)} MB`;
-}
-
-function inspectWorktrees(args) {
-  if (!existsSync(args.worktreesDir)) return { reclaimable: [], kept: [] };
-  const byBranch = loadPrStatesByBranch(args.repo);
-  const psOutput = execFileSync('ps', ['-eo', 'command'], { encoding: 'utf8' });
+function inspectWorktrees({ repoRoot, worktreesDir, repo }) {
+  if (!existsSync(worktreesDir)) return [];
+  const byBranch = loadPrStatesByBranch(repo);
+  const psOutput = listProcesses()
+    .filter((proc) => proc.pid !== process.pid && proc.ppid !== process.pid)
+    .map((proc) => proc.command)
+    .join('\n');
   const candidates = [];
-  for (const name of readdirSync(args.worktreesDir).sort()) {
-    const dir = join(args.worktreesDir, name);
+  for (const name of readdirSync(worktreesDir).sort()) {
+    const dir = join(worktreesDir, name);
     let stat;
     try {
       stat = lstatSync(dir);
@@ -362,7 +477,7 @@ function inspectWorktrees(args) {
     }
     const isAncestor =
       head.length > 0 &&
-      spawnSync('git', ['-C', args.repoRoot, 'merge-base', '--is-ancestor', head, 'origin/main'])
+      spawnSync('git', ['-C', repoRoot, 'merge-base', '--is-ancestor', head, 'origin/main'])
         .status === 0;
     const prState = byBranch.get(branch) ?? byBranch.get(`land/${head}`) ?? null;
     candidates.push({
@@ -375,41 +490,155 @@ function inspectWorktrees(args) {
       isAncestor,
     });
   }
-  return selectReclaimableWorktrees(candidates);
+  return candidates;
+}
+
+export function reclaimMergedWorktrees(options = {}) {
+  const repoRoot = options.repoRoot ?? join(homedir(), 'Code', 'cairn');
+  const worktreesDir = options.worktreesDir ?? join(homedir(), 'Code', 'cairn-worktrees');
+  const repo = options.repo ?? process.env.CAIRN_REPO ?? 'cairn-workspace/cairn';
+  const dryRun = options.dryRun !== false;
+  const skipSet = new Set((options.skipPaths ?? []).map((p) => resolve(p)));
+  const candidates = options.candidates ?? inspectWorktrees({ repoRoot, worktreesDir, repo });
+
+  const eligible = [];
+  const skippedCallers = [];
+  for (const wt of candidates) {
+    const resolvedWt = resolve(wt.path);
+    const matchesSkip = [...skipSet].some(
+      (skipPath) => skipPath === resolvedWt || skipPath.startsWith(`${resolvedWt}${sep}`),
+    );
+    if (matchesSkip) {
+      skippedCallers.push({ ...wt, reason: 'skipped-caller' });
+      continue;
+    }
+    eligible.push(wt);
+  }
+
+  const verdict = selectReclaimableWorktrees(eligible);
+  const removeFn =
+    options.removeFn ??
+    ((wt) => {
+      execFileSync('git', ['-C', repoRoot, 'worktree', 'remove', '--force', wt.path], {
+        stdio: 'inherit',
+      });
+      if (wt.branch !== 'HEAD' && wt.branch !== 'main') {
+        spawnSync('git', ['-C', repoRoot, 'branch', '-D', wt.branch], { stdio: 'ignore' });
+      }
+    });
+
+  const reclaimed = [];
+  if (!dryRun) {
+    for (const wt of verdict.reclaimable) {
+      removeFn(wt);
+      reclaimed.push(wt);
+    }
+    if (reclaimed.length > 0 && !options.removeFn) {
+      spawnSync('git', ['-C', repoRoot, 'worktree', 'prune'], { stdio: 'ignore' });
+    }
+  } else {
+    reclaimed.push(...verdict.reclaimable);
+  }
+
+  return {
+    reclaimed,
+    kept: [...skippedCallers, ...verdict.kept],
+  };
+}
+
+function parseArgs(argv) {
+  const args = {
+    dryRun: true,
+    cargoOnly: false,
+    procsOnly: false,
+    keepPerCrate: DEFAULT_KEEP_PER_CRATE,
+    maxAgeMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS,
+    buildDir: join(homedir(), '.cargo', 'cairn-nsh-build'),
+    worktreesDir: join(homedir(), 'Code', 'cairn-worktrees'),
+    repoRoot: join(homedir(), 'Code', 'cairn'),
+    previewsDir: join(homedir(), '.cairn', 'previews'),
+    repo: process.env.CAIRN_REPO ?? 'cairn-workspace/cairn',
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === '--apply') args.dryRun = false;
+    else if (token === '--dry-run') args.dryRun = true;
+    else if (token === '--cargo-only') args.cargoOnly = true;
+    else if (token === '--procs-only') args.procsOnly = true;
+    else if (token === '--keep-per-crate' && argv[i + 1]) {
+      args.keepPerCrate = Math.max(1, Number(argv[i + 1]));
+      i += 1;
+    } else if (token === '--max-age-hours' && argv[i + 1]) {
+      args.maxAgeMs = Math.max(1, Number(argv[i + 1])) * MS_PER_HOUR;
+      i += 1;
+    } else if (token === '--build-dir' && argv[i + 1]) {
+      args.buildDir = argv[i + 1];
+      i += 1;
+    } else if (token === '--worktrees-dir' && argv[i + 1]) {
+      args.worktreesDir = argv[i + 1];
+      i += 1;
+    } else if (token === '--repo-root' && argv[i + 1]) {
+      args.repoRoot = argv[i + 1];
+      i += 1;
+    } else if (token === '--previews-dir' && argv[i + 1]) {
+      args.previewsDir = argv[i + 1];
+      i += 1;
+    } else if (token === '--repo' && argv[i + 1]) {
+      args.repo = argv[i + 1];
+      i += 1;
+    }
+  }
+  return args;
+}
+
+function formatMb(bytes) {
+  return `${Math.round(bytes / BYTES_PER_MB)} MB`;
 }
 
 function runCli() {
   const args = parseArgs(process.argv.slice(2));
   const mode = args.dryRun ? 'dry-run' : 'apply';
-  const cargoResult = pruneCargoBuildDir(args.buildDir, {
-    keepPerCrate: args.keepPerCrate,
+  if (!args.procsOnly) {
+    const cargoResult = pruneCargoBuildDir(args.buildDir, {
+      keepPerCrate: args.keepPerCrate,
+      dryRun: args.dryRun,
+    });
+    console.log(
+      `[dev-disk-gc] (${mode}) cargo build-dir: ${cargoResult.removedCount} stale entries (${formatMb(cargoResult.freedBytes)}), kept ${cargoResult.keptCount}`,
+    );
+    if (args.cargoOnly) return;
+  }
+
+  const procResult = reapStaleDevProcesses({
     dryRun: args.dryRun,
+    maxAgeMs: args.maxAgeMs,
+    sharedPreviewDir: args.previewsDir,
+  });
+  console.log(`[dev-disk-gc] (${mode}) stale dev processes: ${procResult.reapedCount}`);
+  for (const proc of procResult.reaped) {
+    console.log(`  reap pid=${proc.pid} (${proc.reason}): ${proc.command.slice(0, 120)}`);
+  }
+  if (args.procsOnly) return;
+
+  const previewResult = prunePreviewDir(args.previewsDir, {
+    dryRun: args.dryRun,
+    maxAgeMs: args.maxAgeMs,
   });
   console.log(
-    `[dev-disk-gc] (${mode}) cargo build-dir: ${cargoResult.removedCount} stale entries (${formatMb(cargoResult.freedBytes)}), kept ${cargoResult.keptCount}`,
+    `[dev-disk-gc] (${mode}) preview dirs: ${previewResult.removedCount} expired (${formatMb(previewResult.freedBytes)}), kept ${previewResult.keptCount}`,
   );
-  if (args.cargoOnly) return;
 
-  const worktreeResult = inspectWorktrees(args);
-  let removedWorktrees = 0;
-  for (const wt of worktreeResult.reclaimable) {
-    if (!args.dryRun) {
-      execFileSync('git', ['-C', args.repoRoot, 'worktree', 'remove', '--force', wt.path], {
-        stdio: 'inherit',
-      });
-      if (wt.branch !== 'HEAD' && wt.branch !== 'main') {
-        spawnSync('git', ['-C', args.repoRoot, 'branch', '-D', wt.branch], { stdio: 'ignore' });
-      }
-      removedWorktrees += 1;
-    }
-  }
-  if (!args.dryRun && removedWorktrees > 0) {
-    spawnSync('git', ['-C', args.repoRoot, 'worktree', 'prune'], { stdio: 'ignore' });
-  }
+  const worktreeResult = reclaimMergedWorktrees({
+    repoRoot: args.repoRoot,
+    worktreesDir: args.worktreesDir,
+    repo: args.repo,
+    dryRun: args.dryRun,
+    skipPaths: [process.cwd()],
+  });
   console.log(
-    `[dev-disk-gc] (${mode}) worktrees: ${worktreeResult.reclaimable.length} reclaimable, ${worktreeResult.kept.length} kept`,
+    `[dev-disk-gc] (${mode}) worktrees: ${worktreeResult.reclaimed.length} reclaimable, ${worktreeResult.kept.length} kept`,
   );
-  for (const wt of worktreeResult.reclaimable) {
+  for (const wt of worktreeResult.reclaimed) {
     console.log(`  reclaim: ${wt.name} (${wt.branch}, pr=${wt.prState ?? 'ancestor'})`);
   }
 }

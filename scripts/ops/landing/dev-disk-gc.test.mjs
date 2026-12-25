@@ -14,8 +14,13 @@ import test from 'node:test';
 import {
   DEFAULT_INCREMENTAL_MAX_AGE_MS,
   DEFAULT_KEEP_PER_CRATE,
+  DEFAULT_PREVIEW_MAX_AGE_MS,
+  DEFAULT_STALE_PROCESS_MAX_AGE_MS,
   pruneCargoBuildDir,
+  prunePreviewDir,
+  reclaimMergedWorktrees,
   selectReclaimableWorktrees,
+  selectStaleDevProcesses,
 } from './dev-disk-gc.mjs';
 
 function makeDirWithFile(dir, bytes, mtimeMs) {
@@ -147,5 +152,206 @@ test('selectReclaimableWorktrees selects only clean idle merged, closed, or ance
       ['active-merged', 'active-process'],
       ['no-pr-unmerged', 'unmerged-no-pr'],
     ],
+  );
+});
+
+test('selectStaleDevProcesses selects aged or orphaned dev processes and protects active hosts and shared previews', () => {
+  assert.equal(DEFAULT_STALE_PROCESS_MAX_AGE_MS, 48 * 60 * 60 * 1000);
+  const existingPaths = new Set([
+    '/tmp/live-preview',
+    '/Users/dev/.cairn/previews',
+    '/Users/dev/Code/cairn-worktrees/active-wt',
+  ]);
+  const exists = (p) => existingPaths.has(p);
+  const stale = selectStaleDevProcesses(
+    [
+      {
+        pid: 101,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 60_000,
+        command: 'python3 -m http.server 8978 --directory /tmp/live-preview',
+      },
+      {
+        pid: 102,
+        ppid: 1,
+        ageMs: 60_000,
+        command: 'python3 -m http.server 8979 --directory /tmp/deleted-dir',
+      },
+      {
+        pid: 103,
+        ppid: 1,
+        ageMs: 60_000,
+        command:
+          'node /repo/packages/oar-runtime/bin/cairn-oar-mcp-bridge.mjs mcp-bridge --socket /tmp/gone.sock',
+      },
+      {
+        pid: 104,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'node /repo/node_modules/vitest/dist/workers/forks.js',
+      },
+      {
+        pid: 105,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'node mini-relay.mjs 5199 100.1.2.3 5173',
+      },
+      {
+        pid: 106,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'node node_modules/vite/bin/vite.js --port 52826',
+      },
+      {
+        pid: 107,
+        ppid: 1,
+        ageMs: 60_000,
+        command:
+          'node /Users/dev/.cairn/workspaces/gone-ws/apps/server/tsx/dist/cli.mjs src/index.ts',
+      },
+      {
+        pid: 201,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'python3 -m http.server 49170 --directory /Users/dev/.cairn/previews',
+      },
+      {
+        pid: 202,
+        ppid: 1,
+        ageMs: 60_000,
+        command: 'python3 -m http.server 18932 --directory /tmp/live-preview',
+      },
+      {
+        pid: 203,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command:
+          'nsh run /Users/dev/Code/cairn-worktrees/active-wt/apps --port 8790 --name Cairn Dev',
+      },
+      {
+        pid: 204,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'claude',
+      },
+      {
+        pid: 205,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'node /tmp/browsermcp/daemon.js',
+      },
+      {
+        pid: 206,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'python3 /usr/local/sbin/mac-oom-guard.py',
+      },
+      {
+        pid: 207,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'codex app-server --listen unix://',
+      },
+      {
+        pid: 208,
+        ppid: 1,
+        ageMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS + 10_000,
+        command: 'node /Users/dev/.cairn-runner/bin/cli.mjs start',
+      },
+    ],
+    {
+      selfPid: 999,
+      sharedPreviewDir: '/Users/dev/.cairn/previews',
+      pathExists: exists,
+    },
+  );
+
+  assert.deepEqual(
+    stale.map((item) => item.pid),
+    [101, 102, 103, 104, 105, 106, 107],
+  );
+  assert.equal(stale.find((item) => item.pid === 101)?.reason, 'older-than-max-age');
+  assert.equal(stale.find((item) => item.pid === 102)?.reason, 'missing-target-path');
+  assert.equal(stale.find((item) => item.pid === 103)?.reason, 'missing-target-path');
+});
+
+test('prunePreviewDir expires subdirectories older than 48h, respects dryRun, skips symlinks, and rejects relative paths', () => {
+  assert.equal(DEFAULT_PREVIEW_MAX_AGE_MS, 48 * 60 * 60 * 1000);
+  const root = mkdtempSync(join(tmpdir(), 'cairn-prev-'));
+  const outside = mkdtempSync(join(tmpdir(), 'cairn-prev-ext-'));
+  try {
+    const nowMs = Date.UTC(2026, 11, 24, 12, 0, 0);
+    const extFile = join(outside, 'keep.html');
+    writeFileSync(extFile, '<h1>keep</h1>');
+    makeDirWithFile(join(root, 'old-report'), 1000, nowMs - DEFAULT_PREVIEW_MAX_AGE_MS - 5_000);
+    makeDirWithFile(join(root, 'fresh-report'), 500, nowMs - 10_000);
+    symlinkSync(outside, join(root, 'linked-report'));
+
+    const dry = prunePreviewDir(root, { dryRun: true, nowMs });
+    assert.equal(dry.removedCount, 1);
+    assert.equal(dry.freedBytes, 1000);
+    assert.equal(existsSync(join(root, 'old-report')), true);
+
+    const live = prunePreviewDir(root, { dryRun: false, nowMs });
+    assert.equal(live.removedCount, 1);
+    assert.equal(live.freedBytes, 1000);
+    assert.equal(existsSync(join(root, 'old-report')), false);
+    assert.equal(existsSync(join(root, 'fresh-report')), true);
+    assert.equal(existsSync(extFile), true);
+
+    assert.throws(() => prunePreviewDir('relative/../previews'), /absolute/i);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('reclaimMergedWorktrees honors skipPaths and never deletes caller cwd', () => {
+  const removed = [];
+  const res = reclaimMergedWorktrees({
+    repoRoot: '/repo',
+    worktreesDir: '/repo-wts',
+    skipPaths: ['/repo-wts/self-wt'],
+    dryRun: false,
+    candidates: [
+      {
+        name: 'self-wt',
+        path: '/repo-wts/self-wt',
+        branch: 'fix/self',
+        dirty: 0,
+        active: false,
+        prState: 'MERGED',
+        isAncestor: true,
+      },
+      {
+        name: 'old-merged',
+        path: '/repo-wts/old-merged',
+        branch: 'fix/old',
+        dirty: 0,
+        active: false,
+        prState: 'MERGED',
+        isAncestor: false,
+      },
+      {
+        name: 'open-wt',
+        path: '/repo-wts/open-wt',
+        branch: 'feat/open',
+        dirty: 0,
+        active: false,
+        prState: 'OPEN',
+        isAncestor: false,
+      },
+    ],
+    removeFn: (wt) => removed.push(wt.name),
+  });
+
+  assert.deepEqual(removed, ['old-merged']);
+  assert.deepEqual(
+    res.reclaimed.map((w) => w.name),
+    ['old-merged'],
+  );
+  assert.equal(
+    res.kept.some((w) => w.name === 'self-wt' && w.reason === 'skipped-caller'),
+    true,
   );
 });
