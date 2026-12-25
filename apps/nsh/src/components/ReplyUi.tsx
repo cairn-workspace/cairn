@@ -11,6 +11,7 @@ import { Icon } from "../ui/icons";
 import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
+import { DISPLAY_HEADING, TABULAR_NUMS_STYLE } from "../ui/typography-tokens";
 import { FILL, HOVER_FADE } from "../ui/surface-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
@@ -107,7 +108,7 @@ const Row: Part = (props) => {
 const Divider: Part = () => <View class="h-px w-full bg-foreground/[0.1]" />;
 
 const Title: Part = (props) => (
-  <Text class={`font-semibold text-foreground ${props.view.words("size") === "large" ? "text-[22px] leading-[28px]" : "text-[17px] leading-[23px]"}`}>{props.view.text()}</Text>
+  <Text class={`text-foreground ${props.view.words("size") === "large" ? DISPLAY_HEADING.section : "font-semibold text-[17px] leading-[23px]"}`}>{props.view.text()}</Text>
 );
 
 const alignOf = (view: UiView) => ({ center: "text-center", right: "text-right", end: "text-right" })[view.words("align")] ?? "";
@@ -137,7 +138,7 @@ const Stat: Part = (props) => {
   return (
     <View testID="reply-stat" class={`min-w-0 shrink gap-0.5 ${side()}`}>
       <Text class="text-[13px] leading-[18px] text-muted-foreground">{props.view.words("label")}</Text>
-      <Text class={`font-semibold text-foreground ${large() ? "text-[34px] leading-[40px]" : "text-[20px] leading-[26px]"}`} style={{ fontVariant: ["tabular-nums"] }}>
+      <Text class={`text-foreground ${large() ? DISPLAY_HEADING.kpiLarge : "font-semibold text-[20px] leading-[26px]"}`} style={TABULAR_NUMS_STYLE}>
         {props.view.words("value") || props.view.text()}
       </Text>
       <If when={props.view.words("detail")}>
@@ -280,7 +281,7 @@ const Choice: Part = (props) => {
                   style={{ borderCurve: "continuous" }}
                   class={`h-9 items-center justify-center rounded-full px-4 ${on() ? FILL.selected : PILL_IDLE}`}
                 >
-                  <Text class={`text-[13.5px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
+                  <Text class={`text-[14px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
                 </Button>
               );
             }}

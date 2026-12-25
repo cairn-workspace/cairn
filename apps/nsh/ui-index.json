@@ -602,6 +602,14 @@
       "TopBar",
       "TopBarScroll"
     ],
+    "src/ui/typography-tokens.ts": [
+      "CONVERSATION_MEASURE",
+      "DISPLAY_HEADING",
+      "MARKDOWN_TYPOGRAPHY_STYLES",
+      "NBSP",
+      "PROSE_TYPOGRAPHY",
+      "TABULAR_NUMS_STYLE"
+    ],
     "src/ui/value-slider.tsx": [
       "ValueSlider"
     ],
@@ -614,6 +622,7 @@
     "Floating Surfaces, Press Feedback & Menus",
     "Native Controls, Forms & References",
     "Composer, Attachments & Right Panel",
+    "Typography",
     "Icons",
     "Shared Domain Reuse",
     "This Computer",

@@ -10,6 +10,7 @@ import {
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
+import { NBSP } from "../ui/typography-tokens";
 import { questionCardOf } from "./pending-question";
 import { displayRaw, formatToolOutput } from "./tool-payload";
 import { codeCardOf } from "./code-card";
@@ -50,7 +51,7 @@ const compact = (n: number): string =>
 export function usageText(usage: StepTokenUsage): string {
   const cached = usage.cacheRead + usage.cacheWrite;
   return [
-    `${compact(usage.total)} tokens`,
+    `${compact(usage.total)}${NBSP}tokens`,
     t("workTrace.input", { count: compact(usage.input) }),
     t("workTrace.output", { count: compact(usage.output) }),
     ...(cached > 0 ? [t("workTrace.cached", { count: compact(cached) })] : []),

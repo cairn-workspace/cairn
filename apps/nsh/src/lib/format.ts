@@ -17,6 +17,7 @@ import { machineDisplayName } from "../../../../packages/shared/src/machine-disp
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
 import { type I18nKey, t } from "../i18n";
+import { NBSP } from "../ui/typography-tokens";
 
 export function phaseTone(phase?: string | null): "running" | "waiting" | "error" | "done" {
   const p = (phase ?? "").toLowerCase();
@@ -447,10 +448,10 @@ export function formatCompactTokens(n: number): string {
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace(/\.0$/, "")} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(1).replace(/\.0$/, "")} GB`;
+  if (bytes < 1024) return `${Math.round(bytes)}${NBSP}B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")}${NBSP}KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1).replace(/\.0$/, "")}${NBSP}MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1).replace(/\.0$/, "")}${NBSP}GB`;
 }
 
 export function formatRelativeAge(ts?: string | number | null): string {

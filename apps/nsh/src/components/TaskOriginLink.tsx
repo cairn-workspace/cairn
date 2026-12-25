@@ -17,7 +17,7 @@ export function TaskOriginLink(props: { origin: TaskOrigin }) {
         class="flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
       >
         <Icon name="arrow-left" size={12} tone="muted" />
-        <Text class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
           {traceText().fromConversation(props.origin.title)}
         </Text>
       </Button>

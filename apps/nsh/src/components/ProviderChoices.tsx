@@ -426,8 +426,8 @@ function ApiKeyTab(props: {
               style={{ borderCurve: "continuous" }}
             >
               <View class="min-w-0 flex-1 gap-0.5">
-                <Text class="text-[12.5px] font-medium text-foreground">{oauth().label}</Text>
-                <Text class="text-[11.5px] text-muted-foreground">{oauth().detail}</Text>
+                <Text class="text-[13px] font-medium text-foreground">{oauth().label}</Text>
+                <Text class="text-[12px] text-muted-foreground">{oauth().detail}</Text>
               </View>
               <MacButton
                 testID="provider-oauth-signin"
@@ -595,7 +595,7 @@ function LocalModelsTab(props: {
                   <Each of={result().models} key={(name) => name}>
                     {(name) => (
                       <View class="h-7 justify-center border-b-[0.5px] border-hairline/70 last:border-b-0">
-                        <Text class="text-[12.5px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+                        <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
                           {name()}
                         </Text>
                       </View>

@@ -1,6 +1,7 @@
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ProviderModelGroup } from "../api/types";
 import { t } from "../i18n";
+import { NBSP } from "../ui/typography-tokens";
 import {
   accountDisplay,
   accountsOnHosts,
@@ -72,7 +73,7 @@ function machineSpecText(machine: CairnMachine): string {
   const hw = cap?.hardware;
   const parts = [
     hw?.cpuCores ? t("trayStatus.cpuCores", { cores: hw.cpuCores }) : "",
-    hw?.memoryTotalMb ? `${Math.max(1, Math.round(hw.memoryTotalMb / 1024))} GB` : "",
+    hw?.memoryTotalMb ? `${Math.max(1, Math.round(hw.memoryTotalMb / 1024))}${NBSP}GB` : "",
     hw?.diskFreeMb !== undefined ? t("trayStatus.diskFree", { gb: Number((hw.diskFreeMb / 1024).toFixed(0)) }) : "",
   ].filter(Boolean);
   if (parts.length > 0) return parts.join(" · ");

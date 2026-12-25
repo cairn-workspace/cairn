@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { t } from "../i18n";
+import { DISPLAY_HEADING, opticalCenterStyle } from "../ui/typography-tokens";
 import {
   connectAndBootstrap,
   connectionError,
@@ -31,7 +32,7 @@ function Welcome(props: { onServer: () => void }) {
   return (
     <View testID="welcome" class="w-full max-w-[480px] items-center">
       <CairnMark size={84} tone="fg" />
-      <Text class="pt-7 text-[42px] font-medium tracking-tight leading-[50px] text-foreground">{t("pairing.welcome")}</Text>
+      <Text class={`pt-7 text-center ${DISPLAY_HEADING.welcome} text-foreground`} style={opticalCenterStyle(t("pairing.welcome"), 42)}>{t("pairing.welcome")}</Text>
       <Text class="pt-3 text-center text-[17px] leading-[26px] text-muted-foreground">
         {t("pairing.subtitle")}
       </Text>
@@ -50,7 +51,7 @@ function Welcome(props: { onServer: () => void }) {
       </View>
       <View class="min-h-[40px] pt-2">
         <If when={Boolean(connectionError())}>
-          <Text testID="pairing-connection-error" class="text-center text-[12.5px] leading-[16px] text-status-error">{connectionError()}</Text>
+          <Text testID="pairing-connection-error" class="text-center text-[13px] leading-[16px] text-status-error">{connectionError()}</Text>
         </If>
       </View>
     </View>
@@ -78,7 +79,7 @@ export function PairingView() {
           <View class="w-full max-w-[340px]" style={{ height: FORM_HEIGHT }}>
             <View class="items-center gap-3 pb-3">
               <CairnMark size={36} tone="fg" />
-              <Text class="text-[28px] font-medium tracking-tight leading-[35px] text-foreground">{t("pairing.connectServer")}</Text>
+              <Text class={`text-center ${DISPLAY_HEADING.greeting} text-foreground`} style={opticalCenterStyle(t("pairing.connectServer"), 28)}>{t("pairing.connectServer")}</Text>
             </View>
             <SignInForm url={lastServer} label={t("pairing.connect")} buttonClass={BIG_BUTTON} onSubmit={signInTo} />
             <View class="gap-2 pt-2">

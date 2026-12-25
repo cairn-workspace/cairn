@@ -1,5 +1,6 @@
 import type { CairnMachine } from "../api/types";
 import { t } from "../i18n";
+import { NBSP } from "../ui/typography-tokens";
 
 const GB = 1024;
 const LOW_FREE_MB = 50 * GB;
@@ -22,7 +23,7 @@ export function diskNotice(machines: readonly CairnMachine[]): DiskNotice | null
     const used = 1 - disk.freeMb / totalMb;
     const critical = disk.freeMb < URGENT_FREE_MB;
     if (!critical && (used < LOW_USED_RATIO || disk.freeMb >= LOW_FREE_MB)) return [];
-    const free = disk.freeMb < GB ? t("diskNotice.under1Gb") : `${Math.floor(disk.freeMb / GB)} GB`;
+    const free = disk.freeMb < GB ? t("diskNotice.under1Gb") : `${Math.floor(disk.freeMb / GB)}${NBSP}GB`;
     return [
       {
         machine,

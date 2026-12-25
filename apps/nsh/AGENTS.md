@@ -53,6 +53,13 @@
 - The Outputs tab lists what `collectOutputs` (`src/lib/outputs.ts`) finds: design pages plus every file in a reply. Its cards are `OutputCard`.
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 
+## Typography
+- Single source of truth: `src/ui/typography-tokens.ts` (`scripts/gates/nsh-typography-gate.test.mjs`, enforced in CI).
+- Zero half-pixel font or leading sizes (`text-[*.5px]`, `leading-[*.5px]`): use integer pixel steps only.
+- Numeric readouts use `TABULAR_NUMS_STYLE` (`fontVariant: ["tabular-nums"]`) and join numbers to units with `NBSP` (`\u00a0`).
+- Display headings use `DISPLAY_HEADING` (negative tracking, tight leading) and `opticalCenterStyle` for centered CJK headings ending in full-width punctuation.
+- Conversation reading measure is `CONVERSATION_MEASURE` (760 px container / 680 px prose column); reply prose uses `PROSE_TYPOGRAPHY.reading` (15 px / 24 px), tool traces use `PROSE_TYPOGRAPHY.trace` (13 px / 18 px), and Markdown headings + 13 px inline code come from `MARKDOWN_TYPOGRAPHY_STYLES` via `buildReplyMarkdownStyles`.
+
 ## Icons
 - Source of truth: `apps/nsh/scripts/sync-icons.mjs` generates `src/ui/glyph-registry.ts` (Raycast's own set, npm `@raycast/icons`; `lucide-react` redrawn at the same stroke weight only where Raycast has no such icon) and `src/ui/brand-registry.ts` (brand vectors from `simple-icons` plus official 4-color Slack).
 - Draw UI icons through `Icon`: 16 by default, 18 in toolbars, 12 for a mark inside something small. The stroke weight belongs to the set, so `IconSize` lists the sizes and there is no weight to pass.

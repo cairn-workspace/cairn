@@ -142,6 +142,8 @@ jobs:
         run: node scripts/gates/large-blob-gate.mjs
       - name: Native client surface gate
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
+      - name: Native client typography gate
+        run: node --test scripts/gates/nsh-typography-gate.test.mjs
       - name: Native client storage keys gate
         run: node --test scripts/gates/nsh-storage-keys-gate.test.mjs
       - name: Client text comes from the i18n tables

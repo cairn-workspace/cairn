@@ -54,14 +54,14 @@ export function ThreadRecapBanner(props: {
         >
           <Text
             testID="task-recap-badge"
-            class="text-[11.5px] font-medium text-muted-foreground/75"
+            class="text-[12px] font-medium text-muted-foreground/75"
             style={{ numberOfLines: 1 }}
           >
             {tr("taskRecap.title")}
           </Text>
           <Text
             testID="task-recap-summary"
-            class="text-[12.5px] leading-[18.5px] text-muted-foreground/85"
+            class="text-[13px] leading-[18px] text-muted-foreground/85"
           >
             {item().summary}
           </Text>

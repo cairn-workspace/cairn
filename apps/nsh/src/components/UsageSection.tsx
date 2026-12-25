@@ -36,6 +36,7 @@ import { MacButton, NativePopover, SegmentedControl } from "../ui/primitives";
 import { RefreshButton } from "../ui/refresh-button";
 import { EmptyState } from "../ui/search-field";
 import { FILL, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
+import { DISPLAY_HEADING, NBSP, TABULAR_NUMS_STYLE } from "../ui/typography-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
 const CELL = 9.5;
@@ -497,7 +498,7 @@ export function UsageSection() {
                 </View>
               </If>
               <If when={!firstLoad()}>
-                <Text testID="usage-total" class="font-mono text-[28px] font-semibold text-foreground leading-[34px]" style={{ fontVariant: ["tabular-nums"] }}>
+                <Text testID="usage-total" class={`font-mono ${DISPLAY_HEADING.kpi} text-foreground`} style={TABULAR_NUMS_STYLE}>
                   {formatCompactTokens(headline())}
                 </Text>
               </If>
@@ -532,7 +533,7 @@ export function UsageSection() {
             {(m) => (
               <View class="flex-1 gap-0.5">
                 <Text class="text-[12px] text-muted-foreground">{m().label}</Text>
-                <Text class="text-[15px] font-medium text-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{m().value}</Text>{m().unit ? ` ${m().unit}` : ""}</Text>
+                <Text class="text-[15px] font-medium text-foreground"><Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{m().value}</Text>{m().unit ? `${NBSP}${m().unit}` : ""}</Text>
               </View>
             )}
           </Each>

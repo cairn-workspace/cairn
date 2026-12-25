@@ -54,6 +54,7 @@ import {
   ONBOARDING_HERO_RING_SHADOW,
   surfaceShellClass,
 } from "../ui/surface-tokens";
+import { DISPLAY_HEADING, opticalCenterStyle } from "../ui/typography-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
@@ -74,10 +75,13 @@ function StepHero(props: { title: string; detail: string; compact?: boolean; chi
         {props.children}
       </View>
       <View class={props.compact ? "items-center gap-1" : "items-center gap-1.5"}>
-        <Text class={props.compact ? "text-[32px] font-semibold text-foreground" : "text-[38px] font-semibold text-foreground"}>
+        <Text
+          class={props.compact ? `${DISPLAY_HEADING.heroCompact} text-center text-foreground` : `${DISPLAY_HEADING.hero} text-center text-foreground`}
+          style={opticalCenterStyle(props.title, props.compact ? 32 : 38)}
+        >
           {props.title}
         </Text>
-        <Text class={props.compact ? "text-[15px] text-muted-foreground text-center" : "text-[16.5px] text-muted-foreground text-center"}>
+        <Text class={props.compact ? "text-[15px] text-muted-foreground text-center" : "text-[16px] text-muted-foreground text-center"}>
           {props.detail}
         </Text>
       </View>
@@ -224,7 +228,7 @@ function ToolsStep() {
                       <View class="flex-1 flex-row items-center gap-2.5 min-w-0">
                         <AppBrandTile slug={tool().id} name={tool().name} logoUrl={tool().logoUrl} size={38} />
                         <View class="flex-1 min-w-0">
-                          <Text class="text-[15.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {tool().name}
                           </Text>
                           <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -274,7 +278,7 @@ function ToolsStep() {
           onPress={toggleAll}
           class="h-8 rounded-full px-4 hover:bg-foreground/[0.055] items-center justify-center transition-colors"
         >
-          <Text class="text-[13.5px] font-medium text-muted-foreground">
+          <Text class="text-[14px] font-medium text-muted-foreground">
             {showAll() ? t("onboarding.tools.collapse") : t("onboarding.tools.seeAll")}
           </Text>
         </Button>
@@ -346,8 +350,8 @@ function PreviewStep() {
   return (
     <AppScroll class="w-full max-h-full max-w-[900px]" contentClass="items-center gap-6 pt-4 pb-10 px-10">
       <View class="items-center gap-1.5">
-        <Text class="text-[38px] font-semibold text-foreground">{t("onboarding.done.title")}</Text>
-        <Text class="text-[16.5px] text-muted-foreground text-center">
+        <Text class={`${DISPLAY_HEADING.hero} text-center text-foreground`} style={opticalCenterStyle(t("onboarding.done.title"), 38)}>{t("onboarding.done.title")}</Text>
+        <Text class="text-[16px] text-muted-foreground text-center">
           {t("onboarding.done.detail")}
         </Text>
       </View>

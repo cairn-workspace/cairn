@@ -3,6 +3,7 @@ import { Button, Checkbox } from "nsh/base";
 import { cleanMachineDisk } from "../api/disk-cleanup";
 import type { CleanupGroup } from "../api/types";
 import { t, type I18nKey } from "../i18n";
+import { NBSP } from "../ui/typography-tokens";
 import type { DiskNotice } from "../lib/disk-notice";
 import { deviceName } from "../lib/format";
 import { bootstrapData, hostConfig, openMachineSettings, refreshBootstrapQuiet, showToast } from "../store/app-store";
@@ -15,7 +16,7 @@ const GROUPS: Record<CleanupGroup["id"], { labelKey: I18nKey; hintKey: I18nKey; 
   logs: { labelKey: "diskCleanup.logs.label", hintKey: "diskCleanup.logs.hint", picked: false },
 };
 
-export const formatReclaimed = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+export const formatReclaimed = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed(1)}${NBSP}GB` : `${Math.round(mb)}${NBSP}MB`);
 
 export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onClose: () => void }) {
   const choice = signal<Partial<Record<CleanupGroup["id"], boolean>>>({});

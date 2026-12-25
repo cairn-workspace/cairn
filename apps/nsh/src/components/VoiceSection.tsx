@@ -255,7 +255,7 @@ export function VoiceSection() {
         </SettingsRow>
         <View class="gap-2.5 py-2.5">
           <View class="flex-row items-center justify-between">
-            <Text class="text-[12.5px] font-medium text-muted-foreground">
+            <Text class="text-[13px] font-medium text-muted-foreground">
               {t("voiceSection.autoHintsHeading", { count: autoHints().length })}
             </Text>
             <MacButton
@@ -284,7 +284,7 @@ export function VoiceSection() {
           </If>
           <If when={vocab().learned.length > 0}>
             <View class="gap-1.5 pt-1">
-              <Text class="text-[12.5px] font-medium text-muted-foreground">
+              <Text class="text-[13px] font-medium text-muted-foreground">
                 {t("voiceSection.learnedHeading", { count: vocab().learned.length })}
               </Text>
               <View class="flex-row flex-wrap gap-1.5">

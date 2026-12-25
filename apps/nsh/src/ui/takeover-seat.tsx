@@ -95,7 +95,7 @@ export function TakeoverSwitch(props: {
 export function TakeoverHint(props: { testID: string; top: number; controlling: boolean }) {
   return (
     <View class="absolute left-0 right-0 items-center px-4" style={{ top: props.top, pointerEvents: "none" }}>
-      <Text testID={props.testID} class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text testID={props.testID} class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.controlling ? t("takeover.hint.controlling") : t("takeover.hint.idle")}
       </Text>
     </View>

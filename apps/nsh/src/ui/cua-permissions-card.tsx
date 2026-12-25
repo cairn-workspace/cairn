@@ -27,13 +27,13 @@ export function PermissionCardRow(props: {
       {props.icon}
       <View class="flex-1 min-w-0 gap-0.5">
         <Text
-          class={onboarding() ? "text-[14.5px] font-semibold text-foreground" : "text-[13px] font-medium text-foreground"}
+          class={onboarding() ? "text-[14px] font-semibold text-foreground" : "text-[13px] font-medium text-foreground"}
           style={{ numberOfLines: 1 }}
         >
           {props.title}
         </Text>
         <Text
-          class={onboarding() ? "text-[12.5px] text-muted-foreground" : "text-[12px] text-muted-foreground"}
+          class={onboarding() ? "text-[13px] text-muted-foreground" : "text-[12px] text-muted-foreground"}
           style={{ numberOfLines: 1 }}
         >
           {props.detail}

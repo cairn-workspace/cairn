@@ -1,6 +1,7 @@
 import type { ToastTone } from "../lib/toast";
 import { colorScheme, platform, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
+import { PROSE_TYPOGRAPHY } from "./typography-tokens";
 
 const isMac = platform.os === "macos";
 
@@ -8,7 +9,7 @@ export const OPTION_ROW = {
   heightPx: 36,
   iconPx: 16,
   shape: "h-9 flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2",
-  label: "text-[13.5px] font-normal text-foreground",
+  label: "text-[13px] font-normal text-foreground",
   detail: "text-[13px] text-muted-foreground",
   heading: "text-[12px] text-muted-foreground",
   headingPx: 28,
@@ -16,7 +17,7 @@ export const OPTION_ROW = {
   divider: "mx-2 my-2 h-px bg-foreground/[0.08]",
 } as const;
 
-export const READING = "text-[14px] leading-[23px]";
+export const READING = PROSE_TYPOGRAPHY.reading;
 
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
 

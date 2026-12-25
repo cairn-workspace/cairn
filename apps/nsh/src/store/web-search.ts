@@ -2,6 +2,7 @@ import { signal } from "nsh";
 import { fetchWebSearch, putWebSearch, testWebSearch, type WebProvider, type WebSearchConfigResponse, type WebSearchUpdateBody } from "../api/web-search";
 import { RequestError } from "../lib/request-error";
 import { t } from "../i18n";
+import { NBSP } from "../ui/typography-tokens";
 import type { ConnectionResult } from "../ui/connection-test";
 import { bootstrapData, hostConfig } from "./app-store";
 
@@ -56,7 +57,7 @@ export async function checkSearchEngine(engine: { provider: WebProvider; label: 
     const results = found.resultCount > 0
       ? (found.sampleTitle ? t("storeWeb.resultsWithSample", { count: found.resultCount, sample: found.sampleTitle }) : t("storeWeb.resultsCount", { count: found.resultCount }))
       : t("storeWeb.noResults");
-    return { ok: true, title: t("storeWeb.connectedTitle", { label: engine.label }), detail: `${found.latencyMs} ms · ${results}` };
+    return { ok: true, title: t("storeWeb.connectedTitle", { label: engine.label }), detail: `${found.latencyMs}${NBSP}ms · ${results}` };
   } catch (err) {
     return failed(reason(err));
   }

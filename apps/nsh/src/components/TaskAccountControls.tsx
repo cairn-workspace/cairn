@@ -91,7 +91,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState; place
                 {(vendor) => <EngineMark runtime={vendor()} size={13} />}
               </If>
               <Text
-                class="min-w-0 shrink text-[12.5px] font-medium text-foreground"
+                class="min-w-0 shrink text-[13px] font-medium text-foreground"
                 style={{ numberOfLines: 1 }}
               >
                 {busyId() ? t("taskAccount.switching") : st().currentAccountLabel}
@@ -106,23 +106,23 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState; place
             <View class="flex-row items-center gap-1.5">
               <StatusDot tone={st().online ? "running" : "neutral"} size={6} />
               <Text
-                class="text-[12.5px] font-semibold text-foreground flex-1"
+                class="text-[13px] font-semibold text-foreground flex-1"
                 style={{ numberOfLines: 1 }}
               >
                 {st().hostName}
               </Text>
-              <Text class="text-[11.5px] text-muted-foreground">
+              <Text class="text-[12px] text-muted-foreground">
                 {st().online ? t("taskAccount.online") : t("taskAccount.offline")}
               </Text>
             </View>
-            <Text class="text-[11.5px] text-muted-foreground">
+            <Text class="text-[12px] text-muted-foreground">
               {t("taskAccount.popoverHint")}
             </Text>
           </View>
 
           <If when={st().status === "offline"}>
             <View testID="task-account-offline" class="px-2 py-2 gap-1">
-              <Text class="text-[12.5px] text-status-waiting font-medium">
+              <Text class="text-[13px] text-status-waiting font-medium">
                 {t("taskAccount.hostOffline", { host: st().hostName })}
               </Text>
               <Text class="text-[12px] text-muted-foreground">

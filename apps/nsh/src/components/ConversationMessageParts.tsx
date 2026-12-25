@@ -39,6 +39,7 @@ import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
+import { CONVERSATION_MEASURE } from "../ui/typography-tokens";
 
 const textViewMenu = () => [
   { id: "copy", label: t("convParts.copy") },
@@ -144,7 +145,7 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; on
 
 export function LiveReply(props: { text: string; onTouch?: () => void }) {
   return (
-    <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
+    <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class={`${CONVERSATION_MEASURE.proseClass} pr-6 gap-3`}>
       <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
     </View>
   );
@@ -152,7 +153,7 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
 
 export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; leadsOn?: boolean; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
   return (
-    <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
+    <View testID="assistant-bubble" class={`group ${CONVERSATION_MEASURE.proseClass} pr-6 gap-3`}>
       <ReplyBody text={props.text} msgId={props.msgId} livePageId={props.livePageId} />
       <If when={!props.leadsOn}>
         <MessageActions
@@ -230,7 +231,7 @@ export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
                 <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                   {art().fileName}
                 </Text>
-                <Text class="font-mono text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
+                <Text class="font-mono text-[13px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
                   {t("convParts.version", { seq: art().seq })}
                 </Text>
               </View>

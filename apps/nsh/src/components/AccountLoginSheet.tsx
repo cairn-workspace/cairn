@@ -139,7 +139,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
                     </If>
                     <If when={result().account?.plan}>
                       {(plan) => (
-                        <Text class="rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
+                        <Text class="rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] text-muted-foreground">
                           {plan()}
                         </Text>
                       )}

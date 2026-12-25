@@ -3,6 +3,7 @@ import { AlertDialog, Input } from "nsh/base";
 import type { GitSettings, MachineWorktree } from "../api/types";
 import { t } from "../i18n";
 import { deviceName, formatBytes, formatRelativeAge } from "../lib/format";
+import { TABULAR_NUMS_STYLE } from "../ui/typography-tokens";
 import { matchesGitQuery } from "../lib/git-settings";
 import { branchPrefixProblem, finishedWorktrees, splitBranch, whyKept, worktreeKey } from "../lib/worktrees";
 import { bootstrapData, openNativeMenu, settingsOpen, settingsQuery } from "../store/app-store";
@@ -141,7 +142,7 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
         </View>
       </View>
       <If when={props.tree.sizeBytes}>
-        {(size) => <Text class="shrink-0 text-[12px] text-muted-foreground">{formatBytes(size())}</Text>}
+        {(size) => <Text class="shrink-0 text-[12px] text-muted-foreground" style={TABULAR_NUMS_STYLE}>{formatBytes(size())}</Text>}
       </If>
       <If when={removing()}>
         <View class="h-6 w-6 items-center justify-center">

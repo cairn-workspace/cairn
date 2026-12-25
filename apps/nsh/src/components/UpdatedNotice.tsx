@@ -78,7 +78,7 @@ export function ReleaseNotesBody(props: {
         <Text class="text-[18px] font-semibold leading-[24px] text-foreground">{props.title}</Text>
         <View class="flex-row items-center gap-2">
           <View class="rounded-full bg-foreground/[0.06] px-2 py-0.5">
-            <Text class="font-mono text-[11.5px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.version}</Text>
+            <Text class="font-mono text-[12px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.version}</Text>
           </View>
           <Text class="text-[12px] text-muted-foreground">{subtitle()}</Text>
         </View>

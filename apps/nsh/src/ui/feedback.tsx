@@ -21,7 +21,7 @@ export function InlineError(props: {
     >
       <Icon name="info" size={16} tone="error" />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[12.5px] leading-[18px] text-status-error">{props.message}</Text>
+        <Text class="text-[13px] leading-[18px] text-status-error">{props.message}</Text>
         <If when={Boolean(props.detail)}>
           <Text class="text-[12px] leading-[16px] text-status-error/85">{props.detail}</Text>
         </If>

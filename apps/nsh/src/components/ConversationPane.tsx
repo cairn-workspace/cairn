@@ -153,7 +153,7 @@ import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFi
 import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
-import { READING } from "../ui/surface-tokens";
+import { CONVERSATION_MEASURE } from "../ui/typography-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { ReplyChips } from "../ui/reply-chips";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
@@ -250,7 +250,7 @@ export function ConversationPane() {
           ? t("convPane.placeholderCompact")
           : t("convPane.placeholderDefault");
 
-  const boxWidth = () => (starting() ? "max-w-[608px]" : "max-w-[820px]");
+  const boxWidth = () => (starting() ? "max-w-[608px]" : CONVERSATION_MEASURE.composerClass);
 
   let scrollRef: ScrollRef | undefined;
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
@@ -625,7 +625,7 @@ export function ConversationPane() {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
-        contentClass="w-full max-w-[880px] self-center px-10 pb-5 gap-7"
+        contentClass={CONVERSATION_MEASURE.containerClass}
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
       >

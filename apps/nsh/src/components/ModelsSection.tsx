@@ -302,13 +302,13 @@ function AccountRow(props: {
             </Text>
             <If when={info().secondary}>
               {(sec) => (
-                <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="shrink text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {sec()}
                 </Text>
               )}
             </If>
             <If when={props.account.hostLogin}>
-              <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
+              <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[11px] text-muted-foreground">
                 {t("models.hostLoginBadge")}
               </Text>
             </If>
@@ -316,7 +316,7 @@ function AccountRow(props: {
               {(plan) => (
                 <Text
                   testID={`account-plan-${props.account.id}`}
-                  class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-foreground/80"
+                  class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] text-foreground/80"
                 >
                   {plan()}
                 </Text>
@@ -734,7 +734,7 @@ export function ModelsSection() {
                     <Text class="text-center text-[14px] font-medium text-foreground">
                       {t("models.emptyTitle")}
                     </Text>
-                    <Text class="text-center text-[12.5px] leading-[18px] text-muted-foreground">
+                    <Text class="text-center text-[13px] leading-[18px] text-muted-foreground">
                       {t("models.emptySubtitle")}
                     </Text>
                   </View>

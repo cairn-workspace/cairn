@@ -1,10 +1,12 @@
 import type { TextViewStyles } from "nsh/base";
+import { MARKDOWN_TYPOGRAPHY_STYLES } from "./typography-tokens";
 
 export const REPLY_BLOCK_RADIUS = 14;
 export const REPLY_BLOCK_BORDER_WIDTH = 0.5;
 
 export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewStyles): TextViewStyles {
   return {
+    ...MARKDOWN_TYPOGRAPHY_STYLES,
     codeBlock: {
       borderRadius: REPLY_BLOCK_RADIUS,
       borderWidth: REPLY_BLOCK_BORDER_WIDTH,

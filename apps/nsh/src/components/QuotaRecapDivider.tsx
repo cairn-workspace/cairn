@@ -112,7 +112,7 @@ function ConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
             </Text>
             <If when={props.item.model}>
               {(model) => (
-                <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {model()}
                 </Text>
               )}
@@ -154,7 +154,7 @@ function PlainConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
           </Text>
           <If when={props.item.model}>
             {(model) => (
-              <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {model()}
               </Text>
             )}
@@ -368,7 +368,7 @@ function UsageRecapCard(props: {
       <View class="flex-row items-center justify-between gap-2 border-t-[0.5px] border-foreground/[0.07] pt-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <StatusDot tone={props.mode === "exhausted" ? "waiting" : "running"} size={6} />
-          <Text class="shrink text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
             {footerText()}
           </Text>
         </View>
@@ -377,7 +377,7 @@ function UsageRecapCard(props: {
           onPress={() => openSettings("usage")}
           class={`shrink-0 flex-row items-center gap-0.5 rounded-[6px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
         >
-          <Text class="text-[12.5px] font-medium text-foreground">{t("quotaRecap.viewUsage")}</Text>
+          <Text class="text-[13px] font-medium text-foreground">{t("quotaRecap.viewUsage")}</Text>
           <Icon name="chevron-right" size={12} tone="muted" />
         </Button>
       </View>
@@ -398,7 +398,7 @@ function RecapToggleButton(props: { testID: string; open: boolean; onPress: () =
           : "bg-foreground/[0.05] hover:bg-foreground/[0.085] active:bg-foreground/[0.12]"
       }`}
     >
-      <Text class="text-[12.5px] font-medium text-foreground">{t("quotaRecap.turnUsage")}</Text>
+      <Text class="text-[13px] font-medium text-foreground">{t("quotaRecap.turnUsage")}</Text>
       <FoldChevron open={props.open} ms={150} size={12} />
     </Button>
   );
