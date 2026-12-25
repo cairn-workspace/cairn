@@ -275,19 +275,25 @@ export async function handleStopTask(
     .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, row.id)))
     .get();
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
+  const alreadyFinished =
+    isEndedOarSessionStatus(stopped.status) &&
+    (linkedTodoRow?.phase === 'done' || linkedTodoRow?.phase === 'closed');
   const summary =
     isEndedOarSessionStatus(stopped.status) && linkedTodoRow?.phase === 'waiting_merge'
       ? 'The worker already finished and the task has unmerged commits waiting for confirmation; call archive_tasks to close it without merging, or ship_task to merge it.'
-      : describeStopOutcome({
-          status: stopped.status,
-          delivered: stopped.delivered,
-        });
+      : alreadyFinished
+        ? 'This task is already completed/finished; no stop or re-dispatch is needed. Tell the owner it is already finished.'
+        : describeStopOutcome({
+            status: stopped.status,
+            delivered: stopped.delivered,
+          });
   return {
     ok: true,
     sessionId: row.id,
     ...(linkedTask ?? {}),
     delivered: stopped.delivered,
     status: stopped.status,
+    ...(alreadyFinished ? { alreadyFinished: true } : {}),
     summary,
   };
 }

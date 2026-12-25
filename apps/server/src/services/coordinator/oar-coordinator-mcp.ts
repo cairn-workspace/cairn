@@ -149,7 +149,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). For additions or mid-run corrections to an already active/in-flight task, call steer_task instead of creating a duplicate todo. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). In a multi-project team when this thread has no project scope and the owner did not name a specific project/repo, ask which project to target via ask_user instead of guessing. Before dispatching work that may duplicate an active or queued task, check list_tasks and use steer_task if an active task already covers it. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes. An app the owner named with @, `[name](app:<slug>)`, reaches the Worker with the message; for a question that only needs reading, use its `connector_<slug>__*` tools yourself.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -260,7 +260,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.stopTask,
       description:
-        'Stop/cancel a running OAR Worker session cleanly. To close an already-finished task waiting for merge confirmation without merging, call archive_tasks.',
+        'Stop/cancel a running OAR Worker session cleanly. Stop only the specific task requested (never sibling tasks), and if a task is already finished do not re-dispatch it. To close an already-finished task waiting for merge confirmation without merging, call archive_tasks.',
       inputSchema: {
         type: 'object',
         properties: {
