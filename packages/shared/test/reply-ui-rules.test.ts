@@ -41,6 +41,33 @@ describe('reply-ui-rules', () => {
     ).toBe('reply-ui');
   });
 
+  it('documents the widget kit components and finding-first drawing rules without contradictory legacy rules', () => {
+    for (const token of [
+      'finding',
+      '.title',
+      '.sub',
+      '.footnote',
+      '.seg',
+      '.rows',
+      '.figures',
+      '.chips',
+      'data-ico',
+      'data-chart="bar"',
+      'data-chart="line"',
+      'readout',
+      'arrow keys',
+      'grey',
+      'highlight',
+      'real size',
+      '360 px',
+      '720 px',
+    ]) {
+      expect(REPLY_UI_VS_HTML_PROMPT).toContain(token);
+    }
+    expect(REPLY_UI_VS_HTML_PROMPT).not.toContain('num big');
+    expect(REPLY_UI_VS_HTML_PROMPT).not.toContain('one large thing to look at first');
+  });
+
   it('passes all canonical prompt eval cases', () => {
     expect(REPLY_UI_OUTPUT_EVAL_CASES.length).toBeGreaterThanOrEqual(6);
     for (const evalCase of REPLY_UI_OUTPUT_EVAL_CASES) {

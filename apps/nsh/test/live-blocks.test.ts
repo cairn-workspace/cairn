@@ -86,3 +86,46 @@ test("a widget wears the app's colours in both themes and asks for nothing outsi
   expect(/https?:|@import|url\(/.test(page)).toBe(false);
   expect(outputPreviewDocument(page)).toContain("default-src 'none'");
 });
+
+test("widget kit provides typography, segmented switch, rows, figures, chips, icons, and interactive bar/line charts while preserving legacy classes", () => {
+  const colors = {
+    ground: "#ffffff",
+    foreground: "#111111",
+    muted: "#666666",
+    tile: "#f4f4f5",
+    line: "#e4e4e7",
+    accent: "#2563eb",
+    accentForeground: "#ffffff",
+    series: ["#475569", "#d97706", "#16a34a"],
+  };
+  const lightPage = widgetDocument('<div class="title">Latency dropped 42%</div>', colors, false);
+  const darkPage = widgetDocument('<div class="title">Latency dropped 42%</div>', colors, true);
+  for (const part of [
+    ".title{",
+    ".sub{",
+    ".footnote",
+    ".seg{",
+    ".rows{",
+    ".figures{",
+    ".chips{",
+    ".ico{",
+    ".chart{",
+    ".chart-readout{",
+    "data-ico",
+    "data-chart",
+    "ArrowRight",
+    "ArrowLeft",
+    "@media(max-width:440px)",
+    ".tile{",
+    ".num{",
+    ".num.big{",
+    ".tag{",
+    ".bar{",
+  ]) {
+    expect(lightPage).toContain(part);
+  }
+  expect(lightPage).toContain("--scheme:light");
+  expect(darkPage).toContain("--scheme:dark");
+  expect(/https?:|@import|url\(/.test(lightPage)).toBe(false);
+  expect(/https?:|@import|url\(/.test(darkPage)).toBe(false);
+});
