@@ -24,7 +24,7 @@ const DEFAULT_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completio
 const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
 const DEFAULT_GOOGLE_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-const DEFAULT_GOOGLE_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GOOGLE_MODEL = 'gemini-3.5-flash';
 const DEFAULT_OPENCODE_ENDPOINT = 'https://opencode.ai/zen/v1/chat/completions';
 const DEFAULT_OPENCODE_MODEL = 'deepseek-v4.1-flash-free';
 const OPENROUTER_HEADERS: Record<string, string> = {
@@ -36,7 +36,7 @@ const GITHUB_MODELS_HEADERS: Record<string, string> = {
   'X-GitHub-Api-Version': '2022-11-28',
 };
 const FAILOVER_HTTP_STATUSES = new Set([401, 402, 403, 404, 429]);
-const ERROR_PREVIEW_MAX_CHARS = 200;
+const ERROR_PREVIEW_MAX_CHARS = 400;
 const EVAL_TEAM_ID = 'eval-memory-team';
 
 export interface EvalHttpTarget {
@@ -89,6 +89,15 @@ export function resolveEvalHttpTargets(
       provider: 'custom',
     });
   }
+  const googleKey = env.GOOGLE_API_KEY?.trim();
+  if (googleKey) {
+    targets.push({
+      endpoint: DEFAULT_GOOGLE_ENDPOINT,
+      apiKey: googleKey,
+      model: modelOverride ?? (env.CAIRN_EVAL_GOOGLE_MODEL?.trim() || DEFAULT_GOOGLE_MODEL),
+      provider: 'google',
+    });
+  }
   const openrouterKey = env.OPENROUTER_API_KEY?.trim();
   if (openrouterKey) {
     targets.push({
@@ -97,15 +106,6 @@ export function resolveEvalHttpTargets(
       model: modelOverride ?? DEFAULT_OPENROUTER_MODEL,
       provider: 'openrouter',
       headers: { ...OPENROUTER_HEADERS },
-    });
-  }
-  const googleKey = env.GOOGLE_API_KEY?.trim();
-  if (googleKey) {
-    targets.push({
-      endpoint: DEFAULT_GOOGLE_ENDPOINT,
-      apiKey: googleKey,
-      model: modelOverride ?? DEFAULT_GOOGLE_MODEL,
-      provider: 'google',
     });
   }
   const opencodeKey = env.OPENCODE_API_KEY?.trim();
@@ -214,53 +214,61 @@ export async function askOpenAiCompatible(
   prompt: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
-  const response = await fetchImpl(target.endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${target.apiKey}`,
-      'Content-Type': 'application/json',
-      ...(target.headers ?? {}),
-    },
-    body: JSON.stringify({
-      model: target.model,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0,
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const rawText = await response.text().catch(() => '');
-  if (!response.ok) {
-    throw new EvalHttpError(
-      `eval HTTP provider ${target.provider} failed (${response.status}): ${sanitizePreview(rawText)}`,
-      isFailoverStatus(response.status),
-    );
+  let response: Response;
+  let rawText = '';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    response = await fetchImpl(target.endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${target.apiKey}`,
+        'Content-Type': 'application/json',
+        ...(target.headers ?? {}),
+      },
+      body: JSON.stringify({
+        model: target.model,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0,
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    rawText = await response.text().catch(() => '');
+    if (response.status === 200 && rawText.trim().length === 0 && attempt === 0) {
+      continue;
+    }
+    if (!response.ok) {
+      throw new EvalHttpError(
+        `eval HTTP provider ${target.provider} failed (${response.status}): ${sanitizePreview(rawText)}`,
+        isFailoverStatus(response.status),
+      );
+    }
+    let payload: ChatCompletionPayload;
+    try {
+      payload = JSON.parse(rawText) as ChatCompletionPayload;
+    } catch {
+      throw new EvalHttpError(
+        `eval HTTP provider ${target.provider} returned non-JSON (${response.status}): ${sanitizePreview(rawText)}`,
+        true,
+      );
+    }
+    const rawContent = payload?.choices?.[0]?.message?.content;
+    let text = '';
+    if (typeof rawContent === 'string') {
+      text = rawContent.trim();
+    } else if (Array.isArray(rawContent)) {
+      text = rawContent
+        .map((part) => (typeof part.text === 'string' ? part.text : ''))
+        .join('')
+        .trim();
+    }
+    if (text.length === 0) {
+      throw new EvalHttpError(
+        `eval HTTP provider ${target.provider} returned empty completion (${response.status})`,
+        true,
+      );
+    }
+    return text;
   }
-  let payload: ChatCompletionPayload;
-  try {
-    payload = JSON.parse(rawText) as ChatCompletionPayload;
-  } catch {
-    throw new EvalHttpError(
-      `eval HTTP provider ${target.provider} returned non-JSON (${response.status}): ${sanitizePreview(rawText)}`,
-      true,
-    );
-  }
-  const rawContent = payload?.choices?.[0]?.message?.content;
-  let text = '';
-  if (typeof rawContent === 'string') {
-    text = rawContent.trim();
-  } else if (Array.isArray(rawContent)) {
-    text = rawContent
-      .map((part) => (typeof part.text === 'string' ? part.text : ''))
-      .join('')
-      .trim();
-  }
-  if (text.length === 0) {
-    throw new EvalHttpError(
-      `eval HTTP provider ${target.provider} returned empty completion (${response.status})`,
-      true,
-    );
-  }
-  return text;
+  throw new EvalHttpError(`eval HTTP provider ${target.provider} returned non-JSON (200):`, true);
 }
 
 export interface AskHttpFallbackOptions {
@@ -356,7 +364,9 @@ async function main(): Promise<void> {
   let resolvedProvider =
     httpTarget?.provider ?? (isClaudeModelSpec(resolvedModel) ? 'claude-cli' : 'opencode-cli');
   const grades = [];
-  for (const testCase of selected) {
+  for (let i = 0; i < selected.length; i += 1) {
+    const testCase = selected[i];
+    if (!testCase) continue;
     const retrieved = retrieveTopMemories(testCase, 5);
     const context = retrieved.map((r) => `[${r.timestamp}] (${r.id}) ${r.text}`).join('\n');
     const prompt = [
@@ -372,6 +382,9 @@ async function main(): Promise<void> {
     const res = await askModel(explicitModel, prompt);
     resolvedModel = res.model;
     resolvedProvider = res.provider;
+    process.stderr.write(
+      `[eval/memory] ${i + 1}/${selected.length} ${testCase.id} via ${res.provider} (${res.model})\n`,
+    );
     grades.push(
       gradeMemoryCase(testCase, {
         retrievedIds: retrieved.map((r) => r.id),
