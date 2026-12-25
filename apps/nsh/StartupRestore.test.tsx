@@ -26,10 +26,7 @@ test("cold launch hydrates cached workspace and remembers last selected task bef
         hostUrl: "https://cairn.test",
         data: BOOTSTRAP,
       }),
-      [STORAGE_KEYS.ACTIVE_VIEW]: JSON.stringify({
-        cacheKey: "https://cairn.test",
-        view: { kind: "worker", todoId: "w1", projectId: "p1" },
-      }),
+      [STORAGE_KEYS.OPEN_TASK]: JSON.stringify({ cacheKey: "https://cairn.test", todoId: "w1" }),
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP, delay: 800 },

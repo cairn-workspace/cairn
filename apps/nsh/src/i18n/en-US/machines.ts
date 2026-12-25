@@ -22,7 +22,7 @@ export const enUSMachines: Record<keyof typeof zhCNMachines, string> = {
   "takeoverCard.viewScreen": "View screen",
   "takeoverCard.takeOver": "Take over",
 
-  "machineEnroll.title": "Allow new runner to join?",
+  "machineEnroll.title": "Allow a new computer to join?",
   "machineEnroll.later": "Later",
   "machineEnroll.deny": "Deny",
   "machineEnroll.allow": "Allow",

@@ -112,12 +112,12 @@ function MachineSelectorBar(props: {
   return (
     <View
       testID="provider-machine-bar"
-      class="mb-2.5 flex-row items-center justify-between gap-2 rounded-[10px] border-[0.5px] border-hairline bg-background/70 px-2.5 py-1.5"
+      class="mb-2.5 flex-row items-center justify-between gap-2 rounded-row border-[0.5px] border-hairline bg-background/70 px-2.5 py-1.5"
       style={{ borderCurve: "continuous" }}
     >
       <View class="shrink-0 flex-row items-center gap-1.5">
         <MachineMark machine={props.active} size={16} />
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
           {t("addProvider.targetMachine")}
         </Text>
       </View>
@@ -150,21 +150,21 @@ function DetectedAccountsSection(props: {
   return (
     <View class="gap-1.5">
       <View class="flex-row items-center justify-between px-0.5">
-        <Text class="text-[11.5px] font-medium text-muted-foreground">{heading()}</Text>
+        <Text class="text-note font-medium text-muted-foreground">{heading()}</Text>
         <Button
           testID="provider-detected-toggle-all"
           onPress={props.onToggleAll}
           style={{ borderCurve: "continuous" }}
-          class={`rounded-[6px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+          class={`rounded-small px-1.5 py-0.5 ${FILL.idle} active:bg-fill-press`}
         >
-          <Text class="text-[11.5px] font-medium text-muted-foreground">
+          <Text class="text-note font-medium text-muted-foreground">
             {allChecked() ? t("addProvider.deselectAll") : t("addProvider.selectAll")}
           </Text>
         </Button>
       </View>
       <View
         testID="provider-detected-list"
-        class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background"
+        class="overflow-hidden rounded-row border-[0.5px] border-hairline bg-background"
         style={{ borderCurve: "continuous" }}
       >
         <Each of={props.items} key={(item) => item.vendor}>
@@ -176,12 +176,12 @@ function DetectedAccountsSection(props: {
                 testID={`provider-detected-${item().vendor}`}
                 selected={checked()}
                 onPress={() => props.onToggle(keyOf(item().vendor))}
-                class={`flex-row items-center gap-2.5 px-3 py-2.5 ${last() ? "" : "border-b-[0.5px] border-hairline"} ${FILL.idle} active:bg-foreground/[0.14]`}
+                class={`flex-row items-center gap-2.5 px-3 py-2.5 ${last() ? "" : "border-b-[0.5px] border-hairline"} ${FILL.idle} active:bg-fill-press`}
               >
                 <View
                   style={{ width: 17, height: 17, borderRadius: 5, borderCurve: "continuous" }}
                   class={`shrink-0 items-center justify-center ${
-                    checked() ? "bg-primary" : "border border-foreground/[0.28] bg-background"
+                    checked() ? "bg-primary" : "border border-line-strong bg-background"
                   }`}
                 >
                   <If when={checked()}>
@@ -190,10 +190,10 @@ function DetectedAccountsSection(props: {
                 </View>
                 <SourceMark provider={sourceOfVendor(item().vendor)} size={18} />
                 <View class="min-w-0 flex-1 gap-0.5">
-                  <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
                     {providerName(item().vendor)}
                   </Text>
-                  <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {item().identity ?? t("addProvider.detectedFallback")}
                   </Text>
                 </View>
@@ -212,16 +212,16 @@ function ReadyVendorTile(props: { item: ReadyVendorItem; onPress: () => void }) 
       testID={`provider-vendor-${props.item.vendor}`}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-9 flex-1 min-w-0 flex-row items-center gap-2 rounded-[9px] border-[0.5px] border-hairline bg-background px-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+      class={`h-9 flex-1 min-w-0 flex-row items-center gap-2 rounded-row border-[0.5px] border-hairline bg-background px-2.5 ${FILL.idle} active:bg-fill-press`}
     >
       <SourceMark provider={sourceOfVendor(props.item.vendor)} size={16} />
-      <Text class="min-w-0 flex-1 text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 flex-1 text-note font-medium text-foreground" style={{ numberOfLines: 1 }}>
         {providerName(props.item.vendor)}
       </Text>
       <If when={props.item.webOnly}>
         <Text
           testID={`provider-vendor-web-badge-${props.item.vendor}`}
-          class="shrink-0 text-[11px] text-muted-foreground"
+          class="shrink-0 text-mini text-muted-foreground"
         >
           {t("addProvider.webLogin")}
         </Text>
@@ -235,7 +235,7 @@ function UnavailableVendorsDisclosure(props: { vendors: readonly AccountVendor[]
   return (
     <View
       testID="provider-unavailable-box"
-      class="rounded-[10px] bg-foreground/[0.035] px-2.5 py-2"
+      class="rounded-row bg-fill px-2.5 py-2"
       style={{ borderCurve: "continuous" }}
     >
       <Button
@@ -244,7 +244,7 @@ function UnavailableVendorsDisclosure(props: { vendors: readonly AccountVendor[]
         onPress={() => expanded.update((v) => !v)}
         class="flex-row items-center justify-between gap-2"
       >
-        <Text class="text-[11.5px] text-muted-foreground">{t("addProvider.unavailableToggle")}</Text>
+        <Text class="text-note text-muted-foreground">{t("addProvider.unavailableToggle")}</Text>
         <FoldChevron open={expanded()} />
       </Button>
       <If when={expanded()}>
@@ -253,10 +253,10 @@ function UnavailableVendorsDisclosure(props: { vendors: readonly AccountVendor[]
             {(vendor) => (
               <View
                 style={{ borderCurve: "continuous" }}
-                class="h-[26px] flex-row items-center gap-1.5 rounded-[7px] border-[0.5px] border-hairline bg-background/70 px-2 opacity-70"
+                class="h-[26px] flex-row items-center gap-1.5 rounded-small border-[0.5px] border-hairline bg-background/70 px-2 opacity-70"
               >
                 <SourceMark provider={sourceOfVendor(vendor())} size={13} />
-                <Text class="text-[11.5px] text-muted-foreground">{providerName(vendor())}</Text>
+                <Text class="text-note text-muted-foreground">{providerName(vendor())}</Text>
               </View>
             )}
           </Each>
@@ -459,7 +459,7 @@ export function SubscriptionTabBody(props: {
           />
         )}
       </If>
-      <AppScroll class="flex-1 min-h-0" fadeEdges={14} contentClass="gap-3 pr-1">
+      <AppScroll class="flex-1 min-h-0" contentClass="gap-3 pr-1">
         <If when={part().detected.length > 0 ? active() : null}>
           {(host) => (
             <DetectedAccountsSection
@@ -475,11 +475,11 @@ export function SubscriptionTabBody(props: {
         <If when={part().ready.length > 0}>
           <View class="gap-1.5">
             <View class="flex-row items-center justify-between px-0.5">
-              <Text class="text-[11.5px] font-medium text-muted-foreground">
+              <Text class="text-note font-medium text-muted-foreground">
                 {part().detected.length > 0 ? t("addProvider.otherVendors") : t("addProvider.chooseVendor")}
               </Text>
               <If when={subHint()}>
-                {(text) => <Text class="text-[11px] text-muted-foreground">{text()}</Text>}
+                {(text) => <Text class="text-mini text-muted-foreground">{text()}</Text>}
               </If>
             </View>
             <View class="gap-1.5">
@@ -504,7 +504,7 @@ export function SubscriptionTabBody(props: {
           </View>
         </If>
         <If when={machinesState() === "empty"}>
-          <Text testID="provider-machines-empty" class="px-0.5 text-[11.5px] text-muted-foreground">
+          <Text testID="provider-machines-empty" class="px-0.5 text-note text-muted-foreground">
             {part().ready.length > 0 ? t("addProvider.noOnlineWithWeb") : t("addProvider.noOnlineMachines")}
           </Text>
         </If>

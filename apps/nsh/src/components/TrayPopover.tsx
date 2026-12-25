@@ -22,9 +22,8 @@ import {
   trayPopoverOpen,
 } from "../store/app-store";
 import { computeTrayPopoverOrigin, FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
-import { EmptyLine } from "../ui/feedback";
 import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
-import { LocalBadge, StatusDot } from "../ui/primitives";
+import { StatusDot, Tag } from "../ui/primitives";
 import { accountDisplayHosts } from "./AccountParts";
 import { FILL } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
@@ -47,8 +46,8 @@ function toneColorClass(tone: TrayStatusTone): string {
 function SectionHeading(props: { label: string; meta: string }) {
   return (
     <View class="flex-row items-center justify-between px-3 pt-2.5 pb-1">
-      <Text class="text-[11px] font-medium text-muted-foreground">{props.label}</Text>
-      <Text class="text-[11px] text-muted-foreground">{props.meta}</Text>
+      <Text class="text-mini font-medium text-muted-foreground">{props.label}</Text>
+      <Text class="text-mini text-muted-foreground">{props.meta}</Text>
     </View>
   );
 }
@@ -59,20 +58,20 @@ function TrayRow(props: { testID: string; mark: JSX.Element; title: string; deta
       testID={props.testID}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`mx-1.5 min-h-8 flex-row items-center gap-2 rounded-[9px] px-2 active:bg-foreground/[0.14] ${props.detail ? "py-1.5" : ""} ${FILL.idle}`}
+      class={`mx-1.5 min-h-8 flex-row items-center gap-2 rounded-row px-2 active:bg-fill-press ${props.detail ? "py-1.5" : ""} ${FILL.idle}`}
     >
       <View class="w-4 items-center">{props.mark}</View>
       <View class="min-w-0 flex-1">
         <View class="flex-row items-center gap-1.5">
-          <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="shrink text-body text-foreground" style={{ numberOfLines: 1 }}>
             {props.title}
           </Text>
           <If when={props.own}>
-            <LocalBadge />
+            <Tag label="本机" />
           </If>
         </View>
         <If when={props.detail}>
-          <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-mini text-muted-foreground" style={{ numberOfLines: 1 }}>
             {props.detail}
           </Text>
         </If>
@@ -81,7 +80,7 @@ function TrayRow(props: { testID: string; mark: JSX.Element; title: string; deta
         <If when={props.dot !== false}>
           <StatusDot testID={props.dotTestID} tone={props.tone} size={6} />
         </If>
-        <Text class={`text-[11.5px] ${toneColorClass(props.tone)}`} style={{ numberOfLines: 1 }}>
+        <Text class={`text-note ${toneColorClass(props.tone)}`} style={{ numberOfLines: 1 }}>
           {props.status}
         </Text>
       </View>
@@ -94,7 +93,7 @@ function TraySection(props: { testID: string; label: string; meta: string; last?
     <View testID={props.testID} class={`pb-1.5 ${props.last ? "" : "border-b-[0.5px] border-hairline/70"}`}>
       <SectionHeading label={props.label} meta={props.meta} />
       <If when={props.empty}>
-        <Text class="px-3 py-1.5 text-[12px] text-muted-foreground">{props.empty}</Text>
+        <Text class="px-3 py-1.5 text-note text-muted-foreground">{props.empty}</Text>
       </If>
       {props.children}
     </View>
@@ -189,21 +188,21 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
       >
         <View
           testID="tray-status-card"
-          class="overflow-hidden rounded-[18px] border-[0.5px] border-hairline/70 bg-foreground/[0.045]"
+          class="overflow-hidden rounded-card border-[0.5px] border-hairline/70 bg-fill"
           style={{ borderCurve: "continuous" }}
         >
-          <AppScroll fadeEdges style={{ maxHeight: 520 }}>
+          <AppScroll style={{ maxHeight: 520 }}>
             <TraySection
               testID="tray-section-machines"
-              label="执行机"
+              label="电脑"
               meta={machinesMeta()}
-              empty={status().machines.length === 0 && !localRunnerManaged() ? "还没有连接执行机" : undefined}
+              empty={status().machines.length === 0 && !localRunnerManaged() ? "暂无电脑" : undefined}
             >
               <If when={localRunnerManaged() && !hasSelfMachine()}>
                 <TrayRow
                   testID="tray-local-runner-row"
                   mark={<SfSymbol name="desktopcomputer" size={14} fallback="monitor" />}
-                  title="本机执行机"
+                  title="本机"
                   detail={togglingLocalRunner() ? "正在切换…" : "点击开启或关闭"}
                   own
                   tone={localRunnerTone()}
@@ -277,13 +276,13 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               const target = self();
               if (target) void toggleMachineAcceptDispatch(target.id);
             }}
-            class={`flex-1 h-[54px] flex-row items-center gap-2.5 rounded-full border-[0.5px] border-foreground/[0.09] pl-2.5 pr-4 ${
-              runnerOnline() ? "bg-foreground/[0.045] hover:bg-foreground/[0.085]" : "bg-foreground/[0.03] opacity-60"
+            class={`flex-1 h-[54px] flex-row items-center gap-2.5 rounded-full border-[0.5px] border-line pl-2.5 pr-4 ${
+              runnerOnline() ? "bg-fill hover:bg-fill-strong" : "bg-fill opacity-60"
             }`}
           >
             <View
               class={`h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                runnerAccepting() ? "bg-foreground" : "bg-foreground/[0.1]"
+                runnerAccepting() ? "bg-foreground" : "bg-fill-strong"
               }`}
             >
               <SfSymbol
@@ -295,12 +294,12 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               />
             </View>
             <View class="min-w-0 flex-1">
-              <Text class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="text-body font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                 Runner
               </Text>
               <Text
                 testID="tray-runner-status"
-                class="text-[11.5px] text-muted-foreground"
+                class="text-note text-muted-foreground"
                 style={{ numberOfLines: 1 }}
               >
                 {runnerSubtitle()}
@@ -312,11 +311,11 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
             testID="tray-awake-btn"
             accessibilityLabel={keepAwakeEnabled() ? "关闭防休眠" : "开启防休眠"}
             onPress={toggleKeepAwake}
-            class="h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[0.5px] border-foreground/[0.09] bg-foreground/[0.045] hover:bg-foreground/[0.085]"
+            class="h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[0.5px] border-line bg-fill hover:bg-fill-strong"
           >
             <View
               class={`h-9 w-9 items-center justify-center rounded-full ${
-                keepAwakeEnabled() ? "bg-foreground" : "bg-foreground/[0.08]"
+                keepAwakeEnabled() ? "bg-foreground" : "bg-fill-strong"
               }`}
             >
               <SfSymbol
@@ -336,7 +335,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               closeTrayPopover();
               openSettings();
             }}
-            class="h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[0.5px] border-foreground/[0.09] bg-foreground/[0.045] hover:bg-foreground/[0.085]"
+            class="h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[0.5px] border-line bg-fill hover:bg-fill-strong"
           >
             <SfSymbol name="gearshape.fill" size={22} fallback="settings" />
           </Button>

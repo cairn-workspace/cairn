@@ -45,7 +45,7 @@ export function StatusGlassPill(props: {
       <NoticeDot tone={props.tone} loading={props.loading} />
       <View style={props.textStyle} class="min-w-0 shrink">
         <Text
-          class={`min-w-0 shrink text-foreground ${compact() ? "text-[13px] leading-[18px]" : "text-[13.5px] leading-[19px]"}`}
+          class={`min-w-0 shrink text-foreground ${compact() ? "text-body leading-[18px]" : "text-body leading-[19px]"}`}
           style={{ numberOfLines: compact() ? 1 : 3 }}
         >
           {props.message}
@@ -61,7 +61,7 @@ export function StatusGlassPill(props: {
       surfaceRef={props.surfaceRef}
       class={`flex-row items-center ${compact() ? "h-8 max-w-full gap-2 pl-2 pr-1" : `min-h-[44px] gap-2 py-1.5 pl-3 ${props.action ? "pr-2.5" : "pr-5"}`}`}
     >
-      <View class={`overflow-hidden ${compact() ? "rounded-full" : "rounded-[15px]"}`} style={[COVER, { borderCurve: "continuous" }, props.glowStyle]}>
+      <View class={`overflow-hidden ${compact() ? "rounded-full" : "rounded-card"}`} style={[COVER, { borderCurve: "continuous" }, props.glowStyle]}>
         <Each of={noticeGlow(props.tone)} key="index">{(layer) => <View style={layer()} />}</Each>
       </View>
       <If when={props.onPress}>

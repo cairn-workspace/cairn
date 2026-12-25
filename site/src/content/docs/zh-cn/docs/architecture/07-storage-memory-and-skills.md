@@ -3,7 +3,7 @@ title: "07. 存储模型、记忆、AutoDream 与技能"
 description: "单库 SQLite + Drizzle 域表与不可变迁移、双层 Markdown 记忆与 AutoDream 冲突治理，以及 Skills/MCP 全局同步。"
 ---
 
-Cairn 使用单一 SQLite 数据库承载结构化控制面状态，搭配人类可直接审阅的 Markdown 记忆文件，并将 Skills 与 MCP 配置统一收敛同步到所有已连接执行机。
+Cairn 使用单一 SQLite 数据库承载结构化控制面状态，搭配人类可直接审阅的 Markdown 记忆文件，并将 Skills 与 MCP 配置统一收敛同步到所有已连接 Runner。
 
 ## 存储领域模型
 
@@ -25,7 +25,7 @@ erDiagram
 | `builds.ts` | 任务、构建记录与运行历史触发器 |
 | `chief.ts` | Coordinator 对话、回合、提问与唤醒记录 |
 | `streams.ts` | OAR 会话、流式记录、追问与 Transcript |
-| `machines.ts` | 注册执行机、能力清单、凭据与配对设备 |
+| `machines.ts` | 注册 Runner、能力清单、凭据与配对设备 |
 | `provider-state.ts` | 服务商、账号、订阅模型与 Token 用量 |
 | `memory.ts` | 记忆元数据、纠正记录与反思教训 |
 | `integrations.ts` | GitHub 连接、MCP 连接器、密钥与 IM 绑定 |
@@ -58,9 +58,9 @@ flowchart LR
 
 ## Skills 与 MCP 全局同步
 
-- **Skills（`apps/server/src/services/integrations/skills.ts`、`skills-sync.ts`、`skills-discovery.ts`、`skills-home.ts`、`skills-integrity.ts`）**：托管于 `$CAIRN_HOME/skills`，绝不覆盖用户共享的 `~/.agents/skills` 或 `~/.claude/skills`；各执行机以只读方式汇总本地技能视图。
-- **执行机收敛（`apps/daemon/src/skills-mcp-sync.ts` 与 `apps/daemon/src/skills-mcp-sync/`）**：将技能、MCP 配置与指令同步到所有受支持 Harness（`fs-and-hash.ts`、`skills-directory.ts`、`mcp-and-converge.ts`、`instructions-and-cleanup.ts`）。
-- **全局 MCP 连接器**：`mcp_connector` 行仅由主人管理（`mcp-servers.ts`、`mcp-servers-crud.ts`、`mcp-servers-oauth.ts`、`mcp-local.ts`），同步过程绝不自动插行；stdio 健康状态严格来自执行机 `machineAvailability` 上报。
+- **Skills（`apps/server/src/services/integrations/skills.ts`、`skills-sync.ts`、`skills-discovery.ts`、`skills-home.ts`、`skills-integrity.ts`）**：托管于 `$CAIRN_HOME/skills`，绝不覆盖用户共享的 `~/.agents/skills` 或 `~/.claude/skills`；各 Runner 以只读方式汇总本地技能视图。
+- **Runner 收敛（`apps/daemon/src/skills-mcp-sync.ts` 与 `apps/daemon/src/skills-mcp-sync/`）**：将技能、MCP 配置与指令同步到所有受支持 Harness（`fs-and-hash.ts`、`skills-directory.ts`、`mcp-and-converge.ts`、`instructions-and-cleanup.ts`）。
+- **全局 MCP 连接器**：`mcp_connector` 行仅由主人管理（`mcp-servers.ts`、`mcp-servers-crud.ts`、`mcp-servers-oauth.ts`、`mcp-local.ts`），同步过程绝不自动插行；stdio 健康状态严格来自 Runner `machineAvailability` 上报。
 
 ## 相关决策
 

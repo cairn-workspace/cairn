@@ -9,7 +9,7 @@ export const enUSApps: Record<keyof typeof zhCNApps, string> = {
   "apps.needsRelogin": "Sign-in required",
   "apps.connectError": "Connection error",
   "apps.removeTitle": "Remove \"{title}\"?",
-  "apps.removeDesc": "Agents will no longer be able to use it; you can add it back anytime.",
+  "apps.removeDesc": "Agents can no longer use it. You can add it again later.",
   "apps.cancel": "Cancel",
   "apps.remove": "Remove",
   "apps.actionsFor": "Actions for {title}",
@@ -150,4 +150,5 @@ export const enUSApps: Record<keyof typeof zhCNApps, string> = {
   "connect.globalInstructionsTitle": "Global instructions",
   "connect.globalInstructionsPlaceholder": "Every task reads this content first",
   "connect.globalInstructionsConflicts": "{count} computer(s) have different content",
+  "connect.newPairingCode": "New pairing code",
 };

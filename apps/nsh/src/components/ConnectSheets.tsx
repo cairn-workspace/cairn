@@ -20,8 +20,8 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
-import { SHEET_INPUT } from "../ui/fields";
-import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT, SHEET_TEXTAREA } from "../ui/fields";
+import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const FIELD = { width: 280 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -205,19 +205,21 @@ function PairingSheet() {
       open={pairingCode() !== null}
       icon={<SettingsIconBadge icon="globe" size={24} />}
       title={t("connect.addDeviceTitle")}
-      confirm={t("connect.regenerate")}
-      onConfirm={() => void createPairingCode()}
+      settled
+      confirm={t("accountLogin.confirmDone")}
+      footer={<SheetButton testID="pairing-renew" label={t("connect.newPairingCode")} onPress={() => void createPairingCode()} />}
+      onConfirm={() => pairingCode.set(null)}
       onClose={() => pairingCode.set(null)}
     >
       <SheetCard>
         <SheetRow label={t("connect.serverUrlLabel")}>
-          <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+          <Text class="font-mono text-note text-foreground" style={{ userSelect: "text" }}>
             {hostConfig()?.url ?? ""}
           </Text>
           <CopyButton text={() => hostConfig()?.url ?? ""} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
         </SheetRow>
         <SheetRow label={t("connect.pairCodeLabel")} hint={t("connect.pairCodeHint", { minutes: minutes() })}>
-          <Text testID="pairing-code" class="font-mono text-[14px] text-foreground" style={{ userSelect: "text" }}>
+          <Text testID="pairing-code" class="font-mono text-read text-foreground" style={{ userSelect: "text" }}>
             {pairingCode()?.code ?? ""}
           </Text>
           <CopyButton text={() => pairingCode()?.code ?? ""} label={t("connect.copyPairCode")} copiedLabel={t("connect.copiedPairCode")} />
@@ -283,7 +285,7 @@ function WechatSheet() {
       open={wechatLogin() !== null}
       icon={<AppBrandTile slug="wechat" name={t("connect.wechatName")} size={24} />}
       title={t("connect.wechatTitle")}
-      confirm={t("connect.wechatRefresh")}
+      confirm={wechatLogin()?.expired ? t("connect.wechatRefresh") : undefined}
       onConfirm={() => void openWechatLogin()}
       onClose={() => wechatLogin.set(null)}
     >
@@ -300,7 +302,7 @@ function WechatSheet() {
               />
             )}
           </If>
-          <Text class="text-[12px] text-muted-foreground">
+          <Text class="text-note text-muted-foreground">
             {wechatLogin()?.expired ? t("connect.wechatExpired") : t("connect.wechatScanHint")}
           </Text>
         </View>
@@ -338,19 +340,17 @@ function InstructionsSheet() {
       onClose={close}
     >
       <View class="gap-2">
-        <View class="rounded-[14px] bg-card p-3" style={{ borderCurve: "continuous" }}>
-          <Input
-            testID="instructions-text"
-            multiline
-            autoFocus
-            value={text()}
-            onChange={(e) => edited.set(e.value)}
-            placeholder={t("connect.globalInstructionsPlaceholder")}
-            class="h-[320px] font-mono text-[12px] leading-[18px] text-foreground"
-          />
-        </View>
+        <Input
+          testID="instructions-text"
+          multiline
+          autoFocus
+          value={text()}
+          onChange={(e) => edited.set(e.value)}
+          placeholder={t("connect.globalInstructionsPlaceholder")}
+          class={`h-[320px] font-mono ${SHEET_TEXTAREA}`}
+        />
         <If when={(globalInstructions()?.conflicts ?? 0) > 0}>
-          <Text class="px-1 text-[12px] text-status-waiting">
+          <Text class="px-1 text-note text-status-waiting">
             {t("connect.globalInstructionsConflicts", { count: globalInstructions()?.conflicts ?? 0 })}
           </Text>
         </If>

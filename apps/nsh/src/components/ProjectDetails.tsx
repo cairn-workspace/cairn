@@ -38,7 +38,7 @@ export function ProjectNameRow(props: { project: CairnProject }) {
             onChange={(e) => draft.set(e.value)}
             onSubmit={() => void save()}
             onBlur={() => void save()}
-            class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
+            class="h-7 min-w-0 flex-1 text-body text-foreground"
           />
           <View class="mx-1 h-3.5 w-px bg-hairline" />
           <ProjectIconPicker
@@ -86,8 +86,8 @@ export function ProjectTextField(props: { project: CairnProject; field: keyof ty
   return (
     <View class="gap-1.5">
       <View class="h-6 flex-row items-center gap-2 px-3.5">
-        <Text class="text-[13px] font-medium text-foreground">{copy.title}</Text>
-        <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground">{copy.title}</Text>
+        <Text class="min-w-0 flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
           {copy.hint}
         </Text>
         <If when={changed()}>
@@ -114,7 +114,7 @@ export function ProjectArchiveRow(props: { project: CairnProject }) {
   const busy = signal(false);
   return (
     <SettingsGroup>
-      <SettingsRow label="归档项目" description="从左侧栏移走，对话和任务都保留，以后可以恢复。">
+      <SettingsRow label="归档项目" description="从左侧栏移走，对话和任务保留，可以恢复。">
         <MacButton
           testID="project-archive"
           label="归档"

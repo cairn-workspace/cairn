@@ -1,3 +1,4 @@
+import { NewGroupSheet } from "./src/components/SidebarNames";
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
@@ -6,7 +7,8 @@ import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
+import { composerInUse, focusComposer, toggleModelPicker, toggleVoiceInput } from "./src/components/ComposerDesk";
+import { ConversationPane, copyConversation, copyLatestReply } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { AddProviderSheet } from "./src/components/ProviderChoices";
 import { stopThisComputer } from "./src/api/this-computer";
@@ -21,7 +23,7 @@ import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ChangelogWindow } from "./src/components/UpdatedNotice";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
-import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
 import { openCairnDocs } from "./src/lib/docs-links";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
@@ -86,21 +88,23 @@ import {
   onboardingDue,
   onboardingOpen,
   openSettings,
-  openOnboarding,
   rightExpanded,
   rightOpen,
   rightWidth,
   searchOpen,
   selectView,
   setRightTab,
-  sidebarOpen,
   sidebarLaidWidth,
   sidebarWidth,
   toggleRightPanel,
   tasksBySection,
+  loadUnread,
+  readWhatIsOpen,
   toggleSidebar,
   toggleTrayPopover,
   pageHeights,
+  keepOpenTask,
+  MAIN_COMPOSER,
   pickAndUploadFiles,
 } from "./src/store/app-store";
 
@@ -113,6 +117,7 @@ function refreshOnReturn() {
     if (state === "active" && away) {
       void refreshBootstrapQuiet();
       void refreshNotificationPermission();
+      void loadUnread();
       if (settingsOpen() && settingsSection() === "apps") void loadSettingsSection("apps");
     }
     away = state !== "active";
@@ -137,6 +142,9 @@ function Workspace() {
   void connectAndBootstrap();
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
+  });
+  effect(() => {
+    if (lifecycle() === "active") readWhatIsOpen();
   });
   void loadProjectOrder();
   void loadZoom();
@@ -211,9 +219,9 @@ function Workspace() {
     "mod+]": goForward,
     "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
     "mod+shift+c": copyLatestReply,
-    "mod+shift+k": () => void pickAndUploadFiles(),
+    "mod+shift+k": () => void pickAndUploadFiles(composerInUse()?.files ?? MAIN_COMPOSER),
     "mod+shift+d": toggleVoiceInput,
-    "mod+shift+m": () => modelPickerOpen.update((v) => !v),
+    "mod+shift+m": toggleModelPicker,
     "mod+shift+s": () => toggleTrayPopover(null),
     "mod+\\": () => toggleSidebar(),
     "mod+.": () => toggleRightPanel(),
@@ -265,7 +273,7 @@ function Workspace() {
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
-            handleClass="w-[2px] bg-transparent group-hover:bg-resize/40 group-active:bg-resize group-focus-visible:bg-resize transition-colors duration-100"
+            handleClass="w-[2px] bg-transparent"
             handleAccessibilityLabel="调整面板宽度"
             class="flex-1"
           >
@@ -325,7 +333,7 @@ function Workspace() {
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0)} />
+        <RightToolbar width={railWidth()} />
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
@@ -345,6 +353,7 @@ function Workspace() {
         }}
       />
       <RenameTaskSheet />
+      <NewGroupSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
@@ -386,7 +395,7 @@ function syncTray() {
         machines: boot?.machines ?? [],
         userName: boot?.user?.displayName ?? boot?.user?.name ?? null,
         localRunnerLabel: localRunnerManaged()
-          ? `本机执行机：${runnerStateLabel(hostTrayState()?.runner)}`
+          ? `本机：${runnerStateLabel(hostTrayState()?.runner)}`
           : null,
       },
       {
@@ -500,6 +509,7 @@ function App() {
     cleanup(Application.on("reopen", showMainWindow));
   }
   cleanup(UrlScheme.on("open", ({ url }) => void handleDeepLink(url, showMainWindow)));
+  keepOpenTask();
   refreshOnReturn();
   if (isAvailable) {
     cleanup(

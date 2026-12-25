@@ -1,15 +1,15 @@
 ---
 title: "06. 模型、账号、限额与路由调度"
-description: "以 subscriptionModels 为唯一真源、单一准入门禁叠加多账号自动切换、限额耗尽零 Token 用量回顾与执行机选路的路由体系。"
+description: "以 subscriptionModels 为唯一真源、单一准入门禁叠加多账号自动切换、限额耗尽零 Token 用量回顾与 Runner 选路的路由体系。"
 ---
 
-Cairn 不转售任何模型用量。使用者把已有的订阅（ChatGPT / Codex、Claude Code 等）或 API Key 接入多台执行机，服务端结合执行机实时上报的能力清单与单一准入门禁进行路由调度。
+Cairn 不转售任何模型用量。使用者把已有的订阅（ChatGPT / Codex、Claude Code 等）或 API Key 接入多台 Runner，服务端结合 Runner 实时上报的能力清单与单一准入门禁进行路由调度。
 
 ## 路由与准入流水线
 
 ```mermaid
 flowchart LR
-  RunnerCap["执行机能力与账号上报"] --> Merge["mergeReportedCapabilities"]
+  RunnerCap["Runner 能力与账号上报"] --> Merge["mergeReportedCapabilities"]
   SubSSOT["团队 subscriptionModels"] --> Sources["listVendorModelSources"]
   Merge --> Sources
   Sources --> Gate["runnerAccountEligibility / isRunnerEligibleForDispatch"]
@@ -20,29 +20,29 @@ flowchart LR
   Switch -->|"无备选账号"| Park["quota-wait.ts (保持 building 等待恢复)"]
 ```
 
-## 模型、执行机与账号四级选路漏斗
+## 模型、Runner 与账号四级选路漏斗
 
 每次 Coordinator 回复或 Worker 任务派发，都会按顺序经过四个阶段，把路由规则、机器健康、热项目缓存与多账号池彼此解耦。
 
 ```mermaid
 flowchart TD
   Start["对话轮次或任务派发请求"] --> Stage1["1. 模型与运行时解析 (routing-rules / model-routing / model-pick)"]
-  Stage1 --> Stage2["2. 执行机准入门禁 (isRunnerEligibleForDispatch)"]
-  Stage2 -->|"指定机器或已绑工作区"| Stage4["4. 在目标执行机上选择账号"]
-  Stage2 -->|"自动选机"| Stage3["3. 执行机排序 (热缓存亲和 + 最少负载 + defaultMachineId)"]
+  Stage1 --> Stage2["2. Runner 准入门禁 (isRunnerEligibleForDispatch)"]
+  Stage2 -->|"指定机器或已绑工作区"| Stage4["4. 在目标 Runner 上选择账号"]
+  Stage2 -->|"自动选机"| Stage3["3. Runner 排序 (热缓存亲和 + 最少负载 + defaultMachineId)"]
   Stage3 --> Stage4
   Stage4 -->|"当前或备选账号可用"| Execute["启动或继续会话"]
   Stage4 -->|"该机账号全部受阻"| Wait["经 quota-wait.ts 保持 building 等待恢复"]
 ```
 
 1. **第 1 阶段——模型与运行时解析**（`apps/server/src/services/providers/routing-rules.ts`、`apps/server/src/services/providers/model-routing.ts`、`apps/server/src/services/providers/model-pick.ts`）：按显式指定、项目/角色路由规则、团队默认值、厂商与运行时映射的优先级确定目标模型。
-2. **第 2 阶段——执行机准入门禁**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `isRunnerEligibleForDispatch`）：仅保留在线且 WebSocket 已连接、协议版本在支持窗口内、磁盘与内存健康、已安装并授权目标运行时/模型、满足所需能力，且通过 `runnerDispatchAccountEligibility`（当前账号可用，或已开启自动切号且存在至少一个未暂停的可用备选账号）的执行机。
-3. **第 3 阶段——执行机排序与平局裁决**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `pickLeastBusyRunner`）：
-   - 请求显式指定了机器（或会话已绑定工作区所在执行机）时，严格留在原机，不做静默跨机漂移。
+2. **第 2 阶段——Runner 准入门禁**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `isRunnerEligibleForDispatch`）：仅保留在线且 WebSocket 已连接、协议版本在支持窗口内、磁盘与内存健康、已安装并授权目标运行时/模型、满足所需能力，且通过 `runnerDispatchAccountEligibility`（当前账号可用，或已开启自动切号且存在至少一个未暂停的可用备选账号）的 Runner。
+3. **第 3 阶段——Runner 排序与平局裁决**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `pickLeastBusyRunner`）：
+   - 请求显式指定了机器（或会话已绑定工作区所在 Runner）时，严格留在原机，不做静默跨机漂移。
    - 否则按实时活跃 Worker 数量排序。
-   - **热项目亲和（Warm Project Affinity）**：`capabilities.cachedProjectIds` 包含当前 `projectId` 的执行机会优先承接，直到满足 `warmLoad < WARM_RUNNER_SPILL_LOAD`（`4`）且 `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA`（`2`）不再成立时，才溢出到全局最空闲的可用执行机。
+   - **热项目亲和（Warm Project Affinity）**：`capabilities.cachedProjectIds` 包含当前 `projectId` 的 Runner 会优先承接，直到满足 `warmLoad < WARM_RUNNER_SPILL_LOAD`（`4`）且 `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA`（`2`）不再成立时，才溢出到全局最空闲的可用 Runner。
    - 负载相同时优先选择 `defaultMachineId`。
-4. **第 4 阶段——执行机内账号选择**（`apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
+4. **第 4 阶段——Runner 内账号选择**（`apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
    - 若 `activeAccountId` 对当前模型的额度分组可用（`isRunnerVendorAccountUsable`），优先继续使用。
    - 确认额度耗尽且开启自动切号时，`resolveNextRunnerVendorAccount` 按配置顺序环形推进（`(fromIdx + 1) % list.length`），跳过已暂停或受阻的账号。
    - `apps/server/src/services/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/services/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。
@@ -83,9 +83,9 @@ flowchart LR
 
 | 关注点 | 权威模块 | 不变量 |
 |---|---|---|
-| 可用订阅模型列表 | `apps/server/src/services/providers/subscription-models.ts`、`provider-model-sources.ts` | 团队 `subscriptionModels` 是执行机发现模型的唯一真源 |
+| 可用订阅模型列表 | `apps/server/src/services/providers/subscription-models.ts`、`provider-model-sources.ts` | 团队 `subscriptionModels` 是 Runner 发现模型的唯一真源 |
 | 账号准入门禁 | `apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/tasks/dispatch-eligibility.ts` | 派发、`getModelSources`、`getModelRouting` 与 `listLiveModelCatalog` 共用同一判定函数 |
-| 多账号自动切换 | `apps/server/src/services/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一执行机上自动切换至其他可用账号 |
+| 多账号自动切换 | `apps/server/src/services/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一 Runner 上自动切换至其他可用账号 |
 | 限流分类与挂起 | `apps/server/src/services/providers/quota-classifier.ts`、`quota-wait.ts`、`apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | 等待恢复的会话保持 `building` 而非直接失败；实时心跳自动治愈过期受限标记 |
 | 耗尽自动用量回顾 | `apps/server/src/services/providers/quota-usage-recap.ts`、`packages/shared/src/records/runner-accounts.ts`、`apps/nsh/src/components/QuotaRecapDivider.tsx` | 基于 `accountId` 的五小时窗口纯 SQL 聚合，零额外模型 Token，原生展开零位移 |
 | 路由规则与回退 | `apps/server/src/services/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
@@ -93,18 +93,18 @@ flowchart LR
 
 ## 多账号优先级规则
 
-1. 执行机实时上报的账号能力（经 `mergeReportedCapabilities` 保留）优先于兜底的按机状态表 `provider_credential_state`。
+1. Runner 实时上报的账号能力（经 `mergeReportedCapabilities` 保留）优先于兜底的按机状态表 `provider_credential_state`。
 2. 实时在线心跳与探活自动清除过期的受限状态，无需人工改库。
 3. Coordinator 的 `dispatch_task` 与 `oarWorkerDispatchOf` 共用 `quotaWaitDispatchPorts`，确保两条入口的调度与等待语义完全一致。
 
 ## 竞品对比与 Cairn 最佳实践
 
-按仓库参考顺序（Amp → Paseo → Orca，订阅与账号模型已对齐 Orca），下表对比主流产品在多账号切换、执行机路由、用量回顾和消耗策略上的做法。
+按仓库参考顺序（Amp → Paseo → Orca，订阅与账号模型已对齐 Orca），下表对比主流产品在多账号切换、Runner 路由、用量回顾和消耗策略上的做法。
 
 | 维度 | Amp (`ampcode.com/manual`) | Paseo (`getpaseo/paseo`) | T3 Code (`pingdotgg/t3code`) | Orca (`stablyai/orca`) | Cairn |
 |---|---|---|---|---|---|
-| **多账号与切换** | 手动 CLI 切换；Model Routing 在受限时切向已配连接 | Quota Relay 在多个账号与机器间轮换接力，尽量不断开上下文 | `shadowHomePath` 隔离凭据；目前主要等待重置，社区在推回退链提案 | 隔离账号主目录 + 可选按优先级自动切换 | 按执行机维护账号池 + 优先级顺序自动切换（`automatic-account-switch.ts`） |
-| **执行机 / 拓扑** | 托管云端 Orb 与自托管 runner；线程绑定所属环境 | 本地 Client-Daemon 管理原生进程与 Worktree | 按线程驱动本地 CLI 实例 | 本地机器/Worktree 配账号选择 | 多机纯出站 Runner + 热项目亲和 + 最少负载排序 |
+| **多账号与切换** | 手动 CLI 切换；Model Routing 在受限时切向已配连接 | Quota Relay 在多个账号与机器间轮换接力，尽量不断开上下文 | `shadowHomePath` 隔离凭据；目前主要等待重置，社区在推回退链提案 | 隔离账号主目录 + 可选按优先级自动切换 | 按 Runner 维护账号池 + 优先级顺序自动切换（`automatic-account-switch.ts`） |
+| **Runner / 拓扑** | 托管云端 Orb 与自托管 runner；线程绑定所属环境 | 本地 Client-Daemon 管理原生进程与 Worktree | 按线程驱动本地 CLI 实例 | 本地机器/Worktree 配账号选择 | 多机纯出站 Runner + 热项目亲和 + 最少负载排序 |
 | **用量可见与回顾** | 按需跑 CLI（`amp usage --details`）或向 Puck 追问 | 提供商与中继状态可见 | Usage → Limits 汇总滚动窗口与周窗口 | 状态栏快切 + 社区轮换脚本 | 耗尽时刻自动插入零 Token 纯 SQL `EventDivider` 回顾卡 + 通知附前两名消耗 |
 | **默认消耗策略** | 单一激活账号 / 路由连接 | 接力轮换 | 单线程固定实例；社区提议预留上限 | 按优先级顺序逐个耗尽 | 按优先级顺序逐个耗尽（支持暂停跳过） |
 
@@ -118,16 +118,16 @@ flowchart LR
 
 ## 已知边界与演进路线
 
-1. **执行机排序不看剩余额度**：`isRunnerEligibleForDispatch` 对账号只做二元判定（可用/受阻），`pickLeastBusyRunner` 依据热项目亲和、活跃任务数与 `defaultMachineId` 排序。账号按优先级顺序逐个用尽。
-2. **单机账号全耗尽时的跨机热迁移（`#6144`）**：目前在途 Worker 会话固定绑定在创建工作区的执行机上（`sessionWorkspaceOnRunner`）。如果执行机 A 的同厂商账号全部耗尽而执行机 B 仍有可用账号，任务会先保持 `building` 挂起等待，而不会中途跨机迁移。Backlog Issue `#6144` 已记录基于远端隐藏草稿 `refs/cairn/wip/<sessionId>` 的接力方案：限流或退场前将未提交现场推到隐藏 ref，由执行机 B 拉取恢复并继续完成，交付后自动清理。
+1. **Runner 排序不看剩余额度**：`isRunnerEligibleForDispatch` 对账号只做二元判定（可用/受阻），`pickLeastBusyRunner` 依据热项目亲和、活跃任务数与 `defaultMachineId` 排序。账号按优先级顺序逐个用尽。
+2. **单机账号全耗尽时的跨机热迁移（`#6144`）**：目前在途 Worker 会话固定绑定在创建工作区的 Runner 上（`sessionWorkspaceOnRunner`）。如果 Runner A 的同厂商账号全部耗尽而 Runner B 仍有可用账号，任务会先保持 `building` 挂起等待，而不会中途跨机迁移。Backlog Issue `#6144` 已记录基于远端隐藏草稿 `refs/cairn/wip/<sessionId>` 的接力方案：限流或退场前将未提交现场推到隐藏 ref，由 Runner B 拉取恢复并继续完成，交付后自动清理。
 
 ## 服务端本机账号
 
-当服务端主机同时承担执行机或执行 OAuth / 设备码登录时，相关逻辑收口在 `apps/server/src/services/machines/server-host-accounts.ts` 及同目录拆分模块（`server-host-accounts-auth.ts`、`server-host-accounts-login.ts`、`server-host-accounts-providers.ts`、`server-host-accounts-store.ts`、`server-host-accounts-types.ts`）。
+当服务端主机同时承担 Runner 或执行 OAuth / 设备码登录时，相关逻辑收口在 `apps/server/src/services/machines/server-host-accounts.ts` 及同目录拆分模块（`server-host-accounts-auth.ts`、`server-host-accounts-login.ts`、`server-host-accounts-providers.ts`、`server-host-accounts-store.ts`、`server-host-accounts-types.ts`）。
 
 ## 相关决策
 
 - [02. Coordinator、任务与助手编排](/zh-cn/docs/architecture/02-coordinator-and-tasks/)
-- [04. 执行机 Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
+- [04. Runner Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
 - [11. Agent ADE 架构对比](/zh-cn/docs/architecture/11-agent-ade-comparison/)
 - [ADR-0005: 以 @cairn/shared 作为单一真源](/zh-cn/docs/adr/0005-shared-single-source-of-truth/)

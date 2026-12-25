@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import { deviceName, formatRelativeAge, phaseTone } from "../lib/format";
 import { formatPreparingElapsed, preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
-import { bootstrapData } from "../store/app-store";
+import { bootstrapData, catalogLabel } from "../store/app-store";
 import { EngineMark, hasEngineMark, MachineMark } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { StateSign } from "../ui/state-sign";
@@ -34,13 +34,13 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
           <StateSign state={moving() ? "turning" : "still"} tone="muted" />
         </If>
         <If when={moving()}>
-          <ShimmerText class="text-[14px] leading-[20px] text-muted-foreground">{status()}</ShimmerText>
+          <ShimmerText class="text-read leading-[20px] text-muted-foreground">{status()}</ShimmerText>
         </If>
         <If when={!moving()}>
-          <Text class="text-[14px] leading-[20px] text-muted-foreground">{status()}</Text>
+          <Text class="text-read leading-[20px] text-muted-foreground">{status()}</Text>
         </If>
       </View>
-      <If when={!over() && execution()?.modelId}>
+      <If when={over() ? null : execution()?.modelId}>
         {(model) => (
           <View testID="task-before-log-model" class="flex-row items-center gap-2">
             <View class="w-4 items-center">
@@ -48,7 +48,7 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
                 <EngineMark runtime={execution()?.runtime} size={15} />
               </If>
             </View>
-            <Text class="font-mono text-[12px] leading-[19px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{model()}</Text>
+            <Text class="text-body leading-[19px] text-muted-foreground">{catalogLabel(execution()?.provider ?? "", model())}</Text>
           </View>
         )}
       </If>
@@ -58,7 +58,7 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
             <View class="w-4 items-center">
               <MachineMark machine={on()} size={15} />
             </View>
-            <Text class="text-[13px] leading-[19px] text-muted-foreground">
+            <Text class="text-body leading-[19px] text-muted-foreground">
               {on().online ? deviceName(on()) : `${deviceName(on())}（离线）`}
             </Text>
           </View>

@@ -17,6 +17,7 @@ import type {
   CairnTodo,
   CairnUser,
 } from "../src/api/types";
+import { versionNumber } from "../src/lib/format";
 import { groupSkillsBySource } from "../src/lib/settings-presenters";
 import { open } from "./open-app";
 
@@ -90,4 +91,15 @@ test("a queued task opens with the text its request reads as", async () => {
   await app.press("text:登录页改用通行密钥");
   await app.waitFor("task-before-log-state");
   await app.waitFor("text:把登录页改成通行密钥，保留密码入口");
+});
+
+test("a tool's version reads as a number, whatever its command prints", () => {
+  expect(["2.1.355 (Claude Code)", "codex-cli 0.166.0", "opencode v2.5.1", "grok 1.0.116 (d45bc0d81417)", "0.2.1-rc.5", null].map(versionNumber)).toEqual([
+    "2.1.355",
+    "0.166.0",
+    "2.5.1",
+    "1.0.116",
+    "0.2.1-rc.5",
+    "",
+  ]);
 });

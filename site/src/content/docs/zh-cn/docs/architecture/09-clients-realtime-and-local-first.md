@@ -14,7 +14,7 @@ sequenceDiagram
   participant E as TeamStreamHub (events.ts)
 
   U->>S: GET /api/bootstrap (获取初始快照)
-  S-->>U: 返回项目、任务、执行机、模型与鉴权状态
+  S-->>U: 返回项目、任务、Runner、模型与鉴权状态
   U->>S: 使用短期 ticket 建立 SSE / WS 连接
   S->>E: 订阅团队事件流
   E-->>U: 推送轻量失效通知与流式增量
@@ -22,7 +22,7 @@ sequenceDiagram
 ```
 
 - **状态归属**：服务端响应是真源，`app-store` 信号维护客户端状态，URL / 深链表达可分享导航。
-- **零直连执行机**：浏览器与原生端均通过 `apps/server` 路由（`apps/server/src/routes/bootstrap.ts`、`conversations.ts`、`todos.ts`、`oar-streams.ts`、`preview.ts`、`remote.ts`）访问设备与任务。
+- **零直连 Runner**：浏览器与原生端均通过 `apps/server` 路由（`apps/server/src/routes/bootstrap.ts`、`conversations.ts`、`todos.ts`、`oar-streams.ts`、`preview.ts`、`remote.ts`）访问设备与任务。
 
 ## Web 客户端（已退役）
 
@@ -31,7 +31,7 @@ sequenceDiagram
 ## 原生客户端（`apps/nsh`）
 
 - **技术栈**：Rust 宿主（`apps/nsh/native`）叠加响应式 TSX 视图（`apps/nsh/App.tsx`、`apps/nsh/src/api/`、`apps/nsh/src/lib/`、`apps/nsh/src/store/`）。
-- **本机模式（`apps/nsh/src/api/this-computer.ts`）**：按 `runsTasksHere` 启停本机内嵌服务端或本机执行机，退出/登出自动回收。
+- **本机模式（`apps/nsh/src/api/this-computer.ts`）**：按 `runsTasksHere` 启停本机内嵌服务端或本机 Runner，退出/登出自动回收。
 - **主机迁移（`apps/server/src/services/system/host-migration.ts`、`apps/nsh/src/lib/machine-handoff.ts`）**：支持从本机开局平滑迁移到常驻服务器。
 - **后台自动更新（`apps/nsh/src/lib/app-update.ts`、`apps/nsh/src/store/app-store.ts`）**：后台静默下载并在退出时安装；UI 层严禁直接引用 `nsh/updater`。
 - **离线缓存与深链**：`apps/nsh/src/lib/offline-cache.ts`、`live-link.ts`、`deep-link.ts` 与语音输入 `voice-input.ts`。

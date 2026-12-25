@@ -3,15 +3,15 @@ title: 命令行
 description: 每个 cairn-runner 命令和选项，做什么、会看到什么。
 ---
 
-`cairn-runner` 命令用来在一台电脑上运行和检查执行机。安装方法见[连接执行机](/zh-cn/docs/runner/)。桌面应用自己管理它带的执行机，不需要这些命令。
+`cairn-runner` 命令用来在一台电脑上运行和检查 Runner，也就是让这台电脑执行任务的后台程序。安装方法见[连接电脑](/zh-cn/docs/runner/)。桌面应用自带 Runner 并自己管理，不需要这些命令。
 
 `cairn-runner --help` 列出所有命令，`cairn-runner <命令> --help` 看某一个的选项，`cairn-runner --version` 打印版本。
 
-## 运行执行机
+## 运行 Runner
 
 ### `cairn-runner start`
 
-在后台启动执行机，并装成系统服务，重启或注销后会自己回来。第一次用会打印一个链接，用来批准这台电脑。已经在运行的话，什么都不变。
+在后台启动 Runner，并装成系统服务，重启或注销后会自己回来。第一次用会打印一个链接，用来批准这台电脑。已经在运行的话，什么都不变。
 
 | 选项 | 含义 |
 |---|---|
@@ -25,23 +25,23 @@ description: 每个 cairn-runner 命令和选项，做什么、会看到什么�
 
 ### `cairn-runner stop`
 
-停下执行机并保持关闭，重启后也不会起来，直到下次 `cairn-runner start`。
+停下 Runner 并保持关闭，重启后也不会起来，直到下次 `cairn-runner start`。
 
 ### `cairn-runner restart`
 
-重启执行机。不带选项就沿用启动时的；带了选项就换成新的。可以用 `--server <url>`、`--name <name>`、`--workspaces-dir <dir>` 和 `--team <id>`。
+重启 Runner。不带选项就沿用启动时的；带了选项就换成新的。可以用 `--server <url>`、`--name <name>`、`--workspaces-dir <dir>` 和 `--team <id>`。
 
 ### `cairn-runner status`
 
-显示这台电脑有没有加入 Cairn、执行机在不在运行、服务是什么状态。还在等批准时，会显示链接和批准码。
+显示这台电脑有没有加入 Cairn、Runner 在不在运行、服务是什么状态。还在等批准时，会显示链接和批准码。
 
 ### `cairn-runner logs`
 
-打印执行机的日志。加 `-f` 或 `--follow` 会持续输出新内容。
+打印 Runner 的日志。加 `-f` 或 `--follow` 会持续输出新内容。
 
 ### `cairn-runner logout`
 
-停下执行机，并忘掉这台电脑上的登录。Cairn 列表里那台执行机还在，重新加入会接着用它。
+停下 Runner，并忘掉这台电脑上的登录。Cairn 列表里那台电脑还在，重新加入会接着用它。
 
 ### `cairn-runner doctor`
 
@@ -96,7 +96,7 @@ description: 每个 cairn-runner 命令和选项，做什么、会看到什么�
 
 ### `cairn-runner web-tools agent-reach`
 
-加上 Agent Reach，用来读一些特定网站。默认关闭，用 `--enable` 打开；`--disable` 关掉，但不删任何东西。改完都要重启执行机。其他参数会原样交给 Agent Reach，比如 `cairn-runner web-tools agent-reach doctor`。
+加上 Agent Reach，用来读一些特定网站。默认关闭，用 `--enable` 打开；`--disable` 关掉，但不删任何东西。改完都要重启 Runner。其他参数会原样交给 Agent Reach，比如 `cairn-runner web-tools agent-reach doctor`。
 
 ## 在脚本里用 Cairn
 

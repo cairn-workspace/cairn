@@ -43,7 +43,7 @@ export function TakeoverSeatButton(props: {
       class="h-full flex-1 flex-row items-center justify-center gap-1.5 rounded-full"
     >
       <Canvas style={{ width: 15, height: 15 }} draw={draw} />
-      <Text class="text-[13px] font-medium" style={{ color: props.color }}>
+      <Text class="text-body font-medium" style={{ color: props.color }}>
         {props.label}
       </Text>
     </Button>
@@ -95,7 +95,7 @@ export function TakeoverSwitch(props: {
 export function TakeoverHint(props: { testID: string; top: number; controlling: boolean }) {
   return (
     <View class="absolute left-0 right-0 items-center px-4" style={{ top: props.top, pointerEvents: "none" }}>
-      <Text testID={props.testID} class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text testID={props.testID} class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.controlling ? t("takeover.hint.controlling") : t("takeover.hint.idle")}
       </Text>
     </View>

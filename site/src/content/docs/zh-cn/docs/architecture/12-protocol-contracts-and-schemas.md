@@ -1,9 +1,9 @@
 ---
 title: "12. 协议契约、线协议 Schema 与性能预算"
-description: "梳理客户端、控制面与纯出站执行机之间的 REST 路由域、SSE 通道、x-cairn-* 请求头、错误码注册表与前端性能预算。"
+description: "梳理客户端、控制面与纯出站 Runner 之间的 REST 路由域、SSE 通道、x-cairn-* 请求头、错误码注册表与前端性能预算。"
 ---
 
-本篇汇集原生客户端（`apps/nsh`）、控制面（`apps/server`）与纯出站执行机（`apps/daemon`）之间的版本化协议契约。所有运行时载荷均由 `packages/shared` 中的 Zod Schema 统一校验。
+本篇汇集原生客户端（`apps/nsh`）、控制面（`apps/server`）与纯出站 Runner（`apps/daemon`）之间的版本化协议契约。所有运行时载荷均由 `packages/shared` 中的 Zod Schema 统一校验。
 
 ## 实时 SSE 订阅与断线恢复时序
 
@@ -33,7 +33,7 @@ sequenceDiagram
 | Coordinator 与会话 | `apps/server/src/routes/coordinator.ts`, `apps/server/src/routes/conversations.ts`, `apps/server/src/routes/drafts.ts` | 主助手对话、快捷回复、附件与草稿 |
 | 任务与运行 | `apps/server/src/routes/todos.ts`, `apps/server/src/routes/runs.ts`, `apps/server/src/routes/helpers.ts` | 任务生命周期、运行时间线、子助手委派 |
 | OAR 运行时与流 | `apps/server/src/routes/oar-runtimes.ts`, `apps/server/src/routes/oar-streams.ts` | Harness 清单、登录中继、持久化流分页读取 |
-| 执行机 Runner | `apps/server/src/routes/machine.ts`, `apps/server/src/routes/machine-auth.ts`, `apps/server/src/routes/machine-callbacks.ts`, `apps/server/src/routes/machine-presence.ts`, `apps/server/src/routes/runner-install.ts` | 出站注册挑战、在线心跳、领单/回调、安装脚本 |
+| Runner | `apps/server/src/routes/machine.ts`, `apps/server/src/routes/machine-auth.ts`, `apps/server/src/routes/machine-callbacks.ts`, `apps/server/src/routes/machine-presence.ts`, `apps/server/src/routes/runner-install.ts` | 出站注册挑战、在线心跳、领单/回调、安装脚本 |
 | 项目与知识 | `apps/server/src/routes/projects.ts`, `apps/server/src/routes/memories.ts`, `apps/server/src/routes/resources.ts` | 仓库与 Git 设置、记忆/AutoDream、Skills/MCP |
 | 产物与文件 | `apps/server/src/routes/artifacts.ts`, `apps/server/src/routes/artifact-notes.ts`, `apps/server/src/routes/uploads.ts`, `apps/server/src/routes/message-files.ts` | HTML 报告、批注、分片上传与附件 |
 | 设备、IM 与远程 | `apps/server/src/routes/browser.ts`, `apps/server/src/routes/preview.ts`, `apps/server/src/routes/remote.ts`, `apps/server/src/routes/im.ts`, `apps/server/src/routes/push.ts`, `apps/server/src/routes/schedule-webhook.ts`, `apps/server/src/routes/local-api.ts` | 浏览器/CUA 控制、WebRTC 信令、Slack/微信、Web Push、Webhook |
@@ -51,7 +51,7 @@ sequenceDiagram
 - `STREAM_RESTART_CLOSE_CODE`：`1012`（服务端重启时触发客户端无感重连，不弹错误条）。
 - `MAX_STREAM_CONVERSATIONS`：单连接最多同时订阅 `16` 个会话。
 
-## 纯出站执行机线协议边界
+## 纯出站 Runner 线协议边界
 
 | 契约 | 真源路径 | 硬性上限 |
 |---|---|---|

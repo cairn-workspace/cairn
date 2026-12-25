@@ -180,12 +180,12 @@ const openDemo = () =>
 test("concurrent running tasks stay calm without spinning rings or parallel shimmer", async () => {
   const app = await openDemo();
   await app.waitFor("started-task-t6");
-  await app.waitFor("text:\u200e运行命令 pnpm test auth");
+  await app.waitFor("text:\u200e正在运行命令 pnpm test auth");
   await app.press("right-toggle-btn");
   await app.waitFor("task-row-t5");
   expect(app.count("task-ring-turning")).toBe(4);
   for (const id of ["t1", "t2", "t3", "t4"]) {
-    const stateStyle = app.viewStyle(`task-state-${id}`);
+    const stateStyle = app.viewStyle(`started-task-state-${id}`);
     expect(stateStyle).toBeDefined();
   }
   await maybeShoot(app, "after-01-concurrent-tasks-and-panel");

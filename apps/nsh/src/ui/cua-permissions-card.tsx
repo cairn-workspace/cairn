@@ -27,13 +27,13 @@ export function PermissionCardRow(props: {
       {props.icon}
       <View class="flex-1 min-w-0 gap-0.5">
         <Text
-          class={onboarding() ? "text-[14.5px] font-semibold text-foreground" : "text-[13px] font-medium text-foreground"}
+          class={onboarding() ? "text-read font-semibold text-foreground" : "text-body font-medium text-foreground"}
           style={{ numberOfLines: 1 }}
         >
           {props.title}
         </Text>
         <Text
-          class={onboarding() ? "text-[12.5px] text-muted-foreground" : "text-[12px] text-muted-foreground"}
+          class={onboarding() ? "text-note text-muted-foreground" : "text-note text-muted-foreground"}
           style={{ numberOfLines: 1 }}
         >
           {props.detail}
@@ -90,7 +90,7 @@ export function CuaDriverPermissionsCard(props: {
         variant={variant()}
         icon={
           <View
-            class={`${variant() === "onboarding" ? "h-9 w-9" : "h-8 w-8"} shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white`}
+            class={`${variant() === "onboarding" ? "h-9 w-9" : "h-8 w-8"} shrink-0 items-center justify-center overflow-hidden rounded-row border-[0.5px] border-hairline bg-white`}
             style={{ borderCurve: "continuous" }}
           >
             <Image

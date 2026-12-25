@@ -57,7 +57,7 @@ const PROBLEMS: Record<SpeechErrorCode, VoiceProblem> = {
   "audio-capture": { message: "没有可用的麦克风，请接上或换一个后再试" },
   network: { message: "语音识别连不上网络，请检查网络后再试" },
   "language-not-supported": { message: "系统语音识别不支持中文" },
-  unavailable: { message: "系统语音识别不可用，请在系统设置中打开听写" },
+  unavailable: { message: "请在系统设置中打开听写" },
   failed: { message: "语音识别中断了，请再试一次" },
 };
 

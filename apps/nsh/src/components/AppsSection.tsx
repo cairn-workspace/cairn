@@ -1,6 +1,6 @@
-import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../i18n";
+import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry, type DirectoryCategory } from "../lib/mcp-directory";
 import { formatConnectorTransport } from "../lib/settings-presenters";
 import {
@@ -18,10 +18,11 @@ import {
   settingsQuery,
   submitComposioKey,
 } from "../store/app-store";
+import { confirmed } from "../ui/confirm";
 import { InlineError } from "../ui/feedback";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
-import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
 
@@ -97,10 +98,10 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
     >
       <AppBrandTile slug={props.app.id} name={props.app.name} logoUrl={props.app.logoUrl} size={26} />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {props.app.name}
         </Text>
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
           {props.app.description || props.app.categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
         </Text>
       </View>
@@ -149,15 +150,12 @@ function ConnectedRow(props: { app: ConnectedApp }) {
     return props.app.status === "error" ? t("apps.connectError") : formatConnectorTransport(props.app.transport);
   };
   const confirmRemove = async () => {
-    const answer = await AlertDialog.show({
+    const sure = await confirmed({
       title: t("apps.removeTitle", { title: props.app.title }),
       description: t("apps.removeDesc"),
-      actions: [
-        { id: "cancel", label: t("apps.cancel"), role: "cancel" },
-        { id: "delete", label: t("apps.remove"), role: "destructive" },
-      ],
+      action: t("apps.remove"),
     });
-    if (answer.action === "delete") await removeApp(props.app.id);
+    if (sure) await removeApp(props.app.id);
   };
   return (
     <View
@@ -166,10 +164,10 @@ function ConnectedRow(props: { app: ConnectedApp }) {
     >
       <AppBrandTile slug={props.app.slug} name={props.app.title} size={26} />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {props.app.title}
         </Text>
-        <Text class={`text-[12px] ${needsLogin() || props.app.status === "error" ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+        <Text class={`text-note ${needsLogin() || props.app.status === "error" ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
           {state()}
         </Text>
       </View>
@@ -225,7 +223,7 @@ export function ComposioKeySheet() {
         </SheetRow>
       </SheetCard>
       <Button onPress={() => void openUrl("https://app.composio.dev/developers")} class="self-start px-1 pt-3 hover:opacity-70">
-        <Text class="text-[12px] text-muted-foreground underline">{t("apps.composioGetKey")}</Text>
+        <Text class="text-note text-muted-foreground underline">{t("apps.composioGetKey")}</Text>
       </Button>
     </FormSheet>
   );
@@ -301,7 +299,7 @@ export function GithubCodeSheet() {
     >
       <SheetCard>
         <SheetRow label={t("apps.githubCodeLabel")} hint={t("apps.githubCodeHint")}>
-          <Text class="font-mono text-[18px] font-semibold text-foreground" style={{ userSelect: "text" }}>
+          <Text class="font-mono text-title font-semibold text-foreground" style={{ userSelect: "text" }}>
             {githubCode()?.code ?? ""}
           </Text>
         </SheetRow>
@@ -383,7 +381,7 @@ export function AppsSection() {
         <View>
           <SectionHeader title={appsCategory() === "all" ? t("apps.availableHeading") : CATEGORY_LABELS[appsCategory()]} detail={t("apps.countSuffix", { count: catalog().length })} />
           <If when={catalog().length === 0}>
-            <Text class="py-10 text-center text-[13px] text-muted-foreground">{t("apps.emptyMatch")}</Text>
+            <Text class="py-10 text-center text-body text-muted-foreground">{t("apps.emptyMatch")}</Text>
           </If>
           <If when={catalog().length > 0}>
             <CatalogGrid apps={results()} />

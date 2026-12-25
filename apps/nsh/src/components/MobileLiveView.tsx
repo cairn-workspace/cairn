@@ -116,10 +116,10 @@ export function MobileLiveView(props: MobileLiveViewProps) {
           accessibilityLabel={t("mobile.action.back")}
           onPress={() => triggerAction("back")}
           style={{ borderCurve: "continuous" }}
-          class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] px-2.5 ${FILL.idle}`}
+          class={`h-[26px] flex-row items-center gap-1.5 rounded-small px-2.5 ${FILL.idle}`}
         >
           <Icon name="arrow-left" size={12} tone="muted" />
-          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {t("mobile.action.back")}
           </Text>
         </Button>
@@ -128,13 +128,13 @@ export function MobileLiveView(props: MobileLiveViewProps) {
           accessibilityLabel={t("mobile.action.home")}
           onPress={() => triggerAction("home")}
           style={{ borderCurve: "continuous" }}
-          class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] px-2.5 ${FILL.idle}`}
+          class={`h-[26px] flex-row items-center gap-1.5 rounded-small px-2.5 ${FILL.idle}`}
         >
           <Canvas
             style={{ width: 13, height: 13 }}
             draw={(cx, size) => paintHomeActionIcon(cx, size, token("muted-foreground"))}
           />
-          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {t("mobile.action.home")}
           </Text>
         </Button>
@@ -143,10 +143,10 @@ export function MobileLiveView(props: MobileLiveViewProps) {
           accessibilityLabel={t("mobile.action.screenshot")}
           onPress={() => triggerAction("screenshot")}
           style={{ borderCurve: "continuous" }}
-          class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] px-2.5 ${FILL.idle}`}
+          class={`h-[26px] flex-row items-center gap-1.5 rounded-small px-2.5 ${FILL.idle}`}
         >
           <Icon name="camera" size={12} tone="muted" />
-          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {t("mobile.action.screenshot")}
           </Text>
         </Button>
@@ -253,13 +253,13 @@ export function MobileLiveView(props: MobileLiveViewProps) {
 
                 <View class="items-center gap-1">
                   <Text
-                    class="text-center text-[14.5px] font-semibold"
+                    class="text-center text-read font-semibold"
                     style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 2 }}
                   >
                     {props.device.name}
                   </Text>
                   <Text
-                    class="text-center text-[11.5px]"
+                    class="text-center text-note"
                     style={{ color: MOBILE_BEZEL_COLORS.statusMuted, numberOfLines: 1 }}
                   >
                     {metaLine()}
@@ -277,7 +277,7 @@ export function MobileLiveView(props: MobileLiveViewProps) {
                 >
                   <StatusDot tone={props.device.online ? "running" : "neutral"} size={6} />
                   <Text
-                    class="text-[11px] font-medium"
+                    class="text-mini font-medium"
                     style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 1 }}
                   >
                     {connectionLabel()}
@@ -285,7 +285,7 @@ export function MobileLiveView(props: MobileLiveViewProps) {
                 </View>
 
                 <Text
-                  class="mt-1 text-center text-[10.5px]"
+                  class="mt-1 text-center text-mini"
                   style={{ color: MOBILE_BEZEL_COLORS.statusSubtle, numberOfLines: 2 }}
                 >
                   {props.device.online ? t("mobile.standby.bridgeHint") : t("mobile.standby.offlineHint")}
@@ -324,7 +324,7 @@ export function MobileLiveView(props: MobileLiveViewProps) {
               }}
             >
               <Text
-                class="text-[10px] font-semibold"
+                class="text-mini font-semibold"
                 style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 1 }}
               >
                 9:41

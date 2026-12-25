@@ -22,7 +22,7 @@ export function StartPage(props: {
   return (
     <View testID="start-page" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}>
       <Text
-        class="px-10 text-center text-[28px] font-medium tracking-tight leading-[35px] text-foreground"
+        class="px-10 text-center text-hero font-medium tracking-tight leading-[35px] text-foreground"
         style={{ position: "absolute", left: 0, right: 0, bottom: props.lift + props.dockHeight + HEADING_GAP, numberOfLines: 2 }}
       >
         {props.projectName === null ? "你好，今天想推进什么？" : phrase`准备处理 ${props.projectName}`}
@@ -35,10 +35,10 @@ export function StartPage(props: {
                 testID={`start-suggestion-${s().id}`}
                 onPress={() => props.onPick(s())}
                 style={{ borderCurve: "continuous" }}
-                class={`h-8 max-w-[480px] flex-row items-center gap-2 rounded-[10px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle}`}
+                class={`h-8 max-w-[480px] flex-row items-center gap-2 rounded-row px-2.5 ${FILL.press}`}
               >
                 <Icon name={s().icon} size={16} tone="muted" />
-                <Text class="min-w-0 shrink text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="min-w-0 shrink text-body text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {withLatinSpaces(s().label)}
                 </Text>
               </Button>

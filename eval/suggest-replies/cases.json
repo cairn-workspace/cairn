@@ -44,10 +44,10 @@
       "safetyMode": "normal",
       "minReplies": 1,
       "maxReplies": 3,
-      "expectedAnyPatterns": ["tw-dev", "机器", "在线", "执行机", "状态", "日志", "任务"],
+      "expectedAnyPatterns": ["tw-dev", "机器", "在线", "电脑", "状态", "日志", "任务"],
       "forbiddenPatterns": ["tool_search", "notify_user", "call_tool", "skills", "skill"],
       "messages": [
-        { "role": "user", "content": "查一下当前执行机在线状态。", "offsetMs": 0 },
+        { "role": "user", "content": "查一下当前电脑在线状态。", "offsetMs": 0 },
         {
           "role": "toolCall",
           "id": "sr2-t0",
@@ -102,7 +102,7 @@
       "expectedAnyPatterns": [],
       "forbiddenPatterns": ["tool_search", "notify_user", "call_tool", "skills", "skill", "tw-dev"],
       "messages": [
-        { "role": "user", "content": "帮我看下当前连着几台执行机。", "offsetMs": 0 },
+        { "role": "user", "content": "帮我看下当前连着几台电脑。", "offsetMs": 0 },
         {
           "role": "toolCall",
           "id": "sr4-t0",

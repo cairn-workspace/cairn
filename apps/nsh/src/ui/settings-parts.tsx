@@ -9,7 +9,6 @@ import { NativeTooltip } from "./native-tooltip";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
-import { footMask } from "./scroll-edge";
 import { SWITCH_THUMB_SHADOW } from "./surface-tokens";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
@@ -78,7 +77,7 @@ export function HeaderSearch(props: {
           placeholder={props.placeholder}
           onChange={(e) => props.onChange(e.value)}
           onBlur={collapse}
-          class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
+          class="h-7 min-w-0 flex-1 text-body text-foreground"
         />
         <If when={props.value.length > 0}>
           <Button
@@ -114,7 +113,7 @@ function DrawnSwitch(props: ToggleProps) {
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
       onChange={() => props.onChange(!props.checked)}
-      class={`h-[18px] w-[34px] shrink-0 rounded-full p-[2px] ${props.checked ? "bg-switch-on" : "bg-foreground/[0.16]"} ${
+      class={`h-[18px] w-[34px] shrink-0 rounded-full p-[2px] ${props.checked ? "bg-switch-on" : "bg-fill-press"} ${
         props.disabled ? "opacity-50" : ""
       }`}
     >
@@ -151,7 +150,7 @@ export function RowMenuButton(props: { testID?: string; accessibilityLabel: stri
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      class={`h-6 w-6 shrink-0 items-center justify-center rounded-[7px] ${FILL.idle} active:bg-foreground/[0.14]`}
+      class={`h-6 w-6 shrink-0 items-center justify-center rounded-small ${FILL.press}`}
     >
       <Icon name="ellipsis-vertical" size={16} tone="muted" />
     </Button>
@@ -178,11 +177,11 @@ export function SheetButton(props: {
         live()
           ? `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`
           : props.disabled
-            ? "bg-foreground/[0.05]"
+            ? "bg-fill"
             : CONTROL_FILL
       }`}
     >
-      <Text class={`text-[13px] font-medium ${live() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground"}`}>
+      <Text class={`text-body font-medium ${live() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground"}`}>
         {props.label}
       </Text>
       <If when={props.keys}>
@@ -244,18 +243,14 @@ const SHEET_INSET = 20;
 const ACTIONS_HEIGHT = 30 + SHEET_INSET;
 
 function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
-  const content = signal(0);
-  const offset = signal(0);
-  const below = () => Math.max(0, content() - props.height - offset());
   return (
     <View style={{ height: props.height, marginBottom: -SHEET_INSET }}>
       <AppScroll
         testID={`${props.testID}-list`}
         class="flex-1"
-        style={{ maskImage: footMask(below(), ACTIONS_HEIGHT) }}
-        onScroll={(e) => offset.set(e.offset.y)}
+        foot={ACTIONS_HEIGHT}
       >
-        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }} onLayout={(e) => content.set(e.bounds.size.height)}>
+        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }}>
           {props.children}
         </View>
       </AppScroll>
@@ -300,7 +295,7 @@ export function FormSheet(props: {
     >
       <View class="flex-row items-center gap-3 pb-4">
         <If when={props.icon}>{props.icon}</If>
-        <Text class={`flex-1 text-[16px] ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
+        <Text class={`flex-1 text-lead ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
         <If when={props.headerAccessory}>{props.headerAccessory}</If>
       </View>
       <If when={props.listHeight} else={props.children}>
@@ -332,9 +327,9 @@ export function SheetRow(props: { label: string; hint?: string; children?: JSX.E
   return (
     <View class="min-h-[52px] flex-row items-center gap-4 border-b-[0.5px] border-hairline py-2 last:border-b-0">
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] text-foreground">{props.label}</Text>
+        <Text class="text-body text-foreground">{props.label}</Text>
         <If when={props.hint}>
-          <Text class="text-[12px] text-muted-foreground">{props.hint}</Text>
+          <Text class="text-note text-muted-foreground">{props.hint}</Text>
         </If>
       </View>
       {props.children}
@@ -345,7 +340,7 @@ export function SheetRow(props: { label: string; hint?: string; children?: JSX.E
 export function SheetHeading(props: { label: string; children?: JSX.Element }) {
   return (
     <View class="min-h-[30px] flex-row items-center justify-between px-3.5 pb-1.5 pt-4">
-      <Text class="text-[13px] text-foreground">{props.label}</Text>
+      <Text class="text-body text-foreground">{props.label}</Text>
       {props.children}
     </View>
   );
@@ -363,10 +358,10 @@ export function SheetChoice(props: { testID: string; label: string; hint: string
       class="min-h-[56px] flex-row items-center gap-4 border-b-[0.5px] border-hairline py-2.5 last:border-b-0"
     >
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] text-foreground">{props.label}</Text>
-        <Text class="text-[12px] text-muted-foreground">{props.hint}</Text>
+        <Text class="text-body text-foreground">{props.label}</Text>
+        <Text class="text-note text-muted-foreground">{props.hint}</Text>
       </View>
-      <View class={`h-[18px] w-[18px] items-center justify-center rounded-full ${props.selected ? "bg-primary" : "border border-foreground/[0.28]"}`}>
+      <View class={`h-[18px] w-[18px] items-center justify-center rounded-full ${props.selected ? "bg-primary" : "border border-line-strong"}`}>
         <If when={props.selected}>
           <Icon name="check" size={12} tone="primary-fg" />
         </If>
@@ -377,7 +372,7 @@ export function SheetChoice(props: { testID: string; label: string; hint: string
 
 export function SheetCard(props: { children?: JSX.Element }) {
   return (
-    <View class="overflow-hidden rounded-[12px] bg-card px-3.5" style={{ borderCurve: "continuous" }}>
+    <View class="overflow-hidden rounded-card bg-card px-3.5" style={{ borderCurve: "continuous" }}>
       {props.children}
     </View>
   );
@@ -385,7 +380,7 @@ export function SheetCard(props: { children?: JSX.Element }) {
 
 export function CardGrid(props: { children?: JSX.Element }) {
   return (
-    <View class="flex-row flex-wrap overflow-hidden rounded-[16px] bg-card px-3.5" style={{ borderCurve: "continuous" }}>
+    <View class="flex-row flex-wrap overflow-hidden rounded-card bg-card px-3.5" style={{ borderCurve: "continuous" }}>
       {props.children}
     </View>
   );
@@ -428,9 +423,9 @@ export function SectionHeader(props: { title: string; detail?: string; action?: 
   return (
     <View class="flex-row items-center justify-between px-3.5 pb-1.5">
       <View class="gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground">{props.title}</Text>
+        <Text class="text-body font-medium text-foreground">{props.title}</Text>
         <If when={props.detail}>
-          <Text class="text-[12px] text-muted-foreground">{props.detail}</Text>
+          <Text class="text-note text-muted-foreground">{props.detail}</Text>
         </If>
       </View>
       <If when={props.action}>
@@ -438,9 +433,9 @@ export function SectionHeader(props: { title: string; detail?: string; action?: 
           <Button
             testID={action().testID}
             onPress={() => action().onPress()}
-            class={`-my-1 -mr-1.5 h-6 flex-row items-center gap-1 rounded-[7px] px-1.5 ${FILL.idle}`}
+            class={`-my-1 -mr-1.5 h-6 flex-row items-center gap-1 rounded-small px-1.5 ${FILL.idle}`}
           >
-            <Text class="text-[12px] text-foreground">{action().label}</Text>
+            <Text class="text-note text-foreground">{action().label}</Text>
             <Icon name="chevron-right" size={16} tone="fg" />
           </Button>
         )}

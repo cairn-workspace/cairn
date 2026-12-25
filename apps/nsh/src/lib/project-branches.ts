@@ -17,7 +17,7 @@ export function buildBranchPickerOptions(
   );
   const selected = currentBaseBranch?.trim() ?? "";
   const picked = defaultBranch !== null && selected === defaultBranch ? "" : selected;
-  const defaultLabel = defaultBranch ? `${defaultBranch}（默认）` : "默认分支";
+  const defaultLabel = defaultBranch ?? "默认分支";
 
   const options: BranchPickerOption[] = [
     {

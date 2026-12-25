@@ -69,7 +69,7 @@ export const UI_DAEMON = {
   },
 
   'daemon.claude.subscription_missing': {
-    zh: 'claude-code 步骤没有启动：团队暂无可用的 Claude 订阅。执行机自己的 Claude 登录不会被使用。补法：在终端运行 `claude setup-token`，把 token 添加到 cairn 的「设置 → 模型路由」。',
+    zh: 'claude-code 步骤没有启动：团队暂无可用的 Claude 订阅。电脑自己的 Claude 登录不会被使用。补法：在终端运行 `claude setup-token`，把 token 添加到 cairn 的「设置 → 模型路由」。',
     en: 'The claude-code step did not start: the team has no available Claude subscription. A Claude sign-in on the Runner itself is not used. To fix: run `claude setup-token` in a terminal and add the token under cairn Settings → Model routing.',
   },
   'daemon.claude.team_auth_failed': {
@@ -259,7 +259,7 @@ export const UI_DAEMON = {
     en: '(Note: {count} evidence item(s) were dropped for formatting problems: {list})',
   },
 
-  'daemon.machine.runners_page': { zh: '执行机', en: 'Runners' },
+  'daemon.machine.runners_page': { zh: '电脑', en: 'Runners' },
   'daemon.list.comma': { zh: '、', en: ', ' },
   'daemon.list.semicolon': { zh: '；', en: '; ' },
   'daemon.list.quoted_separator': { zh: '」「', en: '" and "' },

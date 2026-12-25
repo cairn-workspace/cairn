@@ -1,5 +1,5 @@
-import { type ScrollRef, platform, Scroll, signal, Text, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
+import { type ScrollRef, platform, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { HostContent } from "../api/auth-and-machines";
 import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
@@ -9,7 +9,7 @@ import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
-import { deviceName, formatRelativeAge } from "../lib/format";
+import { formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
   dedupeImChannels,
@@ -95,6 +95,7 @@ import {
   secretFormOpen,
   slackFormOpen,
 } from "../store/app-store";
+import { confirmed } from "../ui/confirm";
 import { FoldChevron } from "../ui/fold-chevron";
 import { AppBrandTile, DeviceMark, Icon, UpdateProgressRing } from "../ui/icons";
 import { AccountFace } from "../ui/account-face";
@@ -105,7 +106,6 @@ import { SkeletonRows, Spinner } from "../ui/loading";
 import { NativePressButton } from "../ui/floating-primitives";
 import { TooltipZoom } from "../ui/native-tooltip";
 import {
-  LocalBadge,
   GlassCircleButton,
   MacButton,
   NativePopover,
@@ -117,6 +117,7 @@ import {
   SettingsPressRow,
   SettingsRow,
   StatusDot,
+  Tag,
 } from "../ui/primitives";
 import type { BadgeGlyph } from "../ui/badge-glyphs";
 import { SHEET_INPUT } from "../ui/fields";
@@ -209,7 +210,7 @@ function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: bo
       }}
     >
       <View
-        class="flex-row overflow-hidden rounded-tl-[6px]"
+        class="flex-row overflow-hidden rounded-tl-small"
         style={{ position: "absolute", left: 12, top: 10, width: 70, height: 46, backgroundColor: look().main, boxShadow: THEME_PREVIEW_SHADOW }}
       >
         <View class="flex-row gap-[2px] p-[4px]" style={{ width: 22, backgroundColor: look().side }}>
@@ -250,17 +251,17 @@ function ThemeCards() {
               class="items-center gap-1.5"
             >
               <View
-                class={`rounded-[10px] border-2 p-[1.5px] ${active() ? "border-switch-on" : "border-transparent hover:border-foreground/[0.12]"}`}
+                class={`rounded-row border-2 p-[1.5px] ${active() ? "border-switch-on" : "border-transparent hover:border-line"}`}
                 style={{ borderCurve: "continuous" }}
               >
-                <View class="overflow-hidden rounded-[7px]" style={{ borderCurve: "continuous" }}>
+                <View class="overflow-hidden rounded-small" style={{ borderCurve: "continuous" }}>
                   <ThemePicture look={option().id === "dark" ? "dark" : "light"} />
                   <If when={option().id === "system"}>
                     <ThemePicture look="dark" half />
                   </If>
                 </View>
               </View>
-              <Text class={`text-[12px] ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+              <Text class={`text-note ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                 {option().label}
               </Text>
             </Button>
@@ -287,7 +288,7 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
   };
   return (
     <View testID="occupied-server">
-      <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
+      <Text class="pb-4 text-body leading-[19px] text-muted-foreground">
         {`服务器上${found() ? `有 ${found()}` : "已有设置或技能"}，尚未改动。选择保留哪一份。`}
       </Text>
       <SheetCard>
@@ -309,7 +310,7 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
         />
       </SheetCard>
       <If when={connectionError()}>
-        {(message) => <Text testID="occupied-error" role="alert" class="pt-3 text-[13px] leading-[19px] text-status-error">{message()}</Text>}
+        {(message) => <Text testID="occupied-error" role="alert" class="pt-3 text-body leading-[19px] text-status-error">{message()}</Text>}
       </If>
       <SheetFooter
         testID="occupied"
@@ -388,7 +389,7 @@ function GeneralSection() {
     const mode = keepAwakeMode();
     if (mode === "off") return "按系统设置休眠";
     if (keepAwakeActive()) return "已生效";
-    return "执行机运行后生效";
+    return "有任务运行后生效";
   };
   const unlockSummary = () => {
     const st = unlockStatus();
@@ -452,7 +453,7 @@ function GeneralSection() {
           {(target) => <OccupiedServer content={target().content} onDone={closeServerSheet} onCancel={closeServerSheet} />}
         </If>
         <If when={!occupiedServer()}>
-        <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
+        <Text class="pb-4 text-body leading-[19px] text-muted-foreground">
           {moving()
             ? "项目、对话和任务迁移到服务器，任务仍在本机执行，本机内容保留。"
             : "登录后立即切换。"}
@@ -465,19 +466,19 @@ function GeneralSection() {
           <AccountFace name={name()} picture={user()?.avatarUrl} size={40} />
           <View class="flex-1 min-w-0 gap-0.5">
             <View class="flex-row items-center gap-2">
-              <Text testID="account-name" class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+              <Text testID="account-name" class="text-body font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                 {name()}
               </Text>
               <If when={here()}>
-                <LocalBadge />
+                <Tag label="本机" />
               </If>
               <If when={!here()}>
-                <Text class="text-[11px] text-muted-foreground">
+                <Text class="text-mini text-muted-foreground">
                   {hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
                 </Text>
               </If>
             </View>
-            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
               {accountDetail() ?? (here() ? "连接 GitHub 后显示 GitHub 账号" : (hostConfig()?.url ?? "未连接服务器"))}
             </Text>
           </View>
@@ -524,15 +525,15 @@ function GeneralSection() {
                   >
                     <StatusDot tone={current() ? "running" : "neutral"} size={7} />
                     <View class="flex-1 min-w-0 gap-0.5">
-                      <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                      <Text class="text-body text-foreground" style={{ numberOfLines: 1 }}>
                         {entry().name}
                       </Text>
-                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                      <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                         {entry().source === "this-computer" ? "数据保存在本机" : entry().url}
                       </Text>
                     </View>
                     <If when={current()}>
-                      <Text class="text-[12px] text-muted-foreground">当前</Text>
+                      <Text class="text-note text-muted-foreground">当前</Text>
                     </If>
                     <If when={!current()}>
                       <View class="flex-row items-center gap-2 shrink-0">
@@ -609,12 +610,12 @@ function GeneralSection() {
             </If>
             <If when={localRunnerManaged()}>
               <SettingsRow
-                label="本机执行机"
+                label="在这台电脑上执行任务"
                 description={`当前状态：${runnerStateLabel(hostTrayState()?.runner)}`}
               >
                 <ToggleSwitch
                   testID="local-runner-toggle"
-                  accessibilityLabel="开关本机执行机"
+                  accessibilityLabel="在这台电脑上执行任务"
                   checked={localRunnerChecked()}
                   disabled={togglingLocalRunner()}
                   onChange={(on) => void toggleLocalRunner(on)}
@@ -652,7 +653,7 @@ function GeneralSection() {
                   >
                     <View class="h-5 w-5 rounded-full" style={{ backgroundColor: c().swatch }} />
                   </View>
-                  <Text class="text-[11px] text-muted-foreground">{c().label}</Text>
+                  <Text class="text-mini text-muted-foreground">{c().label}</Text>
                 </Button>
               )}
             </Each>
@@ -661,7 +662,7 @@ function GeneralSection() {
         <SettingsRow label="界面缩放" description={shortcutText("⌘+ / ⌘− / ⌘0")}>
           <View class="flex-row items-center gap-1.5">
             <MacButton label="−" onPress={() => stepZoom(-1)} />
-            <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
+            <Text class="w-12 text-center text-body text-foreground">{scalePercent()}</Text>
             <MacButton label="+" onPress={() => stepZoom(1)} />
           </View>
         </SettingsRow>
@@ -733,7 +734,7 @@ function GeneralUpdateRow() {
   return (
     <SettingsRow label="当前版本">
       <View class="flex-row items-center gap-2">
-        <Text testID="settings-current-version" class="text-[13px] text-muted-foreground">
+        <Text testID="settings-current-version" class="text-body text-muted-foreground">
           {`${currentVersion()} · ${appReleaseChannel()}`}
         </Text>
         <NativePopover
@@ -752,7 +753,7 @@ function GeneralUpdateRow() {
               active={open()}
               onHover={warmAnchor}
               onPressDown={toggle}
-              class="h-[28px] flex-row items-center gap-1.5 rounded-[7px] bg-foreground/[0.06] px-2.5"
+              class="h-[28px] flex-row items-center gap-1.5 rounded-small bg-fill px-2.5"
             >
               {measure}
               <If when={phase() === "downloading" && appUpdateProgress() !== null}>
@@ -764,7 +765,7 @@ function GeneralUpdateRow() {
               <If when={phase() === "failed"}>
                 <Icon name="x-circle" size={12} tone="error" />
               </If>
-              <Text class={`text-[12px] font-medium ${phase() === "failed" ? "text-status-error" : "text-foreground"}`}>
+              <Text class={`text-note font-medium ${phase() === "failed" ? "text-status-error" : "text-foreground"}`}>
                 {triggerLabel()}
               </Text>
             </NativePressButton>
@@ -772,17 +773,17 @@ function GeneralUpdateRow() {
         >
           <View class="gap-3 p-3.5">
             <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-[13px] font-semibold text-foreground">
+              <Text class="text-body font-semibold text-foreground">
                 {state().version ? `Cairn ${state().version}` : `Cairn ${currentVersion()}`}
               </Text>
-              <Text class="text-[11px] font-medium text-muted-foreground">{appReleaseChannel()}</Text>
+              <Text class="text-mini font-medium text-muted-foreground">{appReleaseChannel()}</Text>
             </View>
             <View class="gap-2">
-              <Text class={`text-[12px] leading-4 ${phase() === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
+              <Text class={`text-note leading-4 ${phase() === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
                 {statusText()}
               </Text>
               <If when={phase() === "downloading" && appUpdateProgress() !== null}>
-                <View testID="settings-update-progress" class="h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
+                <View testID="settings-update-progress" class="h-[3px] w-full overflow-hidden rounded-full bg-fill-strong">
                   <View class="h-full rounded-full bg-update-accent" style={{ width: progressWidth() }} />
                 </View>
               </If>
@@ -804,15 +805,7 @@ function GeneralUpdateRow() {
 }
 
 async function confirmThen(title: string, description: string, action: string, run: () => Promise<unknown>) {
-  const answer = await AlertDialog.show({
-    title,
-    description,
-    actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "confirm", label: action, role: "destructive" },
-    ],
-  });
-  if (answer.action === "confirm") await run();
+  if (await confirmed({ title, description, action })) await run();
 }
 
 const IM_STATUS_LABELS: Record<string, string> = {
@@ -883,13 +876,13 @@ function ImSection() {
                 <AppBrandTile slug={ch().slug} name={ch().name} size={32} />
                 <View class="flex-1 min-w-0 gap-0.5">
                   <View class="flex-row items-center gap-2">
-                    <Text class="text-[13px] font-medium text-foreground">{ch().name}</Text>
+                    <Text class="text-body font-medium text-foreground">{ch().name}</Text>
                     <If when={ch().connected}>
                       <StatusDot tone={ch().statusTone} size={6} />
-                      <Text class="text-[11px] text-muted-foreground">{ch().statusLabel}</Text>
+                      <Text class="text-mini text-muted-foreground">{ch().statusLabel}</Text>
                     </If>
                   </View>
-                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {ch().accountLabel}
                   </Text>
                 </View>
@@ -925,16 +918,16 @@ function ImSection() {
                     <View class="p-4 gap-2.5">
                       <View class="flex-row items-center gap-2 pb-2 border-b-[0.5px] border-hairline">
                         <AppBrandTile slug={ch().slug} name={ch().name} size={26} />
-                        <Text class="text-[13px] font-semibold text-foreground">{ch().name}</Text>
+                        <Text class="text-body font-semibold text-foreground">{ch().name}</Text>
                       </View>
                       <Each of={ch().rawConnections} key={(c) => c.id}>
                         {(c) => (
                           <View class="flex-row items-center gap-2">
                             <View class="min-w-0 flex-1">
-                              <Text class="text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
+                              <Text class="text-note text-foreground" style={{ numberOfLines: 1 }}>
                                 {c().label}
                               </Text>
-                              <Text class="text-[11px] text-muted-foreground">{imStatusLabel(c().status)}</Text>
+                              <Text class="text-mini text-muted-foreground">{imStatusLabel(c().status)}</Text>
                             </View>
                             <If when={c().status !== "ready"}>
                               <MacButton label="重新连接" onPress={() => void retryIm(c().id)} />
@@ -1049,15 +1042,15 @@ function RemoteSection() {
             <View class="min-h-[48px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0">
               <DeviceMark name={d().name} size={28} />
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-body font-normal text-foreground" style={{ numberOfLines: 1 }}>
                   {d().name}
                 </Text>
-                <Text class="text-[12px] text-muted-foreground">
+                <Text class="text-note text-muted-foreground">
                   {d().lastSeenAt ? `最近连接 ${formatRelativeAge(d().lastSeenAt)}` : "从未连接"}
                 </Text>
               </View>
-              <Text class="text-[12px] text-muted-foreground">
-                {d().current ? "当前设备" : d().activeRecently ? "近期活跃" : "闲置"}
+              <Text class="text-note text-muted-foreground">
+                {d().current ? "当前设备" : ""}
               </Text>
               <If when={!d().current}>
                 <RowMenuButton
@@ -1071,7 +1064,7 @@ function RemoteSection() {
                           void confirmThen(
                             phrase`移除 ${d().name}？`,
                             d().pairings > 1
-                              ? `它有 ${d().pairings} 次配对，会一起移除，之后要重新配对才能连接。`
+                              ? `它有 ${d().pairings} 次配对会一起移除，重新配对才能再连接。`
                               : "这台设备要重新配对才能再连接。",
                             "移除",
                             () => removeDevice(d().ids),
@@ -1093,7 +1086,7 @@ function RemoteSection() {
             class="flex-row items-center gap-1.5 px-1.5 py-0.5 self-start"
           >
             <FoldChevron open={showWebSessions()} />
-            <Text class="text-[12px] text-muted-foreground">
+            <Text class="text-note text-muted-foreground">
               其他网页会话 · {presented().webSessions.length}
             </Text>
           </Button>
@@ -1104,11 +1097,7 @@ function RemoteSection() {
                   <SettingsRow
                     label={d().name}
                     description={d().lastSeenAt ? `最近连接 ${formatRelativeAge(d().lastSeenAt)}` : "从未连接"}
-                  >
-                    <Text class="text-[12px] text-muted-foreground">
-                      {d().activeRecently ? "近期活跃" : "闲置"}
-                    </Text>
-                  </SettingsRow>
+                  />
                 )}
               </Each>
             </SettingsGroup>
@@ -1143,9 +1132,9 @@ function SecretsSection() {
     <View class="gap-4">
       <SettingsGroup>
         <View class="h-8 border-b-[0.5px] border-hairline flex-row items-center gap-3">
-          <Text class="flex-1 text-[11px] font-medium text-muted-foreground">名称</Text>
-          <Text class="w-24 text-[11px] font-medium text-muted-foreground">使用方式</Text>
-          <Text class="w-24 text-right text-[11px] font-medium text-muted-foreground">类型</Text>
+          <Text class="flex-1 text-mini font-medium text-muted-foreground">名称</Text>
+          <Text class="w-24 text-mini font-medium text-muted-foreground">使用方式</Text>
+          <Text class="w-24 text-right text-mini font-medium text-muted-foreground">类型</Text>
           <View class="w-5" />
         </View>
         <If when={!entry()?.data && !entry()?.error}>
@@ -1161,8 +1150,8 @@ function SecretsSection() {
         <If when={Boolean(entry()?.data) && rows().length === 0}>
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />
-            <Text class="text-[13px] text-foreground">暂无密钥</Text>
-            <Text class="text-[12px] text-muted-foreground">仅保存于服务器加密存储，客户端不回显明文</Text>
+            <Text class="text-body text-foreground">暂无密钥</Text>
+            <Text class="text-note text-muted-foreground">仅保存于服务器加密存储，客户端不回显明文</Text>
           </View>
         </If>
         <Each of={rows()} key={(r) => r.id}>
@@ -1185,13 +1174,13 @@ function SecretsSection() {
                 trigger={({ measure, toggle }) => (
                   <SettingsPressRow testID={`secret-row-${r().id}`} last={index() === rows().length - 1} onPress={toggle}>
                     {measure}
-                    <Text class="flex-1 text-[13px] font-mono text-foreground" style={{ numberOfLines: 1 }}>
+                    <Text class="flex-1 text-body font-mono text-foreground" style={{ numberOfLines: 1 }}>
                       {r().name}
                     </Text>
-                    <Text class="w-24 text-[12px] text-muted-foreground">
+                    <Text class="w-24 text-note text-muted-foreground">
                       {formatSecretDelivery(r().delivery)}
                     </Text>
-                    <Text class="w-24 text-right text-[12px] text-muted-foreground">
+                    <Text class="w-24 text-right text-note text-muted-foreground">
                       {formatSecretKind(r().kind)}
                     </Text>
                     <View class="w-5 items-end">
@@ -1202,8 +1191,8 @@ function SecretsSection() {
               >
                 <View class="p-4 gap-2.5">
                   <View class="gap-0.5 pb-2 border-b-[0.5px] border-hairline">
-                    <Text class="text-[13px] font-semibold font-mono text-foreground">{r().name}</Text>
-                    <Text class="text-[11px] text-muted-foreground">
+                    <Text class="text-body font-semibold font-mono text-foreground">{r().name}</Text>
+                    <Text class="text-mini text-muted-foreground">
                       {formatSecretDelivery(r().delivery)} · {formatSecretKind(r().kind)}
                     </Text>
                   </View>
@@ -1312,7 +1301,7 @@ export function SettingsWindow() {
       projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
-      machines: "设备 执行机 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
+      machines: "设备 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
       voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",
@@ -1418,13 +1407,13 @@ export function SettingsWindow() {
                             onPressDown={() => navigateTo(sec().id)}
                             onPress={() => navigateTo(sec().id)}
                             style={{ borderCurve: "continuous" }}
-                            class={`h-8 flex-row items-center gap-2.5 rounded-[9px] px-2 ${
-                              active() ? FILL.selected : "hover:bg-foreground/[0.055]"
+                            class={`h-8 flex-row items-center gap-2.5 rounded-row px-2 ${
+                              active() ? FILL.selected : "hover:bg-fill"
                             }`}
                           >
                             <SettingsIconBadge icon={sec().icon} size={22} />
                             <Text
-                              class={`text-[13px] ${
+                              class={`text-body ${
                                 "text-foreground"
                               }`}
                             >
@@ -1449,7 +1438,7 @@ export function SettingsWindow() {
                   onBack={goBack}
                   onForward={goForward}
                 />
-                <Text class="min-w-0 flex-1 text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="min-w-0 flex-1 text-lead font-medium text-foreground" style={{ numberOfLines: 1 }}>
                   {currentTitle()}
                 </Text>
                 <Each of={[activeId()]} key={(id) => id}>

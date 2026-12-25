@@ -86,9 +86,9 @@ function EffortRail(props: {
         lastWheelAt = now;
         stepBy(delta > 0 ? 1 : -1);
       }}
-      class="h-10 border-t-[0.5px] border-foreground/[0.08] pl-4 pr-3 flex-row items-center justify-between gap-2.5"
+      class="h-10 border-t-[0.5px] border-line pl-4 pr-3 flex-row items-center justify-between gap-2.5"
     >
-      <Text class="text-[12px] text-muted-foreground shrink-0">推理</Text>
+      <Text class="text-note text-muted-foreground shrink-0">推理</Text>
       <View class="flex-row items-center gap-1">
         <SegmentedControl
           value={activeStop()}
@@ -150,6 +150,7 @@ export function ModelPickerControl(props: {
   popoverTestID?: string;
   triggerTestID?: string;
   tooltipDisabled?: boolean;
+  shortcut?: string[];
   emptyLabel?: string;
   onSetupModel?: () => void;
   onChooseModel: (model: PickedModelOption) => void;
@@ -265,7 +266,7 @@ export function ModelPickerControl(props: {
             class="h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
           >
             <Icon name="plus" size={12} tone="muted" />
-            <Text class="shrink-0 text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink-0 text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
               {emptyText()}
             </Text>
           </NativePressButton>
@@ -292,7 +293,7 @@ export function ModelPickerControl(props: {
       trigger={({ measure, toggle, warmAnchor }) => (
         <NativeTooltip
           text="模型与推理强度"
-          keys={["⇧", "⌘", "M"]}
+          keys={props.shortcut}
           disabled={props.tooltipDisabled ?? props.open}
           testID="tooltip-model-picker"
         >
@@ -312,13 +313,13 @@ export function ModelPickerControl(props: {
               ink="fg"
             />
             <Text
-              class="min-w-0 shrink text-[13.5px] font-medium text-foreground"
+              class="min-w-0 shrink text-body font-medium text-foreground"
               style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}
             >
               {props.selectedLabel}
             </Text>
             <If when={!props.unset}>
-              <Text class="shrink-0 text-[13.5px] text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
+              <Text class="shrink-0 text-body text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
             </If>
             <If when={offersFast() && fastModeEnabled()}>
               <View testID="model-fast-indicator" accessibilityLabel="Fast 已开启" class="shrink-0">
@@ -332,8 +333,8 @@ export function ModelPickerControl(props: {
       <View class="w-full">
         <If when={unavailableFallback()}>
           {(fb) => (
-            <View class="h-10 border-b-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2">
-              <Text class="min-w-0 flex-1 text-[12px] text-status-waiting" style={{ numberOfLines: 1 }}>
+            <View class="h-10 border-b-[0.5px] border-line px-3 flex-row items-center justify-between gap-2">
+              <Text class="min-w-0 flex-1 text-note text-status-waiting" style={{ numberOfLines: 1 }}>
                 当前模型不可用
               </Text>
               <MacButton
@@ -345,8 +346,8 @@ export function ModelPickerControl(props: {
           )}
         </If>
         <View class="flex-row" style={{ height: listHeight() }}>
-          <View class="border-r-[0.5px] border-foreground/[0.08] shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
-            <AppScroll fadeEdges class="flex-1" contentClass="p-2">
+          <View class="border-r-[0.5px] border-line shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
+            <AppScroll class="flex-1" contentClass="p-2">
               <If when={favorites().length > 0}>
                 <OptionRow
                   testID="provider-tab-favorites"
@@ -390,10 +391,10 @@ export function ModelPickerControl(props: {
               </Each>
             </AppScroll>
           </View>
-          <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
+          <AppScroll class="flex-1 min-w-0" contentClass="p-2 pt-1">
             <OptionHeading label={rightTitle()} />
             <If when={rightModels().length === 0}>
-              <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">没有匹配的模型</Text>
+              <Text class="px-3 py-8 text-center text-body text-muted-foreground">没有匹配的模型</Text>
             </If>
             <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
               {(m) => (
@@ -415,7 +416,7 @@ export function ModelPickerControl(props: {
           showFast={offersFast()}
           onSelect={props.onChooseEffort}
         />
-        <View class="border-t-[0.5px] border-foreground/[0.08]">
+        <View class="border-t-[0.5px] border-line">
           <SearchField
             bare
             testID="model-picker-search"

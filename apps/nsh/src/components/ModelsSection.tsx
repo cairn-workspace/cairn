@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { t } from "../i18n";
@@ -35,7 +35,6 @@ import {
   pickableModelGroups,
   providerOrderOverride,
   refreshBootstrapQuiet,
-  renameMachineAccount,
   reorderMachineAccounts,
   reorderProviders,
   resetProjectModelOverride,
@@ -52,11 +51,11 @@ import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
-import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
-import { SHEET_INPUT } from "../ui/fields";
-import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
+import { MacButton, SettingsGroup, SettingsRow, Tag } from "../ui/primitives";
+import { FormSheet, RowMenuButton, SheetButton, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION, HOVER_FADE } from "../ui/surface-tokens";
-import { accountDisplayHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { RenameAccountSheet, renamingAccount } from "./RenameAccountSheet";
+import { addAccount, hostTitle, QuotaRow, removeAccount, signInItems, accountDisplayHosts } from "./AccountParts";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
 import { AppScroll } from "../ui/app-scroll";
@@ -146,7 +145,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
     } catch (err) {
       const moved = isConflict(err);
       if (moved) await refreshBootstrapQuiet();
-      showToast(moved ? t("models.defaultConflict") : t("models.defaultSaveFailed"));
+      showToast(moved ? t("models.defaultMoved") : t("models.defaultSaveFailed"));
     } finally {
       pending.set(null);
     }
@@ -209,63 +208,6 @@ function DefaultModel(props: { onAddProvider: () => void }) {
   );
 }
 
-interface RenameTarget {
-  hostId: string;
-  vendor: string;
-  accountId: string;
-  initial: string;
-}
-
-const renameTarget = signal<RenameTarget | null>(null);
-
-function RenameAccountSheet() {
-  const value = signal("");
-  const busy = signal(false);
-  const target = () => renameTarget();
-  const close = () => {
-    value.set("");
-    renameTarget.set(null);
-  };
-  const submit = async () => {
-    const t = target();
-    if (!t) return;
-    const next = (value().trim() || t.initial).trim();
-    if (!next) return;
-    busy.set(true);
-    const ok = await renameMachineAccount(t.hostId, t.vendor, t.accountId, next);
-    busy.set(false);
-    if (ok) close();
-  };
-  return (
-    <FormSheet
-      testID="account-rename-sheet"
-      open={target() !== null}
-      icon={<Icon name="user" size={18} tone="fg" />}
-      title={t("models.renameTitle")}
-      confirm={t("models.renameSave")}
-      busy={busy()}
-      disabled={!(value().trim() || target()?.initial?.trim())}
-      onConfirm={() => void submit()}
-      onClose={close}
-    >
-      <SheetCard>
-        <SheetRow label={t("models.renameLabel")} hint={t("models.renameHint")}>
-          <Input
-            testID="account-rename-input"
-            autoFocus
-            value={value()}
-            onChange={(e) => value.set(e.value)}
-            onSubmit={() => void submit()}
-            placeholder={target()?.initial ?? t("models.renamePlaceholder")}
-            class={SHEET_INPUT}
-            style={{ width: 220 }}
-          />
-        </SheetRow>
-      </SheetCard>
-    </FormSheet>
-  );
-}
-
 function AccountRow(props: {
   host: CairnMachine;
   vendor: string;
@@ -285,9 +227,9 @@ function AccountRow(props: {
       indicatorInset={4}
       testID={`account-${props.host.id}-${props.account.id}`}
       preview={
-        <View class={`h-8 flex-row items-center gap-2 rounded-[8px] bg-card px-2.5 ${ELEVATION.floating}`}>
+        <View class={`h-8 flex-row items-center gap-2 rounded-small bg-card px-2.5 ${ELEVATION.floating}`}>
           <SourceMark provider={props.vendor} size={14} />
-          <Text class="text-[13px] text-foreground">{info().primary}</Text>
+          <Text class="text-body text-foreground">{info().primary}</Text>
         </View>
       }
       onReorder={props.onReorder}
@@ -296,35 +238,28 @@ function AccountRow(props: {
       <View class="min-h-[30px] flex-row items-center gap-2">
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5 min-w-0">
-            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink text-body text-foreground" style={{ numberOfLines: 1 }}>
               {info().primary}
             </Text>
             <If when={info().secondary}>
               {(sec) => (
-                <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="shrink text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {sec()}
                 </Text>
               )}
             </If>
             <If when={props.account.hostLogin}>
-              <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
-                {t("models.hostLoginBadge")}
-              </Text>
+              <Tag label={t("models.hostLoginBadge")} />
             </If>
             <If when={props.account.plan}>
               {(plan) => (
-                <Text
-                  testID={`account-plan-${props.account.id}`}
-                  class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-foreground/80"
-                >
-                  {plan()}
-                </Text>
+                <Tag testID={`account-plan-${props.account.id}`} label={plan()} />
               )}
             </If>
           </View>
           <If when={trouble() || (!info().supportsQuota && quotas().length === 0)}>
             <Text
-              class={`text-[11px] ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
+              class={`text-mini ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
               style={{ numberOfLines: 1 }}
             >
               {trouble() ?? t("models.quotaUnsupported")}
@@ -332,7 +267,7 @@ function AccountRow(props: {
           </If>
         </View>
         <If when={props.current}>
-          <Text class="px-2 text-[12px] text-muted-foreground">{t("models.inUse")}</Text>
+          <Text class="px-2 text-note text-muted-foreground">{t("models.inUse")}</Text>
         </If>
         <If when={!props.current}>
           <MacButton
@@ -351,7 +286,7 @@ function AccountRow(props: {
                 label: t("models.actionRename"),
                 disabled: !props.host.online,
                 onSelect: () =>
-                  renameTarget.set({
+                  renamingAccount.set({
                     hostId: props.host.id,
                     vendor: props.vendor,
                     accountId: props.account.id,
@@ -430,7 +365,7 @@ function AutomaticSwitching() {
           </>
         }
       >
-        <Text class="text-[13px] leading-[20px] text-muted-foreground">
+        <Text class="text-body leading-[20px] text-muted-foreground">
           {t("models.autoSwitchBody")}
         </Text>
       </FormSheet>
@@ -444,7 +379,7 @@ function VendorAccounts(props: { vendor: string }) {
   return (
     <View testID="vendor-accounts" class="gap-1">
       <View class="h-7 flex-row items-center justify-between">
-        <Text class="text-[12px] font-medium text-muted-foreground">{t("models.accountsHeading")}</Text>
+        <Text class="text-note font-medium text-muted-foreground">{t("models.accountsHeading")}</Text>
         <If when={offers().length > 0}>
           <MacButton testID="account-add" label={t("models.addAccount")} menu={offers} />
         </If>
@@ -457,12 +392,12 @@ function VendorAccounts(props: { vendor: string }) {
           <View class="pt-1">
             <View class="h-6 flex-row items-center gap-1.5">
               <MachineMark machine={h().host} size={20} />
-              <Text class="text-[12px] font-medium text-foreground">{hostTitle(h().host)}</Text>
+              <Text class="text-note font-medium text-foreground">{hostTitle(h().host)}</Text>
               <If when={!h().host.online}>
-                <Text class="text-[11px] text-muted-foreground">{t("models.offline")}</Text>
+                <Text class="text-mini text-muted-foreground">{t("models.offline")}</Text>
               </If>
               <If when={h().host.id === SERVER_HOST_ID}>
-                <Text class="text-[11px] text-muted-foreground">{t("models.coordinatorOnly")}</Text>
+                <Text class="text-mini text-muted-foreground">{t("models.coordinatorOnly")}</Text>
               </If>
             </View>
             <View class="pl-[26px]">
@@ -485,7 +420,7 @@ function VendorAccounts(props: { vendor: string }) {
               <If when={h().slot.accounts.length === 0 ? h().slot.detected : null}>
                 {(found) => (
                   <View class="min-h-[38px] flex-row items-center gap-2">
-                    <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                    <Text class="min-w-0 flex-1 text-body text-foreground" style={{ numberOfLines: 1 }}>
                       {found().identity ?? t("models.detectedLogin")}
                     </Text>
                     <MacButton
@@ -519,9 +454,9 @@ function SourceRow(props: {
       disabled={!props.canReorder}
       indicatorInset={6}
       preview={
-        <View class={`h-8 flex-row items-center gap-2 rounded-[8px] bg-card px-2.5 ${ELEVATION.floating}`}>
+        <View class={`h-8 flex-row items-center gap-2 rounded-small bg-card px-2.5 ${ELEVATION.floating}`}>
           <SourceMark provider={props.source.key} size={15} />
-          <Text class="text-[13px] text-foreground">{props.source.label}</Text>
+          <Text class="text-body text-foreground">{props.source.label}</Text>
         </View>
       }
       onReorder={props.onReorder}
@@ -532,12 +467,12 @@ function SourceRow(props: {
         onPressDown={props.onPick}
         onPress={props.onPick}
         style={{ borderCurve: "continuous" }}
-        class={`h-8 w-full flex-row items-center gap-2 rounded-[8px] px-2.5 ${
-          props.active ? FILL.selected : "hover:bg-foreground/[0.055]"
+        class={`h-8 w-full flex-row items-center gap-2 rounded-small px-2.5 ${
+          props.active ? FILL.selected : "hover:bg-fill"
         }`}
       >
         <SourceMark provider={props.source.key} size={15} />
-        <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="min-w-0 flex-1 text-body text-foreground" style={{ numberOfLines: 1 }}>
           {props.source.label}
         </Text>
       </Button>
@@ -565,11 +500,11 @@ function ModelLine(props: {
   return (
     <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
-      <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+      <Text class="min-w-0 flex-1 text-body text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
         {props.model.label}
       </Text>
       <If when={props.model.runnable === false}>
-        <Text class="shrink-0 text-[11px] text-muted-foreground">{t("models.unavailable")}</Text>
+        <Text class="shrink-0 text-mini text-muted-foreground">{t("models.unavailable")}</Text>
       </If>
       <If when={props.model.runnable !== false}>
         <Button
@@ -577,8 +512,8 @@ function ModelLine(props: {
           accessibilityLabel={favorited() ? t("models.unfavorite", { label: props.model.label }) : t("models.favorite", { label: props.model.label })}
           disabled={togglingFavorite()}
           onPress={() => void onToggleFavorite()}
-          class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-foreground/[0.12] ${
-            favorited() ? "bg-foreground/[0.06]" : "opacity-0 group-hover:opacity-100"
+          class={`h-6 w-6 shrink-0 items-center justify-center rounded-small hover:bg-fill-strong ${
+            favorited() ? "bg-fill" : "opacity-0 group-hover:opacity-100"
           }`}
         >
           <Icon name="star" size={16} tone={favorited() ? "fg" : "muted"} />
@@ -612,12 +547,12 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
   return (
     <View class="gap-0.5">
       <View class="min-h-7 flex-row items-center gap-2">
-        <Text class="text-[12px] font-medium text-muted-foreground">
+        <Text class="text-note font-medium text-muted-foreground">
           {props.titled ? props.offer.label : t("models.offerFallback")} · {props.offer.models.length}
         </Text>
         <If when={endpoint()?.baseUrl}>
           {(url) => (
-            <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="min-w-0 flex-1 text-mini text-muted-foreground" style={{ numberOfLines: 1 }}>
               {url()}
             </Text>
           )}
@@ -715,10 +650,10 @@ export function ModelsSection() {
       <DefaultModel onAddProvider={() => adding.set(true)} />
       <ProjectModelOverrides />
       <View class="gap-1.5">
-        <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
+        <Text class="px-3.5 text-body font-medium text-foreground">{t("models.title")}</Text>
         <View
           testID="models-split-card"
-          class="flex-row overflow-hidden rounded-[16px] bg-card"
+          class="flex-row overflow-hidden rounded-card bg-card"
           style={{ height: 460, borderCurve: "continuous" }}
         >
           <If when={sources().length === 0 && bootstrapPending()}><ModelsLoadingRows /></If>
@@ -726,25 +661,21 @@ export function ModelsSection() {
             <View testID="models-empty-sources" class="flex-1 items-center justify-center px-8 py-10">
               <If when={!filter()}>
                 <View class="w-full max-w-[340px] items-center gap-3">
-                  <View class="h-11 w-11 items-center justify-center rounded-[12px] border border-foreground/[0.10] bg-foreground/[0.045]" style={{ borderCurve: "continuous" }}>
+                  <View class="h-11 w-11 items-center justify-center rounded-card border border-line bg-fill" style={{ borderCurve: "continuous" }}>
                     <Icon name="layers" size={20} tone="muted" />
                   </View>
                   <View class="items-center gap-1">
-                    <Text class="text-center text-[14px] font-medium text-foreground">
-                      {t("models.emptyTitle")}
-                    </Text>
-                    <Text class="text-center text-[12.5px] leading-[18px] text-muted-foreground">
-                      {t("models.emptySubtitle")}
-                    </Text>
+                    <Text class="text-center text-read font-medium text-foreground">{t("models.emptyTitle")}</Text>
+                    <Text class="text-center text-note leading-[18px] text-muted-foreground">{t("models.emptySubtitle")}</Text>
                   </View>
                   <Button
                     testID="provider-add"
                     onPress={() => adding.set(true)}
                     style={{ borderCurve: "continuous" }}
-                    class={`mt-1 h-8 flex-row items-center justify-center gap-1.5 rounded-[8px] px-3.5 ${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`}
+                    class={`mt-1 h-8 flex-row items-center justify-center gap-1.5 rounded-small px-3.5 ${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`}
                   >
                     <Icon name="plus" size={16} tone="primary-fg" />
-                    <Text class="text-[13px] font-medium text-primary-foreground">{t("models.addProvider")}</Text>
+                    <Text class="text-body font-medium text-primary-foreground">{t("models.addProvider")}</Text>
                   </Button>
                   <View testID="models-empty-import-slot" class="mt-0.5 min-h-[20px] w-full items-center justify-center" />
                 </View>
@@ -755,8 +686,8 @@ export function ModelsSection() {
             </View>
           </If>
           <If when={sources().length > 0}>
-            <View class="w-[188px] shrink-0 border-r border-foreground/[0.10] p-2 gap-2">
-              <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
+            <View class="w-[188px] shrink-0 border-r border-line p-2 gap-2">
+              <AppScroll class="flex-1" contentClass="gap-0.5">
                 <Each of={shown()} key={(s) => s.key}>
                   {(s) => (
                     <SourceRow
@@ -788,19 +719,19 @@ export function ModelsSection() {
                   )}
                 </Each>
               </AppScroll>
-              <View class="shrink-0 border-t border-foreground/[0.10] pt-2">
+              <View class="shrink-0 border-t border-line pt-2">
                 <Button
                   testID="provider-add"
                   onPress={() => adding.set(true)}
                   style={{ borderCurve: "continuous" }}
-                  class={`h-8 w-full flex-row items-center justify-center gap-1.5 rounded-[8px] border border-foreground/[0.10] bg-foreground/[0.045] px-2.5 ${HOVER_FADE} hover:bg-foreground/[0.085] active:bg-foreground/[0.14]`}
+                  class={`h-8 w-full flex-row items-center justify-center gap-1.5 rounded-small border border-line bg-fill px-2.5 ${HOVER_FADE} hover:bg-fill-strong active:bg-fill-press`}
                 >
                   <Icon name="plus" size={16} tone="fg" />
-                  <Text class="text-[13px] text-foreground">{t("models.addProviderEllipsis")}</Text>
+                  <Text class="text-body text-foreground">{t("models.addProviderEllipsis")}</Text>
                 </Button>
               </View>
             </View>
-            <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
+            <AppScroll class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
               <If when={!current()}>
                 <EmptyLine
                   testID="models-empty-sources"

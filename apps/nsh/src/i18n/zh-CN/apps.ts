@@ -7,7 +7,7 @@ export const zhCNApps = {
   "apps.needsRelogin": "需要重新登录",
   "apps.connectError": "连接出错",
   "apps.removeTitle": "移除「{title}」？",
-  "apps.removeDesc": "移除后 Agent 不能再使用它，需要时可以重新添加。",
+  "apps.removeDesc": "Agent 不能再使用它，之后可以重新添加。",
   "apps.cancel": "取消",
   "apps.remove": "移除",
   "apps.actionsFor": "{title} 的操作",
@@ -148,4 +148,5 @@ export const zhCNApps = {
   "connect.globalInstructionsTitle": "全局指令",
   "connect.globalInstructionsPlaceholder": "每个任务都会先读到这里的内容",
   "connect.globalInstructionsConflicts": "有 {count} 台电脑上的内容和这里不同",
+  "connect.newPairingCode": "换一个配对码",
 } as const;

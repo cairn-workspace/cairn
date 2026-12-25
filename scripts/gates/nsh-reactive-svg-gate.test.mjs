@@ -19,7 +19,7 @@ const ALLOWED_SVG_URI_FUNCTIONS = {
     'svgUri',
     'Icon',
     'CheckSeal',
-    'SendArrow',
+    'ComposerMark',
     'DocumentShape',
     'CairnMark',
   ]),

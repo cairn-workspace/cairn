@@ -30,7 +30,7 @@ export const zhCNProjects = {
   "git.projectsTitle": "各项目的仓库",
   "git.projectsLoading": "正在加载项目仓库…",
   "git.emptyProjectsTitle": "暂无项目",
-  "git.emptyProjectsDetail": "新建并关联本地文件夹或 GitHub 仓库后，可从这里打开它的 Git 设置。",
+  "git.emptyProjectsDetail": "关联文件夹或 GitHub 仓库后，在这里打开它的 Git 设置。",
 
   "memories.deleteTitle": "删除「{name}」？",
   "memories.deleteDesc": "以后的任务不再读到它，删除后无法恢复。",
@@ -74,4 +74,5 @@ export const zhCNProjects = {
   "sidebarProjects.renameGroupLabel": "重命名分组",
   "sidebarProjects.newProject": "新建项目",
   "sidebarProjects.empty": "暂无项目",
+  "git.moreRepos": " 等 {count} 个仓库",
 } as const;

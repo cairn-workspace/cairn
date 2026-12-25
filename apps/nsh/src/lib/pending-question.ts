@@ -72,21 +72,6 @@ export function firstPendingQuestion(messages: readonly CairnMessage[], settled:
   return null;
 }
 
-const QUICK_OPTIONS = 3;
-const QUICK_LABEL_CHARS = 18;
-
-export function quickAnswersOf(card: QuestionCard): { index: number; label: string }[] | null {
-  const [prompt, ...more] = card.questions;
-  if (!prompt || more.length > 0 || prompt.multiSelect || needsListedChoice(prompt)) return null;
-  const { options } = prompt;
-  if (options.length === 0 || options.length > QUICK_OPTIONS) return null;
-  if (options.some((o) => o.description || o.label.length > QUICK_LABEL_CHARS)) return null;
-  return options
-    .map((o, index) => ({ index, label: o.label, recommended: o.recommended === true }))
-    .sort((a, b) => Number(b.recommended) - Number(a.recommended))
-    .map(({ index, label }) => ({ index, label }));
-}
-
 export function needsListedChoice(prompt: QuestionPrompt): boolean {
   return prompt.options.some((o) => o.decision !== undefined);
 }

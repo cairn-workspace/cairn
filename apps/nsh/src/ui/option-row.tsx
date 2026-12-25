@@ -1,4 +1,4 @@
-import type { Bounds, JSX, LayoutAnimationAnimation, ViewRef } from "nsh";
+import type { Bounds, JSX, LayoutAnimationAnimation, ViewRef, ViewStyle } from "nsh";
 import { effect, reduceMotion, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
@@ -30,6 +30,8 @@ export function OptionRow(props: {
   detail?: string;
   trailing?: JSX.Element;
   selected: boolean;
+  shape?: string;
+  corners?: ViewStyle;
   onPress?: () => void;
   onPressDown?: () => void;
   onMouseMove?: () => void;
@@ -41,8 +43,8 @@ export function OptionRow(props: {
       onPress={props.onPress}
       onPressDown={props.onPressDown}
       onMouseMove={() => props.onMouseMove?.()}
-      style={{ borderCurve: "continuous" }}
-      class={`${OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
+      style={{ borderCurve: "continuous", ...props.corners }}
+      class={`${props.shape ?? OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
     >
       <OptionContent icon={props.icon} label={props.label} detail={props.detail} trailing={props.trailing} />
     </Button>
@@ -82,8 +84,8 @@ export interface SegmentedControlOption {
 }
 
 const SEGMENT_SIZE = {
-  md: { height: "h-8", px: "px-3", rounded: "rounded-[10px]", outerRounded: "rounded-[12px]" },
-  sm: { height: "h-6", px: "px-2.5", rounded: "rounded-[8px]", outerRounded: "rounded-[10px]" },
+  md: { height: "h-8", px: "px-3", rounded: "rounded-row", outerRounded: "rounded-card" },
+  sm: { height: "h-6", px: "px-2.5", rounded: "rounded-small", outerRounded: "rounded-row" },
 } as const;
 
 export function SegmentButton(props: {
@@ -121,7 +123,7 @@ export function SegmentButton(props: {
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
-        class={`text-[13px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
+        class={`text-body ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
         style={{ numberOfLines: 1 }}
       >
         {props.label}
@@ -217,7 +219,7 @@ export function SegmentedControl(props: {
   if (props.fullWidth || props.framed) {
     return (
       <View
-        class={`${props.fullWidth ? "w-full" : "self-start"} ${outerRadius()} bg-foreground/[0.045] p-[3px]`}
+        class={`${props.fullWidth ? "w-full" : "self-start"} ${outerRadius()} bg-fill p-[3px]`}
         style={{ borderCurve: "continuous" }}
       >
         {track()}

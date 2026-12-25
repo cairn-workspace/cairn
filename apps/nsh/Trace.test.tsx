@@ -3,11 +3,11 @@ import { formatMessageTime, phaseLabel } from "./src/lib/format";
 import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, toolTitle, turnTitle } from "./src/lib/trace-text";
 import { shellTokens } from "./src/lib/shell-tokens";
 import { splitReply } from "./src/lib/message-attachments";
+import { placeCoordinatorWork } from "./src/lib/coordinator-work";
 import {
   childrenOf,
   extractMessageWorkSteps,
   groupOarRecords,
-  placeCoordinatorWork,
 } from "./src/lib/work-trace";
 
 test("coordinator keeps each parallel result on its own call", () => {
@@ -166,6 +166,22 @@ test("a stopped task is labelled in Chinese", () => {
   expect(phaseLabel("stopped")).toBe("已停止");
 });
 
+test("a turn aborted after partial assistant output marks its work stopped and keeps the text", () => {
+  const at = (globalSeq: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "oar-t1", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const items = groupOarRecords([
+    at(1, "user", { text: "帮我检查性能" }),
+    at(2, "thinking", { text: "正在排查渲染热点" }),
+    at(3, "assistant", { text: "已经发现两处可疑地方：" }),
+    at(4, "lifecycle", { event: "turn_aborted" }),
+  ]);
+  expect(items.map((item) => [item.kind, item.state, item.text])).toEqual([
+    ["user", undefined, "帮我检查性能"],
+    ["work", "stopped", ""],
+    ["assistant", undefined, "已经发现两处可疑地方："],
+  ]);
+});
+
 test("the git receipt written after a turn does not fold the final reply away", () => {
   const at = (globalSeq: number, kind: "assistant" | "tool" | "lifecycle", payload: Record<string, unknown>) => ({
     sessionId: "w1", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: 1000 * globalSeq, kind, payload,
@@ -191,8 +207,8 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2 分", "Worked for 2m"]);
   const step = (title: string) => ({ key: title, kind: "tool" as const, title, detail: "", status: "done", icon: "plug" as const });
   const mixed = [step("Run Command"), step("Call Helper"), step("ToolSearch")];
-  expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、调用助手和ToolSearch");
-  expect(groupTitle(mixed, false, "en")).toBe("Run a command, call helper and ToolSearch");
+  expect(groupTitle(mixed, false, "zh")).toBe("运行了 1 次命令、调用助手和使用 Tool Search");
+  expect(groupTitle(mixed, false, "en")).toBe("Ran a command and used Call Helper and Tool Search");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
 });
 
@@ -223,13 +239,13 @@ test("every runtime's file tools name what they did and to which file", () => {
     ["编辑", "apps/web/src/app.css"],
     ["写入", "notes.md"],
     ["上传附件", "r.html"],
-    ["list_issues", ""],
+    ["List Issues", ""],
     ["读取", "…/steps/73/media_0.png"],
   ]);
   expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
   expect(steps?.[1].detail).toBe("");
   expect(steps?.[2].input).toBe("notes.md\nhello");
-  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和list_issues");
+  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、修改 2 个文件等 6 步");
 });
 
 test("a write cut short by the record limit still reads as a file, not as broken JSON", () => {
@@ -409,7 +425,7 @@ test("a tool reached through a deferring wrapper goes by its own name", () => {
     at(1, "tool", { callId: "a", stage: "started", tool: "DeferExecuteTool", input: { toolName: "mcp__cairn__dispatch_task", params: { title: "修复登录" } } }),
     at(2, "tool", { callId: "a", stage: "ended", result: "ok" }),
   ]);
-  expect([work!.steps![0]!.title, work!.steps![0]!.command]).toEqual(["Dispatch Worker", "修复登录"]);
+  expect([work!.steps![0]!.title, work!.steps![0]!.command]).toEqual(["dispatch_task", "修复登录"]);
 });
 
 test("bookkeeping between two pieces of a thought leaves it one thought, and thoughts alone never read as still thinking", () => {
@@ -428,15 +444,132 @@ test("bookkeeping between two pieces of a thought leaves it one thought, and tho
   expect(groupTitle([thought("一", 2000), thought("二", 3000)], true, "zh")).toBe("思考了 5 秒");
 });
 
-test("a question shown as a card is not repeated among the steps", () => {
-  const at = (globalSeq: number, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind: "tool", payload }) as never;
-  const card = { kind: "ask_user_question", requestId: "q1", status: "pending", questions: [{ header: "渠道", question: "走哪个渠道？", options: [{ label: "稳定版" }] }] };
-  const user = { id: "u", role: "user", content: "问", createdAt: 500 };
-  const records = [at(1, { callId: "look", stage: "ended", tool: "bash", input: { command: "ls" }, result: "ok" }), at(2, { callId: "ask", stage: "started", tool: "AskUserQuestion", input: {} })];
-  const asked = placeCoordinatorWork([user, { id: "q", role: "assistant", content: JSON.stringify(card), createdAt: 2500 }] as never, records, true);
-  expect(asked.before.get("q")?.steps.map((s) => s.command)).toEqual(["ls"]);
-  expect(asked.trailing).toBe(undefined);
-  expect(placeCoordinatorWork([user] as never, records, true).trailing?.steps.length).toBe(2);
+test("a question shown as a card sits inside the turn's single WorkTrace chronologically, and standalone questions stay outside", () => {
+  const at = (globalSeq: number, time: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: time, kind, payload }) as never;
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q1",
+    status: "answered",
+    questions: [{ header: "渠道", question: "发布走哪个渠道？", options: [{ label: "稳定版" }, { label: "测试版" }] }],
+    answers: [{ header: "渠道", choices: ["测试版"] }],
+  };
+  const messages = [
+    { id: "u1", role: "user", content: "帮我发布", createdAt: 1000 },
+    { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 9000 },
+    { id: "a1", role: "assistant", content: "已确认测试版", createdAt: 26000 },
+  ] as never;
+  const records = [
+    at(1, 1000, "user", { text: "帮我发布" }),
+    at(2, 2000, "thinking", { text: "先查任务" }),
+    at(3, 5000, "tool", { callId: "t1", stage: "started", tool: "list_tasks", input: {} }),
+    at(4, 6000, "tool", { callId: "t1", stage: "ended", result: "[]" }),
+    at(5, 7000, "tool", { callId: "ask", stage: "started", tool: "ask_user", input: {} }),
+    at(6, 15000, "user", { text: "测试版" }),
+    at(7, 16000, "thinking", { text: "再查记忆" }),
+    at(8, 22000, "tool", { callId: "t2", stage: "started", tool: "memory_search", input: { query: "release" } }),
+    at(9, 24000, "tool", { callId: "t2", stage: "ended", result: "ok" }),
+    at(10, 26000, "assistant", { text: "已确认测试版" }),
+  ];
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("q1")).toBe(true);
+  expect(placed.before.get("q1")).toBe(undefined);
+  expect(placed.before.get("a1")?.steps.map((s) => s.kind)).toEqual(["thinking", "tool", "question", "thinking", "tool"]);
+
+  const withFindTools = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "问我", createdAt: 1000 },
+      { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 4000 },
+      { id: "a1", role: "assistant", content: "好", createdAt: 9000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "问我" }),
+      at(2, 2000, "tool", { callId: "ft", stage: "ended", tool: "ToolSearch", input: { query: "ask_user" }, result: "ok" }),
+      at(3, 3000, "tool", { callId: "ask", stage: "started", tool: "ask_user", input: {} }),
+    ],
+    false,
+  );
+  expect(withFindTools.folded.has("q1")).toBe(true);
+  expect(withFindTools.before.get("a1")?.steps.map((s) => [s.kind, s.title])).toEqual([
+    ["tool", "Find Tools"],
+    ["question", ""],
+  ]);
+
+  const solo = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "问我", createdAt: 1000 },
+      { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 4000 },
+      { id: "a1", role: "assistant", content: "好", createdAt: 9000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "问我" }),
+      at(2, 3000, "tool", { callId: "ask", stage: "started", tool: "ask_user", input: {} }),
+    ],
+    false,
+  );
+  expect(solo.folded.has("q1")).toBe(false);
+  expect(solo.before.get("a1")).toBe(undefined);
+});
+
+test("doubao localized Find Tools are coalesced into one observable row while duplicate ACP MCP progress wrappers stay hidden unless failed", () => {
+  const at = (globalSeq: number, time: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "u", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: time, kind, payload }) as never;
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q1",
+    status: "answered",
+    questions: [{ header: "渠道", question: "发布走哪个渠道？", options: [{ label: "稳定版" }, { label: "测试版" }] }],
+    answers: [{ header: "渠道", choices: ["测试版"] }],
+  };
+  const placed = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "查任务并问渠道", createdAt: 1000 },
+      { id: "q1", role: "assistant", content: JSON.stringify(card), createdAt: 6000 },
+      { id: "a1", role: "assistant", content: "已完成", createdAt: 10_000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "查任务并问渠道" }),
+      at(2, 2000, "tool", { callId: "ft1", stage: "started", tool: "查找合适的工具" }),
+      at(3, 2060, "tool", { callId: "ft1", stage: "ended", result: "ok" }),
+      at(4, 2100, "tool", { callId: "ft2", stage: "started", tool: "查找合适的工具" }),
+      at(5, 2150, "tool", { callId: "ft2", stage: "ended", result: "ok" }),
+      at(6, 2200, "tool", { callId: "ft3", stage: "started", tool: "查找合适的工具" }),
+      at(7, 2270, "tool", { callId: "ft3", stage: "ended", result: "ok" }),
+      at(8, 3000, "tool", { callId: "w1", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__list_tasksList tasks" }),
+      at(9, 3100, "tool", { callId: "c1", stage: "started", tool: "cairn / list_tasks" }),
+      at(10, 3500, "tool", { callId: "c1", stage: "ended", result: "ok" }),
+      at(11, 3600, "tool", { callId: "w1", stage: "ended", result: "ok" }),
+      at(12, 4000, "tool", { callId: "w2", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__ask_user确定发布渠道" }),
+      at(13, 4100, "tool", { callId: "c2", stage: "started", tool: "cairn / ask_user" }),
+      at(14, 6500, "tool", { callId: "c2", stage: "ended", result: "ok" }),
+      at(15, 6600, "tool", { callId: "w2", stage: "ended", result: "ok" }),
+      at(16, 7000, "tool", { callId: "w3", stage: "started", tool: '正在使用mcp__acp_b19507f5a9a3605f__memory_searchSearch Markdown memory for "release"' }),
+      at(17, 7100, "tool", { callId: "c3", stage: "started", tool: "cairn / memory_search", input: { query: "release" } }),
+      at(18, 7500, "tool", { callId: "c3", stage: "ended", result: "ok" }),
+      at(19, 7600, "tool", { callId: "w3", stage: "ended", result: "ok" }),
+    ],
+    false,
+  );
+  expect(placed.before.get("a1")?.steps.map((s) => [s.kind, s.title, s.count])).toEqual([
+    ["tool", "Find Tools", 3],
+    ["tool", "list_tasks", undefined],
+    ["question", "", undefined],
+    ["tool", "memory_search", undefined],
+  ]);
+
+  const withFailedWrapper = placeCoordinatorWork(
+    [
+      { id: "u1", role: "user", content: "查任务", createdAt: 1000 },
+      { id: "a1", role: "assistant", content: "失败了", createdAt: 5000 },
+    ] as never,
+    [
+      at(1, 1000, "user", { text: "查任务" }),
+      at(2, 2000, "tool", { callId: "w1", stage: "started", tool: "正在使用mcp__acp_b19507f5a9a3605f__list_tasksList tasks" }),
+      at(3, 2500, "tool", { callId: "w1", stage: "ended", result: "failed" }),
+    ],
+    false,
+  );
+  expect(withFailedWrapper.before.get("a1")?.steps.map((s) => [s.kind, s.status])).toEqual([["tool", "failed"]]);
 });
 
 test("a message's time names the day once it is no longer today", () => {
