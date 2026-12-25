@@ -8,7 +8,7 @@ import type {
   HostConfig,
 } from "./types";
 import { t } from "../i18n";
-import { cairnFetch } from "./http";
+import { cairnFetch, nshApiClient } from "./http";
 
 export async function fetchSettingsSectionData(
   host: HostConfig,
@@ -345,10 +345,7 @@ export interface AgentToolsUpdateBody {
 }
 
 export function fetchAgentToolsSettings(host: HostConfig, teamId: string): Promise<AgentToolsSettings> {
-  return cairnFetch<AgentToolsSettings>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/settings/agent-tools`,
-  );
+  return nshApiClient(host).settings.agentToolsGet<AgentToolsSettings>(teamId);
 }
 
 export function patchAgentToolsSettings(
@@ -356,10 +353,6 @@ export function patchAgentToolsSettings(
   teamId: string,
   body: AgentToolsUpdateBody,
 ): Promise<AgentToolsSettings> {
-  return cairnFetch<AgentToolsSettings>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/settings/agent-tools`,
-    { method: "PATCH", body },
-  );
+  return nshApiClient(host).settings.agentToolsUpdate<AgentToolsSettings>(teamId, body.groups);
 }
 
