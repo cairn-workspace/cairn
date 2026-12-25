@@ -4,7 +4,7 @@ umask 077
 
 usage() {
   cat >&2 <<'USAGE'
-usage: install-host-units.sh [--group deploy-build|eval|all] [--env-file <path>] [--unit-dir <dir>] [--no-load]
+usage: install-host-units.sh [--group deploy-build|eval|all] [--unit-dir <dir>] [--no-load]
 USAGE
   exit 2
 }
@@ -13,12 +13,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TREE="$(cd "$HERE/../../.." && pwd)"
 GROUP=all
 UNIT_DIR="$HOME/.config/systemd/user"
-ENV_FILE=""
 NO_LOAD=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --group) GROUP="${2:-}"; shift 2 ;;
-    --env-file) ENV_FILE="${2:-}"; shift 2 ;;
     --unit-dir) UNIT_DIR="${2:-}"; shift 2 ;;
     --no-load) NO_LOAD=1; shift ;;
     *) usage ;;
@@ -27,15 +25,6 @@ done
 case "$GROUP" in deploy-build | eval | all) ;; *) usage ;; esac
 groups=("$GROUP")
 [ "$GROUP" != all ] || groups=(deploy-build eval)
-
-if [ "$GROUP" != eval ]; then
-  if [ -z "$ENV_FILE" ] && [ -f "$UNIT_DIR/cairn-self-deploy.service" ]; then
-    ENV_FILE="$(sed -n 's/^EnvironmentFile=//p' "$UNIT_DIR/cairn-self-deploy.service" | head -n1)"
-  fi
-  [ -n "$ENV_FILE" ] || ENV_FILE="$HOME/.config/cairn/deploy.env"
-  case "$ENV_FILE" in *[[:space:]]*) echo "systemd EnvironmentFile paths cannot contain whitespace" >&2; exit 2 ;; esac
-  [ -f "$ENV_FILE" ] || { echo "missing env file $ENV_FILE" >&2; exit 2; }
-fi
 
 node "$HERE/host-units.mjs" check "$GROUP" "$TREE"
 
@@ -50,7 +39,7 @@ for group in "${groups[@]}"; do
     rendered="$(mktemp "$UNIT_DIR/.$name.XXXXXX")"
     {
       printf '# Managed-by: cairn-host-units group=%s\n' "$group"
-      sed "s#@ENV_FILE@#$ENV_FILE#g" "$template"
+      cat "$template"
     } >"$rendered"
     chmod "$mode" "$rendered"
     case "$name" in *.timer) timers+=("$name") ;; esac

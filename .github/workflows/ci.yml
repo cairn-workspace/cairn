@@ -221,7 +221,7 @@ jobs:
       - name: Production operations tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/deploy-self.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace

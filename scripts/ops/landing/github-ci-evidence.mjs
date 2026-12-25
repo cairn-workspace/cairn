@@ -68,7 +68,7 @@ function writeVerdict(verdict) {
 async function fetchJson(path) {
   const headers = {
     accept: 'application/vnd.github+json',
-    'user-agent': 'cairn-self-deploy',
+    'user-agent': 'cairn-ci-evidence',
     'x-github-api-version': '2022-11-28',
   };
   if (token) headers.authorization = `Bearer ${token}`;

@@ -58,7 +58,7 @@ Mark each category `PASS` or `N/A` (with brief reason) before landing a feature 
 
 ## Production checks
 
-Production (`tw-dev`) is read-only: confirm deployed SHA via `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <landed-sha>` and read via `node scripts/ops/verify/agent-passage.mjs api --target prod GET <path>` (`docs/ops/production-checks.md`; never read tokens).
+Merging deploys nothing. A running server (`--target prod`) is read-only: confirm its SHA via `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <sha>` and read via `node scripts/ops/verify/agent-passage.mjs api --target prod GET <path>` (`docs/ops/production-checks.md`; never read tokens).
 
 ## Helpers
 

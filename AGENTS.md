@@ -10,7 +10,7 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the OAR adapter seam: `scripts/gates/oar-boundary-gate.mjs`) |
 | `apps/nsh/` | `apps/nsh/AGENTS.md`; page map: `node scripts/testing/nsh-feature-map.mjs list` |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
-| Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
+| Landing on `main` or checking a running server | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | `scripts/ops/landing/{land,github-ci-evidence}.mjs` or `.github/workflows/ci.yml` | Pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs` |
 | `eval/`, `infra/`, `docs/` | `eval/README.md`, `docs/deploy/self-hosted-vps.md`, `docs/README.md` |
 
@@ -18,7 +18,7 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 
 - **Single path**: retire replaced code in the same change. Put user-visible state in the server API and machine capabilities behind the runner interface.
 - **Issues**: track every non-trivial task, bug, or follow-up as a GitHub issue before implementing, and reference the issue number in commits and PRs.
-- **Git and landing**: work in an isolated worktree, stage explicit paths, commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>`, skip postinstall unless authorized, keep history non-destructive (`git worktree remove --force <path>`), and leave other lanes' processes alone. Land via `node scripts/ops/landing/land.mjs` (merge queue; direct pushes to `main` are refused), then verify prod read-only with `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
+- **Git and landing**: work in an isolated worktree, stage explicit paths, commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>`, skip postinstall unless authorized, keep history non-destructive (`git worktree remove --force <path>`), and leave other lanes' processes alone. Land via `node scripts/ops/landing/land.mjs` (merge queue; direct pushes to `main` are refused); merging deploys nothing.
 - **Claim manual work**: open a Draft PR referencing `Refs #<issue>` up front so automated workers skip it.
 - **Secrets**: keep secrets on the server or in the approved secret channel.
 - **Checks and hygiene**: 3-tier verification: (1) `docs/tla/` TLA+ models, (2) invariant contracts + `apps/nsh/feature-map` (`scripts/gates/nsh-feature-map.test.mjs`), (3) live golden journeys. Caps: 600 soft / 800 hard lines (`scripts/gates/file-lines-ratchet.mjs`), 500 KB blobs (`scripts/gates/large-blob-gate.mjs`; media in `cairn-evidence`), dead exports (`scripts/ops/quality/hygiene-ratchet.mjs`). Run one focused test locally (`CAIRN_LOCAL_HEAVY=1` for full suites) and `pnpm exec biome check <paths>`. Regression tests must fail on parent (`node scripts/testing/red-on-parent.mjs -- <test cmd>`). Keep boundaries aligned with `scripts/gates/oar-boundary-gate.mjs`.
