@@ -182,6 +182,14 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: node scripts/gates/issue-ref-gate.mjs --mode warn
+      - name: Prompt approval gate
+        if: github.event_name == 'pull_request'
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/gates/prompt-approval-gate.mjs
       - name: Drizzle migration check
         if: needs.changes.outputs.has-code != 'false'
         run: pnpm --filter @xiechimon/cairn db:check
@@ -225,7 +233,7 @@ jobs:
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 

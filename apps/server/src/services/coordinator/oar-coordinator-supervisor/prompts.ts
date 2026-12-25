@@ -2,10 +2,6 @@ import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import {
   buildVoiceModeSystemPromptOverlay,
-  QUICK_REPLIES_MAX,
-  QUICK_REPLY_MAX_CHARS,
-  REPLIES_TAIL_CLOSE,
-  REPLIES_TAIL_OPEN,
   REPLY_UI_VS_HTML_PROMPT,
   redactSecrets,
   WORKSPACE_MARKERS,
@@ -14,6 +10,11 @@ import { desc, eq } from 'drizzle-orm';
 import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
+import {
+  COORDINATOR_HELPER_BOUNDARY_NOTE,
+  COORDINATOR_PROTOCOL_PROMPT,
+  SUGGESTED_REPLIES_PROMPT,
+} from '../../../prompts/coordinator.js';
 import { compactionStateBlock } from '../../conversations/compaction-state.js';
 import { scanLocalSkills } from '../../integrations/skills.js';
 import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';
@@ -23,7 +24,6 @@ import {
   type MemoryPromptEntry,
   resolveSessionMemoryPrompt,
 } from '../../memory/memory-prefix-cache.js';
-import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../../oar/hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from '../../oar/oar-control-plane-hooks.js';
 import {
   WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
@@ -169,24 +169,6 @@ export function formatTurnPrompt(input: CoordinatorTurnInput): string {
       return `[automation_wake]\n${input.prompt}\n(If there is nothing actionable to report to the user, reply with exact \`<noop/>\`. When reporting an alert or status, use crisp declarative sentences only—never append trailing offer questions like "需要我…吗？" or "要我…吗？" unless an explicit owner decision is required.)`;
   }
 }
-
-export const COORDINATOR_PROTOCOL_PROMPT = [
-  '## Cairn Coordinator (Pure Router)',
-  'Warm voice. Hellos: 1–2 lines, no dispatch/menus.',
-  'Check live state via tools; never claim no visibility.',
-  '0 repo reads. Repo/CI: `dispatch_task` in 1 turn (<5s); omit `prompt` on user turns (text/files sent verbatim; optional 1–2 line `briefing` for file paths). Omit machine names on dispatch; no IDs, `verify-mac-*`, `*.local`, `tw-dev` (Mac mini only if asked).',
-  'Cite tasks ONLY via `[title](todo:<id>)` from tools—never plain text.',
-  'Verify proof (`steer_task` on gaps/in-flight edits; new goals -> `dispatch_task`). Workers run computer/browser/HTML/skills.',
-  'User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Save habits: `memory_write`, templates/skills, linters. Decisions: `ask_user` (never nest HTML/images; workers render inline).',
-].join('\n');
-
-export const SUGGESTED_REPLIES_PROMPT = [
-  '## Suggested replies',
-  `End a substantive answer with one last line: ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE}. It holds 1–${QUICK_REPLIES_MAX} messages the user is likely to send next; Cairn takes the line out and shows them as buttons that send the text as is.`,
-  'Decide by the answer you just wrote. Add the line whenever it explains, compares, recommends, plans, walks through steps, diagnoses, or reports a result or the state of work.',
-  'Write no such line in these cases only: greetings, thanks and acknowledgements; an answer that gives a single fact, number, date, conversion or yes/no in one or two sentences, even when interesting follow-ups exist; a one-line confirmation of a dispatch or a saved note; `<noop/>`; after `ask_user`.',
-  `Each one is a whole message in the user's own voice and language, tied to a detail of this answer, different in intent from the others, at most ${QUICK_REPLY_MAX_CHARS} characters, with no placeholder to fill in. Never offer deleting, merging or anything else that cannot be undone.`,
-].join('\n');
 
 export function toolSnapshotPath(streamsDir: string, sessionId: string): string {
   return join(streamsDir, `${sessionId}.tools.json`);

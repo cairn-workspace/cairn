@@ -9,13 +9,13 @@ import {
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, message, project } from '../../db/schema.js';
+import { handBackInstruction } from '../../prompts/worker.js';
 import {
   evaluateWorkerArtifactCheck,
   formatWorkerArtifactCheckLines,
   listSessionDeliverables,
   requestTextOfTodo,
 } from '../oar/worker-artifact-check.js';
-import { handBackInstruction } from '../oar/worker-hand-back.js';
 import { extractText, promptProjectName, taskLink } from './helpers.js';
 import { OWNER_SHAPED_DELIVERABLE_RULE, wakeStateToken } from './wake-state.js';
 

@@ -12,6 +12,10 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import {
+  COORDINATOR_PROTOCOL_PROMPT,
+  DEFAULT_COORDINATOR_REANCHOR_NOTE,
+} from '../src/prompts/coordinator.js';
 import { openProjectChannel } from '../src/services/coordinator/channels.js';
 import {
   describeDispatchOutcome,
@@ -22,11 +26,7 @@ import {
   COORDINATOR_DISALLOWED_HOST_TOOLS,
   coordinatorDisallowedToolsForRuntime,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import {
-  COORDINATOR_PROTOCOL_PROMPT,
-  defaultAppendSystemPromptLoader,
-} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

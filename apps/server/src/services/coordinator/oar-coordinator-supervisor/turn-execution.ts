@@ -10,6 +10,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { chiefMessage, chiefTurnUsage, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
 import {
   type CoordinatorTurnSpanRecord,
   emitCoordinatorTurnSpans,
@@ -54,7 +55,6 @@ import type {
   ManagedThreadSession,
   SupervisorState,
 } from './types.js';
-import { COORDINATOR_MEMORY_FLUSH_PROMPT } from './types.js';
 
 export async function executeTurn(
   state: SupervisorState,

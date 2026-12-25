@@ -8,6 +8,10 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import {
+  COORDINATOR_PROTOCOL_PROMPT,
+  DEFAULT_COORDINATOR_REANCHOR_NOTE,
+} from '../src/prompts/coordinator.js';
 import { compactionStateBlock } from '../src/services/conversations/compaction-state.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
@@ -15,8 +19,6 @@ import {
   normalizeTeamCoordinatorTaskLinks,
 } from '../src/services/coordinator/coordinator-task-links.js';
 import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
 import { taskLink } from '../src/services/coordinator/service.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';

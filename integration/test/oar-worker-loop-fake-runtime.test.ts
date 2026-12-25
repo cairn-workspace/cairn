@@ -18,8 +18,10 @@ import {
   type OarWorkerMachineStreamClient,
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
-import { buildWorkerHelperInstructions } from '../../apps/server/src/services/oar/hierarchical-workers.js';
-import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/oar/worker-hand-back.js';
+import {
+  buildWorkerHelperInstructions,
+  WORKER_HAND_BACK_INSTRUCTIONS,
+} from '../../apps/server/src/prompts/worker.js';
 import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
