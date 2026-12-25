@@ -63,6 +63,7 @@ import {
   probeRunnerAccount,
   withTimeout,
 } from './runner-accounts/probe.js';
+import { ProgressiveVendorCache } from './runner-accounts/progressive-cache.js';
 import {
   ACCOUNT_ID_PATTERN,
   baseVendorProbeEnv,
@@ -133,6 +134,7 @@ export class RunnerAccountsManager {
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
+  private readonly progressive = new ProgressiveVendorCache(() => this.notifyChange());
   private readonly lastProbedStates = new Map<string, AccountState>();
   private readonly lastLoggedStates = new Map<string, AccountState>();
   private readonly log: ((line: string) => void) | undefined;
@@ -749,6 +751,7 @@ export class RunnerAccountsManager {
       hostLoginOf: (v, host) => resolveVendorHostLogin(ctx, v, host),
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
+      onVendorSnapshot: (v, d) => this.progressive.record(v, d),
     };
     return ctx;
   }
@@ -816,7 +819,8 @@ export class RunnerAccountsManager {
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     return importVendorHostLogin(this.hostLoginContext(), vendor);
   }
-  async snapshot(): Promise<MachineAccountsCapabilities> {
-    return buildAccountsSnapshot(this.hostLoginContext());
+  cachedSnapshot = (): MachineAccountsCapabilities => this.progressive.snapshot();
+  snapshot(): Promise<MachineAccountsCapabilities> {
+    return this.progressive.run(() => buildAccountsSnapshot(this.hostLoginContext()));
   }
 }

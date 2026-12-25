@@ -50,6 +50,7 @@ export function nextAccountRefreshAt(
 
 export function createCachedAccountProber(options: {
   readonly snapshot: () => Promise<MachineCapabilities['accounts']>;
+  readonly cachedSnapshot?: () => MachineCapabilities['accounts'];
   readonly onError?: (error: unknown) => void;
   readonly withGrace?: <T>(promise: Promise<T>) => Promise<T | undefined>;
   readonly now?: () => number;
@@ -64,7 +65,8 @@ export function createCachedAccountProber(options: {
   let refreshDueAt = Number.POSITIVE_INFINITY;
   let changes = 0;
   let cachedAtChange = -1;
-  const unchangedSinceCached = () => (cachedAtChange === changes ? cachedAccounts : undefined);
+  const unchangedSinceCached = () =>
+    cachedAtChange === changes ? cachedAccounts : options.cachedSnapshot?.();
 
   return {
     markDirty() {
@@ -189,4 +191,18 @@ export function buildOarRunnerPresenceCapabilities(
     ...(input.cachedProjectIds !== undefined ? { cachedProjectIds: input.cachedProjectIds } : {}),
     ...(input.transcribe !== undefined ? { transcribe: input.transcribe } : {}),
   };
+}
+
+export function createAccountProber(
+  accounts: {
+    snapshot: () => Promise<MachineCapabilities['accounts']>;
+    cachedSnapshot: () => MachineCapabilities['accounts'];
+  },
+  onError: (error: unknown) => void,
+) {
+  return createCachedAccountProber({
+    snapshot: () => accounts.snapshot(),
+    cachedSnapshot: () => accounts.cachedSnapshot(),
+    onError,
+  });
 }
