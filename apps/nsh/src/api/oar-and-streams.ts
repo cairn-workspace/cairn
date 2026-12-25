@@ -1,4 +1,5 @@
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
+import { oarApprovalPath } from "../../../../packages/shared/src/client-api/index";
 import type {
   CairnContextUsage,
   CairnConversationModel,
@@ -94,8 +95,8 @@ export function handoffOarSession(
 export function setOarModel(
   host: HostConfig,
   sessionId: string,
-  model: { provider: string; modelId: string; thinkingLevel?: string | null } | null,
-): Promise<unknown> {
+  model: { provider: string; modelId: string; thinkingLevel?: string | null; serviceTier?: string | null } | null,
+): Promise<{ applied?: "now" | "next_turn" }> {
   return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`, {
     method: "PUT",
     body: {
@@ -175,7 +176,7 @@ export function setThreadModel(
   host: HostConfig,
   teamId: string,
   threadId: string,
-  model: { provider: string; modelId: string; thinkingLevel?: string | null } | null,
+  model: { provider: string; modelId: string; thinkingLevel?: string | null; serviceTier?: string | null } | null,
 ): Promise<unknown> {
   return cairnFetch(
     host,
@@ -304,4 +305,19 @@ export function connectTeamStream(
     },
   };
 }
+
+export type ApprovalAnswer = { kind: "allow_once" | "reject" | "cancel" } | { kind: "option"; optionId: string };
+
+export function answerApproval(
+  host: HostConfig,
+  sessionId: string,
+  requestId: string,
+  answer: ApprovalAnswer,
+): Promise<unknown> {
+  return cairnFetch(host, oarApprovalPath(sessionId, requestId), {
+    method: "POST",
+    body: answer,
+  });
+}
+
 

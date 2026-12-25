@@ -1,8 +1,8 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
-import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
-import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
+import { answerFor, answerText, asksApproval, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
+import { activeTodos, answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { CardActionPill } from "../ui/action-card";
@@ -26,7 +26,10 @@ export interface QuestionSession {
   dismiss: () => void;
 }
 
-export function createQuestionSession(card: QuestionCard): QuestionSession {
+export function createQuestionSession(
+  card: QuestionCard,
+  deliver: (answers: readonly QuestionAnswer[]) => Promise<unknown> = (answers) => answerQuestion(card.requestId, answers),
+): QuestionSession {
   const step = signal(0);
   const busy = signal(false);
   const highlighted = signal(0);
@@ -56,7 +59,7 @@ export function createQuestionSession(card: QuestionCard): QuestionSession {
       return true;
     }
     busy.set(true);
-    void answerQuestion(card.requestId, answers as QuestionAnswer[]).then(() => busy.set(false));
+    void deliver(answers as QuestionAnswer[]).then(() => busy.set(false));
     return true;
   };
   return {
@@ -123,19 +126,25 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
   const card = () => props.session.card;
   const total = () => card().questions.length;
   const prompt = () => card().questions[props.session.step()]!;
+  const approval = () => asksApproval(prompt());
+  const heading = () => {
+    if (!approval()) return t("question.needsAnswer");
+    const task = activeTodos().find((todo) => todo.id === card().todoId)?.title;
+    return task ? t("approval.fromTask", { task: withLatinSpaces(task) }) : t("approval.title");
+  };
   return (
     <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
       <If when={props.live}>
         <PanelKeys session={props.session} typing={props.typing} />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
-        <Icon name="help" size={16} tone="fg" />
+        <Icon name={approval() ? "shield" : "help"} size={16} tone="fg" />
         <Text
           testID="question-heading"
           class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
-          {open() ? t("question.needsAnswer") : withLatinSpaces(prompt().question)}
+          {open() ? heading() : withLatinSpaces(prompt().question)}
         </Text>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
@@ -150,6 +159,19 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <Text testID="question-text" class="px-2 pb-3 pt-2 text-[14px] leading-[23px] text-foreground">
           {withLatinSpaces(prompt().question)}
         </Text>
+        <If when={prompt().command}>
+          {(command) => (
+            <View class="mx-2 mb-2.5 rounded-[10px] bg-foreground/[0.06] px-3 py-2" style={{ borderCurve: "continuous" }}>
+              <Text
+                testID="question-command"
+                class="font-mono text-[12px] leading-[18px] text-foreground/85"
+                style={{ numberOfLines: 6, userSelect: "text" }}
+              >
+                {command()}
+              </Text>
+            </View>
+          )}
+        </If>
         <Each of={prompt().options} key={(o) => o.label}>
           {(option, index) => (
             <Button
@@ -265,7 +287,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
 }
 
 function outcomeOf(card: QuestionCard, index: number): string {
-  if (card.status === "pending") return t("question.pending");
+  if (card.status === "pending") return asksApproval(card.questions[index]!) ? t("approval.waiting") : t("question.pending");
   if (card.status === "answered") return answerText(card.answers[index]);
   return card.replaced ? t("question.replaced") : t("question.unanswered");
 }

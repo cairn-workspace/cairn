@@ -1,9 +1,10 @@
 import { isPhone } from "../lib/phone";
 import { effect, signal, Text, untracked, View } from "nsh";
+import type { OptionDetail as Described } from "../api/types";
 import { t } from "../i18n";
 import { effortDisplayLabel } from "../lib/format";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
-import { modelCatalog, openSettings, pickableModelGroups } from "../store/app-store";
+import { fastTierOf, modelCatalog, modelMetaOf, openSettings, pickableModelGroups } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { EntityHover } from "../ui/entity-hover";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
@@ -19,13 +20,6 @@ export { effortDisplayLabel };
 
 const MODEL_LABEL_MAX_PX = 180;
 const UNREPORTED = "default";
-const fastModeEnabled = signal(false);
-
-function supportsFastMode(provider?: string | null, modelId?: string | null): boolean {
-  return modelCatalog().some((group) =>
-    group.models.some((m) => m.provider === provider && m.modelId === modelId && m.supportsFastMode === true),
-  );
-}
 
 function ModelRow(props: {
   testID: string;
@@ -65,7 +59,10 @@ function EffortRail(props: {
   levels: readonly string[];
   active: string | null;
   byDefault?: string;
-  showFast?: boolean;
+  details?: readonly Described[];
+  fast?: Described | null;
+  tier?: string | null;
+  onTier?: (tier: string | null) => void;
   onSelect: (level: string | null) => void;
 }) {
   let lastWheelAt = 0;
@@ -112,6 +109,7 @@ function EffortRail(props: {
               id: stop,
               label: effortDisplayLabel(stop === UNREPORTED ? null : stop),
               testID: `effort-option-${stop}`,
+              about: props.details?.find((one) => one.id === stop)?.description,
             }))}
             testIDPrefix="effort-option"
             size="sm"
@@ -120,16 +118,18 @@ function EffortRail(props: {
             onDragOver={selectStop}
           />
         </If>
-        <If when={Boolean(props.showFast)}>
-          <NativeTooltip text={t("modelPicker.fastTooltip")}>
-            <SegmentButton
-              testID="model-picker-fast-toggle"
-              label="Fast"
-              icon="zap"
-              selected={fastModeEnabled()}
-              onPressDown={() => fastModeEnabled.update((v) => !v)}
-            />
-          </NativeTooltip>
+        <If when={props.onTier && props.fast}>
+          {(fast) => (
+            <NativeTooltip text={fast().description ?? t("modelPicker.fastTooltip")}>
+              <SegmentButton
+                testID="model-picker-fast-toggle"
+                label="Fast"
+                icon="zap"
+                selected={props.tier === fast().id}
+                onPressDown={() => props.onTier?.(props.tier === fast().id ? null : fast().id)}
+              />
+            </NativeTooltip>
+          )}
         </If>
       </View>
     </View>
@@ -172,11 +172,18 @@ export function ModelPickerControl(props: {
   onSetupModel?: () => void;
   onChooseModel: (model: PickedModelOption) => void;
   onChooseEffort: (level: string | null) => void;
+  selectedTier?: string | null;
+  onChooseTier?: (tier: string | null) => void;
 }) {
   const query = signal("");
   const activeKey = signal<string>("__favorites__");
   const groups = () => pickableModelGroups();
-  const offersFast = () => supportsFastMode(props.selectedProvider, props.selectedModelId);
+  const chosen = () => ({ provider: props.selectedProvider, modelId: props.selectedModelId });
+  const fast = () => (props.onChooseTier ? fastTierOf(chosen()) : null);
+  const details = () =>
+    props.selectedProvider && props.selectedModelId
+      ? modelMetaOf({ provider: props.selectedProvider, modelId: props.selectedModelId })?.thinkingDetails
+      : undefined;
   const needsModelSetup = () => groups().length === 0 && !(props.selectedProvider && props.selectedModelId);
   const emptyText = () => props.emptyLabel ?? t("modelPicker.emptyDefault");
   const openSetup = () => {
@@ -347,7 +354,7 @@ export function ModelPickerControl(props: {
                 <If when={!props.unset && offersEffort()}>
                   <Text class="shrink-0 text-[13px] text-muted-foreground">{effortDisplayLabel(effort())}</Text>
                 </If>
-                <If when={offersFast() && fastModeEnabled()}>
+                <If when={fast() && props.selectedTier === fast()?.id}>
                   <View testID="model-fast-indicator" accessibilityLabel={t("modelPicker.fastEnabled")} class="shrink-0">
                     <Icon name="zap" size={12} tone="muted" />
                   </View>
@@ -422,7 +429,10 @@ export function ModelPickerControl(props: {
               levels={levels()}
               active={props.selectedEffort ?? null}
               byDefault={props.thinkingDefault}
-              showFast={offersFast()}
+              details={details()}
+              fast={fast()}
+              tier={props.selectedTier}
+              onTier={props.onChooseTier}
               onSelect={props.onChooseEffort}
             />
             <View class="border-t-[0.5px] border-foreground/[0.08]">

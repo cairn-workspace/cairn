@@ -218,7 +218,9 @@ export {
   syncModelChoiceFromBootstrap,
   modelSwitchMarks,
   chooseConversationModel,
+  chooseServiceTier,
   chooseThinkingLevel,
+  fastTierOf,
 } from "./app-store/models";
 export type {
   ModelSwitchMark,
@@ -233,6 +235,7 @@ export {
   updateMachineRuntime,
   updateAllMachineRuntimes,
   dropMachineAccount,
+  useLimitReset,
   renameMachineAccount,
   reorderMachineAccounts,
   switchTaskSessionAccount,
@@ -459,6 +462,7 @@ export {
   withdrawQueuedChiefMessage,
   startCoordinatorDraft,
 } from "./app-store/sessions";
+export { answerTaskApproval } from "./app-store/task-approvals";
 export {
   hostTrayState,
   selfMachineId,

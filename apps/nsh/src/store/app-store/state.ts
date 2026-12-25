@@ -187,6 +187,7 @@ export interface ModelChoiceView {
   modelId: string;
   label: string;
   thinkingLevel?: string | null;
+  serviceTier?: string | null;
 }
 
 export const selectedModelChoice = signal<ModelChoiceView | null>(null);

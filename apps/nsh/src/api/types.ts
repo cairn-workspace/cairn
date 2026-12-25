@@ -37,7 +37,8 @@ import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo
 import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/records/chief";
 import type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
-export type { ChiefPendingMessage, HoldingUpdatesState, MessageArrival };
+import type { InstallProgress, LimitReset, LimitResets, OptionDetail } from "./oar-runtime-types";
+export type { ChiefPendingMessage, HoldingUpdatesState, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
 export interface OarQueuedInput {
   clientMessageId: string;
   text: string;
@@ -157,6 +158,7 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
   plan?: string | null;
   hostLogin?: boolean;
   usage?: { windows?: MachineAccountWindow[] } | null;
+  limitResets?: LimitResets | null;
 };
 
 export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn"> & {
@@ -197,7 +199,7 @@ export interface CairnMachine {
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
     cleanup?: CleanupGroup[];
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
-    runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
+    runtimes?: { runtime: string; installState: string; version?: string; authState: string; progress?: InstallProgress | null }[];
     accounts?: Record<string, MachineVendorAccounts | undefined>;
     transcribe?: {
       supported: true;
@@ -234,6 +236,7 @@ export interface CairnModelChoice {
   vendor?: string;
   source?: string;
   thinkingLevel?: string | null;
+  serviceTier?: string | null;
 }
 
 export interface CairnModelSourceModel {
@@ -245,6 +248,8 @@ export interface CairnModelSourceModel {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  thinkingDetails?: OptionDetail[];
+  serviceTierDetails?: OptionDetail[];
 }
 
 export interface CairnModelSource {
@@ -267,7 +272,7 @@ export interface CairnRoutingConnection {
 }
 
 export interface CairnConversationModel {
-  choice?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  choice?: { provider: string; modelId: string; thinkingLevel?: string | null; serviceTier?: string | null } | null;
   next?: { provider: string; modelId: string } | null;
   projectDefault?: { provider: string; modelId: string } | null;
 }
@@ -344,6 +349,7 @@ export interface CairnBootstrap {
       provider: string;
       modelId: string;
       thinkingLevel: string | null;
+      serviceTier?: string | null;
       machineId: string | null;
       updatedAt?: number;
     }[];
@@ -549,6 +555,8 @@ export interface ModelCatalogItem {
   thinkingLevels?: string[];
   thinkingDefault?: string;
   supportsFastMode?: boolean;
+  thinkingDetails?: OptionDetail[];
+  serviceTierDetails?: OptionDetail[];
   runnable?: boolean;
   source?: string;
 }

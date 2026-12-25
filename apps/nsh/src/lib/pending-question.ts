@@ -12,6 +12,7 @@ export interface QuestionPrompt {
   question: string;
   options: QuestionOption[];
   multiSelect: boolean;
+  command?: string;
 }
 
 export interface QuestionAnswer {
@@ -26,6 +27,7 @@ export interface QuestionCard {
   replaced: boolean;
   questions: QuestionPrompt[];
   answers: QuestionAnswer[];
+  todoId?: string;
 }
 
 export function questionCardOf(content: unknown): QuestionCard | null {
@@ -46,13 +48,15 @@ export function questionCardOf(content: unknown): QuestionCard | null {
     requestId: row.requestId,
     status: row.status,
     replaced: row.cancelKind === "replaced",
-    questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean })[]).map((q) => ({
+    questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean; command?: unknown })[]).map((q) => ({
       header: q.header,
       question: q.question,
       options: q.options ?? [],
       multiSelect: q.multiSelect === true,
+      ...(typeof q.command === "string" && q.command ? { command: q.command } : {}),
     })),
     answers: Array.isArray(row.answers) ? (row.answers as QuestionAnswer[]) : [],
+    ...(typeof row.todoId === "string" ? { todoId: row.todoId } : {}),
   };
 }
 
@@ -90,6 +94,10 @@ export function quickAnswersOf(card: QuestionCard): { index: number; label: stri
 export function needsListedChoice(prompt: QuestionPrompt): boolean {
   return prompt.options.some((o) => o.decision !== undefined);
 }
+
+export const refusal = (prompt: QuestionPrompt) => prompt.options.find((o) => o.decision === "refuse");
+
+export const asksApproval = (prompt: QuestionPrompt) => refusal(prompt) !== undefined;
 
 export function answerFor(prompt: QuestionPrompt, input: { typed: string; checked: readonly string[]; highlighted: number }): QuestionAnswer | null {
   const typed = input.typed.trim();

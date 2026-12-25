@@ -29,12 +29,23 @@ const start = (supportsFastMode?: true, thinking: object = { thinkingLevels: ["l
                 provider: "openai",
                 providerLabel: "OpenAI",
                 runnable: true,
-                models: [{ id: "gpt-6-sol", name: "GPT-6 Sol", ...thinking, ...(supportsFastMode ? { supportsFastMode } : {}) }],
+                models: [
+                  {
+                    id: "gpt-6-sol",
+                    name: "GPT-6 Sol",
+                    ...thinking,
+                    ...(supportsFastMode ? { supportsFastMode, serviceTierDetails: [{ id: "fast", label: "Fast" }] } : {}),
+                  },
+                ],
               },
             ],
           },
         },
       },
+      "PATCH *routing-rules/coordinator": (request) => ({
+        status: 200,
+        body: { use: "coordinator", machineId: null, updatedAt: 2, ...JSON.parse(String(request.body)) },
+      }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
     },
   });
@@ -61,6 +72,8 @@ test("a model the server reports as fast-capable offers Fast, and turning it on 
   expect(app.shows("model-fast-indicator")).toBe(false);
   await app.press("model-picker-fast-toggle");
   await app.waitFor("model-fast-indicator");
+  const sent = app.requests().filter((r) => r.method === "PATCH").map((r) => JSON.parse(String(r.body)));
+  expect(sent.map((body) => body.serviceTier)).toEqual(["fast"]);
   expect(app.texts().join(" ")).not.toMatch(/⚡|#\d{4}/);
 });
 

@@ -18,6 +18,7 @@ import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
 import { describeTool, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
+import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
@@ -80,6 +81,7 @@ export interface TraceItem {
   steps?: WorkStep[];
   at?: number;
   state?: "active" | "stopped" | "failed";
+  approval?: ApprovalAsk;
 }
 export function obj(x: unknown): Data {
   return x && typeof x === "object" && !Array.isArray(x) ? (x as Data) : {};
@@ -491,6 +493,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       if (!text) continue;
       if (prev?.kind === "assistant") prev.text += text;
       else out.push({ key, at, kind: "assistant", text });
+    } else if (rec.kind === "approval" && p.stage === "answered") {
+      const asked = out.find((item) => item.approval?.requestId === str(p.requestId));
+      if (asked?.approval) asked.approval = { ...asked.approval, answered: str(p.answerLabel, obj(p.answer).kind) };
     } else if (
       rec.kind === "user" ||
       rec.kind === "error" ||
@@ -503,6 +508,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         at,
         kind: rec.kind,
         title: str(p.title),
+        ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
     }

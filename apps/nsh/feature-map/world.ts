@@ -1,5 +1,6 @@
 import type { OpenOptions, StubResponse } from "nsh/test";
 import type { Situation } from "./map";
+import { runtimeTellsMore } from "./world-runtime.ts";
 import { STORAGE_KEYS } from "../src/lib/storage-keys.ts";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
@@ -499,6 +500,39 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
+  "task-asks-approval": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [
+          ...COORDINATOR,
+          said(
+            "ap-1",
+            "assistant",
+            {
+              kind: "ask_user_question",
+              requestId: "ap-1",
+              status: "pending",
+              answers: null,
+              todoId: "t-merge",
+              questions: [
+                {
+                  header: "需要同意",
+                  question: "运行一条会改动线上数据的命令",
+                  command: "pnpm db:migrate --target production",
+                  options: [
+                    { label: "批准执行", decision: "allow-once" },
+                    { label: "不执行", decision: "refuse" },
+                  ],
+                },
+              ],
+            },
+            MIN,
+          ),
+        ],
+      }),
+    },
+  },
+  "runtime-tells-more": runtimeTellsMore({ bootstrap: BOOTSTRAP, machines: MACHINES, records: recordsOf, page: recordsPage }),
   "just-updated": { storage: { [STORAGE_KEYS.APP_VERSION]: "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },
   "speech-model-unavailable": {
     modules: MICROPHONE,

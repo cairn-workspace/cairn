@@ -1,3 +1,4 @@
+import { accountLimitResetPath } from "../../../../packages/shared/src/client-api/index";
 import type {
   AccountLoginStatus,
   CairnTeam,
@@ -280,4 +281,19 @@ export async function probeLocalModels(kind: LocalServerKind, address: string, a
     return { status: signal.aborted ? "timeout" : "unreachable" };
   }
 }
+
+export function redeemLimitReset(
+  host: HostConfig,
+  teamId: string,
+  machineId: string,
+  vendor: string,
+  accountId: string,
+  input: { idempotencyKey: string; resetId?: string },
+): Promise<unknown> {
+  return cairnFetch(host, accountLimitResetPath(teamId, machineId, vendor, accountId), {
+    method: "POST",
+    body: input,
+  });
+}
+
 
