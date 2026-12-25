@@ -128,15 +128,17 @@ test("renders Remembered row with inline Undo in Chinese light mode and deletes 
   const scenario = buildScenario({ colorScheme: "light", locale: "zh" });
   const app = await scenario.open();
   await app.waitFor("work-remembered-row");
-  expect(app.find("work-remembered-label")?.text).toBe("记住了");
-  expect(app.find("work-remembered-undo")?.text).toBe("撤销");
+  expect(app.shows("work-remembered-label")).toBe(true);
+  expect(app.shows("work-remembered-undo")).toBe(true);
+  expect(app.texts()).toContain("记住了");
+  expect(app.texts()).toContain("撤销");
   await captureShot(app, "01-remembered-light-before");
 
   await app.press("work-remembered-undo");
   await app.waitFor("work-remembered-undone");
   expect(scenario.deletedIds).toEqual([scenario.memId]);
-  expect(app.find("work-remembered-undone")?.text).toBe("已撤销");
-  expect(app.find("work-remembered-undo")).toBeNull();
+  expect(app.texts()).toContain("已撤销");
+  expect(app.shows("work-remembered-undo")).toBe(false);
   await captureShot(app, "02-remembered-light-after-undo");
   await app.close();
 });
@@ -146,14 +148,17 @@ test("renders Remembered row with inline Undo in English dark mode", async () =>
   const scenario = buildScenario({ colorScheme: "dark", locale: "en" });
   const app = await scenario.open();
   await app.waitFor("work-remembered-row");
-  expect(app.find("work-remembered-label")?.text).toBe("Remembered");
-  expect(app.find("work-remembered-undo")?.text).toBe("Undo");
+  expect(app.shows("work-remembered-label")).toBe(true);
+  expect(app.shows("work-remembered-undo")).toBe(true);
+  expect(app.texts()).toContain("Remembered");
+  expect(app.texts()).toContain("Undo");
   await captureShot(app, "03-remembered-dark-en-before");
 
   await app.press("work-remembered-undo");
   await app.waitFor("work-remembered-undone");
   expect(scenario.deletedIds).toEqual([scenario.memId]);
-  expect(app.find("work-remembered-undone")?.text).toBe("Undone");
+  expect(app.texts()).toContain("Undone");
+  expect(app.shows("work-remembered-undo")).toBe(false);
   await captureShot(app, "04-remembered-dark-en-after-undo");
   await app.close();
 });

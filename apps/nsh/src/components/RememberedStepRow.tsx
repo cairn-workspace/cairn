@@ -101,7 +101,7 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
                 {meta()?.path}
               </Text>
             </If>
-            <Text class="text-[12px] leading-[18px] text-muted-foreground" selectable>
+            <Text class="text-[12px] leading-[18px] text-muted-foreground">
               {meta()?.preview || s().input || s().detail}
             </Text>
           </View>
