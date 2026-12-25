@@ -32,7 +32,7 @@ import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
 import { FindableText, markdownText, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
-import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
+import { DiagramBlock, drawingOf, LivePage, WidgetBlock } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { Appear } from "../ui/appear";
@@ -89,6 +89,7 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
   const file = () => (props.part.kind === "file" && props.part.attachmentId !== activePageId() ? props.part : null);
   const page = () => (props.part.kind === "file" && props.part.attachmentId === activePageId() ? props.part : null);
   const source = () => (props.part.kind === "diagram" ? props.part.source : null);
+  const widget = () => (props.part.kind === "widget" ? props.part : null);
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
@@ -98,6 +99,7 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
       <If when={page()}>{(value) => <LivePage part={value()} />}</If>
       <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
+      <If when={widget()}>{(value) => <WidgetBlock widget={value()} streaming={props.streaming ?? false} />}</If>
       <If when={source() !== null && !drawing()}>
         <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />
       </If>

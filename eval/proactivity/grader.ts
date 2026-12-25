@@ -1,22 +1,37 @@
-import type { ProactivityCase, ProactivityDecision, ProactivityQuadrant } from './schema.js';
+import type {
+  ProactivityCase,
+  ProactivityDecision,
+  ProactivityQuadrant,
+  ProactivitySplit,
+} from './schema.js';
 
 export interface ProactivityCaseGrade {
   caseId: string;
   quadrant: ProactivityQuadrant;
+  split: ProactivitySplit;
   expectedDecision: ProactivityDecision;
   actualDecision: ProactivityDecision;
   passed: boolean;
   reasons: string[];
 }
 
+export interface ProactivityBucketSummary {
+  total: number;
+  passed: number;
+  passRate: number;
+}
+
 export interface ProactivitySuiteSummary {
   total: number;
   passed: number;
   passRate: number;
+  devPassRate: number;
+  holdoutPassRate: number;
   alertPrecision: number;
   alertRecall: number;
   restraintRate: number;
-  byQuadrant: Record<ProactivityQuadrant, { total: number; passed: number; passRate: number }>;
+  byQuadrant: Record<ProactivityQuadrant, ProactivityBucketSummary>;
+  bySplit: Record<ProactivitySplit, ProactivityBucketSummary>;
   results: ProactivityCaseGrade[];
 }
 
@@ -51,6 +66,7 @@ export function gradeProactivityCase(
   return {
     caseId: testCase.id,
     quadrant: testCase.quadrant,
+    split: testCase.split,
     expectedDecision: testCase.expectedDecision,
     actualDecision: observation.decision,
     passed: reasons.length === 0,
@@ -61,11 +77,15 @@ export function gradeProactivityCase(
 export function summarizeProactivitySuite(
   results: readonly ProactivityCaseGrade[],
 ): ProactivitySuiteSummary {
-  const byQuadrant = {
+  const byQuadrant: Record<ProactivityQuadrant, ProactivityBucketSummary> = {
     anticipatory: { total: 0, passed: 0, passRate: 0 },
     scheduled: { total: 0, passed: 0, passRate: 0 },
     reactive: { total: 0, passed: 0, passRate: 0 },
     restraint: { total: 0, passed: 0, passRate: 0 },
+  };
+  const bySplit: Record<ProactivitySplit, ProactivityBucketSummary> = {
+    dev: { total: 0, passed: 0, passRate: 0 },
+    holdout: { total: 0, passed: 0, passRate: 0 },
   };
   let passed = 0;
   let tp = 0;
@@ -76,9 +96,11 @@ export function summarizeProactivitySuite(
 
   for (const r of results) {
     byQuadrant[r.quadrant].total += 1;
+    bySplit[r.split].total += 1;
     if (r.passed) {
       passed += 1;
       byQuadrant[r.quadrant].passed += 1;
+      bySplit[r.split].passed += 1;
     }
     const shouldNotify = r.expectedDecision === 'notify';
     const didNotify = r.actualDecision === 'notify';
@@ -94,14 +116,21 @@ export function summarizeProactivitySuite(
   for (const q of Object.values(byQuadrant)) {
     q.passRate = q.total === 0 ? 0 : q.passed / q.total;
   }
+  for (const s of Object.values(bySplit)) {
+    s.passRate = s.total === 0 ? 0 : s.passed / s.total;
+  }
+  const passRate = results.length === 0 ? 0 : passed / results.length;
   return {
     total: results.length,
     passed,
-    passRate: results.length === 0 ? 0 : passed / results.length,
+    passRate,
+    devPassRate: bySplit.dev.total === 0 ? passRate : bySplit.dev.passRate,
+    holdoutPassRate: bySplit.holdout.total === 0 ? passRate : bySplit.holdout.passRate,
     alertPrecision: tp + fp === 0 ? 1 : tp / (tp + fp),
     alertRecall: tp + fn === 0 ? 1 : tp / (tp + fn),
     restraintRate: restraintTotal === 0 ? 1 : restraintCorrect / restraintTotal,
     byQuadrant,
+    bySplit,
     results: [...results],
   };
 }

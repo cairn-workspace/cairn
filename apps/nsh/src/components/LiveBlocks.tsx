@@ -13,7 +13,8 @@ import {
   outputPreviewLinkFromMessage,
   PAGE_HEIGHT_BRIDGE,
 } from "../lib/output-preview";
-import { hostConfig, openAttachment, openDiagram, pageHeights, pageHtml, showToast } from "../store/app-store";
+import { widgetDocument } from "../lib/widget";
+import { hostConfig, openAttachment, openDiagram, openWidget, pageHeights, pageHtml, showToast } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Icon } from "../ui/icons";
 import { Skeleton } from "../ui/loading";
@@ -25,9 +26,10 @@ export function PageView(props: {
   scrollable?: boolean;
   onHeight?: (height: number) => void;
   onLoad?: () => void;
+  bare?: boolean;
 }) {
   return (
-    <View class="flex-1 bg-white">
+    <View class={`flex-1 ${props.bare ? "" : "bg-white"}`}>
       <WebView
         testID={props.testID}
         html={outputPreviewDocument(props.html)}
@@ -161,6 +163,63 @@ export function DiagramBlock(props: { drawing: Drawing; source: string }) {
         </View>
       </If>
     </View>
+  );
+}
+
+const widgetColors = () => ({
+  ground: token("background"),
+  foreground: token("foreground"),
+  muted: token("muted-foreground"),
+  tile: token("card"),
+  line: token("border"),
+  accent: token("primary"),
+  accentForeground: token("primary-foreground"),
+  series: DIAGRAM_SERIES.map((name) => projectColorValue(name, colorScheme() === "dark")!),
+});
+
+const widgetHeights = new Map<string, number>();
+const WIDGET_HEIGHT = { initial: 240, max: 1600 };
+
+export function WidgetBlock(props: { widget: { title: string; html: string; closed: boolean }; streaming: boolean }) {
+  const measured = signal<number | null>(widgetHeights.get(props.widget.html) ?? null);
+  const loaded = signal(false);
+  const page = (opened = false) => widgetDocument(props.widget.html, widgetColors(), colorScheme() === "dark", opened);
+  const height = () => Math.min(measured() ?? WIDGET_HEIGHT.initial, WIDGET_HEIGHT.max);
+  return (
+    <If when={props.widget.closed || !props.streaming}>
+      <View testID="widget-block" accessibilityLabel={props.widget.title || undefined} class="group w-full">
+        <View style={{ height: height(), opacity: loaded() && measured() !== null ? 1 : 0 }}>
+          <PageView
+            testID="widget-view"
+            bare
+            html={page()}
+            scrollable={(measured() ?? 0) > WIDGET_HEIGHT.max}
+            onHeight={(next) => {
+              widgetHeights.set(props.widget.html, next);
+              measured.set(next);
+            }}
+            onLoad={() => loaded.set(true)}
+          />
+        </View>
+        <If when={!loaded()}>
+          <View testID="widget-loading" class="gap-2.5 py-1" style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
+            <Skeleton width={220} height={14} radius={5} />
+            <Skeleton width={340} height={14} radius={5} />
+          </View>
+        </If>
+        <View class="mt-1 h-6 flex-row items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+          <CopyButton testID="widget-copy" text={() => props.widget.html} label={t("liveBlocks.copyWidget")} copiedLabel={t("liveBlocks.copied")} />
+          <Button
+            testID="widget-open"
+            accessibilityLabel={t("liveBlocks.openRight")}
+            onPress={() => openWidget(props.widget.title, page(true))}
+            class="h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+          >
+            <Icon name="maximize" size={16} tone="muted" />
+          </Button>
+        </View>
+      </View>
+    </If>
   );
 }
 

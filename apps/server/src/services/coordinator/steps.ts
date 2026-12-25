@@ -11,6 +11,7 @@ import {
   isChiefSideThreadId,
   isChiefStepReplyId,
   isSilentWakePrompt,
+  REQUEST_CODE_TOOL,
   REQUEST_SECRET_TOOL,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -240,7 +241,10 @@ export function promoteSilentResultReply(
     if (row.role !== 'system' && row.role !== 'assistant') return false;
     const kind = jsonKindOf(row.content);
     return (
-      kind === CHIEF_NOTICE_KIND || kind === ASK_USER_QUESTION_KIND || kind === REQUEST_SECRET_TOOL
+      kind === CHIEF_NOTICE_KIND ||
+      kind === ASK_USER_QUESTION_KIND ||
+      kind === REQUEST_SECRET_TOOL ||
+      kind === REQUEST_CODE_TOOL
     );
   });
   if (spoke) return;

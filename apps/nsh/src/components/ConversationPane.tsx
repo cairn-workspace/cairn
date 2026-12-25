@@ -32,6 +32,7 @@ import { parseBtwCommand } from "../lib/btw-command";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
+import { codeCardOf, isCardMessage } from "../lib/code-card";
 import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
 import { takeoverCardOf } from "../lib/takeover-card";
 import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
@@ -143,6 +144,7 @@ import {
   QuestionPanel,
   type QuestionSession,
 } from "./QuestionPanel";
+import { CodeCard } from "./CodeCard";
 import { handKeyToCard, SecretCard } from "./SecretCard";
 import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
@@ -396,7 +398,7 @@ export function ConversationPane() {
   const leadsOn = (id: string) => {
     const shown = visibleMessages();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
-    if (next && (secretCardOf(next.content) || questionCardOf(next.content))) return true;
+    if (next && isCardMessage(next.content)) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };
   const runningTaskSessions = computed(
@@ -443,7 +445,7 @@ export function ConversationPane() {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
-      return questionCardOf(m.content) || secretCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+      return isCardMessage(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
 
@@ -459,7 +461,7 @@ export function ConversationPane() {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
-          return questionCardOf(m.content) || secretCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
+          return isCardMessage(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
   const taskRequest = () => (currentTodo()?.spec ?? "").trim();
@@ -844,10 +846,9 @@ export function ConversationPane() {
                           />
                         )}
                       </If>
-                      <If when={takeoverCard()}>
-                        {(card) => <TakeoverCard card={card()} />}
-                      </If>
-                      <If when={!isUser() && !qBlock() && !secretCardOf(msg().content) && !takeoverCard() && text().length > 0}>
+                      <If when={takeoverCard()}>{(card) => <TakeoverCard card={card()} />}</If>
+                      <If when={isUser() ? null : codeCardOf(msg().content)}>{(card) => <CodeCard card={card()} />}</If>
+                      <If when={!isUser() && !isCardMessage(msg().content) && !takeoverCard() && text().length > 0}>
                         <View
                           class="w-full"
                           onContextMenu={(e) =>

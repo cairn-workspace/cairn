@@ -20,6 +20,7 @@ export type Situation =
   | "nothing-connected"
   | "desktop-app"
   | "agent-asks-for-a-key"
+  | "agent-asks-for-code"
   | "agent-asks-for-takeover";
 
 export interface Feature {
@@ -91,6 +92,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/SecretCard.tsx", "src/lib/secret-card.ts"],
   },
   {
+    id: "code-card", title: "关联代码", given: "agent-asks-for-code", after: "coordinator", enter: [], shows: "code-card-code-1",
+    use: "`code-add-folder` opens the folder picker, `code-add-github` takes owner/repo; `code-link` links it to the project and the agent goes on. `code-decline` goes on without it, `code-reopen` links it later.",
+    code: ["src/components/CodeCard.tsx", "src/lib/code-card.ts"],
+  },
+  {
     id: "takeover-card", title: "接管电脑", given: "agent-asks-for-takeover", after: "coordinator", enter: [], shows: "takeover-card-tk-1", also: ["takeover-open"],
     use: "Press `takeover-open` to open the computer screen and take control directly.",
     code: ["src/components/TakeoverCard.tsx", "src/lib/takeover-card.ts"],
@@ -106,8 +112,8 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "reply-ui", title: "回答里的组件与图表", enter: [{ press: "project-open-p1" }], shows: "reply-card",
-    use: "An answer can hold cards, sliders, tabs, tables, charts, diagrams and pages; moving a slider updates everything that uses its value.",
-    code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/ui/reply-markdown-styles.ts", "src/lib/reply-ui/parse.ts"],
+    use: "An answer can hold cards, sliders, tabs, tables, charts, diagrams, pages and `widget` fences (an HTML fragment drawn without a frame); moving a slider updates everything that uses its value.",
+    code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/ui/reply-markdown-styles.ts", "src/lib/reply-ui/parse.ts", "src/lib/widget.ts"],
   },
   {
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",
@@ -175,7 +181,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "new-project", title: "新建项目", enter: [{ press: "new-project-btn" }], shows: "create-project-sheet",
-    use: "Name, then no repository, a folder on a computer, or GitHub. ⌘↩ creates.", code: ["src/components/CreateProjectSheet.tsx"],
+    use: "Name and description are enough. `code-add-folder` or `code-add-github` links code, now or later in the project settings. ⌘↩ creates.", code: ["src/components/CreateProjectSheet.tsx", "src/components/CodeSource.tsx"],
   },
   {
     id: "connection-lost", title: "连不上服务器", given: "server-unreachable", enter: [], shows: "connection-notice",

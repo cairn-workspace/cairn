@@ -17,7 +17,11 @@ const TABLE_LINE_RE = /^\s*\|.*\|\s*$/;
 const HEADING_LINE_RE = /^\s{0,3}#{1,6}\s+.*$/;
 const HORIZONTAL_RULE_RE = /^\s{0,3}(?:[-*_]\s*){3,}$/;
 const BLOCKQUOTE_PREFIX_RE = /^\s*>\s?/gm;
+const TASK_CHECKBOX_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/gm;
 const LIST_MARKER_RE = /^\s*(?:[-*+]|\d+[.)])\s+/gm;
+const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
+const ELLIPSIS_RE = /\.{3,}|…+/g;
+const REPEATED_PUNCT_RE = /([!?！？])\1+/g;
 const EMPHASIS_RE = /(\*\*|__|\*|_|~~)/g;
 
 const SENTENCE_END_CHARS = new Set(['.', '!', '?', '。', '！', '？', '；']);
@@ -90,7 +94,11 @@ function cleanMarkdownForSpeech(markdown: string): { text: string; strippedBlock
   });
   text = text.replace(HTML_TAG_RE, ' ');
   text = text.replace(BLOCKQUOTE_PREFIX_RE, '');
+  text = text.replace(ZERO_WIDTH_RE, '');
+  text = text.replace(TASK_CHECKBOX_RE, '');
   text = text.replace(LIST_MARKER_RE, '');
+  text = text.replace(ELLIPSIS_RE, '. ');
+  text = text.replace(REPEATED_PUNCT_RE, '$1');
   text = text.replace(EMPHASIS_RE, '');
   text = text.replace(/\b(?:in|at|from|to)\s+(?=(?:and|or|to|with|for|the|a|an)\b|[.,!?;:])/gi, '');
   text = text.replace(/\s+([,.;:!?])/g, '$1');

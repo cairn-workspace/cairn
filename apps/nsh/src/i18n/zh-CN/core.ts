@@ -36,7 +36,7 @@ export const zhCNCore = {
   "addProvider.detectedHeadingMachine": "{name} 已检测到",
   "addProvider.selectAll": "全选",
   "addProvider.deselectAll": "取消全选",
-  "addProvider.detectedFallback": "已检测到本机登录，勾选后直接导入",
+  "addProvider.detectedFallback": "已登录",
   "addProvider.otherVendors": "其他可登录服务商",
   "addProvider.chooseVendor": "选择订阅服务商",
   "addProvider.clickDirectLogin": "点击直接登录",

@@ -1,5 +1,7 @@
 import {
+  buildVoiceModeSystemPromptOverlay,
   extractSpokenSummary,
+  VOICE_MODE_PROMPT,
   voiceSpokenSummaryRequestSchema,
   voiceSynthesisRequestSchema,
 } from '@cairn/shared';
@@ -21,6 +23,15 @@ export type VoiceRouteContext = Pick<AppContext, 'db' | 'team' | 'machineHub' | 
 
 export function createVoiceRoutes(ctx: VoiceRouteContext) {
   return new Hono()
+    .get('/api/teams/:id/voice/prompt', (c) => {
+      const teamId = c.req.param('id');
+      if (teamId !== ctx.team.id) throw new HttpError(404, 'team not found');
+      const preferredLanguage = c.req.query('lang') ?? null;
+      const prompt =
+        buildVoiceModeSystemPromptOverlay({ active: true, preferredLanguage }) ?? VOICE_MODE_PROMPT;
+      c.header('cache-control', 'no-store');
+      return c.json({ prompt, additiveOnly: true });
+    })
     .get('/api/teams/:id/voice/status', (c) => {
       const teamId = c.req.param('id');
       if (teamId !== ctx.team.id) throw new HttpError(404, 'team not found');
