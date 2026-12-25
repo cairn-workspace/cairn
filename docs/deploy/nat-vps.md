@@ -2,7 +2,7 @@
 
 Run Cairn on a budget NAT VPS that shares one IPv4 address across tenants and only exposes high forwarded ports (for example `20000+`), with **no inbound port `80` or `443`**.
 
-For a standard VPS with a dedicated IPv4 and inbound `80`/`443`, see [self-hosted-vps.md](self-hosted-vps.md).
+For a standard VPS with a dedicated IPv4 and inbound `80`/`443`, see [self-hosted-vps.md](self-hosted-vps.md). To keep the Cairn Server on a home Windows or macOS PC and use the NAT VPS only as a transparent relay with zero data stored at rest, see [nat-vps-relay.md](nat-vps-relay.md).
 
 ## Shared IPv4 vs dedicated IPv4
 
