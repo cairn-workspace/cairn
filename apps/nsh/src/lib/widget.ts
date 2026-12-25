@@ -1,3 +1,5 @@
+import { widgetKitFor } from "./widget-kit";
+
 export interface WidgetColors {
   ground: string;
   foreground: string;
@@ -78,6 +80,7 @@ export function widgetDocument(source: string, colors: WidgetColors, dark: boole
   ]
     .map(([name, value]) => `--${name}:${value}`)
     .join(";");
+  const kit = widgetKitFor(source);
   const layout = opened ? "body{max-width:760px;margin:0 auto;padding:28px;overflow:visible}" : "";
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{${vars}}${SHEET}${layout}</style><body>${source}${SLIDERS}</body>`;
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{${vars}}${SHEET}${kit.style}${layout}</style><body>${kit.before}${source}${SLIDERS}</body>`;
 }
