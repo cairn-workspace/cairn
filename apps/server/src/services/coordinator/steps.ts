@@ -102,7 +102,16 @@ export function enqueueChiefStep(
       .from(chiefThread)
       .where(eq(chiefThread.id, threadId))
       .get();
-    const activeRun = existing?.activeRun ?? ({ phase: 'chief' } satisfies ActiveRun);
+    const existingPhase =
+      typeof existing?.activeRun === 'object' &&
+      existing.activeRun !== null &&
+      'phase' in existing.activeRun
+        ? (existing.activeRun as { phase?: unknown }).phase
+        : null;
+    const activeRun =
+      existing?.activeRun != null && existingPhase !== 'holding_updates'
+        ? existing.activeRun
+        : ({ phase: 'chief' } satisfies ActiveRun);
     tx.update(chiefThread)
       .set({ activeRun, updatedAt: nowMs() })
       .where(eq(chiefThread.id, threadId))

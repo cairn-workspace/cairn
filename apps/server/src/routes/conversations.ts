@@ -18,6 +18,7 @@ import {
   chiefTurnStepIdOfMessage,
   chiefTurnTokenUsageByStep,
 } from '../services/coordinator/coordinator-rows.js';
+import { getThreadHoldingUpdates } from '../services/coordinator/holding-updates.js';
 import { getChiefThread } from '../services/coordinator/service.js';
 import { isChiefConversation } from '../services/machines/machines.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../services/machines/paired-devices.js';
@@ -83,6 +84,7 @@ export function createConversationRoutes(ctx: AppContext) {
             activeActivity:
               query.before === undefined ? activeStepActivityOf(ctx, conversationId) : null,
             activeRun: thread.activeRun,
+            holdingUpdates: getThreadHoldingUpdates(ctx.db, conversationId),
             nextCursor: page.hasEarlier ? (page.messages[0]?.id ?? null) : null,
           } satisfies ConversationMessagesResponse);
         }

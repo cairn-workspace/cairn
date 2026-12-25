@@ -10,6 +10,7 @@ import type {
   CairnProject,
   PatchProjectInput,
   DailyUsageResponse,
+  HoldingUpdatesState,
   HostConfig,
   MessageArrival,
   ProjectBranchesResponse,
@@ -21,15 +22,61 @@ export async function fetchMessages(
   host: HostConfig,
   conversationId: string,
   limit = 40,
-): Promise<{ messages: CairnMessage[]; activeRun?: unknown }> {
-  const data = await cairnFetch<{ messages?: CairnMessage[]; activeRun?: unknown }>(
+): Promise<{
+  messages: CairnMessage[];
+  activeRun?: unknown;
+  holdingUpdates?: HoldingUpdatesState | null;
+}> {
+  const data = await cairnFetch<{
+    messages?: CairnMessage[];
+    activeRun?: unknown;
+    holdingUpdates?: HoldingUpdatesState | null;
+  }>(
     host,
     `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
   );
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun,
+    holdingUpdates: data.holdingUpdates ?? null,
   };
+}
+
+export function flushHoldingUpdates(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+): Promise<{ ok: boolean; flushed: boolean }> {
+  return cairnFetch<{ ok: boolean; flushed: boolean }>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/holding-updates/flush`,
+    { method: "POST", body: {} },
+  );
+}
+
+export interface ClientPresenceBody {
+  clientId: string;
+  kind: "desktop" | "web";
+  focused: boolean;
+  activeThreadId: string | null;
+  screenLocked: boolean;
+  systemIdleSec: number;
+  canNotify: boolean;
+  seq: number;
+  lastActivityAt?: number;
+  userActivity?: boolean;
+}
+
+export function postClientPresence(
+  host: HostConfig,
+  teamId: string,
+  body: ClientPresenceBody,
+): Promise<{ ok: boolean; accepted?: boolean }> {
+  return cairnFetch<{ ok: boolean; accepted?: boolean }>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/presence`,
+    { method: "POST", body },
+  );
 }
 
 export function retryFailedTurns(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {

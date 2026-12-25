@@ -34,10 +34,10 @@ import type {
 } from "../../../../packages/shared/src/records/stream";
 import type { PrPanelRow } from "../../../../packages/shared/src/records/thread-pr";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
-import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
+import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/records/chief";
 import type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
-export type { ChiefPendingMessage, MessageArrival };
+export type { ChiefPendingMessage, HoldingUpdatesState, MessageArrival };
 export interface OarQueuedInput {
   clientMessageId: string;
   text: string;
@@ -220,6 +220,7 @@ export interface CairnChiefThread {
   projectId?: string | null;
   title?: string | null;
   activeRun?: unknown;
+  holdingUpdates?: HoldingUpdatesState | null;
   pending?: ChiefPendingMessage[];
 }
 
