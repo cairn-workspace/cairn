@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@aws-lambda-powertools/jmespath": "^2.37.0",
-    "@botiverse/oar": "0.154.0",
+    "@botiverse/oar": "0.159.1",
     "@cairn/shared": "workspace:*",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/server": "2.6.0"

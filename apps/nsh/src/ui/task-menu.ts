@@ -17,7 +17,7 @@ export async function renameTask(todoId: string, title: string): Promise<boolean
     await refreshBootstrapQuiet();
     return true;
   } catch {
-    showToast("任务没有改名，请检查连接后再试");
+    showToast(t("ui.taskMenu.renameFailed"));
     return false;
   }
 }
@@ -37,11 +37,11 @@ export function stepTask(by: 1 | -1) {
 
 async function confirmAndDelete(todo: CairnTodo) {
   const res = await AlertDialog.show({
-    title: "删除任务",
-    description: `确定要永久删除「${todo.title}」吗？此操作无法撤销。`,
+    title: t("ui.taskMenu.deleteTitle"),
+    description: t("ui.taskMenu.deleteDesc", { title: todo.title }),
     actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "delete", label: "删除", role: "destructive" },
+      { id: "cancel", label: t("ui.taskMenu.cancel"), role: "cancel" },
+      { id: "delete", label: t("ui.taskMenu.delete"), role: "destructive" },
     ],
   });
   if (res.action === "delete") await runTodoAction(todo.id, "delete");
@@ -51,7 +51,7 @@ export function copyThreadLink(view: ActiveView) {
   const host = hostConfig();
   if (!host) return;
   void Clipboard.writeText(threadLink(host.url, view));
-  showToast("已复制链接", { tone: "ok" });
+  showToast(t("ui.taskMenu.copiedLink"), { tone: "ok" });
 }
 
 export function openTask(todo: Pick<CairnTodo, "id" | "title" | "projectId">) {
@@ -61,25 +61,25 @@ export function openTask(todo: Pick<CairnTodo, "id" | "title" | "projectId">) {
 export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">) {
   openNativeMenu(
     [
-      { label: "打开任务详情", symbol: "arrow.up.right.square", onSelect: () => openTask(todo) },
-      { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
+      { label: t("ui.taskMenu.openDetails"), symbol: "arrow.up.right.square", onSelect: () => openTask(todo) },
+      { label: t("ui.taskMenu.renameEllipsis"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
       {
         label: isTodoManualUnread(todo.id) ? t("sidebarOptions.markRead") : t("sidebarOptions.markUnread"),
         symbol: isTodoManualUnread(todo.id) ? "envelope.open" : "envelope.badge",
         onSelect: () => toggleTodoManualUnread(todo.id),
       },
       {
-        label: "停止并完成",
+        label: t("ui.taskMenu.stopAndDone"),
         symbol: "checkmark.circle",
         onSelect: () => void runTodoAction(todo.id, "stop-and-done"),
       },
-      { label: "归档任务", symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
+      { label: t("ui.taskMenu.archive"), symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
       { type: "separator" },
-      { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
-      { label: "复制任务标题", symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(todo.title) },
-      { label: "复制任务 ID", symbol: "number", onSelect: () => void Clipboard.writeText(todo.id) },
+      { label: t("ui.taskMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
+      { label: t("ui.taskMenu.copyTitle"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(todo.title) },
+      { label: t("ui.taskMenu.copyId"), symbol: "number", onSelect: () => void Clipboard.writeText(todo.id) },
       { type: "separator" },
-      { label: "删除任务…", symbol: "trash", destructive: true, onSelect: () => void confirmAndDelete(todo) },
+      { label: t("ui.taskMenu.deleteEllipsis"), symbol: "trash", destructive: true, onSelect: () => void confirmAndDelete(todo) },
     ],
     e?.pagePosition,
   );

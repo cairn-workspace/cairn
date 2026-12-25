@@ -52,6 +52,8 @@ export function createRoutes(ctx: AppContext) {
   return app;
 }
 
+export type AppType = ReturnType<typeof createRoutes>;
+
 export function registerRoutes(app: Hono, ctx: AppContext): void {
   app.route('/', createRoutes(ctx));
 }

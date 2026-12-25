@@ -24,6 +24,7 @@ import type {
   RequiredCapabilities,
   RouteUse,
   SecretDelivery,
+  ServiceTier,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -375,6 +376,7 @@ export const routingRule = sqliteTable(
     provider: text('provider').notNull(),
     modelId: text('modelId').notNull(),
     thinkingLevel: text('thinkingLevel'),
+    serviceTier: text('serviceTier').$type<ServiceTier | null>(),
     machineId: text('machineId').references(() => machine.id),
     requiredCapabilities: json<RequiredCapabilities | null>('requiredCapabilities'),
     seededFromAgentId: text('seededFromAgentId'),

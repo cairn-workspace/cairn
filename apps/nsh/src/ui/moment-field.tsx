@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { t } from "../i18n";
 import { clockLabel, momentLabel } from "../lib/automation-cadence";
 import { FieldFrame } from "./fields";
 import { hasNativeControls, NativeDateField } from "./native-controls";
@@ -31,7 +32,7 @@ export function MomentField(props: { testID: string; value: number; withDate?: b
       <If when={props.withDate}>
         <PopUpButton
           testID={`${props.testID}-day`}
-          accessibilityLabel="选择日期"
+          accessibilityLabel={t("ui.moment.pickDate")}
           look="field"
           value={momentLabel(props.value).split(" ")[0]!}
           items={() =>
@@ -48,7 +49,7 @@ export function MomentField(props: { testID: string; value: number; withDate?: b
       </If>
       <PopUpButton
         testID={`${props.testID}-hour`}
-        accessibilityLabel="选择小时"
+        accessibilityLabel={t("ui.moment.pickHour")}
         look="field"
         value={String(at().getHours()).padStart(2, "0")}
         items={() =>
@@ -62,12 +63,12 @@ export function MomentField(props: { testID: string; value: number; withDate?: b
       <Text class="text-[13px] text-muted-foreground">:</Text>
       <PopUpButton
         testID={`${props.testID}-minute`}
-        accessibilityLabel="选择分钟"
+        accessibilityLabel={t("ui.moment.pickMinute")}
         look="field"
         value={String(at().getMinutes()).padStart(2, "0")}
         items={() =>
           MINUTES.map((minute) => ({
-            label: `${String(minute).padStart(2, "0")} 分`,
+            label: t("ui.moment.minuteOption", { min: String(minute).padStart(2, "0") }),
             checked: minute === at().getMinutes(),
             onSelect: () => moved((d) => d.setMinutes(minute)),
           }))

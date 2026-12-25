@@ -1,3 +1,5 @@
+import { isInternalRunner } from '@cairn/shared/machine-display-name';
+
 export interface DispatchOutcomeInput {
   readonly status: string;
   readonly machineName?: string | null;
@@ -24,11 +26,9 @@ export interface InspectStatusInput {
   readonly machineName?: string | null;
 }
 
-const INTERNAL_EPHEMERAL_RUNNER_RE = /^verify-mac-[a-f0-9]+$/i;
-
 export function sanitizeDisplayMachineName(raw?: string | null): string | null {
   const trimmed = raw?.trim() ?? '';
-  if (trimmed === '' || INTERNAL_EPHEMERAL_RUNNER_RE.test(trimmed)) return null;
+  if (trimmed === '' || isInternalRunner({ name: trimmed })) return null;
   const cleaned = trimmed.replace(/\.local$/i, '').trim();
   return cleaned === '' ? null : cleaned;
 }

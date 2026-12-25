@@ -314,8 +314,12 @@ export function listCatalogOarHarnessSources(
           name: normalizeModelDisplayName(m.id, m.name),
           liveness: getModelLiveness(teamId, harness.id, m.id),
           ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
+          ...(m.thinkingDetails !== undefined ? { thinkingDetails: m.thinkingDetails } : {}),
           ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
           ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+          ...(m.serviceTierDetails !== undefined
+            ? { serviceTierDetails: m.serviceTierDetails }
+            : {}),
         };
       });
       out.push({
