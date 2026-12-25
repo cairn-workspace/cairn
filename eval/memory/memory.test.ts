@@ -279,8 +279,9 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       onWarn: (msg) => warnings.push(msg),
       fetchImpl: async (input, init) => {
         const url = String(input);
+        const host = new URL(url).hostname;
         const headers = new Headers(init?.headers);
-        if (url.includes('openrouter.ai')) {
+        if (host === 'openrouter.ai') {
           calledProviders.push('openrouter');
           expect(headers.get('http-referer')).toBe('https://cairne.org');
           expect(headers.get('x-title')).toBe('Cairn Eval');
@@ -288,7 +289,7 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
             status: 429,
           });
         }
-        if (url.includes('generativelanguage.googleapis.com')) {
+        if (host === 'generativelanguage.googleapis.com') {
           calledProviders.push('google');
           return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
             status: 200,
@@ -308,10 +309,11 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       onWarn: () => {},
       fetchImpl: async (input) => {
         const url = String(input);
-        if (url.includes('models.github.ai')) {
+        const host = new URL(url).hostname;
+        if (host === 'models.github.ai') {
           return new Response('OK\n', { status: 200, headers: { 'content-type': 'text/plain' } });
         }
-        if (url.includes('openrouter.ai')) {
+        if (host === 'openrouter.ai') {
           return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
