@@ -22,3 +22,36 @@ const PAGE_FOOT = 20;
 export const footUnderDock = (dock: number): number => Math.max(0, dock - 12);
 export const endOffset = (page: { top: number; dock: number; viewport: number }): number =>
   Math.max(0, page.top + footUnderDock(page.dock) + PAGE_FOOT - page.viewport);
+
+export function shouldFollowLayout(state: {
+  pinned: boolean;
+  held: boolean;
+  settling: boolean;
+  running: boolean;
+  composerResized: boolean;
+  widthResized: boolean;
+  moved: number;
+}): boolean {
+  if (!state.pinned || state.held) return false;
+  return state.settling || state.running || state.composerResized || state.widthResized || state.moved > 0;
+}
+
+export function createEndFollower(
+  scrollToEnd: () => void,
+  canFollow: () => boolean,
+  delayMs = 16,
+): { schedule: () => void; cancel: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    schedule() {
+      scrollToEnd();
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (canFollow()) scrollToEnd();
+      }, delayMs);
+    },
+    cancel() {
+      clearTimeout(timer);
+    },
+  };
+}

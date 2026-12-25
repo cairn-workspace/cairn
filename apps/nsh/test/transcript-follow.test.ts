@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { endInView, endOffset, keepsHold, staysPinned } from "../src/lib/transcript-follow";
+import { createEndFollower, endInView, endOffset, keepsHold, shouldFollowLayout, staysPinned } from "../src/lib/transcript-follow";
 
 test("a hidden transcript says nothing about where its reader is", () => {
   expect(endInView({ offset: 1823, viewport: 820, content: 2643 })).toBe(true);
@@ -29,4 +29,84 @@ test("a page that fits does not move when its rows do, and one that overflows mo
   expect(end(320) - end(420)).toBe(0);
   expect(end(900) - end(1000)).toBe(-100);
   expect(end(560) - end(660)).toBe(-80);
+});
+
+test("a pinned conversation follows content growth after an uncached image loads even after settling ends", () => {
+  expect(
+    shouldFollowLayout({
+      pinned: true,
+      held: false,
+      settling: false,
+      running: false,
+      composerResized: false,
+      widthResized: false,
+      moved: 180,
+    }),
+  ).toBe(true);
+  expect(
+    shouldFollowLayout({
+      pinned: false,
+      held: false,
+      settling: false,
+      running: false,
+      composerResized: false,
+      widthResized: false,
+      moved: 180,
+    }),
+  ).toBe(false);
+  expect(
+    shouldFollowLayout({
+      pinned: true,
+      held: true,
+      settling: true,
+      running: true,
+      composerResized: true,
+      widthResized: true,
+      moved: 180,
+    }),
+  ).toBe(false);
+  expect(
+    shouldFollowLayout({
+      pinned: true,
+      held: false,
+      settling: false,
+      running: false,
+      composerResized: false,
+      widthResized: false,
+      moved: 0,
+    }),
+  ).toBe(false);
+  expect(
+    shouldFollowLayout({
+      pinned: true,
+      held: false,
+      settling: false,
+      running: false,
+      composerResized: true,
+      widthResized: false,
+      moved: -24,
+    }),
+  ).toBe(true);
+});
+
+test("end follower scrolls immediately and once more after layout settles unless cancelled", async () => {
+  let calls = 0;
+  let pinned = true;
+  const follower = createEndFollower(() => {
+    calls += 1;
+  }, () => pinned, 5);
+  follower.schedule();
+  expect(calls).toBe(1);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls).toBe(2);
+  pinned = false;
+  follower.schedule();
+  expect(calls).toBe(3);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls).toBe(3);
+  pinned = true;
+  follower.schedule();
+  follower.cancel();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(calls).toBe(4);
 });
