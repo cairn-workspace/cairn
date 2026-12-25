@@ -207,7 +207,11 @@ export class OarStreamRecordPump {
     this.terminalAbortController.abort(this.terminalError);
     try {
       this.options.onTerminalFailure?.(this.terminalError);
-    } catch {}
+    } catch (handlerError) {
+      console.warn(
+        `[oar-runtime] record-pump: onTerminalFailure handler threw: ${handlerError instanceof Error ? handlerError.message : String(handlerError)}`,
+      );
+    }
     this.notifyIdleWaiters();
   }
 
