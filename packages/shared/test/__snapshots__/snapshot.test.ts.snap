@@ -16298,6 +16298,16 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     ],
   },
   {
+    "method": "GET",
+    "note": "list pre-update snapshots saved under .history/<skillId>/",
+    "path": "/api/teams/{id}/skills/{sid}/versions",
+  },
+  {
+    "method": "POST",
+    "note": "body {versionId?}: restore a saved snapshot (latest by default) after backing up current files",
+    "path": "/api/teams/{id}/skills/{sid}/rollback",
+  },
+  {
     "method": "PUT",
     "note": "body {locked}: a locked skill cannot be changed by any agent or archived; people still edit it",
     "path": "/api/teams/{id}/skills/{sid}/lock",

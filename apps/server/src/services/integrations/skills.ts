@@ -10,9 +10,15 @@ export {
   createLocalSkill,
   type DeleteSkillOpts,
   deleteLocalSkill,
+  listLocalSkillVersions,
+  MAX_SKILL_HISTORY_VERSIONS,
+  type RollbackSkillResult,
+  rollbackLocalSkill,
   rollbackLocalSkillCreate,
   SKILL_ARCHIVE_DIR,
+  SKILL_HISTORY_DIR,
   type SkillAuditActor,
+  type SkillVersionSummary,
   updateLocalSkill,
 } from './skills-crud.js';
 export {

@@ -2,6 +2,7 @@ import { AGENT_SETTINGS_API_OPS } from './ops-agent-settings.js';
 import { CONVERSATION_API_OPS } from './ops-conversations.js';
 import { MEMORY_API_OPS } from './ops-memories.js';
 import { META_AND_WORKSPACE_API_OPS } from './ops-meta.js';
+import { SKILLS_API_OPS } from './ops-skills.js';
 import { TODO_AND_PROJECT_API_OPS } from './ops-todos.js';
 import {
   AGENT_TOOL_GROUP_IDS,
@@ -20,6 +21,7 @@ export const CAIRN_API_OPS: readonly CairnApiOpDef[] = [
   ...TODO_AND_PROJECT_API_OPS,
   ...META_AND_WORKSPACE_API_OPS,
   ...MEMORY_API_OPS,
+  ...SKILLS_API_OPS,
   ...AGENT_SETTINGS_API_OPS,
 ];
 
