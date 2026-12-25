@@ -1076,14 +1076,14 @@ test("the model picker lists only usable providers, puts recently used models on
   });
   await app.waitFor("composer-plus-btn");
   const rowGap = () => app.layout("composer-input")!.y - app.layout("composer-plus-btn")!.y;
-  const twoRows = rowGap();
-  expect(twoRows).toBeLessThan(-20);
+  const oneRow = rowGap();
+  expect(Math.abs(oneRow)).toBeLessThan(12);
   await app.type("composer-input", "第一行");
   await app.keyboard.press("shift+enter");
   await app.type("composer-input", "第二行");
   await app.waitUntil(() => rowGap() < -20);
   await app.clear("composer-input");
-  await app.waitUntil(() => rowGap() === twoRows);
+  await app.waitUntil(() => rowGap() === oneRow);
 
   await app.press("composer-plus-btn");
   await app.waitFor("composer-plus-popover");
