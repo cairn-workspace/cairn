@@ -106,8 +106,8 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "reply-ui", title: "回答里的组件与图表", enter: [{ press: "project-open-p1" }], shows: "reply-card",
-    use: "An answer can hold cards, sliders, tabs, tables, charts, diagrams and pages; moving a slider updates everything that uses its value.",
-    code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/ui/reply-markdown-styles.ts", "src/lib/reply-ui/parse.ts"],
+    use: "An answer can hold cards, sliders, tabs, tables, charts, diagrams, pages and `widget` fences (an HTML fragment drawn without a frame); moving a slider updates everything that uses its value.",
+    code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/ui/reply-markdown-styles.ts", "src/lib/reply-ui/parse.ts", "src/lib/widget.ts"],
   },
   {
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",

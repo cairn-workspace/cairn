@@ -83,3 +83,13 @@ test("every action of the open conversation in the palette does what it says", a
   await run("查看用量");
   await app.waitFor("usage-refresh");
 });
+
+test("a widget is drawn inside the reply, copies its HTML and opens on the right", async () => {
+  const app = await start([said("m1", "```widget 一天的行程\n<p>09:00</p>\n```")]);
+  await app.waitFor("widget-block");
+  expect(app.texts().join(" ")).not.toContain("<p>");
+  await app.press("widget-copy");
+  await app.waitUntil(() => app.clipboard() === "<p>09:00</p>");
+  await app.press("widget-open");
+  await app.waitFor("sandbox-webview");
+});

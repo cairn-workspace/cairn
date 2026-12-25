@@ -151,6 +151,7 @@ export const zhCNConversation = {
 
   "liveBlocks.openLinkFailed": "无法打开链接",
   "liveBlocks.copySource": "复制图表源码",
+  "liveBlocks.copyWidget": "复制 HTML",
   "liveBlocks.copied": "已复制",
   "liveBlocks.openRight": "在右侧打开",
   "liveBlocks.diagramTitle": "图表",

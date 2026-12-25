@@ -362,6 +362,7 @@ export {
   mediaViewer,
   openAttachment,
   openDiagram,
+  openWidget,
   loadComputers,
   connectComputer,
   disconnectComputer,
