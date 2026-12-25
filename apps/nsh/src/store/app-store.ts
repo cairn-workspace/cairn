@@ -367,6 +367,17 @@ export {
   openMobileLiveTab,
 } from "./app-store/panels";
 export {
+  btwCardFor,
+  dismissBtwCard,
+  askBtwForConversation,
+  askBtwForTaskThread,
+  taskRecapOf,
+  isTaskRecapDismissed,
+  dismissTaskRecap,
+  loadTaskThreadRecap,
+  type BtwCardEntry,
+} from "./app-store/btw-and-recap";
+export {
   taskThreads,
   taskThreadOf,
   ensureTaskThreadLoaded,

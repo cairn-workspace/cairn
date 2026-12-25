@@ -11,12 +11,11 @@ import {
   View,
 } from "nsh";
 import { Button } from "nsh/base";
-import { HelperTrace } from "./ConversationMenus";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
-import type { CairnTodo, MessageArrival } from "../api/types";
+import type { MessageArrival } from "../api/types";
+import { parseBtwCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
-import { deviceName, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
-import { findOfflineWorkerMachine } from "../lib/machine-handoff";
+import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { newestLivePage } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
@@ -31,15 +30,12 @@ import {
 } from "../lib/work-trace";
 import {
   activeTodos,
+  askBtwForTaskThread,
   bootstrapData,
   traceLocale,
-  closeTaskThreadHelper,
   hostConfig,
   loadEarlierTaskThreadRecords,
-  loadTaskThreadHandoffTargets,
   reloadTaskThread,
-  resetTaskThreadHandoffState,
-  runTaskThreadMachineHandoff,
   sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
@@ -48,7 +44,6 @@ import {
   taskThreadOf,
 } from "../store/app-store";
 import { createComposerEditor, ComposerEditor } from "../ui/composer-editor";
-import { DividerAction, EventDivider } from "../ui/event-divider";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { SkeletonMessages } from "../ui/loading";
@@ -58,101 +53,21 @@ import { EmptyState } from "../ui/search-field";
 import { FILL } from "../ui/surface-tokens";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
+import { BtwAnswerCard } from "./BtwAnswerCard";
 import { mentionIcon } from "./ComposerSuggestions";
 import { modelPickerOpen, SendButton } from "./ConversationComposer";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
+import {
+  TaskThreadHandoffBanner,
+  TaskThreadHelperTrace,
+  ThreadRecapBanner,
+} from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
 import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
-
-function TaskThreadHelperTrace(props: { todoId: string }) {
-  return (
-    <HelperTrace
-      view={() => taskThreadOf(props.todoId).helperView}
-      onClose={() => closeTaskThreadHelper(props.todoId)}
-    />
-  );
-}
-
-function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo | undefined }) {
-  const thread = () => taskThreadOf(props.todoId);
-  const helperOpen = computed(() => Boolean(taskThreadOf(props.todoId).helperView));
-  const offlineMachine = () => findOfflineWorkerMachine(props.todo() ?? null, bootstrapData()?.machines ?? []);
-  let lastKey = "";
-
-  effect(() => {
-    const todo = props.todo();
-    const sessionId = !helperOpen() ? (todo?.oarSessionId ?? null) : null;
-    const offline = offlineMachine();
-    const key = `${sessionId ?? ""}|${offline?.id ?? ""}`;
-    if (key === lastKey) return;
-    lastKey = key;
-    untracked(() => {
-      if (sessionId && offline) {
-        void loadTaskThreadHandoffTargets(props.todoId, sessionId, offline.id);
-      } else {
-        resetTaskThreadHandoffState(props.todoId);
-      }
-    });
-  });
-
-  return (
-    <If when={offlineMachine()}>
-      {(machine) => (
-        <View testID="machine-handoff-banner" class="w-full gap-1">
-          <EventDivider testID="machine-handoff-divider">
-            <Text
-              testID="machine-handoff-title"
-              class="shrink text-[13px] text-muted-foreground"
-              style={{ numberOfLines: 1 }}
-            >
-              {tr("taskThread.offlineTitle", { name: deviceName(machine()) })}
-            </Text>
-            <If when={thread().handoffTargets.length > 0}>
-              <View testID="machine-handoff-targets" class="flex-row flex-wrap items-center gap-0.5">
-                <Each of={thread().handoffTargets} key={(target) => target.machineId}>
-                  {(target) => (
-                    <DividerAction
-                      testID={`machine-handoff-target-${target().machineId}`}
-                      label={
-                        thread().handoffBusyMachineId === target().machineId
-                          ? tr("taskThread.switchingTo", { name: target().name })
-                          : tr("taskThread.switchTo", { name: target().name })
-                      }
-                      disabled={thread().handoffBusyMachineId !== null}
-                      onPress={() => {
-                        const sid = props.todo()?.oarSessionId;
-                        if (sid) void runTaskThreadMachineHandoff(props.todoId, sid, target());
-                      }}
-                    />
-                  )}
-                </Each>
-              </View>
-            </If>
-          </EventDivider>
-          <If when={thread().handoffTargets.length === 0}>
-            <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
-              {thread().handoffTargetsLoading
-                ? tr("taskThread.searchingTargets")
-                : tr("taskThread.noTargets")}
-            </Text>
-          </If>
-          <If when={thread().handoffError || thread().handoffTargetsError}>
-            <Text
-              testID="machine-handoff-error"
-              class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-status-error"
-            >
-              {thread().handoffError || thread().handoffTargetsError}
-            </Text>
-          </If>
-        </View>
-      )}
-    </If>
-  );
-}
 
 export function TaskThreadTab(props: { todoId: string }) {
   const todo = () => activeTodos().find((t) => t.id === props.todoId);
@@ -240,6 +155,19 @@ export function TaskThreadTab(props: { todoId: string }) {
   const sendDraft = async (mode?: MessageArrival) => {
     const words = untracked(composer.text);
     if (!words.trim() || untracked(thread).sending) return;
+    const btw = parseBtwCommand(words);
+    if (btw.isBtw) {
+      sendingWords = words;
+      composer.setText("");
+      const ok = await askBtwForTaskThread(props.todoId, btw.question);
+      sendingWords = null;
+      if (ok && !untracked(composer.text)) void draftManager.clear(scope);
+      else if (!ok && !untracked(composer.text)) {
+        composer.setText(words);
+        draftManager.edit(scope, words);
+      }
+      return;
+    }
     const arrival: MessageArrival | undefined = running() ? (mode ?? "interrupt") : undefined;
     pinned = true;
     held = false;
@@ -340,6 +268,15 @@ export function TaskThreadTab(props: { todoId: string }) {
             >
               <If when={helper()}>
                 <TaskThreadHelperTrace todoId={props.todoId} />
+              </If>
+
+              <If when={!helper()}>
+                <ThreadRecapBanner
+                  todoId={props.todoId}
+                  running={running}
+                  phase={() => t().phase}
+                  sessionStatus={() => thread().session?.status ?? null}
+                />
               </If>
 
               <If when={!helper() && isOar()}>
@@ -467,6 +404,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
                 class="px-3 pb-3 pt-1"
               >
+                <BtwAnswerCard scope={() => scope} />
                 <FloatingSurface
                   preset="composer"
                   testID="task-thread-composer-bar"

@@ -8,6 +8,7 @@ import type { FetchLike } from './lib/github.js';
 import type { OwnerChannel } from './lib/owner-channel.js';
 import type { TailscaleBinaryProbe } from './lib/remote-routes.js';
 import type { KeySecretBox } from './lib/secret-box.js';
+import type { BtwIsolatedAnswerFn } from './services/btw/btw-side-question.js';
 import type { CompactionSummarize } from './services/conversations/compaction-summary.js';
 import type { PageThumbnails } from './services/conversations/page-thumbnails.js';
 import type { PreviewTokenBook } from './services/conversations/preview-tokens.js';
@@ -105,6 +106,7 @@ export interface AppContext {
   /** Test/harness override for the handoff compaction summarizer; production resolves the Coordinator compaction model. */
   oarHandoffSummarize?: OarHandoffSummarize;
   compactionSummarize?: CompactionSummarize;
+  btwIsolatedAnswer?: BtwIsolatedAnswerFn;
   skillImportFetch?: SkillImportFetch;
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;
