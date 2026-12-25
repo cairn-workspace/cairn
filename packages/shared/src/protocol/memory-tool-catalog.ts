@@ -60,7 +60,7 @@ const COORDINATOR_MEMORY_WRITE_DESCRIPTION = [
 export const MEMORY_TOOL_CATALOG = Object.freeze({
   memorySearch: Object.freeze({
     name: TOOL_NAMES.memorySearch,
-    description: `Search, list, inspect versions of, or page-read team/project Markdown memory. With action "read", pass a path to get a bounded page of content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page's version: if the file changes between pages the read is refused, so start the read again. Use that version as ${TOOL_NAMES.memoryWrite} baseVersion.`,
+    description: `Search, list, inspect versions of, or page-read team/project Markdown memory. For multi-hop questions, follow entity or dependency links with a follow-up search; if a query misses, retry with concise English and Chinese keywords; when hits conflict, prefer non-superseded entries with the latest updatedDate. With action "read", pass a path to get a bounded page of content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page's version: if the file changes between pages the read is refused, so start the read again. Use that version as ${TOOL_NAMES.memoryWrite} baseVersion.`,
     inputSchema: MEMORY_SEARCH_INPUT_SCHEMA,
     replaySafe: true as const,
   }) satisfies MemoryToolCatalogEntry,

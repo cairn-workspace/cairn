@@ -309,6 +309,8 @@ export function executeMemorySearchTool(
         projectId: hit.projectId,
         scope: hit.scope,
         updatedAt: hit.updatedAt,
+        updatedDate: hit.updatedAt > 0 ? new Date(hit.updatedAt).toISOString().slice(0, 10) : null,
+        superseded: hit.superseded === true,
         size: hit.size,
         rank: hit.rank,
         score: hit.score,
@@ -321,6 +323,17 @@ export function executeMemorySearchTool(
       results,
       nextCursor: offset + results.length < total ? encodeCursor(offset + results.length) : null,
       total,
+      ...(results.length === 0
+        ? {
+            hint: 'No matches found. Retry with shorter keywords, synonyms, or alternate-language terms (English/Chinese), or break multi-hop questions into separate entity queries.',
+          }
+        : {}),
+      ...(results.length > 1 || results.some((r) => r.superseded)
+        ? {
+            guidance:
+              'Multiple hits returned. Prefer non-superseded entries with the latest updatedDate when facts conflict; if a result references another entity or dependency, run a follow-up search for that entity.',
+          }
+        : {}),
     };
   }
   if (input.action === 'list') {

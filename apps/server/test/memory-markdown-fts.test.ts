@@ -265,9 +265,8 @@ describe('markdown memory FTS', () => {
     for (const query of hostileQueries) {
       expect(() => executeMemorySearchTool(f.tools, { action: 'search', query })).not.toThrow();
     }
-    expect(memoryFtsMatchQuery('OR AND NOT NEAR * - " : ^ ()')).toBe(
-      '"or" OR "and" OR "not" OR "near"',
-    );
+    expect(memoryFtsMatchQuery('OR AND NOT NEAR * - " : ^ ()')).toBe('"near"');
+    expect(memoryFtsMatchQuery('OR AND NOT')).toBe('"or" OR "and" OR "not"');
     const hit = executeMemorySearchTool(f.tools, {
       action: 'search',
       query: 'title:secret OR (release* AND -checklist) NEAR/3 "foo" ^start',

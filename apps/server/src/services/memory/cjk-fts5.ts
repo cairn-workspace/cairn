@@ -1,7 +1,17 @@
-import { buildBigramMatchQuery, buildTrigramMatchQuery, tokenizeCjkBigrams } from '@cairn/shared';
+import {
+  buildBigramMatchQuery,
+  buildTrigramMatchQuery,
+  extractSearchQueryTokens,
+  tokenizeCjkBigrams,
+} from '@cairn/shared';
 import type BetterSqlite3 from 'better-sqlite3';
 
-export { buildBigramMatchQuery, buildTrigramMatchQuery, tokenizeCjkBigrams };
+export {
+  buildBigramMatchQuery,
+  buildTrigramMatchQuery,
+  extractSearchQueryTokens,
+  tokenizeCjkBigrams,
+};
 
 export interface CjkDualFtsTables {
   docmap: string;
