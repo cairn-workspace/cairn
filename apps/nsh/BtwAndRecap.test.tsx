@@ -171,13 +171,19 @@ test("TaskThreadTab renders subtle bottom Recap, unified + composer with zero bo
   await app.press("started-task-t-sleep");
   await app.waitFor("task-thread-tab-t-sleep");
   await app.waitFor("task-recap-banner-t-sleep");
+  await app.waitFor("task-recap-badge");
   await app.waitFor("task-recap-summary");
   await app.waitFor("task-thread-composer-bar");
   await app.waitFor("task-thread-menu-btn");
 
-  const texts = app.texts().join(" ");
+  const allTexts = app.texts();
+  const texts = allTexts.join(" ");
   expect(texts).toContain("Fixed returnTo preservation in routes/auth.ts");
-  expect(texts.includes("Recap · Sleeping") || texts.includes("前情提要 · 已休眠")).toBe(true);
+  expect(allTexts.includes("Recap") || allTexts.includes("前情提要")).toBe(true);
+  expect(texts).not.toContain("Sleeping");
+  expect(texts).not.toContain("Evicted");
+  expect(texts).not.toContain("已休眠");
+  expect(app.shows("task-recap-dismiss")).toBe(false);
   expect(texts).not.toContain("claude-sonnet-4-6");
   expect(app.shows("task-account-trigger")).toBe(false);
 
@@ -189,9 +195,6 @@ test("TaskThreadTab renders subtle bottom Recap, unified + composer with zero bo
 
   await new Promise((r) => setTimeout(r, 350));
   await maybeShoot(app, "after-recap-and-unified-composer");
-
-  await app.press("task-recap-dismiss");
-  await app.waitUntil(() => !app.shows("task-recap-banner-t-sleep"));
 
   await app.press("started-task-t-active");
   await app.waitFor("task-thread-tab-t-active");
@@ -254,6 +257,12 @@ test("/side-chat in ConversationPane opens RightPanel side-chat tab, supports mu
   await app.waitFor("right-pill-side-chat");
   await app.waitFor("side-chat-composer-bar");
   await app.waitUntil(() => app.texts().join(" ").includes("apps/server/src/routes/auth.ts"));
+  const sideTexts = app.texts();
+  expect(sideTexts.includes("Read-only · Cached") || sideTexts.includes("只读 · 复用缓存")).toBe(true);
+  expect(
+    app.shows("id:right-pill-side-chat >> text:Side Chat") ||
+      app.shows("id:right-pill-side-chat >> text:侧边对话"),
+  ).toBe(true);
   expect(app.shows("btw-answer-card")).toBe(false);
   expect(btwRequests).toHaveLength(1);
   expect(normalMessages).toHaveLength(0);
@@ -316,6 +325,10 @@ test("/btw inside TaskThreadTab opens RightPanel side-chat tab scoped to that ta
   await app.waitFor("side-chat-tab");
   await app.waitFor("right-pill-side-chat");
   await app.waitUntil(() => app.texts().join(" ").includes("auth.test.ts"));
+  const isolatedTexts = app.texts();
+  expect(
+    isolatedTexts.includes("Read-only · Isolated") || isolatedTexts.includes("只读 · 隔离"),
+  ).toBe(true);
   expect(app.shows("btw-answer-card")).toBe(false);
   expect(btwCalls).toHaveLength(1);
   expect(oarInputs).toHaveLength(0);

@@ -1,5 +1,4 @@
 import { computed, effect, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
 import { t as tr } from "../i18n";
 import { deviceName } from "../lib/format";
@@ -7,9 +6,7 @@ import { findOfflineWorkerMachine } from "../lib/machine-handoff";
 import {
   bootstrapData,
   closeTaskThreadHelper,
-  dismissTaskRecap,
   hostConfig,
-  isTaskRecapDismissed,
   loadTaskThreadHandoffTargets,
   loadTaskThreadRecap,
   resetTaskThreadHandoffState,
@@ -18,8 +15,6 @@ import {
   taskThreadOf,
 } from "../store/app-store";
 import { DividerAction, EventDivider } from "../ui/event-divider";
-import { Icon } from "../ui/icons";
-import { FILL } from "../ui/surface-tokens";
 import { HelperTrace } from "./ConversationMenus";
 
 export function ThreadRecapBanner(props: {
@@ -46,48 +41,32 @@ export function ThreadRecapBanner(props: {
   const shown = () => {
     if (props.running()) return null;
     const item = recap();
-    if (!item || !item.sleeping || isTaskRecapDismissed(props.todoId)) return null;
+    if (!item || !item.sleeping) return null;
     return item;
   };
 
   return (
     <If when={shown()}>
-      {(item) => {
-        const badgeText = () =>
-          item().sessionStatus === "disposed"
-            ? tr("taskRecap.evictedBadge")
-            : tr("taskRecap.sleepingBadge");
-        return (
-          <View
-            testID={`task-recap-banner-${props.todoId}`}
-            class="w-full max-w-[540px] gap-1 pt-1"
+      {(item) => (
+        <View
+          testID={`task-recap-banner-${props.todoId}`}
+          class="w-full max-w-[540px] gap-1 pt-1"
+        >
+          <Text
+            testID="task-recap-badge"
+            class="text-[11.5px] font-medium text-muted-foreground/75"
+            style={{ numberOfLines: 1 }}
           >
-            <View class="flex-row items-center gap-1">
-              <Text
-                testID="task-recap-badge"
-                class="text-[11.5px] font-medium text-muted-foreground/75"
-                style={{ numberOfLines: 1 }}
-              >
-                {`${tr("taskRecap.title")} · ${badgeText()}`}
-              </Text>
-              <Button
-                testID="task-recap-dismiss"
-                accessibilityLabel={tr("taskRecap.dismissLabel")}
-                onPress={() => dismissTaskRecap(props.todoId)}
-                class={`h-5 w-5 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-              >
-                <Icon name="close" size={12} tone="muted" />
-              </Button>
-            </View>
-            <Text
-              testID="task-recap-summary"
-              class="text-[12.5px] leading-[18.5px] text-muted-foreground/85"
-            >
-              {item().summary}
-            </Text>
-          </View>
-        );
-      }}
+            {tr("taskRecap.title")}
+          </Text>
+          <Text
+            testID="task-recap-summary"
+            class="text-[12.5px] leading-[18.5px] text-muted-foreground/85"
+          >
+            {item().summary}
+          </Text>
+        </View>
+      )}
     </If>
   );
 }

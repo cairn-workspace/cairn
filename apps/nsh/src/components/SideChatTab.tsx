@@ -19,7 +19,6 @@ import { CopyButton } from "../ui/copy-button";
 import { Icon } from "../ui/icons";
 import { LoadingLine } from "../ui/loading";
 import { EmptyState } from "../ui/search-field";
-import { FILL } from "../ui/surface-tokens";
 import { TopBarScroll } from "../ui/top-bar";
 import { AssistantReply } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
@@ -85,8 +84,8 @@ export function SideChatTab(props: { scope?: string }) {
 
   const modeCaption = () => {
     const mode = entry()?.mode;
-    if (mode === "native") return `${t("btw.readOnlyBadge")} · ${t("btw.modeNative")}`;
-    if (mode === "isolated_read_only") return `${t("btw.readOnlyBadge")} · ${t("btw.modeIsolated")}`;
+    if (mode === "native") return t("btw.modeNative");
+    if (mode === "isolated_read_only") return t("btw.modeIsolated");
     return t("btw.readOnlyBadge");
   };
 
@@ -110,10 +109,10 @@ export function SideChatTab(props: { scope?: string }) {
         contentClass="grow px-4 pb-4 gap-4"
         contentStyle={{ paddingTop: 8 }}
       >
-        <View class="flex-row items-center justify-between gap-2">
+        <View class="min-h-6 flex-row items-center justify-between gap-2">
           <Text
             testID="side-chat-mode-badge"
-            class="min-w-0 flex-1 text-[11.5px] text-muted-foreground/80"
+            class="min-w-0 flex-1 text-[11.5px] text-muted-foreground/75"
             style={{ numberOfLines: 1 }}
           >
             {modeCaption()}
@@ -132,9 +131,9 @@ export function SideChatTab(props: { scope?: string }) {
                 testID="side-chat-clear-btn"
                 accessibilityLabel={t("btw.clearLabel")}
                 onPress={() => clearSideChat(scope())}
-                class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+                class="h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
               >
-                <Icon name="eraser" size={12} tone="muted" />
+                <Icon name="eraser" size={16} tone="muted" />
               </Button>
             </View>
           </If>

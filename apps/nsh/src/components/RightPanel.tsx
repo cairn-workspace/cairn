@@ -826,7 +826,9 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
         accessibilityLabel={tabTitle()}
         onPress={() => activateRightTab(props.tab.id)}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-5 ${dimmedBehind()}`}
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
+          props.iconOnly ? "px-0" : "gap-1 px-2.5 group-hover:pl-6"
+        } ${dimmedBehind()}`}
       >
         <If when={hasEngineMark(taskRuntime())}>
           <EngineMark runtime={taskRuntime()} size={14} />
