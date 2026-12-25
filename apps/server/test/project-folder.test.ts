@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { project, session, team } from '../src/db/schema.js';
+import { machine, project, session, team } from '../src/db/schema.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { buildOarWorkerEvent } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
@@ -24,6 +24,23 @@ function runner(s: TestServer, name: string): string {
   const id = insertMachine(s, { name });
   disposables.push(s.machineHub.subscribeMachine(s.team.id, id, () => {}));
   return id;
+}
+
+function ran(s: TestServer, id: string, machineId: string, projectId: string | null) {
+  return {
+    id,
+    teamId: s.team.id,
+    kind: 'worker' as const,
+    runtime: 'opencode' as const,
+    machineId,
+    projectId,
+    status: 'active' as const,
+    runEpoch: 1,
+    nextGlobalSeq: 1,
+    epochCursors: {},
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
 }
 
 async function eventOf(s: TestServer, earlier?: { prompt: string }) {
@@ -70,6 +87,60 @@ describe('the folder of a project without a repository', () => {
     expect(first.projectFolder).toBeUndefined();
   });
 
+  test('with that computer offline the task waits for an answer, and starts elsewhere only when told to', async () => {
+    const s = start();
+    const other = runner(s, 'other');
+    const holder = insertMachine(s, { name: 'studio' });
+    s.db.update(machine).set({ online: false }).where(eq(machine.id, holder)).run();
+    s.db
+      .insert(session)
+      .values(ran(s, 'in-the-project', holder, PROJECT))
+      .run();
+    const post = (extra: { machineId?: string }) =>
+      s.app.request('/api/oar/worker-sessions', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          prompt: 'Go on',
+          projectId: PROJECT,
+          clientMessageId: `go-on-${extra.machineId ?? 'any'}`,
+          ...extra,
+        }),
+      });
+    const refused = await post({});
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      reason: 'project-on-other-machine',
+      machineId: holder,
+      error: expect.stringMatching(/studio.*ask_user/s),
+    });
+    const moved = await post({ machineId: other });
+    expect(moved.status).toBe(200);
+    expect(((await moved.json()) as { machineId: string }).machineId).toBe(other);
+  });
+
+  test('a computer that was removed no longer holds the project back', async () => {
+    const s = start();
+    const other = runner(s, 'other');
+    const gone = insertMachine(s, { name: 'gone' });
+    s.db
+      .update(machine)
+      .set({ online: false, retiredAt: Date.now() })
+      .where(eq(machine.id, gone))
+      .run();
+    s.db
+      .insert(session)
+      .values(ran(s, 'in-the-project', gone, PROJECT))
+      .run();
+    const res = await s.app.request('/api/oar/worker-sessions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Go on', projectId: PROJECT, clientMessageId: 'go-on' }),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { machineId: string }).machineId).toBe(other);
+  });
+
   test('the next task goes to the computer that holds the files, however busy it is', async () => {
     const s = start();
     const idle = runner(s, 'idle');
@@ -78,20 +149,7 @@ describe('the folder of a project without a repository', () => {
     const insert = (id: string, projectId: string | null) =>
       s.db
         .insert(session)
-        .values({
-          id,
-          teamId: s.team.id,
-          kind: 'worker',
-          runtime: 'opencode',
-          machineId: holder,
-          projectId,
-          status: 'active',
-          runEpoch: 1,
-          nextGlobalSeq: 1,
-          epochCursors: {},
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        })
+        .values(ran(s, id, holder, projectId))
         .run();
     insert('in-the-project', PROJECT);
     for (const id of ['other-1', 'other-2', 'other-3']) insert(id, null);
