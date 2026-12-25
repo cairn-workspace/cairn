@@ -6,6 +6,7 @@ import {
   redactSecrets,
   type StreamRecordInput,
 } from '@cairn/shared';
+import { runBestEffort, runBestEffortSync } from './adapter-cleanup.js';
 import {
   CAIRN_WORKER_DELIVERY_INSTRUCTIONS,
   createOarRuntimeClientFor,
@@ -728,9 +729,7 @@ export async function runOarWorkerSession(
       }
       if (currentSession !== openedSession) {
         // A cold-open that does not carry the persisted id is a throwaway bootstrap session.
-        try {
-          await openedSession.dispose();
-        } catch {}
+        await runBestEffort('dispose bootstrap session', () => openedSession?.dispose());
       }
     }
 
@@ -1152,9 +1151,9 @@ export async function runOarWorkerSession(
     };
     const terminalStatus = failureOverride !== undefined ? 'failed' : terminal.status;
     const terminalError = failureOverride ?? terminal.error;
-    try {
+    runBestEffortSync('finalize voyage recorder', () => {
       voyageRecorder?.end(terminalError ?? terminalStatus);
-    } catch {}
+    });
     // Warm-ended sessions already emitted their turn's terminal records before reporting
     // `completed`; emitting again here would duplicate them on keepalive expiry or stop.
     if (!(warmEnded && failureOverride === undefined)) {
@@ -1189,9 +1188,7 @@ export async function runOarWorkerSession(
     await Promise.allSettled(
       hostToolsCleanups.map((cleanup) => Promise.resolve().then(() => cleanup())),
     );
-    try {
-      await hostToolsBridge?.close();
-    } catch {}
+    await runBestEffort('close host tools bridge', () => hostToolsBridge?.close());
     await Promise.allSettled(
       stdioMcpServers.map((server) => Promise.resolve().then(() => server.close())),
     );

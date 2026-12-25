@@ -192,7 +192,13 @@ function readQrPng(filePath: string): string | null {
   } finally {
     try {
       unlinkSync(filePath);
-    } catch {}
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(
+          `[doubao-runtime] failed to remove temporary QR file: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
 }
 

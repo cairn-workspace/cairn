@@ -134,7 +134,11 @@ export function resolveCodebuddyBillingBaseUrl(account: CodebuddyInitializeAccou
     try {
       const parsed = new URL(endpoint);
       if (parsed.protocol === 'https:') return parsed.origin;
-    } catch {}
+    } catch (error) {
+      console.warn(
+        `[codebuddy-usage] ignoring invalid account endpoint URL: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   const domain = asNonEmptyString(account.domain)?.toLowerCase();
   if (
@@ -562,7 +566,11 @@ export async function readCodebuddyAccountUsage(
             subscriptionCode,
           );
         }
-      } catch {}
+      } catch (error) {
+        console.warn(
+          `[codebuddy-usage] failed to fetch paid package cycle bounds: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     return parseCodebuddyResourceSummary(summaryData, {
