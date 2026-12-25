@@ -1416,7 +1416,7 @@ export function SettingsWindow() {
                     style={{ borderCurve: "continuous" }}
                     class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 hover:bg-foreground/[0.045]"
                   >
-                    <FoldChevron open={showAdvancedItems()} size={14} />
+                    <FoldChevron open={showAdvancedItems()} size={12} />
                     <Text class="text-[11px] font-medium text-muted-foreground">
                       {t("settings.group.advanced")}
                     </Text>
