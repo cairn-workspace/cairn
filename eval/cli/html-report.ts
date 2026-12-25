@@ -358,6 +358,21 @@ function renderComparisonSection(
   </section>`;
 }
 
+export function suiteDisplayLabel(suite: string): string {
+  switch (suite) {
+    case 'behavior':
+      return '总管调度 (Coordinator / behavior)';
+    case 'smoke':
+      return '总管调度烟测 (Coordinator / smoke)';
+    case 'memory':
+      return '记忆系统 (Memory)';
+    case 'worker-tools':
+      return 'Worker 工具执行 (Worker Tools)';
+    default:
+      return suite;
+  }
+}
+
 export function renderHtmlReport(opts: {
   title?: string;
   runs: EvalRunReport[];
@@ -367,17 +382,19 @@ export function renderHtmlReport(opts: {
   const runs = opts.runs;
   const agg = aggregateRuns(runs);
   const shas = [...new Set(runs.map((r) => r.gitSha.slice(0, 9)))].join(', ') || '-';
-  const suitesLabel = [...new Set(runs.map((r) => r.suite))].join(' · ') || 'eval';
+  const suitesLabel =
+    [...new Set(runs.map((r) => suiteDisplayLabel(r.suite)))].join(' · ') || 'eval';
   const models =
     [...new Set(runs.map((r) => r.model).filter(Boolean))].join(', ') || 'deterministic';
   const generatedAt = new Date().toISOString();
 
   const suiteRows = runs
     .flatMap((r) => {
-      const rows = [renderSplitRow(r.suite, r.mode, r.counts, false)];
+      const label = suiteDisplayLabel(r.suite);
+      const rows = [renderSplitRow(label, r.mode, r.counts, false)];
       if (r.splits) {
         for (const [sp, spSum] of Object.entries(r.splits)) {
-          rows.push(renderSplitRow(`↳ ${r.suite} [${sp}]`, 'split', spSum, true));
+          rows.push(renderSplitRow(`↳ ${label} [${sp}]`, 'split', spSum, true));
         }
       }
       return rows;
@@ -386,8 +403,9 @@ export function renderHtmlReport(opts: {
 
   const catMap = new Map<string, { pass: number; fail: number; infra: number; total: number }>();
   for (const r of runs) {
+    const label = suiteDisplayLabel(r.suite);
     for (const c of r.cases) {
-      const key = `${r.suite} / ${c.category || 'general'}`;
+      const key = `${label} / ${c.category || 'general'}`;
       const cur = catMap.get(key) ?? { pass: 0, fail: 0, infra: 0, total: 0 };
       cur.total += 1;
       if (c.verdict === 'PASS') cur.pass += 1;
@@ -422,10 +440,11 @@ export function renderHtmlReport(opts: {
       const reasonsFlat = c.reasons.length > 0 ? c.reasons.join(' | ') : '';
       const tokens = c.tokens !== undefined ? String(c.tokens) : '—';
       const wall = c.wallMs !== undefined ? `${c.wallMs}ms` : '—';
+      const suiteLabel = suiteDisplayLabel(suite);
       const searchText =
-        `${suite} ${c.id} ${c.split ?? ''} ${c.category ?? ''} ${reasonsFlat}`.toLowerCase();
+        `${suite} ${suiteLabel} ${c.id} ${c.split ?? ''} ${c.category ?? ''} ${reasonsFlat}`.toLowerCase();
       return `<tr data-verdict="${escapeHtml(c.verdict)}" data-text="${escapeHtml(searchText)}">
-        <td>${escapeHtml(suite)}</td>
+        <td>${escapeHtml(suiteLabel)}</td>
         <td><code class="case-id">${escapeHtml(c.id)}</code></td>
         <td>${escapeHtml(c.split ?? '—')}</td>
         <td>${escapeHtml(c.category ?? '—')}</td>

@@ -12,8 +12,7 @@ export const EVAL_ROOT = resolve(CLI_DIR, '..');
 export const REPO_ROOT = resolve(EVAL_ROOT, '..');
 export const DEFAULT_MODEL = 'opencode/deepseek-v4.1-flash-free';
 export const DEFAULT_BASELINES_DIR =
-  process.env.CAIRN_EVAL_BASELINES_DIR ||
-  join(homedir(), '.local', 'state', 'cairn', 'eval-baselines');
+  process.env.CAIRN_EVAL_BASELINES_DIR || join(EVAL_ROOT, 'baselines');
 const DEFAULT_BAD_CASES_FILE =
   process.env.CAIRN_EVAL_BAD_CASES_FILE ||
   join(homedir(), '.local', 'state', 'cairn', 'bad-case-candidates.json');
@@ -526,21 +525,45 @@ export function normalizeSuiteResults(
     model?: string;
     results?: Array<{
       caseId: string;
+      split?: string;
       dimension?: string;
       quadrant?: string;
       passed: boolean;
+      verdict?: EvalVerdict;
+      infraError?: boolean;
       reasons?: string[];
+      outcomeReasons?: string[];
+      trajectoryReasons?: string[];
+      wallMs?: number;
+      durationMs?: number;
     }>;
   },
   suiteName: string,
   gitSha: string,
 ): EvalRunReport {
-  const cases: EvalCaseOutcome[] = (raw.results ?? []).map((r) => ({
-    id: r.caseId,
-    ...(r.dimension || r.quadrant ? { category: r.dimension ?? r.quadrant } : {}),
-    verdict: r.passed ? 'PASS' : 'FAIL',
-    reasons: r.reasons ?? [],
-  }));
+  const cases: EvalCaseOutcome[] = (raw.results ?? []).map((r) => {
+    const verdict: EvalVerdict =
+      r.verdict === 'INFRA_ERROR' || r.infraError === true
+        ? 'INFRA_ERROR'
+        : r.passed
+          ? 'PASS'
+          : 'FAIL';
+    const reasons = r.reasons ?? [...(r.outcomeReasons ?? []), ...(r.trajectoryReasons ?? [])];
+    const wallMs = r.wallMs ?? r.durationMs;
+    return {
+      id: r.caseId,
+      ...(r.split ? { split: r.split } : {}),
+      ...(r.dimension || r.quadrant ? { category: r.dimension ?? r.quadrant } : {}),
+      verdict,
+      reasons,
+      ...(wallMs !== undefined ? { wallMs } : {}),
+    };
+  });
+  const devCases = cases.filter((c) => c.split === 'dev');
+  const holdoutCases = cases.filter((c) => c.split === 'holdout');
+  const splits: Record<string, SplitSummary> = {};
+  if (devCases.length > 0) splits.dev = summarizeCases(devCases);
+  if (holdoutCases.length > 0) splits.holdout = summarizeCases(holdoutCases);
   return {
     schema: 'cairn-eval-run/1',
     generatedAt: new Date().toISOString(),
@@ -549,6 +572,7 @@ export function normalizeSuiteResults(
     mode: 'live',
     model: raw.model ?? null,
     counts: summarizeCases(cases),
+    ...(Object.keys(splits).length > 0 ? { splits } : {}),
     cases,
   };
 }
@@ -795,6 +819,9 @@ export function buildSimpleSuiteInvocation(opts: {
   model: string | undefined;
   fallbackModel?: string;
   split?: string;
+  ids?: string[];
+  mode?: string;
+  concurrency?: number;
   repeats?: number;
   tmpOut: string;
   baseEnv?: NodeJS.ProcessEnv;
@@ -802,11 +829,17 @@ export function buildSimpleSuiteInvocation(opts: {
   const evalRoot = opts.evalRoot ?? EVAL_ROOT;
   const args = ['--import', 'tsx', join(evalRoot, `${opts.suiteName}/runner.ts`)];
   if (opts.model !== undefined) args.push('--model', opts.model);
-  if (opts.fallbackModel !== undefined && opts.suiteName === 'worker-tools') {
+  if (opts.fallbackModel !== undefined) {
     args.push('--fallback-model', opts.fallbackModel);
   }
+  if (opts.split !== undefined) args.push('--split', opts.split);
+  if (opts.suiteName === 'memory') {
+    if (opts.ids && opts.ids.length > 0) args.push('--cases', opts.ids.join(','));
+    if (opts.mode !== undefined) args.push('--mode', opts.mode);
+    if (opts.concurrency !== undefined) args.push('--concurrency', String(opts.concurrency));
+  }
   if (opts.suiteName === 'worker-tools') {
-    if (opts.split !== undefined) args.push('--split', opts.split);
+    if (opts.ids && opts.ids.length > 0) args.push('--ids', opts.ids.join(','));
     if (opts.repeats !== undefined) args.push('--repeats', String(opts.repeats));
   }
   args.push('--out', opts.tmpOut);
@@ -845,20 +878,30 @@ function runSimpleSuiteViaSubprocess(
   suiteName: 'memory' | 'worker-tools',
   model: string | undefined,
   tmpOut: string,
-  opts?: { fallbackModel?: string; split?: string; repeats?: number },
+  opts?: {
+    fallbackModel?: string;
+    split?: string;
+    ids?: string[];
+    mode?: string;
+    concurrency?: number;
+    repeats?: number;
+  },
 ): EvalRunReport {
   const invocation = buildSimpleSuiteInvocation({
     suiteName,
     model,
     ...(opts?.fallbackModel !== undefined ? { fallbackModel: opts.fallbackModel } : {}),
     ...(opts?.split !== undefined ? { split: opts.split } : {}),
+    ...(opts?.ids !== undefined ? { ids: opts.ids } : {}),
+    ...(opts?.mode !== undefined ? { mode: opts.mode } : {}),
+    ...(opts?.concurrency !== undefined ? { concurrency: opts.concurrency } : {}),
     ...(opts?.repeats !== undefined ? { repeats: opts.repeats } : {}),
     tmpOut,
   });
   const r = spawnSync('node', invocation.args, {
     cwd: REPO_ROOT,
     encoding: 'utf8',
-    timeout: 20 * 60_000,
+    timeout: 45 * 60_000,
     stdio: ['ignore', 'pipe', 'inherit'],
     env: invocation.env,
   });
@@ -869,12 +912,19 @@ function runSimpleSuiteViaSubprocess(
   return normalizeSuiteResults(raw, suiteName, gitHeadSha());
 }
 
-export interface P0SuiteExecutors {
+export interface CoreSuiteExecutors {
   runSimpleSuite?: (
     suiteName: 'memory' | 'worker-tools',
     model: string | undefined,
     outPath: string,
-    opts?: { fallbackModel?: string; split?: string; repeats?: number },
+    opts?: {
+      fallbackModel?: string;
+      split?: string;
+      ids?: string[];
+      mode?: string;
+      concurrency?: number;
+      repeats?: number;
+    },
   ) => EvalRunReport;
   runBehaviorSuite?: (opts: {
     suiteName: string;
@@ -888,8 +938,8 @@ export interface P0SuiteExecutors {
   }) => EvalRunReport;
 }
 
-export interface P0SuiteSummary {
-  schema: 'cairn-eval-p0/1';
+export interface CoreSuiteSummary {
+  schema: 'cairn-eval-core/1';
   generatedAt: string;
   gitSha: string;
   model: string | null;
@@ -901,21 +951,22 @@ export interface P0SuiteSummary {
   runs: EvalRunReport[];
 }
 
-export function runP0Suite(opts: {
+export function runCoreSuites(opts: {
   evalRoot?: string;
   model: string;
   explicitModel?: string;
   fallbackModel?: string;
   split?: string;
   ids?: string[];
+  mode?: string;
   limit?: number;
   repeats?: number;
   concurrency?: number;
   outDir: string;
   htmlPath?: string;
   title?: string;
-  executors?: P0SuiteExecutors;
-}): P0SuiteSummary {
+  executors?: CoreSuiteExecutors;
+}): CoreSuiteSummary {
   const evalRoot = opts.evalRoot ?? EVAL_ROOT;
   const runSimple = opts.executors?.runSimpleSuite ?? runSimpleSuiteViaSubprocess;
   const runBehavior = opts.executors?.runBehaviorSuite ?? runBehaviorViaSubprocess;
@@ -973,6 +1024,9 @@ export function runP0Suite(opts: {
         rawOut,
         {
           ...(opts.fallbackModel !== undefined ? { fallbackModel: opts.fallbackModel } : {}),
+          ...(name === 'memory' && opts.split !== undefined ? { split: opts.split } : {}),
+          ...(name === 'memory' && opts.mode !== undefined ? { mode: opts.mode } : {}),
+          ...(name === 'memory' ? { concurrency } : {}),
           ...(name === 'worker-tools' ? { split: opts.split ?? 'all', repeats } : {}),
         },
       ),
@@ -999,14 +1053,14 @@ export function runP0Suite(opts: {
     writeFileSync(
       htmlDest,
       renderHtmlReport({
-        title: opts.title ?? 'Cairn P0 Eval Report',
+        title: opts.title ?? 'Cairn Core Eval Report',
         runs,
       }),
     );
   }
 
   return {
-    schema: 'cairn-eval-p0/1',
+    schema: 'cairn-eval-core/1',
     generatedAt: new Date().toISOString(),
     gitSha: gitHeadSha(),
     model: opts.explicitModel ?? opts.model,
@@ -1223,9 +1277,9 @@ export function helpUsage(): string {
     '  cairn eval verify --suite security|html           跑安全/HTML 确定性门禁',
     '  cairn eval run --suite deterministic              跑确定性单测与契约套件',
     '  cairn eval run --suite smoke --model <M> [--ids id1,id2] [--fallback-model <F>]',
-    '  cairn eval run --suite behavior --split all --repeats 3 --model <M> [--ids id1,id2] [--fallback-model <F>]',
-    '  cairn eval run --suite memory|worker-tools --model <M> [--fallback-model <F>]',
-    '  cairn eval run --suite p0 --model <M> [--fallback-model <F>] [--split S] [--ids id1,id2] [--out <file>] [--html <out.html>]',
+    '  cairn eval run --suite coordinator|behavior --split all --repeats 3 --model <M> [--ids id1,id2] [--fallback-model <F>]',
+    '  cairn eval run --suite memory|worker-tools [--split dev|holdout|all] [--mode real|retrieval-only] [--concurrency N] [--ids id1,id2] --model <M> [--fallback-model <F>]',
+    '  cairn eval run --suite core --model <M> [--fallback-model <F>] [--split S] [--mode M] [--concurrency N] [--ids id1,id2] [--out <file>] [--html <out.html>]',
     '  cairn eval baseline capture --run <file> [--name <id>]',
     '  cairn eval baseline list',
     '  cairn eval compare --baseline <base.json> --run <curr.json>',
@@ -1264,7 +1318,8 @@ export function main(argv = process.argv.slice(2)): number {
     return report.counts.fail + report.counts.infraError === 0 ? 0 : 1;
   }
   if (cmd === 'run') {
-    const suite = String(flags.suite || 'deterministic');
+    const rawSuite = String(flags.suite || 'deterministic');
+    const suite = rawSuite === 'coordinator' ? 'behavior' : rawSuite;
     const explicitModel =
       typeof flags.model === 'string' && flags.model.trim().length > 0
         ? flags.model.trim()
@@ -1274,6 +1329,7 @@ export function main(argv = process.argv.slice(2)): number {
       typeof flags['fallback-model'] === 'string' && flags['fallback-model'].trim().length > 0
         ? flags['fallback-model'].trim()
         : undefined;
+    const mode = typeof flags.mode === 'string' ? flags.mode : undefined;
     const split = String(flags.split || 'all');
     const explicitSplit = typeof flags.split === 'string' ? flags.split : undefined;
     const repeats = Number(flags.repeats || 1);
@@ -1293,20 +1349,21 @@ export function main(argv = process.argv.slice(2)): number {
       writeOut(report, flags.out);
       return report.counts.fail + report.counts.infraError === 0 ? 0 : 1;
     }
-    if (suite === 'p0') {
+    if (suite === 'core') {
       const outDir =
         typeof flags.out === 'string' && flags.out.length > 0
           ? dirname(resolve(flags.out))
-          : join(tmpdir(), `cairn-eval-p0-${Date.now()}`);
+          : join(tmpdir(), `cairn-eval-core-${Date.now()}`);
       const htmlPath =
         typeof flags.html === 'string' && flags.html.length > 0 ? flags.html : undefined;
       const title = typeof flags.title === 'string' ? flags.title : undefined;
-      const summary = runP0Suite({
+      const summary = runCoreSuites({
         model,
         ...(explicitModel !== undefined ? { explicitModel } : {}),
         ...(fallbackModel !== undefined ? { fallbackModel } : {}),
         ...(explicitSplit !== undefined ? { split: explicitSplit } : {}),
         ...(ids !== undefined ? { ids } : {}),
+        ...(mode !== undefined ? { mode } : {}),
         limit,
         repeats,
         concurrency,
@@ -1348,7 +1405,11 @@ export function main(argv = process.argv.slice(2)): number {
         tmpOut,
         {
           ...(fallbackModel !== undefined ? { fallbackModel } : {}),
+          ...(suite === 'memory' && explicitSplit !== undefined ? { split: explicitSplit } : {}),
+          ...(suite === 'memory' && mode !== undefined ? { mode } : {}),
+          ...(suite === 'memory' ? { concurrency } : {}),
           ...(suite === 'worker-tools' ? { split, repeats } : {}),
+          ...(ids !== undefined ? { ids } : {}),
         },
       );
     } else {
@@ -1460,7 +1521,8 @@ export function main(argv = process.argv.slice(2)): number {
   }
 
   if (cmd === 'cases') {
-    const suiteFilter = typeof flags.suite === 'string' ? flags.suite : undefined;
+    const rawSuiteFilter = typeof flags.suite === 'string' ? flags.suite : undefined;
+    const suiteFilter = rawSuiteFilter === 'coordinator' ? 'behavior' : rawSuiteFilter;
     if (suiteFilter && !(VALID_CASE_SUITES as readonly string[]).includes(suiteFilter)) {
       console.error(`Unknown cases suite: ${suiteFilter}`);
       return 2;

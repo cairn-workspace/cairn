@@ -363,16 +363,31 @@ export async function executeMemoryCase(options: {
   }
 }
 
-async function main(): Promise<void> {
-  const args = process.argv.slice(2);
+export interface MemoryRunnerCliOptions {
+  explicitModel?: string;
+  fallbackModel: string | null;
+  mode: MemoryEvalMode;
+  dimension: MemoryDimension | null;
+  split: MemorySplit | 'all';
+  caseIds: Set<string> | null;
+  limit: number | null;
+  concurrency: number;
+  outPath: string | null;
+  htmlOutPath: string | null;
+}
+
+export function parseMemoryRunnerArgs(
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): MemoryRunnerCliOptions {
   let explicitModel: string | undefined;
-  let fallbackModel: string | null =
-    process.env.CAIRN_EVAL_FALLBACK_MODEL ?? DEFAULT_FALLBACK_MODEL;
+  let fallbackModel: string | null = env.CAIRN_EVAL_FALLBACK_MODEL ?? DEFAULT_FALLBACK_MODEL;
   let mode: MemoryEvalMode = 'real';
   let dimension: MemoryDimension | null = null;
   let split: MemorySplit | 'all' = 'all';
   let caseIds: Set<string> | null = null;
   let limit: number | null = null;
+  let concurrency = 1;
   let outPath: string | null = null;
   let htmlOutPath: string | null = null;
   for (let i = 0; i < args.length; i += 1) {
@@ -393,7 +408,7 @@ async function main(): Promise<void> {
       const raw = args[++i];
       if (raw === 'dev' || raw === 'holdout' || raw === 'all') split = raw;
       else throw new Error(`Invalid --split value: ${String(raw)}`);
-    } else if (args[i] === '--cases' && args[i + 1]) {
+    } else if ((args[i] === '--cases' || args[i] === '--ids') && args[i + 1]) {
       caseIds = new Set(
         (args[++i] ?? '')
           .split(',')
@@ -402,9 +417,39 @@ async function main(): Promise<void> {
       );
     } else if (args[i] === '--limit' && args[i + 1]) {
       limit = Math.max(1, Number(args[++i]));
+    } else if (args[i] === '--concurrency' && args[i + 1]) {
+      const raw = Number(args[++i]);
+      concurrency = Number.isFinite(raw) ? Math.max(1, Math.min(6, Math.trunc(raw))) : 1;
     } else if (args[i] === '--out' && args[i + 1]) outPath = args[++i] ?? null;
     else if (args[i] === '--html-out' && args[i + 1]) htmlOutPath = args[++i] ?? null;
   }
+  return {
+    ...(explicitModel !== undefined ? { explicitModel } : {}),
+    fallbackModel,
+    mode,
+    dimension,
+    split,
+    caseIds,
+    limit,
+    concurrency,
+    outPath,
+    htmlOutPath,
+  };
+}
+
+async function main(): Promise<void> {
+  const {
+    explicitModel,
+    fallbackModel,
+    mode,
+    dimension,
+    split,
+    caseIds,
+    limit,
+    concurrency,
+    outPath,
+    htmlOutPath,
+  } = parseMemoryRunnerArgs(process.argv.slice(2));
   let selected = loadMemoryCases({ split, dimension });
   if (caseIds !== null) selected = selected.filter((c) => caseIds.has(c.id));
   if (limit !== null) selected = selected.slice(0, limit);
@@ -413,22 +458,31 @@ async function main(): Promise<void> {
   let resolvedProvider = mode === 'retrieval-only' ? 'local-fts5' : 'real-coordinator';
   let fallbackCount = 0;
   let infraErrorCount = 0;
-  const grades: MemoryCaseGrade[] = [];
-  for (let i = 0; i < selected.length; i += 1) {
-    const testCase = selected[i];
-    if (!testCase) continue;
-    const outcome = await executeMemoryCase({ testCase, mode, explicitModel, fallbackModel });
-    if (outcome.fellBack) fallbackCount += 1;
-    if (outcome.grade.verdict === 'INFRA_ERROR') infraErrorCount += 1;
-    else {
-      resolvedModel = outcome.model;
-      resolvedProvider = outcome.provider;
+  const grades: MemoryCaseGrade[] = new Array(selected.length);
+  let cursor = 0;
+  const workerCount = Math.min(concurrency, Math.max(1, selected.length));
+  const worker = async () => {
+    for (;;) {
+      const i = cursor;
+      cursor += 1;
+      if (i >= selected.length) return;
+      const testCase = selected[i];
+      if (!testCase) continue;
+      const outcome = await executeMemoryCase({ testCase, mode, explicitModel, fallbackModel });
+      if (outcome.fellBack) fallbackCount += 1;
+      if (outcome.grade.verdict === 'INFRA_ERROR') infraErrorCount += 1;
+      else {
+        resolvedModel = outcome.model;
+        resolvedProvider = outcome.provider;
+      }
+      process.stderr.write(
+        `[eval/memory:${mode}] ${i + 1}/${selected.length} ${testCase.id} ${outcome.grade.verdict} via ${outcome.provider} (${outcome.model}${outcome.fellBack ? ', fallback' : ''})\n`,
+      );
+      grades[i] = outcome.grade;
     }
-    process.stderr.write(
-      `[eval/memory:${mode}] ${i + 1}/${selected.length} ${testCase.id} ${outcome.grade.verdict} via ${outcome.provider} (${outcome.model}${outcome.fellBack ? ', fallback' : ''})\n`,
-    );
-    grades.push(outcome.grade);
-  }
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  const orderedGrades = grades.filter((g): g is MemoryCaseGrade => g !== undefined);
   const summary = {
     mode,
     model: resolvedModel,
@@ -436,7 +490,7 @@ async function main(): Promise<void> {
     fallbackCount,
     infraErrorCount,
     provider: resolvedProvider,
-    ...summarizeMemorySuite(grades),
+    ...summarizeMemorySuite(orderedGrades),
   };
   if (outPath !== null) writeTextWithParents(outPath, `${JSON.stringify(summary, null, 2)}\n`);
   if (htmlOutPath !== null) {
