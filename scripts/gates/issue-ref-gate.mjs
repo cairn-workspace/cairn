@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
 const ISSUE_REF_RE = /(?:^|[\s([/:]|[a-z0-9_.-])#[1-9]\d*\b/i;
+const ISSUE_REF_GLOBAL_RE = /(?:^|[\s([/:]|[a-z0-9_.-])#([1-9]\d*)\b/gi;
+const CLOSING_KEYWORD_RE =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:\s*|\s+)(?:[a-z0-9_.-]+\/[a-z0-9_.-]+)?#([1-9]\d*)\b/gi;
+const PARTIAL_ISSUE_TRAILER_RE = /^Partial-Issue:\s*#[1-9]\d*/im;
+const REFS_ONLY_MARKER_RE = /\bRefs-Only\b/i;
 const RELEASE_OR_DEPS_SUBJECT_RE =
   /^(?:chore|build)\((?:release|deps|deps-dev)\):|^docs(?:\([^)]+\))?:/i;
 const DOCS_PATH_RE = /(?:^|\/)(?:docs|site)\/|\.mdx?$|^CHANGELOG/i;
@@ -23,6 +28,102 @@ function runGit(rootDir, args) {
 
 export function hasIssueReference(texts) {
   return texts.some((text) => typeof text === 'string' && ISSUE_REF_RE.test(text));
+}
+
+export function extractIssueLinks(texts) {
+  const closes = [];
+  const closeSet = new Set();
+  const refs = [];
+  const refSet = new Set();
+
+  for (const text of texts) {
+    if (typeof text !== 'string' || text.length === 0) continue;
+    for (const match of text.matchAll(CLOSING_KEYWORD_RE)) {
+      const id = Number(match[1]);
+      if (Number.isInteger(id) && id > 0 && !closeSet.has(id)) {
+        closeSet.add(id);
+        closes.push(id);
+      }
+    }
+    for (const match of text.matchAll(ISSUE_REF_GLOBAL_RE)) {
+      const id = Number(match[1]);
+      if (Number.isInteger(id) && id > 0 && !refSet.has(id)) {
+        refSet.add(id);
+        refs.push(id);
+      }
+    }
+  }
+
+  return {
+    closes,
+    refsOnly: refs.filter((id) => !closeSet.has(id)),
+  };
+}
+
+export function evaluateIssueClosingIntent({
+  changedFiles = [],
+  commitMessages = [],
+  title = '',
+  body = '',
+  explicitCloses = [],
+  allowRefsOnly = false,
+} = {}) {
+  const exemption = isExemptFromIssueRef({ changedFiles, commitMessages, title });
+  if (exemption.exempt) {
+    return { ok: true, status: 'exempt', closes: [], refsOnly: [], reason: exemption.reason };
+  }
+
+  const allTexts = [title, body, ...commitMessages];
+  const extracted = extractIssueLinks(allTexts);
+  const closeSet = new Set(extracted.closes);
+  const closes = [...extracted.closes];
+  for (const raw of explicitCloses) {
+    const id = Number(raw);
+    if (Number.isInteger(id) && id > 0 && !closeSet.has(id)) {
+      closeSet.add(id);
+      closes.push(id);
+    }
+  }
+  const refsOnly = extracted.refsOnly.filter((id) => !closeSet.has(id));
+
+  if (closes.length > 0) {
+    return {
+      ok: true,
+      status: 'closes',
+      closes,
+      refsOnly,
+      reason: 'closing issue reference found',
+    };
+  }
+
+  if (refsOnly.length > 0) {
+    const acknowledged =
+      allowRefsOnly === true ||
+      allTexts.some(
+        (text) =>
+          typeof text === 'string' &&
+          (PARTIAL_ISSUE_TRAILER_RE.test(text) || REFS_ONLY_MARKER_RE.test(text)),
+      );
+    if (acknowledged) {
+      return {
+        ok: true,
+        status: 'refs-only-acknowledged',
+        closes: [],
+        refsOnly,
+        reason: 'refs-only change explicitly acknowledged',
+      };
+    }
+    const list = refsOnly.map((id) => `#${id}`).join(', ');
+    return {
+      ok: false,
+      status: 'refs-without-close',
+      closes: [],
+      refsOnly,
+      reason: `commits only reference ${list} (Refs) and close no issue. Pass --closes <n> (or put "Closes #<n>" in a commit) if this finishes the issue, or pass --refs-only (or add a "Partial-Issue: #<n>" trailer) if intentionally keeping it open.`,
+    };
+  }
+
+  return { ok: true, status: 'no-ref', closes: [], refsOnly: [], reason: 'no issue references' };
 }
 
 export function isExemptPath(filePath) {
@@ -140,6 +241,17 @@ export function runIssueRefGate({
     log(
       `[issue-ref-gate] PASS (${result.exempt ? `exempt: ${result.reason}` : result.reason}; files=${changedFiles.length}, commits=${commitMessages.length})`,
     );
+    if (!result.exempt) {
+      const closingCheck = evaluateIssueClosingIntent({
+        changedFiles,
+        commitMessages,
+        title,
+        body,
+      });
+      if (closingCheck.status === 'refs-without-close') {
+        warn(`[issue-ref-gate] WARN: ${closingCheck.reason}`);
+      }
+    }
     return { code: 0, ok: true, mode, result };
   }
 

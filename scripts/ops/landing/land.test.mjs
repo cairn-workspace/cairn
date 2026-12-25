@@ -12,6 +12,8 @@ import {
   linearizeOntoUpstream,
   localLane,
   machineLaneId,
+  parseLandArgs,
+  pullRequestBody,
   stampCommand,
   unownedCommits,
 } from './land.mjs';
@@ -137,8 +139,8 @@ function landingRepo(prefix) {
       env: { ...env, [MERGE_QUEUE_BYPASS]: '1' },
     });
   };
-  const land = (extraEnv = {}) =>
-    spawnSync(process.execPath, [LAND], {
+  const land = (extraEnv = {}, cliArgs = []) =>
+    spawnSync(process.execPath, [LAND, ...cliArgs], {
       cwd: work,
       encoding: 'utf8',
       env: { ...env, ...extraEnv },
@@ -418,4 +420,64 @@ test('a refusal is not tried again, and a dropped connection stops at the deadli
   assert.equal(refused.calls.merge, 1);
   const dropped = queueRun({ mergeFailures: Array.from({ length: 9 }, EOF_ERROR), deadline: 3 });
   assert.throws(dropped.result, /EOF/);
+});
+
+test('parseLandArgs parses --closes and --refs-only and rejects invalid input', () => {
+  assert.deepEqual(parseLandArgs([]), { closes: [], refsOnly: false });
+  assert.deepEqual(parseLandArgs(['--closes', '#7053,6819', '--closes=7053']), {
+    closes: [7053, 6819],
+    refsOnly: false,
+  });
+  assert.deepEqual(parseLandArgs(['--refs-only']), { closes: [], refsOnly: true });
+  assert.throws(() => parseLandArgs(['--closes', 'abc']), /invalid issue number/);
+  assert.throws(() => parseLandArgs(['--bogus']), /unknown argument/);
+});
+
+test('pullRequestBody appends missing Closes lines before the footer without duplicating', () => {
+  const body = pullRequestBody('feat: finish (Closes #7044, Refs #7053)', { closes: [7044, 7053] });
+  assert.equal((body.match(/Closes #7044/g) ?? []).length, 1);
+  assert.match(body, /\n\nCloses #7053\n\n🤖 Generated with/);
+});
+
+test('land refuses Refs-only branches before pushing and allows --closes or --refs-only', () => {
+  const refusedRepo = landingRepo('land-refs-refuse-');
+  try {
+    refusedRepo.commitFeature('feat: work (Refs #7053)');
+    const res = refusedRepo.land();
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /not pushed:.*#7053.*--closes.*--refs-only/);
+    assert.equal(refusedRepo.pullRequests().length, 0);
+  } finally {
+    releaseTestTempDir(refusedRepo.root);
+  }
+
+  const closesRepo = landingRepo('land-closes-flag-');
+  try {
+    closesRepo.commitFeature('feat: work (Refs #7053)');
+    const res = closesRepo.land({}, ['--closes', '7053']);
+    assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
+    assert.match(closesRepo.pullRequests()[0].body, /^Closes #7053$/m);
+  } finally {
+    releaseTestTempDir(closesRepo.root);
+  }
+
+  const refsOnlyRepo = landingRepo('land-refs-only-flag-');
+  try {
+    refsOnlyRepo.commitFeature('feat: part 1 (Refs #7053)');
+    const res = refsOnlyRepo.land({}, ['--refs-only']);
+    assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
+    assert.doesNotMatch(refsOnlyRepo.pullRequests()[0].body, /^Closes #7053$/m);
+  } finally {
+    releaseTestTempDir(refsOnlyRepo.root);
+  }
+
+  const alreadyClosesRepo = landingRepo('land-already-closes-');
+  try {
+    alreadyClosesRepo.commitFeature('feat: done (Closes #7044, Refs #6928)');
+    const res = alreadyClosesRepo.land();
+    assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
+    assert.match(alreadyClosesRepo.pullRequests()[0].body, /Closes #7044/);
+  } finally {
+    releaseTestTempDir(alreadyClosesRepo.root);
+  }
 });

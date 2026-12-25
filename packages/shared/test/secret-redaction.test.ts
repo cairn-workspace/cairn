@@ -296,3 +296,18 @@ test('composes OAR REDACTION_RULES and redactRecord for Grok MCP and CodeBuddy a
   };
   expect(postRedacted.body.native.authUrl).toBe('[redacted]');
 });
+
+test('redacts tok_live_ and tok_test_ secrets while leaving ordinary tok_info_ text untouched', () => {
+  expect(redactSecrets('token=tok_live_example_998877')).toEqual({
+    value: 'token=[REDACTED]',
+    count: 1,
+  });
+  expect(redactSecrets('key tok_test_abcd1234 ok')).toEqual({
+    value: 'key [REDACTED] ok',
+    count: 1,
+  });
+  expect(redactSecrets('label tok_info_12345678')).toEqual({
+    value: 'label tok_info_12345678',
+    count: 0,
+  });
+});
