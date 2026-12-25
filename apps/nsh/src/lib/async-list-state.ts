@@ -27,8 +27,26 @@ export function resolveMachineCollectionState(opts: {
 }): CollectionState {
   if (opts.count > 0) return "ready";
   if (isBootstrapPending(opts.connectionState, opts.hasBootstrap)) return "loading";
-  if (opts.localBridgeActive && (opts.localRunnerState === null || opts.localRunnerState === "starting")) {
+  if (
+    opts.localBridgeActive &&
+    (opts.localRunnerState === null || opts.localRunnerState === "starting" || opts.localRunnerState === "on")
+  ) {
     return "loading";
   }
   return "empty";
+}
+
+export function hasMachineAccountsSnapshot(accounts: Record<string, unknown> | null | undefined): boolean {
+  return Boolean(accounts && Object.keys(accounts).length > 0);
+}
+
+export function resolveSubscriptionAccountsState(opts: {
+  machineState: CollectionState;
+  activeMachine: { capabilities?: { accounts?: Record<string, unknown> | null } | null } | null;
+}): CollectionState {
+  if (opts.machineState !== "ready") return opts.machineState;
+  if (opts.activeMachine && !hasMachineAccountsSnapshot(opts.activeMachine.capabilities?.accounts)) {
+    return "loading";
+  }
+  return "ready";
 }
