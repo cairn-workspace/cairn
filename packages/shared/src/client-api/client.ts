@@ -1,0 +1,148 @@
+import { CAIRN_API_OP_BY_ID, invokeCairnApiOp } from './registry.js';
+import type {
+  CairnApiTransport,
+  CairnOpInput,
+  CairnRequestContext,
+  OutgoingMessageInput,
+} from './types.js';
+
+function requireOp(id: string) {
+  const op = CAIRN_API_OP_BY_ID.get(id);
+  if (!op) throw new Error(`Unknown Cairn API operation: ${id}`);
+  return op;
+}
+
+export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRequestContext) {
+  const call = <T = unknown>(id: string, input: CairnOpInput = {}): Promise<T> =>
+    invokeCairnApiOp<T>(transport, requireOp(id), input, ctx);
+
+  return {
+    bootstrap: {
+      get: <T = unknown>() => call<T>('bootstrap.get'),
+    },
+    instance: {
+      get: <T = unknown>() => call<T>('instance.get'),
+    },
+    conversations: {
+      messages: <T = unknown>(conversationId: string, limit = 40) =>
+        call<T>('conversations.messages', { conversationId, limit }),
+      send: <T = unknown>(conversationId: string, message: OutgoingMessageInput) =>
+        call<T>('conversations.send', { conversationId, ...message }),
+    },
+    chief: {
+      threads: <T = unknown>(teamId: string) => call<T>('chief.threads', { teamId }),
+      thread: <T = unknown>(teamId: string, threadId: string) =>
+        call<T>('chief.thread', { teamId, threadId }),
+      start: <T = unknown>(teamId: string, message: OutgoingMessageInput) =>
+        call<T>('chief.start', { teamId, ...message }),
+      stop: <T = unknown>(teamId: string, threadId: string) =>
+        call<T>('chief.stop', { teamId, threadId }),
+      retry: <T = unknown>(teamId: string, threadId: string) =>
+        call<T>('chief.retry', { teamId, threadId }),
+      steer: <T = unknown>(teamId: string, threadId: string, messageId: string) =>
+        call<T>('chief.steer', { teamId, threadId, messageId }),
+      withdraw: <T = unknown>(teamId: string, threadId: string, messageId: string) =>
+        call<T>('chief.withdraw', { teamId, threadId, messageId }),
+      channel: <T = unknown>(teamId: string, projectId: string) =>
+        call<T>('chief.channel', { teamId, projectId }),
+      flushHolding: <T = unknown>(teamId: string, threadId: string) =>
+        call<T>('chief.flush-holding', { teamId, threadId }),
+      answer: <T = unknown>(
+        teamId: string,
+        threadId: string,
+        requestId: string,
+        answers: unknown,
+      ) => call<T>('chief.answer', { teamId, threadId, requestId, answers }),
+      cancel: <T = unknown>(teamId: string, threadId: string, requestId: string) =>
+        call<T>('chief.cancel', { teamId, threadId, requestId }),
+      presence: <T = unknown>(teamId: string, body: unknown) =>
+        call<T>('chief.presence', { teamId, body }),
+      answerSecret: <T = unknown>(teamId: string, answer: unknown) =>
+        call<T>('chief.answer-secret', { teamId, answer }),
+      answerCode: <T = unknown>(teamId: string, answer: unknown) =>
+        call<T>('chief.answer-code', { teamId, answer }),
+      design: <T = unknown>(threadId: string) => call<T>('chief.design', { threadId }),
+      btw: <T = unknown>(teamId: string, threadId: string, question: string, model?: string) =>
+        call<T>('chief.btw', { teamId, threadId, question, ...(model ? { model } : {}) }),
+      compaction: <T = unknown>(teamId: string, threadId: string, compactionId: string) =>
+        call<T>('chief.compaction', { teamId, threadId, compactionId }),
+    },
+    todos: {
+      ls: <T = unknown>(opts?: { archived?: boolean; section?: string }) =>
+        call<T>('todos.ls', { ...opts }),
+      get: <T = unknown>(todoId: string) => call<T>('todos.get', { todoId }),
+      create: <T = unknown>(projectId: string, body: unknown) =>
+        call<T>('todos.create', { projectId, body }),
+      send: <T = unknown>(todoId: string, content: string, clientMessageId?: string) =>
+        call<T>('todos.send', {
+          todoId,
+          content,
+          ...(clientMessageId ? { clientMessageId } : {}),
+        }),
+      patch: <T = unknown>(todoId: string, body: unknown) =>
+        call<T>('todos.patch', { todoId, body }),
+      archive: <T = unknown>(todoId: string) => call<T>('todos.archive', { todoId }),
+      unarchive: <T = unknown>(todoId: string) => call<T>('todos.unarchive', { todoId }),
+      stopAndDone: <T = unknown>(todoId: string) => call<T>('todos.stop-and-done', { todoId }),
+      delete: <T = unknown>(todoId: string) => call<T>('todos.delete', { todoId }),
+      orchestrate: <T = unknown>(todoId: string) => call<T>('todos.orchestrate', { todoId }),
+      design: <T = unknown>(todoId: string) => call<T>('todos.design', { todoId }),
+      btw: <T = unknown>(todoId: string, question: string, model?: string) =>
+        call<T>('todos.btw', { todoId, question, ...(model ? { model } : {}) }),
+      recap: <T = unknown>(todoId: string) => call<T>('todos.recap', { todoId }),
+    },
+    projects: {
+      ls: <T = unknown>(opts?: { includeArchived?: boolean }) =>
+        call<T>('projects.ls', { ...opts }),
+      create: <T = unknown>(body: unknown) => call<T>('projects.create', { body }),
+      teamLs: <T = unknown>(teamId: string, opts?: { includeArchived?: boolean }) =>
+        call<T>('projects.team-ls', { teamId, ...opts }),
+      teamCreate: <T = unknown>(teamId: string, body: unknown) =>
+        call<T>('projects.team-create', { teamId, body }),
+      patch: <T = unknown>(projectId: string, body: unknown) =>
+        call<T>('projects.patch', { projectId, body }),
+      archive: <T = unknown>(projectId: string) => call<T>('projects.archive', { projectId }),
+      unarchive: <T = unknown>(projectId: string) => call<T>('projects.unarchive', { projectId }),
+      branches: <T = unknown>(projectId: string) => call<T>('projects.branches', { projectId }),
+    },
+    oar: {
+      sessions: <T = unknown>(opts?: { kind?: string; limit?: number }) =>
+        call<T>('oar.sessions', { ...opts }),
+      session: <T = unknown>(sessionId: string) => call<T>('oar.session', { sessionId }),
+      stop: <T = unknown>(sessionId: string) => call<T>('oar.stop', { sessionId }),
+      btw: <T = unknown>(sessionId: string, question: string, model?: string) =>
+        call<T>('oar.btw', { sessionId, question, ...(model ? { model } : {}) }),
+    },
+    memories: {
+      ls: <T = unknown>(teamId: string) => call<T>('memories.ls', { teamId }),
+      patch: <T = unknown>(
+        teamId: string,
+        memoryId: string,
+        body: { title?: string; content: string },
+      ) => call<T>('memories.patch', { teamId, memoryId, ...body }),
+      delete: <T = unknown>(teamId: string, memoryId: string) =>
+        call<T>('memories.delete', { teamId, memoryId }),
+    },
+    drafts: {
+      get: <T = unknown>(teamId: string, scope: string) => call<T>('drafts.get', { teamId, scope }),
+      save: <T = unknown>(teamId: string, scope: string, content: string) =>
+        call<T>('drafts.save', { teamId, scope, content }),
+    },
+    usage: {
+      daily: <T = unknown>(teamId: string, days = 371, tz?: string) =>
+        call<T>('usage.daily', { teamId, days, ...(tz ? { tz } : {}) }),
+      conversations: <T = unknown>(teamId: string) => call<T>('usage.conversations', { teamId }),
+    },
+    artifacts: {
+      ls: <T = unknown>() => call<T>('artifacts.ls'),
+    },
+    uploads: {
+      grant: <T = unknown>(body: unknown) => call<T>('uploads.grant', { body }),
+    },
+    fs: {
+      pick: <T = unknown>() => call<T>('fs.pick'),
+    },
+  };
+}
+
+export type CairnApiClient = ReturnType<typeof createCairnApiClient>;

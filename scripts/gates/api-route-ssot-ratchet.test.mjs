@@ -61,9 +61,13 @@ test('evaluateRatchet fails on net-new hardcoded /api/ strings in existing or ne
   ]);
 });
 
-test('api-route-ssot-ratchet CLI passes against committed baseline', () => {
+test('api-route-ssot-ratchet CLI passes against committed baseline and task-cli has zero raw /api/ literals', () => {
   const counts = scanRepoApiRoutes(ROOT);
   assert.ok(Object.keys(counts).length > 0);
+  const taskCliFiles = Object.keys(counts).filter((file) =>
+    file.startsWith('packages/shared/src/node/task-cli/'),
+  );
+  assert.deepEqual(taskCliFiles, []);
   const output = execFileSync(
     process.execPath,
     [join(ROOT, 'scripts/gates/api-route-ssot-ratchet.mjs')],

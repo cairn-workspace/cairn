@@ -1,5 +1,10 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
+import {
+  type CairnApiClient,
+  type CairnHttpMethod,
+  createCairnApiClient,
+} from "../../../../packages/shared/src/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
 import type { CairnBootstrap, HostConfig, TranscribeSessionResponse } from "./types";
 
@@ -68,8 +73,16 @@ export async function cairnFetch<T>(
   return (await res.json()) as T;
 }
 
+export function nshApiClient(host: HostConfig): CairnApiClient {
+  return createCairnApiClient(
+    <T = unknown>(method: CairnHttpMethod, path: string, body?: unknown) =>
+      cairnFetch<T>(host, path, body === undefined ? { method } : { method, body }),
+    { newClientMessageId },
+  );
+}
+
 export function fetchBootstrap(host: HostConfig): Promise<CairnBootstrap> {
-  return cairnFetch<CairnBootstrap>(host, "/api/bootstrap");
+  return nshApiClient(host).bootstrap.get<CairnBootstrap>();
 }
 
 export function requestTranscribeSession(
