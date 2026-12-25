@@ -3,7 +3,7 @@ import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-set
 import { modelCatalog, openSettings, pickableModelGroups, recentModels } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { OptionDetail, OptionHeading, OptionRow, SegmentButton } from "../ui/option-row";
+import { OptionDetail, OptionHeading, OptionRow, SegmentButton, SegmentedControl } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
@@ -90,19 +90,19 @@ function EffortRail(props: {
     >
       <Text class="text-[12px] text-muted-foreground shrink-0">推理</Text>
       <View class="flex-row items-center gap-1">
-        <View class="flex-row items-center gap-0.5">
-        <Each of={stops()} key={(s) => s}>
-          {(stop) => (
-            <SegmentButton
-              testID={stop() === "__auto__" ? "effort-option-auto" : `effort-option-${stop()}`}
-              label={stop() === "__auto__" ? "Auto" : effortDisplayLabel(stop())}
-              selected={activeStop() === stop()}
-              onPressDown={() => selectStop(stop())}
-              onDragOver={() => selectStop(stop())}
-            />
-          )}
-        </Each>
-        </View>
+        <SegmentedControl
+          value={activeStop()}
+          options={stops().map((stop) => ({
+            id: stop,
+            label: stop === "__auto__" ? "Auto" : effortDisplayLabel(stop),
+            testID: stop === "__auto__" ? "effort-option-auto" : `effort-option-${stop}`,
+          }))}
+          testIDPrefix="effort-option"
+          size="sm"
+          shape="pill"
+          onChange={selectStop}
+          onDragOver={selectStop}
+        />
         <If when={Boolean(props.showFast)}>
           <NativeTooltip text="Fast：回复更快，额度消耗更多">
             <SegmentButton
