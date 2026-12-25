@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   bundle,
+  HELPER_BUNDLE_ID,
+  HELPER_EXECUTABLE,
+  helperAppPath,
+  helperExecutablePath,
+  installHelperApp,
   installIcon,
   installLanguages,
   signingArguments,
@@ -101,4 +114,58 @@ test('a release is signed with the certificate CI imported, a local build ad hoc
     signingArguments({ CAIRN_MAC_SIGN_IDENTITY: 'ABC', CAIRN_MAC_SIGN_KEYCHAIN: '/k' }),
     ['--sign', 'ABC', '--keychain', '/k'],
   );
+});
+
+test('macOS helper bundle wraps staged node into Cairn Helper.app with Info.plist and AppIcon', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-helper-'));
+  try {
+    const app = join(root, 'Cairn.app');
+    const localHost = join(app, 'Contents', 'Resources', 'local-host');
+    mkdirSync(localHost, { recursive: true });
+    writeFileSync(join(localHost, 'node'), 'fake-node-binary');
+
+    const installed = installHelperApp(app);
+    assert.equal(installed, helperAppPath(app));
+    const helperBin = helperExecutablePath(app);
+    assert.equal(
+      helperBin,
+      join(app, 'Contents', 'Helpers', 'Cairn Helper.app', 'Contents', 'MacOS', 'Cairn Helper'),
+    );
+    assert.equal(existsSync(helperBin), true);
+    assert.equal(readFileSync(helperBin, 'utf8'), 'fake-node-binary');
+    assert.equal(statSync(helperBin).mode & 0o111, 0o111);
+    assert.equal(existsSync(join(localHost, 'node')), false);
+
+    const plist = readFileSync(join(installed, 'Contents', 'Info.plist'), 'utf8');
+    assert.match(
+      plist,
+      new RegExp(`<key>CFBundleName</key>\\s*<string>${HELPER_EXECUTABLE}</string>`),
+    );
+    assert.match(
+      plist,
+      new RegExp(`<key>CFBundleExecutable</key>\\s*<string>${HELPER_EXECUTABLE}</string>`),
+    );
+    assert.match(
+      plist,
+      new RegExp(`<key>CFBundleIdentifier</key>\\s*<string>${HELPER_BUNDLE_ID}</string>`),
+    );
+    assert.match(plist, /<key>CFBundleIconFile<\/key>\s*<string>AppIcon<\/string>/);
+    assert.match(plist, /<key>LSUIElement<\/key>\s*<true\/>/);
+    assert.equal(existsSync(join(installed, 'Contents', 'Resources', 'AppIcon.icns')), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('server and daemon entrypoints set descriptive process.title values', () => {
+  const serverEntry = readFileSync(
+    join(import.meta.dirname, '../../apps/server/src/index.ts'),
+    'utf8',
+  );
+  const daemonEntry = readFileSync(
+    join(import.meta.dirname, '../../apps/daemon/src/cli.ts'),
+    'utf8',
+  );
+  assert.match(serverEntry, /process\.title\s*=\s*'cairn-server'/);
+  assert.match(daemonEntry, /process\.title\s*=\s*'cairn-runner'/);
 });
