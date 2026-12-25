@@ -46,6 +46,21 @@ const start = (options: { picked?: string | null; machines?: unknown[]; refuses?
 };
 
 type App = Awaited<ReturnType<typeof start>>;
+
+async function maybeShoot(app: App, name: string) {
+  const path = `dist/nsh-screenshots/${name}.png`;
+  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+    return;
+  }
+  try {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+  }
+}
+
 const sent = (app: App, end: string): Sent["body"][] =>
   app
     .requests()
@@ -66,6 +81,7 @@ test("a new project needs only a name, and code is an offer below the form", asy
   expect(said(app)).not.toContain("代码位置");
   expect(app.shows("code-target")).toBe(false);
   await app.type("project-name", "周报");
+  await maybeShoot(app, "create-project-sheet");
   await app.press("create-project-sheet-confirm");
   await app.waitUntil(() => sent(app, "/projects").length === 1);
   expect(sent(app, "/projects")[0]).toEqual({ name: "周报" });
@@ -107,12 +123,14 @@ test("the card in the conversation links code and becomes its receipt", async ()
   await app.waitFor("code-card-code-1");
   expect(said(app)).toContain("「小店」的代码在哪里？");
   expect(said(app)).not.toContain("request_project_code");
+  await maybeShoot(app, "code-card-waiting");
   await app.press("code-add-github");
   await app.type("code-target", "acme/shop");
   await app.press("code-link");
   await app.waitFor("code-receipt-code-1");
   expect(sent(app, "/code-requests")).toEqual([{ decision: "link", requestId: "code-1", repository: { repoKind: "github", githubRepo: "acme/shop" } }]);
   expect(said(app)).toContain("已关联 acme/shop");
+  await maybeShoot(app, "code-card-linked");
 });
 
 test("a refused repository says why and keeps what was typed", async () => {
