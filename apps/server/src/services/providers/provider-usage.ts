@@ -125,6 +125,98 @@ export function parseMoonshotBalance(body: unknown): ProviderUsage {
   };
 }
 
+const MINIMAX_NOT_STARTED_SLACK_MS = 60_000;
+const MINIMAX_REMAINS_PATH = '/backend/account/token_plan/remains_percent';
+
+const MINIMAX_WINDOWS = [
+  {
+    name: 'five_hour',
+    durationMs: 5 * 3_600_000,
+    prefix: 'current_interval',
+    endKey: 'end_time',
+    remainsKey: 'remains_time',
+  },
+  {
+    name: 'seven_day',
+    durationMs: 7 * 86_400_000,
+    prefix: 'current_weekly',
+    endKey: 'weekly_end_time',
+    remainsKey: 'weekly_remains_time',
+  },
+] as const;
+
+function parseMiniMaxPercent(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+  if (typeof value !== 'string') return null;
+  const match = /^\s*(\d+(?:\.\d+)?)\s*%?\s*$/u.exec(value);
+  return match?.[1] === undefined ? null : Number(match[1]);
+}
+
+function parseEpochMs(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d+(?:\.\d+)?$/u.test(trimmed)) {
+      const numeric = Number(trimmed);
+      if (Number.isFinite(numeric) && numeric > 0) {
+        return numeric < 1e12 ? Math.round(numeric * 1000) : Math.round(numeric);
+      }
+    }
+    const parsed = Date.parse(trimmed);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  return null;
+}
+
+export function parseMiniMaxUsage(body: unknown, observedAt: number): ProviderUsage {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return EMPTY;
+  const root = body as Record<string, unknown>;
+  const baseResp = root.base_resp;
+  if (typeof baseResp === 'object' && baseResp !== null && !Array.isArray(baseResp)) {
+    const statusCode = (baseResp as Record<string, unknown>).status_code;
+    if (typeof statusCode === 'number' && statusCode !== 0) return EMPTY;
+  }
+  const rows = root.model_remains;
+  if (!Array.isArray(rows) || rows.length === 0) return EMPTY;
+  const general = rows.find(
+    (row): row is Record<string, unknown> =>
+      typeof row === 'object' &&
+      row !== null &&
+      !Array.isArray(row) &&
+      (row as Record<string, unknown>).model_name === 'general',
+  );
+  if (general === undefined) return EMPTY;
+  const windows: ClaudeSubscriptionQuotaWindow[] = [];
+  for (const spec of MINIMAX_WINDOWS) {
+    const status = general[`${spec.prefix}_status`];
+    if (status === 3) continue;
+    const used = parseMiniMaxPercent(general[`${spec.prefix}_used_percent`]);
+    const rawTotal = general[`${spec.prefix}_total_percent`];
+    const total = rawTotal === undefined ? 100 : parseMiniMaxPercent(rawTotal);
+    if (used === null || total === null || total <= 0) continue;
+    const utilization = status === 2 ? 1 : clamp01(used / total);
+    const rawRemains = general[spec.remainsKey];
+    const remains =
+      typeof rawRemains === 'number' && Number.isFinite(rawRemains) ? rawRemains : null;
+    const started =
+      utilization > 0 ||
+      remains === null ||
+      remains < spec.durationMs - MINIMAX_NOT_STARTED_SLACK_MS;
+    const resetsAt = started ? parseEpochMs(general[spec.endKey]) : null;
+    windows.push({
+      name: spec.name,
+      utilization,
+      resetsAt,
+      observedAt,
+    });
+  }
+  return { windows, balances: [] };
+}
+
 interface UsageEndpoint {
   url(baseUrl: string): string | null;
   parse(body: unknown, observedAt: number): ProviderUsage;
@@ -165,6 +257,20 @@ const ENDPOINTS: Readonly<Record<string, UsageEndpoint>> = {
       return origin === null ? null : `${origin}/v1/users/me/balance`;
     },
     parse: (body) => parseMoonshotBalance(body),
+  },
+  minimax: {
+    url: (baseUrl) => {
+      const origin = originOf(baseUrl);
+      return origin === null ? null : `${origin}${MINIMAX_REMAINS_PATH}`;
+    },
+    parse: parseMiniMaxUsage,
+  },
+  'minimax-cn': {
+    url: (baseUrl) => {
+      const origin = originOf(baseUrl);
+      return origin === null ? null : `${origin}${MINIMAX_REMAINS_PATH}`;
+    },
+    parse: parseMiniMaxUsage,
   },
 };
 
