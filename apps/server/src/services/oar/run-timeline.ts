@@ -1,6 +1,12 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { BRAND, ENV_VARS, type RunUsage, redactSecrets } from '@cairn/shared';
+import {
+  BRAND,
+  ENV_VARS,
+  extractTokenUsageCounts,
+  type RunUsage,
+  redactSecrets,
+} from '@cairn/shared';
 
 export type PlainObject = Record<string, unknown>;
 
@@ -78,37 +84,5 @@ export function toolIsErrorFromPayload(payload: PlainObject): boolean {
 }
 
 export function extractUsageFields(value: PlainObject): RunUsage | null {
-  const input = firstNumberField(value, [
-    'input',
-    'inputTokens',
-    'input_tokens',
-    'promptTokens',
-    'prompt_tokens',
-  ]);
-  const output = firstNumberField(value, [
-    'output',
-    'outputTokens',
-    'output_tokens',
-    'completionTokens',
-    'completion_tokens',
-  ]);
-  const cacheRead = firstNumberField(value, [
-    'cacheRead',
-    'cache_read',
-    'cacheReadTokens',
-    'cache_read_input_tokens',
-  ]);
-  const cacheWrite = firstNumberField(value, [
-    'cacheWrite',
-    'cache_write',
-    'cacheWriteTokens',
-    'cache_write_input_tokens',
-  ]);
-  if (input === null && output === null && cacheRead === null && cacheWrite === null) return null;
-  return {
-    input: input ?? 0,
-    output: output ?? 0,
-    cacheRead: cacheRead ?? 0,
-    cacheWrite: cacheWrite ?? 0,
-  };
+  return extractTokenUsageCounts(value, firstNumberField);
 }
