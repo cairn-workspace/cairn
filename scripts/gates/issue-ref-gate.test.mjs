@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import {
+  evaluateIssueClosingIntent,
   evaluateIssueReference,
+  extractIssueLinks,
   hasIssueReference,
   isExemptFromIssueRef,
   parseArgs,
@@ -137,4 +139,110 @@ test('CLI warns without failing in warn mode and fails in enforce mode when issu
   );
   assert.equal(passWithTitle.status, 0);
   assert.match(passWithTitle.stdout, /PASS/);
+});
+
+test('extractIssueLinks distinguishes closing keywords from Refs-only references', () => {
+  assert.deepEqual(
+    extractIssueLinks([
+      'feat: done (Closes #7044, Refs #6928)',
+      'Fixes: cairn-workspace/cairn#7053',
+    ]),
+    { closes: [7044, 7053], refsOnly: [6928] },
+  );
+  assert.deepEqual(extractIssueLinks(['Resolved #12 and mentions #12 again, plus #34']), {
+    closes: [12],
+    refsOnly: [34],
+  });
+  assert.deepEqual(extractIssueLinks(['feat: partial work (Refs #7053 #6819)']), {
+    closes: [],
+    refsOnly: [7053, 6819],
+  });
+});
+
+test('evaluateIssueClosingIntent blocks unacknowledged Refs-only changes and allows explicit intent', () => {
+  const srcFiles = ['apps/server/src/index.ts'];
+
+  const blocked = evaluateIssueClosingIntent({
+    changedFiles: srcFiles,
+    commitMessages: ['feat(shared): registry (Refs #7053 #6819)'],
+  });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.status, 'refs-without-close');
+  assert.deepEqual(blocked.refsOnly, [7053, 6819]);
+
+  // Prose mentioning "Refs-only" must NOT bypass the closing-intent guard.
+  const proseBlocked = evaluateIssueClosingIntent({
+    changedFiles: srcFiles,
+    commitMessages: ['fix(landing): enforce closing intent for Refs-only branches (Refs #7097)'],
+  });
+  assert.equal(proseBlocked.ok, false);
+  assert.equal(proseBlocked.status, 'refs-without-close');
+  assert.deepEqual(proseBlocked.refsOnly, [7097]);
+
+  assert.equal(
+    evaluateIssueClosingIntent({
+      changedFiles: srcFiles,
+      commitMessages: ['feat(shared): registry (Refs #7053)'],
+      explicitCloses: [7053],
+    }).status,
+    'closes',
+  );
+
+  assert.equal(
+    evaluateIssueClosingIntent({
+      changedFiles: srcFiles,
+      commitMessages: ['feat(shared): registry (Refs #7053)'],
+      allowRefsOnly: true,
+    }).status,
+    'refs-only-acknowledged',
+  );
+
+  assert.equal(
+    evaluateIssueClosingIntent({
+      changedFiles: srcFiles,
+      commitMessages: ['feat(shared): part 1 (Refs #7053)\n\nPartial-Issue: #7053'],
+    }).status,
+    'refs-only-acknowledged',
+  );
+
+  assert.equal(
+    evaluateIssueClosingIntent({
+      changedFiles: srcFiles,
+      commitMessages: ['feat(eval): real chain (Closes #7044, Refs #6928)'],
+    }).status,
+    'closes',
+  );
+
+  assert.equal(
+    evaluateIssueClosingIntent({
+      changedFiles: ['docs/ops/landing.md'],
+      commitMessages: ['docs: note (Refs #7053)'],
+    }).status,
+    'exempt',
+  );
+
+  assert.equal(
+    evaluateIssueClosingIntent({
+      changedFiles: srcFiles,
+      commitMessages: ['fix: small tweak without issue'],
+    }).status,
+    'no-ref',
+  );
+});
+
+test('CLI emits WARN when non-exempt commit only uses Refs without Closes', (t) => {
+  const { dir, git, baseSha } = initRepo(t);
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(join(dir, 'src/app.ts'), 'export const x = 2;\n');
+  git(['add', 'src/app.ts']);
+  git(['commit', '-m', 'feat: update app (Refs #7053)']);
+
+  const run = spawnSync(
+    process.execPath,
+    [GATE_SCRIPT, '--root', dir, '--base', baseSha, '--mode', 'warn'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(run.status, 0);
+  assert.match(run.stdout, /PASS/);
+  assert.match(run.stderr, /WARN: commits only reference #7053 \(Refs\) and close no issue/);
 });
