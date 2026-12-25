@@ -57,6 +57,9 @@ function createContext(overrides: Partial<HostLoginContext> = {}) {
     vendors,
     hostLogins: new Map(),
     hostLoginRetries: new Set(),
+    hostLoginRetryAttempts: new Map(),
+    hostLoginRetryExhausted: new Set(),
+    hostLoginRetryTimers: new Map(),
     hostLoginSeenOut: new Set(),
     hostMigrated: new Set(),
     listVendorAccounts: (vendor) =>
@@ -216,5 +219,158 @@ describe('runner-accounts/host-login', () => {
 
     expect(resolveVendorHostLogin(ctx, 'claude', { loggedIn: false, signedOut: true })).toBeNull();
     expect(ctx.hostLogins.has('claude')).toBe(false);
+  });
+
+  test('treats terminal installation unavailability and missing authStatus probe as signedOut without retrying', async () => {
+    vi.useFakeTimers();
+    try {
+      const logs: string[] = [];
+      const { ctx, notifyChange } = createContext({
+        log: (line) => logs.push(line),
+      });
+
+      Object.assign(ctx.runtimes.cursor, {
+        installation: vi.fn(async () => ({
+          kind: 'unsupported',
+          code: 'dependency_missing',
+          reason: '@cursor/sdk is not installed',
+        })),
+      });
+      const cursorProbe = await probeVendorHostLogin(ctx, 'cursor');
+      expect(cursorProbe).toEqual({
+        loggedIn: false,
+        signedOut: true,
+        reason: 'installation dependency_missing',
+      });
+      expect(resolveVendorHostLogin(ctx, 'cursor', cursorProbe)).toBeNull();
+
+      Object.assign(ctx.runtimes.qoder, {
+        installation: vi.fn(async () => ({
+          kind: 'unsupported',
+          code: 'unsupported_platform',
+          reason: 'not supported on this host',
+        })),
+      });
+      const qoderProbe = await probeVendorHostLogin(ctx, 'qoder');
+      expect(qoderProbe).toEqual({
+        loggedIn: false,
+        signedOut: true,
+        reason: 'installation unsupported_platform',
+      });
+      expect(resolveVendorHostLogin(ctx, 'qoder', qoderProbe)).toBeNull();
+
+      Object.assign(ctx.runtimes['minimax-code'], {
+        installation: vi.fn(async () => ({
+          kind: 'available',
+          via: 'executable',
+          command: 'mcode',
+        })),
+        authStatus: undefined,
+      });
+      const minimaxProbe = await probeVendorHostLogin(ctx, 'minimax-code');
+      expect(minimaxProbe).toEqual({
+        loggedIn: false,
+        signedOut: true,
+        reason: 'auth status unsupported',
+      });
+      expect(resolveVendorHostLogin(ctx, 'minimax-code', minimaxProbe)).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(notifyChange).not.toHaveBeenCalled();
+      expect(logs.some((line) => line.includes('asking again'))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('backs off unclear host login probes across [30s, 120s, 600s] and pauses after 3 attempts', async () => {
+    vi.useFakeTimers();
+    try {
+      const logs: string[] = [];
+      const { ctx, notifyChange } = createContext({
+        log: (line) => logs.push(line),
+      });
+      const timeoutHost = {
+        loggedIn: false,
+        signedOut: false,
+        reason: 'auth status timed out',
+      };
+
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(logs.at(-1)).toContain('asking again in 30s (attempt 1/3)');
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(notifyChange).toHaveBeenCalledTimes(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(notifyChange).toHaveBeenCalledTimes(1);
+
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(logs.at(-1)).toContain('asking again in 120s (attempt 2/3)');
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(notifyChange).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(notifyChange).toHaveBeenCalledTimes(2);
+
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(logs.at(-1)).toContain('asking again in 600s (attempt 3/3)');
+      await vi.advanceTimersByTimeAsync(599_999);
+      expect(notifyChange).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(notifyChange).toHaveBeenCalledTimes(3);
+
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(logs.at(-1)).toContain('retry paused after 3 attempts');
+      const logCountAfterPause = logs.length;
+
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(logs.length).toBe(logCountAfterPause);
+
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(notifyChange).toHaveBeenCalledTimes(3);
+      expect(logs.length).toBe(logCountAfterPause);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('resets host login retry attempts and cancels pending timer when vendor logs in', async () => {
+    vi.useFakeTimers();
+    try {
+      const logs: string[] = [];
+      const { ctx, notifyChange } = createContext({
+        log: (line) => logs.push(line),
+      });
+      const timeoutHost = {
+        loggedIn: false,
+        signedOut: false,
+        reason: 'auth status timed out',
+      };
+
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(ctx.hostLoginRetryAttempts.get('minimax-code')).toBe(1);
+
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(ctx.hostLoginRetryAttempts.get('minimax-code')).toBe(1);
+
+      expect(
+        resolveVendorHostLogin(ctx, 'minimax-code', {
+          loggedIn: true,
+          identity: 'user@example.com',
+        }),
+      ).toEqual({ identity: 'user@example.com' });
+      expect(ctx.hostLoginRetryAttempts.has('minimax-code')).toBe(false);
+      expect(ctx.hostLoginRetries.has('minimax-code')).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(notifyChange).not.toHaveBeenCalled();
+
+      expect(
+        resolveVendorHostLogin(ctx, 'minimax-code', { loggedIn: false, signedOut: true }),
+      ).toBeNull();
+      resolveVendorHostLogin(ctx, 'minimax-code', timeoutHost);
+      expect(logs.at(-1)).toContain('asking again in 30s (attempt 1/3)');
+      expect(ctx.hostLoginRetryAttempts.get('minimax-code')).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

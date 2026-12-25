@@ -22,6 +22,8 @@ import {
   type AcpReport,
   type AntigravityReport,
   type DevinReport,
+  isAccountVendor,
+  isRunnerOnlyAccountVendor,
   type MachineCapabilities,
   normalizeModelDisplayName,
   normalizeThinkingLevels,
@@ -42,9 +44,7 @@ import {
 
 export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
-const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS: readonly number[] = [
-  15_000, 60_000, 300_000, 900_000,
-];
+const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS = [15_000, 60_000, 300_000, 900_000];
 const PROBE_SPAWN_WINDOW_MS = 3_600_000;
 const OVERLAY_DIR_PREFIX = 'cairn-overlay-';
 const DEFAULT_STALE_OVERLAY_MAX_AGE_MS = 10 * 60_000;
@@ -84,16 +84,17 @@ export interface OarPresenceCapabilitiesOptions {
 }
 
 export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
-  if (value.antigravity?.installed === true && value.antigravity.authenticated === undefined) {
-    return true;
-  }
+  const agy = value.antigravity;
+  if (agy?.installed === true && agy.authenticated === undefined) return true;
   if (value.devin?.installed === true && value.devin.models === undefined) return true;
   return (value.runtimes ?? []).some(
-    (entry) =>
-      entry.installState === 'failed' ||
-      (entry.installState === 'available' &&
-        (entry.authState === 'unknown' ||
-          (entry.authState === 'logged_in' && entry.models === undefined))),
+    (e) =>
+      e.installState === 'failed' ||
+      (e.installState === 'available' &&
+        (e.authState === 'unknown' ||
+          (e.authState === 'logged_in' &&
+            e.models === undefined &&
+            !(isAccountVendor(e.runtime) && isRunnerOnlyAccountVendor(e.runtime))))),
   );
 }
 
@@ -639,16 +640,12 @@ export function createOarPresenceCapabilitiesCollector(
     const current = now();
     probeSpawnTimestamps.push(current);
     const cutoff = current - PROBE_SPAWN_WINDOW_MS;
-    while (probeSpawnTimestamps.length > 0 && (probeSpawnTimestamps[0] ?? 0) < cutoff) {
-      probeSpawnTimestamps.shift();
-    }
+    while ((probeSpawnTimestamps[0] ?? cutoff) < cutoff) probeSpawnTimestamps.shift();
   };
 
   const countProbeSpawnsLastHour = (): number => {
     const cutoff = now() - PROBE_SPAWN_WINDOW_MS;
-    while (probeSpawnTimestamps.length > 0 && (probeSpawnTimestamps[0] ?? 0) < cutoff) {
-      probeSpawnTimestamps.shift();
-    }
+    while ((probeSpawnTimestamps[0] ?? cutoff) < cutoff) probeSpawnTimestamps.shift();
     return probeSpawnTimestamps.length;
   };
 

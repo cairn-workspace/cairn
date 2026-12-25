@@ -23,7 +23,7 @@ import {
   removeAccountDirInsideStore,
 } from './storage.js';
 import {
-  HOST_LOGIN_RETRY_MS,
+  HOST_LOGIN_RETRY_DELAYS_MS,
   type HostLoginProbeResult,
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
@@ -47,6 +47,9 @@ export interface HostLoginContext {
   readonly vendors: Record<RunnerAccountVendor, StoredVendorState>;
   readonly hostLogins: Map<RunnerAccountVendor, { identity?: string }>;
   readonly hostLoginRetries: Set<RunnerAccountVendor>;
+  readonly hostLoginRetryAttempts: Map<RunnerAccountVendor, number>;
+  readonly hostLoginRetryExhausted: Set<RunnerAccountVendor>;
+  readonly hostLoginRetryTimers: Map<RunnerAccountVendor, ReturnType<typeof setTimeout>>;
   readonly hostLoginSeenOut: Set<RunnerAccountVendor>;
   readonly hostMigrated: Set<RunnerAccountVendor>;
   listVendorAccounts(vendor: RunnerAccountVendor): StoredAccountMeta[];
@@ -79,6 +82,26 @@ export interface HostLoginContext {
   ): { identity?: string } | null;
   saveState(): void;
   notifyChange(): void;
+}
+
+export function resetVendorHostLoginRetry(
+  ctx: Pick<
+    HostLoginContext,
+    | 'hostLoginRetries'
+    | 'hostLoginRetryAttempts'
+    | 'hostLoginRetryExhausted'
+    | 'hostLoginRetryTimers'
+  >,
+  vendor: RunnerAccountVendor,
+): void {
+  const timer = ctx.hostLoginRetryTimers.get(vendor);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    ctx.hostLoginRetryTimers.delete(vendor);
+  }
+  ctx.hostLoginRetries.delete(vendor);
+  ctx.hostLoginRetryAttempts.delete(vendor);
+  ctx.hostLoginRetryExhausted.delete(vendor);
 }
 
 export function adoptVendorAccountAsSystemLogin(
@@ -151,6 +174,8 @@ export async function probeVendorHostLogin(
   }
   const availableInst = isAvailableInstallationSnapshot(inst) ? inst : null;
   const authStatusFn = runtime.authStatus;
+  const hasAuthProbe =
+    typeof authStatusFn === 'function' || vendor === 'devin' || vendor === 'opencode';
 
   const authBudgetMs =
     typeof runtime.accountUsage === 'function' ? ctx.usageProbeTimeoutMs : ctx.probeTimeoutMs;
@@ -199,21 +224,31 @@ export async function probeVendorHostLogin(
     (auth as { kind?: unknown }).kind === 'logged_in';
 
   if (!loggedIn) {
-    const notInstalled =
-      typeof inst === 'object' &&
-      inst !== null &&
-      (inst as { kind?: unknown }).kind === 'not_found';
+    const installKind =
+      typeof inst === 'object' && inst !== null ? (inst as { kind?: unknown }).kind : undefined;
+    const installCode =
+      typeof inst === 'object' && inst !== null ? (inst as { code?: unknown }).code : undefined;
+    const installTerminal =
+      installKind === 'not_found' ||
+      (installKind === 'unsupported' && installCode !== 'readiness_failed') ||
+      installKind === 'unavailable' ||
+      installCode === 'dependency_missing' ||
+      installCode === 'unsupported' ||
+      installCode === 'not_found';
+    const authUnsupported = availableInst !== null && !hasAuthProbe;
     const signedOut =
       (typeof auth === 'object' &&
         auth !== null &&
         (auth as { kind?: unknown }).kind === 'logged_out') ||
-      (notInstalled && (auth === null || auth === undefined));
+      ((installTerminal || authUnsupported) && (auth === null || auth === undefined));
     const reason =
       availableInst === null
-        ? `installation ${inst === null || inst === undefined ? 'timed out' : String((inst as { code?: unknown; kind?: unknown }).code ?? (inst as { kind?: unknown }).kind)}`
-        : auth === null || auth === undefined
-          ? 'auth status timed out'
-          : `auth status ${String((auth as { kind?: unknown }).kind)}`;
+        ? `installation ${inst === null || inst === undefined ? 'timed out' : String(installCode ?? installKind)}`
+        : authUnsupported
+          ? 'auth status unsupported'
+          : auth === null || auth === undefined
+            ? 'auth status timed out'
+            : `auth status ${String((auth as { kind?: unknown }).kind)}`;
     return { loggedIn: false, signedOut, reason };
   }
 
@@ -274,24 +309,42 @@ export function resolveVendorHostLogin(
     const found = host.identity !== undefined ? { identity: host.identity } : {};
     if (!ctx.hostLogins.has(vendor)) ctx.log?.(`[accounts] ${vendor} host login found`);
     ctx.hostLogins.set(vendor, found);
+    resetVendorHostLoginRetry(ctx, vendor);
+    ctx.hostLoginSeenOut.delete(vendor);
     return found;
   }
   if (host.signedOut === true) {
     if (ctx.hostLogins.delete(vendor) || !ctx.hostLoginSeenOut.has(vendor))
       ctx.log?.(`[accounts] ${vendor} host login none (${host.reason ?? 'signed out'})`);
     ctx.hostLoginSeenOut.add(vendor);
+    resetVendorHostLoginRetry(ctx, vendor);
     return null;
   }
   const known = ctx.hostLogins.get(vendor);
   if (known === undefined && !ctx.hostLoginRetries.has(vendor)) {
+    const attempt = ctx.hostLoginRetryAttempts.get(vendor) ?? 0;
+    const delayMs = HOST_LOGIN_RETRY_DELAYS_MS[attempt];
+    if (delayMs === undefined) {
+      if (!ctx.hostLoginRetryExhausted.has(vendor)) {
+        ctx.hostLoginRetryExhausted.add(vendor);
+        ctx.log?.(
+          `[accounts] ${vendor} host login unclear (${host.reason ?? 'no answer'}); retry paused after ${HOST_LOGIN_RETRY_DELAYS_MS.length} attempts`,
+        );
+      }
+      return null;
+    }
+    ctx.hostLoginRetryAttempts.set(vendor, attempt + 1);
     ctx.log?.(
-      `[accounts] ${vendor} host login unclear (${host.reason ?? 'no answer'}); asking again in ${HOST_LOGIN_RETRY_MS / 1000}s`,
+      `[accounts] ${vendor} host login unclear (${host.reason ?? 'no answer'}); asking again in ${delayMs / 1000}s (attempt ${attempt + 1}/${HOST_LOGIN_RETRY_DELAYS_MS.length})`,
     );
     ctx.hostLoginRetries.add(vendor);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      ctx.hostLoginRetryTimers.delete(vendor);
       ctx.hostLoginRetries.delete(vendor);
       ctx.notifyChange();
-    }, HOST_LOGIN_RETRY_MS).unref?.();
+    }, delayMs);
+    timer.unref?.();
+    ctx.hostLoginRetryTimers.set(vendor, timer);
   }
   return known ?? null;
 }
