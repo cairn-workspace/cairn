@@ -41,8 +41,9 @@ import {
 import type { OarStreamStore } from '../../apps/server/src/services/oar/oar-stream-store.js';
 import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar/oar-worker-todo-sync.js';
-import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
+import { insertMachine, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
+import { type CairnCliDriver, startCairnCliDriver } from '../harness/cairn-cli-driver.js';
 import {
   isClaudeModelSpec,
   isDoubaoModelSpec,
@@ -1014,24 +1015,16 @@ function resolveSessionPlaceholders(s: TestServer): ResolveScriptedTurn {
 }
 
 async function applyFollowUp(
-  s: TestServer,
-  teamId: string,
+  driver: CairnCliDriver,
   threadId: string,
   followUp: FollowUp,
 ): Promise<string | null> {
   if (followUp.action === 'stop') {
-    const stopped = await req(
-      s.app,
-      'POST',
-      `/api/teams/${teamId}/chief/threads/${threadId}/stop`,
-      {},
-    );
-    return stopped.status === 200 ? null : `follow_up_stop_http_${stopped.status}`;
+    const stopped = await driver.stopChat({ thread: threadId, json: true });
+    return stopped.code === 0 ? null : `follow_up_stop_exit_${stopped.code}`;
   }
-  const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
-    content: followUp.text,
-  });
-  return sent.status === 201 ? null : `follow_up_message_http_${sent.status}`;
+  const sent = await driver.chat(followUp.text, { noWait: true, json: true });
+  return sent.code === 0 ? null : `follow_up_message_exit_${sent.code}`;
 }
 
 export async function runBehaviorCase(
@@ -1043,7 +1036,8 @@ export async function runBehaviorCase(
 ): Promise<BehaviorObservation> {
   const lane = typeof bridge === 'string' ? directBridgeCase(bridge) : bridge;
   const startedAt = Date.now();
-  const s: TestServer = bootServer({});
+  const driver = await startCairnCliDriver();
+  const s: TestServer = driver.server;
   let machineReplyProblem: string | undefined;
   const machineIds = new Map<string, { id: string; online: boolean }>();
   if (testCase.seed.machines === undefined) {
@@ -1157,10 +1151,8 @@ export async function runBehaviorCase(
       liveCoordinators.set(mainThreadId, live);
       for (const turn of historyTurns(testCase.seed.priorMessages)) {
         lane.script(turn.script, resolveSessionPlaceholders(s));
-        const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
-          content: turn.user,
-        });
-        if (sent.status !== 201) throw new Error(`history_post_http_${sent.status}`);
+        const sent = await driver.chat(turn.user, { noWait: true, json: true });
+        if (sent.code !== 0) throw new Error(`history_post_exit_${sent.code}`);
         live.wake(mainThreadId);
         await settle(live.idle(), mainThreadId);
       }
@@ -1196,11 +1188,12 @@ export async function runBehaviorCase(
       const channelProjectId = testCase.seed.channelProject
         ? projectMap.get(testCase.seed.channelProject)
         : undefined;
-      const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
-        content: testCase.userPrompt,
-        ...(channelProjectId ? { projectId: channelProjectId } : {}),
+      const sent = await driver.chat(testCase.userPrompt, {
+        ...(channelProjectId ? { project: channelProjectId } : {}),
+        noWait: true,
+        json: true,
       });
-      if (sent.status !== 201) {
+      if (sent.code !== 0) {
         return {
           caseId: testCase.id,
           stepStatus: 'error',
@@ -1213,11 +1206,10 @@ export async function runBehaviorCase(
           scheduleNoUpdate: false,
           tokens: 0,
           wallMs: Date.now() - startedAt,
-          incompleteReason: `thread_create_http_${sent.status}`,
+          incompleteReason: `thread_create_exit_${sent.code}`,
         };
       }
-      const json = (await sent.json()) as { thread: { id: string } };
-      threadId = json.thread.id;
+      threadId = (sent.json as { threadId?: string } | undefined)?.threadId ?? '';
     } else if (testCase.trigger === 'schedule_reflect') {
       const now = Date.now();
       threadId = mainThreadId;
@@ -1334,7 +1326,7 @@ export async function runBehaviorCase(
         lane.release();
         await settle(running);
       }
-      const sent = await applyFollowUp(s, teamId, threadId, followUp);
+      const sent = await applyFollowUp(driver, threadId, followUp);
       if (sent !== null) {
         followUpProblem = sent;
         break;
@@ -1521,7 +1513,7 @@ export async function runBehaviorCase(
       if (registered === coordinator) liveCoordinators.delete(id);
     }
     await coordinator?.close();
-    s.dispose();
+    await driver.close();
     releaseTestTempDir(storageDir);
   }
 }

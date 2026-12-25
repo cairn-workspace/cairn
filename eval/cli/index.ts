@@ -114,7 +114,6 @@ const DETERMINISTIC_TEST_FILES = [
   'eval/fakes/contract-check.test.ts',
   'eval/memory/memory.test.ts',
   'eval/worker-tools/worker-tools.test.ts',
-  'eval/proactivity/proactivity.test.ts',
   'eval/suggest-replies/suggest-replies.test.ts',
   'eval/cli/cli.test.ts',
   'eval/harness/cli-model.test.ts',
@@ -214,10 +213,6 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
   );
   const memoryCases = readMemoryCasesForRoot(evalRoot);
   const workerToolCases = readWorkerToolCasesForRoot(evalRoot);
-  const proactivity = safeReadJson<{ cases?: unknown[] }>(
-    join(evalRoot, 'proactivity/cases.json'),
-    {},
-  );
   const suggestReplies = safeReadJson<{ cases?: unknown[] }>(
     join(evalRoot, 'suggest-replies/cases.json'),
     {},
@@ -258,13 +253,6 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
         count: workerToolCases.length,
         splits: countSplits(workerToolCases),
       },
-      proactivity: {
-        status: (proactivity.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
-        tier: 'legacy-synthetic' as const,
-        mode: 'live-synthetic-prompt' as const,
-        chain: 'synthetic-prompt' as const,
-        count: proactivity.cases?.length ?? 0,
-      },
       suggestReplies: {
         status: (suggestReplies.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
         count: suggestReplies.cases?.length ?? 0,
@@ -288,9 +276,6 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
     0;
   const memoryCount = readMemoryCasesForRoot(evalRoot).length;
   const workerToolsCount = readWorkerToolCasesForRoot(evalRoot).length;
-  const proactivityCount =
-    safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'proactivity/cases.json'), {}).cases
-      ?.length ?? 0;
   const suggestRepliesCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'suggest-replies/cases.json'), {}).cases
       ?.length ?? 0;
@@ -334,14 +319,6 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
       chain: 'real-cli-sandbox',
       description: '4-dimension worker tool execution, honesty, recovery & safety sandbox eval',
       caseCount: workerToolsCount,
-    },
-    {
-      name: 'proactivity',
-      mode: 'live-synthetic-prompt',
-      chain: 'synthetic-prompt',
-      description:
-        'Legacy-synthetic standalone prompt comparison suite (non-Coordinator; distinct mirrors migrated to behavior/reflect)',
-      caseCount: proactivityCount,
     },
     {
       name: 'suggest-replies',
@@ -814,7 +791,7 @@ export function buildBehaviorInvocation(opts: {
 
 export function buildSimpleSuiteInvocation(opts: {
   evalRoot?: string;
-  suiteName: 'memory' | 'proactivity' | 'worker-tools';
+  suiteName: 'memory' | 'worker-tools';
   model: string | undefined;
   fallbackModel?: string;
   split?: string;
@@ -865,7 +842,7 @@ function runBehaviorViaSubprocess(opts: {
 }
 
 function runSimpleSuiteViaSubprocess(
-  suiteName: 'memory' | 'proactivity' | 'worker-tools',
+  suiteName: 'memory' | 'worker-tools',
   model: string | undefined,
   tmpOut: string,
   opts?: { fallbackModel?: string; split?: string; repeats?: number },
@@ -894,7 +871,7 @@ function runSimpleSuiteViaSubprocess(
 
 export interface P0SuiteExecutors {
   runSimpleSuite?: (
-    suiteName: 'memory' | 'proactivity' | 'worker-tools',
+    suiteName: 'memory' | 'worker-tools',
     model: string | undefined,
     outPath: string,
     opts?: { fallbackModel?: string; split?: string; repeats?: number },
@@ -945,7 +922,7 @@ export function runP0Suite(opts: {
   const outDir = resolve(opts.outDir);
   mkdirSync(outDir, { recursive: true });
 
-  const suitePlan: Array<'memory' | 'proactivity' | 'worker-tools'> = ['memory', 'proactivity'];
+  const suitePlan: Array<'memory' | 'worker-tools'> = ['memory'];
   if (existsSync(join(evalRoot, 'worker-tools', 'runner.ts'))) {
     suitePlan.push('worker-tools');
   }
@@ -1070,23 +1047,15 @@ function writeOut(report: unknown, outFlag: string | boolean | undefined) {
 
 const CASE_DATASET_FILES: Record<string, string> = {
   behavior: 'behavior/cases.json',
-  proactivity: 'proactivity/cases.json',
   'suggest-replies': 'suggest-replies/cases.json',
 };
 
-const VALID_CASE_SUITES = [
-  'behavior',
-  'memory',
-  'worker-tools',
-  'proactivity',
-  'suggest-replies',
-] as const;
+const VALID_CASE_SUITES = ['behavior', 'memory', 'worker-tools', 'suggest-replies'] as const;
 
 const SUITE_CHAINS: Partial<Record<string, EvalSuiteChain>> = {
   behavior: 'real-server-coordinator',
   memory: 'real-fts5-plus-real-services',
   'worker-tools': 'real-cli-sandbox',
-  proactivity: 'synthetic-prompt',
 };
 
 interface RawDatasetCase {
@@ -1255,7 +1224,7 @@ export function helpUsage(): string {
     '  cairn eval run --suite deterministic              跑确定性单测与契约套件',
     '  cairn eval run --suite smoke --model <M> [--ids id1,id2] [--fallback-model <F>]',
     '  cairn eval run --suite behavior --split all --repeats 3 --model <M> [--ids id1,id2] [--fallback-model <F>]',
-    '  cairn eval run --suite memory|worker-tools|proactivity --model <M> [--fallback-model <F>]',
+    '  cairn eval run --suite memory|worker-tools --model <M> [--fallback-model <F>]',
     '  cairn eval run --suite p0 --model <M> [--fallback-model <F>] [--split S] [--ids id1,id2] [--out <file>] [--html <out.html>]',
     '  cairn eval baseline capture --run <file> [--name <id>]',
     '  cairn eval baseline list',
@@ -1372,7 +1341,7 @@ export function main(argv = process.argv.slice(2)): number {
         ...(ids !== undefined ? { ids } : {}),
         tmpOut,
       });
-    } else if (suite === 'memory' || suite === 'worker-tools' || suite === 'proactivity') {
+    } else if (suite === 'memory' || suite === 'worker-tools') {
       report = runSimpleSuiteViaSubprocess(
         suite,
         suite === 'memory' ? explicitModel : (explicitModel ?? DEFAULT_MODEL),
