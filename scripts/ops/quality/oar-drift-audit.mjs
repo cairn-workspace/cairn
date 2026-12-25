@@ -93,6 +93,53 @@ function parseDtsExports(filePath) {
   return [...exports].sort((a, b) => a.localeCompare(b));
 }
 
+const REPORTED_TYPES = [
+  ['list-models', ['ModelEntry']],
+  ['inventory', ['SkillEntry', 'CommandEntry', 'McpServerEntry', 'ToolEntry']],
+  ['account-usage', ['AccountUsageWindow', 'AccountLimitReset', 'AccountLimitResets']],
+  ['login', ['LoginAccount']],
+  ['failure', ['FailedTurn']],
+  ['runtime', ['SessionCapabilityDeclaration']],
+];
+
+const READ_ROOTS = [
+  'packages/oar-runtime/src/',
+  'apps/daemon/src/',
+  'apps/server/src/routes/oar-streams/',
+  'apps/server/src/services/oar/',
+  'apps/server/src/services/coordinator/oar-',
+];
+
+function propertyNames(node, names = new Set()) {
+  if (!node || typeof node !== 'object') return names;
+  if (Array.isArray(node)) {
+    for (const item of node) propertyNames(item, names);
+    return names;
+  }
+  if (node.type === 'TSMethodSignature' || node.type === 'TSPropertySignature') {
+    const name = node.key?.type === 'Identifier' ? node.key.name : node.key?.value;
+    if (typeof name === 'string') names.add(name);
+    return names;
+  }
+  for (const value of Object.values(node)) {
+    if (value && typeof value === 'object') propertyNames(value, names);
+  }
+  return names;
+}
+
+function parseReportedFields(filePath, typeNames) {
+  const parsed = parseSync(filePath, readFileSync(filePath, 'utf8'));
+  const found = new Map();
+  for (const stmt of parsed.program.body) {
+    const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : null;
+    if (!typeNames.includes(decl?.id?.name)) continue;
+    found.set(decl.id.name, propertyNames(decl.body ?? decl.typeAnnotation));
+  }
+  const missing = typeNames.filter((name) => !found.get(name)?.size);
+  if (missing.length > 0) throw new Error(`OAR no longer declares ${missing.join(', ')}`);
+  return [...found].flatMap(([type, names]) => [...names].map((name) => ({ type, name })));
+}
+
 function parseInterfaceMembers(filePath, interfaceNames) {
   const source = readFileSync(filePath, 'utf8');
   const parsed = parseSync(filePath, source);
@@ -166,6 +213,20 @@ export function extractOarUniverse(rootDir = DEFAULT_ROOT) {
   }
   for (const name of observeFns)
     universe.push({ key: `observe-fn:${name}`, category: 'observe-fn', name });
+
+  const contracts = join(oarDir, 'dist', 'contracts');
+  const runtimeMembers = [
+    ...parseInterfaceMembers(join(contracts, 'runtime.d.ts'), ['Runtime']),
+    ...parseInterfaceMembers(join(contracts, 'inventory.d.ts'), ['RuntimeInventories']),
+  ];
+  for (const name of runtimeMembers) {
+    universe.push({ key: `runtime-member:${name}`, category: 'runtime-member', name });
+  }
+  for (const [file, types] of REPORTED_TYPES) {
+    for (const { type, name } of parseReportedFields(join(contracts, `${file}.d.ts`), types)) {
+      universe.push({ key: `reported:${type}.${name}`, category: 'reported', name });
+    }
+  }
 
   return { installedVersion, oarDir, universe };
 }
@@ -255,6 +316,7 @@ export function scanCairnOarUsage(rootDir, universe) {
   const symbolByName = new Map();
   const sessionMethodSet = new Set();
   const sessionOptionSet = new Set();
+  const readKeys = new Map();
   const counts = new Map();
   const sites = new Map();
 
@@ -271,6 +333,8 @@ export function scanCairnOarUsage(rootDir, universe) {
       sessionMethodSet.add(item.name);
     } else if (item.category === 'session-option') {
       sessionOptionSet.add(item.name);
+    } else {
+      readKeys.set(item.name, [...(readKeys.get(item.name) ?? []), item.key]);
     }
   }
 
@@ -320,7 +384,21 @@ export function scanCairnOarUsage(rootDir, universe) {
       relPath.startsWith('apps/server/src/services/oar/') ||
       relPath.startsWith('apps/server/src/services/coordinator/oar-');
 
+    const readsOar = READ_ROOTS.some((root) => relPath.startsWith(root));
+    const recordRead = (name) => {
+      for (const key of readKeys.get(name) ?? []) recordHit(key, relPath);
+    };
+
     walkRuntimeAst(parsed.program, null, null, (node, parent, parentKey) => {
+      if (readsOar) {
+        const written = parent?.type === 'AssignmentExpression' && parentKey === 'left';
+        if (node.type === 'MemberExpression' && !node.computed && !written) {
+          recordRead(node.property?.name);
+        } else if (node.type === 'ObjectPattern') {
+          for (const property of node.properties) recordRead(property.key?.name);
+        }
+      }
+
       if (node.type === 'Identifier') {
         const key = localToKey.get(node.name);
         if (key) {
@@ -404,6 +482,7 @@ export function auditOarCoverage({
   const zeroCalls = [];
   const invalidExemptions = [];
   const stale = [];
+  const readThoughExempt = [];
   const used = [];
   const exempt = [];
 
@@ -424,6 +503,9 @@ export function auditOarCoverage({
       exempt.push({ key: item.key, reason: entry.reason ?? '', callCount });
       if (typeof entry.reason !== 'string' || entry.reason.trim().length < 8) {
         invalidExemptions.push({ key: item.key, reason: entry.reason ?? '' });
+      }
+      if (callCount > 0 && (item.category === 'runtime-member' || item.category === 'reported')) {
+        readThoughExempt.push({ key: item.key, callCount, sites: sampleSites });
       }
     } else {
       unclassified.push({ key: item.key, callCount, sites: sampleSites });
@@ -447,6 +529,7 @@ export function auditOarCoverage({
     unclassified.length === 0 &&
     zeroCalls.length === 0 &&
     invalidExemptions.length === 0 &&
+    readThoughExempt.length === 0 &&
     stale.length === 0 &&
     !manifestVersionMismatch &&
     !npmVersionDrift;
@@ -467,11 +550,13 @@ export function auditOarCoverage({
       unclassified: unclassified.length,
       zeroCalls: zeroCalls.length,
       invalidExemptions: invalidExemptions.length,
+      readThoughExempt: readThoughExempt.length,
       stale: stale.length,
     },
     unclassified,
     zeroCalls,
     invalidExemptions,
+    readThoughExempt,
     stale,
     used,
     exempt,
@@ -761,6 +846,7 @@ async function main() {
     }
     for (const item of report.unclassified) console.error(`  unclassified: ${item.key}`);
     for (const item of report.zeroCalls) console.error(`  zero-calls: ${item.key}`);
+    for (const item of report.readThoughExempt) console.error(`  exempt but read: ${item.key}`);
     for (const key of report.stale) console.error(`  stale: ${key}`);
   }
 

@@ -18,7 +18,7 @@ flowchart LR
 Enforced by CI:
 - `scripts/gates/oar-boundary-gate.mjs`: blocks direct `@botiverse/oar` or harness-binary leaks outside approved seams and verifies parity with `OAR_HARNESS_CATALOG`.
 - `scripts/gates/oar-zero-stale-scan.mjs`: prevents retired OAR symbols from re-entering active code.
-- `scripts/ops/quality/oar-drift-audit.mjs`: tracks every upstream `@botiverse/oar` API symbol against `scripts/ops/quality/oar-coverage-manifest.json`.
+- `scripts/ops/quality/oar-drift-audit.mjs`: tracks every upstream `@botiverse/oar` API symbol, runtime member and reported field against `scripts/ops/quality/oar-coverage-manifest.json`. Each is `used`, or `exempt` with its reason. `.github/workflows/oar-drift.yml` compares the installed version with npm daily and keeps one issue.
 
 ## Key Modules in `packages/oar-runtime/src/`
 
