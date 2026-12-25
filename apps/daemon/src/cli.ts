@@ -74,6 +74,7 @@ import {
   runBootstrapShim,
   writeBootstrapConfirmation,
 } from './self-update-shim.js';
+import { registerSessionSearchCommand } from './sessions/cli-command.js';
 import { ensureDaemonShellEnv } from './shell-env.js';
 import {
   forgetMachine,
@@ -93,7 +94,7 @@ import {
   stopRunner,
 } from './supervisor.js';
 import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './transcribe/speech-worker.js';
-import { OUTSIDE_USAGE_COMMAND, runOutsideUsageScan } from './usage/outside-usage-process.js';
+import { registerOutsideUsageCommand } from './usage/outside-usage-process.js';
 import { DAEMON_VERSION } from './version.js';
 import {
   activateWebTools,
@@ -438,13 +439,8 @@ export function buildProgram(): Command {
     .argument('<model>')
     .action((engine: string, model: string) => runSpeechWorker(engine, model));
 
-  program
-    .command(OUTSIDE_USAGE_COMMAND, { hidden: true })
-    .requiredOption('--since <ms>', 'count records from this time on', Number)
-    .option('--cairn-dir <path...>', 'directories whose runs Cairn already counts')
-    .action(async (opts: { since: number; cairnDir?: string[] }) => {
-      await runOutsideUsageScan({ since: opts.since, cairnDirs: opts.cairnDir ?? [] });
-    });
+  registerOutsideUsageCommand(program);
+  registerSessionSearchCommand(program);
 
   program
     .command('mcp-proxy', { hidden: true })

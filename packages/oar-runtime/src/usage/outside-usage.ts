@@ -52,7 +52,7 @@ export function usageProjectName(folder: string, userHome: string): string {
   return parts.length < 2 || name.startsWith('.') || generated ? '' : name;
 }
 
-function ownedByCairn(folder: string, cairnDirs: readonly string[]): boolean {
+export function ownedByCairn(folder: string, cairnDirs: readonly string[]): boolean {
   if (folder === '') return false;
   if (/[\\/]\.cairn(-[^\\/]*)?([\\/]|$)/.test(folder)) return true;
   return cairnDirs.some((dir) => {
