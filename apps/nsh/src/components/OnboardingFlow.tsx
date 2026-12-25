@@ -27,15 +27,18 @@ import {
   connectingAppId,
   loadSettingsSection,
   notificationPermission,
+  onboardingMandatoryUpdate,
   onboardingStep,
   openSettings,
   refreshNotificationPermission,
+  relaunchIntoUpdate,
   setBackgroundNotifications,
   settingsCache,
   showToast,
 } from "../store/app-store";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../lib/mcp-directory";
 import { CuaDriverPermissionsCard, PermissionCardRow } from "../ui/cua-permissions-card";
+import { StatusGlassPill } from "../ui/status-glass-pill";
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
@@ -364,7 +367,25 @@ export function OnboardingFlow() {
 
   return (
     <View testID="onboarding-overlay" class="flex-1 bg-onboard-bg">
-      <TitleBar class="h-12 w-full px-4" />
+      <TitleBar class="h-12 w-full px-4 flex-row items-center justify-end">
+        <If when={onboardingMandatoryUpdate()}>
+          {(mandatory) => (
+            <StatusGlassPill
+              testID="onboarding-mandatory-update"
+              preset="pill"
+              tone="warn"
+              loading={mandatory().installing}
+              message={`发现关键更新 ${mandatory().version}`}
+              action={{
+                testID: "onboarding-update-now",
+                label: mandatory().installing ? "正在更新…" : "立即更新",
+                disabled: mandatory().installing,
+                onPress: () => void relaunchIntoUpdate(),
+              }}
+            />
+          )}
+        </If>
+      </TitleBar>
 
       <View
         class="flex-1 items-center justify-center px-8 pb-4"
