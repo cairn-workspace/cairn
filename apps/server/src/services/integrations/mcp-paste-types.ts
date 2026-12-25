@@ -29,22 +29,37 @@ export interface ParsedMcpPasteWithSecretValues {
   secretValues: Record<string, string>;
 }
 
+export type McpHttpProtocol = 'streamable-http' | 'sse';
+
+export type McpDetectedTransport = McpHttpProtocol | 'stdio';
+
+export interface McpProbeDiagnostics {
+  statusReason: string;
+  httpStatus: number | null;
+  endpoint: string | null;
+  stderrTail: string | null;
+  hint: string | null;
+}
+
 export type PasteProbeResult =
   | {
       status: 'connected';
       toolCount: number;
       tools: McpConnectorTool[];
       message: string;
+      detectedTransport?: McpDetectedTransport;
     }
   | {
       status: 'needs_reauth';
       httpStatus: 401 | 403;
       message: string;
+      diagnostics?: McpProbeDiagnostics;
     }
   | {
       status: 'error';
       statusReason: string;
       message: string;
+      diagnostics?: McpProbeDiagnostics;
     };
 
 export class PasteParseError extends HttpError {
