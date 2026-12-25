@@ -1,16 +1,1 @@
-[
-  "apps/nsh/src/lib/ios-update.ts",
-  "apps/nsh/src/lib/ios-voice-session.ts",
-  "apps/nsh/src/lib/mobile-computer-input.ts",
-  "apps/nsh/src/mobile/android-platform.ts",
-  "apps/nsh/src/mobile/ios-controls.ts",
-  "apps/nsh/src/mobile/phone-composer.ts",
-  "apps/nsh/src/mobile/phone-drawer.ts",
-  "apps/nsh/src/mobile/phone-form-sheet.ts",
-  "apps/nsh/src/mobile/phone-nav-bar.ts",
-  "apps/nsh/src/mobile/phone-nav-controller.ts",
-  "apps/nsh/src/mobile/phone-onboarding.ts",
-  "apps/nsh/src/mobile/phone-room.ts",
-  "apps/nsh/src/mobile/phone-scale.ts",
-  "apps/nsh/src/mobile/phone-settings-layout.ts"
-]
+[]
