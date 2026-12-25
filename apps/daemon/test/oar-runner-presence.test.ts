@@ -135,9 +135,27 @@ describe('OS version probe', () => {
   });
 
   test('maps the Windows kernel build to 10 or 11 and ignores other platforms', () => {
-    expect(probeOsVersion('win32', () => '', () => '10.0.22631')).toBe('11');
-    expect(probeOsVersion('win32', () => '', () => '10.0.19045')).toBe('10');
-    expect(probeOsVersion('win32', () => '', () => '6.3.9600')).toBeUndefined();
+    expect(
+      probeOsVersion(
+        'win32',
+        () => '',
+        () => '10.0.22631',
+      ),
+    ).toBe('11');
+    expect(
+      probeOsVersion(
+        'win32',
+        () => '',
+        () => '10.0.19045',
+      ),
+    ).toBe('10');
+    expect(
+      probeOsVersion(
+        'win32',
+        () => '',
+        () => '6.3.9600',
+      ),
+    ).toBeUndefined();
     expect(probeOsVersion('darwin', () => release('ubuntu', '24.04'))).toBeUndefined();
   });
 

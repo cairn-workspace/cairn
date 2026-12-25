@@ -5,7 +5,8 @@ import {
   machineDisplayName,
 } from '../src/machine-display-name.js';
 
-const caps = (extra: Record<string, unknown>) => ({ mcpServers: [], skills: [], ...extra });
+type Caps = NonNullable<Parameters<typeof cleanMachineDisplayName>[0]['capabilities']>;
+const caps = (extra: Caps) => extra;
 
 describe('cleanMachineDisplayName: macOS', () => {
   it('uses the friendly computer name when the runner kept its detected host name', () => {
@@ -209,11 +210,7 @@ describe('machineDisplayName (owner-facing) is unchanged', () => {
         capabilities: { computerName: 'Ian’s Mac mini', hostname: 'macmini.local' },
       }),
     ).toBe('Ian’s Mac mini');
-    expect(
-      machineDisplayName({
-        name: 'tw-dev',
-        capabilities: { hostname: 'tw-dev', osPlatform: 'linux' } as never,
-      }),
-    ).toBe('tw-dev');
+    const linux = { hostname: 'tw-dev', osPlatform: 'linux' };
+    expect(machineDisplayName({ name: 'tw-dev', capabilities: linux })).toBe('tw-dev');
   });
 });

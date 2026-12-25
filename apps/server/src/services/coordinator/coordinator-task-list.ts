@@ -8,7 +8,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import { safeTaskLink } from './helpers.js';
 
@@ -167,8 +167,10 @@ function machinesLine(machines: readonly TaskListMachine[]): string {
 }
 
 export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
+  const names = coordinatorMachineNames(db, teamId);
   return db
     .select({
+      id: machine.id,
       name: machine.name,
       capabilities: machine.capabilities,
       online: machine.online,
@@ -178,8 +180,8 @@ export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
     .from(machine)
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all()
-    .filter((row) => isRegisteredMachine(row))
-    .map((row) => ({ name: machineRowDisplayName(row), online: row.online === true }))
+    .filter((row) => isRegisteredMachine(row) && names.has(row.id))
+    .map((row) => ({ name: names.get(row.id) ?? row.name, online: row.online === true }))
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
@@ -223,7 +225,7 @@ export async function listCoordinatorTasks(
         machineId: session.machineId,
         updatedAt: session.updatedAt,
       },
-      machine: { name: machine.name, capabilities: machine.capabilities, online: machine.online },
+      machine: { id: machine.id, name: machine.name, online: machine.online },
     })
     .from(todo)
     .leftJoin(project, eq(project.id, todo.projectId))
@@ -287,17 +289,13 @@ export async function listCoordinatorTasks(
           );
 
   const page = matched.slice(offset, offset + limit);
+  const machineNames = coordinatorMachineNames(deps.db, input.teamId);
   const tasks: TaskListItem[] = [];
   for (const { row, section, lastActivity } of page) {
+    const hostName = row.machine?.id == null ? undefined : machineNames.get(row.machine.id);
     const host =
-      row.machine !== null && row.machine.name !== null
-        ? {
-            name: machineRowDisplayName({
-              name: row.machine.name,
-              capabilities: row.machine.capabilities,
-            }),
-            online: row.machine.online === true,
-          }
+      row.machine !== null && hostName !== undefined
+        ? { name: hostName, online: row.machine.online === true }
         : null;
     const sessionId = row.session?.id ?? null;
     const error =

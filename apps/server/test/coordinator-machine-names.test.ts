@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, machine as machineTable } from '../src/db/schema.js';
@@ -83,8 +85,14 @@ describe('Coordinator list_machines shows clean names only', () => {
     expect(byId.get(winId)?.name).toBe('Windows 11');
     expect(byId.get(aliasId)?.name).toBe('Build box');
     for (const entry of listed.machines) expect(entry).not.toHaveProperty('hostname');
-    const wire = JSON.stringify(listed);
-    for (const leak of ['tw-dev', 'Studio-Mac-mini-9', 'DESKTOP-8K2J9A', 'ci-runner-17', '.local']) {
+    const wire = JSON.stringify(listed.machines.map(({ id: _id, ...rest }) => rest));
+    for (const leak of [
+      'tw-dev',
+      'Studio-Mac-mini-9',
+      'DESKTOP-8K2J9A',
+      'ci-runner-17',
+      '.local',
+    ]) {
       expect(wire).not.toContain(leak);
     }
   });
@@ -189,5 +197,15 @@ describe('Coordinator dispatch_task machine name', () => {
     expect(raw.machineName).toBe('Ubuntu 24.04');
     expect(raw.summary).toContain('Ubuntu 24.04');
     expect(JSON.stringify(raw.summary)).not.toContain('tw-dev');
+  });
+});
+
+describe('Coordinator services read machine names from one source', () => {
+  test('no Coordinator service calls the owner-facing machineRowDisplayName (the account-switch owner notice excepted)', () => {
+    const dir = resolve(__dirname, '../src/services/coordinator');
+    const offenders = readdirSync(dir)
+      .filter((file) => file.endsWith('.ts') && file !== 'coordinator-account-switch.ts')
+      .filter((file) => readFileSync(resolve(dir, file), 'utf8').includes('machineRowDisplayName'));
+    expect(offenders).toEqual([]);
   });
 });

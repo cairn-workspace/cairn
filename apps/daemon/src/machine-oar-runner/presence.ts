@@ -35,6 +35,7 @@ import {
   buildOarRunnerPresenceCapabilities,
   probeComputerName,
   probeOsDistribution,
+  probeOsVersion,
 } from './capabilities.js';
 import {
   type CachedAccountProber,
@@ -98,6 +99,7 @@ export function createPresenceController(options: {
   const bootId = randomUUID();
   const computerName = probeComputerName();
   const osDistribution = probeOsDistribution();
+  const osVersion = probeOsVersion();
   const mcpChecker = options.mcpChecker ?? createStdioMcpChecker();
 
   let dispatcherRef: DispatcherRef | undefined;
@@ -309,6 +311,7 @@ export function createPresenceController(options: {
           capabilities: buildOarRunnerPresenceCapabilities({
             computerName,
             osDistribution,
+            osVersion,
             disk,
             ...(cleanup !== undefined ? { cleanup } : {}),
             runtimes: enrichedRuntimes,
