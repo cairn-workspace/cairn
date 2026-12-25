@@ -133,16 +133,33 @@ export function probeLocalHostLoginFast(
   return null;
 }
 
+export type CodebuddyAccountProbeResult =
+  | { readonly kind: 'logged_in'; readonly account: CodebuddyInitializeAccount }
+  | { readonly kind: 'logged_out' }
+  | { readonly kind: 'unknown'; readonly reason: string };
+
 export function probeCodebuddyAccountWithTimeout(
   command: string,
   env: Record<string, string>,
   timeoutMs: number,
-): Promise<CodebuddyInitializeAccount | null> {
+): Promise<CodebuddyAccountProbeResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   timer.unref?.();
   return queryCodebuddyInitializeAccount(command, env, timeoutMs, controller.signal)
-    .catch(() => null)
+    .then(
+      (account): CodebuddyAccountProbeResult =>
+        account === null ? { kind: 'logged_out' } : { kind: 'logged_in', account },
+    )
+    .catch(
+      (error: unknown): CodebuddyAccountProbeResult => ({
+        kind: 'unknown',
+        reason:
+          error instanceof Error && error.message.trim() !== ''
+            ? error.message
+            : 'CodeBuddy account query failed',
+      }),
+    )
     .finally(() => clearTimeout(timer));
 }
 
@@ -171,7 +188,13 @@ export function recordSignedOutInCache(params: {
   const fingerprint = computeCredentialFingerprint(
     localCredentialPathsForVendor(params.vendor, probeEnv, params.platform),
   );
-  if (fingerprint === undefined) return false;
+  if (fingerprint === undefined) {
+    if (params.vendor in params.diskCache) {
+      delete params.diskCache[params.vendor];
+      return true;
+    }
+    return false;
+  }
   const prev = params.diskCache[params.vendor];
   if (prev?.loggedIn === false && prev.fingerprint === fingerprint) return false;
   params.diskCache[params.vendor] = { loggedIn: false, fingerprint, cachedAt: Date.now() };

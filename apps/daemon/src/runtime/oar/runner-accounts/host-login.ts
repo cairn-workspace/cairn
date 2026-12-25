@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
 import {
-  type CodebuddyInitializeAccount,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
@@ -18,6 +17,7 @@ import {
   type MachineVendorAccounts,
 } from '@cairn/shared';
 import {
+  type CodebuddyAccountProbeResult,
   createHostDiscoveryCacheWriter,
   deferSlowVendorProbe,
   hydrateFastHostLogins,
@@ -59,7 +59,7 @@ export interface HostLoginContext {
     command: string,
     env: Record<string, string>,
     timeoutMs: number,
-  ) => Promise<CodebuddyInitializeAccount | null>;
+  ) => Promise<CodebuddyAccountProbeResult>;
   readonly hostDiscoveryCachePath?: string;
   readonly deferSlowDoubao?: boolean;
   readonly vendors: Record<RunnerAccountVendor, StoredVendorState>;
@@ -194,7 +194,10 @@ export async function probeVendorHostLogin(
   const availableInst = isAvailableInstallationSnapshot(inst) ? inst : null;
   const authStatusFn = runtime.authStatus;
   const hasAuthProbe =
-    typeof authStatusFn === 'function' || vendor === 'devin' || vendor === 'opencode';
+    typeof authStatusFn === 'function' ||
+    vendor === 'devin' ||
+    vendor === 'opencode' ||
+    (vendor === 'codebuddy' && typeof ctx.probeCodebuddyAccount === 'function');
 
   const authBudgetMs =
     account !== undefined && typeof runtime.accountUsage === 'function'
@@ -209,15 +212,17 @@ export async function probeVendorHostLogin(
     typeof availableInst.command === 'string' &&
     typeof ctx.probeCodebuddyAccount === 'function'
       ? await withTimeout(
-          ctx.probeCodebuddyAccount(availableInst.command, probeEnv, authBudgetMs).then((acc) =>
-            acc === null
-              ? { kind: 'logged_out' }
-              : {
+          ctx.probeCodebuddyAccount(availableInst.command, probeEnv, authBudgetMs).then((result) =>
+            result.kind === 'logged_in'
+              ? {
                   kind: 'logged_in',
                   account: {
-                    ...(acc.nickname ? { displayName: acc.nickname } : {}),
+                    ...(result.account.nickname ? { displayName: result.account.nickname } : {}),
                   },
-                },
+                }
+              : result.kind === 'logged_out'
+                ? { kind: 'logged_out' }
+                : { kind: 'unknown', detail: result.reason },
           ),
           authBudgetMs,
           null,
@@ -340,7 +345,10 @@ export async function detectVendorHostLogin(
   const hostLoginHeld =
     accounts.some((meta) => meta.system === true) ||
     (accountVendorSignsInOncePerRunner(vendor) && accounts.length > 0);
-  if (hostLoginHeld) return null;
+  if (hostLoginHeld) {
+    ctx.hostLoginSeenOut.delete(vendor);
+    return null;
+  }
   const host = ctx.hostLoginOf(vendor, await ctx.probeHostLogin(vendor, installation));
   if (host === null) return null;
   return accounts.some((meta) => isHostLogin(vendor, host.identity, meta)) ? null : host;
@@ -366,6 +374,7 @@ export function resolveVendorHostLogin(
     resetVendorHostLoginRetry(ctx, vendor);
     return null;
   }
+  ctx.hostLoginSeenOut.delete(vendor);
   const known = ctx.hostLogins.get(vendor);
   if (known === undefined && !ctx.hostLoginRetries.has(vendor)) {
     const attempt = ctx.hostLoginRetryAttempts.get(vendor) ?? 0;

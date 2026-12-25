@@ -154,14 +154,15 @@ export function devinCredentialsPathForEnv(
 }
 
 export function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
-  kind: 'logged_in' | 'logged_out';
+  kind: 'logged_in' | 'logged_out' | 'unknown';
+  detail?: string;
 } {
-  const credPath = devinCredentialsPathForEnv(probeEnv);
-  if (!existsSync(credPath)) return { kind: 'logged_out' };
   try {
+    const credPath = devinCredentialsPathForEnv(probeEnv);
+    if (!existsSync(credPath)) return { kind: 'logged_out' };
     return { kind: holdsDevinCliKey(readFileSync(credPath, 'utf8')) ? 'logged_in' : 'logged_out' };
-  } catch {
-    return { kind: 'logged_out' };
+  } catch (error) {
+    return { kind: 'unknown', detail: error instanceof Error ? error.message : 'read failed' };
   }
 }
 
