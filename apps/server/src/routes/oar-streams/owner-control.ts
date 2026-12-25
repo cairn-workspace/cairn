@@ -2,6 +2,8 @@ import {
   conversationModelBodySchema,
   type HarnessRuntime,
   isFastModeServiceTier,
+  oarApprovalAnswerResponseSchema,
+  oarApprovalDecisionSchema,
   oarHandoffTargetsResponseSchema,
   oarSessionAccountSwitchRequestSchema,
   oarSessionAccountSwitchResponseSchema,
@@ -55,6 +57,7 @@ import { withOarSessionAccount } from '../../services/providers/automatic-accoun
 import { sendOarWorkerControl } from '../../services/tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../../services/tasks/task-ship.js';
 import { jsonBody, svcOf } from '../helpers.js';
+import { answerOarSessionApproval } from './approval-bridge.js';
 import {
   oarSessionModelBodySchema,
   oarSideQuestionBodySchema,
@@ -123,6 +126,15 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
       return c.json(result, 202);
     })
 
+    .post('/api/oar/sessions/:id/approvals/:requestId', async (c) => {
+      const decision = parseWith(oarApprovalDecisionSchema, await jsonBody(c), 'body');
+      const result = await answerOarSessionApproval(ctx, {
+        sessionId: c.req.param('id'),
+        requestId: c.req.param('requestId'),
+        decision,
+      });
+      return c.json(oarApprovalAnswerResponseSchema.parse(result));
+    })
     .post('/api/oar/sessions/:id/stop', async (c) => {
       const sessionId = c.req.param('id');
       return c.json(await stopOarSessionByOwner(ctx, sessionId, { allowHelper: true }));

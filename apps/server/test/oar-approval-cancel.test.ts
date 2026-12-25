@@ -1,8 +1,10 @@
+import { approvalOption } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, project, session, todo } from '../src/db/schema.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
+import { localeOfTeam } from '../src/services/system/user-locale.js';
 import {
   bootServer,
   insertMachine,
@@ -130,7 +132,12 @@ describe('OAR approval card cancel route', () => {
     expect(settledCard).toMatchObject({
       status: 'answered',
       answeredBy: 'person',
-      answers: [{ header: 'Sensitive approval', choices: ['Decline'] }],
+      answers: [
+        {
+          header: 'Sensitive approval',
+          choices: [approvalOption(localeOfTeam(s.db), 'refuse').label],
+        },
+      ],
     });
 
     const approvalResponse = await pendingApproval;
