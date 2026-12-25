@@ -209,7 +209,14 @@ export function collectSkillFiles(skillDir: string): {
 
   try {
     maxMtimeMs = Math.max(maxMtimeMs, Math.floor(statSync(rootReal).mtimeMs));
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn('[skills-directory] failed to stat skill root', {
+        rootReal,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
 
   const walk = (currentDir: string): void => {
     let entries: Dirent[];

@@ -66,7 +66,14 @@ function listProjectDepsTemplateDirs(workspacesRoot: string): string[] {
       if (existsSync(candidate) && lstatSync(candidate).isDirectory()) {
         dirs.push(candidate);
       }
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[disk-cleanup] failed to inspect deps template dir', {
+          candidate,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
   return dirs;
 }
@@ -98,7 +105,14 @@ function listLogTargets(paths: StatePaths): {
   for (const file of [paths.daemonLog, structuredPath]) {
     try {
       if (existsSync(file) && lstatSync(file).isFile()) truncateFiles.push(file);
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[disk-cleanup] failed to inspect log file', {
+          file,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 
   try {
@@ -107,9 +121,23 @@ function listLogTargets(paths: StatePaths): {
       const full = join(logDir, name);
       try {
         if (lstatSync(full).isFile()) removeFiles.push(full);
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.warn('[disk-cleanup] failed to inspect rotated log', {
+            full,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn('[disk-cleanup] failed to list log directory', {
+        logDir,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
 
   return { truncateFiles, removeFiles };
 }
@@ -130,7 +158,14 @@ function measureFilesBytes(files: readonly string[]): number {
   for (const file of files) {
     try {
       if (existsSync(file)) total += statSync(file).size;
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[disk-cleanup] failed to stat file', {
+          file,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
   return total;
 }
