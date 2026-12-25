@@ -14,18 +14,25 @@ export function GlassFill(props: { corner: number; pressable?: boolean }) {
     <>
       <View class="absolute inset-0" style={[box(), { boxShadow: GLASS_PANE.edge }]} />
       <If
-        when={popup || refused()}
+        when={popup}
         else={
-          <Shader
-            source={LIQUID_GLASS}
-            uniforms={{ ...GLASS_PANE.lens[colorScheme() === "dark" ? "dark" : "light"], corner: props.corner }}
-            onError={() => refused.set(true)}
-            class="absolute inset-0"
-            style={{ pointerEvents: "none" }}
-          />
+          <If
+            when={refused()}
+            else={
+              <Shader
+                source={LIQUID_GLASS}
+                uniforms={{ ...GLASS_PANE.lens[colorScheme() === "dark" ? "dark" : "light"], corner: props.corner }}
+                onError={() => refused.set(true)}
+                class="absolute inset-0"
+                style={{ pointerEvents: "none" }}
+              />
+            }
+          >
+            <View class="absolute inset-0 bg-glass-fill" style={[GLASS_PANE.frosted, box()]} />
+          </If>
         }
       >
-        <View class="absolute inset-0 bg-glass-fill" style={[GLASS_PANE.frosted, box()]} />
+        <View class="absolute inset-0 bg-popover/95" style={[box(), { boxShadow: GLASS_PANE.rim }]} />
       </If>
       <If when={props.pressable}>
         <View class="absolute inset-0 group-hover:bg-foreground/[0.055] group-active:bg-foreground/[0.14]" style={box()} />
