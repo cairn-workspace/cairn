@@ -81,14 +81,7 @@ describe('chief-tools constant tables and cross-invariants', () => {
   });
 
   it('compares WORKER_MEMORY_REMOTE_TOOLS with COORDINATOR_MEMORY_REMOTE_TOOLS and verifies OpenAPI-3.0 sanitization', () => {
-    const expectedOrder = [
-      'save_memory',
-      'update_memory',
-      'delete_memory',
-      'memories',
-      'memory_search',
-      'memory_write',
-    ];
+    const expectedOrder = ['memory_search', 'memory_write'];
     expect(WORKER_MEMORY_REMOTE_TOOLS.map((tool) => tool.name)).toEqual(expectedOrder);
     expect(COORDINATOR_MEMORY_REMOTE_TOOLS.map((tool) => tool.name)).toEqual(expectedOrder);
 
@@ -100,7 +93,7 @@ describe('chief-tools constant tables and cross-invariants', () => {
       expect(coordTool.replaySafe).toBe(true);
       expect(coordTool.parameters).toEqual(workerTool.parameters);
 
-      if (workerTool.name === 'update_memory') {
+      if (workerTool.name === 'memory_write') {
         expect(coordTool.description).not.toBe(workerTool.description);
         expect(/[\u4e00-\u9fff]/.test(coordTool.description)).toBe(true);
       } else {
@@ -132,8 +125,8 @@ describe('chief-tools constant tables and cross-invariants', () => {
   });
 
   it('compares WORKER_REMOTE_TOOLS and WORKER_REMOTE_TOOLS_GITHUB and validates remoteToolDefSchema across all groups', () => {
-    expect(WORKER_REMOTE_TOOLS).toHaveLength(12);
-    expect(WORKER_REMOTE_TOOLS_GITHUB).toHaveLength(12);
+    expect(WORKER_REMOTE_TOOLS).toHaveLength(8);
+    expect(WORKER_REMOTE_TOOLS_GITHUB).toHaveLength(8);
     expect(WORKER_REMOTE_TOOLS_GITHUB.map((t) => t.name)).toEqual(
       WORKER_REMOTE_TOOLS.map((t) => t.name),
     );

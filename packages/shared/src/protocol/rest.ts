@@ -236,6 +236,16 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'spec 13 #367：技能目录文件读面（磁盘现读，文本投影）',
   },
   {
+    method: 'GET',
+    path: '/api/teams/{id}/skills/{sid}/versions',
+    note: 'list pre-update snapshots saved under .history/<skillId>/',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/skills/{sid}/rollback',
+    note: 'body {versionId?}: restore a saved snapshot (latest by default) after backing up current files',
+  },
+  {
     method: 'PUT',
     path: '/api/teams/{id}/skills/{sid}/lock',
     note: 'body {locked}: a locked skill cannot be changed by any agent or archived; people still edit it',

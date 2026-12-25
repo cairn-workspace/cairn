@@ -1,4 +1,4 @@
-import { MEMORY_VERIFY_NOTE } from '@cairn/shared';
+import { MEMORY_VERIFY_NOTE, TOOL_NAMES } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
@@ -47,8 +47,10 @@ function check(text: string) {
   expect(text).not.toContain('FILE-BODY');
   expect(text).toContain('后面还有 5 行没有加载');
   expect(text).toContain('正常回合');
-  expect(text).toContain('update_memory');
-  expect(text).toContain('delete_memory');
+  expect(text).toContain(TOOL_NAMES.memorySearch);
+  expect(text).toContain(TOOL_NAMES.memoryWrite);
+  expect(text).not.toContain('update_memory');
+  expect(text).not.toContain('delete_memory');
 }
 const paths = ['project', 'worker'] as const;
 function injectedTexts(path: (typeof paths)[number]) {

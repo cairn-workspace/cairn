@@ -108,8 +108,11 @@ test('memory-edit turns refuse every non-memory tool', () => {
   for (const tool of ['notify_user', 'ask_user', 'create_todo', 'run_builds', 'threads']) {
     expect(() => refuseRestrictedTurnTool(H.s.db, prompt, tool)).toThrow(/403|cannot call/);
   }
-  for (const tool of ['save_memory', 'update_memory', 'delete_memory', 'memories']) {
+  for (const tool of ['memory_search', 'memory_write']) {
     expect(() => refuseRestrictedTurnTool(H.s.db, prompt, tool)).not.toThrow();
+  }
+  for (const retired of ['save_memory', 'update_memory', 'delete_memory', 'memories']) {
+    expect(() => refuseRestrictedTurnTool(H.s.db, prompt, retired)).toThrow(/403|cannot call/);
   }
 });
 

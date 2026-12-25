@@ -7,14 +7,7 @@ export type MemoryLayer = (typeof MEMORY_LAYERS)[number];
 export const MEMORY_INDEX_TITLE = 'MEMORY.md';
 export const MEMORY_INDEX_ID_PREFIX = 'memory-index:';
 
-export const MEMORY_TOOLS = [
-  'save_memory',
-  'update_memory',
-  'delete_memory',
-  'memories',
-  'memory_search',
-  'memory_write',
-] as const;
+export const MEMORY_TOOLS = ['memory_search', 'memory_write'] as const;
 
 export const TEAM_MEMORY_MAX_CHARS = 2_000;
 export const TEAM_MEMORY_RETIRE_AFTER_DAYS = 90;
@@ -192,6 +185,7 @@ const memoryMutationParams = memoryDocumentParams.extend({
   baseVersion: z.string().min(1).describe('Current document revision.'),
 });
 export const memoryToolParamsSchemas = {
+  // Internal-only legacy schemas kept for SQLite document/correction helpers (not model-facing tools).
   save_memory: memoryDocumentParams.extend({
     content: z.string().describe('Full file text.'),
     ...memoryCorrectionParams,
