@@ -5,9 +5,9 @@ import { machineSubtitleLine } from '../../apps/nsh/src/lib/machine-subtitle.ts'
 test('offline machine subtitle does not duplicate hostname when title already shows it', () => {
   assert.equal(
     machineSubtitleLine({
-      title: 'xmon-mac.local',
+      title: 'build-mac.local',
       spec: '',
-      hostname: 'xmon-mac.local',
+      hostname: 'build-mac.local',
       id: 'm_1',
     }),
     '',
@@ -17,17 +17,17 @@ test('offline machine subtitle does not duplicate hostname when title already sh
     machineSubtitleLine({
       title: 'Studio',
       spec: '',
-      hostname: 'xmon-mac.local',
+      hostname: 'build-mac.local',
       id: 'm_1',
     }),
-    'xmon-mac.local',
+    'build-mac.local',
   );
 
   assert.equal(
     machineSubtitleLine({
-      title: 'xmon-mac.local',
+      title: 'build-mac.local',
       spec: 'macOS 15 · M4 Max',
-      hostname: 'xmon-mac.local',
+      hostname: 'build-mac.local',
       id: 'm_1',
     }),
     'macOS 15 · M4 Max',
