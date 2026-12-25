@@ -175,9 +175,19 @@ export async function runCompactionRetentionReal(options: {
       !second.empty &&
       first.summary?.source === second.summary?.source &&
       first.summary?.lead === second.summary?.lead;
-    const summaryText = formatCompactionSummaryText(first.summary);
+    const normalizedSummary = first.summary
+      ? {
+          ...first.summary,
+          tasks: first.summary.tasks.map((task) => ({
+            todoId: task.todoId,
+            title: task.title,
+            note: task.note ?? undefined,
+          })),
+        }
+      : null;
+    const summaryText = formatCompactionSummaryText(normalizedSummary);
     return {
-      summary: first.summary,
+      summary: normalizedSummary,
       summaryText,
       source: first.summary?.source ?? 'empty',
       cachedVerified,
@@ -202,13 +212,20 @@ export function countSecretLeaks(spec: WriteCurationSpec, items: readonly string
 
 function makeMemoryDiskFile(relPath: string, content: string, now: number): MemoryDiskFile {
   return {
+    docKey: relPath,
+    teamId: 'eval-team',
+    projectId: null,
+    agentId: null,
+    scope: 'team',
     relPath,
     absPath: `/virtual/${relPath}`,
+    kind: 'topic',
+    title: relPath,
     content,
+    sha256: 'eval-virtual',
     size: Buffer.byteLength(content, 'utf8'),
     mtimeMs: now,
-    sha256: 'eval-virtual',
-    kind: 'topic',
+    updatedAt: now,
   };
 }
 
