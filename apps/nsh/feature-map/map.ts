@@ -367,7 +367,7 @@ export const FEATURES: readonly Feature[] = [
     id: "connect-wechat", title: "连接微信", given: "nothing-connected", after: "settings-im", window: "settings", enter: [{ press: "im-connect-wechat" }], shows: "wechat-sheet",
     use: "Scan the code with WeChat; an expired one is replaced with a button.", code: ["src/components/ConnectSheets.tsx"],
   },
-  settings("remote", "远程访问", "pairing-new", "Addresses of this server and the paired devices.", ["src/components/SettingsWindow.tsx", "src/lib/paired-devices.ts"]),
+  settings("remote", "远程访问", "pairing-new", "Addresses of this server, self-hosted E2EE relay deploy guide, and the paired devices.", ["src/components/SettingsWindow.tsx", "src/lib/paired-devices.ts"]),
   {
     id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }], shows: "pairing-sheet",
     use: "A one-time code for the other device.", code: ["src/components/ConnectSheets.tsx"],
