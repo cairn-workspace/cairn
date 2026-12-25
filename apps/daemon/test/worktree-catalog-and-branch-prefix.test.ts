@@ -148,4 +148,45 @@ describe('worktree catalog listing and safe removal (#6370)', () => {
     const archivedFiles = readdirSync(archiveDir).join(',');
     expect(archivedFiles).toContain(convId);
   });
+
+  test('onlyIfClean refuses uncommitted or unpushed worktrees and archives clean pushed ones', async () => {
+    const convId = 'eeeeeeeeeeeeeeeeeeeee';
+    const { workspacesRoot, worktreeDir, branch } = await setupRepoWithWorktree('alex', convId);
+
+    writeFileSync(join(worktreeDir, 'README.md'), 'uncommitted\n');
+    const dirtyRes = await removeWorktreeById({
+      workspacesRoot,
+      worktreeId: convId,
+      activeSessionIds: new Set(),
+      logger,
+      onlyIfClean: true,
+    });
+    expect(dirtyRes.status).toBe('dirty');
+    expect(existsSync(worktreeDir)).toBe(true);
+
+    await runGitOk(['add', 'README.md'], { cwd: worktreeDir });
+    await runGitOk(['commit', '-m', 'local commit'], { cwd: worktreeDir });
+    const unpushedRes = await removeWorktreeById({
+      workspacesRoot,
+      worktreeId: convId,
+      activeSessionIds: new Set(),
+      logger,
+      onlyIfClean: true,
+    });
+    expect(unpushedRes.status).toBe('dirty');
+    expect(existsSync(worktreeDir)).toBe(true);
+
+    await runGitOk(['push', '-u', 'origin', branch], { cwd: worktreeDir });
+    const cleanRes = await removeWorktreeById({
+      workspacesRoot,
+      worktreeId: convId,
+      activeSessionIds: new Set(),
+      logger,
+      onlyIfClean: true,
+    });
+    expect(cleanRes).toEqual({ status: 'removed' });
+    expect(existsSync(worktreeDir)).toBe(false);
+    const archiveDir = join(workspacesRoot, WORKSPACE_MARKERS.archivedDir);
+    expect(readdirSync(archiveDir).join(',')).toContain(convId);
+  });
 });
