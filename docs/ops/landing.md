@@ -14,8 +14,8 @@ Put the `coordinator-hold` label on a pull request that waits for an answer (own
 
 ## Closing issues
 
-- **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body; `land.mjs` copies commit messages into the pull request body so GitHub closes the issue on merge to `main`.
-- **Multi-PR or parent issue**: use `Refs #<n>` on intermediate PRs and `Closes #<n>` on the final PR that finishes the code.
+- **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body, or pass `node scripts/ops/landing/land.mjs --closes <n>`; `land.mjs` copies commit messages (and any `--closes` lines) into the pull request body so GitHub closes the issue on merge to `main`.
+- **Multi-PR or parent issue**: use `Refs #<n>` on intermediate PRs and `Closes #<n>` on the final PR that finishes the code. `land.mjs` refuses unacknowledged `Refs`-only branches before pushing: pass `--refs-only` (or add a `Partial-Issue: #<n>` trailer) when intentionally keeping the issue open, or pass `--closes <n>` when the branch completes it.
 - **Code merged, manual real-device acceptance remaining**: move the remaining manual checks into the unified acceptance checklist (`#6404`) and close the original implementation issue so automated sweeps do not re-dispatch finished code.
 
 ## Cairn task commits

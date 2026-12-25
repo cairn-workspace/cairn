@@ -24,7 +24,7 @@ const REDACTION_PATTERN = new RegExp(
     ...PREFIXED_RULES.filter(([, , , , tail]) => tail === '').map(
       ([p, c, n, guard]) => `${guard}${p}${c}{${n},}`,
     ),
-    '(?<![A-Za-z0-9_-])(?:sk_|xai-|xox[abeoprs]-|xapp-|glpat-|rk_(?:live|test)_)[A-Za-z0-9._-]{8,}',
+    '(?<![A-Za-z0-9_-])(?:sk_|xai-|xox[abeoprs]-|xapp-|glpat-|(?:rk|tok)_(?:live|test)_)[A-Za-z0-9._-]{8,}',
     '(?<![A-Za-z0-9_-])whsec_[A-Za-z0-9+/=._-]{8,}',
     '(?<![A-Za-z0-9_-])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])',
     '(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{30,}',
