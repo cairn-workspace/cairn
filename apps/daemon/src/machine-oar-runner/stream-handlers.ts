@@ -672,6 +672,7 @@ export function createRunnerStreamHandlers(options: {
         worktreeId: event.worktreeId,
         activeSessionIds: options.activeSessionIds ?? new Set<string>(),
         logger: options.logger,
+        onlyIfClean: event.onlyIfClean,
       });
       if (result.status === 'removed') {
         options.portAllocator?.release(event.worktreeId);

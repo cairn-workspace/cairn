@@ -1,4 +1,5 @@
 import {
+  DEFAULT_GIT_AUTO_ARCHIVE_MERGED,
   DEFAULT_GIT_AUTO_FIX_NEW_PRS,
   DEFAULT_GIT_BRANCH_PREFIX,
   globalCoordinatorThread,
@@ -396,6 +397,7 @@ export async function buildBootstrapPayload(
   const gitSettings = {
     branchPrefix: targetTeamRow?.gitBranchPrefix ?? DEFAULT_GIT_BRANCH_PREFIX,
     autoFixNewPrs: targetTeamRow?.gitAutoFixNewPrs ?? DEFAULT_GIT_AUTO_FIX_NEW_PRS,
+    autoArchiveMerged: targetTeamRow?.gitAutoArchiveMerged ?? DEFAULT_GIT_AUTO_ARCHIVE_MERGED,
   };
   return {
     user: ctx.user,

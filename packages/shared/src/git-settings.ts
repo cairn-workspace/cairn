@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 export const DEFAULT_GIT_BRANCH_PREFIX = 'cairn';
 export const DEFAULT_GIT_AUTO_FIX_NEW_PRS = true;
+export const DEFAULT_GIT_AUTO_ARCHIVE_MERGED = false;
 
 export const gitSettingsSchema = z.object({
   branchPrefix: z.string().min(1).max(128),
   autoFixNewPrs: z.boolean(),
+  autoArchiveMerged: z.boolean(),
 });
 export type GitSettings = z.infer<typeof gitSettingsSchema>;
 
@@ -34,6 +36,7 @@ export const patchGitSettingsBodySchema = z.strictObject({
     })
     .optional(),
   autoFixNewPrs: z.boolean().optional(),
+  autoArchiveMerged: z.boolean().optional(),
 });
 export type PatchGitSettingsBody = z.infer<typeof patchGitSettingsBodySchema>;
 
