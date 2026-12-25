@@ -13,7 +13,11 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { evaluateIssueReference } from '../../gates/issue-ref-gate.mjs';
+import {
+  evaluateIssueClosingIntent,
+  evaluateIssueReference,
+  extractIssueLinks,
+} from '../../gates/issue-ref-gate.mjs';
 import { scanBranch } from '../security/secret-scan.mjs';
 import {
   pruneCargoBuildDir,
@@ -159,8 +163,52 @@ export function landBranchRef(sha) {
   return `${LAND_REF_PREFIX}${sha}`;
 }
 
-export function pullRequestBody(message) {
-  return `${message.trim()}\n\n${PR_FOOTER}\n`;
+export function parseLandArgs(argv = []) {
+  const closes = [];
+  const seen = new Set();
+  let refsOnly = false;
+
+  const addCloseId = (rawToken) => {
+    const cleaned = rawToken.trim().replace(/^#/, '');
+    if (!/^[1-9]\d*$/.test(cleaned)) {
+      throw new Error(`invalid issue number for --closes: ${JSON.stringify(rawToken)}`);
+    }
+    const id = Number(cleaned);
+    if (!seen.has(id)) {
+      seen.add(id);
+      closes.push(id);
+    }
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--refs-only') {
+      refsOnly = true;
+    } else if (arg === '--closes') {
+      const next = argv[++i];
+      if (!next) throw new Error('--closes requires an issue number (e.g. --closes 7053)');
+      for (const part of next.split(',')) addCloseId(part);
+    } else if (arg.startsWith('--closes=')) {
+      const value = arg.slice('--closes='.length);
+      if (!value) throw new Error('--closes requires an issue number (e.g. --closes 7053)');
+      for (const part of value.split(',')) addCloseId(part);
+    } else {
+      throw new Error(`unknown argument: ${arg} (expected --closes <n> or --refs-only)`);
+    }
+  }
+
+  return { closes, refsOnly };
+}
+
+export function pullRequestBody(message, options = {}) {
+  const base = message.trim();
+  const alreadyClosing = new Set(extractIssueLinks([base]).closes);
+  const missingCloses = (options.closes ?? []).filter(
+    (id) => Number.isInteger(id) && id > 0 && !alreadyClosing.has(id),
+  );
+  const closesLines = missingCloses.map((id) => `Closes #${id}`).join('\n');
+  const content = closesLines ? `${base}\n\n${closesLines}` : base;
+  return `${content}\n\n${PR_FOOTER}\n`;
 }
 
 export function pullRequestNumber(createOutput) {
@@ -283,6 +331,13 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     process.exit(code);
   };
 
+  let cliArgs;
+  try {
+    cliArgs = parseLandArgs(process.argv.slice(2));
+  } catch (error) {
+    fail(error.message);
+  }
+
   for (;;) {
     const fetched = spawnSync('git', ['fetch', '--quiet', 'origin', 'main'], { encoding: 'utf8' });
     if (fetched.status === 0) break;
@@ -338,14 +393,27 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const changedFiles = git(['diff', '--name-only', '-z', 'origin/main..HEAD'])
     .split('\0')
     .filter(Boolean);
+  const prBody = pullRequestBody(messages.join('\n\n'), { closes: cliArgs.closes });
+  const title = messages[0]?.split('\n')[0] ?? '';
   const issueCheck = evaluateIssueReference({
     changedFiles,
     commitMessages: messages,
-    title: messages[0]?.split('\n')[0] ?? '',
-    body: pullRequestBody(messages.join('\n\n')),
+    title,
+    body: prBody,
   });
   if (!issueCheck.ok) {
     console.warn(`[land] warning: ${issueCheck.reason}`);
+  }
+  const closingCheck = evaluateIssueClosingIntent({
+    changedFiles,
+    commitMessages: messages,
+    title,
+    body: prBody,
+    explicitCloses: cliArgs.closes,
+    allowRefsOnly: cliArgs.refsOnly,
+  });
+  if (!closingCheck.ok) {
+    fail(`not pushed: ${closingCheck.reason}`);
   }
   let outcome;
   try {
@@ -353,7 +421,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
       repo,
       sha: head,
       title: messages[0].split('\n')[0],
-      body: pullRequestBody(messages.join('\n\n')),
+      body: prBody,
       git: (args) => execFileSync('git', args, { stdio: 'inherit' }),
       ghText: (args) => execFileSync('gh', args, { encoding: 'utf8' }),
       ghJson,

@@ -69,13 +69,17 @@ export function coordinatorHarnessForVendor(
   return { runtime, provider: rule.provider };
 }
 
-function runtimeReportedNotInstalled(
+const RUNTIME_MISSING = /is unavailable:\s*(not_found|not_installed|unsupported)\b/i;
+
+function runtimeNotInstalled(
   host: MachineRow,
   capabilities: MachineCapabilities | null,
   normalized: ReturnType<typeof normalizeManagedUpdateRuntime>,
+  missingAtLaunch: boolean,
 ): boolean {
   const inventory = capabilities?.runtimes?.find((entry) => entry.runtime === normalized);
   if (inventory !== undefined) return inventory.installState === 'not_found';
+  if (missingAtLaunch) return true;
   if (normalized === 'claude') return host.claudeCodeReport?.installed === false;
   if (normalized === 'devin') return capabilities?.devin?.installed === false;
   if (normalized === 'antigravity') return capabilities?.antigravity?.installed === false;
@@ -90,6 +94,7 @@ function hostBlock(
   host: MachineRow,
   capabilities: MachineCapabilities | null,
   vendor: AccountVendor,
+  missingAtLaunch: boolean,
 ): RuntimeBlock | null {
   const at = { machineId: host.id, machineName: host.name, vendor };
   const runtime = managedUpdateRuntimeSchema.safeParse(vendor).data;
@@ -97,7 +102,7 @@ function hostBlock(
   if (
     runtime !== undefined &&
     normalized !== undefined &&
-    runtimeReportedNotInstalled(host, capabilities, normalized)
+    runtimeNotInstalled(host, capabilities, normalized, missingAtLaunch)
   ) {
     return { reason: 'not_installed', ...at, runtime };
   }
@@ -117,6 +122,7 @@ export function coordinatorRuntimeBlock(
   db: Pick<Db, 'select'>,
   teamId: string,
   providerId: string | null | undefined,
+  launchError = '',
 ): RuntimeBlock | null {
   if (providerId == null) return null;
   const serverVendor = serverVendorForPiProvider(providerId);
@@ -140,9 +146,15 @@ export function coordinatorRuntimeBlock(
     .where(and(eq(machine.teamId, teamId), eq(machine.kind, 'local'), isNull(machine.retiredAt)))
     .all();
   if (hosts.length === 0) return null;
+  const missingAtLaunch = RUNTIME_MISSING.test(launchError);
   let firstBlock: RuntimeBlock | null = null;
   for (const host of hosts) {
-    const block = hostBlock(host, parseStoredCapabilities(host.capabilities) ?? null, vendor);
+    const block = hostBlock(
+      host,
+      parseStoredCapabilities(host.capabilities) ?? null,
+      vendor,
+      missingAtLaunch,
+    );
     if (block === null) return null;
     if (
       firstBlock === null ||
@@ -182,7 +194,7 @@ export function createPrewarmUnavailableGuard() {
           keys.delete(key);
         })
         .catch((error: unknown) => {
-          if (/is unavailable:\s*(not_found|not_installed|unsupported)\b/i.test(String(error))) {
+          if (RUNTIME_MISSING.test(String(error))) {
             keys.add(key);
           }
           onError(error);

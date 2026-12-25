@@ -1,4 +1,10 @@
-import { appendQuery, buildOutgoingMessageBody, type CairnApiOpDef, enc } from './types.js';
+import {
+  appendQuery,
+  buildOutgoingMessageBody,
+  type CairnApiOpDef,
+  enc,
+  TEAM_ID_PARAM,
+} from './types.js';
 
 export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
   {
@@ -8,6 +14,7 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/conversations/:id/messages',
     summary: 'List messages in a conversation or coordinator thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       conversationId: {
         in: 'path',
@@ -34,6 +41,7 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/conversations/:id/messages',
     summary: 'Send a message into an existing conversation or coordinator thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       conversationId: {
         in: 'path',
@@ -94,15 +102,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/chief/threads',
     summary: 'List coordinator threads for a team.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
     },
     buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/chief/threads`,
   },
@@ -113,15 +115,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/chief/threads/:tid',
     summary: 'Fetch details and active run status for a coordinator thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -140,15 +136,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads',
     summary: 'Start a new coordinator thread with an initial message.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       content: {
         in: 'body',
         type: 'string',
@@ -200,15 +190,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/stop',
     summary: 'Stop the active run on a coordinator thread.',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -228,15 +212,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/retry',
     summary: 'Retry failed turns on a coordinator thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -256,15 +234,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/messages/:mid/steer',
     summary: 'Promote a queued user message to steer the running coordinator turn.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -291,15 +263,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'DELETE',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/messages/:mid',
     summary: 'Withdraw a queued message from a coordinator thread.',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -325,15 +291,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/channels/:projectId',
     summary: 'Ensure and return the coordinator channel thread for a project.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       projectId: {
         in: 'path',
         type: 'string',
@@ -353,15 +313,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads/:threadId/holding-updates/flush',
     summary: 'Flush held worker updates into a coordinator thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -381,15 +335,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/questions/:requestId/answer',
     summary: 'Answer a pending coordinator question or approval card.',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -422,15 +370,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/questions/:requestId/cancel',
     summary: 'Cancel/dismiss a pending coordinator question card.',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -458,6 +400,7 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     routeTemplate: '/api/teams/:id/presence',
     summary: 'Report desktop/web client focus and idle presence.',
     uiOnly: true,
+    agentPolicy: { group: 'switch-runtime', risk: 'low' },
     params: {
       teamId: {
         in: 'path',
@@ -485,6 +428,7 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     routeTemplate: '/api/teams/:id/secret-requests',
     summary: 'Answer a pending secret request card.',
     uiOnly: true,
+    agentPolicy: { group: 'confirm-actions', risk: 'forbid' },
     params: {
       teamId: {
         in: 'path',
