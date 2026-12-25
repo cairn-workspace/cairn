@@ -230,7 +230,7 @@ export async function probeVendorHostLogin(
       typeof inst === 'object' && inst !== null ? (inst as { code?: unknown }).code : undefined;
     const installTerminal =
       installKind === 'not_found' ||
-      installKind === 'unsupported' ||
+      (installKind === 'unsupported' && installCode !== 'readiness_failed') ||
       installKind === 'unavailable' ||
       installCode === 'dependency_missing' ||
       installCode === 'unsupported' ||
