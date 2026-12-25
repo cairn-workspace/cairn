@@ -1,25 +1,18 @@
-import { computed, effect, lifecycle, platform, signal, Text, untracked, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { computed, platform, signal, Text, useViewport, View } from "nsh";
+import { Button } from "nsh/base";
 import {
   activeView,
   bootstrapData,
-  connectAndBootstrap,
-  messages,
-  needsPairing,
   onboardingOpen,
+  openCoordinator,
   openSettings,
-  reconnect,
-  selectView,
-  sendingMessage,
+  settingsCache,
   settingsOpen,
-  submitMessage,
 } from "../store/app-store";
-import { AppScroll } from "../ui/app-scroll";
 import {
   computeAndroidEdgeToEdgePadding,
   createAndroidBackDispatcher,
   resolveAndroidSurfaceFallback,
-  resolveAndroidTypeSize,
 } from "../mobile/android-platform";
 import { resolveIosControlBackend, toDeclarativeIosMenuItems } from "../mobile/ios-controls";
 import { buildPhoneModelMenu, resolvePhoneComposerLayout } from "../mobile/phone-composer";
@@ -34,10 +27,8 @@ import {
   resolvePhoneProjectHeaderLayout,
 } from "../mobile/phone-nav-bar";
 import {
-  advancePhoneOnboardingStep,
   resolvePhoneOnboardingSteps,
   resolvePhoneServerConnectLayout,
-  type PhoneOnboardingStepId,
 } from "../mobile/phone-onboarding";
 import {
   buildPhoneTaskMoreMenu,
@@ -47,31 +38,15 @@ import {
   resolvePhoneTaskChrome,
 } from "../mobile/phone-room";
 import { resolveUiScale } from "../mobile/phone-scale";
+import { AppScroll } from "../ui/app-scroll";
+import { ConversationPane } from "./ConversationPane";
+import { OnboardingFlow } from "./OnboardingFlow";
 import { PhoneSettingsSheet } from "./PhoneSettingsSheet";
-
-
-function extractMessageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part === "string" ? part : typeof (part as { text?: unknown })?.text === "string" ? (part as { text: string }).text : ""))
-      .filter(Boolean)
-      .join(" ");
-  }
-  return "";
-}
+import { SidebarProjectsSection } from "./SidebarProjectsSection";
 
 export function PhoneShell() {
-  void connectAndBootstrap();
-  effect(() => {
-    if (lifecycle() === "active") untracked(() => void reconnect());
-  });
-
-  const viewport = signal({ width: 390, height: 844 });
+  const viewport = useViewport();
   const drawerTick = signal(0);
-  const composerText = signal("");
-  const onboardingStep = signal<PhoneOnboardingStepId>("connect_computer");
-
   const scale = resolveUiScale(true);
   const startSpacing = resolvePhoneStartPageSpacing();
   const taskChrome = resolvePhoneTaskChrome();
@@ -141,27 +116,35 @@ export function PhoneShell() {
   const composerLayout = computed(() =>
     resolvePhoneComposerLayout({
       scope: activeView().kind === "worker" ? "task" : "coordinator",
-      hasText: composerText().trim().length > 0,
+      hasText: false,
       recording: false,
     }),
   );
-  const modelMenuNodes = computed(() =>
-    buildPhoneModelMenu({
-      providers: [
-        {
-          id: "anthropic",
-          label: "Anthropic",
-          models: [{ id: "claude-sonnet", label: "Claude Sonnet" }],
-        },
-      ],
-      selectedProviderId: "anthropic",
-      selectedModelId: "claude-sonnet",
+  const modelMenuNodes = computed(() => {
+    const raw = settingsCache().models?.data as
+      | { providers?: readonly { id: string; name?: string; models?: readonly { id: string; label?: string }[] }[] }
+      | undefined;
+    const providers = (raw?.providers ?? []).map((p) => ({
+      id: p.id,
+      label: p.name ?? p.id,
+      models: (p.models ?? []).map((m) => ({ id: m.id, label: m.label ?? m.id })),
+    }));
+    const firstProvider = providers[0];
+    const firstModel = firstProvider?.models[0];
+    return buildPhoneModelMenu({
+      providers,
+      selectedProviderId: firstProvider?.id ?? "",
+      selectedModelId: firstModel?.id ?? "",
       onSelectModel: () => {},
-    }),
-  );
+    });
+  });
   const taskMoreMenu = computed(() =>
     buildPhoneTaskMoreMenu({
-      accounts: [{ id: "default", label: "默认账号", selected: true }],
+      accounts: machines().map((m, idx) => ({
+        id: m.id,
+        label: m.name,
+        selected: idx === 0,
+      })),
       helpersCount: 0,
       onSelectAccount: () => {},
       onOpenHelpers: () => {},
@@ -182,242 +165,118 @@ export function PhoneShell() {
       drawerOpen: drawerOpen(),
     }),
   );
-  const visibleMessages = computed(() =>
-    messages()
-      .map((m) => ({ id: m.id, role: m.role, text: extractMessageText(m.content) }))
-      .filter((m) => m.text.trim().length > 0),
-  );
   void homeChrome;
   void controlBackend;
   void androidSurface;
-  void tasksPanelLayout;
-  void questionLayout;
+  void startSpacing;
   void taskChrome;
+  void questionLayout;
+  void tasksPanelLayout;
+  void serverConnectLayout;
+  void composerLayout;
   void modelMenuNodes;
   void taskMoreMenu;
   void iosMenuPreview;
-
-  async function handleSend() {
-    const text = composerText().trim();
-    if (!text || sendingMessage()) return;
-    composerText.set("");
-    await submitMessage(text);
-  }
+  void onboardingSteps;
+  void edgeAction;
 
   return (
     <View
       testID="phone-shell-root"
-      class="flex-1 bg-background flex-col"
-      onLayout={(e) => {
-        if (e.bounds.size.width > 0 && e.bounds.size.height > 0) viewport.set(e.bounds.size);
-      }}
+      class="flex-1 bg-background"
       style={{
+        flexDirection: "column",
         paddingTop: platform.os === "android" ? androidEdgePadding.top : 0,
         paddingBottom: platform.os === "android" ? androidEdgePadding.bottom : 0,
       }}
     >
-      <If when={needsPairing() || onboardingOpen()}>
-        <View
-          testID="phone-onboarding-view"
-          class="flex-1 bg-background justify-center"
-          style={{
-            paddingHorizontal: serverConnectLayout.horizontalPaddingPt,
-            gap: serverConnectLayout.fieldGapPt,
-          }}
+      <View
+        testID="phone-nav-bar"
+        class="flex-row items-center justify-between border-b border-hairline px-3"
+        style={{
+          minHeight: scale.topBarHeight,
+          paddingTop: platform.os === "ios" ? 10 : 6,
+          paddingBottom: 6,
+        }}
+      >
+        <Button
+          testID="phone-drawer-btn"
+          onPress={openDrawer}
+          class="items-center justify-center rounded-lg px-2"
+          style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
         >
-          <Text
-            class="font-semibold text-foreground"
-            style={{ fontSize: platform.os === "android" ? resolveAndroidTypeSize("title") : scale.titleFontPx }}
-          >
-            欢迎使用 Cairn
-          </Text>
-          <View class="gap-2">
-            {onboardingSteps().map((step) => (
-                <View
-                  class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
-                  style={{ minHeight: serverConnectLayout.buttonMinHeightPt }}
-                >
-                  <Text class="text-[16px] text-foreground">{step.title}</Text>
-                  <Text class="text-[13px] text-muted-foreground">
-                    {onboardingStep() === step.id ? "当前" : step.required ? "必选" : "可选"}
-                  </Text>
-                </View>
-              ))}
-          </View>
-          <Button
-            testID="phone-onboarding-next-btn"
-            onPress={() => {
-              const next = advancePhoneOnboardingStep(onboardingStep());
-              if (next !== "done") onboardingStep.set(next);
-            }}
-            class="items-center justify-center rounded-xl bg-primary px-4"
-            style={{ minHeight: serverConnectLayout.buttonMinHeightPt }}
-          >
-            <Text class="text-[16px] font-medium text-primary-foreground">继续</Text>
-          </Button>
-        </View>
-      </If>
-
-      <If when={!needsPairing() && !onboardingOpen()}>
-        <View
-          testID="phone-nav-bar"
-          class="flex-row items-center justify-between border-b-[0.5px] border-hairline bg-background px-2"
-          style={{
-            minHeight: Math.max(PHONE_BAR_BUTTON_SIZE_PT, scale.toolbarButtonPx) + 8,
-            paddingTop: 6,
-            paddingBottom: 6,
-          }}
+          <Text class="text-[18px] text-foreground">☰</Text>
+        </Button>
+        <Text
+          testID="phone-nav-title"
+          class="flex-1 text-center text-[17px] font-semibold text-foreground"
         >
-          <Button
-            testID="phone-drawer-btn"
-            accessibilityLabel="打开列表"
-            onPress={() => {
-              if (edgeAction() === "nav_pop") selectView({ kind: "coordinator" });
-              else openDrawer();
-            }}
-            class="items-center justify-center rounded-lg"
-            style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
-          >
-            <Text class="text-[18px] text-foreground">{navBarConfig().canGoBack ? "‹" : "☰"}</Text>
-          </Button>
-          <Text
-            testID="phone-nav-title"
-            class="flex-1 text-center font-semibold text-foreground"
-            style={{ fontSize: 17, numberOfLines: 1 }}
-          >
-            {navBarConfig().title}
-          </Text>
-          <Button
-            testID="phone-settings-btn"
-            accessibilityLabel="打开设置"
-            onPress={() => openSettings()}
-            class="items-center justify-center rounded-lg"
-            style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
-          >
-            <Text class="text-[15px] text-primary">设置</Text>
-          </Button>
-        </View>
-
-        <AppScroll
-          class="flex-1"
-          contentClass="flex-1"
-          style={{ paddingHorizontal: scale.pageMarginPx }}
+          {navBarConfig().title}
+        </Text>
+        <Button
+          testID="phone-settings-btn"
+          onPress={() => openSettings()}
+          class="items-center justify-center rounded-lg px-2"
+          style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
         >
-          <If when={visibleMessages().length === 0}>
-            <View
-              testID="phone-empty-start"
-              class="flex-1 justify-center items-center"
-              style={{ paddingTop: startSpacing.greetingToSuggestionGapPt, gap: startSpacing.suggestionGapPt }}
-            >
-              <Text class="text-[22px] font-semibold text-foreground">Cairn 协调者</Text>
-              <Text class="text-center text-[15px] text-muted-foreground">
-                {"发一条消息开始对话，或点左上角打开项目列表。"}
-              </Text>
-            </View>
-          </If>
-          <If when={visibleMessages().length > 0}>
-            <View testID="phone-message-list" class="py-4 gap-3">
-              {visibleMessages().map((msg) => (
-                  <View
-                    class={`rounded-2xl px-3.5 py-2.5 ${msg.role === "user" ? "bg-primary self-end" : "bg-card border border-hairline self-start"}`}
-                    style={{ maxWidth: Math.round(viewport().width * 0.82) }}
-                  >
-                    <Text
-                      class={msg.role === "user" ? "text-primary-foreground" : "text-foreground"}
-                      style={{ fontSize: scale.bodyFontPx, lineHeight: scale.bodyLineHeightPx }}
-                    >
-                      {msg.text}
-                    </Text>
-                  </View>
-                ))}
-            </View>
-          </If>
-        </AppScroll>
+          <Text class="text-[15px] font-medium text-primary">设置</Text>
+        </Button>
+      </View>
 
-        <View
-          testID="phone-composer-bar"
-          class="flex-row items-center gap-2 border-t-[0.5px] border-hairline bg-background px-3 py-2"
-          style={{ minHeight: composerLayout().minHeightPt + 12 }}
-        >
-          <Input
-            testID="phone-composer-input"
-            value={composerText()}
-            onChange={(e) => composerText.set(e.value)}
-            placeholder="发消息给 Cairn…"
-            class="flex-1 rounded-full border border-hairline bg-card px-4 text-[16px] text-foreground"
-            style={{ minHeight: composerLayout().minHeightPt }}
-          />
-          <Button
-            testID="phone-composer-send-btn"
-            disabled={sendingMessage() || composerText().trim().length === 0}
-            onPress={() => void handleSend()}
-            class="items-center justify-center rounded-full bg-primary px-3"
-            style={{
-              minWidth: composerLayout().sendButtonPt,
-              minHeight: composerLayout().sendButtonPt,
-            }}
-          >
-            <Text class="text-[14px] font-medium text-primary-foreground">
-              {composerLayout().primaryTrailingAction === "send" ? "发送" : "语音"}
-            </Text>
-          </Button>
-        </View>
-      </If>
+      <View class="flex-1" style={{ flexDirection: "column" }}>
+        {onboardingOpen() ? <OnboardingFlow /> : <ConversationPane />}
+      </View>
 
-      <If when={drawerOpen()}>
-        <View testID="phone-drawer-backdrop" class="absolute inset-0 flex-row" style={{ zIndex: 30 }}>
+      {drawerOpen() ? (
+        <View testID="phone-drawer-backdrop" class="absolute inset-0" style={{ zIndex: 30, flexDirection: "row" }}>
           <View
             testID="phone-drawer-menu"
-            class="h-full bg-card border-r-[0.5px] border-hairline flex-col"
-            style={{ width: drawer().drawerWidth() }}
+            class="h-full border-r border-hairline bg-background"
+            style={{ width: drawer().drawerWidth(), flexDirection: "column" }}
           >
-            <View class="flex-row items-center justify-between border-b-[0.5px] border-hairline px-4 py-3">
-              <Text class="text-[18px] font-semibold text-foreground">项目与对话</Text>
+            <View
+              class="flex-row items-center justify-between border-b border-hairline px-4"
+              style={{ minHeight: scale.topBarHeight, paddingTop: platform.os === "ios" ? 10 : 6 }}
+            >
+              <Text class="text-[17px] font-semibold text-foreground">Cairn</Text>
               <Button
                 testID="phone-drawer-close-btn"
-                onPress={() => backDispatcher.handleBackPress()}
-                class="items-center justify-center rounded-lg"
+                onPress={() => {
+                  backDispatcher.handleBackPress();
+                }}
+                class="items-center justify-center rounded-lg px-2"
                 style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
               >
-                <Text class="text-[15px] text-primary">关闭</Text>
+                <Text class="text-[15px] text-muted-foreground">关闭</Text>
               </Button>
             </View>
-            <AppScroll class="flex-1" contentClass="p-3 gap-2">
-              <Button
-                testID="phone-drawer-coordinator-btn"
-                onPress={() => {
-                  selectView({ kind: "coordinator" });
-                  closeDrawer();
-                }}
-                class="w-full rounded-xl bg-background px-3.5 justify-center"
-                style={{ minHeight: scale.rowHeightPx }}
-              >
-                <Text class="text-[16px] font-medium text-foreground">Cairn 协调者</Text>
-              </Button>
-              {projects().map((proj) => (
-                  <Button
-                    testID={`phone-drawer-project-${proj.id}`}
-                    onPress={() => {
-                      selectView({ kind: "project", projectId: proj.id });
-                      closeDrawer();
-                    }}
-                    class="w-full rounded-xl bg-background px-3.5 justify-center"
-                    style={{ minHeight: scale.rowHeightPx }}
-                  >
-                    <Text class="text-[16px] text-foreground">{proj.name}</Text>
-                  </Button>
-                ))}
+            <AppScroll class="flex-1">
+              <View class="p-3" style={{ gap: 8 }}>
+                <Button
+                  testID="phone-drawer-coordinator-btn"
+                  onPress={() => {
+                    openCoordinator();
+                    closeDrawer();
+                  }}
+                  class="flex-row items-center rounded-xl px-3"
+                  style={{ minHeight: scale.rowHeight }}
+                >
+                  <Text class="text-[16px] font-medium text-foreground">Coordinator</Text>
+                </Button>
+                <SidebarProjectsSection />
+              </View>
             </AppScroll>
           </View>
           <Button
-            testID="phone-drawer-backdrop"
+            testID="phone-drawer-scrim"
             onPress={closeDrawer}
-            class="flex-1 bg-foreground/25"
+            class="flex-1"
+            style={{ backgroundColor: "rgba(0,0,0,0.28)" }}
           />
         </View>
-      </If>
+      ) : null}
 
-      <PhoneSettingsSheet viewportWidth={viewport().width} />
+      {settingsOpen() ? <PhoneSettingsSheet /> : null}
     </View>
   );
 }

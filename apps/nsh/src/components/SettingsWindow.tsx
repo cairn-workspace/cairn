@@ -143,7 +143,7 @@ import { phrase } from "../lib/phrase";
 
 type NavItem = { id: SettingsSectionId; label: string; icon: BadgeGlyph };
 
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "常规",
     items: [
@@ -177,7 +177,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 
 const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
-function loadDataForSection(id: SettingsSectionId) {
+export function loadDataForSection(id: SettingsSectionId) {
   if (id === "usage" || id === "account") {
     void loadDailyUsage();
   } else if (id === "automations") {

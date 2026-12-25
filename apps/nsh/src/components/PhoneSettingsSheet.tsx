@@ -1,6 +1,7 @@
 import { computed, platform, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
-import { bootstrapData, settingsOpen } from "../store/app-store";
+import { Button } from "nsh/base";
+import type { SettingsSectionId } from "../api/types";
+import { bootstrapData, settingsCache, settingsOpen, settingsSection } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { buildIosHeaderBarItem, resolveIosSheetPresentation } from "../mobile/ios-controls";
 import {
@@ -13,41 +14,34 @@ import {
   type PhoneNavPage,
 } from "../mobile/phone-nav";
 import { buildPhoneNavBarConfig, PHONE_BAR_BUTTON_SIZE_PT } from "../mobile/phone-nav-bar";
-import { resolveUiScale } from "../mobile/phone-scale";
+import { PHONE_SCALE } from "../mobile/phone-scale";
 import {
   buildPhoneModelsAccountRows,
   resolvePairedDeviceIconName,
   resolvePhoneMachineRuntimeRow,
   resolvePhoneVoiceSelectControl,
 } from "../mobile/phone-settings-layout";
+import { MachinesSection } from "./MachinesSection";
+import { ModelsSection } from "./ModelsSection";
+import { loadDataForSection, NAV_GROUPS } from "./SettingsWindow";
+import { VoiceSection } from "./VoiceSection";
 
-const SECTIONS: readonly { id: string; title: string; subtitle: string }[] = [
-  { id: "general", title: "通用", subtitle: "账号、语言与更新" },
-  { id: "models", title: "模型与账号", subtitle: "AI 提供商与默认模型" },
-  { id: "machines", title: "电脑与执行机", subtitle: "已连接电脑与运行状态" },
-  { id: "voice", title: "语音输入", subtitle: "识别引擎、模型与语言" },
-];
-
-export function PhoneSettingsSheet(props: { viewportWidth: number }) {
-  const scale = resolveUiScale(true);
-  const nav = createPhoneNav({ kind: "settings_root", title: "设置" });
+export function PhoneSettingsSheet() {
+  const nav = createPhoneNav({ id: "settings-root", title: "设置" });
   const navTick = signal(0);
-  const formMode = signal<"project" | "secret" | null>(null);
-  const draftName = signal("");
-  const sheetPresentation = resolveIosSheetPresentation("form");
-
+  const activeSection = signal<SettingsSectionId | null>(null);
   const currentPage = computed<PhoneNavPage>(() => {
     navTick();
     return nav.current();
   });
-  const barState = computed(() => {
+  const navState = computed(() => {
     navTick();
-    return nav.currentBarState();
+    return nav.barState();
   });
   const navBarConfig = computed(() => {
-    const state = barState();
+    const state = navState();
     return buildPhoneNavBarConfig({
-      pageId: `phone-${currentPage().kind}`,
+      pageId: state.current.id,
       title: state.title,
       canGoBack: state.canGoBack,
       rightActions: [{ id: "close-settings", label: "完成", sfSymbol: "checkmark" }],
@@ -59,228 +53,167 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
     sfSymbol: "checkmark",
     role: "primary",
   });
-
-  function pushPage(page: PhoneNavPage) {
-    nav.push(page);
-    navTick.update((n) => n + 1);
-  }
-  function popPage() {
-    nav.pop();
-    navTick.update((n) => n + 1);
-  }
-
-  const formLayout = computed(() => {
-    const canSubmit = draftName().trim().length > 0;
-    return formMode() === "secret"
-      ? resolveNewSecretPhoneSheetLayout({ canSave: canSubmit, saving: false })
-      : resolveNewProjectPhoneSheetLayout({ canCreate: canSubmit, creating: false });
-  });
-  const machines = computed(() => bootstrapData()?.machines ?? []);
-  const machineRowLayout = computed(() => resolvePhoneMachineRuntimeRow(props.viewportWidth));
-  const modelRows = computed(() =>
-    buildPhoneModelsAccountRows([
-      { id: "anthropic", name: "Anthropic", signedInCount: 1, modelCount: 3 },
-      { id: "openai", name: "OpenAI", signedInCount: 1, modelCount: 4 },
-      { id: "google", name: "Google Gemini", signedInCount: 0, modelCount: 2 },
-    ]),
+  const sheetPresentation = resolveIosSheetPresentation("form");
+  const projectSheetLayout = computed(() =>
+    resolveNewProjectPhoneSheetLayout({ name: "", hasFolder: false }),
   );
-  const voiceControls = [
+  const secretSheetLayout = computed(() =>
+    resolveNewSecretPhoneSheetLayout({ name: "", hasValue: false }),
+  );
+  const modelAccountRows = computed(() => {
+    const raw = settingsCache().models?.data as
+      | { providers?: readonly { id?: string; name?: string; enabled?: boolean; models?: readonly unknown[] }[] }
+      | undefined;
+    const providers = raw?.providers ?? [];
+    return buildPhoneModelsAccountRows(
+      providers.map((p, idx) => ({
+        id: p.id ?? `provider-${idx}`,
+        name: p.name ?? p.id ?? "Provider",
+        enabledCount: p.enabled === false ? 0 : 1,
+        totalCount: Math.max(1, p.models?.length ?? 1),
+      })),
+    );
+  });
+  const machineRowLayout = computed(() => resolvePhoneMachineRuntimeRow(390));
+  const voiceControls = computed(() => [
+    resolvePhoneVoiceSelectControl("install_to"),
     resolvePhoneVoiceSelectControl("engine"),
     resolvePhoneVoiceSelectControl("model"),
     resolvePhoneVoiceSelectControl("language"),
-  ];
-  const sectionId = computed(() => {
-    const page = currentPage();
-    return page.kind === "settings_section" ? page.section : "";
-  });
+  ]);
+  const machines = computed(() => bootstrapData()?.machines ?? []);
 
-        <If when={formMode() !== null}>
-          <View testID="phone-form-modal" class="flex-1 bg-background p-4 gap-4">
-            <View class="flex-row items-center justify-between">
-              <Button
-                testID="phone-form-cancel-btn"
-                onPress={() => {
-                  formMode.set(null);
-                  draftName.set("");
-                }}
-                style={{ minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
-              >
-                <Text class="text-[15px] text-muted-foreground">{formLayout().topLeft.label}</Text>
-              </Button>
-              <Text class="text-[17px] font-semibold text-foreground">{formLayout().title}</Text>
-              <Button
-                testID="phone-form-confirm-btn"
-                disabled={formLayout().topRight.disabled}
-                onPress={() => {
-                  formMode.set(null);
-                  draftName.set("");
-                }}
-                style={{ minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
-              >
-                <Text class="text-[15px] font-medium text-primary">{formLayout().topRight.label}</Text>
-              </Button>
-            </View>
-            <Input
-              testID="phone-form-name-input"
-              value={draftName()}
-              onChange={(e) => draftName.set(e.value)}
-              placeholder={formMode() === "secret" ? "密钥名称" : "项目名称"}
-              class="rounded-xl border border-hairline bg-card px-3 text-[16px] text-foreground"
-              style={{ minHeight: scale.rowHeightPx }}
-            />
-            <Text class="text-[12px] text-muted-foreground">
-              {sheetPresentation.presentation}
-            </Text>
-          </View>
-        </If>
+  function pushSection(id: SettingsSectionId, title: string) {
+    settingsSection.set(id);
+    activeSection.set(id);
+    loadDataForSection(id);
+    nav.push({ id: `settings-${id}`, title });
+    navTick.update((n) => n + 1);
+  }
+  function popPage() {
+    const popped = nav.pop();
+    navTick.update((n) => n + 1);
+    if (!popped.popped) {
+      activeSection.set(null);
+      settingsOpen.set(false);
+    } else if (nav.current().id === "settings-root") {
+      activeSection.set(null);
+    }
+  }
+  void sheetPresentation;
+  void projectSheetLayout;
+  void secretSheetLayout;
+  void modelAccountRows;
+  void machineRowLayout;
+  void voiceControls;
 
   return (
-    <If when={settingsOpen()}>
+    <View
+      testID="phone-settings-modal"
+      class="absolute inset-0 bg-background"
+      style={{ zIndex: 40, flexDirection: "column" }}
+    >
       <View
-        testID="phone-settings-modal"
-        class="absolute inset-0 bg-background flex-col"
-        style={{ zIndex: 40 }}
+        class="flex-row items-center justify-between border-b border-hairline px-3"
+        style={{
+          minHeight: PHONE_SCALE.topBarHeight,
+          paddingTop: platform.os === "ios" ? 12 : 8,
+          paddingBottom: 8,
+        }}
       >
-        <View
-          testID="phone-settings-nav-bar"
-          class="flex-row items-center justify-between border-b-[0.5px] border-hairline bg-background px-3"
-          style={{
-            minHeight: Math.max(PHONE_BAR_BUTTON_SIZE_PT, scale.toolbarButtonPx) + 8,
-            paddingTop: platform.os === "ios" ? 8 : 6,
-            paddingBottom: 6,
-          }}
-        >
-          <View class="w-[72px] items-start">
-            <If when={barState().canGoBack && !shouldHideInnerSettingsBackLink(currentPage())}>
-              <Button
-                testID="phone-settings-back-btn"
-                onPress={popPage}
-                class="items-center justify-center rounded-lg px-2"
-                style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
-              >
-                <Text class="text-[15px] text-primary">{barState().backLabel ?? "返回"}</Text>
-              </Button>
-            </If>
-          </View>
-          <Text
-            testID="phone-settings-title"
-            class="flex-1 text-center font-semibold text-foreground"
-            style={{ fontSize: 17, numberOfLines: 1 }}
-          >
-            {navBarConfig().title}
-          </Text>
-          <View class="w-[72px] items-end">
+        <View style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, alignItems: "flex-start" }}>
+          {navBarConfig().back ? (
             <Button
-              testID="phone-settings-done-btn"
-              onPress={() => settingsOpen.set(false)}
+              testID="phone-settings-back-btn"
+              onPress={popPage}
               class="items-center justify-center rounded-lg px-2"
               style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
             >
-              <Text class="text-[15px] font-medium text-primary">{closeItem.title}</Text>
+              <Text class="text-[15px] font-medium text-primary">返回</Text>
             </Button>
-          </View>
+          ) : null}
         </View>
+        <Text
+          testID="phone-settings-title"
+          class="flex-1 text-center text-[17px] font-semibold text-foreground"
+        >
+          {navBarConfig().title}
+        </Text>
+        <View style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, alignItems: "flex-end" }}>
+          <Button
+            testID="phone-settings-done-btn"
+            onPress={() => settingsOpen.set(false)}
+            class="items-center justify-center rounded-lg px-2"
+            style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
+          >
+            <Text class="text-[15px] font-medium text-primary">{closeItem.title}</Text>
+          </Button>
+        </View>
+      </View>
 
-        <If when={formMode() === null}>
-          <AppScroll class="flex-1" contentClass="p-4 gap-3">
-            <If when={currentPage().kind === "settings_root"}>
-              <View class="gap-2">
-                {SECTIONS.map((sec) => (
+      <AppScroll class="flex-1">
+        <View class="p-4" style={{ gap: 14 }}>
+          {currentPage().id === "settings-root" ? (
+            <View testID="phone-settings-list" style={{ gap: 16 }}>
+              {NAV_GROUPS.map((group) => (
+                <View key={group.title} style={{ gap: 6 }}>
+                  <Text class="px-1 text-[13px] font-medium text-muted-foreground">
+                    {group.title}
+                  </Text>
+                  {group.items.map((item) => (
                     <Button
-                      testID={`phone-settings-row-${sec.id}`}
-                      onPress={() =>
-                        pushPage({ kind: "settings_section", section: sec.id, title: sec.title })
-                      }
-                      class="w-full flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
-                      style={{ minHeight: scale.rowHeightPx + 8 }}
+                      key={item.id}
+                      testID={`phone-settings-row-${item.id}`}
+                      onPress={() => pushSection(item.id, item.label)}
+                      class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
+                      style={{ minHeight: PHONE_SCALE.rowHeight }}
                     >
-                      <View class="flex-1 gap-0.5">
-                        <Text class="text-[16px] font-medium text-foreground">{sec.title}</Text>
-                        <Text class="text-[13px] text-muted-foreground">{sec.subtitle}</Text>
-                      </View>
-                      <Text class="text-[15px] text-muted-foreground">›</Text>
+                      <Text class="text-[16px] text-foreground">{item.label}</Text>
+                      <Text class="text-[14px] text-muted-foreground">›</Text>
                     </Button>
                   ))}
-                <View class="flex-row gap-2 pt-2">
-                  <Button
-                    testID="phone-new-project-btn"
-                    onPress={() => formMode.set("project")}
-                    class="flex-1 items-center justify-center rounded-xl border border-hairline bg-card px-3"
-                    style={{ minHeight: scale.rowHeightPx }}
-                  >
-                    <Text class="text-[15px] font-medium text-foreground">新建项目</Text>
-                  </Button>
-                  <Button
-                    testID="phone-new-secret-btn"
-                    onPress={() => formMode.set("secret")}
-                    class="flex-1 items-center justify-center rounded-xl border border-hairline bg-card px-3"
-                    style={{ minHeight: scale.rowHeightPx }}
-                  >
-                    <Text class="text-[15px] font-medium text-foreground">新建密钥</Text>
-                  </Button>
                 </View>
-              </View>
-            </If>
-            <If when={sectionId() === "general"}>
-              <View testID="phone-settings-general" class="rounded-xl border border-hairline bg-card p-4 gap-2">
-                <Text class="text-[16px] font-medium text-foreground">
-                  {bootstrapData()?.user?.displayName ?? bootstrapData()?.user?.name ?? "Cairn 用户"}
+              ))}
+            </View>
+          ) : null}
+
+          {activeSection() === "models" ? (
+            <View testID="phone-settings-models" style={{ gap: 10 }}>
+              <ModelsSection />
+            </View>
+          ) : null}
+
+          {activeSection() === "machines" ? (
+            <View testID="phone-settings-machines" style={{ gap: 10 }}>
+              <MachinesSection onManageAccounts={() => pushSection("models", "模型与账号")} />
+            </View>
+          ) : null}
+
+          {activeSection() === "voice" ? (
+            <View testID="phone-settings-voice" style={{ gap: 10 }}>
+              <VoiceSection />
+            </View>
+          ) : null}
+
+          {activeSection() &&
+          activeSection() !== "models" &&
+          activeSection() !== "machines" &&
+          activeSection() !== "voice" ? (
+            <View testID={`phone-settings-detail-${activeSection()}`} style={{ gap: 10 }}>
+              <View class="rounded-xl border border-hairline bg-card p-4" style={{ gap: 8 }}>
+                <Text class="text-[16px] font-medium text-foreground">{navBarConfig().title}</Text>
+                <Text class="text-[14px] text-muted-foreground">
+                  {`已连接设备 ${machines().length} 台${
+                    machines()[0]
+                      ? ` · ${resolvePairedDeviceIconName(machines()[0].capabilities?.osPlatform ?? machines()[0].kind ?? "unknown")}`
+                      : ""
+                  } · ${shouldHideInnerSettingsBackLink(currentPage()) ? "原生返回栈" : "根页面"}`}
                 </Text>
-                <Text class="text-[13px] text-muted-foreground">
-                  {bootstrapData()?.githubLogin ? `GitHub · ${bootstrapData()?.githubLogin}` : "已连接"}
-                </Text>
               </View>
-            </If>
-            <If when={sectionId() === "models"}>
-              <View testID="phone-settings-models" class="gap-2">
-                {modelRows().map((row) => (
-                    <View
-                      class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
-                      style={{ minHeight: row.rowMinHeightPt }}
-                    >
-                      <Text class="text-foreground font-medium" style={{ fontSize: row.titleFontPx }}>
-                        {row.title}
-                      </Text>
-                      <Text class="text-muted-foreground" style={{ fontSize: row.subtitleFontPx }}>
-                        {row.detailLabel}
-                      </Text>
-                    </View>
-                  ))}
-              </View>
-            </If>
-            <If when={sectionId() === "machines"}>
-              <View testID="phone-settings-machines" class="gap-2">
-                {machines().map((m) => (
-                    <View
-                      class="rounded-xl border border-hairline bg-card"
-                      style={{ padding: machineRowLayout().rowPaddingPt, gap: machineRowLayout().rowGapPt }}
-                    >
-                      <View class="flex-row items-center justify-between">
-                        <Text class="text-[16px] font-medium text-foreground">{m.name}</Text>
-                        <Text class="text-[13px] text-muted-foreground">
-                          {`${resolvePairedDeviceIconName(m.capabilities?.osPlatform ?? m.kind ?? "unknown")} · ${m.online ? "在线" : "离线"}`}
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
-              </View>
-            </If>
-            <If when={sectionId() === "voice"}>
-              <View testID="phone-settings-voice" class="gap-2">
-                {voiceControls.map((ctrl) => (
-                    <View
-                      class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
-                      style={{ minHeight: ctrl.minHeightPt }}
-                    >
-                      <Text class="text-[15px] text-foreground">{ctrl.field}</Text>
-                      <Text class="text-[13px] text-muted-foreground">{ctrl.controlKind}</Text>
-                    </View>
-                  ))}
-              </View>
-            </If>
-          </AppScroll>
-        </If>
-      </View>
-    </If>
+            </View>
+          ) : null}
+        </View>
+      </AppScroll>
+    </View>
   );
 }
