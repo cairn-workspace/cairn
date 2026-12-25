@@ -132,9 +132,24 @@ export function coordinatorRuntimeBlock(
   }
   const vendor = runnerVendorOf(db, teamId, providerId);
   if (vendor === null) return null;
-  const host = coordinatorHostMachine(db, teamId);
-  if (host === undefined) return null;
-  return hostBlock(host, parseStoredCapabilities(host.capabilities) ?? null, vendor);
+  const hosts = db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), eq(machine.kind, 'local'), isNull(machine.retiredAt)))
+    .all();
+  if (hosts.length === 0) return null;
+  let firstBlock: RuntimeBlock | null = null;
+  for (const host of hosts) {
+    const block = hostBlock(host, parseStoredCapabilities(host.capabilities) ?? null, vendor);
+    if (block === null) return null;
+    if (
+      firstBlock === null ||
+      (firstBlock.reason === 'not_installed' && block.reason === 'signed_out')
+    ) {
+      firstBlock = block;
+    }
+  }
+  return firstBlock;
 }
 
 export function installMissingCoordinatorRuntime(
@@ -153,4 +168,44 @@ export function runtimeBlockMessage(block: RuntimeBlock): string {
   return block.reason === 'not_installed'
     ? `Coordinator runtime ${block.vendor} is not installed on ${block.machineName}`
     : `Coordinator runtime ${block.vendor} is signed out on ${block.machineName}`;
+}
+
+export function createPrewarmUnavailableGuard() {
+  const keys = new Set<string>();
+  return {
+    launch(key: string, run: () => Promise<unknown>, onError: (error: unknown) => void): void {
+      if (keys.has(key)) return;
+      void run()
+        .then(() => {
+          keys.delete(key);
+        })
+        .catch((error: unknown) => {
+          if (/is unavailable:\s*(not_found|not_installed|unsupported)\b/i.test(String(error))) {
+            keys.add(key);
+          }
+          onError(error);
+        });
+    },
+  };
+}
+
+export function buildPrewarmInput<R extends string>(
+  target: { id: string; teamId: string; projectId: string | null },
+  launch: {
+    resolvedProvider?: string;
+    formattedModel?: string;
+    runtime?: R;
+    effort?: string;
+  },
+) {
+  if (!launch.resolvedProvider || !launch.formattedModel) return null;
+  return {
+    teamId: target.teamId,
+    threadId: target.id,
+    projectId: target.projectId,
+    ...(launch.runtime !== undefined ? { runtime: launch.runtime } : {}),
+    provider: launch.resolvedProvider,
+    model: launch.formattedModel,
+    ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
+  };
 }

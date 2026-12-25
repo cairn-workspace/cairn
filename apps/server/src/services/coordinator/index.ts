@@ -38,7 +38,11 @@ import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-ro
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
 import { hasQueuedChiefInput, placeWaitedMessagesLast } from './coordinator-turns.js';
 import { scrubProviderError } from './credentials.js';
-import { coordinatorRuntimeBlock } from './host-runtime-block.js';
+import {
+  buildPrewarmInput,
+  coordinatorRuntimeBlock,
+  createPrewarmUnavailableGuard,
+} from './host-runtime-block.js';
 import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorRuntimeRegistry,
@@ -444,40 +448,23 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     sweepWorkspaces();
   };
 
-  const unavailablePrewarmKeys = new Set<string>();
-  const isUnavailableRuntimeError = (error: unknown): boolean =>
-    /is unavailable:\s*(not_found|not_installed|unsupported)\b/i.test(String(error));
-
+  const prewarmGuard = createPrewarmUnavailableGuard();
   const launchPrewarmTarget = (
     target: { id: string; teamId: string; projectId: string | null },
     logMessage: string,
-  ): void => {
+  ) => {
     const verdict = coordinatorRouteVerdict(db, target.teamId, target.projectId, target.id);
     if (verdict === null || 'refusal' in verdict) return;
-    const launch = resolveThreadLaunchConfig(target.teamId, target.id, target.projectId);
-    if (launch.resolvedProvider === undefined || launch.formattedModel === undefined) return;
-    if (coordinatorRuntimeBlock(db, target.teamId, launch.resolvedProvider) !== null) return;
-    const prewarmKey = `${target.teamId}:${launch.runtime ?? launch.resolvedProvider}`;
-    if (unavailablePrewarmKeys.has(prewarmKey)) return;
-    void supervisor
-      .prewarmThread({
-        teamId: target.teamId,
-        threadId: target.id,
-        projectId: target.projectId,
-        ...(launch.runtime !== undefined ? { runtime: launch.runtime } : {}),
-        provider: launch.resolvedProvider,
-        model: launch.formattedModel,
-        ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
-      })
-      .then(() => {
-        unavailablePrewarmKeys.delete(prewarmKey);
-      })
-      .catch((error: unknown) => {
-        if (isUnavailableRuntimeError(error)) {
-          unavailablePrewarmKeys.add(prewarmKey);
-        }
-        logger.warn({ threadId: target.id, error: String(error) }, logMessage);
-      });
+    const input = buildPrewarmInput(
+      target,
+      resolveThreadLaunchConfig(target.teamId, target.id, target.projectId),
+    );
+    if (!input || coordinatorRuntimeBlock(db, target.teamId, input.provider) !== null) return;
+    prewarmGuard.launch(
+      `${target.teamId}:${input.runtime ?? input.provider}`,
+      () => supervisor.prewarmThread(input),
+      (error) => logger.warn({ threadId: target.id, error: String(error) }, logMessage),
+    );
   };
 
   const prewarmThread = (threadId: string): void => {
