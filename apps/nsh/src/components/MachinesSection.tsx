@@ -55,7 +55,7 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../ui/cua-permissions-card";
 import { Icon, MachineMark, Mark, SourceMark } from "../ui/icons";
-import { SegmentButton } from "../ui/option-row";
+import { SegmentedControl } from "../ui/option-row";
 import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusBadge, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
@@ -773,26 +773,17 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         onClose={() => addOpen.set(false)}
       >
         <View class="gap-3">
-          <View class="flex-row items-center gap-1 rounded-[9px] bg-foreground/[0.06] p-1 self-start">
-            <SegmentButton
-              testID="add-machine-tab-desktop"
-              label="桌面端（免 CLI）"
-              selected={addTab() === "desktop"}
-              onPressDown={() => addTab.set("desktop")}
-            />
-            <SegmentButton
-              testID="add-machine-tab-tailnet"
-              label="Tailscale 一键接入"
-              selected={addTab() === "tailnet"}
-              onPressDown={() => addTab.set("tailnet")}
-            />
-            <SegmentButton
-              testID="add-machine-tab-cli"
-              label="命令行 CLI"
-              selected={addTab() === "cli"}
-              onPressDown={() => addTab.set("cli")}
-            />
-          </View>
+          <SegmentedControl
+            value={addTab()}
+            options={[
+              { id: "desktop", label: "桌面端（免 CLI）" },
+              { id: "tailnet", label: "Tailscale 一键接入" },
+              { id: "cli", label: "命令行 CLI" },
+            ]}
+            testIDPrefix="add-machine-tab"
+            fullWidth
+            onChange={(id) => addTab.set(id as "desktop" | "tailnet" | "cli")}
+          />
 
           <If when={addTab() !== "tailnet" && resolvingRoute() && candidates().length === 0}>
             <SheetCard>

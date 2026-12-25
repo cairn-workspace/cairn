@@ -1,5 +1,5 @@
 import type { Bounds, JSX, LayoutAnimationAnimation, ViewRef } from "nsh";
-import { reduceMotion, signal, Text, View } from "nsh";
+import { effect, reduceMotion, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL, OPTION_ROW } from "./surface-tokens";
@@ -69,28 +69,55 @@ export function OptionHeading(props: { label: string }) {
   );
 }
 
+export type SegmentedControlSize = "md" | "sm";
+export type SegmentedControlShape = "rounded" | "pill";
+
+export interface SegmentedControlOption {
+  id: string;
+  label: string;
+  icon?: string;
+  testID?: string;
+  accessibilityLabel?: string;
+  minWidth?: number;
+}
+
+const SEGMENT_SIZE = {
+  md: { height: "h-8", px: "px-3", rounded: "rounded-[10px]", outerRounded: "rounded-[12px]" },
+  sm: { height: "h-6", px: "px-2.5", rounded: "rounded-[8px]", outerRounded: "rounded-[10px]" },
+} as const;
+
 export function SegmentButton(props: {
   testID?: string;
+  accessibilityLabel?: string;
   label: string;
   icon?: string;
   selected: boolean;
   sharedFill?: boolean;
   fullWidth?: boolean;
+  size?: SegmentedControlSize;
+  shape?: SegmentedControlShape;
+  minWidth?: number;
   onLayout?: (bounds: Bounds) => void;
   onPressDown: () => void;
   onDragOver?: () => void;
 }) {
+  const size = () => SEGMENT_SIZE[props.size ?? (props.sharedFill ? "md" : "sm")];
+  const radius = () => ((props.shape ?? (props.sharedFill ? "rounded" : "pill")) === "pill" ? "rounded-full" : size().rounded);
   return (
     <Button
       testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
       selected={props.selected}
       onLayout={(e) => props.onLayout?.(e.bounds)}
       onPressDown={props.onPressDown}
       onMouseMove={(e) => {
         if (e.pressedButton) props.onDragOver?.();
       }}
-      style={{ borderCurve: "continuous" }}
-      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      style={{
+        borderCurve: "continuous",
+        ...(props.minWidth !== undefined ? { minWidth: props.minWidth } : {}),
+      }}
+      class={`${props.fullWidth ? "flex-1 min-w-0 " : ""}${size().height} ${radius()} ${size().px} flex-row gap-1.5 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
@@ -107,21 +134,53 @@ const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300,
 
 export function SegmentedControl(props: {
   value: string;
-  options: readonly { id: string; label: string; icon?: string }[];
+  options: readonly SegmentedControlOption[];
   testIDPrefix?: string;
+  size?: SegmentedControlSize;
+  shape?: SegmentedControlShape;
   fullWidth?: boolean;
+  framed?: boolean;
   onChange: (id: string) => void;
+  onDragOver?: (id: string) => void;
 }) {
   const spans = signal<Record<string, { left: number; width: number }>>({});
   const chosen = () => spans()[props.value];
+  const sizeKey = () => props.size ?? "md";
+  const shapeKey = () => props.shape ?? "rounded";
+  const size = () => SEGMENT_SIZE[sizeKey()];
+  const fillRadius = () => (shapeKey() === "pill" ? "rounded-full" : size().rounded);
+  const outerRadius = () => (shapeKey() === "pill" ? "rounded-full" : size().outerRounded);
   let fill: ViewRef | undefined;
+  let prev = props.value;
+  let animatedTo: string | undefined;
+  const slide = () => {
+    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
+  };
   const choose = (id: string) => {
     if (id === props.value) return;
-    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
+    animatedTo = id;
+    slide();
     props.onChange(id);
   };
+  const drag = (id: string) => {
+    if (id === props.value) return;
+    animatedTo = id;
+    slide();
+    props.onDragOver?.(id);
+  };
+  effect(() => {
+    const next = props.value;
+    if (next === prev) return;
+    prev = next;
+    if (animatedTo === next) {
+      animatedTo = undefined;
+      return;
+    }
+    animatedTo = undefined;
+    slide();
+  });
   const track = () => (
-    <View class={`relative h-8 flex-row items-center gap-0.5 ${props.fullWidth ? "w-full" : ""}`}>
+    <View class={`relative ${size().height} flex-row items-center gap-0.5 ${props.fullWidth ? "w-full" : ""}`}>
       <If when={chosen()}>
         {(span) => (
           <View
@@ -130,30 +189,35 @@ export function SegmentedControl(props: {
             }}
             testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
             style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
-            class={`h-8 rounded-[10px] ${FILL.selected}`}
+            class={`${size().height} ${fillRadius()} ${FILL.selected}`}
           />
         )}
       </If>
       <Each of={props.options} key={(o) => o.id}>
         {(opt) => (
           <SegmentButton
-            testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
+            testID={opt().testID ?? (props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined)}
+            accessibilityLabel={opt().accessibilityLabel}
             label={opt().label}
             icon={opt().icon}
             selected={props.value === opt().id}
             sharedFill
             fullWidth={props.fullWidth}
+            size={sizeKey()}
+            shape={shapeKey()}
+            minWidth={opt().minWidth}
             onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
             onPressDown={() => choose(opt().id)}
+            onDragOver={props.onDragOver ? () => drag(opt().id) : undefined}
           />
         )}
       </Each>
     </View>
   );
-  if (props.fullWidth) {
+  if (props.fullWidth || props.framed) {
     return (
       <View
-        class="w-full rounded-[12px] bg-foreground/[0.045] p-[3px]"
+        class={`${props.fullWidth ? "w-full" : "self-start"} ${outerRadius()} bg-foreground/[0.045] p-[3px]`}
         style={{ borderCurve: "continuous" }}
       >
         {track()}
