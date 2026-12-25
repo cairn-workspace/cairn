@@ -44,7 +44,14 @@ import { SearchField } from "../ui/search-field";
 import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
 import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
 import { ProviderChoices } from "./ProviderChoices";
-import { ATTACHMENT_CARD_SHADOW, ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
+import {
+  ATTACHMENT_CARD_SHADOW,
+  ELEVATION,
+  FILL,
+  ONBOARDING_HERO_BADGE_SHADOW,
+  ONBOARDING_HERO_RING_SHADOW,
+  surfaceShellClass,
+} from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
@@ -173,7 +180,7 @@ function ToolsStep() {
               <View
                 class="h-[58px] w-[58px] items-center justify-center rounded-full border-[0.5px] border-hairline bg-card"
                 style={{
-                  boxShadow: "0 2px 10px #0f172a12",
+                  boxShadow: ONBOARDING_HERO_BADGE_SHADOW,
                   transform: [{ translateY: TOOL_CHAIN_OFFSETS[index()] ?? 0 }],
                 }}
               >
@@ -301,7 +308,7 @@ function PermissionsStep() {
       <StepHero title="允许 Cairn 操作本机" detail="点击、输入和读屏由 CuaDriver 执行，权限授予它即可，也可稍后开启。">
         <View
           class="h-[88px] w-[88px] items-center justify-center rounded-full border-[0.5px] border-hairline bg-foreground/[0.035]"
-          style={{ boxShadow: "0 6px 20px #0f172a0d" }}
+          style={{ boxShadow: ONBOARDING_HERO_RING_SHADOW }}
         >
           <View class="h-[68px] w-[68px] items-center justify-center rounded-full bg-card border-[0.5px] border-hairline">
             <SystemIcon name="privacy" size={48} fallback="shield" />
