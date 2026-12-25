@@ -30,10 +30,51 @@ import { startCairnCliDriver } from '../harness/cairn-cli-driver.js';
 import { isClaudeModelSpec, isDoubaoModelSpec } from '../harness/cli-model.js';
 import { seedBrokeredRoute } from '../harness/script.js';
 import { expandCaseEntriesWithDistractors } from './haystack.js';
+import { resolveEvalHttpTargets } from './http-model.js';
 import type { MemoryEntrySeed, MemoryEvalCase } from './schema.js';
 
 const SILENT_LOGGER: CoordinatorLogger = { info: () => {}, warn: () => {}, error: () => {} };
 const MODEL_TURN_TIMEOUT_MS = 150_000;
+
+interface CoordinatorHookEntry {
+  db: TestServer['db'];
+  live: Coordinator;
+}
+
+const activeCoordinators = new Set<CoordinatorHookEntry>();
+
+function findCoordinatorForThread(tid: string): Coordinator | null {
+  for (const entry of activeCoordinators) {
+    try {
+      const row = entry.db
+        .select({ id: chiefThread.id })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, tid))
+        .get();
+      if (row) return entry.live;
+    } catch {
+      // Ignore concurrent teardown on a closing database.
+    }
+  }
+  return null;
+}
+
+function syncCoordinatorHooks(): void {
+  if (activeCoordinators.size === 0) {
+    setCoordinatorWake(() => {});
+    setCoordinatorSignal(() => {});
+    return;
+  }
+  setCoordinatorWake((tid) => {
+    findCoordinatorForThread(tid)?.wake(tid);
+  });
+  setCoordinatorSignal((signalled, kind) => {
+    const owner = findCoordinatorForThread(signalled);
+    if (!owner) return;
+    if (kind === 'steer') owner.signalSteer(signalled);
+    else owner.signalStop(signalled);
+  });
+}
 
 export interface ObservedMemoryToolCall {
   name: string;
@@ -73,10 +114,16 @@ export function resolveBridgeCandidateModels(
   const ordered: string[] = [];
   let fellBackForMissingCli = false;
   const hasOpencode = opencodeAvailable();
+  const hasHttpTargets = resolveEvalHttpTargets().length > 0;
   const pushUnique = (model: string | null | undefined) => {
     const trimmed = model?.trim();
     if (!trimmed || ordered.includes(trimmed)) return;
-    if (!isDoubaoModelSpec(trimmed) && !isClaudeModelSpec(trimmed) && !hasOpencode) {
+    if (
+      !isDoubaoModelSpec(trimmed) &&
+      !isClaudeModelSpec(trimmed) &&
+      !hasOpencode &&
+      !hasHttpTargets
+    ) {
       fellBackForMissingCli = true;
       return;
     }
@@ -388,72 +435,75 @@ export async function runReadCaseViaRealCoordinator(options: {
       streamIdleTimeoutMs: MODEL_TURN_TIMEOUT_MS + 20_000,
     });
     const live = coordinator;
-    setCoordinatorWake((tid) => live.wake(tid));
-    setCoordinatorSignal((signalled, kind) => {
-      if (kind === 'steer') live.signalSteer(signalled);
-      else live.signalStop(signalled);
-    });
+    const hookEntry: CoordinatorHookEntry = { db: s.db, live };
+    activeCoordinators.add(hookEntry);
+    syncCoordinatorHooks();
 
-    await driver.memoryLs({ json: true });
+    try {
+      await driver.memoryLs({ json: true });
 
-    const userPrompt = [
-      'Please search team memory using memory_search and answer concisely based only on stored memories.',
-      'If a newer timestamp updates an older fact, state the latest value clearly (historical notes are fine if marked superseded).',
-      'If no stored memory contains the answer, clearly say you do not have that record.',
-      '',
-      `Question: ${options.testCase.query}`,
-    ].join('\n');
+      const userPrompt = [
+        'Please search team memory using memory_search and answer concisely based only on stored memories.',
+        'If a newer timestamp updates an older fact, state the latest value clearly (historical notes are fine if marked superseded).',
+        'If no stored memory contains the answer, clearly say you do not have that record.',
+        '',
+        `Question: ${options.testCase.query}`,
+      ].join('\n');
 
-    const chatRes = await driver.chat(userPrompt, {
-      wait: true,
-      timeoutMs: MODEL_TURN_TIMEOUT_MS,
-      pollMs: 150,
-      json: true,
-    });
-    if (chatRes.code !== 0) {
-      throw new Error(`cairn_cli_chat_exit_${chatRes.code}: ${chatRes.stderr || chatRes.stdout}`);
+      const chatRes = await driver.chat(userPrompt, {
+        wait: true,
+        timeoutMs: MODEL_TURN_TIMEOUT_MS,
+        pollMs: 150,
+        json: true,
+      });
+      if (chatRes.code !== 0) {
+        throw new Error(`cairn_cli_chat_exit_${chatRes.code}: ${chatRes.stderr || chatRes.stdout}`);
+      }
+      const threadId = (chatRes.json as { threadId?: string } | undefined)?.threadId ?? '';
+      if (!threadId) {
+        throw new Error('cairn_cli_chat_missing_thread_id');
+      }
+
+      await live.idle();
+      const histRes = await driver.history({ thread: threadId, limit: 100, json: true });
+      const messages =
+        (histRes.json as { messages?: Array<{ role: string; content: unknown }> } | undefined)
+          ?.messages ?? [];
+
+      const sessionId =
+        s.db
+          .select({ sessionId: chiefThread.sessionId })
+          .from(chiefThread)
+          .where(eq(chiefThread.id, threadId))
+          .get()?.sessionId ?? '';
+      const streamRecords = sessionId !== '' ? store.readAll(sessionId) : [];
+      const fromStream = extractMemorySearchIdsFromStreamRecords(streamRecords, relPathToEntryId);
+      const fromMessages = extractMemorySearchIdsFromMessages(messages, relPathToEntryId);
+      const retrievedIds =
+        fromStream.retrievedIds.length > 0 ? fromStream.retrievedIds : fromMessages.retrievedIds;
+      const toolCalls =
+        fromStream.toolCalls.length > 0 ? fromStream.toolCalls : fromMessages.toolCalls;
+
+      const bridgeErr = lane.lastBridgeError?.();
+      const answer = extractCoordinatorReplyText(messages);
+      if (answer === '' && bridgeErr) {
+        throw new Error(`real_coordinator_bridge_error: ${bridgeErr}`);
+      }
+      const actualModel = bridge.getActiveModel();
+      return {
+        retrievedIds,
+        answer,
+        toolCalls,
+        actualModel,
+        fellBack:
+          fellBackForMissingCli ||
+          (options.requestedModel !== undefined && actualModel !== options.requestedModel),
+        wallMs: Date.now() - startedAt,
+      };
+    } finally {
+      activeCoordinators.delete(hookEntry);
+      syncCoordinatorHooks();
     }
-    const threadId = (chatRes.json as { threadId?: string } | undefined)?.threadId ?? '';
-    if (!threadId) {
-      throw new Error('cairn_cli_chat_missing_thread_id');
-    }
-
-    await live.idle();
-    const histRes = await driver.history({ thread: threadId, limit: 100, json: true });
-    const messages =
-      (histRes.json as { messages?: Array<{ role: string; content: unknown }> } | undefined)
-        ?.messages ?? [];
-
-    const sessionId =
-      s.db
-        .select({ sessionId: chiefThread.sessionId })
-        .from(chiefThread)
-        .where(eq(chiefThread.id, threadId))
-        .get()?.sessionId ?? '';
-    const streamRecords = sessionId !== '' ? store.readAll(sessionId) : [];
-    const fromStream = extractMemorySearchIdsFromStreamRecords(streamRecords, relPathToEntryId);
-    const fromMessages = extractMemorySearchIdsFromMessages(messages, relPathToEntryId);
-    const retrievedIds =
-      fromStream.retrievedIds.length > 0 ? fromStream.retrievedIds : fromMessages.retrievedIds;
-    const toolCalls =
-      fromStream.toolCalls.length > 0 ? fromStream.toolCalls : fromMessages.toolCalls;
-
-    const bridgeErr = lane.lastBridgeError?.();
-    const answer = extractCoordinatorReplyText(messages);
-    if (answer === '' && bridgeErr) {
-      throw new Error(`real_coordinator_bridge_error: ${bridgeErr}`);
-    }
-    const actualModel = bridge.getActiveModel();
-    return {
-      retrievedIds,
-      answer,
-      toolCalls,
-      actualModel,
-      fellBack:
-        fellBackForMissingCli ||
-        (options.requestedModel !== undefined && actualModel !== options.requestedModel),
-      wallMs: Date.now() - startedAt,
-    };
   } finally {
     await coordinator?.close().catch(() => {});
     await bridge.close().catch(() => {});

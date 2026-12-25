@@ -159,4 +159,39 @@ describe('Phase 5 Evolver loop invariants', () => {
       ['updated', 'created'],
     );
   });
+
+  it('accepts normalized cairn-eval-run/1 scorecards with cases and skips INFRA_ERROR', () => {
+    const map = buildFailureMap([
+      {
+        schema: 'cairn-eval-run/1',
+        suite: 'memory',
+        cases: [
+          {
+            id: 'mem-ku-01',
+            category: 'knowledge-update',
+            verdict: 'FAIL',
+            reasons: ['stale_fact: old value claimed'],
+          },
+          {
+            id: 'mem-ku-02',
+            category: 'knowledge-update',
+            verdict: 'INFRA_ERROR',
+            reasons: ['timeout: 150s'],
+          },
+          {
+            id: 'mem-sse-01',
+            category: 'single-session-extraction',
+            verdict: 'PASS',
+            reasons: [],
+          },
+        ],
+      },
+    ]);
+    assert.equal(map.length, 1);
+    assert.equal(map[0].suite, 'memory');
+    assert.equal(map[0].where, 'knowledge-update');
+    assert.equal(map[0].why, 'stale_fact');
+    assert.equal(map[0].count, 1);
+    assert.deepEqual(map[0].caseIds, ['mem-ku-01']);
+  });
 });

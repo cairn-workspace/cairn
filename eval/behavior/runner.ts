@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
@@ -52,6 +52,11 @@ import {
 } from '../harness/cli-model.js';
 import { acquireEvalSlot } from '../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../harness/script.js';
+import {
+  askOpenAiCompatible,
+  type EvalHttpTarget,
+  resolveEvalHttpTargets,
+} from '../memory/http-model.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
 import {
   type BehaviorCase,
@@ -286,6 +291,66 @@ async function runClaudeWithModel(
       ...(abandoned !== undefined ? { signal: abandoned } : {}),
     });
     return { parsed: extractFirstJson(res.text), usage: res.usage };
+  } finally {
+    slotLease.release();
+  }
+}
+
+export function normalizeHttpModelForProvider(
+  candidate: string,
+  provider: EvalHttpTarget['provider'],
+): string {
+  const trimmed = candidate.trim();
+  if (provider === 'google' && trimmed.startsWith('google/')) {
+    return trimmed.slice('google/'.length);
+  }
+  if (provider === 'opencode' && trimmed.startsWith('opencode/')) {
+    return trimmed.slice('opencode/'.length);
+  }
+  return trimmed;
+}
+
+function opencodeBinaryPresent(): boolean {
+  const explicit = process.env.OPENCODE_BIN;
+  if (explicit) return existsSync(explicit);
+  if (existsSync(join(homedir(), '.local', 'bin', 'opencode'))) return true;
+  for (const dir of (process.env.PATH ?? '').split(':')) {
+    if (dir && existsSync(join(dir, 'opencode'))) return true;
+  }
+  return false;
+}
+
+async function runHttpShimWithModel(
+  candidate: string,
+  prompt: string,
+): Promise<{
+  parsed: ParsedModelTurn;
+  usage: { prompt: number; completion: number; cached: number };
+}> {
+  const targets = resolveEvalHttpTargets();
+  if (targets.length === 0) {
+    throw new Error(`no HTTP eval targets configured for ${candidate}`);
+  }
+  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 1 });
+  try {
+    let lastError: Error | null = null;
+    const fullPrompt = `${CLAUDE_SHIM_SYSTEM_PROMPT}\n\n${prompt}`;
+    for (const target of targets) {
+      const normalizedTarget: EvalHttpTarget = {
+        ...target,
+        model: normalizeHttpModelForProvider(candidate, target.provider),
+      };
+      try {
+        const answer = await askOpenAiCompatible(normalizedTarget, fullPrompt);
+        return {
+          parsed: extractFirstJson(answer),
+          usage: { prompt: 0, completion: 0, cached: 0 },
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+    throw lastError ?? new Error(`all HTTP shim targets failed for ${candidate}`);
   } finally {
     slotLease.release();
   }
@@ -568,7 +633,9 @@ export async function startShimBridge(
               ? await runClaudeWithModel(shimDir, candidate, prompt, abandoned.signal)
               : isDoubaoModelSpec(candidate)
                 ? await runDoubaoWithModel(shimDir, candidate, prompt, abandoned.signal)
-                : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
+                : !opencodeBinaryPresent() && resolveEvalHttpTargets().length > 0
+                  ? await runHttpShimWithModel(candidate, prompt)
+                  : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
             activeModel = candidate;
             break;
           } catch (err) {

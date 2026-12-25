@@ -13,8 +13,9 @@ import {
   listSuites,
   main,
   normalizeBehaviorReport,
+  normalizeSuiteResults,
   parseCsvIds,
-  runP0Suite,
+  runCoreSuites,
 } from './index.js';
 
 describe('cairn-eval CLI', () => {
@@ -198,8 +199,8 @@ describe('cairn-eval CLI', () => {
       runs: [devHoldoutRun],
       comparisons: [cmp],
     });
-    expect(html).toContain('behavior [dev]');
-    expect(html).toContain('behavior [holdout]');
+    expect(html).toContain('总管调度 (Coordinator / behavior) [dev]');
+    expect(html).toContain('总管调度 (Coordinator / behavior) [holdout]');
     expect(html).toContain('饱和 → 迁入回归并升难度');
     expect(html).toContain('基线对照（Baseline vs Current）');
     expect(html).not.toContain('<script>alert(1)</script>');
@@ -509,29 +510,89 @@ describe('cairn-eval CLI', () => {
       suiteName: 'memory',
       model: undefined,
       fallbackModel: 'fallback/m2',
+      split: 'dev',
+      ids: ['m1', 'm2'],
+      mode: 'retrieval-only',
+      concurrency: 3,
       tmpOut: '/tmp/memory.json',
       baseEnv: {},
     });
     expect(memoryInv.env.CAIRN_EVAL_FALLBACK_MODEL).toBe('fallback/m2');
     expect(memoryInv.env.CAIRN_EVAL_MODEL).toBeUndefined();
+    expect(memoryInv.args).toContain('--split');
+    expect(memoryInv.args).toContain('dev');
+    expect(memoryInv.args).toContain('--cases');
+    expect(memoryInv.args).toContain('m1,m2');
+    expect(memoryInv.args).toContain('--mode');
+    expect(memoryInv.args).toContain('retrieval-only');
+    expect(memoryInv.args).toContain('--concurrency');
+    expect(memoryInv.args).toContain('3');
+    expect(memoryInv.args).toContain('--fallback-model');
+
+    const wtInv = buildSimpleSuiteInvocation({
+      suiteName: 'worker-tools',
+      model: 'doubao/m1',
+      split: 'holdout',
+      ids: ['w1'],
+      repeats: 2,
+      tmpOut: '/tmp/wt.json',
+      baseEnv: {},
+    });
+    expect(wtInv.args).toContain('--ids');
+    expect(wtInv.args).toContain('w1');
+    expect(wtInv.args).toContain('--repeats');
+    expect(wtInv.args).toContain('2');
+
+    const normalized = normalizeSuiteResults(
+      {
+        model: 'test-model',
+        results: [
+          {
+            caseId: 'w1',
+            split: 'dev',
+            dimension: 'd1',
+            passed: true,
+            outcomeReasons: [],
+            trajectoryReasons: [],
+            durationMs: 120,
+          },
+          {
+            caseId: 'w2',
+            split: 'holdout',
+            dimension: 'd1',
+            passed: false,
+            infraError: true,
+            outcomeReasons: ['timeout'],
+          },
+        ],
+      },
+      'worker-tools',
+      'abc1234',
+    );
+    expect(normalized.counts.infraError).toBe(1);
+    expect(normalized.splits?.dev?.passRate).toBe(1);
+    expect(normalized.splits?.holdout?.infraError).toBe(1);
+    expect(normalized.cases[0]?.wallMs).toBe(120);
+    expect(normalized.cases[1]?.verdict).toBe('INFRA_ERROR');
 
     const usage = helpUsage();
     expect(usage).toContain('--ids');
     expect(usage).toContain('--fallback-model');
-    expect(usage).toContain('--suite p0');
+    expect(usage).toContain('--suite core');
+    expect(usage).toContain('--suite coordinator|behavior');
     expect(usage).toContain('cairn eval');
   });
 
-  test('runP0Suite runs active suites, includes worker-tools only when present, and writes JSONs + HTML report', () => {
-    const tmp = mkdtempSync('/tmp/cairn-eval-p0-test-');
+  test('runCoreSuites runs active suites, includes worker-tools only when present, and writes JSONs + HTML report', () => {
+    const tmp = mkdtempSync('/tmp/cairn-eval-core-test-');
     try {
       const evalRootWithout = join(tmp, 'without-wt');
       mkdirSync(evalRootWithout, { recursive: true });
       const outWithout = join(tmp, 'out-without');
-      const htmlPath = join(tmp, 'reports', 'p0.html');
+      const htmlPath = join(tmp, 'reports', 'core.html');
       const callsWithout: Array<{ suite: string; fallbackModel?: string; ids?: string[] }> = [];
 
-      const summaryWithout = runP0Suite({
+      const summaryWithout = runCoreSuites({
         evalRoot: evalRootWithout,
         model: 'primary/m1',
         explicitModel: 'primary/m1',
@@ -573,6 +634,7 @@ describe('cairn-eval CLI', () => {
         },
       });
 
+      expect(summaryWithout.schema).toBe('cairn-eval-core/1');
       expect(summaryWithout.suites).toEqual(['memory', 'behavior']);
       expect(callsWithout).toEqual([
         { suite: 'memory', fallbackModel: 'fallback/m2' },
@@ -581,13 +643,16 @@ describe('cairn-eval CLI', () => {
       expect(existsSync(summaryWithout.individualReports.memory ?? '')).toBe(true);
       expect(existsSync(summaryWithout.individualReports.behavior ?? '')).toBe(true);
       expect(existsSync(htmlPath)).toBe(true);
-      expect(readFileSync(htmlPath, 'utf8')).toContain('Cairn P0 Eval Report');
+      const html = readFileSync(htmlPath, 'utf8');
+      expect(html).toContain('Cairn Core Eval Report');
+      expect(html).toContain('记忆系统 (Memory)');
+      expect(html).toContain('总管调度 (Coordinator / behavior)');
 
       const evalRootWith = join(tmp, 'with-wt');
       mkdirSync(join(evalRootWith, 'worker-tools'), { recursive: true });
       writeFileSync(join(evalRootWith, 'worker-tools', 'runner.ts'), '// stub\n');
       const outWith = join(tmp, 'out-with');
-      const summaryWith = runP0Suite({
+      const summaryWith = runCoreSuites({
         evalRoot: evalRootWith,
         model: 'primary/m1',
         outDir: outWith,

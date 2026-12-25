@@ -20,6 +20,7 @@ import {
   askModelWithFallback,
   askOpenAiCompatible,
   DEFAULT_FALLBACK_MODEL,
+  parseMemoryRunnerArgs,
   resolveEvalHttpTarget,
   resolveEvalHttpTargets,
   retrieveTopMemories,
@@ -581,5 +582,18 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
         },
       }),
     ).rejects.toThrow(/ERR_CONNECTION_RESET/);
+  });
+
+  test('parseMemoryRunnerArgs supports --concurrency clamping and --ids alias', () => {
+    const parsed = parseMemoryRunnerArgs(
+      ['--split', 'dev', '--ids', 'a, b', '--mode', 'retrieval-only', '--concurrency', '9'],
+      {},
+    );
+    expect(parsed.split).toBe('dev');
+    expect([...(parsed.caseIds ?? [])]).toEqual(['a', 'b']);
+    expect(parsed.mode).toBe('retrieval-only');
+    expect(parsed.concurrency).toBe(6);
+    expect(parseMemoryRunnerArgs(['--concurrency', '0'], {}).concurrency).toBe(1);
+    expect(parseMemoryRunnerArgs([], {}).concurrency).toBe(1);
   });
 });

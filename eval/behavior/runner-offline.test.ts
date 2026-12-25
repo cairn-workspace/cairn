@@ -7,6 +7,7 @@ import {
   type DecideModelTurn,
   loadBehaviorSuite,
   type ModelDecision,
+  normalizeHttpModelForProvider,
   type OpenAiRequest,
   runBehaviorCase,
   runBehaviorSuite,
@@ -225,5 +226,17 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     ]);
     expect(report.summary.spread.repeats).toBe(2);
     expect(report.summary.spread.passRates).toEqual([1, 1]);
+  });
+
+  test('normalizeHttpModelForProvider strips matching provider prefix only', () => {
+    expect(normalizeHttpModelForProvider('google/gemini-3.5-flash', 'google')).toBe(
+      'gemini-3.5-flash',
+    );
+    expect(normalizeHttpModelForProvider('opencode/deepseek-v4.1-flash-free', 'opencode')).toBe(
+      'deepseek-v4.1-flash-free',
+    );
+    expect(normalizeHttpModelForProvider('google/gemini-3.5-flash', 'openrouter')).toBe(
+      'google/gemini-3.5-flash',
+    );
   });
 });

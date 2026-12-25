@@ -31,9 +31,24 @@ export function buildFailureMap(scorecards) {
   const buckets = new Map();
   for (const card of scorecards) {
     const suite = card.suite ?? 'unknown';
-    for (const item of card.results ?? []) {
-      if (item.passed === true) continue;
-      const where = item.dimension ?? item.quadrant ?? item.family ?? 'general';
+    const items = Array.isArray(card.results)
+      ? card.results.map((item) => ({
+          id: item.caseId,
+          where: item.dimension ?? item.quadrant ?? item.family ?? 'general',
+          failed: item.passed !== true && item.infraError !== true,
+          reasons: item.reasons,
+        }))
+      : Array.isArray(card.cases)
+        ? card.cases.map((item) => ({
+            id: item.id,
+            where: item.category ?? 'general',
+            failed: item.verdict === 'FAIL',
+            reasons: item.reasons,
+          }))
+        : [];
+    for (const item of items) {
+      if (!item.failed) continue;
+      const where = item.where;
       const reasons =
         Array.isArray(item.reasons) && item.reasons.length > 0 ? item.reasons : ['failed'];
       for (const reason of reasons) {
@@ -47,8 +62,8 @@ export function buildFailureMap(scorecards) {
           caseIds: [],
         };
         existing.count += 1;
-        if (item.caseId && !existing.caseIds.includes(item.caseId)) {
-          existing.caseIds.push(item.caseId);
+        if (item.id && !existing.caseIds.includes(item.id)) {
+          existing.caseIds.push(item.id);
         }
         buckets.set(key, existing);
       }
