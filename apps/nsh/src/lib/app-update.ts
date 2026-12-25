@@ -32,6 +32,7 @@ export const IDLE_APP_UPDATE: AppUpdateState = {
   phase: "idle",
   version: null,
   notes: null,
+  notesZh: null,
   progress: null,
   error: null,
 };
