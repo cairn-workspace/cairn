@@ -492,7 +492,19 @@ export async function buildAccountsSnapshot(
         !isAvailableInstallationSnapshot(inst) &&
         ctx.vendors[vendor].order.length === 0
       ) {
-        return null;
+        const known =
+          inst === null && !ctx.disableHostProbes && typeof installFn === 'function'
+            ? ctx.hostLogins.get(vendor)
+            : undefined;
+        if (known === undefined) return null;
+        const vendorData: MachineVendorAccounts = {
+          activeAccountId: ctx.vendors[vendor].activeAccountId,
+          accounts: [],
+          canSignIn: typeof runtime.login === 'function',
+          detected: known.identity !== undefined ? { identity: known.identity } : {},
+        };
+        ctx.onVendorSnapshot?.(vendor, vendorData);
+        return [vendor, vendorData] as [RunnerAccountVendor, MachineVendorAccounts];
       }
       if (
         vendor === 'doubao' &&
