@@ -27,7 +27,7 @@ export function settling(elapsed: number): number {
   return 1 - left ** 3;
 }
 
-export function StateSign(props: { state: SignState; tone: BrandToneKey; calm?: boolean }) {
+export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
   const settled = signal(isRing(untracked(() => props.state)) ? 0 : 1);
   effect(() => {
     if (isRing(props.state)) {
@@ -103,7 +103,7 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey; calm?: 
       style={{
         width: 16,
         height: 16,
-        animationName: props.state === "turning" && !props.calm && !reduceMotion() ? "spin" : "none",
+        animationName: props.state === "turning" && !reduceMotion() ? "spin" : "none",
         animationDuration: `${TURN_MS}ms`,
         animationTimingFunction: "linear",
         animationIterationCount: "infinite",

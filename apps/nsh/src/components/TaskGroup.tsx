@@ -47,11 +47,10 @@ function splitCommandDetail(text: string): { lead: string; cmd: string } | null 
   return null;
 }
 
-function TaskRow(props: { todo: CairnTodo; calm?: boolean }) {
+function TaskRow(props: { todo: CairnTodo }) {
   const t = () => props.todo;
   const sign = () => signOf(t());
   const moving = () => sign().state === "turning";
-  const shimmer = () => moving() && !props.calm;
   const detail = () => withLatinSpaces(liveStep(t()) || taskStanding(t()));
   const command = () => splitCommandDetail(detail());
   return (
@@ -78,12 +77,12 @@ function TaskRow(props: { todo: CairnTodo; calm?: boolean }) {
           <Text class={CARD_ROW.title} style={ONE_LINE}>
             {withLatinSpaces(t().title)}
           </Text>
-          <If when={shimmer()}>
+          <If when={moving()}>
             <ShimmerText testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
               {detail()}
             </ShimmerText>
           </If>
-          <If when={!shimmer()}>
+          <If when={!moving()}>
             <Text testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
               <If when={command()}>
                 {(parts) => (
@@ -100,7 +99,7 @@ function TaskRow(props: { todo: CairnTodo; calm?: boolean }) {
           </If>
         </View>
         <View testID={`task-state-${t().id}`} class="h-[19px] w-4 shrink-0 justify-center">
-          <StateSign state={sign().state} tone={sign().tone} calm={props.calm} />
+          <StateSign state={sign().state} tone={sign().tone} />
         </View>
       </Button>
     </View>
@@ -108,11 +107,10 @@ function TaskRow(props: { todo: CairnTodo; calm?: boolean }) {
 }
 
 export function TaskGroup(props: { tasks: CairnTodo[] }) {
-  const calm = () => props.tasks.filter((t) => signOf(t).state === "turning").length > 1;
   return (
     <View testID="task-group" class="max-w-full gap-1.5" style={{ width: ROW_WIDTH }}>
       <Each of={props.tasks} key={(t) => t.id}>
-        {(t) => <TaskRow todo={t()} calm={calm()} />}
+        {(t) => <TaskRow todo={t()} />}
       </Each>
     </View>
   );
