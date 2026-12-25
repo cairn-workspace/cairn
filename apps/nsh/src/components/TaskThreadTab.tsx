@@ -60,7 +60,6 @@ import { EmptyState } from "../ui/search-field";
 import { Reveal } from "../ui/reveal";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
-import { modelPickerOpen } from "./ConversationComposer";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
@@ -401,7 +400,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 </If>
                 <OutputsSummaryCard items={thread().artifacts} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
-                <TaskLimitNotice todo={todo} state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+                <TaskLimitNotice todo={todo} state={taskAccount} />
               </If>
 
               <If when={showBeforeLog()}>
