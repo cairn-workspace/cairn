@@ -118,3 +118,4 @@ export {
   type OarStreamRecordPart,
 } from './stream-mapper.js';
 export * from './tui-handoff.js';
+export * from './worker-safety.js';

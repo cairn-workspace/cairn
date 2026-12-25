@@ -81,6 +81,16 @@ export function selectAcpPermissionOption(
   return first === undefined ? undefined : { optionId: first.optionId, kind: first.kind };
 }
 
+export function selectAcpRejectOption(
+  options: readonly AcpPermissionOption[],
+): AcpPermissionChoice | undefined {
+  for (const kind of ['reject_once', 'reject_always'] as const) {
+    const option = options.find((candidate) => candidate.kind === kind);
+    if (option !== undefined) return { optionId: option.optionId, kind: option.kind };
+  }
+  return undefined;
+}
+
 export function acpPermissionRequestView(params: unknown): AcpPermissionRequestView {
   const root = isLooseRecord(params) ? params : {};
   const toolCall = looseAt(root, 'toolCall');
@@ -105,6 +115,9 @@ export function mapAcpPermissionAnswer(args: {
   readonly policy: AcpPermissionPolicy;
   readonly agentId: string;
   readonly runtimeSessionId: string;
+  readonly safetyBlocked?: boolean;
+  readonly safetyRisk?: string;
+  readonly safetyReason?: string;
 }): AcpStreamRecordPart {
   const view = acpPermissionRequestView(args.params);
   return part('approval', {
@@ -116,9 +129,15 @@ export function mapAcpPermissionAnswer(args: {
     ...(view.toolKind !== null ? { toolKind: view.toolKind } : {}),
     options: view.options,
     policy: args.policy,
+    ...(args.safetyBlocked === true ? { safetyBlocked: true } : {}),
+    ...(args.safetyRisk !== undefined ? { safetyRisk: args.safetyRisk } : {}),
+    ...(args.safetyReason !== undefined ? { safetyReason: args.safetyReason } : {}),
     outcome:
       args.choice === undefined
-        ? { outcome: 'cancelled', reason: 'the agent offered no permission options' }
+        ? {
+            outcome: 'cancelled',
+            reason: args.safetyReason ?? 'the agent offered no permission options',
+          }
         : { outcome: 'selected', ...args.choice },
     answered: true,
   });
