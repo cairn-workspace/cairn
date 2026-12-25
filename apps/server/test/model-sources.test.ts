@@ -311,6 +311,20 @@ describe('managed-runtime sources follow what the runner reports', () => {
             authenticated: true,
             models: [{ id: 'other-model', name: 'Other Model' }],
           },
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct-peer-ag',
+              accounts: [
+                {
+                  id: 'acct-peer-ag',
+                  label: 'peer@example.com',
+                  state: 'signed-in',
+                  paused: false,
+                },
+              ],
+              canSignIn: true,
+            },
+          },
         },
       });
       const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);

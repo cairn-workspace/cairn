@@ -17,7 +17,10 @@ import { getModelSources } from '../src/services/providers/providers.js';
 import { listLiveModelCatalog } from '../src/services/providers/top-models.js';
 import { workerToolsRefusal } from '../src/services/tasks/dispatch-eligibility.js';
 
-function seedTeamAndMachine(runtimes: OarRuntimeInventoryEntry[]) {
+function seedTeamAndMachine(
+  runtimes: OarRuntimeInventoryEntry[],
+  accounts?: MachineCapabilities['accounts'],
+) {
   const db = openMemoryDb();
   const teamId = 'team-s287';
   const machineId = 'machine-tw-dev';
@@ -27,6 +30,7 @@ function seedTeamAndMachine(runtimes: OarRuntimeInventoryEntry[]) {
     skills: [],
     runnerProtocolVersion: 6,
     runtimes,
+    ...(accounts !== undefined ? { accounts } : {}),
   };
   db.insert(machine)
     .values({
@@ -43,21 +47,30 @@ function seedTeamAndMachine(runtimes: OarRuntimeInventoryEntry[]) {
 
 describe('s287 catalog OAR harness discovery, availability, and worker/coordinator dispatch', () => {
   it('exposes codebuddy hy4flash-free with distinct Free label in getModelSources, listLiveModelCatalog, and model-catalog', () => {
-    const { db, teamId } = seedTeamAndMachine([
+    const { db, teamId } = seedTeamAndMachine(
+      [
+        {
+          runtime: 'codebuddy',
+          installState: 'available',
+          version: '2.190.0',
+          installable: true,
+          authState: 'logged_in',
+          models: [
+            { id: 'hy4flash-free', name: 'Hy4 flash' },
+            { id: 'hy4flash', name: 'Hy4 flash' },
+            { id: 'hy4std', name: 'Hy4' },
+          ],
+          probedAt: Date.now(),
+        },
+      ],
       {
-        runtime: 'codebuddy',
-        installState: 'available',
-        version: '2.190.0',
-        installable: true,
-        authState: 'logged_in',
-        models: [
-          { id: 'hy4flash-free', name: 'Hy4 flash' },
-          { id: 'hy4flash', name: 'Hy4 flash' },
-          { id: 'hy4std', name: 'Hy4' },
-        ],
-        probedAt: Date.now(),
+        codebuddy: {
+          activeAccountId: 'acct-cb-s287',
+          accounts: [{ id: 'acct-cb-s287', label: 'CodeBuddy', state: 'signed-in', paused: false }],
+          canSignIn: true,
+        },
       },
-    ]);
+    );
 
     const envelope = getModelSources({ db }, teamId);
     const cb = envelope.sources.find((s) => s.runtime === 'codebuddy');

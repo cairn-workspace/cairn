@@ -1,7 +1,11 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStandardCliPathsInEnv } from '@cairn/oar-runtime';
-import { OAR_MANAGED_HARNESSES, type OarSessionStatus } from '@cairn/shared';
+import {
+  OAR_HARNESS_ACCOUNT_VENDORS,
+  OAR_MANAGED_HARNESSES,
+  type OarSessionStatus,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -28,11 +32,62 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
     const s = await bootServer();
     try {
       const now = Date.now();
+      const accountVendorSet = new Set<string>(OAR_HARNESS_ACCOUNT_VENDORS);
+      s.db
+        .insert(providerTable)
+        .values({
+          id: 'prov-s265-pi-openai',
+          teamId: s.team.id,
+          providerId: 'openai',
+          label: 'OpenAI',
+          baseUrl: 'https://api.openai.com/v1',
+          api: 'openai-responses',
+          apiKeyCipher: 'encrypted-placeholder-cipher',
+          compat: {},
+          models: [{ id: 'gpt-5', name: 'GPT-5' }],
+          createdBy: s.user.id,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      for (const h of OAR_MANAGED_HARNESSES) {
+        if (h.id === 'pi' || accountVendorSet.has(h.id)) continue;
+        s.db
+          .insert(providerTable)
+          .values({
+            id: `prov-s265-cat-${h.id}`,
+            teamId: s.team.id,
+            providerId: h.id,
+            label: h.label,
+            baseUrl: 'https://example.invalid/v1',
+            api: 'openai-completions',
+            apiKeyCipher: 'encrypted-placeholder-cipher',
+            compat: {},
+            models: [],
+            createdBy: s.user.id,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+      const accounts = Object.fromEntries(
+        OAR_HARNESS_ACCOUNT_VENDORS.map((vendor) => [
+          vendor,
+          {
+            activeAccountId: `acct-${vendor}`,
+            accounts: [
+              { id: `acct-${vendor}`, label: vendor, state: 'signed-in' as const, paused: false },
+            ],
+            canSignIn: true,
+          },
+        ]),
+      );
       insertMachine(s, {
         name: 's265-matrix-runner',
         capabilities: {
           mcpServers: [],
           skills: [],
+          accounts,
           runtimes: OAR_MANAGED_HARNESSES.map((h) => ({
             runtime: h.id,
             installState: 'available' as const,

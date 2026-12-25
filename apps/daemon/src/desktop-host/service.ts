@@ -1,12 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname } from 'node:path';
 import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
 import { browseLanCairnHosts } from '../mdns-discovery.js';
-import { enrolledMachineId } from './enrolled-machine.js';
 import { readJsonBody, sendJson } from './json-http.js';
+import { resolveDesktopHostMachineId, writeRuntimeFile } from './runner-machine-id.js';
 
 const DESKTOP_HOST_HEALTH_TIMEOUT_MS = 4_000;
 const DESKTOP_HOST_PROBE_TIMEOUT_MS = 2_500;
@@ -171,20 +169,6 @@ function bearerMatches(header: string | undefined, expectedToken: string): boole
   return timingSafeTokenEqual(header.slice('Bearer '.length).trim(), expectedToken);
 }
 
-function writeRuntimeFile(
-  filePath: string,
-  payload: { url: string; port: number; token: string },
-): void {
-  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
-  writeFileSync(filePath, `${JSON.stringify(payload, null, 2)}\n`, {
-    encoding: 'utf8',
-    mode: 0o600,
-  });
-  if (process.platform !== 'win32') {
-    chmodSync(filePath, 0o600);
-  }
-}
-
 function mapRequestedAwakeMode(input: { mode?: string; enabled?: boolean }): AwakeMode {
   if (typeof input.mode === 'string') {
     const parsed = parseAwakeMode(input.mode);
@@ -343,7 +327,7 @@ export function createDesktopHostController(
       lidClosedAvailable: platform === 'darwin',
       activeHostId: activeId,
       activeOrigin: snap.origin ?? remoteOrigin,
-      machineId: enrolledMachineId(paths, snap),
+      machineId: resolveDesktopHostMachineId(snap.origin, snap.serverPid, paths.appDataDir),
     };
   };
 

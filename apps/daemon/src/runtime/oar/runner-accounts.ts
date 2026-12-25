@@ -46,6 +46,7 @@ import {
   importVendorHostLogin,
   migrateVendorCopiesToSystemLogin,
   probeVendorHostLogin,
+  resetVendorHostLoginRetry,
   resolveVendorHostLogin,
 } from './runner-accounts/host-login.js';
 import {
@@ -122,6 +123,12 @@ export class RunnerAccountsManager {
   private readonly changeListeners = new Set<() => void>();
   private readonly hostLogins = new Map<RunnerAccountVendor, { identity?: string }>();
   private readonly hostLoginRetries = new Set<RunnerAccountVendor>();
+  private readonly hostLoginRetryAttempts = new Map<RunnerAccountVendor, number>();
+  private readonly hostLoginRetryExhausted = new Set<RunnerAccountVendor>();
+  private readonly hostLoginRetryTimers = new Map<
+    RunnerAccountVendor,
+    ReturnType<typeof setTimeout>
+  >();
   private readonly hostLoginSeenOut = new Set<RunnerAccountVendor>();
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
@@ -312,6 +319,7 @@ export class RunnerAccountsManager {
     this.accountGenerations.set(accountKey, (this.accountGenerations.get(accountKey) ?? 0) + 1);
     this.lastProbedUsage.delete(accountKey);
     this.lastProbedStates.delete(accountKey);
+    resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     if (vendor === 'antigravity') {
       const prefix = `${accountId}:`;
       for (const key of [...this.antigravityPlanCache.keys()]) {
@@ -712,7 +720,7 @@ export class RunnerAccountsManager {
     };
   }
   private hostLoginContext(): HostLoginContext {
-    return {
+    const ctx: HostLoginContext = {
       home: this.home,
       disableHostProbes: this.disableHostProbes,
       platform: this.platform,
@@ -724,6 +732,9 @@ export class RunnerAccountsManager {
       vendors: this.vendors,
       hostLogins: this.hostLogins,
       hostLoginRetries: this.hostLoginRetries,
+      hostLoginRetryAttempts: this.hostLoginRetryAttempts,
+      hostLoginRetryExhausted: this.hostLoginRetryExhausted,
+      hostLoginRetryTimers: this.hostLoginRetryTimers,
       hostLoginSeenOut: this.hostLoginSeenOut,
       hostMigrated: this.hostMigrated,
       listVendorAccounts: (v) => this.listVendorAccounts(v),
@@ -731,14 +742,15 @@ export class RunnerAccountsManager {
       resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
       probeAccount: (v, m, i, a) => this.probeAccount(v, m, i, a),
       deduplicateVendorAccounts: (v, e) => this.deduplicateVendorAccounts(v, e),
-      adoptAccountAsSystemLogin: (v, id) => this.adoptAccountAsSystemLogin(v, id),
-      migrateCopiesToSystemLogin: (v, i) => this.migrateCopiesToSystemLogin(v, i),
-      probeHostLogin: (v, i, a) => this.probeHostLogin(v, i, a),
-      detectHostLogin: (v, i) => this.detectHostLogin(v, i),
-      hostLoginOf: (v, host) => this.hostLoginOf(v, host),
+      adoptAccountAsSystemLogin: (v, id) => adoptVendorAccountAsSystemLogin(ctx, v, id),
+      migrateCopiesToSystemLogin: (v, i) => migrateVendorCopiesToSystemLogin(ctx, v, i),
+      probeHostLogin: (v, i, a) => probeVendorHostLogin(ctx, v, i, a),
+      detectHostLogin: (v, i) => detectVendorHostLogin(ctx, v, i),
+      hostLoginOf: (v, host) => resolveVendorHostLogin(ctx, v, host),
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
     };
+    return ctx;
   }
   async probeAccount(
     vendor: RunnerAccountVendor,
@@ -758,6 +770,7 @@ export class RunnerAccountsManager {
   }
 
   async startLogin(opts: StartRunnerLoginOptions): Promise<void> {
+    resetVendorHostLoginRetry(this.hostLoginContext(), opts.vendor);
     return startRunnerLogin(this.loginContext(), opts);
   }
   private async signedInTwinOf(
@@ -792,12 +805,6 @@ export class RunnerAccountsManager {
   private adoptAccountAsSystemLogin(vendor: RunnerAccountVendor, accountId: string): void {
     adoptVendorAccountAsSystemLogin(this.hostLoginContext(), vendor, accountId);
   }
-  private async migrateCopiesToSystemLogin(
-    vendor: RunnerAccountVendor,
-    installation: unknown,
-  ): Promise<void> {
-    return migrateVendorCopiesToSystemLogin(this.hostLoginContext(), vendor, installation);
-  }
   private async probeHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,
@@ -805,19 +812,8 @@ export class RunnerAccountsManager {
   ) {
     return probeVendorHostLogin(this.hostLoginContext(), vendor, installation, account);
   }
-  private async detectHostLogin(
-    vendor: RunnerAccountVendor,
-    installation?: unknown,
-  ): Promise<{ identity?: string } | null> {
-    return detectVendorHostLogin(this.hostLoginContext(), vendor, installation);
-  }
-  private hostLoginOf(
-    vendor: RunnerAccountVendor,
-    host: { loggedIn: boolean; signedOut?: boolean; reason?: string; identity?: string },
-  ): { identity?: string } | null {
-    return resolveVendorHostLogin(this.hostLoginContext(), vendor, host);
-  }
   async importHostLogin(vendor: RunnerAccountVendor): Promise<string | null> {
+    resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     return importVendorHostLogin(this.hostLoginContext(), vendor);
   }
   async snapshot(): Promise<MachineAccountsCapabilities> {

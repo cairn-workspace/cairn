@@ -82,8 +82,17 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
     colorScheme: "light",
     width: opts.width ?? 1280,
     height: opts.height ?? 820,
-    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
-    modules: { process: { run: (_: string, args: string[]) => (args.includes("hostname") ? { code: 0, stdout: "desk-mini.local\n", stderr: "" } : { code: 1, stdout: "{}", stderr: "" }) } },
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t", name: "test", runsTasksHere: true }),
+    },
+    modules: {
+      "cairn/native": {
+        "LocalHost.available": true,
+        "LocalHost.start": async () => ({ url: "http://127.0.0.1:4199", token: "bridge-tok" }),
+        "LocalHost.stop": async () => {},
+      },
+    },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -98,6 +107,22 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
       },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "POST http://127.0.0.1:4199/host/remote-runner": {
+        status: 200,
+        body: { origin: "https://cairn.test", serverRunning: false, lastBootError: null },
+      },
+      "GET http://127.0.0.1:4199/host/tray": {
+        status: 200,
+        body: {
+          runner: "on",
+          keepAwake: "system",
+          lidClosedAvailable: true,
+          activeHostId: "local",
+          activeOrigin: "https://cairn.test",
+          machineId: "m-self",
+        },
+      },
+      "GET http://127.0.0.1:4199/host/events": { status: 200, body: "" },
       "GET *api/computers*": { status: 200, body: { computers } },
       "POST *api/teams/team-demo/computers/*/screen": () =>
         opts.screen?.() ?? { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } },

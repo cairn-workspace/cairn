@@ -19,7 +19,7 @@
 - A page under the 52 pt bar is `TopBar` + `TopBarScroll` (`src/ui/top-bar.tsx`), fading scrolled content. Back links: `BackButton`; popover icon rows: `MenuActionRow`.
 - Form controls (`src/ui/fields.tsx`): `SHEET_INPUT`, `FieldFrame`, `NumberField` + `FieldNote`, `ToggleChip`, `FooterFact`, `PopUpButton look="field"`.
 - Before server response, show `SkeletonRows` (never empty/disconnected). Cached bootstrap shows `StartPage` and `暂无项目` at once when messages are cached or absent (`StartupAndModelsSync.test.tsx`).
-- `isUnconnectedVendorSource` (`src/lib/accounts.ts`) gates `ModelsSection.tsx`, `pickableModelGroups()`, and `modelChoiceOf()` together.
+- `isUnconnectedVendorSource`/`isNonRunnableModelSource` (`src/lib/accounts.ts`) gate model lists/choice on `runnable`.
 - Sidebar and right panel animate only via `src/ui/panel-slide.ts` (200 ms, Raycast Agents curves); edge controls move as its `rider`. Never `animateLayout()` them.
 - Buttons inside a toolbar capsule are `TOOLBAR_BUTTON` (28 pt in a 36 pt capsule): 4 pt on every side, no gap.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.

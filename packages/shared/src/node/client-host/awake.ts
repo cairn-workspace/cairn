@@ -128,7 +128,11 @@ export function createAwakeController(options: AwakeControllerOptions = {}): Awa
       adapterHeld = false;
       try {
         nonDarwinAdapter?.release();
-      } catch {}
+      } catch (err) {
+        console.warn(
+          `[cairn-awake] failed to release non-darwin awake adapter: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
   };
 

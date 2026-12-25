@@ -29,7 +29,6 @@ import {
   connectionState,
   currentConversationId,
   errorText,
-  foundMachineId,
   hostConfig,
   notificationPermission,
 } from "./state";
@@ -65,7 +64,7 @@ export const localHostBridgeActive = computed(() => {
 });
 
 export const selfMachineId = computed(() => {
-  const id = (localHostBridgeActive() ? hostTrayState()?.machineId : undefined) ?? foundMachineId();
+  const id = localHostBridgeActive() ? hostTrayState()?.machineId : undefined;
   return bootstrapData()?.machines?.some((m) => m.id === id) ? (id ?? null) : null;
 });
 

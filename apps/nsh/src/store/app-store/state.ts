@@ -119,7 +119,6 @@ export const computersFailed = signal(false);
 
 export const computersLoading = signal(false);
 
-
 export const dailyUsage = signal<DailyUsageResponse | null>(null);
 
 export const dailyUsageLoading = signal(false);
@@ -173,7 +172,6 @@ export const macPerms = signal<MacPermissionStatus>({
   cuaInstalled: false,
 });
 
-
 export const connectedMcpIds = signal<Record<string, boolean>>({});
 
 export const providerSaving = signal(false);
@@ -181,7 +179,6 @@ export const providerSaving = signal(false);
 export const appearanceMode = signal<"system" | "light" | "dark">("system");
 
 export const colorSchemeId = signal<ColorSchemeId>("graphite");
-
 
 export function openNativeMenu(
   items: readonly (MenuItem | null | undefined | false)[],
@@ -243,8 +240,6 @@ type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab"
 
 export const recentlyClosed: ClosedTab[] = [];
 
-
-
 export const trayPopoverOpen = signal(false);
 
 export const trayPopoverAnchor = signal<{
@@ -273,10 +268,7 @@ export const enrollmentActionBusy = signal(false);
 
 export const enrollmentError = signal<string | null>(null);
 
-export const foundMachineId = signal<string | null>(null);
-
 export const retryingTurn = signal(false);
-
 
 export const settingsQuery = signal("");
 

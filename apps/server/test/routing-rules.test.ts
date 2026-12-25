@@ -547,6 +547,14 @@ describe('rules store provider ids', () => {
       readyMachine({
         online: true,
         capabilities: {
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct-ag-default',
+              accounts: [
+                { id: 'acct-ag-default', label: 'Agy', state: 'signed-in', paused: false },
+              ],
+            },
+          },
           antigravity: {
             installed: true,
             authenticated: true,
@@ -576,6 +584,14 @@ describe('rules store provider ids', () => {
         capabilities: {
           mcpServers: [],
           skills: [],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct-ag-default',
+              accounts: [
+                { id: 'acct-ag-default', label: 'Agy', state: 'signed-in', paused: false },
+              ],
+            },
+          },
           antigravity: {
             installed: true,
             authenticated: true,
