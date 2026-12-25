@@ -65,7 +65,7 @@ Download installers from [GitHub Releases](https://github.com/cairn-workspace/ca
 | Platform | Package |
 |---|---|
 | **macOS** | `Cairn-<version>-darwin-{arm64,x64}.dmg` |
-| **Windows** | `Cairn-<version>-windows-x86_64.zip` |
+| **Windows** | `Cairn-<version>-windows-x86_64-setup.exe` (portable/updater `.zip` also available) |
 | **Linux** | [Self-host server & Runner](#self-host) |
 
 <details>

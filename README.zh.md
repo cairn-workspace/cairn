@@ -65,7 +65,7 @@ irm https://cairne.org/install.ps1 | iex
 | 平台 | 安装包 |
 |---|---|
 | **macOS** | `Cairn-<version>-darwin-{arm64,x64}.dmg` |
-| **Windows** | `Cairn-<version>-windows-x86_64.zip` |
+| **Windows** | `Cairn-<version>-windows-x86_64-setup.exe`（也提供便携/更新用 `.zip`） |
 | **Linux** | [自托管服务端与 Runner](#自托管服务端与-runner) |
 
 <details>

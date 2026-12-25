@@ -1,11 +1,13 @@
 # Installing Cairn Native Windows App (Unsigned)
 
-The native client (`apps/nsh`) ships for Windows as an unsigned `.zip` (`Cairn-<version>-windows-x86_64.zip`) holding the app's `.exe` and its bundle. It is not signed with an Authenticode certificate.
+The native client (`apps/nsh`) ships for Windows as an unsigned per-user Inno Setup installer (`Cairn-<version>-windows-x86_64-setup.exe`). A portable/updater `.zip` archive (`Cairn-<version>-windows-x86_64.zip`) holding the app's `.exe` and its bundle also remains available on the release for manual extraction and in-app updates. Neither artifact is signed with an Authenticode certificate.
 
 ## 1. Install
 
-1. Download `Cairn-<version>-windows-x86_64.zip` from the `nsh-preview` GitHub Release.
-2. Extract it into a directory you can write to (for example `%LOCALAPPDATA%\Cairn`) and open `Cairn.exe`.
+1. Download `Cairn-<version>-windows-x86_64-setup.exe` from the `nsh-preview` GitHub Release.
+2. Run the installer, choose your install folder if desired (it installs per-user by default without administrator privileges), and launch Cairn.
+
+Alternatively, download `Cairn-<version>-windows-x86_64.zip`, extract it into a directory you can write to (for example `%LOCALAPPDATA%\Cairn`), and open `Cairn.exe`.
 
 ## 2. First Launch (SmartScreen)
 
