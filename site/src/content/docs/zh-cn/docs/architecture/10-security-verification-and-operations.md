@@ -37,8 +37,8 @@ flowchart TD
 
 | 门禁脚本 | 守护对象 |
 |---|---|
-| `scripts/gates/import-cycle-gate.mjs` | 零新增循环依赖（`import-cycle-baseline.json`） |
-| `scripts/gates/file-lines-ratchet.mjs` | 热点大文件只降不升（`file-lines-baseline.json`） |
+| `scripts/gates/import-cycle-gate.mjs` | 零循环依赖（无基线 JSON） |
+| `scripts/gates/file-lines-ratchet.mjs` | 1200 行大文件提醒（无基线 JSON） |
 | `scripts/gates/type-escape-ratchet.mjs` | 禁止新增不安全类型逃逸（`type-escape-baseline.json`） |
 | `scripts/gates/oar-boundary-gate.mjs` | 隔离 `@botiverse/oar` 并校验 `OAR_HARNESS_CATALOG` 一致性 |
 | `scripts/gates/drizzle-drift-gate.mjs` | 拦截未生成迁移的 Schema 漂移 |

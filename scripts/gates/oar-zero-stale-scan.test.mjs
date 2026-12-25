@@ -142,7 +142,7 @@ describe('oar zero-stale scan', () => {
     assert.equal(body.strict.ok, true);
     assert.equal(area(body, 'apps/server/src').stepTableDefinitions.count, 1);
     assert.equal(area(body, 'apps/server/src').legacyStepSymbols.count, 0);
-    assert.equal(body.strict.checks.length, 33);
+    assert.equal(body.strict.checks.length, 32);
     assert.deepEqual(
       body.strict.checks.map((check) => `${check.area}:${check.detector}:${check.ok}`),
       [
@@ -176,7 +176,6 @@ describe('oar zero-stale scan', () => {
         'repo:merge-gate-exact-path:true',
         'repo:merge-gate-empty-glob:true',
         'repo:scripts-stale-reference:true',
-        'repo:agents-md-budget:true',
         'repo:retired-skill-in-autoload:true',
         'repo:docs-unreachable:true',
       ],
@@ -191,7 +190,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 33);
+    assert.equal(body.strict.checks.length, 32);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -211,7 +210,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 33);
+    assert.equal(body.strict.checks.length, 32);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -690,9 +689,22 @@ describe('oar zero-stale scan', () => {
     assert.deepEqual(body.pathIntegrity.violations, []);
   });
 
-  test('--strict fails on oversized AGENTS.md, retired skills, and unreachable docs', () => {
+  test('backticked dotted code symbols in AGENTS.md are not flagged as missing paths', () => {
     const root = fixture({
-      'AGENTS.md': `${'x'.repeat(4200)}\n`,
+      'AGENTS.md':
+        'Use `MEASURE.conversation`, `TYPE.trace`, and `props.section` tokens; link `docs/existing.md`.\n',
+      'docs/existing.md': '# Existing\n',
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 0);
+    assert.equal(body.pathIntegrity.ok, true);
+    assert.deepEqual(body.pathIntegrity.violations, []);
+  });
+
+  test('--strict warns on oversized AGENTS.md and fails on retired skills and unreachable docs', () => {
+    const root = fixture({
+      'AGENTS.md': `${'x'.repeat(17000)}\n`,
       '.agents/skills/old-skill/SKILL.md': '# old-skill\n\n> **Retired.** Removed.\n',
       'docs/README.md': '# Docs\n',
       'docs/orphan.md': '# Orphan\n',
@@ -702,10 +714,11 @@ describe('oar zero-stale scan', () => {
     assert.equal(status, 1);
     const kinds = body.pathIntegrity.violations.map((v) => `${v.kind}:${v.sourceFile}`).sort();
     assert.deepEqual(kinds, [
-      'agents-md-budget:AGENTS.md',
       'docs-unreachable:docs/orphan.md',
       'retired-skill-in-autoload:.agents/skills/old-skill/SKILL.md',
     ]);
+    const warningKinds = body.pathIntegrity.warnings.map((v) => `${v.kind}:${v.sourceFile}`).sort();
+    assert.deepEqual(warningKinds, ['agents-md-budget:AGENTS.md']);
   });
 
   test('the repository itself passes strict path integrity', () => {

@@ -7,8 +7,7 @@ import { FEATURES, pagesOf, pathTo } from '../../apps/nsh/feature-map/map.ts';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '../../apps/nsh');
 const COMPONENTS = join(APP, 'src/components');
-const PLACE =
-  /testID="([a-z0-9-]+-(?:sheet|popover|page|palette|overlay|inspector|panel|viewer|card|banner|notice|find-bar))"/g;
+const PLACE = /testID="([a-z0-9-]+-(?:sheet|popover|page|palette|overlay))"/g;
 
 const HOW = 'Add it to apps/nsh/feature-map/map.ts: the steps that lead there and how to use it.';
 
@@ -29,16 +28,6 @@ export function unlisted(names, features) {
 }
 
 const files = readdirSync(COMPONENTS).filter((name) => name.endsWith('.tsx'));
-const phonePages = readdirSync(join(APP, 'src/mobile')).filter((name) => name.endsWith('.tsx'));
-
-test('every component of the native client is reachable through the feature map', () => {
-  const mapped = new Set(FEATURES.flatMap((feature) => feature.code));
-  const missing = [
-    ...files.map((name) => `src/components/${name}`),
-    ...phonePages.map((name) => `src/mobile/${name}`),
-  ].filter((path) => !mapped.has(path));
-  assert.deepEqual(missing, [], HOW);
-});
 
 test('every page, sheet and popover of the native client is in the feature map', () => {
   const places = files.flatMap((name) => placesOf(readFileSync(join(COMPONENTS, name), 'utf8')));

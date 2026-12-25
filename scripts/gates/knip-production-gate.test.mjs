@@ -270,8 +270,7 @@ test('scheme C wave 4 isolates shared node code, zeroes cycle baseline, unifies 
     .filter((rel) => rel && !rel.startsWith('docs/tla/'));
   assert.deepEqual(strayTla, []);
 
-  const baseline = readJson('scripts/gates/import-cycle-baseline.json');
-  assert.deepEqual(baseline.violations, []);
+  assert.equal(existsSync(join(root, 'scripts/gates/import-cycle-baseline.json')), false);
 
   assert.equal(existsSync(join(root, 'packages/shared/src/node/index.ts')), true);
   const sharedRoot = readFileSync(join(root, 'packages/shared/src/index.ts'), 'utf8');
