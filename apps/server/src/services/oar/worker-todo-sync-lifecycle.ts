@@ -5,6 +5,7 @@ import {
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   parseWorkerHandBack,
   parseWorkerStaleMemoryHints,
+  type RunVerificationSummary,
   SSE_EVENT_TYPES,
   type TodoRecord,
 } from '@cairn/shared';
@@ -40,6 +41,7 @@ import {
   hasPendingQuestionFollowup,
 } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
+import { extractVerificationEvidence } from './verification-evidence.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
 import { clearPendingScopeWait, resumeScopeUnblockedWorkers } from './worker-scope-dispatch.js';
 import { releaseWorkerScopeLease } from './worker-scope-leases.js';
@@ -252,10 +254,12 @@ async function syncOarWorkerTodoStatusInner(
           threadId,
         });
   const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
+  const epochRecords = recordsForEpoch(records, targetEpoch);
+  const verification = extractVerificationEvidence(epochRecords) ?? null;
   deliverWorkerReplyDiagrams(deps, {
     sessionId: sessionRow.id,
     record: currentRecord,
-    text: joinAssistantText(recordsForEpoch(records, targetEpoch)),
+    text: joinAssistantText(epochRecords),
   });
   if (status === 'completed') {
     if (
@@ -309,6 +313,7 @@ async function syncOarWorkerTodoStatusInner(
         ownerFollowup,
         deliverables: announce(),
         allDeliverables: surfaced,
+        verification,
         phase: 'failed',
       });
     }
@@ -355,6 +360,7 @@ async function syncOarWorkerTodoStatusInner(
         gitReceipt,
         ownerFollowup,
         staleMemoryOutcome,
+        verification,
       ),
       scopeProjectId: record.projectId,
     });
@@ -407,6 +413,7 @@ async function syncOarWorkerTodoStatusInner(
     ownerFollowup,
     deliverables: announce(),
     allDeliverables: surfaced,
+    verification,
     phase: settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed',
   });
 }
@@ -444,6 +451,7 @@ function settleWorkerFailed(
     ownerFollowup: string | null;
     deliverables?: readonly SurfacedDeliverable[];
     allDeliverables?: readonly SurfacedDeliverable[];
+    verification?: RunVerificationSummary | null;
     phase: 'waiting_merge' | 'failed';
   },
 ): TodoRecord | null {
@@ -459,6 +467,7 @@ function settleWorkerFailed(
       input.ownerFollowup,
       input.deliverables,
       input.allDeliverables,
+      input.verification ?? null,
     ),
     scopeProjectId: record.projectId,
   });

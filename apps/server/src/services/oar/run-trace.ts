@@ -23,7 +23,6 @@ import {
   sumRunUsage,
   textOfContent,
 } from './run-timeline-shared.js';
-
 import {
   askUserQuestionItem,
   assistantItems,
@@ -47,6 +46,7 @@ import {
   sessionRunStatus,
   streamTraceOf,
 } from './run-trace-stream.js';
+import { extractVerificationEvidence } from './verification-evidence.js';
 
 export { listRuns, type RunListQuery, type RunTraceEnvironment };
 
@@ -124,6 +124,7 @@ function sessionsTrace(
   if (dispatchedModel !== '' && !traceModels.includes(dispatchedModel)) {
     traceModels.push(dispatchedModel);
   }
+  const verification = extractVerificationEvidence(records);
   const fallbackTitle = promptParts[0] === undefined ? '' : firstLineOf(promptParts[0]);
   return {
     kind: owner.kind === 'worker' ? 'task' : 'coordinator',
@@ -152,6 +153,7 @@ function sessionsTrace(
       recordCount: records.length,
     }),
     linkedRuns: linkedRunsForSession(db, teamId, task),
+    ...(verification === undefined ? {} : { verification }),
     items: finalItems,
   };
 }
