@@ -30,6 +30,7 @@ import {
   sweepCoordinatorWorkspaces,
 } from './coordinator-workspace.js';
 import { coordinatorProviders } from './credentials.js';
+import { isStepHeldBySmartBatch, sweepSmartPresenceAwayThresholds } from './holding-updates.js';
 import { installMissingCoordinatorRuntime, runtimeBlockMessage } from './host-runtime-block.js';
 import { createCoordinatorLifecycleStore } from './oar-coordinator-runtime.js';
 import type { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
@@ -139,11 +140,16 @@ export function createCoordinatorStepHelpers(h: CoordinatorStepHelpersDeps) {
 
   const claimHead = (threadId: string): StepRow | null => {
     if (readDeployLease(db).status === 'draining') return null;
-    const head = liveSteps(threadId)[0];
+    const now = h.now();
+    const steps = liveSteps(threadId);
+    const head = steps.find(
+      (candidate) =>
+        candidate.status === 'claimed' || !isStepHeldBySmartBatch(db, threadId, candidate.id, now),
+    );
     if (head === undefined) return null;
     if (head.status === 'claimed') return head.machineId === null ? head : null;
     if (STEER_HOLDS.includes(head.holdReason ?? '')) return null;
-    if (head.holdUntil !== null && head.holdUntil > nowMs()) return null;
+    if (head.holdUntil !== null && head.holdUntil > now) return null;
     const teamId = threadTeam(threadId);
     if (teamId === null) return null;
     if (head.kind === 'chief' && settleRuntimeBlocked(teamId, head)) return null;
@@ -242,6 +248,7 @@ export function createCoordinatorStepHelpers(h: CoordinatorStepHelpersDeps) {
   };
 
   const liveThreads = (): string[] => {
+    sweepSmartPresenceAwayThresholds(db, h.now());
     const active = db
       .select({ threadId: chiefThread.id, activeRun: chiefThread.activeRun })
       .from(chiefThread)

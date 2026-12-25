@@ -31,6 +31,7 @@ import {
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './coordinator-question-store.js';
 import { signalCoordinator } from './coordinator-signal.js';
 import { requireWritableThread } from './helpers.js';
+import { getThreadHoldingUpdates } from './holding-updates.js';
 
 /**
  * The legacy chief `step` table is retired. Coordinator turns now live as `coordinator_input`
@@ -215,21 +216,20 @@ export function settleChiefActiveRun(db: Db, threadId: string): void {
       .run();
     return;
   }
-  // Queued work should keep the thread visibly active, but once a turn finishes its step id no
-  // longer names running work. Strip that identity until the next durable claim rewrites it.
+  // Strip the finished turn's stepId while keeping queued work visible until next claim.
   const thread = db
     .select({ activeRun: chiefThread.activeRun })
     .from(chiefThread)
     .where(eq(chiefThread.id, threadId))
     .get();
   if (
-    thread?.activeRun !== null &&
-    thread?.activeRun !== undefined &&
+    thread?.activeRun != null &&
     typeof thread.activeRun === 'object' &&
     'stepId' in thread.activeRun
   ) {
+    const phase = getThreadHoldingUpdates(db, threadId) !== null ? 'holding_updates' : 'chief';
     db.update(chiefThread)
-      .set({ activeRun: { phase: 'chief' }, updatedAt: nowMs() })
+      .set({ activeRun: { phase }, updatedAt: nowMs() })
       .where(eq(chiefThread.id, threadId))
       .run();
   }

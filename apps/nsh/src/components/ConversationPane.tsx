@@ -290,7 +290,7 @@ export function ConversationPane() {
     return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
   };
   const isRunningNow = () =>
-    workerRunning() || Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
+    workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
 
   effect(() => {
     const v = activeView();

@@ -20,15 +20,19 @@ import {
   subscribeHostEvents,
   updateHostPresenceWindow,
 } from "../../api/this-computer";
+import { flushHoldingUpdates, postClientPresence } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
 import { showToast } from "../../lib/toast";
 import {
+  activeView,
   backgroundNotifications,
   bootstrapData,
   connectionState,
   currentConversationId,
   errorText,
+  flushingHoldingUpdates,
+  holdingUpdates,
   hostConfig,
   notificationPermission,
 } from "./state";
@@ -56,6 +60,17 @@ export const desktopPresence = signal<DesktopPresenceState>({
 
 let eventStreamAbort: AbortController | null = null;
 let eventStreamRunning = false;
+let presenceHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let lastPresenceActivityAt = Date.now();
+let presenceSeq = 0;
+const remotePresenceClientId = `nsh-remote-${Math.random().toString(36).slice(2, 10)}`;
+
+const PRESENCE_HEARTBEAT_MS = 30_000;
+
+export function notePresenceActivity(): void {
+  lastPresenceActivityAt = Date.now();
+  desktopPresence.update((prev) => (prev.systemIdleSec === 0 ? prev : { ...prev, systemIdleSec: 0 }));
+}
 
 export const localHostBridgeActive = computed(() => {
   if (!canUseThisComputer()) return false;
@@ -204,34 +219,110 @@ export async function clearUnlockCredentials(): Promise<boolean> {
   }
 }
 
-export async function syncDesktopPresence(patch?: Partial<DesktopPresenceState>): Promise<boolean> {
+export async function syncDesktopPresence(
+  patch?: Partial<DesktopPresenceState> & { userActivity?: boolean },
+): Promise<boolean> {
   const prev = desktopPresence();
+  const { userActivity, ...statePatch } = patch ?? {};
   const next: DesktopPresenceState = {
     ...prev,
     canNotify: backgroundNotifications() && notificationPermission() !== "denied",
-    ...patch,
+    ...statePatch,
   };
+  if (userActivity || (!prev.windowFocused && next.windowFocused)) {
+    lastPresenceActivityAt = Date.now();
+  }
   desktopPresence.set(next);
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!localHostBridgeActive() || !host || !teamId || connectionState() !== "connected") return false;
+  if (!host || !teamId || connectionState() !== "connected") return false;
+  if (localHostBridgeActive()) {
+    try {
+      await updateHostPresenceWindow({
+        mainWindowOpen: next.mainWindowOpen,
+        windowFocused: next.windowFocused,
+        canNotify: next.canNotify,
+        sleeping: next.sleeping,
+        locked: next.locked,
+        systemIdleSec: next.systemIdleSec,
+      });
+      const pushed = await pushHostPresence({
+        teamId,
+        activeThreadId: currentConversationId(),
+        ...(host.source === "this-computer" ? {} : { origin: host.url, token: host.token }),
+      });
+      return pushed.ok;
+    } catch {
+      return false;
+    }
+  }
   try {
-    await updateHostPresenceWindow({
-      mainWindowOpen: next.mainWindowOpen,
-      windowFocused: next.windowFocused,
-      canNotify: next.canNotify,
-      sleeping: next.sleeping,
-      locked: next.locked,
-      systemIdleSec: next.systemIdleSec,
-    });
-    const pushed = await pushHostPresence({
-      teamId,
+    presenceSeq = Math.max(presenceSeq + 1, Date.now());
+    const computedIdleSec = Math.max(
+      next.systemIdleSec,
+      Math.floor(Math.max(0, Date.now() - lastPresenceActivityAt) / 1_000),
+    );
+    const res = await postClientPresence(host, teamId, {
+      clientId: remotePresenceClientId,
+      kind: "desktop",
+      focused: next.mainWindowOpen && next.windowFocused && !next.locked && !next.sleeping,
       activeThreadId: currentConversationId(),
-      ...(host.source === "this-computer" ? {} : { origin: host.url, token: host.token }),
+      screenLocked: next.locked || next.sleeping,
+      systemIdleSec: computedIdleSec,
+      canNotify: next.canNotify,
+      seq: presenceSeq,
+      lastActivityAt: lastPresenceActivityAt,
+      ...(userActivity ? { userActivity: true } : {}),
     });
-    return pushed.ok;
+    return res.ok;
   } catch {
     return false;
+  }
+}
+
+export function startPresenceHeartbeat(): void {
+  if (presenceHeartbeatTimer !== null) return;
+  presenceHeartbeatTimer = setInterval(() => {
+    if (connectionState() !== "connected") return;
+    const idleSec = Math.floor(Math.max(0, Date.now() - lastPresenceActivityAt) / 1_000);
+    void syncDesktopPresence({ systemIdleSec: idleSec });
+  }, PRESENCE_HEARTBEAT_MS);
+}
+
+export function stopPresenceHeartbeat(): void {
+  if (presenceHeartbeatTimer !== null) {
+    clearInterval(presenceHeartbeatTimer);
+    presenceHeartbeatTimer = null;
+  }
+}
+
+export async function flushThreadHoldingUpdates(): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const tid = currentConversationId();
+  if (!host || !teamId || !tid || activeView().kind === "worker" || flushingHoldingUpdates()) return false;
+  flushingHoldingUpdates.set(true);
+  try {
+    const res = await flushHoldingUpdates(host, teamId, tid);
+    if (res.flushed) {
+      holdingUpdates.set(null);
+      bootstrapData.update((boot) =>
+        boot
+          ? {
+              ...boot,
+              chiefThreads: boot.chiefThreads.map((th) =>
+                th.id === tid ? { ...th, holdingUpdates: null } : th,
+              ),
+            }
+          : boot,
+      );
+    }
+    return res.flushed;
+  } catch (err) {
+    showToast(t("holdingUpdates.flushFailed", { message: errorText(err) }), { tone: "error" });
+    return false;
+  } finally {
+    flushingHoldingUpdates.set(false);
   }
 }
 

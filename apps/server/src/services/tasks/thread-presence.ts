@@ -4,6 +4,7 @@ import { databaseIdentity } from '../../db/identity.js';
 import { user } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { safeDecodeURIComponent } from '../../lib/safe-uri.js';
+import { observeClientPresenceForHolding } from '../coordinator/holding-updates.js';
 
 export const PRESENCE_TTL_MS = 75_000;
 export const DESKTOP_IDLE_THRESHOLD_SEC = 600;
@@ -22,6 +23,8 @@ export interface ClientPresenceInput {
   canNotify: boolean;
   seq: number;
   automation: boolean;
+  lastActivityAt?: number;
+  userActivity?: boolean;
 }
 
 export interface ClientPresenceRecord {
@@ -119,6 +122,16 @@ export function recordClientPresence(
       .run();
   }
   const focusedHumans = input.focused && isHumanPresent(record);
+  observeClientPresenceForHolding(db, {
+    userId: input.userId,
+    teamId: input.teamId,
+    focused: input.focused,
+    screenLocked: input.screenLocked,
+    systemIdleSec: input.systemIdleSec,
+    ...(input.lastActivityAt !== undefined ? { lastActivityAt: input.lastActivityAt } : {}),
+    ...(input.userActivity !== undefined ? { userActivity: input.userActivity } : {}),
+    now,
+  });
   return { accepted: true, shouldReconcile: atActiveDesktop || focusedHumans };
 }
 
