@@ -15,7 +15,9 @@ import {
   computeCredentialFingerprint,
   type HostDiscoveryCacheEntry,
   isFreshCachedSignedOut,
+  loadHostDiscoveryCache,
   readFreshCachedHostLogin,
+  saveHostDiscoveryCache,
 } from './host-discovery-cache.js';
 import { devinCredentialsPathForEnv, probeDevinLocalAuth } from './probe.js';
 import { baseVendorProbeEnv } from './storage.js';
@@ -174,6 +176,45 @@ export function recordSignedOutInCache(params: {
   if (prev?.loggedIn === false && prev.fingerprint === fingerprint) return false;
   params.diskCache[params.vendor] = { loggedIn: false, fingerprint, cachedAt: Date.now() };
   return true;
+}
+
+export function createHostDiscoveryCacheWriter(params: {
+  readonly cachePath: string;
+  readonly disableHostProbes: boolean;
+  readonly platform: NodeJS.Platform;
+}) {
+  const diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>> =
+    !params.disableHostProbes ? loadHostDiscoveryCache(params.cachePath) : {};
+  let dirty = false;
+  const persistConfirmed = (
+    vendor: RunnerAccountVendor,
+    identity: string | undefined,
+    plan?: string,
+    fingerprintPaths?: readonly string[],
+  ) => {
+    if (params.disableHostProbes) return;
+    const probeEnv = baseVendorProbeEnv(vendor, process.env, params.platform);
+    const fingerprint =
+      computeCredentialFingerprint(
+        fingerprintPaths ?? localCredentialPathsForVendor(vendor, probeEnv, params.platform),
+      ) ?? 'cli';
+    const prev = diskCache[vendor];
+    if (prev?.loggedIn === true && prev.identity === identity && prev.fingerprint === fingerprint) {
+      return;
+    }
+    diskCache[vendor] = { loggedIn: true, identity, plan, fingerprint, cachedAt: Date.now() };
+    dirty = true;
+  };
+  const persistSignedOut = (vendor: RunnerAccountVendor, seenOut: boolean) => {
+    if (params.disableHostProbes || !seenOut) return;
+    if (recordSignedOutInCache({ diskCache, vendor, platform: params.platform })) dirty = true;
+  };
+  const flush = () => {
+    if (!dirty) return;
+    saveHostDiscoveryCache(params.cachePath, diskCache);
+    dirty = false;
+  };
+  return { diskCache, persistConfirmed, persistSignedOut, flush };
 }
 
 export function hydrateFastHostLogins(params: {

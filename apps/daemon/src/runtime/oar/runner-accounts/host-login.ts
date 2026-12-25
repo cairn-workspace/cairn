@@ -18,16 +18,9 @@ import {
   type MachineVendorAccounts,
 } from '@cairn/shared';
 import {
-  computeCredentialFingerprint,
-  type HostDiscoveryCacheEntry,
-  loadHostDiscoveryCache,
-  saveHostDiscoveryCache,
-} from './host-discovery-cache.js';
-import {
+  createHostDiscoveryCacheWriter,
   deferSlowVendorProbe,
   hydrateFastHostLogins,
-  localCredentialPathsForVendor,
-  recordSignedOutInCache,
 } from './local-fast-probe.js';
 import { isAvailableInstallationSnapshot, probeDevinLocalAuth, withTimeout } from './probe.js';
 import {
@@ -447,45 +440,24 @@ export async function buildAccountsSnapshot(
   if (!ctx.disableHostProbes) {
     ensureStandardCliPathsInEnv(process.env, { platform: ctx.platform });
   }
-  const cachePath = ctx.hostDiscoveryCachePath ?? join(ctx.home, 'host-discovery-cache.json');
-  const diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>> =
-    !ctx.disableHostProbes && cachePath !== undefined ? loadHostDiscoveryCache(cachePath) : {};
-  let cacheDirty = false;
-  const persistConfirmed = (
-    vendor: RunnerAccountVendor,
-    identity: string | undefined,
-    plan?: string,
-    fingerprintPaths?: readonly string[],
-  ) => {
-    if (ctx.disableHostProbes || cachePath === undefined) return;
-    const probeEnv = baseVendorProbeEnv(vendor, process.env, ctx.platform);
-    const fingerprint =
-      computeCredentialFingerprint(
-        fingerprintPaths ?? localCredentialPathsForVendor(vendor, probeEnv, ctx.platform),
-      ) ?? 'cli';
-    const prev = diskCache[vendor];
-    if (prev?.loggedIn === true && prev.identity === identity && prev.fingerprint === fingerprint) {
-      return;
-    }
-    diskCache[vendor] = { loggedIn: true, identity, plan, fingerprint, cachedAt: Date.now() };
-    cacheDirty = true;
-  };
+  const cache = createHostDiscoveryCacheWriter({
+    cachePath: ctx.hostDiscoveryCachePath ?? join(ctx.home, 'host-discovery-cache.json'),
+    disableHostProbes: ctx.disableHostProbes,
+    platform: ctx.platform,
+  });
 
   if (!ctx.disableHostProbes) {
     hydrateFastHostLogins({
       platform: ctx.platform,
-      diskCache,
+      diskCache: cache.diskCache,
       hostLogins: ctx.hostLogins,
       getVendorOrderLength: (vendor) => ctx.vendors[vendor].order.length,
       getActiveAccountId: (vendor) => ctx.vendors[vendor].activeAccountId,
       canSignIn: (vendor) => typeof ctx.runtimes[vendor].login === 'function',
-      persistConfirmed,
+      persistConfirmed: cache.persistConfirmed,
       onVendorSnapshot: ctx.onVendorSnapshot,
     });
-    if (cacheDirty && cachePath !== undefined) {
-      saveHostDiscoveryCache(cachePath, diskCache);
-      cacheDirty = false;
-    }
+    cache.flush();
   }
 
   const vendorEntries = await Promise.all(
@@ -526,11 +498,8 @@ export async function buildAccountsSnapshot(
           canSignIn: typeof runtime.login === 'function',
           detect: () => ctx.detectHostLogin(vendor, inst),
           persist: (identity) => {
-            persistConfirmed(vendor, identity);
-            if (cacheDirty && cachePath !== undefined) {
-              saveHostDiscoveryCache(cachePath, diskCache);
-              cacheDirty = false;
-            }
+            cache.persistConfirmed(vendor, identity);
+            cache.flush();
           },
           onVendorSnapshot: ctx.onVendorSnapshot,
           notifyChange: ctx.notifyChange,
@@ -539,15 +508,8 @@ export async function buildAccountsSnapshot(
       }
       await ctx.migrateCopiesToSystemLogin(vendor, inst);
       const detected = await ctx.detectHostLogin(vendor, inst);
-      if (detected !== null) {
-        persistConfirmed(vendor, detected.identity);
-      } else if (
-        !ctx.disableHostProbes &&
-        ctx.hostLoginSeenOut.has(vendor) &&
-        recordSignedOutInCache({ diskCache, vendor, platform: ctx.platform })
-      ) {
-        cacheDirty = true;
-      }
+      if (detected !== null) cache.persistConfirmed(vendor, detected.identity);
+      else cache.persistSignedOut(vendor, ctx.hostLoginSeenOut.has(vendor));
       const cur = ctx.vendors[vendor];
       const probedEntries = await Promise.all(
         cur.order
@@ -588,9 +550,7 @@ export async function buildAccountsSnapshot(
       return [vendor, vendorData] as [RunnerAccountVendor, MachineVendorAccounts];
     }),
   );
-  if (cacheDirty && cachePath !== undefined) {
-    saveHostDiscoveryCache(cachePath, diskCache);
-  }
+  cache.flush();
   const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};
   for (const entry of vendorEntries) {
     if (entry === null) continue;
