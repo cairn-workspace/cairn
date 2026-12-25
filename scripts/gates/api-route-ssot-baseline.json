@@ -1,9 +1,6 @@
 {
   "schemaVersion": 1,
-  "scanDirs": [
-    "apps/nsh/src",
-    "packages/shared/src/node/task-cli"
-  ],
+  "scanDirs": ["apps/nsh/src", "packages/shared/src/node/task-cli"],
   "totalHardcodedApiRoutes": 91,
   "files": {
     "apps/nsh/src/api/auth-and-machines.ts": 23,
