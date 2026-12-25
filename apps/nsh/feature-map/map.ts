@@ -43,7 +43,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "agent-tools", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -381,7 +381,6 @@ export const FEATURES: readonly Feature[] = [
     id: "tracing-connection", title: "连接追踪服务", after: "settings-tracing", window: "settings", enter: [{ press: "tracing-connect" }], shows: "tracing-sheet",
     use: "Service, address and keys, a connection test, and removal.", code: ["src/components/TracingSection.tsx"],
   },
-  settings("agent-tools", "代理权限", "agent-tools-section", "Per-group agent tool toggles with expandable operation disclosures and a single-line safety boundary footnote.", ["src/components/AgentToolsSection.tsx", "src/store/agent-tools.ts"]),
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
   settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/data/automation-templates.ts"]),
   {

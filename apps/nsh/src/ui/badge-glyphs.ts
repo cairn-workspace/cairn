@@ -89,11 +89,6 @@ const BADGES = {
     art: (cut: string) =>
       `<path d="M10.200 21.800h8.300a3.700 3.700 0 0 0 0-7.400h-5a3.200 3.200 0 0 1 0-6.400h5.800" fill="none" stroke="url(#ink)" stroke-width="2.400" stroke-linecap="round"/><circle cx="9.200" cy="21.800" r="3.600" fill="url(#ink)"/><circle cx="22.400" cy="8" r="3.600" fill="url(#ink)"/><circle cx="9.200" cy="21.800" r="1.300" fill="${cut}"/><circle cx="22.400" cy="8" r="1.300" fill="${cut}"/>`,
   },
-  shield: {
-    skin: INK,
-    art: (cut: string) =>
-      `<path d="M16 5.800 24.400 9.100v6.700c0 5.100-3.600 8.800-8.400 10.600-4.800-1.800-8.400-5.500-8.400-10.600V9.100L16 5.800Z" fill="url(#ink)"/><path d="m12.500 16.100 2.400 2.400 4.800-5" fill="none" stroke="${cut}" stroke-width="2.100" stroke-linecap="round" stroke-linejoin="round"/>`,
-  },
   key: {
     skin: GRAPHITE,
     art: (cut: string) =>

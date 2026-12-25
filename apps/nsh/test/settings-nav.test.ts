@@ -9,7 +9,7 @@ import {
 } from "../src/lib/settings-nav";
 
 describe("settings-nav grouping", () => {
-  test("splits the settings pages into 7 primary, Advanced itself and 9 advanced pages", () => {
+  test("splits the settings pages into 7 primary, Advanced itself and 8 advanced pages", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.id)).toEqual([
       "general",
       "projects",
@@ -27,10 +27,9 @@ describe("settings-nav grouping", () => {
       "voice",
       "automations",
       "tracing",
-      "agent-tools",
       "git",
     ]);
-    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(17);
+    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(16);
   });
 
   test("identifies advanced sections accurately", () => {
@@ -38,7 +37,6 @@ describe("settings-nav grouping", () => {
     expect(isAdvancedSettingsSection("usage")).toBe(false);
     expect(isAdvancedSettingsSection("web-search")).toBe(true);
     expect(isAdvancedSettingsSection("secrets")).toBe(true);
-    expect(isAdvancedSettingsSection("agent-tools")).toBe(true);
     expect(isAdvancedSettingsSection("git")).toBe(true);
   });
 
@@ -52,6 +50,6 @@ describe("settings-nav grouping", () => {
     const byKeyword = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "远程访问", "Advanced");
     expect(byKeyword.map((item) => item.id)).toContain("remote");
     const byGroup = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "advanced", "Advanced");
-    expect(byGroup).toHaveLength(9);
+    expect(byGroup).toHaveLength(8);
   });
 });

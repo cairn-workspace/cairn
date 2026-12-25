@@ -380,14 +380,6 @@ export const NETWORK: Network = {
     managedByEnvironment: false, enabled: true, service: "langfuse", address: "https://langfuse.example.com", publicKey: "pk-lf-1f0c2a7e", hasKey: true, headerNames: [],
     lastDelivery: { at: ago(2 * MIN), error: null },
   }),
-  "GET *api/teams/team-demo/settings/agent-tools": ok({
-    groups: { "read-settings": true, "switch-runtime": true, "workspace-ops": true, "confirm-actions": false },
-    policySummary: {
-      groupCounts: { "read-settings": 14, "switch-runtime": 6, "workspace-ops": 11, "confirm-actions": 5 },
-      riskCounts: { low: 31, confirm: 5, forbid: 7 },
-      blockedOps: ["secrets.readRaw", "accounts.delete", "machines.remove", "billing.updatePlan", "billing.toggleExtraUsage", "auth.signOut", "server.reset"],
-    },
-  }),
   "GET *api/computers": ok({
     computers: [
       { id: "desk", kind: "desktop", state: "running", machine: { id: "m1", name: "Mac Studio", online: true } },
