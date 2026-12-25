@@ -34,6 +34,7 @@ export const ADVANCED_NAV_ITEMS: readonly AdvancedNavItem[] = [
   { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone", get detail() { return t("settings.detail.voice"); } },
   { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock", get detail() { return t("settings.detail.automations"); } },
   { id: "tracing", get label() { return t("settings.nav.tracing"); }, icon: "route", get detail() { return t("settings.detail.tracing"); } },
+  { id: "agent-tools", get label() { return t("settings.nav.agentTools"); }, icon: "shield", get detail() { return t("settings.detail.agentTools"); } },
   { id: "git", label: "Git", icon: "git-branch", get detail() { return t("settings.detail.git"); } },
 ];
 
@@ -65,6 +66,7 @@ function keywordsBySection(): Partial<Record<SettingsSectionId, string>> {
     apps: t("settings.keywords.apps"),
     "web-search": t("settings.keywords.webSearch"),
     tracing: t("settings.keywords.tracing"),
+    "agent-tools": t("settings.keywords.agentTools"),
     im: t("settings.keywords.im"),
     remote: t("settings.keywords.remote"),
     secrets: t("settings.keywords.secrets"),

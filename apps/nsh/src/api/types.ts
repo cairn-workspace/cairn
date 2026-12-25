@@ -539,6 +539,7 @@ export type SettingsSectionId =
   | "web-search"
   | "tracing"
   | "advanced"
+  | "agent-tools"
   | "secrets";
 
 export interface OutputPreviewItem {

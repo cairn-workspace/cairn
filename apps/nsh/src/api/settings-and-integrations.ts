@@ -8,7 +8,7 @@ import type {
   HostConfig,
 } from "./types";
 import { t } from "../i18n";
-import { cairnFetch } from "./http";
+import { cairnFetch, nshApiClient } from "./http";
 
 export async function fetchSettingsSectionData(
   host: HostConfig,
@@ -319,5 +319,40 @@ export async function reconnectApp(host: HostConfig, teamId: string, connectorId
     { method: "POST", body: { kind: "reconnect", connectorId } },
   );
   return reply.authorizationUrl;
+}
+
+export type AgentToolGroupId =
+  | "read-settings"
+  | "switch-runtime"
+  | "workspace-ops"
+  | "confirm-actions";
+
+export type AgentPolicyRisk = "low" | "confirm" | "forbid";
+
+export interface AgentToolsPolicySummary {
+  groupCounts: Record<AgentToolGroupId, number>;
+  riskCounts: Record<AgentPolicyRisk, number>;
+  blockedOps: string[];
+}
+
+export interface AgentToolsSettings {
+  groups: Record<AgentToolGroupId, boolean>;
+  policySummary: AgentToolsPolicySummary;
+}
+
+export interface AgentToolsUpdateBody {
+  groups: Partial<Record<AgentToolGroupId, boolean>>;
+}
+
+export function fetchAgentToolsSettings(host: HostConfig, teamId: string): Promise<AgentToolsSettings> {
+  return nshApiClient(host).settings.agentToolsGet<AgentToolsSettings>(teamId);
+}
+
+export function patchAgentToolsSettings(
+  host: HostConfig,
+  teamId: string,
+  body: AgentToolsUpdateBody,
+): Promise<AgentToolsSettings> {
+  return nshApiClient(host).settings.agentToolsUpdate<AgentToolsSettings>(teamId, body.groups);
 }
 
