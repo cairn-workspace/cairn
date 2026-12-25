@@ -378,4 +378,83 @@ describe('a host CLI that is slow to answer', () => {
     expect((await mgr.snapshot()).antigravity?.detected).toEqual({ identity: 'agy@example.com' });
     vi.useRealTimers();
   });
+
+  test('importing clears detected from cachedSnapshot immediately before a slow re-probe resolves', async () => {
+    const cli: HostCli = { signedIn: true, logins: [], logouts: 0 };
+    const mgr = managerFor('antigravity', cli);
+
+    expect((await mgr.snapshot()).antigravity?.detected).toEqual({
+      identity: 'antigravity@example.com',
+    });
+    expect(mgr.cachedSnapshot().antigravity?.detected).toEqual({
+      identity: 'antigravity@example.com',
+    });
+
+    const importedId = await mgr.importHostLogin('antigravity');
+    expect(importedId).not.toBeNull();
+    expect(mgr.cachedSnapshot().antigravity?.detected).toBeUndefined();
+    expect(mgr.cachedSnapshot().antigravity?.accounts.map((a) => [a.id, a.state])).toEqual([
+      [importedId, 'signed-in'],
+    ]);
+  });
+
+  test('an in-flight snapshot started before import cannot resurrect detected after import completes', async () => {
+    let releaseExtraAuth!: () => void;
+    let extraProbeStarted = false;
+    const runtime = {
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: 'agy',
+        version: '1',
+      }),
+      authStatus: async (_inst: unknown, options?: { env?: Record<string, string | null> }) => {
+        if (Object.values(options?.env ?? {}).some((v) => v?.includes('acct_extra') === true)) {
+          extraProbeStarted = true;
+          await new Promise<void>((resolve) => {
+            releaseExtraAuth = resolve;
+          });
+          return { kind: 'logged_in', account: { email: 'extra@example.com' } };
+        }
+        return { kind: 'logged_in', account: { email: 'agy@example.com' } };
+      },
+    } as never;
+    const home = tempDir();
+    mkdirSync(join(home, 'accounts'), { recursive: true });
+    writeFileSync(
+      join(home, 'accounts', 'state.json'),
+      JSON.stringify({
+        version: 1,
+        vendors: {
+          antigravity: {
+            activeAccountId: 'acct_extra',
+            order: ['acct_extra'],
+            accounts: {
+              acct_extra: { id: 'acct_extra', label: 'extra@example.com', paused: false },
+            },
+          },
+        },
+      }),
+    );
+    mkdirSync(join(home, 'accounts', 'antigravity', 'acct_extra', '.gemini'), {
+      recursive: true,
+    });
+    const mgr = new RunnerAccountsManager({
+      home,
+      hostHome: tempDir(),
+      runtimes: Object.fromEntries(
+        RUNNER_ACCOUNT_VENDORS.map((v) => [v, v === 'antigravity' ? runtime : NOT_INSTALLED]),
+      ) as never,
+    });
+
+    const pendingSnap = mgr.snapshot();
+    await vi.waitFor(() => expect(extraProbeStarted).toBe(true));
+    const importedId = await mgr.importHostLogin('antigravity');
+    expect(importedId).not.toBeNull();
+
+    releaseExtraAuth();
+    const snap = await pendingSnap;
+    expect(snap.antigravity?.detected).toBeUndefined();
+    expect(mgr.cachedSnapshot().antigravity?.detected).toBeUndefined();
+  });
 });

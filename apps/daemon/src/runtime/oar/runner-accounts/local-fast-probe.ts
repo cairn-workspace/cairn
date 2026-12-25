@@ -10,7 +10,7 @@ import {
   probeCodexLocalAuth,
   queryCodebuddyInitializeAccount,
 } from '@cairn/oar-runtime';
-import type { MachineVendorAccounts } from '@cairn/shared';
+import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import {
   computeCredentialFingerprint,
   type HostDiscoveryCacheEntry,
@@ -26,6 +26,8 @@ import {
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   type RunnerAccountVendor,
+  type StoredAccountMeta,
+  type StoredVendorState,
 } from './types.js';
 
 export interface LocalFastVendorProbe {
@@ -321,4 +323,31 @@ export function deferSlowVendorProbe(params: {
   };
   params.onVendorSnapshot?.(params.vendor, vendorData);
   return vendorData;
+}
+
+export function emitPostImportVendorSnapshot(
+  ctx: {
+    readonly vendors: Record<RunnerAccountVendor, StoredVendorState>;
+    readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
+    readonly onVendorSnapshot?: (vendor: RunnerAccountVendor, data: MachineVendorAccounts) => void;
+  },
+  vendor: RunnerAccountVendor,
+  signedInId: string,
+): void {
+  const cur = ctx.vendors[vendor];
+  const accounts: MachineAccountEntry[] = cur.order
+    .map((id) => cur.accounts[id])
+    .filter((m): m is StoredAccountMeta => m !== undefined)
+    .map((m) => ({
+      id: m.id,
+      label: m.label,
+      paused: m.paused,
+      state: m.id === signedInId ? 'signed-in' : 'unknown',
+      ...(m.system === true ? { hostLogin: true } : {}),
+    }));
+  ctx.onVendorSnapshot?.(vendor, {
+    activeAccountId: cur.activeAccountId,
+    accounts,
+    canSignIn: typeof ctx.runtimes[vendor].login === 'function',
+  });
 }

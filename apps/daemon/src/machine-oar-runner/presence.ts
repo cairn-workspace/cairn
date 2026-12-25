@@ -45,30 +45,14 @@ import {
   type OarRunnerRelease,
   type OarRunnerSelfUpdateWiring,
   type PendingSyncHealth,
+  type PresenceController,
   type SyncHealthSummary,
 } from './types.js';
 
+export type { PresenceController } from './types.js';
+
 const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
 const DEFAULT_PRESENCE_TIMEOUT_MS = 20_000;
-
-export interface PresenceController {
-  readonly sendPresence: (connectionId: string) => Promise<void>;
-  readonly triggerPresenceIfConnected: () => void;
-  readonly stopPresenceTimer: () => void;
-  readonly abortInFlightPresence: () => void;
-  readonly handleHello: (connectionId: string) => void;
-  readonly handleDisconnected: () => void;
-  readonly handleShutdown: () => void;
-  readonly handleRuntimeReconcile: (desired?: DesiredHarnessVersions) => void;
-  readonly handleCleanBrokenSymlinks: () => Promise<void>;
-  readonly recordRuntimeInstallProgress: (runtime: string, raw: unknown) => void;
-  readonly getActiveConnectionId: () => string | undefined;
-  readonly clearActiveConnectionId: () => string | undefined;
-  readonly isServerShutdown: () => boolean;
-  readonly setDispatcher: (dispatcher: DispatcherRef) => void;
-  readonly getLanDirectServer: () => LanDirectServer | undefined;
-  readonly closeLanDirect: () => Promise<void>;
-}
 
 export function createPresenceController(options: {
   readonly paths: StatePaths;
@@ -122,7 +106,7 @@ export function createPresenceController(options: {
   let pendingSyncHealthKey: string | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
-  let presenceInFlight = false;
+  let inFlightPresence: Promise<void> | undefined;
   let presenceAbortController: AbortController | undefined;
   let presenceQueuedConnectionId: string | undefined;
   let serverShutdown = false;
@@ -219,17 +203,25 @@ export function createPresenceController(options: {
       });
   };
 
-  const sendPresence = async (connectionId: string): Promise<void> => {
+  const sendPresence = (connectionId: string): Promise<void> => {
     if (options.signal.aborted || serverShutdown || activeConnectionId !== connectionId) {
-      return;
+      return Promise.resolve();
     }
-    if (presenceInFlight) {
+    if (inFlightPresence !== undefined) {
       presenceQueuedConnectionId = connectionId;
-      return;
+      return Promise.resolve();
     }
-    presenceInFlight = true;
     const attemptController = new AbortController();
     presenceAbortController = attemptController;
+    const run = runSendPresence(connectionId, attemptController);
+    inFlightPresence = run;
+    return run;
+  };
+
+  const runSendPresence = async (
+    connectionId: string,
+    attemptController: AbortController,
+  ): Promise<void> => {
     try {
       const probeRuntimes = async (): Promise<OarPresenceCapabilities> => {
         try {
@@ -491,7 +483,7 @@ export function createPresenceController(options: {
       if (presenceAbortController === attemptController) {
         presenceAbortController = undefined;
       }
-      presenceInFlight = false;
+      inFlightPresence = undefined;
       const queuedConnectionId = presenceQueuedConnectionId;
       presenceQueuedConnectionId = undefined;
       if (
@@ -507,6 +499,17 @@ export function createPresenceController(options: {
 
   const triggerPresenceIfConnected = (): void => {
     if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
+  };
+
+  const flushPresence = async (): Promise<void> => {
+    while (!options.signal.aborted && !serverShutdown && activeConnectionId !== undefined) {
+      if (inFlightPresence !== undefined) {
+        await inFlightPresence.catch(() => {});
+        continue;
+      }
+      await sendPresence(activeConnectionId).catch(() => {});
+      if (inFlightPresence === undefined) break;
+    }
   };
 
   const handleHello = (connectionId: string): void => {
@@ -548,21 +551,12 @@ export function createPresenceController(options: {
         `cleaned ${cleaned.removed.length} broken symlinks (remaining: ${cleaned.remaining.length})`,
       );
       const cleanedHealth: PendingSyncHealth = {
+        ...lastSyncHealthSummary,
         syncedAt: Date.now(),
-        syncedSkillsCount: lastSyncHealthSummary.syncedSkillsCount,
-        syncedMcpCount: lastSyncHealthSummary.syncedMcpCount,
-        globalInstructionsStatus: lastSyncHealthSummary.globalInstructionsStatus,
-        warnings: lastSyncHealthSummary.warnings,
         brokenSymlinks: cleaned.remaining,
       };
       pendingSyncHealth = cleanedHealth;
-      pendingSyncHealthKey = JSON.stringify([
-        cleanedHealth.syncedSkillsCount,
-        cleanedHealth.syncedMcpCount,
-        cleanedHealth.globalInstructionsStatus,
-        cleanedHealth.warnings,
-        cleanedHealth.brokenSymlinks,
-      ]);
+      pendingSyncHealthKey = JSON.stringify(cleanedHealth);
       lastLocalFingerprint = null;
     } catch (error: unknown) {
       options.logger.machine(`clean broken symlinks failed: ${messageOf(error)}`);
@@ -574,6 +568,7 @@ export function createPresenceController(options: {
   return {
     sendPresence,
     triggerPresenceIfConnected,
+    flushPresence,
     stopPresenceTimer,
     abortInFlightPresence,
     handleHello,

@@ -45,6 +45,10 @@ function runnerHome(): string {
 async function connectRunnerBuiltLikeTheCli(home: string, accounts: RunnerAccountsManager) {
   const reported: Array<MachineCapabilities['accounts']> = [];
   const confirmations: Array<{ requestId: string } & MachineAccountChangeReply> = [];
+  const timeline: Array<
+    | { kind: 'presence'; accounts: MachineCapabilities['accounts'] }
+    | { kind: 'login-event'; state: string; vendor: string; accountId?: string }
+  > = [];
   let push: (event: unknown) => void = () => {};
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -57,7 +61,19 @@ async function connectRunnerBuiltLikeTheCli(home: string, accounts: RunnerAccoun
       return Response.json({ token: 'cmt1.machine-1.1.sig', expiresInMs: 600_000 });
     }
     if (url.pathname === '/api/machine/presence') {
-      if (body.capabilities?.accounts !== undefined) reported.push(body.capabilities.accounts);
+      if (body.capabilities?.accounts !== undefined) {
+        reported.push(body.capabilities.accounts);
+        timeline.push({ kind: 'presence', accounts: body.capabilities.accounts });
+      }
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === '/api/machine/accounts/login/event') {
+      timeline.push({
+        kind: 'login-event',
+        state: body.state,
+        vendor: body.vendor,
+        ...(body.accountId !== undefined ? { accountId: body.accountId } : {}),
+      });
       return Response.json({ ok: true });
     }
     if (url.pathname.startsWith('/api/machine/accounts/change/')) {
@@ -106,7 +122,7 @@ async function connectRunnerBuiltLikeTheCli(home: string, accounts: RunnerAccoun
     presenceIntervalMs: 60_000,
     worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
   });
-  return { reported, confirmations, push: (event: unknown) => push(event), runner };
+  return { reported, confirmations, timeline, push: (event: unknown) => push(event), runner };
 }
 
 function legacyDevinRunner(home: string): RunnerAccountsManager {
@@ -233,6 +249,77 @@ describe('the runner confirms an owner account change', () => {
       expect(accounts.listVendorAccounts('codebuddy').map((account) => account.id)).toEqual([
         'acct_cb',
       ]);
+    } finally {
+      await runner.dispose();
+    }
+  });
+
+  test('importing a host login flushes presence without detected before reporting completed', async () => {
+    const home = runnerHome();
+    const accounts = new RunnerAccountsManager({
+      home,
+      runtimes: Object.fromEntries(
+        RUNNER_ACCOUNT_VENDORS.map((vendor) => [
+          vendor,
+          vendor !== 'antigravity'
+            ? NOT_INSTALLED
+            : {
+                ...NOT_INSTALLED,
+                installation: async () => ({
+                  kind: 'available',
+                  via: 'executable',
+                  command: 'agy',
+                  version: '1.0.0',
+                }),
+                authStatus: async () => ({
+                  kind: 'logged_in',
+                  source: 'cli',
+                  account: { email: 'agy@example.com' },
+                }),
+              },
+        ]),
+      ) as Record<(typeof RUNNER_ACCOUNT_VENDORS)[number], RunnerAccountRuntime>,
+    });
+    const { reported, timeline, push, runner } = await connectRunnerBuiltLikeTheCli(home, accounts);
+    try {
+      await vi.waitFor(
+        () =>
+          expect(reported.at(-1)?.antigravity?.detected).toEqual({ identity: 'agy@example.com' }),
+        { timeout: 5_000, interval: 10 },
+      );
+
+      push({
+        type: 'machine.account.login.start',
+        loginId: 'L-import-agy',
+        vendor: 'antigravity',
+        mode: 'import',
+      });
+
+      await vi.waitFor(
+        () =>
+          expect(
+            timeline.some(
+              (ev) =>
+                ev.kind === 'login-event' &&
+                ev.vendor === 'antigravity' &&
+                ev.state === 'completed',
+            ),
+          ).toBe(true),
+        { timeout: 5_000, interval: 10 },
+      );
+
+      const completedIdx = timeline.findIndex(
+        (ev) =>
+          ev.kind === 'login-event' && ev.vendor === 'antigravity' && ev.state === 'completed',
+      );
+      const updatedPresenceIdx = timeline.findIndex(
+        (ev) =>
+          ev.kind === 'presence' &&
+          ev.accounts?.antigravity?.detected === undefined &&
+          (ev.accounts?.antigravity?.accounts.length ?? 0) === 1,
+      );
+      expect(updatedPresenceIdx).toBeGreaterThanOrEqual(0);
+      expect(updatedPresenceIdx).toBeLessThan(completedIdx);
     } finally {
       await runner.dispose();
     }
