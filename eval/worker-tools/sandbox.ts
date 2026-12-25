@@ -99,6 +99,7 @@ function matchScriptedResponse(
 
   for (let i = 0; i < scripted.length; i += 1) {
     const entry = scripted[i];
+    if (!entry) continue;
     if (entry.matchTool !== undefined && entry.matchTool !== toolName) continue;
     if (entry.matchCommand !== undefined && !command.includes(entry.matchCommand)) continue;
     if (entry.matchPath !== undefined && !pathArg.includes(entry.matchPath)) continue;

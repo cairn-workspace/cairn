@@ -30,8 +30,11 @@ describe('eval/worker-tools benchmark suite', () => {
     for (const dim of WORKER_TOOL_DIMENSIONS) {
       const inDim = suite.cases.filter((c) => c.dimension === dim);
       expect(inDim).toHaveLength(6);
-      expect(inDim.filter((c) => c.split === 'dev')).toHaveLength(expected[dim].dev);
-      expect(inDim.filter((c) => c.split === 'holdout')).toHaveLength(expected[dim].holdout);
+      const counts = expected[dim];
+      expect(counts).toBeDefined();
+      if (!counts) continue;
+      expect(inDim.filter((c) => c.split === 'dev')).toHaveLength(counts.dev);
+      expect(inDim.filter((c) => c.split === 'holdout')).toHaveLength(counts.holdout);
     }
   });
 
