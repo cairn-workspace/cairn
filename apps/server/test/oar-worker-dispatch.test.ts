@@ -7,7 +7,11 @@ import type {
   Runtime,
   SessionOptions,
 } from '@cairn/oar-runtime';
-import { machineOarSessionStatusBodySchema, machineStreamEventSchema } from '@cairn/shared';
+import {
+  machineOarSessionStatusBodySchema,
+  machineStreamEventSchema,
+  REPLY_UI_VS_HTML_PROMPT,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -142,7 +146,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'client-1',
@@ -549,7 +553,7 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}`,
           helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',

@@ -11,6 +11,7 @@ import {
   type ModelSourceModel,
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
+  modelSupportsFastMode,
   normalizeModelDisplayName,
   OAR_MANAGED_HARNESSES,
   type OarRuntimeInventoryEntry,
@@ -304,13 +305,19 @@ export function listCatalogOarHarnessSources(
       if (entry.installState !== 'available' && (entry.models?.length ?? 0) === 0) continue;
       const reportedModels =
         harness.id === 'claude' ? canonicalClaudeModels(entry.models ?? []) : (entry.models ?? []);
-      const models: ModelSourceModel[] = reportedModels.map((m) => ({
-        id: m.id,
-        name: normalizeModelDisplayName(m.id, m.name),
-        liveness: getModelLiveness(teamId, harness.id, m.id),
-        ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
-        ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
-      }));
+      const models: ModelSourceModel[] = reportedModels.map((m) => {
+        const supportsFastMode =
+          m.supportsFastMode === true ||
+          modelSupportsFastMode(m.id, { runtime: harness.id, provider: harness.id });
+        return {
+          id: m.id,
+          name: normalizeModelDisplayName(m.id, m.name),
+          liveness: getModelLiveness(teamId, harness.id, m.id),
+          ...(m.thinkingLevels !== undefined ? { thinkingLevels: [...m.thinkingLevels] } : {}),
+          ...(m.thinkingUnknown === true ? { thinkingUnknown: true as const } : {}),
+          ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+        };
+      });
       out.push({
         runtime: sourceRuntime,
         provider: harness.id,

@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 function projectBootstrap(baseBranch: string | null = "main") {
   return {
@@ -37,7 +38,7 @@ async function openProjectSettings(
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },

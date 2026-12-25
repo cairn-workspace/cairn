@@ -6,6 +6,7 @@ import {
   gitReceiptStreamPayload,
   type OarWorkerShipSpec,
   taskBranchForSession,
+  workspaceCheckoutStreamPayload,
 } from '@cairn/shared';
 import {
   baseBranchGuardEnv,
@@ -39,6 +40,7 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
+import { createMobileBridge } from './mobile/mobile-bridge.js';
 import {
   formatOarGithubPrepareError,
   type OarSessionGitCredential,
@@ -118,6 +120,7 @@ export async function connectOarMachineRunner(
       log: (line) => options.logger.machine(line),
       onStateChange: () => triggerPresenceIfConnected(),
     });
+  const mobileBridge = options.mobileBridge ?? createMobileBridge({ adapters: {} });
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
 
   const accounts =
@@ -351,6 +354,21 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
+          await appendAtNextOarSeq(ctx.append, {
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            record: {
+              at: Date.now(),
+              kind: 'tool',
+              payload: workspaceCheckoutStreamPayload({
+                branch: prepared.branch,
+                baseBranch: prepared.defaultBranch ?? null,
+                cwd: prepared.cwd,
+                status: 'ok',
+                reason: null,
+              }),
+            },
+          });
           const extra = await prepareAdditionalWorkspaces({
             workspaces,
             workspacesRoot: options.paths.workspacesDir,
@@ -485,6 +503,21 @@ export async function connectOarMachineRunner(
             record: {
               at: Date.now(),
               kind: 'tool',
+              payload: workspaceCheckoutStreamPayload({
+                branch: taskBranch,
+                baseBranch: workspace.baseBranch ?? null,
+                cwd: null,
+                status: 'failed',
+                reason: detail,
+              }),
+            },
+          });
+          await appendAtNextOarSeq(ctx.append, {
+            sessionId: event.sessionId,
+            runEpoch: event.runEpoch,
+            record: {
+              at: Date.now(),
+              kind: 'tool',
               payload: gitReceiptStreamPayload(
                 repoMissingGitReceipt({
                   branch: taskBranch,
@@ -584,6 +617,7 @@ export async function connectOarMachineRunner(
     keepAwakeStop: () => keepAwake.stop(),
     ptySessions: handlers.ptySessions,
     desktop,
+    mobileBridge,
     machineTools: options.machineTools,
     ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
     isRelaysIdle: handlers.isRelaysIdle,

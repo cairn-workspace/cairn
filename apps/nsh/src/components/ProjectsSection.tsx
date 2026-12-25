@@ -18,12 +18,12 @@ import { ProjectMemories } from "./Memories";
 
 const hasRepo = (p: CairnProject) => Boolean(p.githubRepo || p.localPath || p.repoKind);
 
-function projectSubtitle(project: CairnProject): string {
+function projectSubtitle(project: CairnProject): string | undefined {
   if (project.githubRepo) return project.githubRepo;
   if (project.localPath) return project.localPath;
   if (project.repoKind === "github") return "GitHub 仓库";
   if (project.repoKind === "local") return "本地文件夹";
-  return "未关联代码仓库";
+  return undefined;
 }
 
 function ProjectTile(props: { project: CairnProject }) {
@@ -67,7 +67,7 @@ export function ProjectsSection() {
           <SettingsGroup>
             <EmptyState
               title={projects().length === 0 ? "暂无项目" : "没有匹配的项目"}
-              detail={projects().length === 0 ? "在左侧栏新建项目后会显示在这里。" : "试试其他关键词"}
+              detail={projects().length === 0 ? "点右上角 + 新建项目" : "试试其他关键词"}
             />
           </SettingsGroup>
         </If>
@@ -86,9 +86,13 @@ export function ProjectsSection() {
                     <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
                       {p().name}
                     </Text>
-                    <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {projectSubtitle(p())}
-                    </Text>
+                    <If when={projectSubtitle(p())}>
+                      {(subtitle) => (
+                        <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          {subtitle()}
+                        </Text>
+                      )}
+                    </If>
                   </View>
                   <If when={hasRepo(p())}>
                     <View class="shrink-0 flex-row items-center gap-1.5">
@@ -139,7 +143,7 @@ export function ProjectsSection() {
             <ProjectNameRow project={project()} />
             <ProjectTextField project={project()} field="description" />
             <ProjectTextField project={project()} field="instructions" />
-            <ProjectGitSettings project={project()} source={projectSubtitle(project())} />
+            <ProjectGitSettings project={project()} source={projectSubtitle(project()) ?? ""} />
             <ProjectMemories projectId={project().id} />
 
             <ProjectArchiveRow project={project()} />

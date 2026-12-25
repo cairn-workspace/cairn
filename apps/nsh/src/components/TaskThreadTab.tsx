@@ -23,6 +23,7 @@ import {
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
   sendQueuedTaskInputNow,
+  withdrawQueuedTaskInput,
   sendTaskThreadMessage,
   sentTaskInputs,
   stopTaskThreadRun,
@@ -278,6 +279,7 @@ function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: ()
         messages={queuedTaskInputs(todoId).map((input) => ({
           ...input,
           sendNow: () => sendQueuedTaskInputNow(todoId, input),
+          withdraw: () => withdrawQueuedTaskInput(todoId, input),
         }))}
       />
     </>

@@ -2,10 +2,10 @@ import { deviceZone } from "../../lib/automation-cadence";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl, signal } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchArchivedSkills, fetchDesignPages, restoreSkill, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchArchivedSkills, fetchDesignPages, restoreSkill, patchMemory, reconnectApp, createStdioMcpConnector, type CreateStdioMcpInput } from "../../api/cairn-client";
 import type { ArchivedSkill, ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
-import { hostConfig, bootstrapData, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge, pendingAddProvider } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -16,10 +16,11 @@ export function openMachineSettings(machineId: string) {
   openSettings("machines");
 }
 
-export function openSettings(section?: SettingsSectionId) {
+export function openSettings(section?: SettingsSectionId, options?: { addProvider?: boolean }) {
   const normalized: SettingsSectionId | undefined = section === "account" ? "usage" : section;
   batch(() => {
     if (normalized) settingsSection.set(normalized);
+    if (options?.addProvider) pendingAddProvider.set(true);
     settingsOpen.set(true);
   });
   const win = Window.get("settings");
@@ -37,6 +38,10 @@ export function openSettings(section?: SettingsSectionId) {
   } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
     void loadSettingsSection(sec);
   }
+}
+
+export function openAddProviderSettings() {
+  openSettings("models", { addProvider: true });
 }
 
 export async function loadMemories() {
@@ -135,11 +140,39 @@ export async function loadArtifactsForActiveView() {
   }
 }
 
-export async function loadSettingsSection(section: "apps" | "secrets" | "remote" | "im") {
+const SETTINGS_SECTION_TTL_MS = 60_000;
+const settingsSectionFetchedAt = new Map<string, number>();
+const settingsSectionInFlight = new Map<string, Promise<void>>();
+
+export async function loadSettingsSection(
+  section: "apps" | "secrets" | "remote" | "im",
+  options?: { force?: boolean },
+) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
-  settingsCache.update((prev) => ({ ...prev, [section]: { loading: true, data: prev[section]?.data } }));
+  const cacheKey = `${host.url}:${teamId}:${section}`;
+  const existing = settingsCache()[section];
+  const hasData = existing?.data !== undefined;
+  const fetchedAt = settingsSectionFetchedAt.get(cacheKey);
+  if (
+    !options?.force &&
+    hasData &&
+    !existing.error &&
+    fetchedAt !== undefined &&
+    Date.now() - fetchedAt < SETTINGS_SECTION_TTL_MS
+  ) {
+    return;
+  }
+  if (!options?.force) {
+    const pending = settingsSectionInFlight.get(cacheKey);
+    if (pending) return pending;
+  }
+  if (!hasData) {
+    settingsCache.update((prev) => ({ ...prev, [section]: { loading: true, data: prev[section]?.data } }));
+  } else if (existing.error) {
+    settingsCache.update((prev) => ({ ...prev, [section]: { loading: false, data: prev[section]?.data } }));
+  }
   if (section === "apps" && !composioToolkits()) {
     void fetchComposioToolkits(host).then((list) => {
       if (list && list.length > 0) {
@@ -147,15 +180,25 @@ export async function loadSettingsSection(section: "apps" | "secrets" | "remote"
       }
     });
   }
-  try {
-    const data = await fetchSettingsSectionData(host, teamId, section);
-    settingsCache.update((prev) => ({ ...prev, [section]: { loading: false, data } }));
-  } catch (err) {
-    settingsCache.update((prev) => ({
-      ...prev,
-      [section]: { loading: false, data: prev[section]?.data, error: errorText(err) },
-    }));
-  }
+  let run: Promise<void> | undefined;
+  run = (async () => {
+    try {
+      const data = await fetchSettingsSectionData(host, teamId, section);
+      settingsSectionFetchedAt.set(cacheKey, Date.now());
+      settingsCache.update((prev) => ({ ...prev, [section]: { loading: false, data } }));
+    } catch (err) {
+      settingsCache.update((prev) => ({
+        ...prev,
+        [section]: { loading: false, data: prev[section]?.data, error: errorText(err) },
+      }));
+    } finally {
+      if (settingsSectionInFlight.get(cacheKey) === run) {
+        settingsSectionInFlight.delete(cacheKey);
+      }
+    }
+  })();
+  settingsSectionInFlight.set(cacheKey, run);
+  return run;
 }
 
 export async function loadSchedules() {
@@ -240,7 +283,7 @@ export async function addApp(app: ConnectAppInput) {
       await openUrl(result.url);
       return;
     }
-    await loadSettingsSection("apps");
+    await loadSettingsSection("apps", { force: true });
   });
   connectingAppId.set("");
 }
@@ -253,7 +296,7 @@ async function waitForGithub(host: HostConfig, teamId: string, attemptId: string
     if (status === "pending") continue;
     githubCode.set(null);
     if (status !== "complete") throw new Error("GitHub 没有完成授权");
-    await Promise.all([loadSettingsSection("apps"), sessionBridge.refreshBootstrapQuiet()]);
+    await Promise.all([loadSettingsSection("apps", { force: true }), sessionBridge.refreshBootstrapQuiet()]);
   }
 }
 
@@ -270,7 +313,18 @@ export async function loginApp(connectorId: string) {
 }
 
 export async function removeApp(connectorId: string) {
-  if (await withHost("移除失败", (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps");
+  if (await withHost("移除失败", (host, teamId) => deleteConnector(host, teamId, connectorId))) await loadSettingsSection("apps", { force: true });
+}
+
+export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<boolean> {
+  const ok = await withHost(`接入 ${input.label} 失败`, (host, teamId) =>
+    createStdioMcpConnector(host, teamId, input),
+  );
+  if (ok) {
+    showToast(`已接入 ${input.label}`);
+    await loadSettingsSection("apps", { force: true });
+  }
+  return ok;
 }
 
 export async function toggleSkill(skillId: string, enabled: boolean) {
@@ -309,7 +363,7 @@ export async function readSkill(skillId: string): Promise<string | null> {
 
 export async function addSecret(input: SecretInput): Promise<boolean> {
   const saved = await withHost("保存密钥失败", (host, teamId) => createSecret(host, teamId, input));
-  if (saved) await loadSettingsSection("secrets");
+  if (saved) await loadSettingsSection("secrets", { force: true });
   return saved;
 }
 
@@ -318,7 +372,7 @@ export function changeSecretValue(id: string, value: string): Promise<boolean> {
 }
 
 export async function removeSecret(id: string) {
-  if (await withHost("删除密钥失败", (host, teamId) => deleteSecret(host, teamId, id))) await loadSettingsSection("secrets");
+  if (await withHost("删除密钥失败", (host, teamId) => deleteSecret(host, teamId, id))) await loadSettingsSection("secrets", { force: true });
 }
 
 export async function createPairingCode() {
@@ -327,12 +381,12 @@ export async function createPairingCode() {
 
 export async function removeDevice(ids: readonly string[]) {
   await withHost("移除设备失败", (host) => Promise.all(ids.map((id) => revokeDevice(host, id))));
-  await loadSettingsSection("remote");
+  await loadSettingsSection("remote", { force: true });
 }
 
 export async function addSlack(input: { appToken: string; botToken: string }): Promise<boolean> {
   const saved = await withHost("连接 Slack 失败", (host, teamId) => connectSlack(host, teamId, input));
-  if (saved) await loadSettingsSection("im");
+  if (saved) await loadSettingsSection("im", { force: true });
   return saved;
 }
 
@@ -356,20 +410,20 @@ async function waitForWechat(host: HostConfig, teamId: string, loginId: string) 
       return;
     }
     wechatLogin.set(null);
-    await loadSettingsSection("im");
+    await loadSettingsSection("im", { force: true });
   }
 }
 
 export async function removeIm(id: string) {
-  if (await withHost("断开失败", (host, teamId) => deleteImConnection(host, teamId, id))) await loadSettingsSection("im");
+  if (await withHost("断开失败", (host, teamId) => deleteImConnection(host, teamId, id))) await loadSettingsSection("im", { force: true });
 }
 
 export async function retryIm(id: string) {
-  if (await withHost("重新连接失败", (host, teamId) => reconnectIm(host, teamId, id))) await loadSettingsSection("im");
+  if (await withHost("重新连接失败", (host, teamId) => reconnectIm(host, teamId, id))) await loadSettingsSection("im", { force: true });
 }
 
 export async function answerImRequest(id: string, decision: "approve" | "reject") {
-  if (await withHost("处理请求失败", (host, teamId) => decideImRequest(host, teamId, id, decision))) await loadSettingsSection("im");
+  if (await withHost("处理请求失败", (host, teamId) => decideImRequest(host, teamId, id, decision))) await loadSettingsSection("im", { force: true });
 }
 
 export async function openGlobalInstructions() {

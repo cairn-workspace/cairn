@@ -30,6 +30,8 @@ const ACT_OF_PAGE_ACTION: Readonly<Record<string, LiveActKind>> = {
   press: 'key',
   scrollintoview: 'scroll',
   open: 'navigate',
+  upload: 'transfer',
+  download: 'transfer',
 };
 
 export function actOfPageAction(kind: string): LiveActKind {

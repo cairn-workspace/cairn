@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const bubble = (app: Awaited<ReturnType<typeof open>>) =>
   (app.nativeProps("model-test-deepseek-v4.1-result")?.props as { result?: { ok: boolean; title: string; detail: string } | null } | undefined)?.result ?? null;
@@ -10,7 +11,7 @@ const start = async (answer: { status: number; body: unknown }) => {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

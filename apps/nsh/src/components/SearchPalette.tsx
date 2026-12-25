@@ -3,6 +3,7 @@ import { Button, Command } from "nsh/base";
 import type { SearchMessageHit } from "../../../../packages/shared/src/protocol/search";
 import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
 import { projectColorValue } from "../lib/project-colors";
+import { openCairnDocs } from "../lib/docs-links";
 import {
   buildSearchItems,
   isActionGroup,
@@ -28,6 +29,7 @@ import {
   restoreRightTab,
   runTodoAction,
   shortcutsOpen,
+  traceLocale,
   toggleRightPanel,
   toggleSidebar,
   openOnboarding,
@@ -90,6 +92,7 @@ const ACTIONS: Record<string, () => void> = {
   forward: () => goForward(),
   tasks: () => setRightTab("tasks"),
   outputs: () => setRightTab("outputs"),
+  docs: () => void openCairnDocs(traceLocale()),
   shortcuts: () => shortcutsOpen.set(true),
   find: () => openFind(),
   usage: () => openSettings("usage"),

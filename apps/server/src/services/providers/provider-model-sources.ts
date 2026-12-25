@@ -10,6 +10,7 @@ import {
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
   modelSourceVendor,
+  modelSupportsFastMode,
   normalizeModelDisplayName,
   OAR_RUNNER_ACCOUNT_VENDORS,
   orderByKeys,
@@ -22,7 +23,11 @@ import { provider, team } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
 import { activeServerPiProviders } from '../machines/server-host-accounts.js';
-import { runnerVendorSignedIn, stepRuntimeFor } from '../tasks/dispatch-eligibility.js';
+import {
+  acpAgentAccountReady,
+  runnerVendorSignedIn,
+  stepRuntimeFor,
+} from '../tasks/dispatch-eligibility.js';
 import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
 import { getModelLiveness } from './model-liveness.js';
 import { builtinModelIds, inServerThinking, piThinking } from './provider-catalog.js';
@@ -92,12 +97,19 @@ export function listVendorModelSources(
           providerLabel: p.label,
           installed: true,
           hostname: hostname(),
-          models: models.map((m) => ({
-            ...m,
-            liveness: getModelLiveness(teamId, p.providerId, m.id),
-            ...asTask(piThinking(p, m.id)),
-            ...asInServer(inServerThinking(p, m.id)),
-          })),
+          models: models.map((m) => {
+            const supportsFastMode = modelSupportsFastMode(m.id, {
+              runtime: 'pi',
+              provider: p.providerId,
+            });
+            return {
+              ...m,
+              liveness: getModelLiveness(teamId, p.providerId, m.id),
+              ...asTask(piThinking(p, m.id)),
+              ...asInServer(inServerThinking(p, m.id)),
+              ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+            };
+          }),
         },
       };
     }),
@@ -117,13 +129,20 @@ export function listVendorModelSources(
             providerLabel: srv.providerLabel,
             installed: true,
             hostname: hostname(),
-            models: srv.models.map((m) => ({
-              id: m.id,
-              name: normalizeModelDisplayName(m.id, m.name),
-              liveness: getModelLiveness(teamId, srv.providerId, m.id),
-              ...asTask(piThinking(cfg, m.id)),
-              ...asInServer(inServerThinking(cfg, m.id)),
-            })),
+            models: srv.models.map((m) => {
+              const supportsFastMode = modelSupportsFastMode(m.id, {
+                runtime: 'pi',
+                provider: srv.providerId,
+              });
+              return {
+                id: m.id,
+                name: normalizeModelDisplayName(m.id, m.name),
+                liveness: getModelLiveness(teamId, srv.providerId, m.id),
+                ...asTask(piThinking(cfg, m.id)),
+                ...asInServer(inServerThinking(cfg, m.id)),
+                ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+              };
+            }),
           },
         };
       }),
@@ -156,7 +175,9 @@ export function listVendorModelSources(
     runtimeOrVendor: HarnessRuntime | ModelSourceRuntime | AccountVendor,
     models: readonly ModelSourceModel[],
   ): boolean | null => {
-    const vendor = accountVendorOfHarnessRuntime(runtimeOrVendor);
+    const vendor = isAccountVendor(runtimeOrVendor)
+      ? runtimeOrVendor
+      : accountVendorOfHarnessRuntime(runtimeOrVendor);
     if (vendor === null) return null;
     if (models.length === 0) {
       return runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
@@ -182,7 +203,15 @@ export function listVendorModelSources(
     }
     const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
     if (row === undefined) return false;
-    if (source.runtime === 'acp') return row.online;
+    if (source.runtime === 'acp') {
+      if (!row.online) return false;
+      const acpVendor = modelSourceVendor(source);
+      if (acpVendor !== null) {
+        if (sourceHasUsableQuota(row, acpVendor, source.models) === false) return false;
+        if (!acpAgentAccountReady(row, acpVendor)) return false;
+      }
+      return true;
+    }
     if (!source.installed) return false;
     if (source.runtime === 'devin') {
       if (sourceHasUsableQuota(row, 'devin', source.models) === false) return false;
@@ -240,7 +269,7 @@ export function listVendorModelSources(
     if (source.machineId === undefined) return undefined;
     const row = machinesById.get(source.machineId);
     if (row === undefined) return undefined;
-    const vendor = accountVendorOfHarnessRuntime(source.runtime);
+    const vendor = modelSourceVendor(source);
     if (vendor === null) return undefined;
     const slot = row.capabilities?.accounts?.[vendor];
     if (slot === undefined || slot.accounts.length === 0) return undefined;

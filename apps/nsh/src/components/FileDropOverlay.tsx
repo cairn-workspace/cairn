@@ -1,4 +1,4 @@
-import { colorScheme, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, token, View } from "nsh";
+import { colorScheme, createAnimatedValue, Easing, effect, reduceMotion, Text, token, View } from "nsh";
 import { GLYPHS } from "../ui/glyph-registry";
 import { Mark } from "../ui/icons";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";

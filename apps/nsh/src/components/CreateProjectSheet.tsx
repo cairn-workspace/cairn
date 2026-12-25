@@ -8,6 +8,7 @@ import {
   browseProjectFolder,
   createNewProject,
   createProjectOpen,
+  selectView,
 } from "../store/app-store";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
 import { FieldFrame, SHEET_INPUT } from "../ui/fields";
@@ -22,7 +23,7 @@ function lastSegment(raw: string): string {
   return raw.trim().replace(/\.git$/i, "").replace(/\/+$/, "").split("/").at(-1) ?? "";
 }
 
-export function CreateProjectSheet() {
+export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => void }) {
   const name = signal("");
   const autoNamed = signal("");
   const icon = signal<ProjectIcon>("folder");
@@ -54,7 +55,8 @@ export function CreateProjectSheet() {
     color.set(null);
     source.set("none");
     machineId.set(null);
-    createProjectOpen.set(false);
+    if (props?.onClose) props.onClose();
+    else createProjectOpen.set(false);
   };
 
   const ready = () =>
@@ -86,13 +88,15 @@ export function CreateProjectSheet() {
       ...(source() === "github" ? { repoKind: "github" as const, githubRepo: githubRepo().trim() } : {}),
     });
     saving.set(false);
-    if (created) close();
+    if (!created) return;
+    close();
+    if (!props?.onClose) selectView({ kind: "project", projectId: created });
   };
 
   return (
     <FormSheet
       testID="create-project-sheet"
-      open={createProjectOpen()}
+      open={props?.open ?? createProjectOpen()}
       icon={<SettingsIconBadge icon="folder" size={24} />}
       title="新建项目"
       confirm={saving() ? "创建中…" : "创建项目"}

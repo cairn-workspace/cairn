@@ -1,0 +1,12 @@
+name = "cairn-e2ee-relay"
+main = "src/worker.ts"
+compatibility_date = "2025-05-01"
+
+[durable_objects]
+bindings = [
+  { name = "RELAY_ROOMS", class_name = "RelayRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]

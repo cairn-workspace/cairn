@@ -10,6 +10,7 @@ This tree is intentionally small. It documents the current system for users and 
 - `third-party-notices.md` — required notices
 - `deploy/self-hosted-vps.md` — self-hosted VPS deployment
 - `deploy/tailscale-mobile.md` — Tailscale mobile access
+- `remote-access-tunnels.md` — E2EE Relay (Noise_NK), SSH tunnel URI, and multi-transport failover
 
 ## Maintainers
 
@@ -59,6 +60,7 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `adr/0006-native-nsh-client-and-local-first-host.md` — native `nsh` client and local-first host
 - `adr/0007-confirmed-merge-card-over-auto-ship.md` — commit-bound merge confirmation card over auto-ship
 - `adr/0008-formal-tla-and-ratchet-ci-gates.md` — TLA+ models and ratchet CI gates
+- `adr/0009-p2p-udp-hole-punching-with-443-relay-fallback.md` — P2P UDP hole-punching (`iroh` vs WebRTC ICE) with sub-second 443 WSS E2EE relay fallback
 
 ### Local module rules
 

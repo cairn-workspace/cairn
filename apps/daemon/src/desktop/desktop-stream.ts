@@ -148,7 +148,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
 
   const maybeAutoProvisionLinuxCua = (): void => {
     if (
-      platform !== 'linux' ||
+      (platform !== 'linux' && platform !== 'win32') ||
       !autoInstallLinuxCua ||
       controllerClosed ||
       installPhase !== 'idle' ||
@@ -156,7 +156,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
     ) {
       return;
     }
-    if (!hasLinuxDisplay(env, linuxStreamDeps())) return;
+    if (platform === 'linux' && !hasLinuxDisplay(env, linuxStreamDeps())) return;
     if (resolveBinary() !== null) return;
     const release =
       options.releaseOverride !== undefined
@@ -553,7 +553,7 @@ export function createDesktopController(options: DesktopControllerOptions): Desk
       env.CUA_DRIVER_EMBEDDED === '1' && typeof env.CUA_DRIVER_SOCKET === 'string'
         ? env.CUA_DRIVER_SOCKET
         : undefined;
-    if (platform !== 'linux' && platform !== 'darwin') {
+    if (platform !== 'linux' && platform !== 'darwin' && platform !== 'win32') {
       return {
         binary: null,
         platform,

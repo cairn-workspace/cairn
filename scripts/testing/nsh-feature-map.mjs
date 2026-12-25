@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FEATURES, pathTo } from '../../apps/nsh/feature-map/map.ts';
+import { FEATURES, pagesOf, pathTo } from '../../apps/nsh/feature-map/map.ts';
 import { SITUATIONS } from '../../apps/nsh/feature-map/world.ts';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '../../apps/nsh');
@@ -10,8 +10,9 @@ const USAGE = `Usage: node scripts/testing/nsh-feature-map.mjs <command>
 
   list                          every page and feature of the client
   show <id>                     how to get there, how to use it, where its code is
-  shots <id|all>... [--light|--dark] [--out <dir>]
-                                walk there in the real macOS host and save a picture
+  shots <id|all>... [--light|--dark] [--out <dir>] [--target macos|windows]
+                                walk there in the real host and save a picture
+  changed <base>                the pages whose code differs from <base>
 `;
 
 const said = (step) =>
@@ -38,6 +39,20 @@ const needsStandIns = (id) =>
       (stop.given && SITUATIONS[stop.given].modules) ||
       stop.enter.some((step) => 'switchOn' in step),
   );
+
+const MOST = 12;
+
+function changed(base) {
+  const diff = spawnSync('git', ['diff', '--name-only', `${base}...HEAD`], {
+    cwd: APP,
+    encoding: 'utf8',
+  });
+  if (diff.status !== 0) throw new Error(diff.stderr);
+  const pages = pagesOf(diff.stdout.split('\n')).filter((id) => !needsStandIns(id));
+  if (pages.length > MOST)
+    process.stderr.write(`Only the first ${MOST}; left out: ${pages.slice(MOST).join(', ')}\n`);
+  process.stdout.write(`${pages.slice(0, MOST).join(' ')}\n`);
+}
 
 const way = (id) => pathTo(id).flatMap((stop) => stop.enter.map(said));
 
@@ -67,8 +82,14 @@ function shots(args) {
     : args.includes('--dark')
       ? ['dark']
       : ['light', 'dark'];
-  const named = args.filter((arg, i) => !arg.startsWith('--') && (outAt < 0 || i !== outAt + 1));
-  const asked = named.includes('all') ? FEATURES.map((feature) => feature.id) : named;
+  const targetAt = args.indexOf('--target');
+  const target = targetAt >= 0 ? args[targetAt + 1] : 'macos';
+  const values = [outAt, targetAt].filter((at) => at >= 0).map((at) => at + 1);
+  const named = args.filter((arg, i) => !arg.startsWith('--') && !values.includes(i));
+  const known = new Set(FEATURES.map((feature) => feature.id));
+  const asked = named.includes('all') ? [...known] : named.filter((id) => known.has(id));
+  const unknown = named.filter((id) => id !== 'all' && !known.has(id));
+  if (unknown.length > 0) process.stdout.write(`Not in the map: ${unknown.join(', ')}\n`);
   const ids = asked.filter((id) => !needsStandIns(id));
   if (ids.length < asked.length)
     process.stdout.write(
@@ -89,7 +110,7 @@ for (const colorScheme of ${JSON.stringify(schemes)} as const)
   for (const id of ${JSON.stringify(ids)})
     test(colorScheme + " " + id, async () => {
       const feature = pathTo(id).at(-1)!;
-      const app = await visit(feature, { colorScheme });
+      const app = await visit(feature, { colorScheme, platform: ${JSON.stringify(target)} });
       await app.wait(700);
       const page = feature.window ?? "main";
       for (const shown of app.windowIds().filter((shown) => shown === page || !["main", "settings"].includes(shown))) {
@@ -101,10 +122,20 @@ for (const colorScheme of ${JSON.stringify(schemes)} as const)
 `,
   );
   try {
-    const run = spawnSync('nsh', ['test', relative(APP, entry), '--target', 'macos'], {
-      cwd: APP,
-      stdio: ['ignore', 'inherit', 'inherit'],
-    });
+    const run = spawnSync(
+      'nsh',
+      [
+        'test',
+        relative(APP, entry),
+        '--target',
+        target,
+        ...(target === 'windows' ? ['--foreground'] : []),
+      ],
+      {
+        cwd: APP,
+        stdio: ['ignore', 'inherit', 'inherit'],
+      },
+    );
     process.stdout.write(`pictures: ${out}\n`);
     return run.status ?? 1;
   } finally {
@@ -117,6 +148,7 @@ if (command === 'list') {
   for (const feature of FEATURES)
     process.stdout.write(`${feature.id.padEnd(26)}${feature.title}\n`);
 } else if (command === 'show' && args[0]) show(args[0]);
+else if (command === 'changed' && args[0]) changed(args[0]);
 else if (command === 'shots') process.exitCode = shots(args);
 else {
   process.stderr.write(USAGE);

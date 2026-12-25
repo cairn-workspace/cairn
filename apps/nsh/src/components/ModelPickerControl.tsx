@@ -1,6 +1,6 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
-import { modelCatalog, pickableModelGroups, recentModels } from "../store/app-store";
+import { modelCatalog, openSettings, pickableModelGroups, recentModels } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton } from "../ui/option-row";
@@ -151,6 +151,8 @@ export function ModelPickerControl(props: {
   triggerTestID?: string;
   tooltipDisabled?: boolean;
   shortcut?: string[];
+  emptyLabel?: string;
+  onSetupModel?: () => void;
   onChooseModel: (model: PickedModelOption) => void;
   onChooseEffort: (level: string | null) => void;
 }) {
@@ -158,6 +160,20 @@ export function ModelPickerControl(props: {
   const activeKey = signal<string>("__recent__");
   const groups = () => pickableModelGroups();
   const offersFast = () => supportsFastMode(props.selectedProvider, props.selectedModelId);
+  const needsModelSetup = () => groups().length === 0 && !(props.selectedProvider && props.selectedModelId);
+  const emptyText = () => props.emptyLabel ?? "待接入模型";
+  const openSetup = () => {
+    if (props.onSetupModel) props.onSetupModel();
+    else openSettings("models", { addProvider: true });
+  };
+  effect(() => {
+    if (props.open && needsModelSetup()) {
+      queueMicrotask(() => {
+        props.onOpenChange(false);
+        openSetup();
+      });
+    }
+  });
 
   const isCurrent = (provider: string, modelId: string, label: string) => {
     if (props.selectedProvider && props.selectedModelId) {
@@ -240,7 +256,24 @@ export function ModelPickerControl(props: {
   };
 
   return (
-    <NativePopover
+    <>
+      <If when={needsModelSetup()}>
+        <NativeTooltip text="接入模型服务商" disabled={props.tooltipDisabled} testID="tooltip-model-picker">
+          <NativePressButton
+            testID={props.triggerTestID ?? "model-picker-trigger"}
+            accessibilityLabel={emptyText()}
+            onPress={openSetup}
+            class="h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
+          >
+            <Icon name="plus" size={12} tone="muted" />
+            <Text class="shrink-0 text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
+              {emptyText()}
+            </Text>
+          </NativePressButton>
+        </NativeTooltip>
+      </If>
+      <If when={!needsModelSetup()}>
+        <NativePopover
       testID={props.popoverTestID ?? "model-picker-browser"}
       zoom={props.zoom ?? 1}
       open={props.open}
@@ -269,7 +302,7 @@ export function ModelPickerControl(props: {
             active={props.open}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel={["切换模型与推理强度", props.selectedLabel, effortDisplayLabel(props.selectedEffort)].filter(Boolean).join("，")}
+            accessibilityLabel={["切换模型与推理强度", props.selectedLabel, !props.unset ? effortDisplayLabel(props.selectedEffort) : ""].filter(Boolean).join("，")}
             class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
           >
             {measure}
@@ -395,5 +428,7 @@ export function ModelPickerControl(props: {
         </View>
       </View>
     </NativePopover>
+      </If>
+    </>
   );
 }

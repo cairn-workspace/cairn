@@ -25,7 +25,8 @@ export type Situation =
   | "system-speech"
   | "nothing-connected"
   | "desktop-app"
-  | "agent-asks-for-a-key";
+  | "agent-asks-for-a-key"
+  | "agent-asks-for-takeover";
 
 export interface Feature {
   id: string;
@@ -87,7 +88,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "unread-marks", title: "未读的对话", given: "unread", enter: [{ press: "nav-coordinator" }], shows: "unread-p2",
     use: "A dot and a heavier name in the sidebar: `unread-coordinator`, `unread-<projectId>`. Opening the conversation while the window is in front clears it. A project with a task waiting for the user shows the amber dot instead.",
-    code: ["src/store/app-store/unread.ts", "src/components/Sidebar.tsx"],
+    code: ["src/store/app-store/unread.ts", "src/components/SidebarProjects.tsx"],
   },
   {
     id: "browser-setup", title: "连接用户的浏览器", given: "browser-not-connected", enter: [{ press: "nav-coordinator" }], shows: "browser-setup",
@@ -101,7 +102,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "queued-message", title: "排队的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "queued-message",
-    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
+    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it, `queued-withdraw` takes it back. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
     code: ["src/components/QueuedMessageActions.tsx", "src/store/app-store/waiting-messages.ts", "src/ui/composer-editor.tsx"],
   },
   {
@@ -134,6 +135,11 @@ export const FEATURES: readonly Feature[] = [
     id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
     use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
     code: ["src/components/SecretCard.tsx", "src/components/WaitingSecret.tsx", "src/lib/secret-card.ts"],
+  },
+  {
+    id: "takeover-card", title: "接管电脑", given: "agent-asks-for-takeover", after: "coordinator", enter: [], shows: "takeover-card-tk-1", also: ["takeover-open"],
+    use: "Press `takeover-open` to open the computer screen and take control directly.",
+    code: ["src/components/TakeoverCard.tsx", "src/lib/takeover-card.ts"],
   },
   {
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",
@@ -286,7 +292,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "panel-tasks", title: "右侧面板 → 任务", enter: [{ key: "alt+shift+mod+t" }], shows: "tasks-section-needs_input", also: ["right-panel"],
-    use: "Every task by state. ⌘. shows or hides the panel, ⌘W closes the tab, ⌘1–9 picks a tab.", code: ["src/components/RightPanel.tsx"],
+    use: "Every task by state. ⌘. shows or hides the panel, ⌘W closes the tab, ⌘1–9 picks a tab.", code: ["src/components/TasksTab.tsx", "src/components/RightPanel.tsx"],
   },
   {
     id: "panel-outputs", title: "右侧面板 → 成果", after: "task", enter: [{ key: "alt+shift+mod+o" }], shows: "output-type",
@@ -300,6 +306,11 @@ export const FEATURES: readonly Feature[] = [
     id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"],
     use: "The picture is live and shows where Cairn acts. The switch at the foot, or pressing the picture, hands the mouse and keyboard to the user and back.",
     code: ["src/components/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
+  },
+  {
+    id: "mobile-live", title: "手机与模拟器实时画面", after: "panel-computers", enter: [{ press: "mobile-device-row-m-ios-sim" }], shows: "mobile-live-view", also: ["mobile-bezel-canvas", "mobile-live-switch", "mobile-live-takeover-overlay"],
+    use: "Ultra-thin 2D phone bezel viewport for iOS and Android devices with quiet Back/Home/Screenshot actions and Cairn's shared Cairn/你 takeover switch below the frame.",
+    code: ["src/components/MobileLiveView.tsx", "src/lib/mobile-bezel.ts", "src/lib/mobile-device.ts", "src/ui/takeover-seat.tsx"],
   },
   {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",
@@ -360,21 +371,21 @@ export const FEATURES: readonly Feature[] = [
   settings("models", "模型与账号", "models-split-card", "Default model, accounts by vendor with their limits, model services, favourites.", ["src/components/ModelsSection.tsx", "src/components/AccountParts.tsx"]),
   {
     id: "add-provider", title: "添加模型来源", after: "settings-models", window: "settings", enter: [{ press: "provider-add" }], shows: "provider-sheet",
-    use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx"],
+    use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx", "src/components/ProviderSubscriptionTab.tsx"],
   },
   {
     id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [{ switchOn: "auto-switch-toggle" }], shows: "auto-switch-confirm-sheet",
     use: "Asks once before it is on. A task then moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
   },
   {
-    id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-antigravity" }, { press: "account-add" }, { choose: "Cairn 服务器" }], shows: "account-login-sheet",
+    id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-codex" }, { press: "account-add" }, { choose: "网页登录" }], shows: "account-login-sheet",
     use: "Opens the vendor's page and waits; a code from that page goes into `account-login-code`.", code: ["src/components/AccountLoginSheet.tsx"],
   },
   {
     id: "rename-account", title: "重命名账号", after: "settings-models", window: "settings", enter: [{ press: "source-claude" }, { press: "account-menu-acc-claude-2 >> nth=0" }, { choose: "重命名…" }], shows: "account-rename-sheet",
     use: "The name shown for this account everywhere.", code: ["src/components/RenameAccountSheet.tsx", "src/components/ModelsSection.tsx"],
   },
-  settings("machines", "电脑", "settings-machines-section", "Computers that run tasks, their state and agent tools. Pressing one opens its page.", ["src/components/MachinesSection.tsx"]),
+  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/components/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "machine-page", title: "电脑页", after: "settings-machines", window: "settings", enter: [{ press: "inspect-m1" }], shows: "machine-detail-m1",
     use: "Hardware, agent tools and updates, accounts; remove the computer from its menu.", code: ["src/components/MachinesSection.tsx"],
@@ -386,6 +397,10 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "add-machine", title: "添加电脑", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
     use: "Desktop app, command line or a computer found on Tailscale.", code: ["src/components/MachinesSection.tsx"],
+  },
+  {
+    id: "local-mcp", title: "接入本机设备 MCP", after: "settings-machines", window: "settings", enter: [{ press: "local-mcp-setup-mobile-mcp" }], shows: "local-mcp-sheet",
+    use: "Pre-filled stdio command and args for Mobile MCP or iPhone Use, submitting a team stdio MCP connector.", code: ["src/components/MachinesSection.tsx", "src/lib/local-capabilities.ts"],
   },
   settings("web-search", "联网搜索", "web-search-section", "Which search engine tasks use, and the engines with their keys.", ["src/components/WebSearchSection.tsx"]),
   {
@@ -458,4 +473,14 @@ export function pathTo(id: string): readonly Feature[] {
   const feature = FEATURES.find((f) => f.id === id);
   if (!feature) throw new Error(`no feature called ${id}`);
   return feature.after ? [...pathTo(feature.after), feature] : [feature];
+}
+
+const SEEN_EVERYWHERE = ["coordinator", "settings-general"];
+
+export function pagesOf(files: readonly string[]): string[] {
+  const own = files.filter((file) => /^apps\/nsh\/(src\/|native\/|App\.tsx$)/.test(file)).map((file) => file.slice("apps/nsh/".length));
+  if (own.length === 0) return [];
+  const mapped = new Set(FEATURES.flatMap((feature) => feature.code));
+  const touched = FEATURES.filter((feature) => feature.code.some((file) => own.includes(file))).map((feature) => feature.id);
+  return [...new Set([...(own.some((file) => !mapped.has(file)) ? SEEN_EVERYWHERE : []), ...touched])];
 }

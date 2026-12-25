@@ -11,6 +11,8 @@ const KEY_ICONS: Record<string, string | undefined> = {
 };
 const KEY_NAMES: Record<string, string | undefined> = isMac ? {} : { "⌘": "Ctrl", "⇧": "Shift", "⌥": "Alt", "⌃": "Ctrl" };
 
+export const shortcutText = (keys: string) => keys.replace(/[⌘⇧⌥⌃]/g, (key) => (KEY_NAMES[key] ? `${KEY_NAMES[key]}+` : key));
+
 type KeyTone = "muted" | "primary-fg";
 
 function KeyGlyph(props: { label: string; tone?: KeyTone }) {

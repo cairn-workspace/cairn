@@ -6,10 +6,10 @@ import {
   Easing,
   effect,
   signal,
-  Text,
   untracked,
   View,
 } from "nsh";
+import type { CairnMessage } from "../api/types";
 import { type FindBlock } from "../lib/conversation-find";
 import {
   accountSwitchedHeadline,
@@ -29,11 +29,13 @@ import { browserSetupStop } from "../lib/own-browser-setup";
 import { readableReply } from "../lib/reply-ui/readable";
 import { secretCardOf } from "../lib/secret-card";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { takeoverCardOf } from "../lib/takeover-card";
 import { startSuggestions } from "../lib/start-suggestions";
 import { placeThreadReports, threadReportOf } from "../lib/thread-reports";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
-import { isStoredCall, placeCoordinatorWork, type TraceItem, visibleReply, type WorkStep } from "../lib/work-trace";
+import { placeCoordinatorWork } from "../lib/coordinator-work";
+import { isStoredCall, type TraceItem, visibleReply, type WorkStep } from "../lib/work-trace";
 import {
   activeRun,
   activeTodos,
@@ -62,6 +64,7 @@ import {
   MAIN_COMPOSER,
   messages,
   messagesError,
+  messagesKept,
   messagesLoading,
   modelSwitchMarks,
   openingConversation,
@@ -77,12 +80,13 @@ import {
   stopActiveRun,
   submitMessage,
   viewKeyOf,
+  withdrawQueued,
 } from "../store/app-store";
 import { EarlierButton } from "../ui/earlier-button";
 import { createFollow } from "../ui/follow-latest";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
-import { ContextRing } from "../ui/primitives";
+import { ContextRing } from "../ui/context-ring";
 import { Arriving } from "../ui/reveal";
 import { NoticeCard } from "../ui/notice-card";
 import { ReplyChips } from "../ui/reply-chips";
@@ -112,6 +116,9 @@ import { StartPage, startLift } from "./StartPage";
 import { TaskGroup, ThreadReports } from "./TaskGroup";
 import { traceText } from "./WorkTrace";
 
+const isCard = (m: CairnMessage) =>
+  Boolean(questionCardOf(m.content) || secretCardOf(m.content) || takeoverCardOf(m.content, m.id));
+
 let readLines: (() => ThreadLine[]) | undefined;
 
 function copyText(text: string, done: string) {
@@ -136,7 +143,8 @@ function ConversationModel(props: { desk: ComposerDesk }) {
         onOpenChange={(open) => props.desk.pickingModel.set(open)}
         selectedProvider={selectedModelChoice()?.provider}
         selectedModelId={selectedModelChoice()?.modelId}
-        selectedLabel={selectedModelLabel()}
+        selectedLabel={selectedModelLabel() || (selectedModelChoice() ? "" : "选择模型")}
+        unset={!selectedModelChoice()}
         selectedEffort={selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null}
         thinkingLevels={currentModelMeta()?.thinkingLevels}
         zoom={appZoom()}
@@ -207,7 +215,7 @@ export function ConversationPane() {
   const leadsOn = (id: string) => {
     const shown = shownRows();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
-    if (next && (secretCardOf(next.content) || questionCardOf(next.content))) return true;
+    if (next && isCard(next)) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };
   const runningTaskSessions = computed(
@@ -251,7 +259,7 @@ export function ConversationPane() {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
-      return questionCardOf(m.content) || secretCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+      return isCard(m) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
 
@@ -262,7 +270,7 @@ export function ConversationPane() {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
-          return questionCardOf(m.content) || secretCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
+          return isCard(m) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
   effect(() => {
@@ -277,7 +285,7 @@ export function ConversationPane() {
   });
   const secret = createWaitingSecret(follow);
   const starting = () =>
-    !openingConversation() && !messagesLoading() && !messagesError() && allMessages().length === 0 && connectionState() === "connected";
+    !openingConversation() && !messagesLoading() && (!messagesError() || messagesKept()) && allMessages().length === 0 && (connectionState() === "connected" || bootstrapData() !== null);
   const dockLift = () => (starting() ? startLift(follow.paneHeight(), follow.dockHeight()) : 0);
 
   const desk = createComposerDesk({
@@ -462,6 +470,7 @@ export function ConversationPane() {
             id: message.id,
             text,
             sendNow: () => sendNow(message.id),
+            withdraw: () => withdrawQueued(message.id),
           };
         })}
       />

@@ -358,6 +358,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'body {scopeKey, fileName, versionLabel, n, anchor, body, token, route}; token is one image attachment',
   },
   {
+    method: 'PATCH',
+    path: '/api/teams/{id}/artifact-notes/{noteId}',
+    note: 'update body or anchor on unsent draft notes only',
+  },
+  {
     method: 'DELETE',
     path: '/api/teams/{id}/artifact-notes/{noteId}',
     note: 'unsent notes only',

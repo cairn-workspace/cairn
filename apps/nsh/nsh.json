@@ -14,7 +14,8 @@
       "lead": 15,
       "title": 17,
       "big": 22,
-      "hero": 28
+      "hero": 28,
+      "display": 38
     },
     "radius": {
       "mark": 5,
@@ -32,7 +33,8 @@
   },
   "icon": {
     "macos": "assets/icon.png",
-    "windows": "assets/icon.png"
+    "windows": "assets/icon.png",
+    "android": "assets/icon.png"
   },
   "window": {
     "restoreBounds": true
@@ -45,6 +47,9 @@
   ],
   "updater": {
     "url": "https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json",
+    "channels": {
+      "mirror": "https://dl.cairne.org/nsh-preview/latest.json"
+    },
     "publicKey": "GJtbMj3uFz3J9j/QX6oLoysYMmTMWGqeAVNJDzAR+zU="
   },
   "capabilities": {

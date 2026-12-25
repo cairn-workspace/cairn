@@ -5,6 +5,7 @@ import {
   QUICK_REPLY_MAX_CHARS,
   REPLIES_TAIL_CLOSE,
   REPLIES_TAIL_OPEN,
+  REPLY_UI_VS_HTML_PROMPT,
   redactSecrets,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
@@ -436,6 +437,7 @@ export function defaultAppendSystemPromptLoader(
     if (machinesSection !== '') {
       sections.push(machinesSection);
     }
+    sections.push(REPLY_UI_VS_HTML_PROMPT);
     sections.push(SUGGESTED_REPLIES_PROMPT);
     const prompt = sections.join('\n\n');
     promptCache.set(cacheKey, { fingerprint, prompt });

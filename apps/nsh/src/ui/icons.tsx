@@ -1,5 +1,8 @@
 import type { CairnMachine } from "../api/types";
 import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
+import deviceAndroidIcon from "../../assets/device-android.svg";
+import deviceIpadIcon from "../../assets/device-ipad.svg";
+import deviceIphoneIcon from "../../assets/device-iphone.svg";
 import doubaoMark from "../../assets/doubao.png";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
 import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbols } from "../lib/system-icons";
@@ -447,9 +450,13 @@ const SYSTEM_DEVICE_KINDS: ReadonlySet<DeviceKind> = new Set([
   "macbook-pro",
   "imac",
   "mac",
-  "iphone",
-  "ipad",
 ]);
+
+const MOBILE_HARDWARE_ICONS: Partial<Record<DeviceKind, ImageAsset>> = {
+  iphone: deviceIphoneIcon,
+  ipad: deviceIpadIcon,
+  android: deviceAndroidIcon,
+};
 
 export function DeviceMark(props: {
   name: string;
@@ -459,11 +466,17 @@ export function DeviceMark(props: {
   dimmed?: boolean;
 }) {
   const kind = () => deviceKind(props.name, props.osPlatform, props.osDistribution);
+  const hardwareIcon = (): ImageAsset | null => {
+    const found = kind();
+    return found ? (MOBILE_HARDWARE_ICONS[found] ?? null) : null;
+  };
   const drawnBySystem = (): SystemIconName | null => {
+    if (hardwareIcon()) return null;
     const found = kind();
     return found && SYSTEM_DEVICE_KINDS.has(found) ? (found as SystemIconName) : null;
   };
   const brand = () => {
+    if (hardwareIcon()) return null;
     const found = kind();
     if (found === "windows") return BRAND_MARK_URIS.microsoft;
     if (!found) return null;
@@ -476,6 +489,7 @@ export function DeviceMark(props: {
       class={`shrink-0 items-center justify-center ${props.dimmed ? "opacity-50" : ""}`}
       style={{ width: props.size, height: props.size }}
     >
+      <If when={hardwareIcon()}>{(src) => <Mark src={src()} style={{ width: props.size, height: props.size }} />}</If>
       <If when={drawnBySystem()}>{(name) => <SystemIcon name={name()} size={props.size} fallback={glyph()} />}</If>
       <If when={brand()}>
         {(mark) => (

@@ -1,13 +1,22 @@
+import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
 import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
+import {
+  accountVendorOf,
+  configuredProviderKeySet,
+  isUnconnectedVendorSource,
+} from "../../lib/accounts";
 import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
-import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
-import { batch, computed, signal, Storage } from "nsh";
-import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup, CairnTodo } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
+import { sortByProviderOrder } from "../../lib/provider-order";
+import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setThreadModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { batch, computed, signal } from "nsh";
+import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentConversationId, sameView, withHost, sessionBridge, errorText, serverAccounts } from "./state";
+import { loadRecentModels, type RecentModel, recentModels, rememberRecentModel } from "./recent-models";
+export { loadRecentModels, type RecentModel, recentModels };
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -47,7 +56,13 @@ export async function testModelConnection(input: {
 }
 
 export async function reorderProviders(nextOrder: readonly string[]) {
-  const prev = providerOrderOverride() ?? bootstrapData()?.providerOrder ?? bootstrapData()?.providers?.providerOrder ?? null;
+  if (nextOrder.length <= 1) return;
+  const prev =
+    providerOrderOverride() ??
+    bootstrapData()?.providerOrder ??
+    bootstrapData()?.providers?.providerOrder ??
+    bootstrapData()?.providers?.order ??
+    null;
   providerOrderOverride.set([...nextOrder]);
   const ok = await withHost("服务商排序未保存", async (host, teamId) => {
     await saveProviderOrder(host, teamId, nextOrder);
@@ -56,7 +71,9 @@ export async function reorderProviders(nextOrder: readonly string[]) {
         ? {
             ...boot,
             providerOrder: [...nextOrder],
-            providers: boot.providers ? { ...boot.providers, providerOrder: [...nextOrder] } : boot.providers,
+            providers: boot.providers
+              ? { ...boot.providers, providerOrder: [...nextOrder], order: [...nextOrder] }
+              : boot.providers,
           }
         : boot,
     );
@@ -324,42 +341,55 @@ export function modelCatalog(): ProviderModelGroup[] {
     }
   }
 
-  if (groups.length === 0) {
-    ensureGroup("auto", "自动路由", "sparkles", true);
-    pushModel("auto", {
-      id: "auto:default",
-      modelId: "auto",
-      provider: "auto",
-      label: "自动路由",
-      runnable: true,
-    });
-  }
-
   const savedOrder =
     providerOrderOverride() ??
     boot?.providerOrder ??
     boot?.providers?.providerOrder ??
+    boot?.providers?.order ??
     [];
   if (savedOrder.length > 0) {
-    const rank = new Map(savedOrder.map((k, idx) => [k, idx]));
-    groups.sort((a, b) => {
-      if (a.key === "favorites") return -1;
-      if (b.key === "favorites") return 1;
-      const ra = rank.get(a.key) ?? Number.MAX_SAFE_INTEGER;
-      const rb = rank.get(b.key) ?? Number.MAX_SAFE_INTEGER;
-      return ra - rb;
-    });
+    const favorites = groups.filter((g) => g.key === "favorites");
+    const rest = groups.filter((g) => g.key !== "favorites");
+    const configuredProviders = boot?.providers?.providers ?? [];
+    return [
+      ...favorites,
+      ...sortByProviderOrder(
+        rest,
+        (g) => {
+          const soldBy = PROVIDER_SOLD_BY[g.key] ?? g.key;
+          return {
+            key: g.key,
+            vendor: accountVendorOf(soldBy),
+            offers: soldBy === g.key ? undefined : [{ key: soldBy }],
+          };
+        },
+        savedOrder,
+        configuredProviders,
+      ),
+    ];
   }
 
   return groups;
 }
 
-function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | null | undefined): ModelChoiceView | null {
+function hostsForBootstrap(data: CairnBootstrap | null | undefined) {
+  const accounts = serverAccounts();
+  const machines = data?.machines ?? [];
+  if (!accounts) return machines;
+  return [
+    ...machines,
+    { id: "server", name: "Cairn 服务器", kind: "server" as const, online: true, capabilities: { accounts } },
+  ];
+}
+
+export function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | null | undefined): ModelChoiceView | null {
   const ref = thread?.choice ?? thread?.next ?? null;
   const top = data.topModels?.models?.[0];
   const provider = ref?.provider ?? top?.provider ?? "";
   const modelId = ref?.modelId ?? top?.modelId ?? top?.id ?? "";
-  if (!provider || !modelId) return null;
+  if (!provider || !modelId || provider === "auto" || modelId === "auto") return null;
+  const configuredKeys = configuredProviderKeySet(data.providers?.providers);
+  if (isUnconnectedVendorSource(provider, configuredKeys, hostsForBootstrap(data))) return null;
   const known = modelCatalog()
     .flatMap((g) => g.models)
     .find((m) => m.provider === provider && m.modelId === modelId);
@@ -387,6 +417,25 @@ function showModelChoice(choice: ModelChoiceView | null) {
     selectedModelLabel.set(choice?.label ?? "");
     selectedThinkingLevel.set(choice?.thinkingLevel ?? null);
   });
+}
+
+export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: ActiveView) {
+  if (!data) {
+    showModelChoice(null);
+    return;
+  }
+  if (v.kind === "coordinator") {
+    showModelChoice(modelChoiceOf(data, data.coordinatorChief?.chief?.conversationModel));
+    return;
+  }
+  const key = viewKeyOf(v);
+  const known = viewFacts()[key]?.model;
+  if (known) {
+    showModelChoice(known);
+    return;
+  }
+  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
+  showModelChoice(fallback ? modelChoiceOf(data, { next: fallback }) : null);
 }
 
 export async function loadConversationModel(host: HostConfig, v: ActiveView) {
@@ -425,46 +474,13 @@ export function modelMetaOf(sel: ModelChoiceView | null): ModelCatalogItem | nul
   return null;
 }
 
-export interface RecentModel {
-  provider: string;
-  modelId: string;
-  label: string;
-}
-
-const RECENT_MODELS_KEY = "cairn.recent-models";
-
-const RECENT_MODELS_MAX = 3;
-
-export const recentModels = signal<RecentModel[]>([]);
-
-export async function loadRecentModels() {
-  try {
-    const parsed: unknown = JSON.parse((await Storage.getItem(RECENT_MODELS_KEY)) ?? "[]");
-    if (Array.isArray(parsed)) {
-      recentModels.set(
-        parsed.filter(
-          (m): m is RecentModel =>
-            typeof m?.provider === "string" && typeof m?.modelId === "string" && typeof m?.label === "string",
-        ),
-      );
-    }
-  } catch {
-    recentModels.set([]);
-  }
-}
-
-function rememberRecentModel(model: RecentModel) {
-  const next = [
-    model,
-    ...recentModels().filter((m) => !(m.provider === model.provider && m.modelId === model.modelId)),
-  ].slice(0, RECENT_MODELS_MAX);
-  recentModels.set(next);
-  void Storage.setItem(RECENT_MODELS_KEY, JSON.stringify(next)).catch(() => {});
-}
-
 export function pickableModelGroups(): ProviderModelGroup[] {
+  const boot = bootstrapData();
+  const configuredKeys = configuredProviderKeySet(boot?.providers?.providers);
+  const hosts = hostsForBootstrap(boot);
   return modelCatalog()
-    .filter((g) => g.key !== "favorites" && g.runnable === true)
+    .filter((g) => g.key !== "favorites" && g.key !== "auto" && g.runnable === true)
+    .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
     .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
     .filter((g) => g.models.length > 0);
 }
@@ -556,42 +572,4 @@ export async function chooseThinkingLevel(level: string | null) {
   selectedThinkingLevel.set(level);
   if (!sel) return;
   await chooseConversationModel(sel.provider, sel.modelId, sel.label, level);
-}
-
-const taskModels = signal<Record<string, ModelChoiceView | null>>({});
-
-export function taskModelOf(todo: CairnTodo): ModelChoiceView | null {
-  const known = todo.oarSessionId ? taskModels()[todo.oarSessionId] : null;
-  if (known) return known;
-  const { provider, modelId } = todo.execution ?? {};
-  if (!modelId) return null;
-  return { provider: provider ?? "", modelId, label: catalogLabel(provider ?? "", modelId) };
-}
-
-export async function loadTaskModel(sessionId: string) {
-  const host = hostConfig();
-  const data = bootstrapData();
-  if (!host || !data) return;
-  const before = taskModels()[sessionId];
-  try {
-    const status = await fetchOarModel(host, sessionId);
-    if (taskModels()[sessionId] !== before) return;
-    if (status.choice ?? status.next) taskModels.update((all) => ({ ...all, [sessionId]: modelChoiceOf(data, status) }));
-  } catch {
-  }
-}
-
-export async function chooseTaskModel(sessionId: string, choice: ModelChoiceView) {
-  const host = hostConfig();
-  if (!host) return;
-  const before = taskModels()[sessionId] ?? null;
-  const { provider, modelId, label, thinkingLevel } = choice;
-  if (before?.provider !== provider || before.modelId !== modelId) rememberRecentModel({ provider, modelId, label });
-  taskModels.update((all) => ({ ...all, [sessionId]: choice }));
-  try {
-    await setOarModel(host, sessionId, { provider, modelId, thinkingLevel: thinkingLevel ?? null });
-  } catch (err) {
-    if (taskModels()[sessionId] === choice) taskModels.update((all) => ({ ...all, [sessionId]: before }));
-    showToast(`模型切换失败：${errorText(err)}`);
-  }
 }

@@ -32,11 +32,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           cache: pnpm
@@ -53,11 +53,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           cache: pnpm
@@ -74,11 +74,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           cache: pnpm
@@ -97,17 +97,17 @@ jobs:
 
       - name: Run Windows CodeBuddy runner tests
         shell: pwsh
-        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts test/windows-desktop-capture.test.ts
 
   windows-account-login:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           cache: pnpm
@@ -121,14 +121,13 @@ jobs:
         run: |
           npm install -g @bytedance/doubao-cli
           doubao --version
-          $doubaoCmd = (Get-Command doubao.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-          if (-not $doubaoCmd) { $doubaoCmd = (Get-Command doubao).Source }
-          Add-Content -Path $env:GITHUB_ENV -Value "OAR_DOUBAO_BIN=$doubaoCmd"
 
-      - name: Run Windows account sign-in tests
+      - name: Run Windows account sign-in tests without OAR_DOUBAO_BIN override
         shell: pwsh
         env:
           CAIRN_WINDOWS_DOUBAO_CLI: '1'
         run: |
+          Remove-Item Env:OAR_DOUBAO_BIN -ErrorAction SilentlyContinue
           $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @cairn/oar-runtime exec vitest run test/doubao-managed-runtime.test.ts
           pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts

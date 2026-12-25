@@ -1,9 +1,11 @@
-import { cleanup, type InputRef, type JSX, keymap, reduceMotion, signal, Text, View } from "nsh";
+import { cleanup, type InputRef, type JSX, keymap, openUrl, reduceMotion, signal, Text, View } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
+import { showToast } from "../lib/toast";
 import { Button, Input, Switch } from "nsh/base";
-import { Icon } from "./icons";
+import { BrandMark, Icon } from "./icons";
 import { Spinner } from "./loading";
 import { KeyCaps } from "./key-cap";
+import { NativeTooltip } from "./native-tooltip";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
@@ -387,6 +389,34 @@ export function CardGrid(props: { children?: JSX.Element }) {
 export function gridCellClass(index: number, count: number): string {
   const lastRow = index >= count - (count % 2 === 0 ? 2 : 1);
   return `${index % 2 === 0 ? "border-r-[0.5px] pr-3" : "pl-3"} ${lastRow ? "" : "border-b-[0.5px]"} border-hairline`;
+}
+
+export function GithubLinkButton(props: {
+  url: string;
+  label: string;
+  testID: string;
+  tooltipTestID?: string;
+  onError?: () => void;
+}) {
+  const openExternal = () => {
+    void openUrl(props.url).catch(() => {
+      if (props.onError) props.onError();
+      else showToast("无法打开链接");
+    });
+  };
+  return (
+    <NativeTooltip text={props.label} placement="top" testID={props.tooltipTestID ?? `tooltip-${props.testID}`}>
+      <Button
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        onPress={openExternal}
+        class={`h-[30px] flex-row items-center gap-1 rounded-full px-2.5 ${CONTROL_FILL}`}
+      >
+        <BrandMark vendor="github" size={14} />
+        <Icon name="external-link" size={12} tone="muted" />
+      </Button>
+    </NativeTooltip>
+  );
 }
 
 export function SectionHeader(props: { title: string; detail?: string; action?: { label: string; testID?: string; onPress: () => void } }) {

@@ -2442,3 +2442,368 @@ test('health names runners that cannot self-update and releases that rolled back
   });
   assert.equal(selfUpdateCheck(idle)?.ok, true);
 });
+
+test('health --target prod retries briefly when only deploy-record-match lags during an in-flight deploy', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const switching = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = switching.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => switching.requestJson(...args),
+    readDeployArtifacts: () => {
+      polls += 1;
+      return {
+        ...baseArtifacts,
+        deployJson: { sha: polls < 3 ? OLD : NEW },
+      };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 0, result.report.errors.join('\n'));
+  assert.equal(polls, 3);
+  assert.ok(clock > 0 && clock < 30_000, `expected brief settle wait, got ${clock}ms`);
+});
+
+test('health --target prod fails with deploy-record-match after the settle window when deploy.json never catches up', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const stuck = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = stuck.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => stuck.requestJson(...args),
+    readDeployArtifacts: () => {
+      polls += 1;
+      if (polls > 25) throw new Error(`still polling after ${polls} checks`);
+      return { ...baseArtifacts, deployJson: { sha: OLD } };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.report.errors.join('\n'), /deploy\.json sha .* does not match DEPLOYED_SHA/);
+  assert.ok(clock >= 30_000, `expected full 30s settle window before failing, got ${clock}ms`);
+});
+
+test('health --target prod does not wait when another check fails alongside deploy-record-match', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const broken = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const baseArtifacts = broken.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: async (method, path, ...rest) => {
+      if (path === '/api/server/version') return { status: 200, data: { commit: OLD.slice(0, 7) } };
+      return broken.requestJson(method, path, ...rest);
+    },
+    readDeployArtifacts: () => {
+      polls += 1;
+      return { ...baseArtifacts, deployJson: { sha: OLD } };
+    },
+    isAncestor: () => true,
+    tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(['health', '--target', 'prod'], {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  });
+  assert.equal(result.exitCode, 1);
+  assert.equal(polls, 1);
+  assert.equal(clock, 0);
+});
+
+test('health --target prod measures the production host disk over SSH instead of the local machine', async () => {
+  const SHA = 'abcdef1234567890';
+  const sshCommands = [];
+  const spawnFn = (cmd, args, options) => {
+    sshCommands.push({ cmd, args });
+    const rawRemoteCmd = args.at(-1) ?? '';
+    const b64Match = /b64decode\('([^']+)'\)/.exec(rawRemoteCmd);
+    const remoteCmd = b64Match ? Buffer.from(b64Match[1], 'base64').toString('utf8') : rawRemoteCmd;
+    if (remoteCmd.includes('statvfs')) {
+      const blockSize = 4096;
+      const bavail = Math.floor((74 * 1024 * 1024 * 1024) / blockSize);
+      const blocks = Math.floor((197 * 1024 * 1024 * 1024) / blockSize);
+      return {
+        status: 0,
+        stdout: JSON.stringify({ host: 'tw-dev', bsize: blockSize, bavail, blocks }),
+        stderr: '',
+      };
+    }
+    if (remoteCmd.includes('DEPLOYED_SHA')) {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ deployedShaFile: SHA, deployJson: { sha: SHA } }),
+        stderr: '',
+      };
+    }
+    if (options?.input) {
+      const req = JSON.parse(options.input);
+      if (req.path === '/api/user/me') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { displayName: 'Owner' } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/deploy') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { deployed: { sha: SHA } } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/version') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { commit: SHA.slice(0, 7) } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [{ id: 'team-1' }] }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/machines') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            status: 200,
+            data: [
+              {
+                id: 'm1',
+                name: 'tw-dev',
+                online: true,
+                hubConnected: true,
+                runnerVersion: '1.0.0',
+                protocolVersion: 9,
+                buildSha: SHA,
+              },
+            ],
+          }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/chief/diagnostics') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            status: 200,
+            data: {
+              runtimeOk: true,
+              tools: ['run_on_computer', 'create_todo', 'list_machines'],
+            },
+          }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/projects') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [] }),
+          stderr: '',
+        };
+      }
+    }
+    return { status: 0, stdout: JSON.stringify({ status: 200, data: {} }), stderr: '' };
+  };
+
+  const client = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: { AGENT_PASSAGE_SSH_HOST: 'tw-dev' },
+      host: 'local-mac',
+      spawnFn,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ version: '1.0.0', sha: SHA }),
+      }),
+    },
+  );
+  client.readDeployedProtocolFloor = () => 9;
+  client.readDesktopReleaseLag = async () => [];
+
+  const localLowDisk = () => ({
+    ok: false,
+    host: 'local-mac',
+    freeMb: 3891,
+    totalMb: 233472,
+    freeGb: 3.8,
+    totalGb: 228,
+    floorMb: 5120,
+  });
+
+  const report = await runHealth(client, { target: 'prod' }, { probeLocalDisk: localLowDisk });
+  const diskCheck = report.checks.find((c) => c.id === 'host-disk-free');
+  assert.ok(diskCheck, 'expected host-disk-free check');
+  assert.equal(diskCheck.ok, true);
+  assert.equal(report.hostDisk.host, 'tw-dev');
+  assert.equal(report.hostDisk.freeGb, 74);
+  assert.match(diskCheck.detail, /host=tw-dev/);
+  assert.match(diskCheck.detail, /free=74GB/);
+  assert.ok(
+    sshCommands.some((entry) => entry.cmd === 'ssh' && entry.args.includes('tw-dev')),
+    'expected SSH probe to target tw-dev',
+  );
+});
+
+test('health --target prod fails and names the production host when prod disk is below floor', async () => {
+  const SHA = 'abcdef1234567890';
+  const spawnFn = (_cmd, args, options) => {
+    const rawRemoteCmd = args.at(-1) ?? '';
+    const b64Match = /b64decode\('([^']+)'\)/.exec(rawRemoteCmd);
+    const remoteCmd = b64Match ? Buffer.from(b64Match[1], 'base64').toString('utf8') : rawRemoteCmd;
+    if (remoteCmd.includes('statvfs')) {
+      const blockSize = 4096;
+      const bavail = Math.floor((3891 * 1024 * 1024) / blockSize);
+      const blocks = Math.floor((197 * 1024 * 1024 * 1024) / blockSize);
+      return {
+        status: 0,
+        stdout: JSON.stringify({ host: 'tw-dev', bsize: blockSize, bavail, blocks }),
+        stderr: '',
+      };
+    }
+    if (remoteCmd.includes('DEPLOYED_SHA')) {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ deployedShaFile: SHA, deployJson: { sha: SHA } }),
+        stderr: '',
+      };
+    }
+    if (options?.input) {
+      const req = JSON.parse(options.input);
+      if (req.path === '/api/user/me') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { displayName: 'Owner' } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/deploy') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { deployed: { sha: SHA } } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/server/version') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: { commit: SHA.slice(0, 7) } }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [{ id: 'team-1' }] }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/machines') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [] }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/chief/diagnostics') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            status: 200,
+            data: {
+              runtimeOk: true,
+              tools: ['run_on_computer', 'create_todo', 'list_machines'],
+            },
+          }),
+          stderr: '',
+        };
+      }
+      if (req.path === '/api/teams/team-1/projects') {
+        return {
+          status: 0,
+          stdout: JSON.stringify({ status: 200, data: [] }),
+          stderr: '',
+        };
+      }
+    }
+    return { status: 0, stdout: JSON.stringify({ status: 200, data: {} }), stderr: '' };
+  };
+
+  const client = await createTargetClient(
+    { target: 'prod' },
+    {
+      env: { AGENT_PASSAGE_SSH_HOST: 'tw-dev' },
+      host: 'local-mac',
+      spawnFn,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ version: '1.0.0', sha: SHA }),
+      }),
+    },
+  );
+  client.readDeployedProtocolFloor = () => 9;
+  client.readDesktopReleaseLag = async () => [];
+
+  const localHighDisk = () => ({
+    ok: true,
+    host: 'local-mac',
+    freeMb: 122880,
+    totalMb: 233472,
+    freeGb: 120,
+    totalGb: 228,
+    floorMb: 5120,
+  });
+
+  const report = await runHealth(client, { target: 'prod' }, { probeLocalDisk: localHighDisk });
+  const diskCheck = report.checks.find((c) => c.id === 'host-disk-free');
+  assert.equal(report.ok, false);
+  assert.equal(diskCheck.ok, false);
+  assert.equal(report.hostDisk.host, 'tw-dev');
+  assert.equal(report.hostDisk.freeMb, 3891);
+  assert.match(diskCheck.detail, /host=tw-dev/);
+  assert.match(
+    report.errors.join('\n'),
+    /Host tw-dev free disk 3891 MB is below runner floor 5120 MB/,
+  );
+});

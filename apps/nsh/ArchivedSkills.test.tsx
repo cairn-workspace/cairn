@@ -1,4 +1,5 @@
 import { expect, type OpenOptions, test } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
 const SKILL = { id: "old-notes", name: "old-notes", description: "整理会议记录", archivedAt: 1 };
@@ -10,7 +11,7 @@ async function skillsPage(network: Network) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

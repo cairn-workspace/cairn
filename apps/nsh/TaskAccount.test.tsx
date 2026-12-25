@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { taskTabMenu } from "./test/task-tab-menu";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 function workerBootstrap(options: {
   online?: boolean;
@@ -61,7 +62,7 @@ async function openWorkerTask(
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },

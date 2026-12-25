@@ -1,3 +1,4 @@
+export { desktopWindowTitleBar } from "./window-title-bar";
 import { type GestureResponderEvent, type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { Icon } from "./icons";
@@ -102,7 +103,7 @@ export function MenuActionRow(props: { testID: string; icon: string; label: stri
       testID={props.testID}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-8 flex-row items-center gap-2 rounded-row px-2.5 ${FILL.press} ${props.class ?? ""}`}
+      class={`h-8 flex-row items-center gap-2 rounded-row first:rounded-t-card last:rounded-b-card px-2.5 ${FILL.press} ${props.class ?? ""}`}
     >
       <Icon name={props.icon} size={16} tone="muted" />
       <Text class="text-body text-foreground">{props.label}</Text>

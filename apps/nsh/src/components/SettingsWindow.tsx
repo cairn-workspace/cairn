@@ -1,20 +1,15 @@
-import {
-  type ScrollRef,
-  platform,
-  Scroll,
-  signal,
-  Text,
-  View,
-} from "nsh";
+import { type ScrollRef, platform, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { HostContent } from "../api/auth-and-machines";
 import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
+import { openCairnDocs } from "../lib/docs-links";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
+import { shortcutText } from "../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
-import { deviceName, formatRelativeAge } from "../lib/format";
+import { formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
   dedupeImChannels,
@@ -85,6 +80,7 @@ import {
   settingsOpen,
   settingsSection,
   shortcutsOpen,
+  traceLocale,
   signOutHost,
   stepZoom,
   answerImRequest,
@@ -126,9 +122,10 @@ import {
 import type { BadgeGlyph } from "../ui/badge-glyphs";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, HeaderSearch, RowMenuButton, SheetRow, ToggleSwitch, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../ui/settings-parts";
-import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
+import { CreateProjectSheet } from "./CreateProjectSheet";
 import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
@@ -162,7 +159,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: "AI 与执行",
     items: [
       { id: "models", label: "模型与账号", icon: "models" },
-      { id: "machines", label: "电脑", icon: "monitor" },
+      { id: "machines", label: "设备", icon: "monitor" },
       { id: "voice", label: "语音输入", icon: "microphone" },
       { id: "automations", label: "自动化", icon: "clock" },
       { id: "skills", label: "技能", icon: "layers" },
@@ -662,7 +659,7 @@ function GeneralSection() {
             </Each>
           </View>
         </SettingsRow>
-        <SettingsRow label="界面缩放" description="⌘+ / ⌘− / ⌘0">
+        <SettingsRow label="界面缩放" description={shortcutText("⌘+ / ⌘− / ⌘0")}>
           <View class="flex-row items-center gap-1.5">
             <MacButton label="−" onPress={() => stepZoom(-1)} />
             <Text class="w-12 text-center text-body text-foreground">{scalePercent()}</Text>
@@ -694,7 +691,10 @@ function GeneralSection() {
             <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
           </SettingsRow>
         </If>
-        <SettingsRow label="键盘快捷键" description="⌘/">
+        <SettingsRow label="使用文档" description="官网完整手册与故障排查">
+          <MacButton testID="open-docs-btn" label="打开…" onPress={() => void openCairnDocs(traceLocale())} />
+        </SettingsRow>
+        <SettingsRow label="键盘快捷键" description={shortcutText("⌘/")}>
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
@@ -872,7 +872,7 @@ function ImSection() {
           testID="im-load-error"
           message="读取失败"
           detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("im")}
+          onRetry={() => void loadSettingsSection("im", { force: true })}
         />
       </If>
 
@@ -1037,7 +1037,7 @@ function RemoteSection() {
           testID="remote-load-error"
           message="读取失败"
           detail={entry()?.error ?? ""}
-          onRetry={() => void loadSettingsSection("remote")}
+          onRetry={() => void loadSettingsSection("remote", { force: true })}
         />
       </If>
 
@@ -1171,7 +1171,7 @@ function SecretsSection() {
           <InlineError
             testID="secrets-load-error"
             message={`读取失败：${entry()?.error}`}
-            onRetry={() => void loadSettingsSection("secrets")}
+            onRetry={() => void loadSettingsSection("secrets", { force: true })}
           />
         </If>
         <If when={Boolean(entry()?.data) && rows().length === 0}>
@@ -1267,6 +1267,8 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, string>> = {
   secrets: "搜索密钥名称",
 };
 
+const createProjectInSettings = signal(false);
+
 function PageActions(props: { section: SettingsSectionId }) {
   const plainGitPage = () => props.section === "git" && !worktreesOpen();
   const hint = () => (plainGitPage() ? undefined : SEARCH_HINT[props.section]);
@@ -1281,6 +1283,9 @@ function PageActions(props: { section: SettingsSectionId }) {
             onChange={(v) => settingsQuery.set(v)}
           />
         )}
+      </If>
+      <If when={props.section === "projects"}>
+        <GlassCircleButton testID="projects-new" icon="plus" accessibilityLabel="新建项目" onPress={() => createProjectInSettings.set(true)} />
       </If>
       <If when={props.section === "apps"}>
         <AppsPageActions />
@@ -1315,23 +1320,21 @@ export function SettingsWindow() {
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
   const currentTitle = () => ALL_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? "设置";
   const sidebarSearch = signal("");
-  const userName = () => {
-    const u = bootstrapData()?.user;
-    return u?.displayName ?? u?.name ?? "Cairn";
-  };
   const filteredNavGroups = () => {
     const q = sidebarSearch().trim().toLowerCase();
     if (!q) return NAV_GROUPS;
     const keywords: Partial<Record<SettingsSectionId, string>> = {
-      general: "通用 外观 主题 配色 缩放 通知 快捷键 更新 引导 general theme shortcuts",
+      general: "通用 外观 主题 配色 缩放 通知 快捷键 文档 手册 更新 引导 general theme shortcuts docs help",
       projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
-      machines: "电脑 runner 执行任务 ubuntu arch linux 运行环境 更新 移除 machines",
+      machines: "设备 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
       voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",
-      apps: "应用 mcp 连接器 apps",
+      git: "git 分支 工作树 worktree pr 自动修复 branch",
+      apps: "应用 mcp 连接器 工具 connector composio github apps",
+      "web-search": "联网搜索 搜索 搜索引擎 search tavily exa web search",
       im: "聊天应用 微信 slack wechat im",
       remote: "远程访问 配对 设备 tailscale remote",
       secrets: "密钥 secret env secrets",
@@ -1395,8 +1398,8 @@ export function SettingsWindow() {
       title="Cairn 设置"
       defaultSize={{ width: 960, height: 720 }}
       minSize={{ width: 680, height: 460 }}
-      backdrop="sidebar"
-      titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
+      backdrop={platform.os === "macos" ? "sidebar" : "none"}
+      titleBar={desktopWindowTitleBar(platform.os)}
     >
       <TooltipZoom.Provider value={() => 1}>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
@@ -1418,26 +1421,6 @@ export function SettingsWindow() {
                 placeholder="搜索设置…"
                 onChange={(v) => sidebarSearch.set(v)}
               />
-              <Button
-                onPressDown={() => navigateTo("general")}
-                onPress={() => navigateTo("general")}
-                style={{ borderCurve: "continuous" }}
-                class="flex-row items-center gap-2.5 rounded-row px-2 py-1.5 hover:bg-fill"
-              >
-                <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={32} />
-                <View class="flex-1 min-w-0">
-                  <Text class="text-body font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                    {userName()}
-                  </Text>
-                  <If when={accountDetail()}>
-                    {(detail) => (
-                      <Text testID="settings-account-detail" class="text-mini text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {detail()}
-                      </Text>
-                    )}
-                  </If>
-                </View>
-              </Button>
 
               <Each of={filteredNavGroups()} key={(g) => g.title}>
                 {(group) => (
@@ -1544,6 +1527,7 @@ export function SettingsWindow() {
           </View>
         </View>
         <ConnectSheets />
+        <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
         <ToastBanner />

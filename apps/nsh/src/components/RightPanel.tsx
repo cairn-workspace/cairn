@@ -5,6 +5,8 @@ import { spawn, type ChildProcess } from "process";
 import { cleanup, effect, lifecycle, signal, Text, View } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { currentWindow, type MenuItem } from "nsh/desktop";
+import iphoneUseIcon from "../../assets/iphone-use.png";
+import mobileMcpIcon from "../../assets/mobile-mcp.svg";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
@@ -16,13 +18,20 @@ import {
   machineSurfaces,
   orderMachines,
 } from "../lib/machine-surfaces";
+import {
+  deviceEntryIconName,
+  findConnectedPreset,
+  isMobileOrSimulatorMachine,
+  localMcpPresetsForOs,
+  parseConnectedLocalMcps,
+} from "../lib/local-capabilities";
 import { deviceName } from "../lib/format";
-import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
+import { t } from "../i18n";
+import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../lib/mobile-device";
 import {
   RIGHT_TAB_LABELS,
   activeTodos,
   activeView,
-  activeTaskTodo,
   activateRightTab,
   activeRightTabId,
   activeRightTabObj,
@@ -41,33 +50,33 @@ import {
   loadArtifactsForActiveView,
   loadComputers,
   moveRightTab,
+  openMobileLiveTab,
   openNativeMenu,
   openTaskTabIds,
+  openSettings,
   rightExpanded,
   rightOpen,
   rightTabs,
-  selectView,
   selfMachineId,
-  runTodoAction,
+  settingsCache,
   setRightTab,
-  tasksBySection,
   toggleRightExpanded,
   toggleRightPanel,
 } from "../store/app-store";
 import { ComputerLive } from "./ComputerLive";
+import { MobileLiveView } from "./MobileLiveView";
 import { OutputCard } from "./MessageAttachments";
 import { PageView } from "./LiveBlocks";
 import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FoldChevron } from "../ui/fold-chevron";
-import { EngineMark, hasEngineMark, Icon, MachineMark } from "../ui/icons";
+import { EngineMark, hasEngineMark, Icon, MachineMark, Mark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
 import { KeyCaps } from "../ui/key-cap";
 import {
   PanelToggleButton,
-  BranchLineRow,
   GlassIconButton,
   GlassPillGroup,
   MacButton,
@@ -78,9 +87,10 @@ import {
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
 import { MenuPopover } from "../ui/menu-popover";
-import { openTask, openTaskMenu, taskMenuItems } from "../ui/task-menu";
+import { taskMenuItems } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { TasksTab } from "./TasksTab";
 
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
@@ -103,6 +113,8 @@ function tabIconName(kind: RightPanelTabKind): string {
     case "computers":
     case "computer-live":
       return "monitor";
+    case "mobile-live":
+      return "smartphone";
     case "terminal":
       return "terminal";
     case "memory":
@@ -186,65 +198,6 @@ function NewTabMenu() {
         />
       </View>
     </NativePopover>
-  );
-}
-
-function TasksTab() {
-  const foldedSections = signal<Record<string, boolean>>({ resolved: true });
-  const sections = () => tasksBySection();
-  const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
-
-  return (
-    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
-      <If when={!bootstrapData()}>
-        <SkeletonRows label="正在加载任务" />
-      </If>
-      <If when={bootstrapData() && sections().length === 0}>
-        <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
-      </If>
-      <Each of={sections()} key={(s) => s.id}>
-        {(sec) => {
-          const isFolded = () => Boolean(foldedSections()[sec().id]);
-          const shownItems = () => sec().items;
-          return (
-            <View class="gap-0.5">
-              <Button
-                testID={`tasks-section-${sec().id}`}
-                onPress={() =>
-                  foldedSections.update((prev) => ({ ...prev, [sec().id]: !prev[sec().id] }))
-                }
-                class={`h-8 self-start flex-row items-center gap-2 rounded-row px-2 ${FILL.idle}`}
-              >
-                <FoldChevron open={!isFolded()} />
-                <Text class="text-body text-muted-foreground">{sec().label}</Text>
-                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-fill-strong px-1.5">
-                  <Text class="text-mini text-muted-foreground">{sec().items.length}</Text>
-                </View>
-              </Button>
-              <If when={!isFolded()}>
-                <View class="gap-0 pl-2.5">
-                  <Each of={shownItems()} key={(t) => t.id}>
-                    {(t, idx) => (
-                      <BranchLineRow
-                        testID={`task-row-${t().id}`}
-                        isLast={idx() === shownItems().length - 1}
-                        active={activeTaskTodo()?.id === t().id}
-                        title={withLatinSpaces(t().title)}
-                        subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
-                        tone={taskTone(t())}
-                        runtime={t().execution?.runtime}
-                        onPress={() => openTask(t())}
-                        onContextMenu={(e) => openTaskMenu(t(), e)}
-                      />
-                    )}
-                  </Each>
-                </View>
-              </If>
-            </View>
-          );
-        }}
-      </Each>
-    </TopBarScroll>
   );
 }
 
@@ -334,7 +287,7 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
 }
 
 function ComputerLiveTab(props: { tab: RightPanelTab }) {
-  return <ComputerLive computerId={props.tab.computerId ?? ""} />;
+  return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} />;
 }
 
 function BrowserTab() {
@@ -364,8 +317,14 @@ function BrowserTab() {
 function ComputersTab() {
   const offlineExpanded = signal(false);
   const allMachines = () => orderMachines(bootstrapData()?.machines ?? []);
-  const onlineMachines = () => allMachines().filter((m) => Boolean(m.online));
-  const offlineMachines = () => allMachines().filter((m) => !m.online);
+  const desktopMachines = () => allMachines().filter((m) => !isMobileDevice(m) && !isMobileOrSimulatorMachine(m));
+  const mobileMachines = () => allMachines().filter((m) => isMobileDevice(m) || isMobileOrSimulatorMachine(m));
+  const onlineDesktopMachines = () => desktopMachines().filter((m) => Boolean(m.online));
+  const offlineDesktopMachines = () => desktopMachines().filter((m) => !m.online);
+  const connectedMobileMcps = () => {
+    const connectors = parseConnectedLocalMcps(settingsCache().apps?.data);
+    return localMcpPresetsForOs().filter((preset) => Boolean(findConnectedPreset(connectors, preset)));
+  };
   const loadingFirst = () => computersLoading() && computers().length === 0;
   type MachineItem = ReturnType<typeof allMachines>[number];
 
@@ -376,7 +335,18 @@ function ComputersTab() {
     desktop?: ReturnType<typeof machineSurfaces>[number],
   ): { os: string; state: string } => {
     const os = m.capabilities?.osPlatform?.toLowerCase() ?? "";
-    const osLabel = os === "darwin" ? "macOS" : os === "linux" ? "Linux" : os === "win32" ? "Windows" : "";
+    const osLabel =
+      os === "darwin"
+        ? "macOS"
+        : os === "linux"
+          ? "Linux"
+          : os === "win32"
+            ? "Windows"
+            : os === "ios"
+              ? "iOS"
+              : os === "android"
+                ? "Android"
+                : "";
     const state = !m.online
       ? "离线"
       : self
@@ -394,8 +364,9 @@ function ComputersTab() {
   const renderMachineRow = (m: MachineItem) => {
     const self = () => isSelfMachine(m, selfMachineId());
     const headless = () => isHeadlessDesktop(m);
+    const mobile = () => deviceEntryIconName(m) === "smartphone";
     const desktopSurface = () => {
-      if (loadingFirst() || self() || headless()) return undefined;
+      if (loadingFirst() || self() || headless() || mobile()) return undefined;
       return machineSurfaces(m, computers(), { selfMachineId: selfMachineId() }).find(
         (s) => s.id === "desktop",
       );
@@ -429,7 +400,7 @@ function ComputersTab() {
             </Text>
           </View>
         </View>
-        <If when={Boolean(m.online)}>
+        <If when={Boolean(m.online) && !mobile()}>
           <View class="flex-row items-center gap-1.5">
             <If when={Boolean(desktopSurface())}>
               <MacButton
@@ -460,23 +431,26 @@ function ComputersTab() {
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-card bg-fill py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-note text-muted-foreground">电脑状态没有加载出来</Text>
+          <Text class="flex-1 text-note text-muted-foreground">设备状态没有加载出来</Text>
           <MacButton label="重试" onPress={() => void loadComputers()} />
         </View>
       </If>
 
       <View testID="computers-machines-section" class="gap-1.5">
         <View class="flex-row items-center justify-between px-2 pb-0.5">
-          <Text class="text-note font-medium text-muted-foreground">电脑</Text>
-          <Text class="text-mini text-muted-foreground">{onlineMachines().length} 台在线</Text>
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="monitor" size={12} tone="muted" />
+            <Text class="text-note font-medium text-muted-foreground">电脑</Text>
+          </View>
+          <Text class="text-mini text-muted-foreground">{onlineDesktopMachines().length} 台在线</Text>
         </View>
-        <If when={allMachines().length === 0}>
-          <EmptyState title="还没有连接电脑" detail="在设置的「电脑」里添加一台。" />
+        <If when={desktopMachines().length === 0}>
+          <EmptyState title="还没有连接电脑" detail="在设置的「设备」里添加一台。" />
         </If>
-        <Each of={onlineMachines()} key={(m) => m.id}>
+        <Each of={onlineDesktopMachines()} key={(m) => m.id}>
           {(m) => renderMachineRow(m())}
         </Each>
-        <If when={offlineMachines().length > 0}>
+        <If when={offlineDesktopMachines().length > 0}>
           <View class="gap-1 pt-2">
             <Button
               testID="computers-offline-toggle"
@@ -485,13 +459,108 @@ function ComputersTab() {
               class={`h-8 flex-row items-center gap-1.5 rounded-row px-2 ${FILL.idle}`}
             >
               <FoldChevron open={offlineExpanded()} />
-              <Text class="text-note text-muted-foreground">离线 · {offlineMachines().length}</Text>
+              <Text class="text-note text-muted-foreground">离线 · {offlineDesktopMachines().length}</Text>
             </Button>
             <If when={offlineExpanded()}>
-              <Each of={offlineMachines()} key={(m) => m.id}>
+              <Each of={offlineDesktopMachines()} key={(m) => m.id}>
                 {(m) => renderMachineRow(m())}
               </Each>
             </If>
+          </View>
+        </If>
+      </View>
+
+      <View testID="computers-mobile-section" class="gap-1.5">
+        <View class="flex-row items-center justify-between px-2 pb-0.5">
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="smartphone" size={12} tone="muted" />
+            <Text class="text-note font-medium text-muted-foreground">手机与模拟器</Text>
+          </View>
+          <If when={mobileMachines().length + connectedMobileMcps().length > 0}>
+            <Text class="text-mini text-muted-foreground">
+              {mobileMachines().length + connectedMobileMcps().length} 项就绪
+            </Text>
+          </If>
+        </View>
+        <Each of={mobileMachines()} key={(m) => m.id}>
+          {(m) => {
+            const target = () => toMobileDeviceTarget(m());
+            return (
+              <Button
+                testID={`mobile-device-row-${m().id}`}
+                accessibilityLabel={target().name}
+                onPress={() => openMobileLiveTab(target())}
+                style={{ borderCurve: "continuous" }}
+                class={`flex-row items-center gap-2.5 rounded-card px-2.5 py-2 ${target().online ? FILL.idle : "opacity-60"}`}
+              >
+                <MachineMark machine={m()} size={22} />
+                <View class="min-w-0 flex-1 gap-0.5">
+                  <Text class="shrink text-body font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                    {target().name}
+                  </Text>
+                  <Text class="shrink text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {mobileDeviceMetaLine(target())}
+                  </Text>
+                </View>
+                <StatusDot tone={target().online ? "running" : "neutral"} size={6} />
+                <Icon name="chevron-right" size={12} tone="muted" />
+              </Button>
+            );
+          }}
+        </Each>
+        <Each of={connectedMobileMcps()} key={(p) => p.id}>
+          {(preset) => (
+            <View
+              testID={`computer-mobile-mcp-${preset().id}`}
+              style={{ borderCurve: "continuous" }}
+              class={`flex-row items-center gap-2.5 rounded-card px-2.5 py-2 ${FILL.idle}`}
+            >
+              <If
+                when={preset().id === "iphone-use"}
+                else={
+                  <View
+                    style={{ borderCurve: "continuous" }}
+                    class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-small border-[0.5px] border-hairline bg-white"
+                  >
+                    <Mark src={mobileMcpIcon} style={{ width: 14, height: 14 }} />
+                  </View>
+                }
+              >
+                <View
+                  style={{ borderCurve: "continuous" }}
+                  class="h-[22px] w-[22px] shrink-0 items-center justify-center overflow-hidden rounded-small"
+                >
+                  <Mark src={iphoneUseIcon} style={{ width: 22, height: 22 }} />
+                </View>
+              </If>
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="shrink text-body font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                  {preset().name}
+                </Text>
+                <Text class="shrink font-mono text-mini text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {[preset().command, ...preset().args].filter(Boolean).join(" ")}
+                </Text>
+              </View>
+              <MacButton label="管理" onPress={() => openSettings("machines")} />
+              <StatusDot tone="running" size={6} />
+            </View>
+          )}
+        </Each>
+        <If when={mobileMachines().length === 0 && connectedMobileMcps().length === 0}>
+          <View
+            style={{ borderCurve: "continuous" }}
+            class="flex-row items-center gap-2.5 rounded-card bg-fill px-2.5 py-2"
+          >
+            <View
+              style={{ borderCurve: "continuous" }}
+              class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-small bg-fill"
+            >
+              <Icon name="smartphone" size={15} tone="muted" />
+            </View>
+            <Text class="min-w-0 flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+              接入 Mobile MCP / iPhone Use
+            </Text>
+            <MacButton testID="computers-mobile-setup" label="去设置" onPress={() => openSettings("machines")} />
           </View>
         </If>
       </View>
@@ -898,6 +967,9 @@ export function RightPanel() {
         </If>
         <Each of={kindIs("computer-live") ? [activeTab()!] : []} key={(t) => t.id}>
           {(tab) => <ComputerLiveTab tab={tab()} />}
+        </Each>
+        <Each of={kindIs("mobile-live") && activeTab()?.mobileDevice ? [activeTab()!] : []} key={(t) => t.id}>
+          {(tab) => <MobileLiveView device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
         </Each>
         <Each of={terminals()} key={(t) => t.id}>
           {(tab) => (

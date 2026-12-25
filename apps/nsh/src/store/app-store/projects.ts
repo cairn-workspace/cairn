@@ -1,6 +1,9 @@
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
+import {
+  DEFAULT_SIDEBAR_GROUP,
+} from "../../../../../packages/shared/src/sidebar-groups";
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
@@ -43,10 +46,9 @@ export function tasksBySection(): {
   return defs.map((d) => ({ ...d, items: buckets.get(d.id) ?? [] })).filter((g) => g.items.length > 0);
 }
 
-export const DEFAULT_PROJECT_GROUP = "项目";
+export const DEFAULT_PROJECT_GROUP = DEFAULT_SIDEBAR_GROUP;
 
 export const projectOrder = signal<readonly string[]>([]);
-
 export async function loadProjectOrder() {
   try {
     const raw = await Storage.getItem(SIDEBAR_PROJECT_ORDER_KEY);
@@ -209,15 +211,15 @@ export function todosForProject(projectId: string): CairnTodo[] {
 export async function createNewProject(
   input: CreateProjectInput | string,
   icon?: string,
-): Promise<boolean> {
+): Promise<string | null> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   const req: CreateProjectInput = typeof input === "string" ? { name: input, icon } : input;
   const clean = req.name.trim();
-  if (!host || !teamId || !clean) return false;
+  if (!host || !teamId || !clean) return null;
   try {
     const created = await createProject(host, teamId, { ...req, name: clean });
-    if (created?.id && (req.icon || req.color || req.group || req.description)) {
+    if (req.icon || req.color || req.group || req.description) {
       await patchProject(host, created.id, {
         ...(req.icon ? { icon: req.icon } : {}),
         ...(req.color ? { color: req.color } : {}),
@@ -226,10 +228,10 @@ export async function createNewProject(
       }).catch((err) => showToast(`项目已创建，但图标没有保存：${errorText(err)}`));
     }
     await sessionBridge.refreshBootstrapQuiet();
-    return true;
+    return created.id;
   } catch (err) {
     showToast(`创建项目失败：${errorText(err)}`);
-    return false;
+    return null;
   }
 }
 

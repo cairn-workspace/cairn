@@ -39,9 +39,8 @@ import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MomentField, nextFullHour } from "../ui/moment-field";
 import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "../ui/fields";
-import { MacButton, PopUpButton, SegmentedControl, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
+import { PopUpButton, SegmentedControl, SettingsGroup, SettingsIconBadge } from "../ui/primitives";
 import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetHeading, SheetRow, ToggleSwitch } from "../ui/settings-parts";
-import { FILL } from "../ui/surface-tokens";
 import { phrase } from "../lib/phrase";
 
 interface Draft {

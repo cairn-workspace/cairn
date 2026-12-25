@@ -1,38 +1,42 @@
 # Getting started
 
-Cairn is one server you connect to from the desktop app, plus a daemon on every machine that runs builds. The server alone is enough to look around; a daemon is what lets agents work on your own machines.
+Cairn is one server you connect to from the native desktop app (`apps/nsh`), plus a daemon on every machine that runs builds. The desktop app bundles the server and a local Runner so a new machine reaches its first task in under five minutes.
 
-## Let your Agent install Cairn
+## Five-minute quickstart
+
+1. **Install Cairn Desktop** (Mac Apple silicon `.dmg` or Windows `.zip` below) and open it — the app starts and signs into your bundled server and Runner automatically.
+2. **Connect a model** in **Settings → Model → Providers** (ChatGPT subscription or provider API key).
+3. **Send your first task** to the Coordinator and watch it run in a right-hand task tab.
+
+For a headless Linux box or shared VPS, run the server in Docker below and point Cairn Desktop at it.
+
+## Let your Agent install Cairn (Recommended)
 
 Paste this into Claude Code, Codex, Cursor, or Antigravity:
 
 ```text
-Install Cairn for me on this computer:
-- On macOS: run https://cairne.org/install.sh (inspect the script first if you want), then open Cairn.app and confirm it launches.
-- On Windows (PowerShell): run https://cairne.org/install.ps1 (inspect the script first if you want), then launch Cairn.exe from the Start Menu and confirm it opens.
+Install Cairn on this computer:
+- macOS: run https://cairne.org/install.sh, then open Cairn.app.
+- Windows: run https://cairne.org/install.ps1, then launch Cairn.exe.
 ```
 
 ## Cairn for Mac
-
-Fastest terminal install (verifies SHA-256, clears quarantine with `xattr -cr`, and avoids the Gatekeeper popup):
 
 ```sh
 curl -fsSL https://cairne.org/install.sh | sh
 ```
 
-Or install via the Homebrew Tap (auto-syncs every 6h with `nsh-preview`):
+Or install via Homebrew:
 
 ```sh
 brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn
 ```
 
-Or download `Cairn-<version>-darwin-arm64.dmg` (or `-darwin-x64.dmg`) from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and drag Cairn to Applications. Because the app is not notarized yet, macOS Sequoia and later may block the first launch: run `xattr -cr /Applications/Cairn.app` in Terminal, or open **System Settings → Privacy & Security** and click **Open Anyway** next to Cairn (never disable Gatekeeper globally with `spctl --master-disable`).
+Or download `Cairn-<version>-darwin-arm64.dmg` (or `-darwin-x64.dmg`) from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and drag Cairn to Applications. Because the app is not notarized yet, macOS Sequoia and later may block the first launch: run `xattr -cr /Applications/Cairn.app` in Terminal, or open **System Settings → Privacy & Security** and click **Open Anyway**.
 
 The app runs the server and a Runner on this Mac, approves that Runner and signs you in as the owner. The Runner includes pi: connect your ChatGPT subscription inside Cairn or add a provider API key; neither the Codex CLI nor Claude Code is required for this route. Follow [Connect a model](https://cairne.org/docs/models/). Claude Code is optional; its subscription setup is below.
 
 ## Cairn for Windows
-
-Fastest PowerShell install (PowerShell 5.1+ / 7+; verifies SHA-256, extracts to `%LOCALAPPDATA%\Cairn`, and creates a Start Menu shortcut):
 
 ```powershell
 irm https://cairne.org/install.ps1 | iex
@@ -59,11 +63,11 @@ This starts the Cairn API on **http://127.0.0.1:8787**; connect to it from the C
 
 The server listens on loopback only and always requires an access token for non-browser clients. The first start generates one in `~/.cairn/token` (mode 0600); `cairn token` (from the installed Runner) prints it for this machine only.
 
-| Where the browser is | How it signs in |
+| Where the client is | How it signs in |
 |---|---|
-| The desktop app | Signed in already. |
-| The server computer, at `127.0.0.1` or `localhost` | Signed in already, unless `CAIRN_REQUIRE_TOKEN` is set. |
-| Any other phone or computer, including one on your Tailscale network | A one-time pairing code from **Settings → Remote access**, or the sign-in password. |
+| The desktop app (bundled server) | Signed in already. |
+| A desktop app on the server computer (`127.0.0.1` / `localhost`) | Signed in already, unless `CAIRN_REQUIRE_TOKEN` is set. |
+| Any remote desktop or mobile client (e.g. over Tailscale) | A one-time pairing code from **Settings → Remote access**, or the sign-in password. |
 
 Set the password under **Settings → Remote access → Sign-in password**. If you are locked out, run `cairn password` on the server host; it prints a new random one. To reach the server from another machine, put Tailscale Serve in front of loopback ([steps](./deploy/tailscale-mobile.md)). `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
 
@@ -89,7 +93,7 @@ cairn-runner start --server http://127.0.0.1:8787
 
 The script downloads the Runner archive (`cairn-runner-<version>-<os>-<arch>.tar.gz`, built for macOS arm64/x64 and Linux x64) from the latest GitHub release into `~/.cairn-runner` and puts a `cairn` command in `~/.local/bin`. The Runner then updates itself from the same releases; do not reinstall it to update. The `@xiechimon/cairn-cli` npm package is no longer recommended: it is stuck at 0.2.3 and cannot follow current builds.
 
-The first start prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in the browser where you use Cairn — or enter the 8-character code in **Settings → Runners → Add Runner** — and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. On a headless machine without a local browser, open that printed link or enter the 8-character code on another machine where you are signed in (or confirm its `enroll=` ID via `POST /api/machine/enroll/confirm` with your owner token as shown above). When the Runner is on another machine, use the address that reaches your server instead. The first `cairn-runner start` also keeps the Runner running after restarts and crashes: on Linux as a systemd user service ([details](#keep-the-daemon-running-on-linux)); on macOS as the LaunchAgent `~/Library/LaunchAgents/app.cairn.runner.plist` (`app.cairn.runner.<hash>` for another `CAIRN_HOME`), which starts when you log in, so turn on automatic login for a Mac that must come back unattended. `cairn-runner stop` stops it and removes the service until the next `cairn-runner start`; there are also `restart`, `logs -f` and `status`.
+The first start prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Enter the 8-character code in **Settings → Runners → Add Runner** in Cairn Desktop (or confirm its `enroll=` ID via `POST /api/machine/enroll/confirm` with your owner token as shown above) and the daemon connects by itself, keeping its credentials in `~/.cairn/machine.json`. When the Runner is on another machine, use the address that reaches your server instead. The first `cairn-runner start` also keeps the Runner running after restarts and crashes: on Linux as a systemd user service ([details](#keep-the-daemon-running-on-linux)); on macOS as the LaunchAgent `~/Library/LaunchAgents/app.cairn.runner.plist` (`app.cairn.runner.<hash>` for another `CAIRN_HOME`), which starts when you log in, so turn on automatic login for a Mac that must come back unattended. `cairn-runner stop` stops it and removes the service until the next `cairn-runner start`; there are also `restart`, `logs -f` and `status`.
 
 
 ## Public webpages and optional platform channels
@@ -144,7 +148,7 @@ docker run -d --name cairn -v cairn-data:/data \
   -p 127.0.0.1:8787:8787 cairn
 ```
 
-The image sets `CAIRN_REQUIRE_TOKEN=1`: without a non-empty `CAIRN_TOKEN` (or `<CAIRN_HOME>/token`) the container logs the reason and exits with code 1 instead of serving an open API on a public address. When `CAIRN_PASSWORD` is set (8–256 characters) on a fresh `/data` volume, the container hashes it into `/data/owner-password.json` (`0600`) on first start so you can sign in immediately in the browser; later restarts keep any password you changed in **Settings → Remote access** or by running `docker exec cairn cairn password` inside the container. Back up the whole `/data` volume (especially `secretbox.key`, attachments, repos, and Coordinator files), or enable continuous SQLite WAL replication to S3/R2/Tigris alongside `CAIRN_HOME` backups by setting `CAIRN_LITESTREAM_BUCKET`, optional `CAIRN_LITESTREAM_ENDPOINT` / `CAIRN_LITESTREAM_PATH` / `CAIRN_LITESTREAM_REGION`, and standard `LITESTREAM_ACCESS_KEY_ID` / `LITESTREAM_SECRET_ACCESS_KEY` credentials — on an empty `/data/server` volume the container restores `server.db` before Node starts, and on `SIGTERM` Cairn drains SSE/keep-alive sockets cleanly while Litestream flushes its final WAL sync. Because `secretbox.key` lives outside `server.db`, keep `secretbox.key` in persistent volume backups or whole-account exports too. Terminate TLS in front of the container (a reverse proxy, or the platform's HTTPS domain), since the bearer token travels in a header. For a ready-made VPS stack with Caddy automatic HTTPS and `restart: unless-stopped`, use [infra/compose/docker-compose.yml](../infra/compose/docker-compose.yml) and follow [Self-host Cairn on a VPS with Docker Compose](./deploy/self-hosted-vps.md).
+The image sets `CAIRN_REQUIRE_TOKEN=1`: without a non-empty `CAIRN_TOKEN` (or `<CAIRN_HOME>/token`) the container logs the reason and exits with code 1 instead of serving an open API on a public address. When `CAIRN_PASSWORD` is set (8–256 characters) on a fresh `/data` volume, the container hashes it into `/data/owner-password.json` (`0600`) on first start so you can sign in immediately from Cairn Desktop; later restarts keep any password you changed in **Settings → Remote access** or by running `docker exec cairn cairn password` inside the container. Back up the whole `/data` volume (especially `secretbox.key`, attachments, repos, and Coordinator files), or enable continuous SQLite WAL replication to S3/R2/Tigris alongside `CAIRN_HOME` backups by setting `CAIRN_LITESTREAM_BUCKET`, optional `CAIRN_LITESTREAM_ENDPOINT` / `CAIRN_LITESTREAM_PATH` / `CAIRN_LITESTREAM_REGION`, and standard `LITESTREAM_ACCESS_KEY_ID` / `LITESTREAM_SECRET_ACCESS_KEY` credentials — on an empty `/data/server` volume the container restores `server.db` before Node starts, and on `SIGTERM` Cairn drains SSE/keep-alive sockets cleanly while Litestream flushes its final WAL sync. Because `secretbox.key` lives outside `server.db`, keep `secretbox.key` in persistent volume backups or whole-account exports too. Terminate TLS in front of the container (a reverse proxy, or the platform's HTTPS domain), since the bearer token travels in a header. For a ready-made VPS stack with Caddy automatic HTTPS and `restart: unless-stopped`, use [infra/compose/docker-compose.yml](../infra/compose/docker-compose.yml) and follow [Self-host Cairn on a VPS with Docker Compose](./deploy/self-hosted-vps.md).
 
 ## Develop from source
 
@@ -155,7 +159,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm start        # starts the server
 ```
 
-The watch-mode dev stack, one process each: `pnpm dev:web`, `pnpm dev:server`, `pnpm dev:daemon` (`pnpm dev` runs all three together).
+The watch-mode dev stack, one process each: `pnpm dev:server`, `pnpm dev:daemon`, and `nsh dev` inside `apps/nsh`.
 
 ## Keep the daemon running on Linux
 

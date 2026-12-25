@@ -18,6 +18,7 @@ import {
   MANAGED_INSTALL_RUNTIME_IDS,
   type ManagedCliRuntime,
   type ManagedInstallRuntime,
+  modelSupportsFastMode,
   normalizeModelDisplayName,
   normalizeThinkingLevels,
   OAR_HARNESS_CATALOG,
@@ -36,8 +37,8 @@ import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
 const execFileAsync = promisify(execFile);
-const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
-const DEFAULT_WIN32_PROBE_TIMEOUT_MS = 20_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 25_000;
+const DEFAULT_WIN32_PROBE_TIMEOUT_MS = 25_000;
 const XATTR_TIMEOUT_MS = 5_000;
 const NO_QUARANTINE_FLAG = '--no-quarantine';
 
@@ -149,7 +150,16 @@ export function collectMacOsQuarantineTargets(
           expanded.add(caskRoot);
         }
       }
-    } catch {}
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : undefined;
+      if (code !== 'ENOENT') {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[oar-runtime/managed-install] resolve realpath (${target}) failed: ${msg}`);
+      }
+    }
   }
   return Array.from(expanded);
 }
@@ -183,7 +193,12 @@ export async function stripMacOsQuarantine(
     try {
       await runXattr(target);
       cleared.push(target);
-    } catch {}
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[oar-runtime/managed-install] strip macOS quarantine (${target}) failed: ${msg}`,
+      );
+    }
   }
   return cleared;
 }
@@ -510,6 +525,10 @@ export async function probeManagedRuntime(
         if (!id) continue;
         const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
         const thinkingLevels = mapThinkingLevels(m.effortLevels);
+        const supportsFastMode = modelSupportsFastMode(id, {
+          runtime,
+          serviceTiers: m.serviceTiers,
+        });
         mapped.push({
           id,
           name,
@@ -517,6 +536,7 @@ export async function probeManagedRuntime(
           ...(thinkingLevels === undefined && m.effortUnavailableReason !== undefined
             ? { thinkingUnknown: true as const }
             : {}),
+          ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
         });
       }
       models = mapped;

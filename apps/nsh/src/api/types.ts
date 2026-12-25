@@ -2,8 +2,6 @@ import type { GitSettings as SharedGitSettings } from "../../../../packages/shar
 import type { ComputerRecord as SharedComputerRecord } from "../../../../packages/shared/src/protocol/computer";
 import type { PendingMachineEnrollment } from "../../../../packages/shared/src/protocol/machine-wire";
 import type { MachineWorktree } from "../../../../packages/shared/src/protocol/worktrees-wire";
-import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
-export type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type {
   ConversationUsage,
   ConversationUsageEntry,
@@ -36,7 +34,15 @@ import type {
 } from "../../../../packages/shared/src/records/stream";
 import type { PrPanelRow } from "../../../../packages/shared/src/records/thread-pr";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
+import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
+import type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
+export type { ChiefPendingMessage, MessageArrival };
+export interface OarQueuedInput {
+  clientMessageId: string;
+  text: string;
+  at: number;
+}
 export interface HostConfig {
   id: string;
   name: string;
@@ -324,6 +330,7 @@ export interface CairnBootstrap {
     presets?: unknown[];
     providers?: CairnProvider[];
     providerOrder?: string[] | null;
+    order?: string[] | null;
   } | null;
   providerOrder?: string[] | null;
   modelSources?: {
@@ -419,6 +426,8 @@ export type ComputerRecord = Pick<SharedComputerRecord, "id"> & {
   kind: string;
   scopeKey?: SharedComputerRecord["scopeKey"];
   state?: string;
+  controlHolder?: SharedComputerRecord["controlHolder"];
+  handoffReason?: SharedComputerRecord["handoffReason"];
   activity?: { title?: string | null; url?: string | null } | null;
   machine?: {
     id: string;
@@ -433,7 +442,23 @@ export type ActiveView =
 
 export type RightTabId = "tasks" | "outputs" | "browser" | "computers" | "terminal" | "memory";
 
-export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live" | "new-tab" | "task-thread";
+export type RightPanelTabKind =
+  | RightTabId
+  | "output-preview"
+  | "computer-live"
+  | "mobile-live"
+  | "new-tab"
+  | "task-thread";
+
+export interface RightPanelMobileDevice {
+  id: string;
+  name: string;
+  os: "ios" | "android";
+  osVersion?: string;
+  isSimulator: boolean;
+  online: boolean;
+  frameUri?: string | null;
+}
 
 export interface RightPanelTab {
   id: string;
@@ -441,6 +466,9 @@ export interface RightPanelTab {
   title: string;
   outputItem?: OutputPreviewItem;
   computerId?: string;
+  initialControl?: boolean;
+  mobileDevice?: RightPanelMobileDevice;
+  mobileInitialControl?: "human" | "agent";
   machineId?: string;
   todoId?: string;
   projectId?: string | null;
@@ -590,7 +618,7 @@ export interface CairnOarSession {
   machineId?: string | null;
   account?: CairnOarSessionAccount | null;
   runEpoch?: number;
-  queuedInputs?: { clientMessageId: string; text: string; at: number }[];
+  queuedInputs?: OarQueuedInput[];
 }
 
 export interface AccountLoginStatus {
@@ -604,26 +632,4 @@ export interface AccountLoginStatus {
 
 export type { PendingMachineEnrollment };
 
-export interface OarHandoffTarget {
-  machineId: string;
-  name: string;
-}
-
-export interface OarHandoffResponse {
-  sessionId: string;
-  runEpoch: number;
-  machineId: string;
-  status: string;
-  summaryKind?: string;
-  brief?: string;
-}
-
-export interface TranscribeSessionResponse {
-  channelId: string;
-  machineId: string;
-  machineName: string;
-  wsPath: string;
-  wsProtocols: string[];
-  hintsCount: number;
-  expiresAt: number;
-}
+export type { OarHandoffResponse, OarHandoffTarget, TranscribeSessionResponse } from "./session-types";

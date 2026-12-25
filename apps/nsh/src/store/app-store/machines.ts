@@ -1,6 +1,7 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
 import { run as runProcess } from "process";
+import { t } from "../../i18n";
 import { resolveLocalMachineId } from "../../lib/local-machine-id";
 import { phrase } from "../../lib/phrase";
 import { resolveTaskAccountState, type TaskAccountState } from "../../lib/task-account";
@@ -173,6 +174,88 @@ export interface AccountLogin {
 type LoginTarget = Pick<AccountLogin, "hostId" | "hostName" | "vendor" | "window" | "mode" | "accountId" | "label">;
 
 export const accountLogin = signal<AccountLogin | null>(null);
+export const importingAccounts = signal(false);
+
+export async function importDetectedAccounts(
+  targets: readonly { hostId: string; hostName: string; vendor: string }[],
+  window: LoginSheetWindow,
+): Promise<{ imported: string[]; interactive: boolean }> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId || targets.length === 0 || importingAccounts()) {
+    return { imported: [], interactive: false };
+  }
+  importingAccounts.set(true);
+  const imported: string[] = [];
+  let failed = 0;
+  let lastError = "";
+  let interactive = false;
+  try {
+    for (const target of targets) {
+      try {
+        const { loginId } = await startAccountLogin(host, teamId, target.hostId, target.vendor, { mode: "import" });
+        const deadline = Date.now() + 60_000;
+        let settled = false;
+        while (Date.now() < deadline) {
+          const status = await pollAccountLogin(host, teamId, target.hostId, loginId);
+          if (status.state === "completed") {
+            imported.push(target.vendor);
+            settled = true;
+            break;
+          }
+          if (status.state === "failed") {
+            failed += 1;
+            lastError = status.error ?? "";
+            settled = true;
+            break;
+          }
+          if (status.state === "cancelled") {
+            settled = true;
+            break;
+          }
+          if (status.state === "open-url" || status.state === "enter-code" || status.state === "scan") {
+            interactive = true;
+            settled = true;
+            accountLogin.set({
+              hostId: target.hostId,
+              hostName: target.hostName,
+              vendor: target.vendor,
+              window,
+              mode: "import",
+              loginId,
+              heldBefore: accountsHeld(target.hostId, target.vendor).map((a) => a.id),
+              status,
+            });
+            if (status.url) await openUrl(status.url).catch(() => {});
+            void followAccountLogin(host, teamId, loginId);
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, ACCOUNT_LOGIN_POLL_MS));
+        }
+        if (!settled) failed += 1;
+        if (interactive) break;
+      } catch (err) {
+        failed += 1;
+        lastError = errorText(err);
+      }
+    }
+    if (imported.length > 0) {
+      await sessionBridge.refreshBootstrapQuiet();
+    }
+    if (!interactive) {
+      if (imported.length > 0 && failed === 0) {
+        showToast(t("addProvider.toastImported", { count: imported.length }));
+      } else if (imported.length > 0 && failed > 0) {
+        showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }));
+      } else if (failed > 0) {
+        showToast(t("addProvider.toastImportFailed", { message: lastError || "unknown" }));
+      }
+    }
+    return { imported, interactive };
+  } finally {
+    importingAccounts.set(false);
+  }
+}
 
 function accountsHeld(hostId: string, vendor: string): MachineAccountEntry[] {
   const host = hostId === SERVER_HOST_ID ? serverAccountHost() : bootstrapData()?.machines.find((m) => m.id === hostId);

@@ -108,6 +108,7 @@ const architectureGroupSections = [
       ['ADR-0006: Native nsh client', 'ADR-0006: 原生 nsh 客户端', 'docs/adr/0006-native-nsh-client-and-local-first-host'],
       ['ADR-0007: Commit-bound merge card', 'ADR-0007: 绑定 Commit 合并卡', 'docs/adr/0007-confirmed-merge-card-over-auto-ship'],
       ['ADR-0008: TLA+ & ratchet CI gates', 'ADR-0008: TLA+ 与棘轮门禁', 'docs/adr/0008-formal-tla-and-ratchet-ci-gates'],
+      ['ADR-0009: P2P UDP & 443 relay fallback', 'ADR-0009: P2P UDP 打洞与 443 中继回退', 'docs/adr/0009-p2p-udp-hole-punching-with-443-relay-fallback'],
     ],
   },
 ];

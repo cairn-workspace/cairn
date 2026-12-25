@@ -5,6 +5,7 @@ import type { CairnArtifact, CairnMessage } from "../api/types";
 import { collectOutputs } from "../lib/outputs";
 import { questionCardOf, settledCard } from "../lib/pending-question";
 import { secretCardOf } from "../lib/secret-card";
+import { takeoverCardOf } from "../lib/takeover-card";
 import {
   extractMessageText,
   extractRunnerOfflineNotice,
@@ -19,10 +20,10 @@ import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
+import type { PlacedWork } from "../lib/coordinator-work";
 import {
   extractMessageWorkSteps,
   messageDuration,
-  type PlacedWork,
   type StepTokenUsage,
   type TraceItem,
   usageText,
@@ -50,6 +51,7 @@ import { AttachmentImage, OutputCard, ReplyFile, UserBubble, userWords } from ".
 import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
 import { SecretCard } from "./SecretCard";
+import { TakeoverCard } from "./TakeoverCard";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
@@ -278,6 +280,7 @@ export function ConversationMessage(props: {
     return card && settledCard(card, settledQuestions().get(card.requestId));
   };
   const secret = () => (isUser() ? null : secretCardOf(props.message.content));
+  const takeover = () => (isUser() ? null : takeoverCardOf(props.message.content, props.message.id));
   return (
     <View class={isUser() ? "items-end" : "items-start gap-2"}>
       <TurnFailureRow message={props.message} latest={props.latest} onSwapModel={props.onSwapModel} />
@@ -297,7 +300,8 @@ export function ConversationMessage(props: {
       <If when={secret()}>
         {(card) => <SecretCard card={card()} onView={(view) => props.onSecretView?.(card().requestId, view)} />}
       </If>
-      <If when={!isUser() && !question() && !secret() && text().length > 0}>
+      <If when={takeover()}>{(card) => <TakeoverCard card={card()} />}</If>
+      <If when={!isUser() && !question() && !secret() && !takeover() && text().length > 0}>
         <AssistantReply
           text={text()}
           msgId={props.message.id}
@@ -316,6 +320,7 @@ export interface QueuedMessage {
   id: string;
   text: string;
   sendNow: () => Promise<unknown>;
+  withdraw: () => Promise<unknown>;
 }
 
 export function QueuedMessages(props: { messages: readonly QueuedMessage[] }) {
@@ -323,7 +328,7 @@ export function QueuedMessages(props: { messages: readonly QueuedMessage[] }) {
     <Each of={props.messages} key={(message) => message.id}>
       {(message) => (
         <View class="items-end">
-          <UserBubble text={message().text} onSendQueued={message().sendNow} />
+          <UserBubble text={message().text} queued={message()} />
         </View>
       )}
     </Each>

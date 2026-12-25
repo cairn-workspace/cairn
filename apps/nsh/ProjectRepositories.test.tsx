@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const REPOS = [
   { repoKind: "github", githubRepo: "example/web", baseBranch: "main" },
@@ -18,7 +19,7 @@ const start = async (server: { repositories?: unknown; gitSettings?: unknown; re
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

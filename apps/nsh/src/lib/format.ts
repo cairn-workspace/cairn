@@ -1,6 +1,7 @@
 import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
 import {
   ACCOUNT_SWITCHED_KIND,
+  ACCOUNT_VENDOR_NAMES,
   QUOTA_EXHAUSTED_KIND,
   type AccountSwitchedContent,
   type AccountVendor,
@@ -12,9 +13,10 @@ import {
 import { questionCardOf } from "./pending-question";
 import { threadReportOf } from "./thread-reports";
 import { secretCardOf } from "./secret-card";
+import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
-import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
+import type { CairnMachine, CairnMessage } from "../api/types";
 
 export function phaseTone(phase?: string | null): "running" | "waiting" | "error" | "done" {
   const p = (phase ?? "").toLowerCase();
@@ -200,7 +202,7 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
 }
 
 export function isPureSystemNoise(msg: CairnMessage): boolean {
-  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content)) return false;
+  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id)) return false;
   if (extractRunnerOfflineNotice(msg.content) || threadReportOf(msg)) return false;
   if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
   if (msg.role === "system") return true;
@@ -478,6 +480,8 @@ const providerNames: Record<string, string> = {
   codebuddy: "CodeBuddy",
   doubao: "豆包",
   "acp:doubao": "豆包",
+  kiro: "Kiro CLI",
+  "acp:kiro": "Kiro CLI",
   "opencode-go": "OpenCode Go",
   pi: "Pi",
   qoder: "Qoder",
@@ -504,7 +508,7 @@ const effortNames: Record<string, string> = {
 export const effortName = (level: string | null) => effortNames[level ?? "auto"] ?? level ?? "默认";
 
 export function providerName(key: string, label?: string) {
-  return providerNames[key] ?? label ?? key;
+  return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
 }
 
 export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";

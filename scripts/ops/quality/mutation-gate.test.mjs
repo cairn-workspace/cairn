@@ -156,3 +156,30 @@ describe('mutation-gate failure names the source no test file is paired with', (
     }
   });
 });
+
+it('findCandidateTestsForFile prioritizes exact basename test match deterministically', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mutation-gate-exact-'));
+  try {
+    const testDir = path.join(tmp, 'packages/shared/test');
+    fs.mkdirSync(testDir, { recursive: true });
+    for (const name of [
+      'agent-todo-stream.test.ts',
+      'alpha-stream.test.ts',
+      'beta-stream.test.ts',
+      'stream-retry.test.ts',
+      'stream.test.ts',
+    ]) {
+      fs.writeFileSync(path.join(testDir, name), '// test\n');
+    }
+    const found = findCandidateTestsForFile(tmp, 'packages/shared/src/records/stream.ts');
+    assert.ok(found);
+    assert.equal(found.tests[0], 'test/stream.test.ts');
+    assert.deepEqual(found.tests, [
+      'test/stream.test.ts',
+      'test/agent-todo-stream.test.ts',
+      'test/alpha-stream.test.ts',
+    ]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

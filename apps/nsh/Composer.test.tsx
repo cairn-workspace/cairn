@@ -1,4 +1,5 @@
 import { expect, type StubRequest, type StubResponse, test } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
 const say = (id: string, role: string, content: unknown, at: number, clientMessageId?: string) => ({ id, role, content, createdAt: at, clientMessageId });
@@ -25,7 +26,7 @@ async function start(size: { width?: number; running?: boolean; reply?: string; 
     platform: "macos",
     width: size.width ?? 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     modules: { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(3200), "Microphone.level": 0.5, "Microphone.rest": null } },
     network: {
       "GET *api/bootstrap": () => ({

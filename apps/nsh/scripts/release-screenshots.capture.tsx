@@ -1,5 +1,6 @@
 import { platform } from "nsh";
 import { expect, open, test } from "nsh/test";
+import { STORAGE_KEYS } from "../src/lib/storage-keys";
 
 const OUT_DIR = "dist/nsh-screenshots";
 const OS = platform.os === "windows" ? "windows" : "macos";
@@ -24,8 +25,8 @@ const launch = (colorScheme: "light" | "dark", paired: boolean) =>
     height: 820,
     colorScheme,
     storage: paired
-      ? { "cairn.onboarding.done.v1": "1", "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }) }
-      : { "cairn.onboarding.done.v1": "1" },
+      ? { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }) }
+      : { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": paired ? { status: 200, body: BOOTSTRAP } : { status: 401, body: { error: "Unauthorized" } },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },

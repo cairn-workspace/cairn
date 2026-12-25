@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { backgroundTaskSchema } from '../background-task.js';
+import { serviceTierSchema } from '../fast-mode.js';
 import { recordId } from '../records/common.js';
 import { inputOriginSchema } from '../records/input-record.js';
 import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
@@ -96,6 +97,7 @@ export const machineOarWorkerEventSchema = z
     secretNames: z.array(z.string().min(1).max(200)).optional(),
     model: z.string().min(1).optional(),
     effort: z.string().min(1).optional(),
+    serviceTier: serviceTierSchema.optional(),
     accountId: z.string().min(1).max(200).optional(),
     commitIdentity: z
       .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })

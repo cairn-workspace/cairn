@@ -64,6 +64,19 @@ function postMessage(host: HostConfig, path: string, message: OutgoingMessage): 
   });
 }
 
+export function withdrawChiefMessage(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  messageId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}`,
+    { method: "DELETE" },
+  );
+}
+
 export function sendConversationMessage(
   host: HostConfig,
   conversationId: string,
@@ -155,7 +168,7 @@ export function createProject(
   host: HostConfig,
   teamId: string,
   body: CreateProjectInput,
-): Promise<{ id?: string; name?: string }> {
+): Promise<{ id: string; name?: string }> {
   const payload: Record<string, unknown> = { name: body.name };
   if (body.repoKind === "local") {
     payload.kind = "local";

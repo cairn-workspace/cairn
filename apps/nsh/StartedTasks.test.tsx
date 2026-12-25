@@ -71,7 +71,7 @@ test("tasks started in one step form one group where they were started, before t
 test("a running task shows the step it is on and follows it live", async () => {
   const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { phase: "queued", section: "up_next" })], {
     "GET *api/oar/sessions/oar-t1/records*": page(bash("oar-t1", 1, "pnpm test auth")),
-    "GET *api/oar/sessions/oar-t1/events*": sse([{ body: frame(bash("oar-t1", 2, "git diff --stat")), delay: 300 }]),
+    "GET *api/oar/sessions/oar-t1/events*": sse([{ body: frame(bash("oar-t1", 2, "git diff --stat")), delay: 900 }]),
   });
   await app.waitFor("text:\u200e正在运行命令 pnpm test auth");
   await app.waitFor("text:\u200e正在运行命令 git diff --stat");

@@ -4,7 +4,8 @@ import { KeyCaps } from "./key-cap";
 import { currentWindow, isAvailable, type WindowRef } from "nsh/desktop";
 import {
   computeAnchoredOrigin,
-  cornerOf, FloatingSurface,
+  cornerOf,
+  FloatingSurface,
   FloatingWindow,
   type FloatingPlacement,
   type FloatingRect,

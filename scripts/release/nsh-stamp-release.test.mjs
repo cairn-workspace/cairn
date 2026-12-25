@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { nshUpdaterManifestUrl, stampNshRelease } from './nsh-stamp-release.mjs';
+import {
+  nshUpdaterManifestUrl,
+  nshUpdaterMirrorManifestUrl,
+  stampNshRelease,
+} from './nsh-stamp-release.mjs';
 
 const BASE = {
   name: 'Cairn',
@@ -49,4 +53,19 @@ test('resolves its own script path with fileURLToPath so Windows drive letters w
   );
   assert.match(source, /fileURLToPath\(import\.meta\.url\)/);
   assert.doesNotMatch(source, /new URL\(import\.meta\.url\)\.pathname/);
+});
+
+test('stamps the Cloudflare R2 mirror channel URL alongside GitHub Releases while preserving publicKey', () => {
+  const next = stampNshRelease(BASE, {
+    version: '0.1.9112',
+    build: '9112',
+    repo: 'cairn-workspace/cairn',
+    channel: 'canary',
+    mirrorBaseUrl: 'https://dl.cairne.org/',
+  });
+  assert.equal(next.updater.channels.mirror, 'https://dl.cairne.org/nsh-canary/latest.json');
+  assert.equal(next.updater.publicKey, 'PUB');
+  assert.throws(() =>
+    nshUpdaterMirrorManifestUrl({ mirrorBaseUrl: 'http://dl.cairne.org', channel: 'preview' }),
+  );
 });

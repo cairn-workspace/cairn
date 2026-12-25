@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {
   teamId: "team-demo",
@@ -30,8 +31,8 @@ test("MachineEnrollmentSheet, ShortcutsSheet, and AddProviderSheet share the uni
     width: 1280,
     height: 820,
     storage: {
-      "cairn.onboarded.v1": "1",
-      "cairn.host.v1": JSON.stringify({
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({
         url: "https://mac-mini.tail-demo.example.com",
         token: "cairn_dev_demo",
         name: "Studio",

@@ -1,10 +1,8 @@
-import type { AnimatedValue, ContextMenuEvent, JSX, LayoutAnimationAnimation, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, reduceMotion, signal, Text, token, View } from "nsh";
+import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
+import { effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
-import type { CairnContextUsage } from "../api/types";
-import { formatCompactTokens } from "../lib/format";
 import {
   computeAnchoredOrigin,
   cornerOf, FloatingSurface,
@@ -16,11 +14,11 @@ import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
-import { SegmentButton } from "./option-row";
+import { SegmentedControl } from "./option-row";
 import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
-export { NativePressButton };
+export { NativePressButton, SegmentedControl };
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
@@ -50,6 +48,7 @@ export function MacButton(props: {
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
+  labelClass?: string;
   onPress?: () => void;
   menu?: () => MenuItems;
 }) {
@@ -60,10 +59,7 @@ export function MacButton(props: {
     if (primary()) return props.busy ? "bg-primary" : `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
     return off() ? "bg-fill" : CONTROL_FILL;
   };
-  const tone = () => {
-    if (primary()) return "text-primary-foreground";
-    return props.disabled ? "text-muted-foreground" : "text-foreground";
-  };
+  const tone = () => (primary() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground");
   return (
     <Button
       testID={props.testID}
@@ -76,7 +72,7 @@ export function MacButton(props: {
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
-      <Text class={`text-body ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
+      <Text class={`${props.labelClass ?? "text-body"} ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
         {props.label}
       </Text>
       <If when={props.busy}>
@@ -443,52 +439,6 @@ export function SettingsRow(props: {
   );
 }
 
-const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300, bezier: [0.16, 1, 0.3, 1] };
-
-export function SegmentedControl(props: {
-  value: string;
-  options: readonly { id: string; label: string }[];
-  testIDPrefix?: string;
-  onChange: (id: string) => void;
-}) {
-  const spans = signal<Record<string, { left: number; width: number }>>({});
-  const chosen = () => spans()[props.value];
-  let fill: ViewRef | undefined;
-  const choose = (id: string) => {
-    if (id === props.value) return;
-    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
-    props.onChange(id);
-  };
-  return (
-    <View class="relative h-8 flex-row items-center gap-0.5">
-      <If when={chosen()}>
-        {(span) => (
-          <View
-            ref={(ref) => {
-              fill = ref ?? undefined;
-            }}
-            testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
-            style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
-            class={`h-8 rounded-row ${FILL.selected}`}
-          />
-        )}
-      </If>
-      <Each of={props.options} key={(o) => o.id}>
-        {(opt) => (
-          <SegmentButton
-            testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
-            label={opt().label}
-            selected={props.value === opt().id}
-            sharedFill
-            onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
-            onPressDown={() => choose(opt().id)}
-          />
-        )}
-      </Each>
-    </View>
-  );
-}
-
 export function SectionCard(props: { title?: string; children?: JSX.Element; class?: string }) {
   return (
     <View class={`rounded-xl border border-hairline bg-card/85 overflow-hidden ${props.class ?? ""}`}>
@@ -573,107 +523,6 @@ export function BranchLineRow(props: {
       </View>
     </Button>
     </View>
-  );
-}
-
-export function ContextRing(props: { context?: CairnContextUsage | null; zoom: number }) {
-
-  const tokens = () => props.context?.tokens ?? props.context?.used ?? 0;
-  const maxWin = () => props.context?.contextWindow ?? props.context?.limit ?? 0;
-  const compactAt = () => props.context?.compactAt ?? 0;
-
-  const pct = () => {
-    if (typeof props.context?.ratio === "number" && props.context.ratio >= 0) {
-      return Math.min(
-        100,
-        Math.round(props.context.ratio > 1 ? props.context.ratio : props.context.ratio * 100),
-      );
-    }
-    if (maxWin() > 0 && tokens() >= 0) {
-      return Math.min(100, Math.round((tokens() / maxWin()) * 100));
-    }
-    return 0;
-  };
-
-  const nearCompaction = () => pct() >= 75 || (compactAt() > 0 && tokens() >= compactAt() * 0.9);
-
-  const drawRing = (cx: CanvasRenderingContext2D, size: { width: number; height: number }) => {
-    const track = token("muted-foreground");
-    const arc = nearCompaction() ? token("status-waiting") : token("foreground");
-    const value = pct();
-    cx.save();
-    cx.scale(size.width / 18, size.height / 18);
-    cx.beginPath();
-    cx.arc(9, 9, 7, 0, Math.PI * 2);
-    cx.strokeStyle = track;
-    cx.globalAlpha = 0.3;
-    cx.lineWidth = 2;
-    cx.stroke();
-    cx.globalAlpha = 1;
-    if (value > 0) {
-      const start = -Math.PI / 2;
-      cx.beginPath();
-      cx.arc(9, 9, 7, start, value >= 100 ? start + Math.PI * 2 : start + Math.PI * 2 * (value / 100));
-      cx.strokeStyle = arc;
-      cx.lineWidth = 2;
-      cx.lineCap = "round";
-      cx.stroke();
-    }
-    cx.restore();
-  };
-
-  const open = signal(false);
-  const known = () => maxWin() > 0;
-  const compactPct = () => (known() && compactAt() > 0 && compactAt() < maxWin() ? (compactAt() / maxWin()) * 100 : null);
-
-  return (
-    <NativePopover
-      testID="context-usage"
-      open={open()}
-      onOpenChange={(next) => open.set(next)}
-      zoom={props.zoom}
-      width={264}
-      estimatedHeight={compactPct() === null ? 62 : 88}
-      placement="top"
-      align="end"
-      offset={10}
-      trigger={({ measure, toggle, warmAnchor }) => (
-        <NativePressButton
-          testID="context-ring-trigger"
-          accessibilityLabel={`上下文已用 ${pct()}%（${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}）`}
-          active={open()}
-          onHover={warmAnchor}
-          onPressDown={toggle}
-          class="h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full"
-        >
-          {measure}
-          <Canvas style={{ width: 18, height: 18 }} draw={drawRing} />
-        </NativePressButton>
-      )}
-    >
-      <View class="gap-2.5 px-4 py-3.5">
-        <View class="flex-row items-baseline gap-2">
-          <Text class="flex-1 text-body font-medium text-foreground">{known() ? `上下文已用 ${pct()}%` : "上下文"}</Text>
-          <Text class="text-note text-muted-foreground">
-            {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : "发出消息后显示"}
-          </Text>
-        </View>
-        <View class="relative h-1.5 rounded-full bg-fill-strong">
-          <View
-            class={`h-1.5 rounded-full ${nearCompaction() ? "bg-status-waiting" : "bg-foreground"}`}
-            style={{ width: `${pct()}%`, minWidth: pct() > 0 ? 6 : 0 }}
-          />
-          <If when={compactPct() !== null}>
-            <View class="w-[2px] rounded-full bg-muted-foreground" style={{ position: "absolute", top: -3, bottom: -3, left: `${compactPct() ?? 0}%` }} />
-          </If>
-        </View>
-        <If when={compactPct() !== null}>
-          <Text class="text-note text-muted-foreground">
-            {tokens() < compactAt() ? `再用 ${formatCompactTokens(compactAt() - tokens())} 会自动压缩，对话不中断` : "下一轮会自动压缩，对话不中断"}
-          </Text>
-        </If>
-      </View>
-    </NativePopover>
   );
 }
 

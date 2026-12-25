@@ -1,4 +1,4 @@
-import { createMotion, Easing, openUrl, reduceMotion, signal, Text, token, View } from "nsh";
+import { createMotion, Easing, reduceMotion, signal, Text, token, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import {
   formatReleaseNoteItemMarkdown,
@@ -6,7 +6,6 @@ import {
   parseStructuredReleaseNotes,
   type ReleaseNoteKind,
 } from "../lib/app-update";
-import { showToast } from "../lib/toast";
 import {
   appReleaseChannel,
   appReleasePageUrl,
@@ -18,10 +17,9 @@ import {
 import { AppScroll } from "../ui/app-scroll";
 import { AppSheet } from "../ui/app-sheet";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { BrandMark, CheckSeal, Icon } from "../ui/icons";
-import { NativeTooltip } from "../ui/native-tooltip";
-import { CONTROL_FILL, MacButton } from "../ui/primitives";
-import { SheetFooter } from "../ui/settings-parts";
+import { CheckSeal, Icon } from "../ui/icons";
+import { MacButton } from "../ui/primitives";
+import { GithubLinkButton, SheetFooter } from "../ui/settings-parts";
 
 const SECTION_ICON: Record<ReleaseNoteKind, string> = {
   highlights: "sparkles",
@@ -80,10 +78,6 @@ export function UpdatedNotice() {
   const dismissAll = () => {
     sheetOpen.set(false);
     clearUpdatedNotice();
-  };
-
-  const openExternal = () => {
-    void openUrl(releaseUrl()).catch(() => showToast("无法打开链接"));
   };
 
   return (
@@ -161,17 +155,12 @@ export function UpdatedNotice() {
                   confirm="知道了"
                   onConfirm={dismissAll}
                   leading={
-                    <NativeTooltip text="在 GitHub 查看完整发布记录" placement="top" testID="tooltip-changelog-github">
-                      <Button
-                        testID="changelog-open-github"
-                        accessibilityLabel="在 GitHub 查看完整发布记录"
-                        onPress={openExternal}
-                        class={`h-[30px] flex-row items-center gap-1 rounded-full px-2.5 ${CONTROL_FILL}`}
-                      >
-                        <BrandMark vendor="github" size={14} />
-                        <Icon name="external-link" size={12} tone="muted" />
-                      </Button>
-                    </NativeTooltip>
+                    <GithubLinkButton
+                      testID="changelog-open-github"
+                      tooltipTestID="tooltip-changelog-github"
+                      url={releaseUrl()}
+                      label="在 GitHub 查看完整发布记录"
+                    />
                   }
                 />
               </View>

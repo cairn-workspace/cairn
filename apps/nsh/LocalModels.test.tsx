@@ -1,6 +1,7 @@
 import { expect, type OpenOptions, test } from "nsh/test";
 import { sourceBrand } from "./src/lib/brand-identity";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -11,7 +12,7 @@ async function openLocal(network: Network, bootstrap: Record<string, unknown> = 
     platform: "macos",
     width: 1280,
     height: 900,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

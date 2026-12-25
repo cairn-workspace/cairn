@@ -1,9 +1,10 @@
 import { expect, open, test } from "nsh/test";
 import { HOME_IN_USE } from "../../packages/shared/src/protocol/local-host";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BRIDGE = "http://127.0.0.1:4100";
-const SAVED = { "cairn.host.v1": JSON.stringify({ source: "this-computer" }), "cairn.onboarding.done.v1": "1" };
-const DONE = { "cairn.onboarding.done.v1": "1" };
+const SAVED = { [STORAGE_KEYS.HOST]: JSON.stringify({ source: "this-computer" }), [STORAGE_KEYS.ONBOARDING_DONE]: "1" };
+const DONE = { [STORAGE_KEYS.ONBOARDING_DONE]: "1" };
 const BOOTSTRAP = {
   teamId: "t",
   githubLogin: "octocat",
@@ -127,7 +128,7 @@ test("moving takes this computer's content to the server and keeps this computer
     },
   ]);
   expect(far.runners[0]).toEqual({ origin: FAR, token: "far" });
-  const saved = JSON.parse(app.storage()["cairn.host.v1"]);
+  const saved = JSON.parse(app.storage()[STORAGE_KEYS.HOST]);
   expect(saved.url).toBe(FAR);
   expect(saved.runsTasksHere).toBe(true);
 });
@@ -160,20 +161,20 @@ test("replacing the server's content asks once more and then moves, without sign
   await app.waitUntil(() => far.runners.length === 1);
   expect(far.moves.map((m) => (m as { body: { replaceTargetData?: boolean } }).body.replaceTargetData)).toEqual([undefined, true]);
   expect(far.signOuts).toBe(0);
-  expect(JSON.parse(app.storage()["cairn.host.v1"]).url).toBe(FAR);
+  expect(JSON.parse(app.storage()[STORAGE_KEYS.HOST]).url).toBe(FAR);
 });
 
 test("the server's own content can be used instead of moving", async () => {
   const { app, far } = await meetOccupied();
   await app.press("occupied-use");
   await app.press("occupied-confirm");
-  await app.waitUntil(() => JSON.parse(app.storage()["cairn.host.v1"]).url === FAR);
+  await app.waitUntil(() => JSON.parse(app.storage()[STORAGE_KEYS.HOST]).url === FAR);
   expect(far.moves.length).toBe(1);
-  expect(JSON.parse(app.storage()["cairn.host.v1"]).runsTasksHere).toBe(undefined);
+  expect(JSON.parse(app.storage()[STORAGE_KEYS.HOST]).runsTasksHere).toBe(undefined);
 });
 
 test("after moving, the next launch runs tasks here again", async () => {
-  const moved = { "cairn.host.v1": JSON.stringify({ url: FAR, token: "far", runsTasksHere: true }) };
+  const moved = { [STORAGE_KEYS.HOST]: JSON.stringify({ url: FAR, token: "far", runsTasksHere: true }) };
   const { app, far, host } = await openHere({ ...DONE, ...moved });
   await app.waitUntil(() => far.runners.length === 1);
   await app.waitFor("project-open-p1");
@@ -190,7 +191,7 @@ test("without any server the app runs its own, remembers that, and signing out s
   await app.press("pairing-this-computer-btn");
   await app.waitFor("project-open-p1");
   expect(local.asked[0]).toBe("http://127.0.0.1:5001/api/bootstrap");
-  expect(JSON.parse(app.storage()["cairn.host.v1"]).source).toBe("this-computer");
+  expect(JSON.parse(app.storage()[STORAGE_KEYS.HOST]).source).toBe("this-computer");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
   await app.waitFor("sign-out-host-btn");
@@ -247,7 +248,7 @@ test("the first message on a new server asks for a model, then opens the Coordin
     width: 1106,
     height: 728,
     clock: {},
-    storage: { ...DONE, "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:5009", token: "k" }) },
+    storage: { ...DONE, [STORAGE_KEYS.HOST]: JSON.stringify({ url: "http://127.0.0.1:5009", token: "k" }) },
     network: {
       "GET *api/bootstrap": () => ({
         status: 200,
@@ -265,11 +266,9 @@ test("the first message on a new server asks for a model, then opens the Coordin
   await app.waitFor("text:梳理今日待办");
   await app.press("text:梳理今日待办");
   await app.press("composer-send-btn");
-  await app.waitFor("text:接入你的模型");
-  while (app.count("onboard-next-btn") > 0) {
-    await app.press("onboard-next-btn");
-    await app.wait(400);
-  }
+  await app.waitFor("provider-sheet");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("provider-sheet"));
   expect(app.shows("梳理今日待办")).toBe(true);
   modelReady = true;
   await app.press("composer-send-btn");
@@ -285,7 +284,8 @@ test("the account shows the GitHub name, picture and login once GitHub is connec
   expect(app.shows("Ada Lovelace")).toBe(true);
   expect(app.shows("account-picture")).toBe(true);
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-account-detail");
+  await app.press("settings-nav-general");
+  await app.waitFor("account-name");
   expect(app.shows("GitHub · octocat")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Cairn 账号");
 });

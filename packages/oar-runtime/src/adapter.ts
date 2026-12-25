@@ -1,6 +1,11 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { acpToolCallBudgetMs, redactSecrets, type StreamRecordInput } from '@cairn/shared';
+import {
+  acpToolCallBudgetMs,
+  isFastModeServiceTier,
+  redactSecrets,
+  type StreamRecordInput,
+} from '@cairn/shared';
 import {
   CAIRN_WORKER_DELIVERY_INSTRUCTIONS,
   createOarRuntimeClientFor,
@@ -534,6 +539,18 @@ export async function runOarWorkerSession(
       },
       mcpServers,
     );
+    if (sessionOptions.serviceTier !== undefined) {
+      openDropParts.push({
+        at: Date.now(),
+        kind: 'lifecycle',
+        payload: {
+          event: 'service_tier_configured',
+          serviceTier: sessionOptions.serviceTier,
+          fastMode: isFastModeServiceTier(sessionOptions.serviceTier),
+          ...(resolvedInput.model !== undefined ? { model: resolvedInput.model } : {}),
+        },
+      });
+    }
     // Bind the opened runtime to the 3-stage lifecycle. Without a persisted snapshot this is a
     // fresh epoch-1 worker; with one it restores the epoch/watermark and re-enters rather than
     // cold-starting. The opened session is authoritative only when it carries the persisted id.

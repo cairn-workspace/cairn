@@ -1,4 +1,5 @@
 import type { CairnTodo } from "../api/types";
+import { t } from "../i18n";
 import { phaseTone } from "./format";
 
 export type StartSuggestion = { id: string; icon: string; label: string } & (
@@ -23,13 +24,29 @@ export function startSuggestions(input: {
   const latest = todos.find((todo) => todo !== waiting && lastActive(todo) > 0);
   const running = todos.filter(runs).length;
   const all: (StartSuggestion | false | undefined)[] = [
-    waiting && { id: "waiting", icon: "help", label: `处理「${waiting.title}」`, open: waiting },
-    latest && { id: "continue", icon: "clock", label: `继续「${latest.title}」`, open: latest },
-    running > 1 && { id: "running", icon: "list-checks", label: `总结进行中的 ${running} 个任务`, prompt: "总结正在进行的任务：各自做到哪一步，有没有卡住" },
+    waiting && { id: "waiting", icon: "help", label: t("start.handleWaiting", { title: waiting.title }), open: waiting },
+    latest && { id: "continue", icon: "clock", label: t("start.continueTask", { title: latest.title }), open: latest },
+    running > 1 && {
+      id: "running",
+      icon: "list-checks",
+      label: t("start.summarizeRunningLabel", { count: running }),
+      prompt: t("start.summarizeRunningPrompt"),
+    },
     input.projectId === null
-      ? { id: "plan", icon: "calendar", label: "梳理今日待办", prompt: "梳理今日待办" }
-      : input.hasRepo && { id: "changes", icon: "git-branch", label: "看看最近的改动", prompt: "看看这个项目最近的改动" },
-    input.projectId !== null && !input.hasRepo && { id: "goal", icon: "target", label: "一起定下这个项目的目标", prompt: "帮我定下这个项目的目标和第一步" },
+      ? { id: "plan", icon: "calendar", label: t("start.planToday"), prompt: t("start.planToday") }
+      : input.hasRepo && {
+          id: "changes",
+          icon: "git-branch",
+          label: t("start.recentChangesLabel"),
+          prompt: t("start.recentChangesPrompt"),
+        },
+    input.projectId !== null &&
+      !input.hasRepo && {
+        id: "goal",
+        icon: "target",
+        label: t("start.setProjectGoalLabel"),
+        prompt: t("start.setProjectGoalPrompt"),
+      },
   ];
   return all.filter((item): item is StartSuggestion => Boolean(item)).slice(0, LIMIT);
 }

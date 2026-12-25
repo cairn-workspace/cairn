@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { isRecord } from '@cairn/shared';
 import { CairnPointer } from './cairn-pointer.js';
@@ -315,15 +316,24 @@ export class CuaDriverMcpClient {
     spec: CuaDriverMcpLaunchSpec,
     toolName: string,
     rawArgs: Readonly<Record<string, unknown>>,
-    ctx: { scopeKey: string; signal: AbortSignal; allowDesktopScope?: boolean },
+    ctx: {
+      scopeKey: string;
+      signal: AbortSignal;
+      allowDesktopScope?: boolean;
+      recordingsRoot?: string;
+    },
   ): Promise<string> {
     await this.ensureConnected(spec);
     const prepared = prepareCuaToolArguments(toolName, rawArgs, {
       scopeKey: ctx.scopeKey,
       platform: spec.platform,
       ...(ctx.allowDesktopScope !== undefined ? { allowDesktopScope: ctx.allowDesktopScope } : {}),
+      ...(ctx.recordingsRoot !== undefined ? { recordingsRoot: ctx.recordingsRoot } : {}),
       ...(this.schemas.has(toolName) ? { remoteSchema: this.schemas.get(toolName) } : {}),
     });
+    if (toolName === 'start_recording' && typeof prepared.output_dir === 'string') {
+      await mkdir(prepared.output_dir, { recursive: true });
+    }
     const session = typeof prepared.session === 'string' ? prepared.session : null;
     if (session !== null) {
       if (toolName === 'end_session') this.pointer?.ended(session);

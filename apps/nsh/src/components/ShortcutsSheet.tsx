@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { KeyCaps } from "../ui/key-cap";
+import { KeyCaps, shortcutText } from "../ui/key-cap";
 import { FormSheet, SheetButton, SheetCard } from "../ui/settings-parts";
 
 interface ShortcutItem {
@@ -80,7 +80,7 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
       width={540}
       closeOnBackdropPress
       title="键盘快捷键"
-      headerAccessory={<Text class="text-note text-muted-foreground">按 ⌘/ 随时打开</Text>}
+      headerAccessory={<Text class="text-note text-muted-foreground">按 {shortcutText("⌘/")} 随时打开</Text>}
       onClose={props.onClose}
       listHeight={500}
       actions={<SheetButton testID="shortcuts-sheet-close" label="完成" primary onPress={props.onClose} />}

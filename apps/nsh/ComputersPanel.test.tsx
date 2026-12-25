@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { browserToShow } from "./src/lib/machine-surfaces";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const SELF_MACHINE = {
   id: "m-self",
@@ -81,7 +82,7 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
     colorScheme: "light",
     width: opts.width ?? 1280,
     height: opts.height ?? 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     modules: { process: { run: (_: string, args: string[]) => (args.includes("hostname") ? { code: 0, stdout: "desk-mini.local\n", stderr: "" } : { code: 1, stdout: "{}", stderr: "" }) } },
     network: {
       "GET *api/bootstrap": {

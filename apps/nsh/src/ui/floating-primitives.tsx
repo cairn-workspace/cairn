@@ -1,5 +1,5 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { cleanup, context, effect, keymap, signal, View } from "nsh";
+import { cleanup, context, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import {
@@ -249,6 +249,7 @@ export function FloatingWindow(props: {
           <EscapeDismiss onEscape={props.onEscape!} />
         </If>
         <View
+          testID="floating-window-frame"
           style={{
             alignItems: "flex-start",
             justifyContent: "flex-start",

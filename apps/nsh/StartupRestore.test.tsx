@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {
   teamId: "team-demo",
@@ -18,14 +19,14 @@ test("cold launch hydrates cached workspace and remembers last selected task bef
     width: 1280,
     height: 820,
     storage: {
-      "cairn.onboarding.done.v1": "1",
-      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }),
-      "cairn.cache.bootstrap": JSON.stringify({
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }),
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({
         cacheKey: "https://cairn.test",
         hostUrl: "https://cairn.test",
         data: BOOTSTRAP,
       }),
-      "cairn.open-task.v1": JSON.stringify({ cacheKey: "https://cairn.test", todoId: "w1" }),
+      [STORAGE_KEYS.OPEN_TASK]: JSON.stringify({ cacheKey: "https://cairn.test", todoId: "w1" }),
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP, delay: 800 },

@@ -1,10 +1,11 @@
 import { expect, open, test } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BRIDGE = "http://127.0.0.1:4199";
 const LOCAL_URL = "http://127.0.0.1:5101";
 const REMOTE_A = "https://studio.cairn.test";
 const REMOTE_B = "https://staging.cairn.test";
-const DONE = { "cairn.onboarding.done.v1": "1" };
+const DONE = { [STORAGE_KEYS.ONBOARDING_DONE]: "1" };
 
 const BOOTSTRAP_A = {
   teamId: "team-a",
@@ -71,8 +72,8 @@ async function openHarness(options?: {
     clock: {},
     storage: {
       ...DONE,
-      "cairn.host.v1": JSON.stringify(active),
-      "cairn.hosts.v1": JSON.stringify(savedHosts),
+      [STORAGE_KEYS.HOST]: JSON.stringify(active),
+      [STORAGE_KEYS.HOSTS]: JSON.stringify(savedHosts),
     },
     modules: {
       os: { homedir: () => "/nobody" },
@@ -224,12 +225,12 @@ test("saved servers switch cleanly, roll back on failure, and can remove inactiv
   await app.press("switch-saved-host-remote-b");
   await app.waitFor("text:切换服务器失败：Unreachable staging");
   expect(app.count("host-switch-error")).toBe(0);
-  expect(JSON.parse(app.storage()["cairn.host.v1"]).url).toBe(REMOTE_A);
+  expect(JSON.parse(app.storage()[STORAGE_KEYS.HOST]).url).toBe(REMOTE_A);
   expect(state.stops).toBe(0);
 
   state.remoteBStatus = 200;
   await app.press("switch-saved-host-remote-b");
-  await app.waitUntil(() => JSON.parse(app.storage()["cairn.host.v1"]).url === REMOTE_B);
+  await app.waitUntil(() => JSON.parse(app.storage()[STORAGE_KEYS.HOST]).url === REMOTE_B);
   await app.press("remove-saved-host-remote-a");
   await app.waitUntil(() => app.count("saved-host-remote-a") === 0);
 });

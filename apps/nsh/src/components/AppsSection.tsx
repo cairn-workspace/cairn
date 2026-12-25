@@ -21,7 +21,7 @@ import { confirmed } from "../ui/confirm";
 import { InlineError } from "../ui/feedback";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
-import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
 

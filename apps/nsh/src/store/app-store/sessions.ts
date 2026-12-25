@@ -15,19 +15,20 @@ import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveT
 import type { ActiveView, CairnMessage, HostConfig, MessageArrival } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, openingConversation, messagesError, sendingMessage, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, foundMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, openingConversation, messagesError, sendingMessage, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, foundMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions, messagesKept, modelNeededOpen, onboardingOpen } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeCoordinatorStream, loadCoordinatorRecords } from "./oar-streams";
 import { clearAttachments, MAIN_COMPOSER, messageWithAttachments } from "./attachments";
-import { loadConversationModel } from "./models";
+import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreads, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { loadUnread, noteUnread } from "./unread";
 import { noteQueued } from "./waiting-messages";
 import { hasEarlierMessages, MESSAGE_PAGE, readConversation } from "./message-history";
-import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
+import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications, readOnboardingDue } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+import { STORAGE_KEYS } from "../../lib/storage-keys";
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
@@ -195,6 +196,7 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
   bootstrapData.set(data);
+  if (!data || activeView().kind === "coordinator") syncModelChoiceFromBootstrap(data, activeView());
   if (!data) foundMachineId.set(null);
   else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
   if (data) syncOpenTaskThreads(openTaskTabIds());
@@ -220,6 +222,7 @@ export async function refreshBootstrapQuiet() {
   try {
     const data = await fetchBootstrap(host);
     setWorkspaceData(data);
+    writeCachedBootstrap(hostCacheKey(host), data);
   } catch {
   }
 }
@@ -361,7 +364,7 @@ function bindNativeNotifications() {
   if (!isAvailable || notifListenerBound) return;
   notifListenerBound = true;
   Notifications.on("press", (press) => openNotification(press.id));
-  if (backgroundNotifications() && notificationPermission() === "default") void setBackgroundNotifications(true);
+  if (!onboardingOpen() && backgroundNotifications() && notificationPermission() === "default") void setBackgroundNotifications(true);
 }
 
 export function stopLiveStream() {
@@ -527,8 +530,6 @@ function showView(view: ActiveView) {
   }
 }
 
-const SAVED_HOST_KEY = "cairn.host.v1";
-const SAVED_HOSTS_KEY = "cairn.hosts.v1";
 
 function normalizeHostEntry(parsed: Partial<HostConfig>): HostConfig | null {
   if (parsed.source === "this-computer") return savedThisComputer;
@@ -562,13 +563,13 @@ function mergeHostIntoList(list: readonly HostConfig[], entry: HostConfig): Host
 
 async function persistSavedHosts(list: readonly HostConfig[]): Promise<void> {
   savedHosts.set([...list]);
-  await Storage.setItem(SAVED_HOSTS_KEY, JSON.stringify(list)).catch(() => {});
+  await Storage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify(list)).catch(() => {});
 }
 
 export async function loadSavedHosts(): Promise<HostConfig[]> {
   let list: HostConfig[] = [];
   try {
-    const raw = await Storage.getItem(SAVED_HOSTS_KEY);
+    const raw = await Storage.getItem(STORAGE_KEYS.HOSTS);
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (Array.isArray(parsed)) {
@@ -624,7 +625,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
     const resolved = target.source === "this-computer" ? await startThisComputer() : target;
     await fetchBootstrap(resolved);
     const toStore = target.source === "this-computer" ? savedThisComputer : resolved;
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
     if (prev?.source === "this-computer" && toStore.source !== "this-computer" && !toStore.runsTasksHere) {
       resetLocalHostState();
@@ -645,7 +646,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
 
 async function loadSavedHost(): Promise<HostConfig | null> {
   try {
-    const raw = await Storage.getItem(SAVED_HOST_KEY);
+    const raw = await Storage.getItem(STORAGE_KEYS.HOST);
     if (!raw) return null;
     return normalizeHostEntry(JSON.parse(raw) as Partial<HostConfig>);
   } catch {
@@ -661,9 +662,8 @@ async function connectWith(request: () => Promise<HostConfig | null>): Promise<b
     const cfg = await request();
     if (!cfg) return false;
     const toStore = cfg.source === "this-computer" ? savedThisComputer : cfg;
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
-    needsPairing.set(false);
     if (cfg.source !== "this-computer" && !cfg.runsTasksHere) {
       resetLocalHostState();
       void stopThisComputer().catch(() => {});
@@ -754,7 +754,7 @@ export async function setRunsTasksHere(on: boolean) {
     else await stopThisComputer();
     const next = { ...host, runsTasksHere: on };
     hostConfig.set(next);
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(next));
+    await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(next));
     await upsertSavedHost(next);
     if (on) {
       startHostEventStream();
@@ -768,9 +768,7 @@ export async function setRunsTasksHere(on: boolean) {
 }
 
 export async function useThisComputer(): Promise<boolean> {
-  const connected = await connectWith(startThisComputer);
-  if (bootstrapData()?.coordinatorChief === null) openOnboarding();
-  return connected;
+  return connectWith(startThisComputer);
 }
 
 export async function signOutHost() {
@@ -785,7 +783,7 @@ export async function signOutHost() {
     if (activeHost.runsTasksHere) await stopThisComputer().catch(() => {});
     await signOutDevice(activeHost).catch(() => {});
   }
-  await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
+  await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
   if (activeHost && activeHost.source !== "this-computer") {
     await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
   }
@@ -853,43 +851,46 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
   await connect(chosen);
 }
 
+async function loadCachedSnapshot(key: string, url: string) {
+  const [cached, savedView] = await Promise.all([readCachedBootstrap(key, url), readSavedActiveView(key)]);
+  if (!cached || bootstrapData()) return null;
+  return { cached, nextView: activeViewTouched ? activeView() : reconcileActiveView(savedView, cached) };
+}
+
+function applyCachedSnapshot(cached: NonNullable<ReturnType<typeof bootstrapData>>, nextView: ReturnType<typeof activeView>) {
+  if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
+  setWorkspaceData(cached, { syncConversation: false });
+  syncModelChoiceFromBootstrap(cached, nextView);
+}
+
 async function hydrateCachedWorkspace(found: HostConfig) {
   if (bootstrapData()) return;
-  const key = hostCacheKey(found);
-  const [cached, savedView] = await Promise.all([
-    readCachedBootstrap(key, found.url),
-    readSavedActiveView(key),
-  ]);
-  if (!cached || bootstrapData()) return;
-  const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
+  const snap = await loadCachedSnapshot(hostCacheKey(found), found.url);
+  if (!snap) return;
+  const { cached, nextView } = snap;
   batch(() => {
-    if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
-    setWorkspaceData(cached, { syncConversation: false });
-    if (!selectedMachineId()) {
-      const firstOnline = cached.machines.find((m) => m.online) ?? cached.machines[0];
-      if (firstOnline) selectedMachineId.set(firstOnline.id);
-    }
+    applyCachedSnapshot(cached, nextView);
+    const firstMachine = !selectedMachineId() ? (cached.machines.find((m) => m.online) ?? cached.machines[0]) : null;
+    if (firstMachine) selectedMachineId.set(firstMachine.id);
     if (Object.keys(foldedProjects()).length === 0) {
-      const initial: Record<string, boolean> = {};
-      cached.projects.forEach((p, idx) => {
-        if (idx > 0) initial[p.id] = true;
-      });
-      foldedProjects.set(initial);
+      foldedProjects.set(Object.fromEntries(cached.projects.slice(1).map((p) => [p.id, true])));
     }
   });
   const convId = currentConversationId();
-  if (convId) {
-    const cachedMsgs = await readCachedMessages(convId);
-    if (cachedMsgs && sameView(activeView(), nextView) && !shownConversation) {
-      messages.set(cachedMsgs);
-      messagesLoading.set(false);
-      shownConversation = convId;
-    }
+  if (!convId) return;
+  const cachedMsgs = await readCachedMessages(convId);
+  if (!sameView(activeView(), nextView) || shownConversation) return;
+  if (cachedMsgs) {
+    messages.set(cachedMsgs);
+    shownConversation = convId;
   }
+  messagesLoading.set(!cachedMsgs);
 }
 
 async function connect(chosen?: HostConfig) {
+  let reached = false;
   try {
+    const firstRun = await readOnboardingDue();
     const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (found?.source === "this-computer") hostConfig.set(found);
     if (found) await hydrateCachedWorkspace(found);
@@ -901,7 +902,8 @@ async function connect(chosen?: HostConfig) {
       });
       return;
     }
-    needsPairing.set(false);
+    reached = true;
+    if (!firstRun) needsPairing.set(false);
     if (hostConfig()?.url !== cfg.url) {
       serverAccounts.set(null);
       settingsCache.set({});
@@ -910,16 +912,9 @@ async function connect(chosen?: HostConfig) {
     const host = cfg;
     const cacheKey = hostCacheKey(host);
     if (!bootstrapData()) {
-      const [cached, savedView] = await Promise.all([
-        readCachedBootstrap(cacheKey, host.url),
-        readSavedActiveView(cacheKey),
-      ]);
-      if (cached && !bootstrapData()) {
-        const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
-        batch(() => {
-          if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
-          setWorkspaceData(cached, { syncConversation: false });
-        });
+      const snap = await loadCachedSnapshot(cacheKey, host.url);
+      if (snap) {
+        batch(() => applyCachedSnapshot(snap.cached, snap.nextView));
         void loadCurrentMessages();
       }
     }
@@ -932,6 +927,8 @@ async function connect(chosen?: HostConfig) {
       if (!sameView(activeView(), nextView)) activeView.set(nextView);
       setWorkspaceData(data, { syncConversation: false });
       void loadUnread();
+      if (firstRun && !onboardingOpen()) openOnboarding();
+      needsPairing.set(false);
       connectionState.set("connected");
       connectionError.set(null);
       if (!selectedMachineId()) {
@@ -956,6 +953,7 @@ async function connect(chosen?: HostConfig) {
     }
   } catch (err) {
     batch(() => {
+      if (reached) needsPairing.set(false);
       connectionState.set("error");
       const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
       connectionError.set(stoppedHere ? "本机服务没有运行" : errorText(err));
@@ -1049,6 +1047,7 @@ export async function loadCurrentMessages() {
     void writeCachedMessages(convId, res.messages);
   } catch (err) {
     activeRun.set(null);
+    messagesKept.set(shownConversation === convId);
     messagesError.set(errorText(err));
   } finally {
     activeFetchBuffers.delete(fetchBuf);
@@ -1108,14 +1107,15 @@ export async function submitMessage(raw: string, arrival: MessageArrival = "inte
       await refreshBootstrapQuiet();
       await syncFollowedConversation();
       await loadCurrentMessages();
+    } else if (arrival === "queue") {
+      scheduleBootstrapRefresh();
     } else if (!streamConnected()) {
       setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
     }
     return true;
   } catch (err) {
     if (needsModel(err)) {
-      showToast("先接入一个模型，再发送这条消息");
-      openOnboarding();
+      modelNeededOpen.set(true);
     } else {
       showToast(`发送失败：${errorText(err)}`);
     }

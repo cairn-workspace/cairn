@@ -16,6 +16,7 @@ import { SignInForm } from "./SignInForm";
 
 const FORM_HEIGHT = 480;
 const BIG_BUTTON = "h-[34px] rounded-card";
+const START_BUTTON = "h-[44px] rounded-card";
 
 function TextButton(props: { testID: string; label: string; onPress: () => void }) {
   return (
@@ -27,17 +28,18 @@ function TextButton(props: { testID: string; label: string; onPress: () => void 
 
 function Welcome(props: { onServer: () => void }) {
   return (
-    <View testID="welcome" class="w-full max-w-[340px] items-center">
-      <CairnMark size={48} tone="fg" />
-      <Text class="pt-5 text-hero font-medium tracking-tight leading-[35px] text-foreground">欢迎使用 Cairn</Text>
-      <Text class="pt-2 text-center text-read leading-[21px] text-muted-foreground">
+    <View testID="welcome" class="w-full max-w-[480px] items-center">
+      <CairnMark size={84} tone="fg" />
+      <Text class="pt-7 text-display font-medium tracking-tight leading-[50px] text-foreground">欢迎使用 Cairn</Text>
+      <Text class="pt-3 text-center text-lead leading-[26px] text-muted-foreground">
         {"对话、任务和文件保存在本机，\n之后可随时迁移到服务器。"}
       </Text>
-      <View class="w-[220px] gap-2 pt-7">
+      <View class="w-[280px] gap-3 pt-10">
         <MacButton
           testID="pairing-this-computer-btn"
           variant="primary"
-          class={BIG_BUTTON}
+          class={START_BUTTON}
+          labelClass="text-lead font-medium"
           label="开始使用"
           accessibilityLabel="在本机开始使用"
           busy={pairingBusy()}

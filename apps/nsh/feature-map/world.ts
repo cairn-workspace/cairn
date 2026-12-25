@@ -1,5 +1,6 @@
 import type { OpenOptions, StubResponse } from "nsh/test";
 import type { Situation } from "./map";
+import { STORAGE_KEYS } from "../src/lib/storage-keys.ts";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -98,6 +99,7 @@ const MACHINES = [
     },
   ),
   machine("m3", "Linux 服务器", { online: false, lastSeenAt: ago(3 * DAY) }, { osPlatform: "linux", arch: "x64" }),
+  machine("m-ios-sim", "iPhone 16 Pro", { kind: "simulator", online: true }, { osPlatform: "ios", osDistribution: "iOS 18.4" }),
 ];
 
 const task = (id: string, title: string, projectId: string, section: string, phase: string, seqNum: number, over: Record<string, unknown> = {}) => ({
@@ -469,11 +471,11 @@ export const NETWORK: Network = {
 };
 
 export const SIGNED_IN = {
-  "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "t", name: "Mac Studio" }),
-  "cairn.nsh.onboarding.done": "1",
+  [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t", name: "Mac Studio" }),
+  [STORAGE_KEYS.ONBOARDING_DONE]: "1",
 };
 
-const LOGIN = "POST *api/teams/team-demo/machines/server/accounts/antigravity/login";
+const LOGIN = "POST *api/teams/team-demo/machines/server/accounts/*/login";
 Object.assign(NETWORK, {
   [LOGIN]: { status: 202, body: { loginId: "login-1" } },
   "GET *machines/server/accounts/logins/login-1": ok({ state: "enter-code", url: "https://accounts.google.com/o/oauth2" }),
@@ -509,8 +511,8 @@ const LONG_AGO = [
 export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "modules"> & { network?: Network }> = {
   "server-unreachable": {
     storage: {
-      "cairn.cache.bootstrap": JSON.stringify({ hostUrl: "https://cairn.test", data: BOOTSTRAP }),
-      "cairn.cache.messages": JSON.stringify([{ conversationId: "chief-main", messages: COORDINATOR }]),
+      [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ hostUrl: "https://cairn.test", data: BOOTSTRAP }),
+      [STORAGE_KEYS.CACHE_MESSAGES]: JSON.stringify([{ conversationId: "chief-main", messages: COORDINATOR }]),
     },
     network: { "GET *api/bootstrap": { status: 503, body: {} }, "GET *api/conversations/*": { status: 503, body: {} } },
   },
@@ -566,12 +568,22 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       "GET *api/search*": ok({ todos: [], projects: [], messages: [{ id: "old-a1", threadId: "chief-main", projectId: null, projectName: null, role: "assistant", snippet: "退款按原路返回，三天内到账。", createdAt: ago(3 * DAY) }] }),
     },
   },
-  "just-updated": { storage: { "cairn.app-version": "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },
+  "agent-asks-for-takeover": {
+    network: {
+      "GET *api/conversations/chief-main/messages*": ok({
+        messages: [
+          ...COORDINATOR,
+          said("tk-1", "assistant", { kind: "toolcall", call: { name: "request_takeover", arguments: { reason: "登录 GitHub 完成验证" }, startedAt: NOW - MIN } }, MIN),
+        ],
+      }),
+    },
+  },
+  "just-updated": { storage: { [STORAGE_KEYS.APP_VERSION]: "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },
   "speech-model-unavailable": {
     modules: MICROPHONE,
     network: { "POST *api/teams/team-demo/transcriptions/session": { status: 503, body: { error: "No online runner supports voice transcription", code: "no_capable_runner", fallback: "system-speech" } } },
   },
-  "system-speech": { modules: MICROPHONE, storage: { "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both" }) } },
+  "system-speech": { modules: MICROPHONE, storage: { [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify({ engine: "system", triggerMode: "both" }) } },
   "nothing-connected": {
     network: {
       "GET *api/teams/team-demo/mcp-connectors/composio": ok({ configured: false }),

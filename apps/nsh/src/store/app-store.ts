@@ -17,6 +17,7 @@ export {
   messagesLoading,
   openingConversation,
   messagesError,
+  messagesKept,
   sendingMessage,
   activeRun,
   traceLocale,
@@ -33,6 +34,7 @@ export {
   sidebarGroupBy,
   searchOpen,
   createProjectOpen,
+  modelNeededOpen,
   rightOpen,
   rightExpanded,
   rightWidth,
@@ -59,10 +61,12 @@ export {
   computerSubTab,
   settingsOpen,
   settingsSection,
+  pendingAddProvider,
   settingsProjectId,
   settingsMachineId,
   pageHeights,
   settingsCache,
+  onboardingDue,
   onboardingOpen,
   onboardingStep,
   macPerms,
@@ -111,7 +115,6 @@ export {
   applyColorScheme,
   loadLook,
   refreshMacPerms,
-  loadOnboardingFlag,
   openOnboarding,
   closeOnboarding,
   foldAllProjects,
@@ -160,6 +163,7 @@ export {
   recentModels,
   loadRecentModels,
   pickableModelGroups,
+  syncModelChoiceFromBootstrap,
   modelSwitchMarks,
   chooseConversationModel,
   chooseThinkingLevel,
@@ -183,6 +187,8 @@ export {
   reorderMachineAccounts,
   switchTaskSessionAccount,
   accountLogin,
+  importingAccounts,
+  importDetectedAccounts,
   beginAccountLogin,
   sendAccountLoginCode,
   stopAccountLogin,
@@ -207,6 +213,7 @@ export {
 } from "./app-store/oar-streams";
 export {
   openSettings,
+  openAddProviderSettings,
   openMachineSettings,
   loadMemories,
   saveMemoryEdit,
@@ -220,6 +227,7 @@ export {
   removeAutomation,
   runAutomation,
   addApp,
+  connectLocalMcp,
   submitComposioKey,
   loginApp,
   removeApp,
@@ -294,6 +302,7 @@ export {
   connectComputer,
   disconnectComputer,
   launchComputerScreen,
+  openMobileLiveTab,
 } from "./app-store/panels";
 export {
   taskThreads,
@@ -308,6 +317,7 @@ export {
   runTaskThreadMachineHandoff,
   queuedTaskInputs,
   sendQueuedTaskInputNow,
+  withdrawQueuedTaskInput,
   sendTaskThreadMessage,
   sentTaskInputs,
   stopTaskThreadRun,
@@ -396,8 +406,9 @@ export {
 } from "./app-store/attachments";
 export { conversationUnread, loadUnread, readWhatIsOpen } from "./app-store/unread";
 export { keepOpenTask } from "./app-store/open-task";
-export { isQueued, sendNow } from "./app-store/waiting-messages";
+export { isQueued, sendNow, withdrawQueued } from "./app-store/waiting-messages";
 export { attachAgain } from "./app-store/attachments";
 export { conversationName, earlierMessagesLoading, hasEarlierMessages, loadBackTo, loadEarlierMessages, readConversation, searchMessages, soughtMessage, startedIn, viewOfConversation } from "./app-store/message-history";
-export { chooseTaskModel, loadTaskModel, modelMetaOf, taskModelOf } from "./app-store/models";
+export { modelMetaOf } from "./app-store/models";
+export { chooseTaskModel, loadTaskModel, taskModelOf } from "./app-store/task-models";
 export type { ModelChoiceView } from "./app-store/state";

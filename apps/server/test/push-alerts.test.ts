@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm';
 import nodemailer from 'nodemailer';
 import { afterEach, expect, test, vi } from 'vitest';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
+
+vi.mock('web-push', { spy: true });
+
 import { openMemoryDb } from '../src/db/client.js';
 import { pushDelivery, pushSubscription } from '../src/db/schema.js';
 import type { PushMessage, VapidKeys } from '../src/services/notifications/push.js';

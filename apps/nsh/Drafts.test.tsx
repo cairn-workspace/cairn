@@ -1,5 +1,6 @@
 import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { draftStorageKey, STORAGE_KEYS } from "./src/lib/storage-keys";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
@@ -49,7 +50,7 @@ const openDraftApp = (options: { storage?: Record<string, string>; network?: Net
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1", ...options.storage },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", ...options.storage },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },
@@ -95,7 +96,7 @@ test("isolates composer drafts across coordinator, project, and worker chats", a
 test("restores server and local drafts across client restarts", async () => {
   const app = await openDraftApp({
     storage: {
-      "cairn.draft.v1.chief": JSON.stringify({ content: "Local chief draft", updatedAt: 10, dirty: false }),
+      [draftStorageKey("chief")]: JSON.stringify({ content: "Local chief draft", updatedAt: 10, dirty: false }),
     },
     network: {
       "GET *api/teams/team-demo/drafts/chief": {

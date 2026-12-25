@@ -430,5 +430,28 @@ test('question receipt and work trace turn title keep the 3-tier contrast hierar
   assert.match(trace, /const TURN_LABEL = "[^"]*\btext-muted-foreground\/75\b/);
   assert.match(trace, /const ROW_LABEL = "[^"]*\btext-muted-foreground\/75\b/);
   assert.match(trace, /<Text class=\{TURN_LABEL\}>\{title\(\)\}<\/Text>/);
-  assert.match(trace, /testID="work-step-failure-icon"[\s\S]*?<Icon name="x-circle" size=\{16\} tone="error"/);
+  assert.match(
+    trace,
+    /testID="work-step-failure-icon"[\s\S]*?<Icon name="x-circle" size=\{16\} tone="error"/,
+  );
+});
+
+test('floating windows clip their root to a declared continuous corner radius', () => {
+  const floatingSrc = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
+  assert.match(
+    floatingSrc,
+    /export function FloatingWindow\(props:\s*\{[\s\S]*?\bcorner:\s*number;/,
+    'FloatingWindow must declare a required corner: number prop',
+  );
+  assert.match(
+    floatingSrc,
+    /overflow:\s*"hidden"[\s\S]*?borderRadius:\s*props\.corner\s*\*\s*z\(\)[\s\S]*?borderCurve:\s*"continuous"/,
+    'FloatingWindow root container must clip with continuous scaled corner radius',
+  );
+  const missingCorner = sources(join(APP, 'src')).flatMap((filePath) => {
+    const text = readFileSync(filePath, 'utf8');
+    const tags = [...text.matchAll(/<FloatingWindow\b[\s\S]*?>/g)].map((m) => m[0]);
+    return tags.filter((tag) => !/\bcorner=/.test(tag)).map(() => relative(APP, filePath));
+  });
+  assert.deepEqual(missingCorner, []);
 });

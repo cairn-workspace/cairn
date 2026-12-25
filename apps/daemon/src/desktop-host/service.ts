@@ -1,10 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
-import { type DiscoveredLanHost, REMOTE_RUNNER_SUBDIR, stripTrailingSlashes } from '@cairn/shared';
+import { dirname } from 'node:path';
+import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
 import { browseLanCairnHosts } from '../mdns-discovery.js';
+import { enrolledMachineId } from './enrolled-machine.js';
+import { readJsonBody, sendJson } from './json-http.js';
 
 const DESKTOP_HOST_HEALTH_TIMEOUT_MS = 4_000;
 const DESKTOP_HOST_PROBE_TIMEOUT_MS = 2_500;
@@ -164,33 +166,6 @@ export interface DesktopHostServerHandle {
   close(): Promise<void>;
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-  });
-  res.end(payload);
-}
-
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    bytes += buf.length;
-    if (bytes > 1_048_576) throw new Error('Request body too large');
-    chunks.push(buf);
-  }
-  const text = Buffer.concat(chunks).toString('utf8').trim();
-  if (text.length === 0) return {};
-  const parsed: unknown = JSON.parse(text);
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new Error('Expected JSON object body');
-  }
-  return parsed as Record<string, unknown>;
-}
-
 function bearerMatches(header: string | undefined, expectedToken: string): boolean {
   if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
   return timingSafeTokenEqual(header.slice('Bearer '.length).trim(), expectedToken);
@@ -259,16 +234,6 @@ async function probeRemote(origin: string, fetchImpl: typeof fetch): Promise<Rem
       kind: 'unreachable',
       detail: error instanceof Error ? error.message : String(error),
     };
-  }
-}
-
-function enrolledMachineId(runnerHome: string): string | null {
-  try {
-    const saved: unknown = JSON.parse(readFileSync(join(runnerHome, 'machine.json'), 'utf8'));
-    const id = (saved as { machineId?: unknown } | null)?.machineId;
-    return typeof id === 'string' ? id : null;
-  } catch {
-    return null;
   }
 }
 
@@ -378,14 +343,7 @@ export function createDesktopHostController(
       lidClosedAvailable: platform === 'darwin',
       activeHostId: activeId,
       activeOrigin: snap.origin ?? remoteOrigin,
-      machineId:
-        snap.origin === null
-          ? null
-          : enrolledMachineId(
-              snap.serverPid === null
-                ? join(paths.appDataDir, REMOTE_RUNNER_SUBDIR)
-                : paths.appDataDir,
-            ),
+      machineId: enrolledMachineId(paths, snap),
     };
   };
 

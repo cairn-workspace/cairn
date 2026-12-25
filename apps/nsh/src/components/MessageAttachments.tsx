@@ -4,7 +4,7 @@ import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types";
 import { formatMessageTime } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
-import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
+import { type Attachment, fileTypeName, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
 import { mentionsAsText } from "../lib/mentions";
 import { type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
@@ -16,7 +16,7 @@ import { Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
-import { SendQueuedNow } from "./QueuedMessageActions";
+import { QueuedActions } from "./QueuedMessageActions";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
@@ -574,7 +574,7 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; origin?: JSX.Element; onSendQueued?: () => Promise<unknown> }) {
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; origin?: JSX.Element; queued?: { sendNow: () => Promise<unknown>; withdraw: () => Promise<unknown> } }) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -596,8 +596,8 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
       </If>
       <If when={parts().text.length > 0 || parts().attachments.length === 0}>
         <View
-          testID={props.onSendQueued ? "queued-message" : "user-bubble"}
-          class={`gap-2 rounded-card bg-bubble-user px-3 py-[6.5px] ${props.onSendQueued ? "opacity-50" : ""}`}
+          testID={props.queued ? "queued-message" : "user-bubble"}
+          class={`gap-2 rounded-card bg-bubble-user px-3 py-[6.5px] ${props.queued ? "opacity-50" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
@@ -606,7 +606,7 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
           </If>
         </View>
       </If>
-      <If when={props.onSendQueued} else={
+      <If when={props.queued} else={
         <View class="-mb-2 flex-row items-center gap-1.5 pr-1.5">
           <If when={parts().text.length > 0}>
             <MessageActions
@@ -620,7 +620,7 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
           {props.origin}
         </View>
       }>
-        {(send) => <SendQueuedNow onSend={send()} />}
+        {(queued) => <QueuedActions queued={queued()} />}
       </If>
     </View>
   );

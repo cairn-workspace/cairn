@@ -1,8 +1,8 @@
 import { signal } from "nsh";
-import { sendQueuedMessageNow } from "../../api/cairn-client";
+import { sendQueuedMessageNow, withdrawChiefMessage } from "../../api/cairn-client";
 import type { CairnMessage } from "../../api/types";
 import { showToast } from "../../lib/toast";
-import { bootstrapData, currentConversationId, errorText, hostConfig, sessionBridge } from "./state";
+import { bootstrapData, currentConversationId, errorText, hostConfig, messages, sessionBridge } from "./state";
 
 const sentToWait = signal<readonly string[]>([]);
 
@@ -17,16 +17,31 @@ export function isQueued(message: Pick<CairnMessage, "id" | "clientMessageId">):
   return thread?.pending?.some((p) => p.messageId === message.id && p.state === "queued") ?? false;
 }
 
-export async function sendNow(messageId: string): Promise<void> {
+async function changeQueued(
+  messageId: string,
+  change: typeof sendQueuedMessageNow,
+  failed: string,
+): Promise<boolean> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   const thread = currentConversationId();
-  if (!host || !teamId || !thread) return;
+  if (!host || !teamId || !thread) return false;
   try {
-    await sendQueuedMessageNow(host, teamId, thread, messageId);
+    await change(host, teamId, thread, messageId);
+    return true;
   } catch (err) {
-    showToast(`发送失败：${errorText(err)}`);
+    showToast(`${failed}：${errorText(err)}`);
+    return false;
   } finally {
     await sessionBridge.refreshBootstrapQuiet();
   }
+}
+
+export function sendNow(messageId: string): Promise<boolean> {
+  return changeQueued(messageId, sendQueuedMessageNow, "发送失败");
+}
+
+export async function withdrawQueued(messageId: string): Promise<void> {
+  const gone = await changeQueued(messageId, withdrawChiefMessage, "撤回失败");
+  if (gone) messages.update((prev) => prev.filter((m) => m.id !== messageId));
 }

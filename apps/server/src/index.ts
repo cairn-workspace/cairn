@@ -101,6 +101,7 @@ import { MachineWakeHub } from './services/machines/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines/machines.js';
 import { manualShellsOf } from './services/machines/manual-shell-gateway.js';
 import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/machines/mdns.js';
+import { createMobileBridgeService } from './services/machines/mobile-bridge-service.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './services/machines/runner-bootstrap.js';
 import {
   registerServerAccountsForDb,
@@ -654,6 +655,10 @@ const transcribeGateway = transcribeGatewayOf({
   trustedProxies: new Set(config.trustedProxies),
 });
 transcribeGateway.attach(server);
+const mobileBridge = createMobileBridgeService();
+const offMobileMachineDisconnect = machineHub.onDisconnect((machineId) => {
+  mobileBridge.closeMachineSessions(machineId);
+});
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -726,6 +731,8 @@ async function shutdown(): Promise<void> {
       browserScreens.close();
       manualShells.close();
       transcribeGateway.close();
+      offMobileMachineDisconnect();
+      mobileBridge.close();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },

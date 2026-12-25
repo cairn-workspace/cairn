@@ -1,5 +1,7 @@
 import { expect, test } from "nsh/test";
 import { engineBrand, modelBrand, sourceBrand } from "../src/lib/brand-identity";
+import { providerName } from "../src/lib/format";
+import { hasEngineMark } from "../src/ui/icons";
 
 test("a model shows its own family's mark, whichever provider serves it, as the web app does", () => {
   expect(modelBrand({ provider: "opencode-go", modelId: "claude-haiku-5-5" })).toEqual({ kind: "mark", key: "claude" });
@@ -19,4 +21,15 @@ test("Codex the runtime is OpenAI's mark and a provider preset wins over its run
   expect(engineBrand("antigravity")).toEqual({ kind: "mark", key: "antigravity" });
   expect(sourceBrand("opencode-go", "pi")).toEqual({ kind: "mark", key: "opencode" });
   expect(sourceBrand("openai-codex")).toEqual({ kind: "mark", key: "openai" });
+});
+
+test("Kiro CLI resolves to its official mark and display name for ACP and bare keys", () => {
+  expect(engineBrand("acp:kiro")).toEqual({ kind: "harness", key: "kiro" });
+  expect(engineBrand("kiro")).toEqual({ kind: "harness", key: "kiro" });
+  expect(sourceBrand("acp:kiro")).toEqual({ kind: "harness", key: "kiro" });
+  expect(sourceBrand("acp:kiro", "acp")).toEqual({ kind: "harness", key: "kiro" });
+  expect(hasEngineMark("acp:kiro")).toBe(true);
+  expect(hasEngineMark("kiro")).toBe(true);
+  expect(providerName("acp:kiro")).toBe("Kiro CLI");
+  expect(providerName("kiro")).toBe("Kiro CLI");
 });

@@ -16,6 +16,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { foldMemoryIndexes } from '../services/memory/memory.js';
 import { agentLayerUpgradePending, runAgentLayerUpgrade } from './agent-layer-upgrade.js';
 import * as schema from './schema.js';
+import { createSilentDbSnapshot, hasPendingMigrations } from './silent-snapshot.js';
 import type { Db } from './types.js';
 
 export type { Db } from './types.js';
@@ -99,7 +100,11 @@ export function openDbWithHandle(dbPath: string): OpenedDb {
   if (dbPath !== ':memory:') {
     mkdirSync(dirname(dbPath), { recursive: true });
   }
+  const existedBeforeOpen = dbPath !== ':memory:' && existsSync(dbPath);
   const sqlite = openConnection(dbPath);
+  if (existedBeforeOpen && hasPendingMigrations(sqlite, MIGRATIONS_FOLDER)) {
+    createSilentDbSnapshot({ dbPath, sqlite, reason: 'migration' });
+  }
   const db = drizzle(sqlite, { schema });
   migrateDatabase(db, sqlite);
   return { db, sqlite, close: () => sqlite.close() };

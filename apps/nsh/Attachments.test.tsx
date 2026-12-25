@@ -3,6 +3,7 @@ import { homedir } from "os";
 import { expect, type OpenOptions, test } from "nsh/test";
 import manifest from "./nsh.json";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 type Network = Exclude<OpenOptions["network"], undefined | string>;
 
@@ -26,7 +27,7 @@ const start = (extra: Network = {}, messages: unknown[] = [], records: unknown[]
     "GET *conversations/chief-1/messages*": () => ({ status: 200, body: { messages, records } }),
     ...extra,
   };
-  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.onboarded.v1": "1" }, network });
+  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" }, network });
 };
 
 const uploads = (fail: () => boolean = () => false): Network => {

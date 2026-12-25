@@ -15,6 +15,11 @@ const ELEMENT_TARGET_PROPS: Record<string, unknown> = {
   },
   x: { type: 'number', description: 'Window-local pixel X (prefer element_token when available).' },
   y: { type: 'number', description: 'Window-local pixel Y (prefer element_token when available).' },
+  foreground_fallback: {
+    type: 'boolean',
+    description:
+      'Allow falling back to foreground delivery if background input fails or is ignored by the target app.',
+  },
   session: { type: 'string', description: 'Optional session label for multi-step workflows.' },
 };
 
@@ -320,6 +325,11 @@ export const CUA_DRIVER_TOOL_SPECS: readonly CuaDriverToolSpec[] = [
           items: { type: 'object' },
           description: 'Ordered action steps, e.g. [{ tool: "type_text", args: { text: "hi" } }].',
         },
+        foreground_fallback: {
+          type: 'boolean',
+          description:
+            'Allow falling back to foreground delivery if background input fails or is ignored by the target app.',
+        },
         observe: {
           type: 'object',
           description: 'Pass {} to return the changed window state after the steps complete.',
@@ -372,6 +382,59 @@ export const CUA_DRIVER_TOOL_SPECS: readonly CuaDriverToolSpec[] = [
       },
     },
   },
+  {
+    name: 'start_recording',
+    description:
+      'Start desktop trajectory recording for this session into a runner-chosen folder. Pass record_video: true to also record the main display to recording.mp4.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        record_video: {
+          type: 'boolean',
+          description:
+            'Capture the main display to recording.mp4 in addition to per-turn screenshots and state (default false).',
+        },
+        include_accessibility_tree: {
+          type: 'boolean',
+          description: 'Capture before/after accessibility trees per turn (default true).',
+        },
+        state_timeout_ms: {
+          type: 'integer',
+          minimum: 100,
+          maximum: 120000,
+          description: 'Per-turn accessibility walk timeout in milliseconds (default 1000).',
+        },
+        session: { type: 'string', description: 'Optional session label.' },
+      },
+    },
+  },
+  {
+    name: 'bring_to_front',
+    description:
+      'Bring a target application window to the foreground as a fallback when background input delivery fails or is ignored by the app.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pid: { type: 'integer', description: 'Target application process ID.' },
+        window_id: {
+          type: 'integer',
+          description: 'Target window ID from list_windows or launch_app.',
+        },
+        session: { type: 'string', description: 'Optional session label.' },
+      },
+    },
+  },
+  {
+    name: 'stop_recording',
+    description:
+      'Stop the active desktop trajectory recording and finalize the video file if video recording was enabled.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        session: { type: 'string', description: 'Optional session label.' },
+      },
+    },
+  },
 ];
 
 export const BACKGROUND_ENFORCED_TOOLS: readonly string[] = [
@@ -397,7 +460,7 @@ export const DESKTOP_SCOPE_GUARDED_TOOLS: readonly string[] = [
   'run_steps',
 ];
 
-export const FORBIDDEN_TOOLS: readonly string[] = ['bring_to_front', 'move_cursor'];
+export const FORBIDDEN_TOOLS: readonly string[] = ['move_cursor'];
 export const MAX_TOOL_OUTPUT_CHARS = 180_000;
 export const MCP_CALL_TIMEOUT_MS = 110_000;
 export const MCP_INIT_TIMEOUT_MS = 20_000;

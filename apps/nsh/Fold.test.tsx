@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const TASK = { id: "t1", title: "Fix the launch checklist", projectId: "p1", phase: "running", section: "in_progress" };
 
@@ -8,7 +9,7 @@ test("a fold arrow is one picture that turns, wherever something folds", async (
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

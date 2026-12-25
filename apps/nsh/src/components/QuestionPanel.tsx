@@ -1,4 +1,4 @@
-import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, createMotion, keymap, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { answerFor, answerText, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";

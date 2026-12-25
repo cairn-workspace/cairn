@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { buildSearchItems } from "./src/lib/search-items";
 import { open } from "./test/open-app";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const BOOTSTRAP = {
   teamId: "team-demo",
@@ -16,7 +17,7 @@ const launch = (appInfo?: { development: boolean }) =>
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
     ...(appInfo
       ? {
           modules: {
@@ -71,4 +72,22 @@ test("development builds keep onboarding reopen in Settings and Command palette"
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
   await app.waitFor("reopen-onboarding-btn");
+});
+
+test("uncompleted onboarding opens after connecting on a post-update launch", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: {
+      [STORAGE_KEYS.APP_VERSION]: "0.1.9",
+      [STORAGE_KEYS.ONBOARDING_DONE]: "",
+    },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+  await app.waitFor("onboarding-overlay", { timeout: 5000 });
 });

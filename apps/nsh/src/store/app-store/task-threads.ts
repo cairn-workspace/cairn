@@ -11,6 +11,7 @@ import {
   sendOarInput,
   sendTodoMessage,
   stopOarSession,
+  withdrawOarInput,
 } from "../../api/cairn-client";
 import type {
   CairnArtifact,
@@ -199,8 +200,13 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
     const nextPending = prev.pendingInputs.some((p) => echoed.has(p.id))
       ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
       : prev.pendingInputs;
+    const nextSession =
+      prev.session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))
+        ? { ...prev.session, queuedInputs: prev.session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)) }
+        : prev.session;
     return {
       ...prev,
+      session: nextSession,
       records: mergeRecords(prev.records, records),
       nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
       pendingInputs: nextPending,
@@ -533,6 +539,20 @@ export async function sendQueuedTaskInputNow(todoId: string, input: { id: string
     }));
   } catch (err) {
     showToast(`发送失败：${errorText(err)}`);
+  } finally {
+    await refreshThreadSession(host, todoId, sessionId);
+  }
+}
+
+export async function withdrawQueuedTaskInput(todoId: string, input: { id: string }): Promise<void> {
+  const host = hostConfig();
+  const sessionId = taskThreads()[todoId]?.sessionId;
+  if (!host || !sessionId) return;
+  try {
+    await withdrawOarInput(host, sessionId, input.id);
+    setPendingInput(todoId, input.id, null);
+  } catch (err) {
+    showToast(`撤回失败：${errorText(err)}`);
   } finally {
     await refreshThreadSession(host, todoId, sessionId);
   }

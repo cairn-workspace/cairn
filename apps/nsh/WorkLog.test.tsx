@@ -2,7 +2,8 @@ import { expect, test } from "nsh/test";
 import type { CairnMessage } from "./src/api/types";
 import { closingWords, placeThreadReports, threadReportOf } from "./src/lib/thread-reports";
 import { groupTitle, reportsTitle, stepTime, stepTitle } from "./src/lib/trace-text";
-import { checkoutBranch, groupOarRecords, placeCoordinatorWork, type WorkStep } from "./src/lib/work-trace";
+import { checkoutBranch, groupOarRecords, type WorkStep } from "./src/lib/work-trace";
+import { placeCoordinatorWork } from "./src/lib/coordinator-work";
 import { open } from "./test/open-app";
 
 const step = (title: string, over: Partial<WorkStep> = {}): WorkStep => ({ key: `${title}-${over.command ?? ""}`, kind: "tool", title, detail: "", status: "done", icon: "plug", ...over });

@@ -596,6 +596,22 @@ test("a turn that could not run says why under the message, and can be retried o
 
 test("a failed turn offers the model list", async () => {
   const app = await start({
+    "GET *api/bootstrap": {
+      status: 200,
+      body: {
+        ...BOOTSTRAP,
+        modelSources: {
+          sources: [
+            {
+              provider: "anthropic",
+              providerLabel: "Anthropic",
+              runnable: true,
+              models: [{ id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" }],
+            },
+          ],
+        },
+      },
+    },
     "GET *api/conversations/*": {
       status: 200,
       body: { messages: [failedTurn("e1", "Coordinator quota exhausted on every account")] },
