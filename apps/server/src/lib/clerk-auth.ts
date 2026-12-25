@@ -1,5 +1,5 @@
-import { type JWTVerifyGetKey, jwtVerify } from 'jose';
-import { createAuthJwks, isJwksUnavailableError, normalizedEmail } from './jwks-verifier.js';
+import type { JWTVerifyGetKey } from 'jose';
+import { createAuthJwks, createJwksJwtVerifier, normalizedEmail } from './jwks-verifier.js';
 
 export interface ClerkAuthConfig {
   publishableKey: string;
@@ -31,14 +31,10 @@ export function createClerkVerifier(
   );
   const issuer = config.issuer.replace(/(?<!\/)\/+$/, '');
 
-  return async (token) => {
-    if (token === undefined || token === '') return { kind: 'invalid' };
-    try {
-      const { payload } = await jwtVerify(token, keys, {
-        issuer,
-        algorithms: ['RS256'],
-        requiredClaims: ['exp', 'sub'],
-      });
+  return createJwksJwtVerifier<ClerkVerdict>({
+    keys,
+    verifyOptions: { issuer, algorithms: ['RS256'], requiredClaims: ['exp', 'sub'] },
+    onVerified: (payload) => {
       if (payload.aud !== undefined) return { kind: 'invalid' };
       const azp =
         typeof payload.azp === 'string' ? payload.azp.trim().replace(/(?<!\/)\/+$/, '') : null;
@@ -54,11 +50,6 @@ export function createClerkVerifier(
       const emailAllowed = verifiedEmail !== null && emails.has(verifiedEmail);
       if (!subAllowed && !emailAllowed) return { kind: 'not-allowed' };
       return { kind: 'owner', sub, email: verifiedEmail };
-    } catch (error) {
-      if (isJwksUnavailableError(error)) {
-        return { kind: 'unavailable' };
-      }
-      return { kind: 'invalid' };
-    }
-  };
+    },
+  });
 }
