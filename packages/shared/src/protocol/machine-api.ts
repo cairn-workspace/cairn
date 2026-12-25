@@ -40,6 +40,8 @@ export const MACHINE_API_ROUTES = {
   oarSecrets: '/api/machine/oar/secrets',
   oarSendLater: '/api/machine/oar/send-later',
   oarSubscribePr: '/api/machine/oar/subscribe-pr',
+  oarWatchUrl: '/api/machine/oar/watch-url',
+  oarUnwatchUrl: '/api/machine/oar/unwatch-url',
   oarConnectors: '/api/machine/oar/connectors',
   oarConnectorsCall: '/api/machine/oar/connectors/call',
   oarWebSearch: '/api/machine/oar/web-search',

@@ -149,6 +149,7 @@ import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { preparingLabel } from "../lib/task-standing";
+import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
@@ -787,7 +788,11 @@ export function ConversationPane() {
                       {(tasks) => <TaskGroup tasks={tasks()} />}
                     </If>
                     <If when={reportedTasks().before.get(msg().id)}>
-                      {(reports) => <ReportedTaskGroup reports={reports()} />}
+                      {(reports) => (
+                        <View class={startedTasks().before.has(msg().id) ? "pt-4" : ""}>
+                          <ReportedTaskGroup reports={reports()} />
+                        </View>
+                      )}
                     </If>
                     <If when={switchedNotice()}>
                       {(notice) => <AccountSwitchedDivider id={msg().id} notice={notice()} />}
@@ -890,8 +895,11 @@ export function ConversationPane() {
             <If when={startedTasks().trailing.length > 0}>
               <TaskGroup tasks={startedTasks().trailing} />
             </If>
+            <HoldingWorkTrace />
             <If when={reportedTasks().trailing.length > 0}>
-              <ReportedTaskGroup reports={reportedTasks().trailing} />
+              <View class={startedTasks().trailing.length > 0 ? "pt-4" : ""}>
+                <ReportedTaskGroup reports={reportedTasks().trailing} />
+              </View>
             </If>
             <If
               when={

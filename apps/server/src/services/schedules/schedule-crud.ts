@@ -387,6 +387,7 @@ export function createSchedule(
     webhookMasked: webhook?.masked ?? null,
     webhookDeliveries: input.kind === 'webhook' ? [] : null,
     webhookLastUsedAt: null,
+    lastWebhookPayload: null,
     missedRunWindowMs: input.missedRunWindowMs ?? null,
     createdAt: now,
     nextRunAt,
@@ -518,19 +519,14 @@ export function updateSchedule(
             : null
           : existing.nextRunAt
         : validatedNextRunAt;
-  const webhookPatch = !isWebhook
-    ? {
-        webhookTokenHash: null,
-        webhookMasked: null,
-        webhookDeliveries: null,
-        webhookLastUsedAt: null,
-      }
-    : webhook !== null
+  const webhookPatch =
+    !isWebhook || webhook !== null
       ? {
-          webhookTokenHash: webhook.hash,
-          webhookMasked: webhook.masked,
-          webhookDeliveries: [],
+          webhookTokenHash: webhook?.hash ?? null,
+          webhookMasked: webhook?.masked ?? null,
+          webhookDeliveries: webhook !== null ? [] : null,
           webhookLastUsedAt: null,
+          lastWebhookPayload: null,
         }
       : {};
   deps.db.transaction(() => {
@@ -558,9 +554,9 @@ export function updateSchedule(
         retryNotBefore: !enabled || timingChanged ? null : existing.retryNotBefore,
         ...(enabled && !existing.enabled ? { consecutiveFailures: 0, retryCount: 0 } : {}),
         ...(rearmTriggerWait
-          ? { lastTriggerKey: null }
+          ? { lastTriggerKey: null, lastWebhookPayload: null }
           : !enabled || timingChanged
-            ? { lastTriggerKey: clearManualTriggerKeySql() }
+            ? { lastTriggerKey: clearManualTriggerKeySql(), lastWebhookPayload: null }
             : {}),
         ...webhookPatch,
       })
@@ -615,6 +611,7 @@ export function reenableSchedule(
         consecutiveFailures: 0,
         retryCount: 0,
         lastTriggerKey: isTriggerKind(row.kind) ? null : clearManualTriggerKeySql(),
+        ...(isTriggerKind(row.kind) ? { lastWebhookPayload: null } : {}),
       })
       .where(eq(schedule.id, id))
       .run();

@@ -91,6 +91,8 @@ export const TOOL_NAMES = Object.freeze({
   mcpExecuteJs: 'mcp_execute_js',
   sendLater: 'send_later',
   subscribePr: 'subscribe_pr',
+  watchUrl: 'watch_url',
+  unwatchUrl: 'unwatch_url',
 } as const);
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES];

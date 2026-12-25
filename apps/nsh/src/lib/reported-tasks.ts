@@ -5,7 +5,7 @@ const str = (...vals: unknown[]): string => {
   return "";
 };
 
-export type ThreadReportPhase = "done" | "failed" | "review" | "needs-you";
+export type ThreadReportPhase = "done" | "failed" | "review" | "needs-you" | "working";
 
 export interface ThreadReportItem {
   id: string;
@@ -26,7 +26,7 @@ export interface PlacedReports {
   ids: Set<string>;
 }
 
-const VALID_PHASES: ReadonlySet<string> = new Set(["done", "failed", "review", "needs-you"]);
+const VALID_PHASES: ReadonlySet<string> = new Set(["done", "failed", "review", "needs-you", "working"]);
 
 export function reportedTaskOf(content: unknown, id = ""): ThreadReportItem | null {
   const rec = obj(content);

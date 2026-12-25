@@ -279,16 +279,18 @@ export function reportedBackHeading(count: number, locale: TraceLocale): string 
   return `${count} 个任务已回报`;
 }
 
-export function reportFallbackLine(phase: "done" | "review" | "needs-you" | "failed", locale: TraceLocale): string {
+export function reportFallbackLine(phase: "done" | "review" | "needs-you" | "failed" | "working", locale: TraceLocale): string {
   if (locale === "en") {
     if (phase === "failed") return "Task failed";
     if (phase === "needs-you") return "Needs your input";
     if (phase === "review") return "Ready for review";
+    if (phase === "working") return "In progress";
     return "Completed";
   }
   if (phase === "failed") return "任务失败";
   if (phase === "needs-you") return "需要你处理";
   if (phase === "review") return "等待确认";
+  if (phase === "working") return "进行中";
   return "已完成";
 }
 

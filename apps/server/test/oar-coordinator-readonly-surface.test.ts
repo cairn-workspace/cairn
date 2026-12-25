@@ -155,7 +155,9 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'stop_task',
       'subscribe_pr',
       'unarchive_tasks',
+      'unwatch_url',
       'update_project',
+      'watch_url',
     ]);
     expect([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES].sort()).toEqual([
       'ask_user',
