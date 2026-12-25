@@ -404,6 +404,7 @@ export const askUserQuestionSchema = z.object({
     )
     .max(8),
   multiSelect: z.boolean().optional(),
+  command: z.string().optional(),
 });
 export type AskUserQuestion = z.infer<typeof askUserQuestionSchema>;
 
@@ -500,7 +501,6 @@ export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]):
     };
   });
 }
-
 export const ASK_USER_ANSWER_MAX_ATTACHMENTS = 10;
 
 export const askUserAnswerAttachmentTokenSchema = z.string().refine(
@@ -604,6 +604,7 @@ export const askUserQuestionContentSchema = z.object({
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
   merge: mergeConfirmationSchema.optional(),
+  todoId: z.string().min(1).optional(),
   forwardedFrom: z
     .object({
       todoId: z.string().min(1),

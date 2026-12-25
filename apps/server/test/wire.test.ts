@@ -311,6 +311,7 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/harness-versions',
   'POST /api/teams/{id}/machines/{machineId}/align',
   'GET /api/release/desktop',
+  'POST /api/oar/sessions/{id}/approvals/{requestId}',
 ];
 
 const CORE_ROUTES = [

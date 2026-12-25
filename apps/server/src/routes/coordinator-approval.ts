@@ -9,6 +9,7 @@ import {
 } from '../services/oar/oar-control-plane-hooks.js';
 import { reopenTodoForFollowup } from '../services/oar/oar-worker-dispatch.js';
 import { svcOf } from './helpers.js';
+import { syncApprovalSettlementToSession } from './oar-streams/approval-bridge.js';
 import { oarWorkerDispatchOf } from './oar-streams.js';
 
 export function refusalAnswersForApprovalCard(card: AskUserQuestionContent): AskUserAnswer[] {
@@ -61,5 +62,6 @@ export function settleOarApprovalAndResume(
   if (resumed.changes > 0) {
     reopenTodoForFollowup(oarWorkerDispatchOf(ctx), input.sessionId);
   }
+  void syncApprovalSettlementToSession(ctx, settled);
   return settled;
 }
