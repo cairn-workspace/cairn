@@ -4,6 +4,19 @@ Run the single-tenant Cairn server behind Caddy automatic HTTPS on any Linux VPS
 
 On a shared-IPv4 NAT VPS without inbound ports `80`/`443` (high ports such as `20000+` only), use the dedicated guide instead: [nat-vps.md](nat-vps.md).
 
+## On your own computer, with Docker Desktop
+
+No domain or Caddy is needed. From a checkout of this repository:
+
+```sh
+docker build -f infra/docker/Dockerfile -t cairn:local .
+docker run -d --name cairn --restart unless-stopped -p 127.0.0.1:8787:8787 -v cairn-data:/data \
+  -e CAIRN_TOKEN="$(openssl rand -hex 32)" cairn:local
+docker exec cairn cairn password
+```
+
+The last command prints the password to sign in with at `http://127.0.0.1:8787`. All data is in the `cairn-data` volume: restarting keeps it, `docker volume rm cairn-data` deletes it for good. Everything below is for a server other computers reach over the internet.
+
 ## Prerequisites
 
 - A Linux VPS with Docker Engine and the Docker Compose plugin (`docker compose version`)

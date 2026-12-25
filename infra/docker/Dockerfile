@@ -1,6 +1,6 @@
 FROM node:24-bookworm AS build
 RUN npm install --global pnpm@12.5.1
-WORKDIR /src
+WORKDIR /build/cairn
 COPY . .
 RUN pnpm install --frozen-lockfile --filter @xiechimon/cairn...
 RUN pnpm --filter @xiechimon/cairn build
@@ -35,8 +35,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=native /opt/native/node_modules ./node_modules
-COPY --from=build /src/apps/server/dist ./dist
-COPY --from=build /src/apps/server/drizzle ./drizzle
+COPY --from=build /build/cairn/apps/server/dist ./dist
+COPY --from=build /build/cairn/apps/server/drizzle ./drizzle
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
 COPY infra/docker/litestream-config.mjs ./litestream-config.mjs
 COPY infra/docker/docker-entrypoint.sh /usr/local/bin/cairn-entrypoint
