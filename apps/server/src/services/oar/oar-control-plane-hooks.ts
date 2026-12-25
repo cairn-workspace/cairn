@@ -18,6 +18,7 @@ import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, notification, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import * as workerPrompts from '../../prompts/worker.js';
 import {
   closeTaskCardsForSession,
   openWorkerCard,
@@ -38,7 +39,6 @@ import { projectTurnContextTraced } from '../projects/project-instructions.js';
 import { formatTopModelsPromptSection } from '../providers/top-models.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from '../tasks/thread-presence.js';
-import { buildWorkerHelperInstructions } from './hierarchical-workers.js';
 import { buildForwardApprovalCardFields } from './oar-approval-fields.js';
 import {
   isReservedCardMarker,
@@ -46,7 +46,6 @@ import {
   OAR_APPROVAL_SESSION_PREFIX,
   OAR_QUESTION_SESSION_PREFIX,
 } from './oar-card-markers.js';
-import { WORKER_HAND_BACK_INSTRUCTIONS } from './worker-hand-back.js';
 
 export interface OarControlPlaneDeps extends ChiefQuestionDeps {
   hub: TeamStreamHub;
@@ -697,21 +696,15 @@ export function buildOarAppendSystemPrompt(
     ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
   });
   const existing = input.existingAppendSystemPrompt?.trim() ?? '';
-  const helperSection =
-    input.helperPolicy !== undefined ? buildWorkerHelperInstructions(input.helperPolicy) : '';
-  const topModelsSection =
-    input.helperPolicy !== undefined && input.helperPolicy !== 'none'
-      ? formatTopModelsPromptSection(db, input.teamId)
-      : '';
-  const handBackSection = input.helperPolicy !== undefined ? WORKER_HAND_BACK_INSTRUCTIONS : '';
-  const replyUiSection = input.helperPolicy !== undefined ? REPLY_UI_VS_HTML_PROMPT : '';
+  const { helperPolicy } = input;
+  const hasPolicy = helperPolicy !== undefined;
   const appendSystemPrompt = [
     existing,
     traced?.text ?? '',
-    helperSection,
-    handBackSection,
-    replyUiSection,
-    topModelsSection,
+    hasPolicy ? workerPrompts.buildWorkerHelperInstructions(helperPolicy) : '',
+    hasPolicy ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
+    hasPolicy ? REPLY_UI_VS_HTML_PROMPT : '',
+    hasPolicy && helperPolicy !== 'none' ? formatTopModelsPromptSection(db, input.teamId) : '',
   ]
     .filter((part) => part !== '')
     .join('\n\n');

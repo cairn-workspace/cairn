@@ -1,13 +1,13 @@
 import { helperPolicySchema, oarWorkerDispatchRequestSchema } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  COORDINATOR_HELPER_BOUNDARY_NOTE,
   COORDINATOR_PROTOCOL_PROMPT,
-  defaultAppendSystemPromptLoader,
-} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+} from '../src/prompts/coordinator.js';
+import { buildWorkerHelperInstructions } from '../src/prompts/worker.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { assertCoordinatorStablePrefix } from '../src/services/coordinator/prompt-split.js';
 import {
-  buildWorkerHelperInstructions,
-  COORDINATOR_HELPER_BOUNDARY_NOTE,
   DEFAULT_HELPER_POLICY,
   resolveEffectiveHelperPolicy,
 } from '../src/services/oar/hierarchical-workers.js';

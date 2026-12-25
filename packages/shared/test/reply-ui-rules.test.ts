@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  classifyReplyOutputFormat,
-  REPLY_UI_OUTPUT_EVAL_CASES,
-  REPLY_UI_VS_HTML_PROMPT,
-} from '../src/reply-ui-rules.js';
+import { REPLY_UI_VS_HTML_PROMPT } from '../src/prompts/reply-ui.js';
+import { classifyReplyOutputFormat, REPLY_UI_OUTPUT_EVAL_CASES } from '../src/reply-ui-rules.js';
 
 describe('reply-ui-rules', () => {
   it('defines a concise system prompt rule distinguishing ReplyUi from HTML/SVG', () => {

@@ -126,12 +126,6 @@ export interface CoordinatorHarnessReport {
   readonly compactions: readonly CoordinatorCompactionRecord[];
 }
 
-export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
-  '[memory_flush]',
-  'This conversation is about to continue in a fresh session that will only see a short handoff.',
-  'Save every durable fact, decision or owner preference that is not yet in MEMORY.md with `memory_write`, then reply exactly `<noop/>`.',
-].join('\n');
-
 export interface ManagedThreadSession {
   readonly teamId: string;
   readonly threadId: string;
