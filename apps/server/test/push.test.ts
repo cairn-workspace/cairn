@@ -677,6 +677,7 @@ describe('push payload format', () => {
 describe('subscription retention', () => {
   test('keeps at most 20 subscriptions per user and removes the oldest', async () => {
     const s = bootServer();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     try {
       for (let i = 0; i < 21; i += 1) {
         const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/push/subscriptions`, {
@@ -689,6 +690,7 @@ describe('subscription retention', () => {
       expect(subRows(s)).toHaveLength(20);
       expect(subRows(s).some((row) => row.endpoint.endsWith('-0'))).toBe(false);
     } finally {
+      vi.mocked(Date.now).mockRestore();
       s.dispose();
     }
   });
