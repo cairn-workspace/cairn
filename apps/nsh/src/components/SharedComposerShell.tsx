@@ -1,0 +1,112 @@
+import { effect, type JSX, signal, untracked, View, type ViewRef } from "nsh";
+import { Button, type RichEditorPastedFiles } from "nsh/base";
+import { t } from "../i18n";
+import type { VoiceInput } from "../lib/voice-input";
+import { dimmedBehind } from "../ui/app-focus";
+import { ComposerEditor, type ComposerEditorSession } from "../ui/composer-editor";
+import { FloatingSurface } from "../ui/floating-primitives";
+import { SendButton } from "./ConversationComposer";
+import { UnderVoice, VoiceButton, VoiceControls } from "./VoiceControls";
+
+export function SharedComposerShell(props: {
+  testID: string;
+  inputTestID: string;
+  sendTestID: string;
+  stopTestID?: string;
+  micTestID?: string;
+  session: ComposerEditorSession;
+  placeholder: string;
+  onPasteFiles?: (paste: RichEditorPastedFiles) => void;
+  surfaceRef?: (ref: ViewRef) => void;
+  header?: JSX.Element;
+  leading?: JSX.Element;
+  controls?: JSX.Element;
+  trailing?: JSX.Element;
+  voice?: VoiceInput;
+  showVoiceButton?: boolean;
+  hideSend?: boolean;
+  canSend: boolean;
+  busy: boolean;
+  running?: boolean;
+  stopLabel?: string;
+  onSend: () => void;
+  onStop?: () => void;
+  editorClass?: string;
+  controlsClass?: string;
+  minHeight?: number;
+}) {
+  const voiceBar = signal(false);
+  effect(() => {
+    if (props.voice?.active()) voiceBar.set(true);
+  });
+
+  const row = () => (
+    <>
+      {props.leading}
+      <View class="flex-1" />
+      {props.controls}
+      <If when={Boolean(props.voice) && (props.showVoiceButton ?? true) && Boolean(props.voice?.available())}>
+        <VoiceButton voice={props.voice!} testID={props.micTestID} />
+      </If>
+      {props.trailing}
+      <If when={!props.hideSend}>
+        <If when={Boolean(props.running) && !props.canSend && Boolean(props.onStop)}>
+          <Button
+            testID={props.stopTestID}
+            accessibilityLabel={props.stopLabel ?? t("convPane.stopRun")}
+            onPress={() => props.onStop?.()}
+            class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
+          >
+            <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
+          </Button>
+        </If>
+        <If when={!props.running || props.canSend || !props.onStop}>
+          <SendButton
+            testID={props.sendTestID}
+            enabled={props.canSend}
+            busy={props.busy}
+            onPress={() => {
+              if (props.voice && untracked(props.voice.active)) props.voice.finish();
+              else props.onSend();
+            }}
+          />
+        </If>
+      </If>
+    </>
+  );
+
+  return (
+    <FloatingSurface
+      preset="composer"
+      testID={props.testID}
+      surfaceRef={props.surfaceRef}
+      class="pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
+    >
+      {props.header}
+      <ComposerEditor
+        testID={props.inputTestID}
+        session={props.session}
+        placeholder={props.placeholder}
+        minHeight={props.minHeight}
+        onPasteFiles={props.onPasteFiles ?? (() => {})}
+        class={`mx-2 mt-1 ${dimmedBehind()} ${props.editorClass ?? ""}`}
+      />
+      <View class={`${dimmedBehind()} ${props.controlsClass ?? ""}`}>
+        {props.voice ? (
+          <>
+            <UnderVoice voice={props.voice}>{row()}</UnderVoice>
+            <If when={voiceBar()}>
+              <VoiceControls
+                voice={props.voice}
+                onSend={() => props.voice!.finishAndSend(() => props.onSend())}
+                onClosed={() => voiceBar.set(false)}
+              />
+            </If>
+          </>
+        ) : (
+          <View class="h-7 flex-row items-center gap-0.5">{row()}</View>
+        )}
+      </View>
+    </FloatingSurface>
+  );
+}

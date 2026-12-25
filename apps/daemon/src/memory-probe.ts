@@ -50,7 +50,11 @@ export function probeAvailableMemoryMb(options: ProbeAvailableMemoryOptions = {}
       const readMeminfo = options.readMeminfo ?? (() => readFileSync('/proc/meminfo', 'utf8'));
       const parsed = parseLinuxAvailableMemoryMb(readMeminfo());
       if (parsed !== null) return parsed;
-    } catch {}
+    } catch (err) {
+      console.warn('[memory-probe] /proc/meminfo probe failed', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   } else if (platform === 'darwin') {
     try {
       const runVmStat =
@@ -58,7 +62,11 @@ export function probeAvailableMemoryMb(options: ProbeAvailableMemoryOptions = {}
         (() => execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 2_000 }));
       const parsed = parseDarwinAvailableMemoryMb(runVmStat());
       if (parsed !== null) return parsed;
-    } catch {}
+    } catch (err) {
+      console.warn('[memory-probe] vm_stat probe failed', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   return Math.max(0, Math.round(freememBytes() / BYTES_PER_MB));
 }

@@ -58,7 +58,7 @@ Mark each category `PASS` or `N/A` (with brief reason) before landing a feature 
 
 ## Production checks
 
-Production (`tw-dev`) is read-only: confirm deployed SHA via `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <landed-sha>` and read via `node scripts/ops/verify/agent-passage.mjs api --target prod GET <path>` (`docs/ops/production-checks.md`; never read tokens).
+The hosted server auto-deployment on `tw-dev` is retired (the owner runs Cairn in Docker instead); verify changes on an isolated local stack via `--target local --own-stack` (`docs/ops/production-checks.md`; never read tokens).
 
 ## Helpers
 

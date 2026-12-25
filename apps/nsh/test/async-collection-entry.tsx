@@ -25,6 +25,26 @@ const EMPTY_BOOTSTRAP: CairnBootstrap = {
   chiefThreads: [],
 };
 
+const PROBING_BOOTSTRAP: CairnBootstrap = {
+  teamId: "t-demo",
+  user: { id: "u1", name: "Ian", locale: "zh-CN" },
+  projects: [],
+  todos: [],
+  machines: [
+    {
+      id: "m-macbook",
+      name: "MacBook Pro",
+      online: true,
+      capabilities: {
+        osPlatform: "darwin",
+        arch: "arm64",
+        accounts: {},
+      },
+    },
+  ],
+  chiefThreads: [],
+};
+
 const READY_BOOTSTRAP: CairnBootstrap = {
   teamId: "t-demo",
   user: { id: "u1", name: "Ian", locale: "zh-CN" },
@@ -102,6 +122,25 @@ function AsyncCollectionEntry() {
           }}
         >
           <Text>empty-web</Text>
+        </Button>
+        <Button
+          testID="set-probing"
+          onPress={() => {
+            bootstrapData.set(PROBING_BOOTSTRAP);
+            serverAccounts.set(null);
+            connectionState.set("connected");
+            hostTrayState.set({
+              runner: "on",
+              keepAwake: "off",
+              lidClosedAvailable: false,
+              activeHostId: "this-computer",
+              activeOrigin: null,
+              machineId: "m-macbook",
+            });
+            mode.set("probing");
+          }}
+        >
+          <Text>probing</Text>
         </Button>
         <Button
           testID="set-ready"

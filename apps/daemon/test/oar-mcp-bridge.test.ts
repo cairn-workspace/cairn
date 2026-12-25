@@ -252,7 +252,7 @@ describe('stdio mcp-bridge sanitization', () => {
 
       peer.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
       expect((await peer.response(2)).result).toMatchObject({
-        tools: [{ name: 'probe_echo' }, { name: 'query_result' }],
+        tools: [{ name: 'probe_echo' }, { name: 'mcp_execute_js' }, { name: 'query_result' }],
       });
 
       peer.send({
@@ -340,7 +340,7 @@ describe('stdio mcp-bridge Unix-socket round trip', () => {
       const toolNames = (listed.result as { tools: Array<{ name: string }> }).tools.map(
         (tool) => tool.name,
       );
-      expect(toolNames).toEqual(['probe_echo', 'ask_user', 'query_result']);
+      expect(toolNames).toEqual(['probe_echo', 'ask_user', 'mcp_execute_js', 'query_result']);
 
       peer.send({
         jsonrpc: '2.0',
@@ -419,7 +419,7 @@ describe('stdio mcp-bridge Unix-socket round trip', () => {
       const listed = await peer.response('list');
       expect(
         (listed.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name),
-      ).toEqual(['probe_echo', 'query_result']);
+      ).toEqual(['probe_echo', 'mcp_execute_js', 'query_result']);
     } finally {
       peer.end();
       await running;

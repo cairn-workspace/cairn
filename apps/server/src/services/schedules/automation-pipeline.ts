@@ -261,7 +261,7 @@ export function runAutomationPrecheck(input: {
   });
 }
 
-function toRunRecord(row: AutomationRunRow): AutomationRunRecord {
+export function toRunRecord(row: AutomationRunRow): AutomationRunRecord {
   return {
     id: row.id,
     scheduleId: row.scheduleId,

@@ -1,21 +1,31 @@
+export interface ParsedSideChatCommand {
+  readonly isSideChat: boolean;
+  readonly question: string;
+}
+
 export interface ParsedBtwCommand {
   readonly isBtw: boolean;
   readonly question: string;
 }
 
-const BTW_PREFIX_RE = /^\/btw(?:\s+([\s\S]*))?$/i;
+const SIDE_CHAT_PREFIX_RE = /^\/(?:side-chat|btw)(?:\s+([\s\S]*))?$/i;
 
-/**
- * Parses a composer message for the `/btw <question>` ephemeral side-question prefix.
- */
-export function parseBtwCommand(raw: string): ParsedBtwCommand {
+export function parseSideChatCommand(raw: string): ParsedSideChatCommand {
   const trimmed = raw.trim();
-  const match = BTW_PREFIX_RE.exec(trimmed);
+  const match = SIDE_CHAT_PREFIX_RE.exec(trimmed);
   if (!match) {
-    return { isBtw: false, question: "" };
+    return { isSideChat: false, question: "" };
   }
   return {
-    isBtw: true,
+    isSideChat: true,
     question: (match[1] ?? "").trim(),
+  };
+}
+
+export function parseBtwCommand(raw: string): ParsedBtwCommand {
+  const parsed = parseSideChatCommand(raw);
+  return {
+    isBtw: parsed.isSideChat,
+    question: parsed.question,
   };
 }

@@ -82,7 +82,7 @@ const mentionRows = (): Row[] => [
 
 const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: () => void): Row[] => [
   ...[
-    { name: "btw", detail: t("composerSuggest.cmd.btw.detail"), icon: "message", words: [t("composerSuggest.cmd.btw.word"), "side", "question"], insert: "/btw " },
+    { name: "side-chat", detail: t("composerSuggest.cmd.btw.detail"), icon: "message", words: [t("composerSuggest.cmd.btw.word"), "btw", "side", "chat", "question"], insert: "/side-chat " },
     { name: "files", detail: t("composerSuggest.cmd.files.detail"), icon: "file", words: [t("composerSuggest.cmd.files.word")], run: () => void pickAndUploadFiles() },
     { name: "images", detail: t("composerSuggest.cmd.images.detail"), icon: "image", words: [t("composerSuggest.cmd.images.word"), "photo"], run: () => void pickAndUploadImages() },
     { name: "model", detail: t("composerSuggest.cmd.model.detail"), icon: "box", words: [t("composerSuggest.cmd.model.word"), "effort"], run: () => pickModel() },

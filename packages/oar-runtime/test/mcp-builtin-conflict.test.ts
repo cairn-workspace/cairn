@@ -242,11 +242,19 @@ describe('builtin machineTools vs imported stdio MCP conflict isolation', () => 
       ...Array.from({ length: 20 }, (_, i) => builtinTool(`filler_${i}`, 'Filler')),
     ];
     const res = await inspectBridge(baseTools, STDIO_SPECS);
-    expect(res.toolNames).toContain('list_apps');
-    expect(res.toolNames).not.toContain(connectorToolName('cua-driver', 'list_apps'));
-    expect(res.toolNames).toContain('browser_navigate');
-    expect(res.toolNames).not.toContain(connectorToolName('playwright', 'browser_navigate'));
-    expect(res.toolNames).toContain(connectorToolName('browsermcp', 'browser_navigate'));
+    expect(res.toolNames).toEqual([
+      'mcp_search_tools',
+      'mcp_call_tool',
+      'mcp_execute_js',
+      'query_result',
+    ]);
+    expect(res.cuaSearchNames).toContain('list_apps');
+    expect(res.cuaSearchNames).not.toContain(connectorToolName('cua-driver', 'list_apps'));
+    expect(res.browserSearchNames).toContain('browser_navigate');
+    expect(res.browserSearchNames).not.toContain(
+      connectorToolName('playwright', 'browser_navigate'),
+    );
+    expect(res.browserSearchNames).toContain(connectorToolName('browsermcp', 'browser_navigate'));
     const filtered = filterConflictingStdioMcpServers(baseTools, STDIO_SPECS);
     expect(filtered.map((s) => s.slug)).toEqual(['browsermcp']);
     const candidates = [

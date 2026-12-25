@@ -6,4 +6,6 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=%h/deploy-build
 Environment=TMPDIR=%h/.cache/ctl
+ExecStartPre=/usr/bin/git -C %h/deploy-build fetch -q origin main
+ExecStartPre=/usr/bin/git -C %h/deploy-build checkout -q --detach origin/main
 ExecStart=/usr/bin/node %h/deploy-build/scripts/ops/verify/acp-registry-probe.mjs --sync-issues

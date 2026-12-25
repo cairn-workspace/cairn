@@ -235,7 +235,12 @@ function isLockError(err: unknown): boolean {
 async function defaultClearMacosQuarantine(bundlePath: string): Promise<void> {
   try {
     await execFileAsync('xattr', ['-dr', 'com.apple.quarantine', bundlePath]);
-  } catch {}
+  } catch (err) {
+    console.warn('[app-update-rollback] failed to clear macOS quarantine attribute', {
+      bundlePath,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 async function defaultVerifyMacosSignature(bundlePath: string): Promise<MacosSignatureCheckResult> {
@@ -270,7 +275,13 @@ function performAtomicSlotSwap(
     if (hasCurrent && !existsSync(currentDir) && existsSync(previousDir)) {
       try {
         fsRenameSync(previousDir, currentDir);
-      } catch {}
+      } catch (rollbackErr) {
+        console.warn('[app-update-rollback] failed to restore previous app directory', {
+          previousDir,
+          currentDir,
+          err: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+        });
+      }
     }
     throw err;
   }

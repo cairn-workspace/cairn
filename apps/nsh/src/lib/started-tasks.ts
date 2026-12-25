@@ -1,5 +1,6 @@
 import { toolResultValue } from "../../../../packages/shared/src/tool-result";
 import type { CairnMessage, CairnTodo } from "../api/types";
+import { reportedTaskOf } from "./reported-tasks";
 import { calledTool, isStoredCall, obj, str } from "./work-trace";
 
 const TASK_TOOLS = new Set(["create_todo", "dispatch_task"]);
@@ -16,7 +17,7 @@ export function placeStartedTasks(messages: CairnMessage[], todos: CairnTodo[], 
   const calls = new Set<string>();
   let waiting: CairnTodo[] = [];
   for (const msg of messages) {
-    if (folded.has(msg.id)) continue;
+    if (folded.has(msg.id) || reportedTaskOf(msg.content, msg.id)) continue;
     if (!isStoredCall(msg)) {
       if (waiting.length) before.set(msg.id, waiting);
       waiting = [];

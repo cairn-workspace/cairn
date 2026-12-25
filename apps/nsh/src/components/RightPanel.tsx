@@ -71,6 +71,7 @@ import { ComputerLive } from "./ComputerLive";
 import { MobileLiveView } from "./MobileLiveView";
 import { OutputCard } from "./MessageAttachments";
 import { PageView } from "./LiveBlocks";
+import { SideChatTab } from "./SideChatTab";
 import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -102,30 +103,23 @@ export const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys
   { id: "computers", label: RIGHT_TAB_LABELS.computers, icon: "monitor", keys: ["⌥", "⇧", "⌘", "C"] },
   { id: "terminal", label: RIGHT_TAB_LABELS.terminal, icon: "terminal", keys: ["⌃", "⇧", "`"] },
   { id: "memory", label: RIGHT_TAB_LABELS.memory, icon: "sparkles", keys: ["⌥", "⇧", "⌘", "M"] },
+  { id: "side-chat", label: RIGHT_TAB_LABELS["side-chat"], icon: "message", keys: [] },
 ];
 
 function tabIconName(kind: RightPanelTabKind): string {
   switch (kind) {
-    case "tasks":
-      return "layers";
-    case "outputs":
-      return "box";
+    case "tasks": return "layers";
+    case "outputs": return "box";
     case "browser":
-    case "output-preview":
-      return "globe";
+    case "output-preview": return "globe";
     case "computers":
-    case "computer-live":
-      return "monitor";
-    case "mobile-live":
-      return "smartphone";
-    case "terminal":
-      return "terminal";
-    case "memory":
-      return "sparkles";
-    case "task-thread":
-      return "message";
-    case "new-tab":
-      return "plus";
+    case "computer-live": return "monitor";
+    case "mobile-live": return "smartphone";
+    case "terminal": return "terminal";
+    case "memory": return "sparkles";
+    case "side-chat":
+    case "task-thread": return "message";
+    case "new-tab": return "plus";
   }
 }
 
@@ -140,7 +134,7 @@ function TabKindRows(props: { prefix: string; highlighted: number; onHighlight: 
           selected={props.highlighted === index()}
           onMouseMove={() => props.onHighlight(index())}
           onPress={() => props.onPick(t().id)}
-          trailing={<KeyCaps keys={t().keys} />}
+          trailing={t().keys.length > 0 ? <KeyCaps keys={t().keys} /> : undefined}
         />
       )}
     </Each>
@@ -987,6 +981,7 @@ export function RightTabBody(props: { tab: RightPanelTab }) {
   if (kind === "computer-live") return <ComputerLiveTab tab={props.tab} />;
   if (kind === "terminal") return <TerminalTab tab={props.tab} />;
   if (kind === "memory") return <MemoryPanel />;
+  if (kind === "side-chat") return <SideChatTab scope={props.tab.sideChatScope} />;
   return props.tab.todoId ? <TaskThreadTab todoId={props.tab.todoId} /> : null;
 }
 

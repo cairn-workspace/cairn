@@ -5,19 +5,24 @@ import { describe, expect, test } from 'vitest';
 import { renderHtmlReport } from './html-report.js';
 import {
   buildAuditReport,
+  buildBehaviorInvocation,
+  buildSimpleSuiteInvocation,
   compareReports,
   type EvalRunReport,
+  helpUsage,
   listSuites,
   main,
   normalizeBehaviorReport,
+  parseCsvIds,
+  runP0Suite,
 } from './index.js';
 
 describe('cairn-eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
     const audit = buildAuditReport();
-    expect(audit.suites.behavior.count).toBe(90);
-    expect(audit.suites.behavior.splits).toEqual({ dev: 55, holdout: 35 });
-    expect(audit.suites.memory.count).toBe(15);
+    expect(audit.suites.behavior.count).toBe(102);
+    expect(audit.suites.behavior.splits).toEqual({ dev: 61, holdout: 41 });
+    expect(audit.suites.memory.count).toBe(24);
     expect(audit.suites.proactivity.count).toBe(30);
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
       status: 'Implemented',
@@ -413,6 +418,165 @@ describe('cairn-eval CLI', () => {
       expect(main(['intake', '--run', runFile, '--queue', queueFile, '--out', intakeOut])).toBe(0);
       const res2 = JSON.parse(readFileSync(intakeOut, 'utf8'));
       expect(res2).toMatchObject({ ok: true, added: 0, updated: 1, skippedInfra: 1, total: 1 });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('forwards --ids and --fallback-model to behavior and simple suites', () => {
+    expect(parseCsvIds('a, b, ,c')).toEqual(['a', 'b', 'c']);
+    expect(parseCsvIds('  ')).toBeUndefined();
+    expect(parseCsvIds(true)).toBeUndefined();
+
+    const behaviorInv = buildBehaviorInvocation({
+      split: 'dev',
+      model: 'primary/m1',
+      fallbackModel: 'fallback/m2',
+      repeats: 2,
+      concurrency: 3,
+      ids: ['c1', 'c2'],
+      tmpOut: '/tmp/behavior.json',
+      baseEnv: {},
+    });
+    expect(behaviorInv.args).toContain('--ids');
+    expect(behaviorInv.args).toContain('c1,c2');
+    expect(behaviorInv.env.CAIRN_BEHAVIOR_MODEL).toBe('primary/m1');
+    expect(behaviorInv.env.CAIRN_BEHAVIOR_FALLBACK_MODELS).toBe('fallback/m2');
+
+    const behaviorNoFallback = buildBehaviorInvocation({
+      split: 'dev',
+      model: 'primary/m1',
+      fallbackModel: 'none',
+      repeats: 1,
+      concurrency: 1,
+      tmpOut: '/tmp/behavior-none.json',
+      baseEnv: {},
+    });
+    expect(behaviorNoFallback.env.CAIRN_BEHAVIOR_FALLBACK_MODELS).toBe('');
+
+    const memoryInv = buildSimpleSuiteInvocation({
+      suiteName: 'memory',
+      model: undefined,
+      fallbackModel: 'fallback/m2',
+      tmpOut: '/tmp/memory.json',
+      baseEnv: {},
+    });
+    expect(memoryInv.env.CAIRN_EVAL_FALLBACK_MODEL).toBe('fallback/m2');
+    expect(memoryInv.env.CAIRN_EVAL_MODEL).toBeUndefined();
+
+    const proactivityInv = buildSimpleSuiteInvocation({
+      suiteName: 'proactivity',
+      model: 'primary/m1',
+      fallbackModel: 'fallback/m2',
+      tmpOut: '/tmp/proactivity.json',
+      baseEnv: {},
+    });
+    expect(proactivityInv.env.CAIRN_EVAL_MODEL).toBe('primary/m1');
+    expect(proactivityInv.env.CAIRN_EVAL_FALLBACK_MODEL).toBe('fallback/m2');
+
+    const usage = helpUsage();
+    expect(usage).toContain('--ids');
+    expect(usage).toContain('--fallback-model');
+    expect(usage).toContain('--suite p0');
+    expect(usage).toContain('cairn eval');
+  });
+
+  test('runP0Suite runs active suites, includes worker-tools only when present, and writes JSONs + HTML report', () => {
+    const tmp = mkdtempSync('/tmp/cairn-eval-p0-test-');
+    try {
+      const evalRootWithout = join(tmp, 'without-wt');
+      mkdirSync(evalRootWithout, { recursive: true });
+      const outWithout = join(tmp, 'out-without');
+      const htmlPath = join(tmp, 'reports', 'p0.html');
+      const callsWithout: Array<{ suite: string; fallbackModel?: string; ids?: string[] }> = [];
+
+      const summaryWithout = runP0Suite({
+        evalRoot: evalRootWithout,
+        model: 'primary/m1',
+        explicitModel: 'primary/m1',
+        fallbackModel: 'fallback/m2',
+        ids: ['b1', 'b2'],
+        outDir: outWithout,
+        htmlPath,
+        executors: {
+          runSimpleSuite: (suiteName, model, _out, opts) => {
+            callsWithout.push({ suite: suiteName, fallbackModel: opts?.fallbackModel });
+            return {
+              schema: 'cairn-eval-run/1',
+              generatedAt: '2026-12-25T00:00:00Z',
+              gitSha: 'sha111',
+              suite: suiteName,
+              mode: 'live',
+              model: model ?? null,
+              counts: { total: 1, pass: 1, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+              cases: [{ id: `${suiteName}-1`, verdict: 'PASS', reasons: [] }],
+            };
+          },
+          runBehaviorSuite: (opts) => {
+            callsWithout.push({
+              suite: opts.suiteName,
+              fallbackModel: opts.fallbackModel,
+              ids: opts.ids,
+            });
+            return {
+              schema: 'cairn-eval-run/1',
+              generatedAt: '2026-12-25T00:00:00Z',
+              gitSha: 'sha111',
+              suite: opts.suiteName,
+              mode: 'live',
+              model: opts.model,
+              counts: { total: 1, pass: 1, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+              cases: [{ id: 'b1', verdict: 'PASS', reasons: [] }],
+            };
+          },
+        },
+      });
+
+      expect(summaryWithout.suites).toEqual(['memory', 'proactivity', 'behavior']);
+      expect(callsWithout).toEqual([
+        { suite: 'memory', fallbackModel: 'fallback/m2' },
+        { suite: 'proactivity', fallbackModel: 'fallback/m2' },
+        { suite: 'behavior', fallbackModel: 'fallback/m2', ids: ['b1', 'b2'] },
+      ]);
+      expect(existsSync(summaryWithout.individualReports.memory ?? '')).toBe(true);
+      expect(existsSync(summaryWithout.individualReports.proactivity ?? '')).toBe(true);
+      expect(existsSync(summaryWithout.individualReports.behavior ?? '')).toBe(true);
+      expect(existsSync(htmlPath)).toBe(true);
+      expect(readFileSync(htmlPath, 'utf8')).toContain('Cairn P0 Eval Report');
+
+      const evalRootWith = join(tmp, 'with-wt');
+      mkdirSync(join(evalRootWith, 'worker-tools'), { recursive: true });
+      writeFileSync(join(evalRootWith, 'worker-tools', 'runner.ts'), '// stub\n');
+      const outWith = join(tmp, 'out-with');
+      const summaryWith = runP0Suite({
+        evalRoot: evalRootWith,
+        model: 'primary/m1',
+        outDir: outWith,
+        executors: {
+          runSimpleSuite: (suiteName, model) => ({
+            schema: 'cairn-eval-run/1',
+            generatedAt: '2026-12-25T00:00:00Z',
+            gitSha: 'sha111',
+            suite: suiteName,
+            mode: 'live',
+            model: model ?? null,
+            counts: { total: 1, pass: 1, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+            cases: [{ id: `${suiteName}-1`, verdict: 'PASS', reasons: [] }],
+          }),
+          runBehaviorSuite: (opts) => ({
+            schema: 'cairn-eval-run/1',
+            generatedAt: '2026-12-25T00:00:00Z',
+            gitSha: 'sha111',
+            suite: opts.suiteName,
+            mode: 'live',
+            model: opts.model,
+            counts: { total: 1, pass: 1, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+            cases: [{ id: 'b1', verdict: 'PASS', reasons: [] }],
+          }),
+        },
+      });
+      expect(summaryWith.suites).toEqual(['memory', 'proactivity', 'worker-tools', 'behavior']);
+      expect(existsSync(summaryWith.individualReports['worker-tools'] ?? '')).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

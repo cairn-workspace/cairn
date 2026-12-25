@@ -497,6 +497,63 @@ export function createOarHostTools(
         return JSON.stringify(result);
       },
     },
+    {
+      name: TOOL_NAMES.watchUrl,
+      description:
+        'Create a one-shot webhook inbox URL backed by Cairn webhook schedules. Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this task wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          note: { type: 'string', minLength: 1, maxLength: 16_000 },
+          timeoutSeconds: { type: 'number', minimum: 60, maximum: 604_800 },
+          filter: { type: 'object' },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const result = await transport.post<Record<string, unknown>>(
+          MACHINE_API_ROUTES.oarWatchUrl,
+          {
+            ...sessionBinding(),
+            requestId: requestIdOf(args),
+            ...(typeof args.note === 'string' && args.note.trim() !== ''
+              ? { note: args.note.trim() }
+              : {}),
+            ...(typeof args.timeoutSeconds === 'number'
+              ? { timeoutSeconds: args.timeoutSeconds }
+              : {}),
+            ...(args.filter !== undefined ? { filter: args.filter } : {}),
+          },
+        );
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: TOOL_NAMES.unwatchUrl,
+      description:
+        'Cancel an active watch_url webhook inbox by watchId so future POSTs are rejected with 401 and never wake this task.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          watchId: { type: 'string', minLength: 1 },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        required: ['watchId'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const result = await transport.post<Record<string, unknown>>(
+          MACHINE_API_ROUTES.oarUnwatchUrl,
+          {
+            ...sessionBinding(),
+            requestId: requestIdOf(args),
+            watchId: typeof args.watchId === 'string' ? args.watchId.trim() : '',
+          },
+        );
+        return JSON.stringify(result);
+      },
+    },
   ];
   const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
     name: tool.name,

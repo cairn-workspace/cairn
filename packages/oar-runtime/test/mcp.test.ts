@@ -426,7 +426,7 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       const response = await binRoundTrip(bridge.socketPath);
       expect(response.error).toBeUndefined();
       const tools = (response.result as { tools: Array<{ name: string }> }).tools;
-      expect(tools.map((t) => t.name)).toEqual(['probe_echo', 'query_result']);
+      expect(tools.map((t) => t.name)).toEqual(['probe_echo', 'mcp_execute_js', 'query_result']);
     } finally {
       await bridge.close();
       cleanupTempDir(directory);
@@ -481,7 +481,7 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
           tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean } }>;
         }
       ).tools;
-      expect(tools.map((t) => t.name)).toEqual(['get_secret', 'query_result']);
+      expect(tools.map((t) => t.name)).toEqual(['get_secret', 'mcp_execute_js', 'query_result']);
       expect(tools.find((t) => t.name === 'get_secret')?.annotations).toMatchObject({
         readOnlyHint: true,
       });

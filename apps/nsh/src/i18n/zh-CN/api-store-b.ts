@@ -35,6 +35,7 @@ export const zhCNApiStoreB = {
   "storePanels.tab.computers": "设备",
   "storePanels.tab.terminal": "终端",
   "storePanels.tab.memory": "记忆",
+  "storePanels.tab.sideChat": "侧边对话",
   "storePanels.terminalN": "终端 {n}",
   "storePanels.newTab": "新建",
   "storePanels.artifactVersion": "{fileName} · 版本 {seq}",

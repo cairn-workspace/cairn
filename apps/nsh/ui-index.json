@@ -178,32 +178,16 @@
       "name": "右侧面板 → 成果"
     },
     {
+      "id": "panel-side-chat",
+      "name": "右侧面板 → 侧边对话"
+    },
+    {
       "id": "panel-tasks",
       "name": "右侧面板 → 任务"
     },
     {
       "id": "panel-terminal",
       "name": "右侧面板 → 终端"
-    },
-    {
-      "id": "phone-conversation",
-      "name": "手机 → 对话"
-    },
-    {
-      "id": "phone-home",
-      "name": "手机 → 首页"
-    },
-    {
-      "id": "phone-menu",
-      "name": "手机 → 菜单"
-    },
-    {
-      "id": "phone-settings",
-      "name": "手机 → 设置"
-    },
-    {
-      "id": "phone-settings-page",
-      "name": "手机 → 设置的一页"
     },
     {
       "id": "picture",
@@ -414,6 +398,7 @@
     "src/ui/floating-primitives.tsx": [
       "FloatingSurface",
       "FloatingWindow",
+      "NativePopover",
       "NativePressButton",
       "OnGlass"
     ],
@@ -516,7 +501,6 @@
       "LocalBadge",
       "MacButton",
       "NativeMenuButton",
-      "NativePopover",
       "NavHistoryPill",
       "PanelToggleButton",
       "PanelToggleGlyph",

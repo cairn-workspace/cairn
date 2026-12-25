@@ -51,12 +51,6 @@ export function firstNumberField(object: PlainObject, keys: readonly string[]): 
   return null;
 }
 
-export function redactAndClip(text: string, maxChars: number): string {
-  const redacted = String(redactSecrets(text).value);
-  const chars = Array.from(redacted);
-  return chars.length > maxChars ? `${chars.slice(0, maxChars).join('')}…` : redacted;
-}
-
 export function redactAndCapValue(
   raw: unknown,
   capChars: number | null,

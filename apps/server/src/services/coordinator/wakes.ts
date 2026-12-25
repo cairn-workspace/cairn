@@ -465,7 +465,10 @@ export function scheduleChiefThreadTurn(
       const messageId = newRecordId();
       const updated = tx
         .update(schedule)
-        .set(scheduleFireStatePatch(schedRow, input.now, stepId, input.nextRunAt, input.recurring))
+        .set({
+          ...scheduleFireStatePatch(schedRow, input.now, stepId, input.nextRunAt, input.recurring),
+          lastWebhookPayload: null,
+        })
         .where(
           and(
             eq(schedule.id, input.scheduleId),

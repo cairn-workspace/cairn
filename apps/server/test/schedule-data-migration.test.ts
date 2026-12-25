@@ -77,6 +77,7 @@ test.each(['fresh', 'upgrade'])(
           webhookMasked: null,
           webhookDeliveries: null,
           webhookLastUsedAt: null,
+          lastWebhookPayload: null,
           missedRunWindowMs: null,
           createdAt: null,
           lastRunAt: null,

@@ -12,9 +12,10 @@ import {
   View,
 } from "nsh";
 import { Button } from "nsh/base";
+import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { MessageArrival } from "../api/types";
-import { parseBtwCommand } from "../lib/btw-command";
+import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { newestLivePage } from "../lib/message-attachments";
@@ -22,6 +23,7 @@ import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel } from "../lib/task-standing";
 import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { createVoiceInput } from "../lib/voice-input";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -31,35 +33,35 @@ import {
 } from "../lib/work-trace";
 import {
   activeTodos,
-  askBtwForTaskThread,
   bootstrapData,
   traceLocale,
   hostConfig,
   loadEarlierTaskThreadRecords,
+  openSideChatTab,
   reloadTaskThread,
   sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
+  showToast,
   stopTaskThreadRun,
   withdrawQueuedTaskThreadInput,
   taskThreadOf,
 } from "../store/app-store";
-import { createComposerEditor, ComposerEditor } from "../ui/composer-editor";
-import { FloatingSurface } from "../ui/floating-primitives";
-import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { createComposerEditor } from "../ui/composer-editor";
+import { Icon } from "../ui/icons";
 import { SkeletonMessages } from "../ui/loading";
+import { NativeTooltip } from "../ui/native-tooltip";
 import { NoticeCard } from "../ui/notice-card";
 import { NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-import { FILL } from "../ui/surface-tokens";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
-import { BtwAnswerCard } from "./BtwAnswerCard";
 import { mentionIcon } from "./ComposerSuggestions";
-import { modelPickerOpen, SendButton } from "./ConversationComposer";
+import { modelPickerOpen } from "./ConversationComposer";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
-import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
+import { SharedComposerShell } from "./SharedComposerShell";
+import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
   TaskThreadHandoffBanner,
@@ -68,6 +70,7 @@ import {
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
 import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
+import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string }) {
@@ -156,11 +159,11 @@ export function TaskThreadTab(props: { todoId: string }) {
   const sendDraft = async (mode?: MessageArrival) => {
     const words = untracked(composer.text);
     if (!words.trim() || untracked(thread).sending) return;
-    const btw = parseBtwCommand(words);
-    if (btw.isBtw) {
+    const sideChat = parseSideChatCommand(words);
+    if (sideChat.isSideChat) {
       sendingWords = words;
       composer.setText("");
-      const ok = await askBtwForTaskThread(props.todoId, btw.question);
+      const ok = await openSideChatTab({ initialPrompt: sideChat.question, scope });
       sendingWords = null;
       if (ok && !untracked(composer.text)) void draftManager.clear(scope);
       else if (!ok && !untracked(composer.text)) {
@@ -185,14 +188,38 @@ export function TaskThreadTab(props: { todoId: string }) {
   };
 
   const composer = createComposerEditor(
-    () => void sendDraft(),
+    () => {
+      if (untracked(voice.active)) voice.finish();
+      else void sendDraft();
+    },
     (next) => {
       if (next === "" && sendingWords !== null) return;
       draftManager.edit(scope, next);
     },
     mentionIcon,
-    () => void sendDraft("queue"),
+    () => {
+      if (!untracked(voice.active)) void sendDraft("queue");
+    },
   );
+
+  const voice = createVoiceInput({
+    editor: composer.editor,
+    host: () => hostConfig(),
+    teamId: () => bootstrapData()?.teamId,
+    machines: () => bootstrapData()?.machines ?? [],
+    onProblem: (problem) =>
+      showToast(problem.message, {
+        tone: "warn",
+        action: problem.settings
+          ? {
+              label: tr("convPane.openSettings"),
+              testID: "task-thread-voice-open-settings",
+              onPress: () => void openMacPermissionPane("privacy"),
+            }
+          : undefined,
+      }),
+  });
+  cleanup(voice.leave);
 
   effect(() => {
     const host = hostConfig();
@@ -271,15 +298,6 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <TaskThreadHelperTrace todoId={props.todoId} />
               </If>
 
-              <If when={!helper()}>
-                <ThreadRecapBanner
-                  todoId={props.todoId}
-                  running={running}
-                  phase={() => t().phase}
-                  sessionStatus={() => thread().session?.status ?? null}
-                />
-              </If>
-
               <If when={!helper() && isOar()}>
                 <If when={thread().recordsLoading}>
                   <SkeletonMessages label={tr("taskThread.loadingOar")} />
@@ -338,10 +356,8 @@ export function TaskThreadTab(props: { todoId: string }) {
                   <TraceReconnecting />
                 </If>
                 <OutputsSummaryCard items={thread().artifacts} />
-                <View class="w-full gap-1.5">
-                  <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
-                  <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
-                </View>
+                <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
+                <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
               </If>
 
               <If when={showBeforeLog()}>
@@ -396,6 +412,15 @@ export function TaskThreadTab(props: { todoId: string }) {
                 </Each>
               </If>
 
+              <If when={!helper()}>
+                <ThreadRecapBanner
+                  todoId={props.todoId}
+                  running={running}
+                  phase={() => t().phase}
+                  sessionStatus={() => thread().session?.status ?? null}
+                />
+              </If>
+
               <View style={{ height: Math.max(0, composerHeight() - 8) }} />
             </TopBarScroll>
 
@@ -405,62 +430,45 @@ export function TaskThreadTab(props: { todoId: string }) {
                 style={{ position: "absolute", bottom: 0, left: 0, right: 0, paddingBottom: dockFoot(), pointerEvents: "box-none" }}
                 class="px-3 pt-1"
               >
-                <BtwAnswerCard scope={() => scope} />
-                <FloatingSurface
-                  preset="composer"
-                  testID="task-thread-composer-bar"
-                  class="pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
-                >
-                  <ComposerEditor
-                    testID="task-thread-composer-input"
-                    session={composer}
-                    placeholder={tr("taskThread.placeholder")}
-                    onPasteFiles={() => {}}
-                    class="mx-2 mt-1"
-                  />
-                  <View class="flex-row items-center gap-1.5 px-1.5 pb-0.5">
-                    <If when={hasEngineMark(t().execution?.runtime)}>
-                      <EngineMark runtime={t().execution?.runtime} size={13} />
-                    </If>
-                    <If when={t().execution?.modelId}>
-                      {(modelId) => (
-                        <Text class="flex-1 min-w-0 font-mono text-[11px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
-                          {modelId()}
-                        </Text>
-                      )}
-                    </If>
-                    <If when={!t().execution?.modelId}>
-                      <View class="flex-1" />
-                    </If>
-                    <TaskAccountPopover state={taskAccount} placement="top" />
-                    <NativePressButton
-                      testID="task-thread-menu-btn"
-                      accessibilityLabel={tr("taskThread.actionsLabel")}
-                      onPressDown={() => openTaskMenu(t())}
-                      class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
-                    >
-                      <Icon name="ellipsis-vertical" size={16} tone="muted" />
-                    </NativePressButton>
-                    <If when={running() && !canSend()}>
-                      <Button
-                        testID="task-thread-stop-btn"
-                        accessibilityLabel={tr("taskThread.stopLabel")}
-                        onPress={() => void stopTaskThreadRun(props.todoId)}
-                        class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
-                      >
-                        <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
-                      </Button>
-                    </If>
-                    <If when={!running() || canSend()}>
-                      <SendButton
-                        testID="task-thread-send-btn"
-                        enabled={canSend()}
-                        busy={thread().sending}
-                        onPress={() => void sendDraft()}
+                <If when={voice.fallback()}>
+                  {(fb) => (
+                    <View class="pb-2">
+                      <VoiceFallbackNotice
+                        fallback={fb()}
+                        onUseSystem={voice.useSystemSpeech}
+                        onCancel={voice.dismissFallback}
                       />
-                    </If>
-                  </View>
-                </FloatingSurface>
+                    </View>
+                  )}
+                </If>
+                <SharedComposerShell
+                  testID="task-thread-composer-bar"
+                  inputTestID="task-thread-composer-input"
+                  sendTestID="task-thread-send-btn"
+                  stopTestID="task-thread-stop-btn"
+                  micTestID="task-thread-mic-btn"
+                  session={composer}
+                  placeholder={voice.active() ? tr("convPane.placeholderListening") : tr("taskThread.placeholder")}
+                  voice={voice}
+                  canSend={canSend()}
+                  busy={thread().sending}
+                  running={running()}
+                  stopLabel={tr("taskThread.stopLabel")}
+                  onSend={() => void sendDraft()}
+                  onStop={() => void stopTaskThreadRun(props.todoId)}
+                  leading={
+                    <NativeTooltip text={tr("taskThread.actionsLabel")} testID="tooltip-task-thread-menu">
+                      <NativePressButton
+                        testID="task-thread-menu-btn"
+                        accessibilityLabel={tr("taskThread.actionsLabel")}
+                        onPressDown={() => openTaskMenu(t(), undefined, { inTaskTab: true })}
+                        class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
+                      >
+                        <Icon name="plus-20" size={20} tone="fg" />
+                      </NativePressButton>
+                    </NativeTooltip>
+                  }
+                />
               </View>
             </If>
           </>

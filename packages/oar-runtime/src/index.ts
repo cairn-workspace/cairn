@@ -23,6 +23,7 @@ export * from './harness-registry.js';
 export * from './lifecycle.js';
 export * from './managed-install.js';
 export type {
+  CodeModeOptions,
   CredentialFreeMcpServerSpec,
   HostResourceDefinition,
   HostToolDefinition,
@@ -40,6 +41,16 @@ export {
   supportsHttpMcpHostTools,
 } from './mcp.js';
 export * from './mcp-bridge.js';
+export type { CodeModeExecutionResult, ExecuteCodeModeInput } from './mcp-codemode.js';
+export {
+  DEFAULT_CODE_MODE_MAX_CALLS,
+  DEFAULT_CODE_MODE_MAX_TIMEOUT_MS,
+  DEFAULT_CODE_MODE_MEMORY_LIMIT_BYTES,
+  DEFAULT_CODE_MODE_TIMEOUT_MS,
+  executeCodeModeScript,
+  MCP_EXECUTE_JS_DESCRIPTOR,
+  MCP_EXECUTE_JS_NAME,
+} from './mcp-codemode.js';
 export type {
   GatedResultOutput,
   McpResultGateOptions,

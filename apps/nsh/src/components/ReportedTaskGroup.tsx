@@ -4,7 +4,7 @@ import { type ThreadReportItem, type ThreadReportPhase } from "../lib/reported-t
 import { reportFallbackLine, reportedBackHeading } from "../lib/trace-text";
 import { withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData, openTaskTab, selectView, traceLocale } from "../store/app-store";
-import { type BrandToneKey, Icon } from "../ui/icons";
+import { type BrandToneKey, EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { CARD_ROW } from "../ui/notice-card";
 import { type SignState, StateSign } from "../ui/state-sign";
 import { FILL } from "../ui/surface-tokens";
@@ -17,6 +17,7 @@ function reportSign(phase: ThreadReportPhase): { state: SignState; tone: BrandTo
   if (phase === "failed") return { state: "x-circle", tone: "error" };
   if (phase === "needs-you") return { state: "help", tone: "waiting" };
   if (phase === "review") return { state: "check-circle", tone: "waiting" };
+  if (phase === "working") return { state: "turning", tone: "muted" };
   return { state: "check-circle", tone: "muted" };
 }
 
@@ -34,6 +35,8 @@ function ReportedTaskRow(props: { report: ThreadReportItem }) {
   const r = () => props.report;
   const sign = () => reportSign(r().phase);
   const detail = () => withLatinSpaces(r().line || reportFallbackLine(r().phase, traceLocale()));
+  const runtime = () =>
+    bootstrapData()?.todos.find((item) => item.id === r().todoId)?.execution?.runtime;
   return (
     <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
       <Button
@@ -44,7 +47,14 @@ function ReportedTaskRow(props: { report: ThreadReportItem }) {
         class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
       >
         <View class="h-[19px] shrink-0 justify-center">
-          <Icon name="git-branch" size={15} tone="muted" />
+          <If when={hasEngineMark(runtime())}>
+            <View testID={`reported-task-agent-${r().todoId}`}>
+              <EngineMark runtime={runtime()} size={15} />
+            </View>
+          </If>
+          <If when={!hasEngineMark(runtime())}>
+            <Icon name="git-branch" size={15} tone="muted" />
+          </If>
         </View>
         <View class="min-w-0 flex-1">
           <Text class={CARD_ROW.title} style={ONE_LINE}>

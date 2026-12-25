@@ -35,6 +35,7 @@ export const schedule = sqliteTable(
     webhookMasked: text('webhookMasked'),
     webhookDeliveries: json<string[]>('webhookDeliveries'),
     webhookLastUsedAt: epochMs('webhookLastUsedAt'),
+    lastWebhookPayload: text('lastWebhookPayload'),
     missedRunWindowMs: integer('missedRunWindowMs'),
     createdAt: epochMs('createdAt'),
     nextRunAt: epochMs('nextRunAt'),

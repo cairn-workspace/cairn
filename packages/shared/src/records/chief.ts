@@ -96,6 +96,15 @@ export type ActiveRun = z.infer<typeof activeRunSchema>;
 export const holdingUpdatesReasonSchema = z.enum(['active_chat', 'concurrent_workers', 'away']);
 export type HoldingUpdatesReason = z.infer<typeof holdingUpdatesReasonSchema>;
 
+export const heldWakeEventSchema = z.object({
+  todoId: recordId,
+  title: z.string(),
+  status: z.enum(['completed', 'failed', 'stopped']),
+  detail: z.string().optional(),
+  receivedAt: epochMs,
+});
+export type HeldWakeEvent = z.infer<typeof heldWakeEventSchema>;
+
 export const holdingUpdatesStateSchema = z.object({
   heldCount: z.number().int().min(1),
   todoIds: z.array(recordId),
@@ -107,6 +116,8 @@ export const holdingUpdatesStateSchema = z.object({
   heldSince: epochMs,
   flushAt: epochMs.nullable(),
   presence: z.enum(['active', 'away']),
+  presenceRule: z.string().optional(),
+  events: z.array(heldWakeEventSchema).optional(),
 });
 export type HoldingUpdatesState = z.infer<typeof holdingUpdatesStateSchema>;
 

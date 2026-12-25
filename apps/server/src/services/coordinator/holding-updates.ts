@@ -4,20 +4,20 @@ import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { chiefThread, coordinatorInput } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import type { TeamStreamHub } from '../system/events.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
   classifyBatchItemsFromDb,
+  emitHeldBatchThreadReports,
   formatHeldUpdatesSummary,
   type HeldWakeItem,
   type HoldingFlushReason,
 } from './holding-updates-summary.js';
 
-export {
-  type BatchSummaryItem,
-  formatHeldUpdatesSummary,
-  type HeldWakeItem,
-  type HoldingFlushReason,
+export type {
+  BatchSummaryItem,
+  HeldWakeItem,
+  HoldingFlushReason,
 } from './holding-updates-summary.js';
 
 /** 30-minute threshold for Rule 1 (unfocused >30m) and Rule 2 (continuously focused idle >30m). */
@@ -73,6 +73,7 @@ interface ThreadHoldingRecord {
   entries: Map<string, HeldWakeItem>;
   timer: ReturnType<typeof setTimeout> | null;
   hub?: TeamStreamHub;
+  convHub?: ConversationStreamHub;
   wakeMachine?: () => void;
 }
 
@@ -180,10 +181,18 @@ function flushHeldRecord(
     record.timer = null;
   }
   state.heldByThread.delete(record.threadId);
+  const entries = [...record.entries.values()];
   state.flushedMetaByStep.set(record.stepId, {
     stepId: record.stepId,
     reason: flushReason,
-    entries: [...record.entries.values()],
+    entries,
+  });
+  const classifiedItems = classifyBatchItemsFromDb(db, record.threadId, entries);
+  emitHeldBatchThreadReports(db, {
+    threadId: record.threadId,
+    stepId: record.stepId,
+    items: classifiedItems,
+    ...(record.convHub !== undefined ? { convHub: record.convHub } : {}),
   });
   const root = databaseIdentity(db);
   const threadRow = root
@@ -416,6 +425,7 @@ export function registerHeldWorkerWake(
     readonly delayMs: number | null;
     readonly now?: number;
     readonly hub?: TeamStreamHub;
+    readonly convHub?: ConversationStreamHub;
     readonly wakeMachine?: () => void;
   },
 ): { readonly flushAt: number | null; readonly heldCount: number } {
@@ -435,12 +445,14 @@ export function registerHeldWorkerWake(
       entries: new Map(),
       timer: null,
       ...(input.hub !== undefined ? { hub: input.hub } : {}),
+      ...(input.convHub !== undefined ? { convHub: input.convHub } : {}),
       ...(input.wakeMachine !== undefined ? { wakeMachine: input.wakeMachine } : {}),
     };
     state.heldByThread.set(input.threadId, record);
   } else {
     record.reason = input.reason;
     if (input.hub !== undefined) record.hub = input.hub;
+    if (input.convHub !== undefined) record.convHub = input.convHub;
     if (input.wakeMachine !== undefined) record.wakeMachine = input.wakeMachine;
     if (input.delayMs === null) {
       record.flushAt = null;
@@ -458,7 +470,10 @@ export function registerHeldWorkerWake(
     }
   }
 
-  record.entries.set(input.item.todoId, input.item);
+  record.entries.set(input.item.todoId, {
+    ...input.item,
+    receivedAt: input.item.receivedAt ?? now,
+  });
   if (record.flushAt !== null && record.timer === null) {
     const waitMs = Math.max(1, record.flushAt - now);
     const activeRecord = record;
@@ -477,13 +492,19 @@ export function registerHeldWorkerWake(
 }
 
 export function flushHeldUpdatesNow(
-  deps: { db: Db; hub?: TeamStreamHub; machineHub?: { wake(teamId: string): void } },
+  deps: {
+    db: Db;
+    hub?: TeamStreamHub;
+    convHub?: ConversationStreamHub;
+    machineHub?: { wake(teamId: string): void };
+  },
   threadId: string,
   reason: HoldingFlushReason = 'manual',
 ): boolean {
   const record = dbState(deps.db).heldByThread.get(threadId);
   if (record === undefined) return false;
   if (deps.hub !== undefined) record.hub = deps.hub;
+  if (deps.convHub !== undefined) record.convHub = deps.convHub;
   if (deps.machineHub !== undefined) {
     const { teamId } = record;
     const hub = deps.machineHub;
@@ -501,13 +522,11 @@ export function isStepHeldBySmartBatch(
   const record = dbState(db).heldByThread.get(threadId);
   if (record === undefined || record.stepId !== stepId) return false;
   if (record.flushAt === null) return true;
-  if (now >= record.flushAt) {
-    const flushReason: HoldingFlushReason =
-      record.reason === 'active_chat' ? 'active_chat_quiet' : 'concurrent_batch';
-    flushHeldRecord(db, record, flushReason, { wakeNow: false });
-    return false;
-  }
-  return true;
+  if (now < record.flushAt) return true;
+  const flushReason: HoldingFlushReason =
+    record.reason === 'active_chat' ? 'active_chat_quiet' : 'concurrent_batch';
+  flushHeldRecord(db, record, flushReason, { wakeNow: false });
+  return false;
 }
 
 export function enrichFlushedWakePrompt(
@@ -552,7 +571,17 @@ export function getThreadHoldingUpdates(
     state.heldByThread.delete(threadId);
     return null;
   }
-  const items = classifyBatchItemsFromDb(db, threadId, [...record.entries.values()]);
+  const entries = [...record.entries.values()];
+  const items = classifyBatchItemsFromDb(db, threadId, entries);
+  const titleById = new Map(items.map((item) => [item.todoId, item.title]));
+  const presence = evaluateSmartPresence(db, record.userId, record.teamId, now);
+  const events = entries.map((entry) => ({
+    todoId: entry.todoId,
+    title: titleById.get(entry.todoId) ?? entry.title ?? entry.todoId,
+    status: entry.status,
+    ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+    receivedAt: entry.receivedAt ?? record.heldSince,
+  }));
   return {
     heldCount: record.entries.size,
     todoIds: [...record.entries.keys()],
@@ -563,6 +592,8 @@ export function getThreadHoldingUpdates(
     reason: record.reason,
     heldSince: record.heldSince,
     flushAt: record.flushAt,
-    presence: evaluateSmartPresence(db, record.userId, record.teamId, now).status,
+    presence: presence.status,
+    ...(presence.lastTransition ? { presenceRule: presence.lastTransition.rule } : {}),
+    events,
   };
 }

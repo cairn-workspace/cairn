@@ -1,9 +1,18 @@
-import type { ScheduleRecord, ScheduleTriggerSpec } from '@cairn/shared';
+import type {
+  AutomationFilter,
+  ScheduleRecord,
+  ScheduleTriggerSpec,
+  UserRecord,
+} from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { schedule } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { newWebhookToken } from '../../lib/webhook-token.js';
 import {
   assertWorkerScheduleInterval,
   createSchedule,
+  deleteSchedule,
   isWorkerSchedule,
   ownerTimeZone,
   type ScheduleDeps,
@@ -179,4 +188,121 @@ export function subscribeToPrMerge(deps: ScheduleDeps, input: SubscribePrInput):
     ...(input.chiefThreadId !== undefined ? { chiefThreadId: input.chiefThreadId } : {}),
     ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
   });
+}
+
+export const WATCH_URL_MIN_TIMEOUT_SECONDS = 60;
+export const WATCH_URL_MAX_TIMEOUT_SECONDS = 604_800;
+const DEFAULT_WATCH_URL_NOTE =
+  'Webhook callback received on watched URL. Inspect the payload and continue.';
+
+export function resolveWebhookUrl(
+  token: string,
+  origin?: string,
+): { webhookUrl: string; webhookPath: string } {
+  const webhookPath = `/api/webhook/schedule/${token}`;
+  const rawBase =
+    (origin ?? '').trim() ||
+    (process.env.CAIRN_PUBLIC_URL ?? '').trim() ||
+    (process.env.CAIRN_WEB_ORIGIN ?? '').trim();
+  const base = rawBase.replace(/\/+$/, '');
+  return {
+    webhookUrl: base !== '' ? `${base}${webhookPath}` : webhookPath,
+    webhookPath,
+  };
+}
+
+export interface WatchUrlInput {
+  readonly teamId: string;
+  readonly createdBy: string;
+  readonly note?: string | undefined;
+  readonly timeoutSeconds?: number | undefined;
+  readonly filter?: AutomationFilter | undefined;
+  readonly todoId?: string | undefined;
+  readonly chiefThreadId?: string | undefined;
+  readonly projectId?: string | null | undefined;
+  readonly tz?: string | undefined;
+  readonly origin?: string | undefined;
+}
+
+export type WatchUrlResult = ScheduleRecord & {
+  webhookUrl: string;
+  webhookPath: string;
+};
+
+export function createWatchUrl(deps: ScheduleDeps, input: WatchUrlInput): WatchUrlResult {
+  let wait: ScheduleTriggerSpec['wait'];
+  if (input.timeoutSeconds !== undefined) {
+    if (
+      typeof input.timeoutSeconds !== 'number' ||
+      !Number.isFinite(input.timeoutSeconds) ||
+      input.timeoutSeconds < WATCH_URL_MIN_TIMEOUT_SECONDS ||
+      input.timeoutSeconds > WATCH_URL_MAX_TIMEOUT_SECONDS
+    ) {
+      throw new HttpError(
+        400,
+        `timeoutSeconds must be between ${WATCH_URL_MIN_TIMEOUT_SECONDS} and ${WATCH_URL_MAX_TIMEOUT_SECONDS}`,
+      );
+    }
+    wait = { timeoutMs: Math.round(input.timeoutSeconds * 1000) };
+  }
+  const triggerSpec: ScheduleTriggerSpec | undefined =
+    wait !== undefined || input.filter !== undefined
+      ? {
+          ...(wait !== undefined ? { wait } : {}),
+          ...(input.filter !== undefined ? { filter: input.filter } : {}),
+        }
+      : undefined;
+  const prompt = input.note?.trim() || DEFAULT_WATCH_URL_NOTE;
+  const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
+  const webhook = newWebhookToken();
+  const record = createSchedule(
+    deps,
+    {
+      teamId: input.teamId,
+      createdBy: input.createdBy,
+      kind: 'webhook',
+      tz,
+      prompt,
+      ...(triggerSpec !== undefined ? { triggerSpec } : {}),
+      ...(input.todoId !== undefined ? { todoId: input.todoId } : {}),
+      ...(input.chiefThreadId !== undefined ? { chiefThreadId: input.chiefThreadId } : {}),
+      ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+    },
+    { webhookToken: webhook.token },
+  );
+  return {
+    ...record,
+    ...resolveWebhookUrl(webhook.token, input.origin),
+  };
+}
+
+export interface CancelWatchUrlInput {
+  readonly teamId: string;
+  readonly watchId: string;
+  readonly todoId?: string | undefined;
+  readonly chiefThreadId?: string | undefined;
+}
+
+export function cancelWatchUrl(
+  deps: ScheduleDeps & { user: UserRecord },
+  input: CancelWatchUrlInput,
+): { id: string; cancelled: true } {
+  const watchId = input.watchId.trim();
+  if (watchId === '') {
+    throw new HttpError(400, 'watchId must be a non-empty string');
+  }
+  const row = deps.db.select().from(schedule).where(eq(schedule.id, watchId)).get();
+  if (!row || row.teamId !== input.teamId || row.kind !== 'webhook') {
+    throw new HttpError(404, `watch URL ${watchId} not found`);
+  }
+  if (input.todoId !== undefined && row.todoId !== input.todoId) {
+    throw new HttpError(403, 'cannot cancel a watch URL owned by another task');
+  }
+  if (input.chiefThreadId !== undefined && row.chiefThreadId !== input.chiefThreadId) {
+    throw new HttpError(403, 'cannot cancel a watch URL owned by another thread');
+  }
+  if (!deleteSchedule(deps, watchId, input.teamId)) {
+    throw new HttpError(404, `watch URL ${watchId} not found`);
+  }
+  return { id: watchId, cancelled: true };
 }
