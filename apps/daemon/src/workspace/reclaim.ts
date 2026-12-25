@@ -128,7 +128,14 @@ export async function cleanupOrphanWorkspaces(
       if (isScratchDir(dir)) {
         try {
           activity = Math.max(activity, statSync(join(dir, SCRATCH_MARKER)).mtimeMs);
-        } catch {}
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+            console.warn('[workspace-reclaim] failed to stat scratch marker', {
+              dir,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
       }
       if (input.now - activity < ttlMs) continue;
       try {
@@ -261,7 +268,14 @@ export async function reclaimArchivedProjectRepos(
         if (readdirSync(projectDir).length === 0) {
           rmSync(projectDir, { recursive: true, force: true });
         }
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.warn('[workspace-reclaim] failed to remove empty project directory', {
+            projectDir,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       ctx.logger.workspace(`reclaimed archived project base repo ${projectId}`);
       return true;
     });
