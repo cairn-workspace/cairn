@@ -6,7 +6,7 @@ import {
   computeCredentialFingerprint,
   loadHostDiscoveryCache,
   saveHostDiscoveryCache,
-} from './host-discovery-cache.js';
+} from '../src/runtime/oar/runner-accounts/host-discovery-cache.js';
 
 const dirs: string[] = [];
 const mk = () => {
