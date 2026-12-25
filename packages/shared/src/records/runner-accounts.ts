@@ -33,12 +33,8 @@ export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
   'doubao',
   'cursor',
   'qwen',
-  'kimi',
-  'minimax-code',
   'qoder',
   'z-ai',
-  'factory',
-  'grok',
 ];
 
 export function accountVendorReportsQuota(vendor: AccountVendor): boolean {

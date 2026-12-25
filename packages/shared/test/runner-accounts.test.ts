@@ -328,14 +328,20 @@ describe('P1 Coding Plan and subscription account vendors (#6490)', () => {
       'qoder',
       'factory',
     ] as const;
+    const p1QuotaVendors = new Set<string>(['kimi', 'minimax-code', 'factory']);
     for (const vendor of p1HarnessVendors) {
       expect(isAccountVendor(vendor)).toBe(true);
       expect(ACCOUNT_VENDOR_NAMES[vendor as keyof typeof ACCOUNT_VENDOR_NAMES]).toBeTruthy();
       expect(ACCOUNT_COPY_MODE[vendor as keyof typeof ACCOUNT_COPY_MODE]).toBe('sign-in');
-      expect(accountVendorReportsQuota(vendor as never)).toBe(false);
+      expect(accountVendorReportsQuota(vendor as never)).toBe(p1QuotaVendors.has(vendor));
       expect(OAR_HARNESS_ACCOUNT_VENDORS).toContain(vendor);
       expect(OAR_RUNNER_ACCOUNT_VENDORS).toContain(vendor);
     }
+    expect(accountVendorReportsQuota('grok')).toBe(true);
+    expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('minimax-code');
+    expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('kimi');
+    expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('grok');
+    expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('factory');
 
     expect(isAccountVendor('z-ai')).toBe(true);
     expect(ACCOUNT_VENDOR_NAMES['z-ai' as keyof typeof ACCOUNT_VENDOR_NAMES]).toBeTruthy();

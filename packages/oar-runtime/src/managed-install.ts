@@ -247,6 +247,10 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
   readonly envForRuntime?: (runtime: ManagedInstallRuntime) => Record<string, string> | undefined;
+  readonly onInstallation?: (
+    runtime: ManagedInstallRuntime,
+    snapshot: InstallationSnapshot | undefined,
+  ) => void;
 }
 
 export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
@@ -327,29 +331,18 @@ function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {
   version?: string;
   reason?: string;
 } {
-  if (snapshot === undefined) {
+  if (snapshot === undefined)
     return { installState: 'failed', reason: 'installation probe timed out' };
-  }
   if (snapshot.kind === 'available') {
     const version = 'version' in snapshot ? boundedVersion(snapshot.version) : undefined;
-    return {
-      installState: 'available',
-      ...(version !== undefined ? { version } : {}),
-    };
+    return { installState: 'available', ...(version !== undefined ? { version } : {}) };
   }
-  if (snapshot.kind === 'not_found') {
-    return {
-      installState: 'not_found',
-    };
-  }
+  if (snapshot.kind === 'not_found') return { installState: 'not_found' };
   const reason =
     'reason' in snapshot && typeof snapshot.reason === 'string'
       ? scrubReason(snapshot.reason)
       : undefined;
-  return {
-    installState: 'unsupported',
-    ...(reason !== undefined ? { reason } : {}),
-  };
+  return { installState: 'unsupported', ...(reason !== undefined ? { reason } : {}) };
 }
 
 export async function probeManagedRuntime(
@@ -389,6 +382,7 @@ export async function probeManagedRuntime(
           undefined,
         )
       : undefined;
+  opts?.onInstallation?.(runtime, snapshot);
   const { installState, version, reason } = snapshotInstallState(snapshot);
 
   const isolatedEnv = opts?.envForRuntime?.(runtime);
