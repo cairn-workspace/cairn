@@ -128,7 +128,7 @@ describe('Coordinator local-host CLI eligibility and prewarm suppression (#7049)
     });
   });
 
-  test('coordinatorRuntimeBlock reports not_installed when the local container machine has no capabilities or non-installable not_found', () => {
+  test('coordinatorRuntimeBlock does not block when local host has no capability information, and blocks only when explicitly reported not installed (#7082)', () => {
     const s = bootServer({ claimHoldMs: 50 });
     servers.push(s);
 
@@ -138,6 +138,34 @@ describe('Coordinator local-host CLI eligibility and prewarm suppression (#7049)
       capabilities: null,
       claudeCodeReport: null,
     });
+
+    expect(coordinatorRuntimeBlock(s.db, s.team.id, 'claude-code')).toBeNull();
+    expect(coordinatorRuntimeBlock(s.db, s.team.id, 'acp:doubao')).toBeNull();
+
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          osPlatform: 'linux',
+          mcpServers: [],
+          skills: [],
+        },
+      })
+      .run();
+
+    expect(coordinatorRuntimeBlock(s.db, s.team.id, 'claude-code')).toBeNull();
+
+    s.db
+      .update(machineTable)
+      .set({
+        claudeCodeReport: {
+          installed: false,
+          hostname: 'container-host',
+          models: [],
+          auth: { state: 'not-logged-in' },
+        },
+      })
+      .run();
 
     expect(coordinatorRuntimeBlock(s.db, s.team.id, 'claude-code')).toEqual({
       reason: 'not_installed',
