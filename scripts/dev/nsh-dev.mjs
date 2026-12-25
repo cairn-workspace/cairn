@@ -1,141 +1,167 @@
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+#!/usr/bin/env node
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const NSH_DEV_APP_ID = 'dev.cairn.nsh.dev';
-export const NSH_DEV_APP_NAME = 'Cairn Dev';
-export const NSH_DEV_DEFAULT_PORT = 8791;
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const APPS = join(ROOT, 'apps');
+const HOME = process.env.CAIRN_DEV_HOME ?? join(homedir(), '.cairn-dev');
+const SERVER_PORT = 8785;
+const HOT_PORT = 8790;
+const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`;
+const PIDS = join(HOME, 'dev-app.json');
+const USAGE = `Usage: node scripts/dev/nsh-dev.mjs <start|stop|status>
 
-const RELEASE_APP_ID = 'dev.cairn.nsh';
-const RELEASE_PORT = 8785;
+  start    the server and the client of this worktree, both reloading when their source changes
+  stop     end both; their data stays in ${HOME}
+  status   what runs, from which worktree
 
-export function resolveNshDevConfig({
-  homeDir = homedir(),
-  repoRoot = process.cwd(),
-  port = NSH_DEV_DEFAULT_PORT,
-} = {}) {
-  const devHome = join(homeDir, '.cairn-dev');
-  const serverUrl = `http://127.0.0.1:${port}`;
-  const pidFile = join(devHome, 'nsh-dev.pids.json');
+Cairn Dev has its own id, sign-in, cache and server, so the released app is never touched.
+`;
+
+export function devConfig(released) {
+  const { updater: _updater, schemes: _schemes, ...config } = released;
+  const inApp = (path) => join('nsh', path);
   return {
-    appId: NSH_DEV_APP_ID,
-    appName: NSH_DEV_APP_NAME,
-    port,
-    devHome,
-    repoRoot,
-    serverUrl,
-    pidFile,
-    manifestPatch: {
-      id: NSH_DEV_APP_ID,
-      name: NSH_DEV_APP_NAME,
-    },
-    serverEnv: {
-      CAIRN_HOME: devHome,
-      PORT: String(port),
-      CAIRN_DEV_APP_ID: NSH_DEV_APP_ID,
-    },
-    clientEnv: {
-      CAIRN_HOME: devHome,
-      CAIRN_SERVER_URL: serverUrl,
-      NSH_APP_ID: NSH_DEV_APP_ID,
-      NSH_APP_NAME: NSH_DEV_APP_NAME,
-      NSH_HOT_RELOAD: '1',
+    ...config,
+    name: `${released.name} Dev`,
+    id: `${released.id}.dev`,
+    entry: inApp('App.tsx'),
+    rust: inApp(released.rust),
+    theme: inApp(released.theme),
+    icon: Object.fromEntries(Object.entries(released.icon).map(([os, path]) => [os, inApp(path)])),
+    resolve: {
+      ...released.resolve,
+      alias: Object.fromEntries(
+        Object.entries(released.resolve.alias).map(([name, path]) => [name, inApp(path)]),
+      ),
     },
   };
 }
 
-export function assertIsolatedFromRelease(config, homeDir = homedir()) {
-  const releaseHome = resolve(homeDir, '.cairn');
-  if (resolve(config.devHome) === releaseHome) {
-    throw new Error('Refusing to start Cairn Dev inside released ~/.cairn data directory');
-  }
-  if (config.appId === RELEASE_APP_ID) {
-    throw new Error('Refusing to share released app id dev.cairn.nsh');
-  }
-  if (config.port === RELEASE_PORT) {
-    throw new Error('Refusing to bind released server port 8785');
-  }
+export function serverEnv(env, home) {
+  const own = Object.entries(env).filter(([name]) => !name.startsWith('CAIRN_'));
+  return {
+    ...Object.fromEntries(own),
+    CAIRN_HOME: home,
+    CAIRN_SIGNAL_URL: 'off',
+    CAIRN_WEB_ORIGIN: SERVER_URL,
+    HOST: '127.0.0.1',
+    PORT: String(SERVER_PORT),
+  };
 }
 
-export function writeDevPidState(pidFile, state) {
-  mkdirSync(dirname(pidFile), { recursive: true });
-  writeFileSync(pidFile, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
-}
-
-export function readDevPidState(pidFile) {
-  if (!existsSync(pidFile)) return null;
+const alive = (pid) => {
   try {
-    return JSON.parse(readFileSync(pidFile, 'utf8'));
+    process.kill(pid, 0);
+    return true;
   } catch {
-    return null;
+    return false;
   }
+};
+
+function running() {
+  if (!existsSync(PIDS)) return null;
+  const saved = JSON.parse(readFileSync(PIDS, 'utf8'));
+  return alive(saved.server) || alive(saved.client) ? saved : null;
 }
 
-export function stopDevProcesses(pidFile, killFn = (pid, sig) => process.kill(pid, sig)) {
-  const state = readDevPidState(pidFile);
-  if (!state) return { stopped: false, reason: 'not_running' };
-  for (const pid of [state.clientPid, state.serverPid]) {
-    if (typeof pid !== 'number' || pid <= 0) continue;
-    try {
-      killFn(pid, 'SIGTERM');
-    } catch {}
-  }
-  rmSync(pidFile, { force: true });
-  return { stopped: true, state };
+function launch(name, command, args, options) {
+  const log = openSync(join(HOME, `${name}.log`), 'w');
+  const child = spawn(command, args, { ...options, detached: true, stdio: ['ignore', log, log] });
+  child.unref();
+  return child.pid;
 }
 
-function runCli(argv) {
-  const cmd = argv[0] ?? 'status';
-  const dryRun = argv.includes('--dry-run');
-  const config = resolveNshDevConfig();
-  assertIsolatedFromRelease(config);
-
-  if (cmd === 'status') {
-    const state = readDevPidState(config.pidFile);
-    console.log(JSON.stringify({ running: state !== null, config, state }, null, 2));
-    return;
-  }
-
-  if (cmd === 'stop') {
-    const result = stopDevProcesses(config.pidFile);
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
-
-  if (cmd === 'start') {
-    if (dryRun) {
-      console.log(JSON.stringify({ dryRun: true, config }, null, 2));
-      return;
+async function signedIn(server) {
+  const tokenFile = join(HOME, 'token');
+  for (let tries = 0; tries < 240; tries++) {
+    if (!alive(server)) break;
+    if (existsSync(tokenFile)) {
+      const token = readFileSync(tokenFile, 'utf8').match(/=(\S+)/)?.[1];
+      const reply = await fetch(`${SERVER_URL}/api/user/me`, {
+        headers: { authorization: `Bearer ${token}` },
+      }).catch(() => null);
+      if (reply?.ok) return token;
     }
-    mkdirSync(config.devHome, { recursive: true });
-    const server = spawn('pnpm', ['--filter', '@cairn/server', 'dev'], {
-      cwd: config.repoRoot,
-      env: { ...process.env, ...config.serverEnv },
-      stdio: 'inherit',
-      detached: true,
-    });
-    const client = spawn('nsh', ['dev'], {
-      cwd: join(config.repoRoot, 'apps/nsh'),
-      env: { ...process.env, ...config.clientEnv },
-      stdio: 'inherit',
-      detached: true,
-    });
-    writeDevPidState(config.pidFile, {
-      serverPid: server.pid ?? null,
-      clientPid: client.pid ?? null,
-      port: config.port,
-      startedAt: new Date().toISOString(),
-    });
-    server.unref();
-    client.unref();
-    return;
+    await sleep(250);
   }
-
-  throw new Error(`Unknown command: ${cmd}. Use start, stop, or status.`);
+  throw new Error(`the server did not start; see ${join(HOME, 'server.log')}`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runCli(process.argv.slice(2));
+function signClientIn(id, token) {
+  const folder = join(homedir(), 'Library/Application Support', id);
+  const storage = join(folder, 'storage.json');
+  if (existsSync(storage)) return;
+  mkdirSync(folder, { recursive: true });
+  const host = { id: 'dev', name: 'Cairn Dev', url: SERVER_URL, token, source: 'paired' };
+  const entries = { 'cairn.host.v1': JSON.stringify(host), 'cairn.nsh.onboarding.done': '1' };
+  writeFileSync(storage, JSON.stringify(entries), { mode: 0o600 });
+}
+
+async function start() {
+  const already = running();
+  if (already) throw new Error(`Cairn Dev already runs from ${already.root}; stop it first`);
+  mkdirSync(HOME, { recursive: true, mode: 0o700 });
+  const config = devConfig(JSON.parse(readFileSync(join(APPS, 'nsh/nsh.json'), 'utf8')));
+  writeFileSync(join(APPS, 'nsh.json'), `${JSON.stringify(config, null, 2)}\n`);
+  const server = launch(
+    'server',
+    join(APPS, 'server/node_modules/.bin/tsx'),
+    ['watch', 'src/index.ts'],
+    {
+      cwd: join(APPS, 'server'),
+      env: serverEnv(process.env, HOME),
+    },
+  );
+  const pids = { root: ROOT, server };
+  writeFileSync(PIDS, JSON.stringify(pids));
+  signClientIn(config.id, await signedIn(server));
+  const path = `${join(homedir(), '.cargo/bin')}:${process.env.PATH}`;
+  const client = launch(
+    'client',
+    'nsh',
+    ['run', APPS, '--port', String(HOT_PORT), '--name', config.name, '--window-size', '1440x900'],
+    { cwd: ROOT, env: { ...process.env, PATH: path } },
+  );
+  writeFileSync(PIDS, JSON.stringify({ ...pids, client }));
+  console.log(`Cairn Dev is starting from ${ROOT}\nlogs: ${HOME}/server.log ${HOME}/client.log`);
+}
+
+function stop() {
+  const saved = running();
+  if (!saved) return console.log('Cairn Dev is not running');
+  for (const pid of [saved.client, saved.server])
+    if (pid && alive(pid)) process.kill(-pid, 'SIGTERM');
+  rmSync(PIDS);
+  console.log('Cairn Dev stopped');
+}
+
+function status() {
+  const saved = running();
+  if (!saved) return console.log('Cairn Dev is not running');
+  const head = spawnSync('git', ['-C', saved.root, 'log', '-1', '--format=%h %s'], {
+    encoding: 'utf8',
+  });
+  const state = (pid) => (pid && alive(pid) ? 'running' : 'stopped');
+  console.log(
+    `${saved.root}\n${head.stdout.trim()}\nserver ${state(saved.server)} · client ${state(saved.client)}`,
+  );
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const run = { start, stop, status }[process.argv[2]];
+  if (!run) {
+    console.log(USAGE);
+    process.exit(process.argv[2] ? 2 : 0);
+  }
+  try {
+    await run();
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
 }

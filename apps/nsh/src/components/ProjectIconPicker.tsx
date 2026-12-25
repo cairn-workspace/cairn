@@ -36,7 +36,7 @@ function IconGrid(props: { icons: readonly ProjectIcon[]; selected: ProjectIcon;
             accessibilityLabel={name()}
             selected={props.selected === name()}
             onPress={() => props.onPick(name())}
-            class={`h-9 w-9 items-center justify-center rounded-[9px] ${props.selected === name() ? FILL.selected : FILL.idle}`}
+            class={`h-9 w-9 items-center justify-center rounded-row ${props.selected === name() ? FILL.selected : FILL.idle}`}
           >
             <Icon name={name()} size={16} tone="fg" color={props.tint} />
           </Button>
@@ -76,7 +76,7 @@ export function ProjectIconPicker(props: {
           testID="project-icon-btn"
           accessibilityLabel="选择图标和颜色"
           onPress={toggle}
-          class={`relative h-6 flex-row items-center gap-1 rounded-[6px] px-1.5 ${FILL.idle}`}
+          class={`relative h-6 flex-row items-center gap-1 rounded-small px-1.5 ${FILL.idle}`}
         >
           {measure}
           <Icon name={props.icon} size={16} tone="fg" color={tint()} />
@@ -95,7 +95,7 @@ export function ProjectIconPicker(props: {
                 selected={props.color === color()}
                 onPress={() => props.onColor(color())}
                 class={`h-6 w-6 items-center justify-center rounded-full border-[1.5px] ${
-                  props.color === color() ? "border-foreground/50" : "border-transparent hover:border-foreground/[0.18]"
+                  props.color === color() ? "border-foreground/50" : "border-transparent hover:border-line-strong"
                 }`}
               >
                 <View
@@ -106,15 +106,15 @@ export function ProjectIconPicker(props: {
             )}
           </Each>
         </View>
-        <AppScroll fadeEdges class="flex-1" contentClass="gap-2 pb-1">
+        <AppScroll class="flex-1" contentClass="gap-2 pb-1">
           <If when={query().trim().length === 0}>
-            <Text class="text-[12px] text-muted-foreground">推荐</Text>
+            <Text class="text-note text-muted-foreground">推荐</Text>
             <IconGrid icons={SUGGESTED} selected={props.icon} tint={tint()} onPick={props.onIcon} />
-            <Text class="pt-1 text-[12px] text-muted-foreground">全部图标</Text>
+            <Text class="pt-1 text-note text-muted-foreground">全部图标</Text>
           </If>
           <IconGrid icons={matches()} selected={props.icon} tint={tint()} onPick={props.onIcon} />
           <If when={matches().length === 0}>
-            <Text class="py-6 text-center text-[12px] text-muted-foreground">没有匹配的图标</Text>
+            <Text class="py-6 text-center text-note text-muted-foreground">没有匹配的图标</Text>
           </If>
         </AppScroll>
       </View>

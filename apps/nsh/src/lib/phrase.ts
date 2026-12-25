@@ -8,3 +8,11 @@ export function phrase(parts: TemplateStringsArray, ...names: readonly (string |
     return before + name + after;
   });
 }
+
+export function fillName(text: string, name: string, value: string): string {
+  return text.replace(new RegExp(` ?\\{${name}\\} ?`, "g"), (slot) => {
+    const before = slot.startsWith(" ") && !CHINESE.test(value.slice(0, 1)) ? " " : "";
+    const after = slot.endsWith(" ") && !CHINESE.test(value.slice(-1)) ? " " : "";
+    return before + value + after;
+  });
+}

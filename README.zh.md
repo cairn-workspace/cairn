@@ -134,7 +134,7 @@ flowchart TB
         API --- COORD --- DB
     end
 
-    subgraph Runners["执行机 · apps/daemon"]
+    subgraph Runners["Runner · apps/daemon"]
         direction LR
         R1["Mac Runner<br/>Claude Code · Codex · Antigravity"]
         R2["Linux Runner<br/>OpenCode · Pi · Devin · ACP"]
@@ -147,8 +147,8 @@ flowchart TB
 
 ## 三分钟跑起第一件事
 
-1. **接入模型：** 进入 **设置 → 模型**，登录 ChatGPT、在执行机接入 Claude，或填写 API key。
-2. **确认执行机：** 打开 **设置 → 执行机**，确认主机在线。
+1. **接入模型：** 进入 **设置 → 模型**，登录 ChatGPT、在电脑上接入 Claude，或填写 API key。
+2. **确认设备：** 打开 **设置 → 设备**，确认主机在线。
 3. **选本地仓库并派单：** 点 **新建项目 → 选择仓库 → 本地文件夹**，交代一个小目标。详见[第一个任务指南](https://cairne.org/zh-cn/docs/first-task/)。
 
 ## 「等等，你们卖什么？」
@@ -186,7 +186,7 @@ flowchart TB
 | 路径 | 内容 |
 |---|---|
 | `apps/server/` | 控制平面：Hono REST + SSE + SQLite（`@xiechimon/cairn`） |
-| `apps/daemon/` | 执行机 daemon（`@xiechimon/cairn-cli`） |
+| `apps/daemon/` | 运行任务的 daemon（`@xiechimon/cairn-cli`） |
 | `apps/nsh/` | 原生桌面客户端（`dev.cairn.nsh`） |
 | `packages/shared/` | 协议类型、契约与单源配置 `data/site-config.json`（`@cairn/shared`） |
 | `site/` | 官网与文档（`https://cairne.org`，Astro + Starlight） |

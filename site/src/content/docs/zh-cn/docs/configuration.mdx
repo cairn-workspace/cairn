@@ -1,11 +1,11 @@
 ---
 title: 配置项
-description: 自己跑服务端或执行机时可以设的环境变量，以及它们的默认值。
+description: 自己跑服务端或 Runner时可以设的环境变量，以及它们的默认值。
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-多数人用不到这一页：桌面应用都设好了，日常选项在[设置](/zh-cn/docs/settings/)里。自己跑服务端或执行机时，才需要这些变量。
+多数人用不到这一页：桌面应用都设好了，日常选项在[设置](/zh-cn/docs/settings/)里。自己跑服务端或 Runner时，才需要这些变量。
 
 在程序的环境里设好，再重启它：
 
@@ -13,7 +13,7 @@ import { Aside } from '@astrojs/starlight/components';
 PORT=9000 pnpm start
 ```
 
-执行机的变量，设在运行 `cairn-runner start` 或 `cairn-runner restart` 的那个终端里。服务会记住 `CAIRN_` 开头的变量、代理设置和证书设置；名字里带 `TOKEN`、`PASSWORD`、`SECRET` 或 `KEY` 的不会记。
+Runner 的变量，设在运行 `cairn-runner start` 或 `cairn-runner restart` 的那个终端里。服务会记住 `CAIRN_` 开头的变量、代理设置和证书设置；名字里带 `TOKEN`、`PASSWORD`、`SECRET` 或 `KEY` 的不会记。
 
 <Aside type="caution">
 不要监听公网地址。用 [Tailscale](/zh-cn/docs/remote-access/)，或在前面放一个带 HTTPS 的代理。
@@ -25,13 +25,13 @@ PORT=9000 pnpm start
 |---|---|---|
 | `PORT` | `8787` | 服务端监听的端口。 |
 | `HOST` | `127.0.0.1` | 服务端监听的地址。换成别的地址必须设令牌。 |
-| `CAIRN_HOME` | `~/.cairn` | 数据目录，执行机也用它。 |
+| `CAIRN_HOME` | `~/.cairn` | 数据目录，Runner 也用它。 |
 | `CAIRN_WEB_ORIGIN` | `https://cairn.local` | 你打开 Cairn 用的 `https://` 地址，推送通知里的链接会用到。 |
 | `CAIRN_PUBLIC_URL` | `CAIRN_WEB_ORIGIN` | 消息渠道里的链接用的地址，不一样时才设。 |
 | `CAIRN_TRUSTED_PROXIES` | 无 | 服务端前面反向代理的地址，逗号分隔。 |
 | `CAIRN_MDNS` | 开 | 设 `0` 就不在局域网里广播这台服务端。 |
 | `CAIRN_SKILLS_DIR` | `$CAIRN_HOME/skills` | 技能文件夹。 |
-| `CAIRN_RUNNER_PACKAGES_DIR` | `$CAIRN_HOME/runner-packages` | 服务端提供的执行机安装包放在哪。 |
+| `CAIRN_RUNNER_PACKAGES_DIR` | `$CAIRN_HOME/runner-packages` | 服务端提供的 Runner 安装包放在哪。 |
 
 ## 服务端：登录
 
@@ -71,7 +71,7 @@ PORT=9000 pnpm start
 | `CAIRN_APP_TOKEN_SOCKET` | 无 | 签发 App 令牌的服务所用的 socket，需要先设上面两项。 |
 | `CAIRN_ALLOW_PRIVATE_MCP_HOSTS` | 无 | 允许 MCP server 使用的内网主机名，逗号分隔。 |
 | `CAIRN_IM_OWNER_ALLOWLIST` | 无 | 不用批准就当作是你的聊天账号。 |
-| `CAIRN_SIGNAL_URL` | Cairn 的服务 | 帮手机直连执行机画面的服务，设 `off` 关闭。 |
+| `CAIRN_SIGNAL_URL` | Cairn 的服务 | 帮手机直连电脑画面的服务，设 `off` 关闭。 |
 | `CAIRN_WEBRTC_ICE_SERVERS` | 公共服务器 | 这种连接用的 STUN 或 TURN 服务器，设 `off` 就不用。 |
 | `CAIRN_FEEDBACK_ENDPOINT` | Cairn 的服务 | 你提交的反馈发到哪里。 |
 
@@ -82,7 +82,7 @@ PORT=9000 pnpm start
 | `CAIRN_LOCAL_API` | 开 | 设 `0` 关闭 `cairn local-api` 用的本机接口。 |
 | `CAIRN_LOCAL_API_PORT` | 任意空闲端口 | 给这个接口固定一个端口。 |
 | `CAIRN_LOCAL_API_DIR` | `$CAIRN_HOME/local-api` | 它的地址和令牌写在哪个文件夹。 |
-| `CAIRN_MAX_RUNNING_HELPERS` | `4` | 一台执行机上最多同时跑几个帮手。 |
+| `CAIRN_MAX_RUNNING_HELPERS` | `4` | 一台电脑上最多同时跑几个帮手。 |
 | `CAIRN_PI_CACHE_RETENTION` | 长 | 设 `short` 会缩短服务商提示缓存的保留时间。 |
 | `CAIRN_DISABLE_EXTERNAL_CONNECTORS` | 关 | 设 `1` 暂停消息渠道和定时。搬服务器时给副本用，搬完去掉。 |
 
@@ -97,9 +97,9 @@ PORT=9000 pnpm start
 
 容器还需要这个桶的 `LITESTREAM_ACCESS_KEY_ID` 和 `LITESTREAM_SECRET_ACCESS_KEY`。它只复制数据库，`secretbox.key` 要另外妥善保存，不然恢复之后读不出已存的密钥。
 
-## 服务端和执行机：追踪
+## 服务端和 Runner：追踪
 
-默认关闭。设置后，Cairn 会把每一轮、每一步、工具调用和 token 用量的 OpenTelemetry 追踪发到你自己的收集器或 Langfuse，发送前会去掉已知的密钥。服务端和每台想看的执行机都要设。
+默认关闭。设置后，Cairn 会把每一轮、每一步、工具调用和 token 用量的 OpenTelemetry 追踪发到你自己的收集器或 Langfuse，发送前会去掉已知的密钥。服务端和每台想看的电脑都要设。
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
@@ -108,7 +108,7 @@ PORT=9000 pnpm start
 | `CAIRN_OTEL_ENVIRONMENT` | 无 | 区分不同环境的标签。 |
 | `CAIRN_OTEL_ENV_FILE` | 无 | 一个写着上面三项的文件，用它就不再读上面的变量。文件必须只有你自己能读（`chmod 600`）。 |
 
-## 执行机
+## Runner
 
 | 变量 | 默认 | 含义 |
 |---|---|---|
@@ -120,7 +120,7 @@ PORT=9000 pnpm start
 | `CAIRN_AGENT_BROWSER_AUTO_INSTALL` | 开 | 设 `0` 就不自动安装 agent 用的浏览器。 |
 | `CAIRN_CUA_DRIVER_AUTO_INSTALL` | 开 | 设 `0` 就不在 Linux 上自动安装操作应用的工具。 |
 | `CAIRN_PROVIDER_UPDATE_CHECKS` | 开 | 设 `0` 就不检查已装 agent 的更新。 |
-| `CAIRN_UPDATE_FEED_URL` | 安装脚本设置 | 执行机从哪里更新自己，安装脚本会设好。 |
+| `CAIRN_UPDATE_FEED_URL` | 安装脚本设置 | Runner 从哪里更新自己，安装脚本会设好。 |
 | `CAIRN_DISABLE_LAN_DIRECT` | 关 | 设 `1` 后画面只经服务端传，不走局域网直连。 |
 | `CAIRN_DISABLE_TAILSCALE_TLS` | 关 | 设 `1` 后直连不用 Tailscale 证书。 |
 | `CAIRN_VNC_PASSWORD` | 无 | 给 `cairn-runner vnc-password set` 读取。 |

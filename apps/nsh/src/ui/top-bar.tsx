@@ -1,10 +1,10 @@
 export { desktopWindowTitleBar } from "./window-title-bar";
-import { type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
+import { type GestureResponderEvent, type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL } from "./surface-tokens";
 import { AppScroll } from "./app-scroll";
-import { bottomScrim, footEdge, SCRIM, SCRIM_INACTIVE, TOP_BAR_HEIGHT, topMask, topScrim } from "./scroll-edge";
+import { bottomScrim, footEdge, SCRIM, SCRIM_INACTIVE, TOP_BAR_HEIGHT, topMask, topScrim, underTabs } from "./scroll-edge";
 
 export function TopBar(props: { class?: string; children?: JSX.Element }) {
   return (
@@ -23,14 +23,21 @@ export function TopBarScroll(props: {
   contentClass?: string;
   contentStyle?: ViewStyle;
   onScroll?: ScrollProps["onScroll"];
+  onPressDown?: (e: GestureResponderEvent) => void;
+  onContentHeight?: (height: number) => void;
   children?: JSX.Element;
 }) {
   const scrolled = signal(0);
   const below = signal(0);
+  const topEdge = () => {
+    const edge = lifecycle() === "active" ? SCRIM : SCRIM_INACTIVE;
+    return props.surface === "panel" ? underTabs(edge) : edge;
+  };
   const surface = () => (props.surface === "translucent" ? null : props.surface);
   return (
     <View class="min-h-0 flex-1" style={{ marginTop: -TOP_BAR_HEIGHT }}>
       <AppScroll
+        fadeEdges={false}
         testID={props.testID}
         ref={props.ref}
         onScroll={(e) => {
@@ -44,7 +51,7 @@ export function TopBarScroll(props: {
         contentClass="min-h-full"
       >
         <View class="w-full shrink-0" style={{ height: TOP_BAR_HEIGHT }} />
-        <View class={props.contentClass} style={props.contentStyle}>{props.children}</View>
+        <View class={props.contentClass} style={props.contentStyle} onLayout={(e) => props.onContentHeight?.(e.bounds.size.height)} onTouchStart={(e) => props.onPressDown?.(e)}>{props.children}</View>
       </AppScroll>
       <If when={surface()}>
         {(name) => (
@@ -54,7 +61,7 @@ export function TopBarScroll(props: {
             style={{
               height: SCRIM.height,
               pointerEvents: "none",
-              backgroundImage: topScrim(token(name()), scrolled(), lifecycle() === "active" ? SCRIM : SCRIM_INACTIVE),
+              backgroundImage: topScrim(token(name()), scrolled(), topEdge()),
             }}
           />
         )}
@@ -82,10 +89,10 @@ export function BackButton(props: { testID: string; label: string; onPress: () =
       testID={props.testID}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-7 flex-row items-center gap-1 rounded-[8px] px-2 active:bg-foreground/[0.14] ${FILL.idle}`}
+      class={`h-7 flex-row items-center gap-1 rounded-small px-2 ${FILL.press}`}
     >
       <Icon name="back" size={16} tone="fg" />
-      <Text class="text-[13px] text-foreground">{props.label}</Text>
+      <Text class="text-body text-foreground">{props.label}</Text>
     </Button>
   );
 }
@@ -96,10 +103,10 @@ export function MenuActionRow(props: { testID: string; icon: string; label: stri
       testID={props.testID}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-8 flex-row items-center gap-2 rounded-[9px] first:rounded-t-[12px] last:rounded-b-[12px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle} ${props.class ?? ""}`}
+      class={`h-8 flex-row items-center gap-2 rounded-row first:rounded-t-card last:rounded-b-card px-2.5 ${FILL.press} ${props.class ?? ""}`}
     >
       <Icon name={props.icon} size={16} tone="muted" />
-      <Text class="text-[13px] text-foreground">{props.label}</Text>
+      <Text class="text-body text-foreground">{props.label}</Text>
     </Button>
   );
 }

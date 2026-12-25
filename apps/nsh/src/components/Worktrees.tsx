@@ -1,11 +1,12 @@
 import { Clipboard, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
-import { AlertDialog, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { GitSettings, MachineWorktree } from "../api/types";
 import { deviceName, formatBytes, formatRelativeAge } from "../lib/format";
 import { matchesGitQuery } from "../lib/git-settings";
 import { branchPrefixProblem, finishedWorktrees, splitBranch, whyKept, worktreeKey } from "../lib/worktrees";
 import { bootstrapData, openNativeMenu, settingsOpen, settingsQuery } from "../store/app-store";
 import { loadWorktrees, removeWorktrees, removingWorktrees, saveGitSettings, worktrees, worktreesError, worktreesOpen } from "../store/git-settings";
+import { confirmed } from "../ui/confirm";
 import { FieldFrame } from "../ui/fields";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
@@ -43,7 +44,7 @@ function BranchPrefixRow(props: { settings: GitSettings }) {
           onChange={(e) => draft.set(e.value)}
           onSubmit={() => void save()}
           onBlur={() => void save()}
-          class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
+          class="h-7 min-w-0 flex-1 text-body text-foreground"
         />
       </FieldFrame>
     </SettingsRow>
@@ -68,8 +69,8 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
         </SettingsRow>
       </If>
       <SettingsPressRow testID="git-worktrees-open" last onPress={() => worktreesOpen.set(true)}>
-        <Text class="flex-1 text-[13px] text-foreground">全部工作树</Text>
-        <Text class="text-[13px] text-muted-foreground">{worktrees() ? String(worktrees()!.length) : ""}</Text>
+        <Text class="flex-1 text-body text-foreground">全部工作树</Text>
+        <Text class="text-body text-muted-foreground">{worktrees() ? String(worktrees()!.length) : ""}</Text>
         <Icon name="chevron-right" size={16} tone="muted" />
       </SettingsPressRow>
     </SettingsGroup>
@@ -78,17 +79,14 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
 
 async function confirmRemove(trees: readonly MachineWorktree[]) {
   const one = trees.length === 1 ? trees[0]! : null;
-  const answer = await AlertDialog.show({
+  const sure = await confirmed({
     title: one ? `移除工作树「${splitBranch(one.branch).name}」？` : `移除 ${trees.length} 个用完的工作树？`,
     description: one?.onlyHere
       ? "有未推送的改动，移除后无法恢复。"
-      : `从电脑上删掉${one ? "这份" : "这些"}代码，腾出磁盘空间。改动已经推送，任务和对话都保留。`,
-    actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "remove", label: "移除", role: "destructive" },
-    ],
+      : "只删电脑上的代码。改动已经推送，任务和对话都保留。",
+    action: "移除",
   });
-  if (answer.action === "remove") await removeWorktrees(trees);
+  if (sure) await removeWorktrees(trees);
 }
 
 function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
@@ -128,19 +126,19 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
   return (
     <View testID={`worktree-${props.tree.id}`} class={`min-h-[52px] flex-row items-center gap-3 py-2 ${props.last ? "" : "border-b-[0.5px] border-hairline"}`}>
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body text-muted-foreground" style={{ numberOfLines: 1 }}>
           {name().lead}
           <Text class="font-medium text-foreground">{name().name}</Text>
         </Text>
         <View class="flex-row items-center gap-1.5">
           <MachineMark machine={machineOf(props.tree)} size={14} />
-          <Text class="min-w-0 shrink text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="min-w-0 shrink text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {[deviceName(machineOf(props.tree)), facts()].filter(Boolean).join(" · ")}
           </Text>
         </View>
       </View>
       <If when={props.tree.sizeBytes}>
-        {(size) => <Text class="shrink-0 text-[12px] text-muted-foreground">{formatBytes(size())}</Text>}
+        {(size) => <Text class="shrink-0 text-note text-muted-foreground">{formatBytes(size())}</Text>}
       </If>
       <If when={removing()}>
         <View class="h-6 w-6 items-center justify-center">
@@ -182,7 +180,7 @@ export function AllWorktrees() {
     <View testID="git-worktrees" class="gap-4">
       <View class="flex-row items-center gap-2.5">
         <BackButton testID="git-worktrees-back" label="Git" onPress={closeWorktrees} />
-        <Text class="flex-1 text-[14px] font-semibold text-foreground">全部工作树</Text>
+        <Text class="flex-1 text-read font-semibold text-foreground">全部工作树</Text>
         <If when={finished().length > 0}>
           <MacButton
             testID="git-worktrees-clean"
@@ -209,7 +207,7 @@ export function AllWorktrees() {
         <SettingsGroup>
           <EmptyState
             title={worktrees()!.length > 0 ? "没有匹配的工作树" : "还没有工作树"}
-            detail={worktrees()!.length > 0 ? undefined : "任务开工时会在电脑上建一份代码，出现在这里。"}
+            detail={worktrees()!.length > 0 ? undefined : "任务开工时在电脑上建的代码会出现在这里。"}
           />
         </SettingsGroup>
       </If>

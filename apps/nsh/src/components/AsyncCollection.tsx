@@ -35,8 +35,8 @@ export function MachinesEmptyOrLoading(props: { state: CollectionState; onAdd: (
         <SettingsGroup>
           <View testID="machines-empty" class="py-8 items-center gap-2.5">
             <Icon name="monitor" size={20} tone="muted" />
-            <Text class="text-[13px] font-medium text-foreground">{t("asyncCollection.noDevices")}</Text>
-            <Text class="text-[12px] text-muted-foreground">{t("asyncCollection.noDevicesHint")}</Text>
+            <Text class="text-body font-medium text-foreground">{t("asyncCollection.noDevices")}</Text>
+            <Text class="text-note text-muted-foreground">{t("asyncCollection.noDevicesHint")}</Text>
             <MacButton testID="machines-empty-add-btn" label={t("asyncCollection.addDevice")} variant="primary" onPress={props.onAdd} />
           </View>
         </SettingsGroup>

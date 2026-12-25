@@ -51,7 +51,7 @@ export function trayMenuItems(input: TrayMenuInput, actions: TrayMenuActions): M
     }
   }
   if (input.machines.length > 0) {
-    items.push({ type: "separator" }, { label: "执行机", disabled: true });
+    items.push({ type: "separator" }, { label: "电脑", disabled: true });
     for (const machine of input.machines) {
       items.push({
         label: `${deviceName(machine)} · ${machineActivity(machine)}`,

@@ -190,7 +190,7 @@ function probeProblem(preset: LocalPreset, address: string, probe: LocalProbe): 
 
 function whereTasksRun(): string | null {
   const others = (bootstrapData()?.machines ?? []).filter((m) => m.id !== selfMachineId()).map(deviceName);
-  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台机器` : "", "上执行");
+  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台电脑` : "", "上执行");
   return hostConfig()?.source === "this-computer" ? null : "主对话在 Cairn 服务器上执行";
 }
 
@@ -198,7 +198,7 @@ function ElsewhereNote(props: { address: string }) {
   return (
     <If when={whereTasksRun()}>
       {(where) => (
-        <Text testID="local-elsewhere" class="text-[12px] leading-[17px] text-muted-foreground">
+        <Text testID="local-elsewhere" class="text-note leading-[17px] text-muted-foreground">
           {isLoopbackOrigin(localServerRoot(props.address))
             ? `${where()}，那里的 localhost 指它自己。${joinWords("要用", savedThisComputer.name, "上的模型，请填它的局域网或 Tailscale 地址。")}`
             : `${where()}，那里也要能访问这个地址。`}
@@ -230,7 +230,7 @@ function ProviderTabFrame(props: {
   return (
     <View class="w-full">
       <View
-        class="overflow-hidden rounded-[12px] border-[0.5px] border-hairline bg-card p-3"
+        class="overflow-hidden rounded-card border-[0.5px] border-hairline bg-card p-3"
         style={{ height: BODY_HEIGHT, borderCurve: "continuous" }}
       >
         {props.children}
@@ -250,7 +250,7 @@ function ProviderTabFrame(props: {
           <View class="min-w-0 flex-1">
             <If when={props.hint}>
               {(hint) => (
-                <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {hint()}
                 </Text>
               )}
@@ -354,7 +354,7 @@ function ApiKeyTab(props: {
       onClose={props.onClose}
       primary={primaryAction()}
     >
-      <AppScroll class="flex-1 min-h-0" fadeEdges={12} contentClass="gap-2.5 pr-1">
+      <AppScroll class="flex-1 min-h-0" contentClass="gap-2.5 pr-1">
         <SegmentedControl
           testIDPrefix="provider-group"
           value={filterGroup()}
@@ -368,12 +368,12 @@ function ApiKeyTab(props: {
           placeholder={t("addProvider.apiSearchPlaceholder")}
         />
         <View
-          class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
+          class="overflow-hidden rounded-row border-[0.5px] border-hairline bg-background/60"
           style={{ height: 92, borderCurve: "continuous" }}
         >
-          <AppScroll class="flex-1" fadeEdges={14} contentClass="p-1.5 flex-row flex-wrap gap-1">
+          <AppScroll class="flex-1" contentClass="p-1.5 flex-row flex-wrap gap-1">
             <If when={filtered().length === 0}>
-              <Text class="px-2 py-2 text-[12px] text-muted-foreground">{t("addProvider.apiEmptyPresets")}</Text>
+              <Text class="px-2 py-2 text-note text-muted-foreground">{t("addProvider.apiEmptyPresets")}</Text>
             </If>
             <Each of={filtered()} key={(p) => p.id}>
               {(p) => (
@@ -385,14 +385,14 @@ function ApiKeyTab(props: {
                     baseUrl.set("");
                   }}
                   style={{ borderCurve: "continuous" }}
-                  class={`h-7 flex-row items-center gap-1.5 rounded-[7px] px-2 ${
+                  class={`h-7 flex-row items-center gap-1.5 rounded-small px-2 ${
                     presetId() === p().id
-                      ? "bg-foreground/[0.13] border border-foreground/[0.22]"
+                      ? "bg-fill-press border border-line-strong"
                       : `${FILL.idle} border border-transparent`
                   }`}
                 >
                   <SourceMark provider={p().id} size={13} />
-                  <Text class="text-[12px] text-foreground">{p().label}</Text>
+                  <Text class="text-note text-foreground">{p().label}</Text>
                 </Button>
               )}
             </Each>
@@ -423,12 +423,12 @@ function ApiKeyTab(props: {
           {(oauth) => (
             <View
               testID="provider-oauth-box"
-              class="flex-row items-center justify-between gap-3 rounded-[10px] border-[0.5px] border-hairline bg-background px-3 py-2.5"
+              class="flex-row items-center justify-between gap-3 rounded-row border-[0.5px] border-hairline bg-background px-3 py-2.5"
               style={{ borderCurve: "continuous" }}
             >
               <View class="min-w-0 flex-1 gap-0.5">
-                <Text class="text-[12.5px] font-medium text-foreground">{oauth().label}</Text>
-                <Text class="text-[11.5px] text-muted-foreground">{oauth().detail}</Text>
+                <Text class="text-note font-medium text-foreground">{oauth().label}</Text>
+                <Text class="text-note text-muted-foreground">{oauth().detail}</Text>
               </View>
               <MacButton
                 testID="provider-oauth-signin"
@@ -531,7 +531,7 @@ function LocalModelsTab(props: {
         onPress: () => void connect(),
       }}
     >
-      <AppScroll class="flex-1 min-h-0" fadeEdges={12} contentClass="gap-2.5 pr-1">
+      <AppScroll class="flex-1 min-h-0" contentClass="gap-2.5 pr-1">
         <SegmentedControl
           testIDPrefix="local-preset"
           value={presetId()}
@@ -576,7 +576,7 @@ function LocalModelsTab(props: {
                   <If when={presetId() === "ollama"}>
                     <BrandMark vendor="ollama" size={15} />
                   </If>
-                  <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="min-w-0 flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {`找到 ${result().models.length} 个模型${result().embeddings > 0 ? `，另有 ${result().embeddings} 个向量模型不能对话，已略过` : ""}`}
                   </Text>
                 </View>
@@ -589,14 +589,14 @@ function LocalModelsTab(props: {
               </View>
               <View
                 testID="local-model-list"
-                class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background"
+                class="overflow-hidden rounded-row border-[0.5px] border-hairline bg-background"
                 style={{ borderCurve: "continuous" }}
               >
-                <AppScroll fadeEdges={14} style={{ maxHeight: 128 }} contentClass="px-3 py-1.5">
+                <AppScroll style={{ maxHeight: 128 }} contentClass="px-3 py-1.5">
                   <Each of={result().models} key={(name) => name}>
                     {(name) => (
                       <View class="h-7 justify-center border-b-[0.5px] border-hairline/70 last:border-b-0">
-                        <Text class="text-[12.5px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+                        <Text class="text-note text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
                           {name()}
                         </Text>
                       </View>
@@ -610,10 +610,10 @@ function LocalModelsTab(props: {
         <If when={found() ? null : probe()}>
           {(result) => (
             <View
-              class="flex-row items-center justify-between gap-3 rounded-[10px] border-[0.5px] border-hairline bg-background px-3 py-2.5"
+              class="flex-row items-center justify-between gap-3 rounded-row border-[0.5px] border-hairline bg-background px-3 py-2.5"
               style={{ borderCurve: "continuous" }}
             >
-              <Text testID="local-problem" class="min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground">
+              <Text testID="local-problem" class="min-w-0 flex-1 text-note leading-[17px] text-muted-foreground">
                 {probeProblem(preset(), url().trim(), result())}
               </Text>
               <MacButton

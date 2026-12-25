@@ -6,23 +6,34 @@ const isMac = platform.os === "macos";
 export const OPTION_ROW = {
   heightPx: 36,
   iconPx: 16,
-  shape: "h-9 flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2",
-  label: "text-[13.5px] font-normal text-foreground",
-  detail: "text-[13px] text-muted-foreground",
-  heading: "text-[12px] text-muted-foreground",
+  shape: "h-9 flex-row items-center rounded-row px-2",
+  label: "text-body font-normal text-foreground",
+  detail: "text-body text-muted-foreground",
+  heading: "text-note text-muted-foreground",
   headingPx: 28,
   dividerPx: 17,
-  divider: "mx-2 my-2 h-px bg-foreground/[0.08]",
+  divider: "mx-2 my-2 h-px bg-fill-strong",
 } as const;
 
-export const READING = "text-[14px] leading-[23px]";
+export const MENU_ROW = {
+  heightPx: 28,
+  shape: "h-7 flex-row items-center rounded-small px-2",
+  dividerPx: 9,
+  endRadiusPx: 14,
+  divider: "my-1 h-px bg-line",
+} as const;
+
+export const READING = "text-read leading-[23px]";
 
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
 
+const IDLE = `${HOVER_FADE} hover:bg-fill`;
+
 export const FILL = {
-  selected: "bg-foreground/[0.1]",
-  idle: `${HOVER_FADE} hover:bg-foreground/[0.055]`,
-  pressed: "bg-foreground/[0.14]",
+  selected: "bg-fill-strong",
+  idle: IDLE,
+  press: `${IDLE} active:bg-fill-press`,
+  pressed: "bg-fill-press",
 } as const;
 
 export const ELEVATION = {
@@ -121,6 +132,10 @@ export function noticeGlow(tone: NoticeTone): ViewStyle[] {
     { ...ellipse(glow, "56"), left: "-50%", width: "200%", top: "-105%", height: "180%" },
   ];
 }
+
+export const TALK_GLOW: ViewStyle = {
+  backgroundImage: `radial-gradient(ellipse closest-side, ${NOTICE_INK.info.glow}66, ${NOTICE_INK.info.glow}2e 45%, ${NOTICE_INK.info.glow}00)`,
+};
 
 const HALO_PX = 40;
 

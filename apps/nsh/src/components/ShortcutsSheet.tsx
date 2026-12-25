@@ -34,9 +34,12 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "对话与模型",
     items: [
-      { label: "发送消息（回复中立即打断）", keys: ["↵"] },
-      { label: "排队等待当前回复结束", keys: ["⌘", "↵"] },
+      { label: "发送；对方正在回复时直接打断", keys: ["↵"] },
+      { label: "排队，等这一轮回复结束再发", keys: ["⌘", "↵"] },
+      { label: "换行", keys: ["⇧", "↵"] },
+      { label: "输入框为空时，发送第一条建议回复", keys: ["⌘", "↵"] },
       { label: "复制最新回复", keys: ["⇧", "⌘", "C"] },
+      { label: "输入框为空时，找回上一条消息", keys: ["↑"] },
       { label: "添加文件", keys: ["⇧", "⌘", "K"] },
       { label: "语音输入", keys: ["⇧", "⌘", "D"] },
       { label: "切换模型与推理强度", keys: ["⇧", "⌘", "M"] },
@@ -77,7 +80,7 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
       width={540}
       closeOnBackdropPress
       title="键盘快捷键"
-      headerAccessory={<Text class="text-[12px] text-muted-foreground">按 {shortcutText("⌘/")} 随时打开</Text>}
+      headerAccessory={<Text class="text-note text-muted-foreground">按 {shortcutText("⌘/")} 随时打开</Text>}
       onClose={props.onClose}
       listHeight={500}
       actions={<SheetButton testID="shortcuts-sheet-close" label="完成" primary onPress={props.onClose} />}
@@ -85,12 +88,12 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
       <Each of={SHORTCUT_GROUPS} key={(g) => g.title}>
         {(group) => (
           <View class="gap-1.5">
-            <Text class="px-1 text-[12px] font-medium text-muted-foreground">{group().title}</Text>
+            <Text class="px-1 text-note font-medium text-muted-foreground">{group().title}</Text>
             <SheetCard>
               <Each of={group().items} key={(item) => item.label}>
                 {(item) => (
                   <View class="h-9 flex-row items-center justify-between border-b-[0.5px] border-hairline last:border-b-0">
-                    <Text class="text-[13px] text-foreground">{item().label}</Text>
+                    <Text class="text-body text-foreground">{item().label}</Text>
                     <KeyCaps keys={item().keys} />
                   </View>
                 )}

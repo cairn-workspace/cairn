@@ -54,10 +54,10 @@ export function ValueSlider(props: {
         return true;
       }}
       onResponderMove={(e) => pickAt(e.pageX - grabbedAt)}
-      class={`relative h-7 w-full rounded-full bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-foreground/40 ${props.disabled ? "opacity-40" : ""}`}
+      class={`relative h-7 w-full rounded-full bg-fill-strong focus-visible:ring-2 focus-visible:ring-foreground/40 ${props.disabled ? "opacity-40" : ""}`}
     >
       <View
-        class="absolute left-0 top-0 bottom-0 rounded-full bg-foreground/[0.16]"
+        class="absolute left-0 top-0 bottom-0 rounded-full bg-fill-press"
         style={{ width: Math.max(THUMB + EDGE * 2, EDGE * 2 + THUMB + share() * room()), pointerEvents: "none" }}
       />
       <Text testID="slider-surface" accessible={false} class="absolute inset-0" style={{ userSelect: "none" }}>{" "}</Text>

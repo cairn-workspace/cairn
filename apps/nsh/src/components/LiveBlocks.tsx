@@ -27,30 +27,32 @@ export function PageView(props: {
   onLoad?: () => void;
 }) {
   return (
-    <WebView
-      testID={props.testID}
-      html={outputPreviewDocument(props.html)}
-      allowNavigation={[]}
-      incognito
-      scrollable={props.scrollable}
-      injectedJavaScriptBeforeContentLoaded={OUTPUT_PREVIEW_BRIDGE}
-      injectedJavaScript={props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
-      onLoad={() => props.onLoad?.()}
-      onMessage={(e) => {
-        const height = measuredPageHeight(e.data);
-        if (height !== null) return props.onHeight?.(height);
-        const url = outputPreviewLinkFromMessage(e.data);
-        if (url) void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
-      }}
-      class="flex-1"
-    />
+    <View class="flex-1 bg-white">
+      <WebView
+        testID={props.testID}
+        html={outputPreviewDocument(props.html)}
+        allowNavigation={[]}
+        incognito
+        scrollable={props.scrollable}
+        injectedJavaScriptBeforeContentLoaded={OUTPUT_PREVIEW_BRIDGE}
+        injectedJavaScript={props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
+        onLoad={() => props.onLoad?.()}
+        onMessage={(e) => {
+          const height = measuredPageHeight(e.data);
+          if (height !== null) return props.onHeight?.(height);
+          const url = outputPreviewLinkFromMessage(e.data);
+          if (url) void openUrl(url).catch(() => showToast(t("liveBlocks.openLinkFailed")));
+        }}
+        class="flex-1"
+      />
+    </View>
   );
 }
 
 function BlockBar(props: { title: string; openTestID: string; onOpen: () => void; copy?: () => string }) {
   return (
     <View class="h-9 flex-row items-center gap-1 pl-3.5 pr-1.5">
-      <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
       </Text>
       <If when={props.copy}>
@@ -60,7 +62,7 @@ function BlockBar(props: { title: string; openTestID: string; onOpen: () => void
         testID={props.openTestID}
         accessibilityLabel={t("liveBlocks.openRight")}
         onPress={() => props.onOpen()}
-        class="h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+        class="h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-fill active:bg-fill-press"
       >
         <Icon name="maximize" size={16} tone="muted" />
       </Button>
@@ -68,7 +70,7 @@ function BlockBar(props: { title: string; openTestID: string; onOpen: () => void
   );
 }
 
-const BLOCK = "group w-full overflow-hidden rounded-[14px] border-[0.5px] border-foreground/[0.12]";
+const BLOCK = "group w-full overflow-hidden rounded-card border-[0.5px] border-line";
 
 export function LivePage(props: { part: MessageFile }) {
   const html = signal<string | null>(null);
@@ -94,7 +96,7 @@ export function LivePage(props: { part: MessageFile }) {
       <If when={!failed()}>
         <View testID={`live-page-${props.part.attachmentId}`} class={BLOCK} style={{ borderCurve: "continuous" }}>
           <BlockBar title={props.part.label} openTestID="live-page-open" onOpen={() => void openAttachment(props.part)} />
-          <View class="border-t-[0.5px] border-foreground/[0.08]" style={{ height: height() }}>
+          <View class="border-t-[0.5px] border-line" style={{ height: height() }}>
             <If when={html()}>
               {(text) => (
                 <View class="flex-1" style={{ opacity: loaded() ? 1 : 0 }}>

@@ -275,7 +275,6 @@ test("tray popover shows local runner state and rolls back on failure", async ()
   expect(app.texts().join(" ")).not.toContain("2/2 在线");
   expect(app.texts().join(" ")).not.toContain("1/1 在线");
   expect(app.texts().filter((t) => t === "本机").length).toBe(1);
-  expect(app.texts().join(" ")).not.toContain("本机执行机");
   expect(app.shows("Mac mini")).toBe(true);
   expect(app.shows("Studio Mac")).toBe(true);
   expect(app.shows("tray-machine-m-remote")).toBe(true);

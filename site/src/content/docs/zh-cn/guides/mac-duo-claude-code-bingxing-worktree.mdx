@@ -28,7 +28,7 @@ head:
 
 1. **一次运行 = 一个独立 worktree：** 每次任务派发都在 Runner 专属的 `workspaces/` 隔离目录检出，主目录与 `main` 分支保持干净。
 2. **统一队列与决策收口：** 多个任务在后台并发执行时，需要你拍板的选择集中到「需要你定的」卡片，不会静默卡在某个后台终端标签页。
-3. **账号只登录一次：** 在 **设置 → 模型 → 服务商** 里给 Claude 添加账号，再用 **同步账号** 复制到其他执行机，前提是那台执行机装了 Claude Code（详见[接入模型](/zh-cn/docs/models/)）。
+3. **账号只登录一次：** 在 **设置 → 模型 → 服务商** 里给 Claude 添加账号，再用 **同步账号** 复制到其他电脑，前提是那台电脑装了 Claude Code（详见[接入模型](/zh-cn/docs/models/)）。
 
 如果暂时不想单独装 `claude` CLI，也可以使用 Cairn 桌面端内置的 **pi** 引擎配合 ChatGPT 订阅或 API key 并行执行任务，也可参考 [Cairn 对比 Conductor 与 Vibe Kanban](/zh-cn/guides/cairn-duibi-conductor-vibe-kanban/)。
 

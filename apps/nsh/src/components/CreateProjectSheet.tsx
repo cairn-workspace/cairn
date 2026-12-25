@@ -120,7 +120,7 @@ export function CreateProjectSheet(props?: { open?: boolean; onClose?: () => voi
               onChange={(e) => name.set(e.value)}
               onSubmit={() => void submit()}
               placeholder={t("createProject.namePlaceholder")}
-              class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
+              class="h-7 min-w-0 flex-1 text-body text-foreground"
             />
             <View class="mx-1 h-3.5 w-px bg-hairline" />
             <ProjectIconPicker icon={icon()} color={color()} onIcon={(next) => icon.set(next)} onColor={(next) => color.set(next)} />

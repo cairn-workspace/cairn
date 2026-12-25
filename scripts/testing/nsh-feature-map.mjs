@@ -112,9 +112,12 @@ for (const colorScheme of ${JSON.stringify(schemes)} as const)
       const feature = pathTo(id).at(-1)!;
       const app = await visit(feature, { colorScheme, platform: ${JSON.stringify(target)} });
       await app.wait(700);
-      const path = ${JSON.stringify(out)} + "/" + id + "-" + colorScheme + ".png";
-      const picture = await app.window(feature.window ?? "main").screenshot(path);
-      expect(picture.byteLength).toBeGreaterThan(1024);
+      const page = feature.window ?? "main";
+      for (const shown of app.windowIds().filter((shown) => shown === page || !["main", "settings"].includes(shown))) {
+        const part = shown === page ? "" : "-" + shown.replace(/[^a-z0-9-]/gi, "_");
+        const picture = await app.window(shown).screenshot(${JSON.stringify(out)} + "/" + id + part + "-" + colorScheme + ".png");
+        expect(picture.byteLength).toBeGreaterThan(256);
+      }
     });
 `,
   );

@@ -216,7 +216,7 @@ export const UI_HTTP = {
     en: 'PR #{pr} was merged on GitHub (head {head} at merge time), but branch commit {commit} cannot be found on GitHub (it may never have been pushed), so it cannot be confirmed as part of this merge. The task stays at the review gate.',
   },
   'http.ci.compare_invalid': {
-    zh: 'PR #{pr} 已在 GitHub 合并，但执行机回报的分支提交不是有效的提交 SHA，无法核对它是否在这次合并里。任务留在审核关口。',
+    zh: 'PR #{pr} 已在 GitHub 合并，但电脑回报的分支提交不是有效的提交 SHA，无法核对它是否在这次合并里。任务留在审核关口。',
     en: 'PR #{pr} was merged on GitHub, but the branch commit reported by the runner is not a valid commit SHA, so it cannot be checked against this merge. The task stays at the review gate.',
   },
   'http.ci.compare_diverged': {
@@ -230,15 +230,15 @@ export const UI_HTTP = {
   },
 
   'http.runner.already_started': {
-    zh: '这个任务已经开工，换执行机请新开任务',
+    zh: '这个任务已经开工，换电脑请新开任务',
     en: 'This task has already started; to use another runner, create a new task',
   },
   'http.runner.local_project_pinned': {
-    zh: '项目代码只在一台执行机上，不能改到别的执行机',
+    zh: '项目代码只在一台电脑上，不能改到别的电脑',
     en: 'The project code lives on one runner only, so it cannot move to another runner',
   },
   'http.runner.session_started': {
-    zh: '这个任务已经开过会话，换执行机请新开任务',
+    zh: '这个任务已经开过会话，换电脑请新开任务',
     en: 'This task already has a session; to use another runner, create a new task',
   },
   'http.runner.cannot_run': {
@@ -250,11 +250,11 @@ export const UI_HTTP = {
     en: '{machine} is offline; wait until it is online before moving the task',
   },
   'http.runner.task_archived': {
-    zh: '这个任务已经归档，不能换执行机',
+    zh: '这个任务已经归档，不能换电脑',
     en: 'This task is archived and cannot move to another runner',
   },
   'http.runner.task_finished': {
-    zh: '这个任务已经结束，不能换执行机',
+    zh: '这个任务已经结束，不能换电脑',
     en: 'This task has finished and cannot move to another runner',
   },
   'http.runner.move_continue': {

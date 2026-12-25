@@ -26,7 +26,7 @@ const WAYS: readonly WayCopy[] = [
 function Field(props: { label: string; children?: JSX.Element }) {
   return (
     <View class="gap-1.5">
-      <Text class="text-[13px] text-muted-foreground">{props.label}</Text>
+      <Text class="text-body text-muted-foreground">{props.label}</Text>
       {props.children}
     </View>
   );
@@ -121,7 +121,7 @@ export function SignInForm(props: {
   );
   const problem = () => (
     <If when={connectionError()}>
-      {(message) => <Text testID="pairing-connection-error" role="alert" class="text-[12.5px] leading-[16px] text-status-error">{message()}</Text>}
+      {(message) => <Text testID="pairing-connection-error" role="alert" class="text-note leading-[16px] text-status-error">{message()}</Text>}
     </If>
   );
 
@@ -149,7 +149,7 @@ export function SignInForm(props: {
       <If when={!props.onCancel}>
         <View class="items-center gap-3">
           {ways()}
-          <Text class="text-center text-[13px] text-muted-foreground">{way().lead}</Text>
+          <Text class="text-center text-body text-muted-foreground">{way().lead}</Text>
         </View>
         <View class="gap-3 pt-5">
           <Field label="服务器地址">{serverInput()}</Field>

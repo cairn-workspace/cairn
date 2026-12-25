@@ -115,8 +115,17 @@ test("Coordinator composer sends arrival interrupt on Enter and arrival queue on
 test("Coordinator queued message shows send now and withdraw actions and calls the server routes", async () => {
   const steered: string[] = [];
   const withdrawn: string[] = [];
+  const pending = [
+    { messageId: "m-q1", state: "queued" },
+    { messageId: "m-q2", state: "queued" },
+  ];
+  const drop = (id: string) => pending.splice(pending.findIndex((p) => p.messageId === id), 1);
   const app = await startApp(
     {
+      "GET *api/bootstrap": () => ({
+        status: 200,
+        body: baseBoot({ chiefThreads: [{ id: "coord-1", projectId: null, activeRun: { phase: "chief" }, pending: [...pending] }] }),
+      }),
       "GET *api/conversations/*/messages*": {
         status: 200,
         body: {
@@ -130,36 +139,23 @@ test("Coordinator queued message shows send now and withdraw actions and calls t
       },
       "POST *api/teams/team-demo/chief/threads/coord-1/messages/m-q1/steer": () => {
         steered.push("m-q1");
+        drop("m-q1");
         return { status: 200, body: { ok: true } };
       },
       "DELETE *api/teams/team-demo/chief/threads/coord-1/messages/m-q2": () => {
         withdrawn.push("m-q2");
+        drop("m-q2");
         return { status: 200, body: { ok: true } };
       },
     },
-    {
-      chiefThreads: [
-        {
-          id: "coord-1",
-          projectId: null,
-          activeRun: { phase: "chief" },
-          pending: [
-            { messageId: "m-q1", state: "queued" },
-            { messageId: "m-q2", state: "queued" },
-          ],
-        },
-      ],
-    },
   );
 
-  await app.waitFor("queued-send-now-m-q1");
-  await app.waitFor("queued-withdraw-m-q2");
+  await app.waitFor("queued-send-now");
+  await app.press("queued-send-now >> nth=0");
+  await app.waitUntil(() => steered.includes("m-q1") && app.count("queued-message") === 1);
 
-  await app.press("queued-send-now-m-q1");
-  await app.waitUntil(() => steered.includes("m-q1"));
-
-  await app.press("queued-withdraw-m-q2");
-  await app.waitUntil(() => withdrawn.includes("m-q2"));
+  await app.press("queued-withdraw");
+  await app.waitUntil(() => withdrawn.includes("m-q2") && !app.shows("第二条排队消息"));
 });
 
 test("Task composer sends arrival interrupt on Enter, arrival queue on Cmd+Enter, and supports send now and withdraw", async () => {
@@ -208,8 +204,8 @@ test("Task composer sends arrival interrupt on Enter, arrival queue on Cmd+Enter
   expect(inputs[1]?.arrival).toBe("queue");
   const queuedCid = String(inputs[1]?.clientMessageId);
 
-  await app.waitFor(`queued-send-now-${queuedCid}`);
-  await app.press(`queued-send-now-${queuedCid}`);
+  await app.waitFor("queued-send-now");
+  await app.press("queued-send-now");
   await app.waitUntil(() => inputs.length === 3);
   expect(inputs[2]?.clientMessageId).toBe(queuedCid);
   expect(inputs[2]?.arrival).toBe("interrupt");
@@ -219,7 +215,7 @@ test("Task composer sends arrival interrupt on Enter, arrival queue on Cmd+Enter
   await app.waitUntil(() => inputs.length === 4);
   const withdrawCid = String(inputs[3]?.clientMessageId);
 
-  await app.waitFor(`queued-withdraw-${withdrawCid}`);
-  await app.press(`queued-withdraw-${withdrawCid}`);
+  await app.waitFor("queued-withdraw");
+  await app.press("queued-withdraw");
   await app.waitUntil(() => withdrawn.includes(withdrawCid));
 });

@@ -1,3 +1,4 @@
+import { fillName } from "../lib/phrase";
 import { enUS } from "./en-US";
 import { type I18nKey, zhCN } from "./zh-CN";
 
@@ -30,7 +31,7 @@ export function t(key: I18nKey, params?: Record<string, string | number>): strin
   let text: string = dict[key] ?? zhCN[key] ?? key;
   if (!params) return text;
   for (const [name, value] of Object.entries(params)) {
-    text = text.replaceAll(`{${name}}`, String(value));
+    text = fillName(text, name, String(value));
   }
   return text;
 }

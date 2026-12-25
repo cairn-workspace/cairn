@@ -38,11 +38,11 @@ export function sendOarInput(
   sessionId: string,
   text: string,
   clientMessageId: string,
-  arrival?: MessageArrival,
+  arrival: MessageArrival,
 ): Promise<unknown> {
   return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/input`, {
     method: "POST",
-    body: { text, clientMessageId, ...(arrival ? { arrival } : {}) },
+    body: { text, clientMessageId, arrival },
   });
 }
 

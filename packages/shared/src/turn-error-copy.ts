@@ -201,7 +201,7 @@ export function turnErrorCopy(
       );
     case 'disk':
       return /^Runner error:/i.test(error.message)
-        ? copy('执行机磁盘已满', 'Cairn 无法写入本轮记录。请在这台执行机上腾出磁盘空间后重试。', [
+        ? copy('电脑磁盘已满', 'Cairn 无法写入本轮记录。请在这台电脑上腾出磁盘空间后重试。', [
             'retry',
           ])
         : copy('磁盘空间不足', '运行环境磁盘空间不足，无法继续写入。清理对应设备空间后再重试。', [

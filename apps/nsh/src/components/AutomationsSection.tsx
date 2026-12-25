@@ -34,14 +34,14 @@ import {
   startCoordinatorDraft,
   toggleAutomation,
 } from "../store/app-store";
+import { confirmed } from "../ui/confirm";
 import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MomentField, nextFullHour } from "../ui/moment-field";
 import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "../ui/fields";
-import { MacButton, PopUpButton, SegmentedControl, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
+import { PopUpButton, SegmentedControl, SettingsGroup, SettingsIconBadge } from "../ui/primitives";
 import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetHeading, SheetRow, ToggleSwitch } from "../ui/settings-parts";
-import { FILL } from "../ui/surface-tokens";
 
 const GROUP_LABEL_KEYS: Record<AutomationGroup, I18nKey> = {
   code: "automations.group.code",
@@ -103,15 +103,12 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
   const rawError = () => (state().failed ? s().lastRunError || s().pausedReason : null);
   const where = () => s().todo?.title ?? s().thread?.projectName ?? "Coordinator";
   const confirmDelete = async () => {
-    const answer = await AlertDialog.show({
+    const sure = await confirmed({
       title: t("automations.deleteTitle"),
       description: automationTitle(s().prompt) || where(),
-      actions: [
-        { id: "cancel", label: t("automations.cancel"), role: "cancel" },
-        { id: "delete", label: t("automations.delete"), role: "destructive" },
-      ],
+      action: t("automations.delete"),
     });
-    if (answer.action === "delete") await removeAutomation(s().id);
+    if (sure) await removeAutomation(s().id);
   };
   return (
     <View
@@ -125,11 +122,11 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
       >
         <SettingsIconBadge icon="clock" size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-body text-foreground" style={{ numberOfLines: 1 }}>
             {automationTitle(s().prompt) || where()}
           </Text>
           <Text
-            class="text-[12px] text-muted-foreground"
+            class="text-note text-muted-foreground"
             style={{ numberOfLines: 1 }}
           >
             {`${describeSchedule(s())} · ${where()}`}
@@ -186,14 +183,14 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
             style={{ width: "50%" }}
             class={`group h-[54px] flex-row items-center gap-3 ${gridCellClass(index(), props.templates.length)}`}
           >
-            <View class="h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-brand-linear/[0.14]">
+            <View class="h-7 w-7 shrink-0 items-center justify-center rounded-small bg-brand-linear/[0.14]">
               <Icon name={t().icon} size={16} tone="brand-linear" />
             </View>
             <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
                 {t().title}
               </Text>
-              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {describeCadence(t().cadence)}
               </Text>
             </View>
@@ -301,11 +298,11 @@ function AutomationSheet() {
       <SheetCard>
         <View class="h-[52px] flex-row items-center gap-3">
           <If when={cadence().every === "once"}>
-            <Text class="flex-1 text-[13px] text-foreground">{t("automations.dateTime")}</Text>
+            <Text class="flex-1 text-body text-foreground">{t("automations.dateTime")}</Text>
             <MomentField testID="automation-at" value={cadence().at ?? nextFullHour()} withDate onChange={(at) => patchCadence({ at })} />
           </If>
           <If when={cadence().every !== "once"}>
-            <Text class="text-[13px] text-foreground">{t("automations.weekdays")}</Text>
+            <Text class="text-body text-foreground">{t("automations.weekdays")}</Text>
             <View class="flex-1 flex-row items-center gap-1">
               <Each of={[...WEEK_ORDER]} key={(d) => d}>
                 {(day) => (
@@ -342,14 +339,12 @@ function AutomationSheet() {
           </If>
         </View>
       </SheetCard>
-      <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
-        {upcoming() === null
-          ? t("automations.pickFuture")
-          : t("automations.summary", {
-              cadence: describeCadence(cadence()),
-              zone: cadence().every !== "once" && current().zone ? t("automations.summaryZone", { zone: current().zone ?? "" }) : "",
-              project: projectName(),
-            })}
+      <Text testID="automation-summary" class="px-3.5 pt-2.5 text-note text-muted-foreground">
+        {upcoming() === null ? t("automations.pickFuture") : t("automations.summary", {
+          cadence: describeCadence(cadence()),
+          zone: cadence().every !== "once" && current().zone ? t("automations.summaryZone", { zone: current().zone ?? "" }) : "",
+          project: projectName(),
+        })}
       </Text>
     </FormSheet>
   );
@@ -410,7 +405,7 @@ export function AutomationsSection() {
           )}
         </Each>
         <If when={groups().length === 0 && mine().length === 0}>
-          <Text class="py-10 text-center text-[13px] text-muted-foreground">{t("automations.emptyMatch")}</Text>
+          <Text class="py-10 text-center text-body text-muted-foreground">{t("automations.emptyMatch")}</Text>
         </If>
       </If>
       <AutomationSheet />

@@ -1,5 +1,8 @@
+import type { VoiceTtsStreamEvent } from "../../../../packages/shared/src/protocol/voice-wire";
+import { readServerEvents } from "./server-events";
 import { readFile } from "fs/promises";
 import { homedir } from "os";
+import { isDevApp } from "../lib/app-identity";
 import { requestError, unreachableError } from "../lib/request-error";
 import type { CairnBootstrap, HostConfig, TranscribeSessionResponse } from "./types";
 
@@ -13,6 +16,7 @@ interface RawHostFile {
 }
 
 export async function loadLocalHostConfig(): Promise<HostConfig | null> {
+  if (isDevApp()) return null;
   try {
     const home = homedir();
     const cfgPath = `${home}/Library/Application Support/com.xiechimon.cairn/cairn-host.json`;
@@ -82,6 +86,23 @@ export function requestTranscribeSession(
     `/api/teams/${encodeURIComponent(teamId)}/transcriptions/session`,
     { method: "POST", body },
   );
+}
+
+export async function speakReply(
+  host: HostConfig,
+  teamId: string,
+  text: string,
+  onEvent: (event: VoiceTtsStreamEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${host.url.replace(/\/+$/, "")}/api/teams/${encodeURIComponent(teamId)}/voice/speak`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${host.token}`, Accept: "text/event-stream", "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+    signal,
+  });
+  if (!res.ok) throw requestError(res.status, await res.text().catch(() => ""));
+  await readServerEvents(res, (_, data) => onEvent(data as VoiceTtsStreamEvent), signal);
 }
 
 export function changeSpeechModel(

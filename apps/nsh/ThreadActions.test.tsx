@@ -121,3 +121,13 @@ test("archiving a task says so, leaves its page, and can be undone", async () =>
   await app.waitFor("已恢复「修复登录」");
   expect(app.requests().filter((r) => r.url.includes("archive")).map((r) => r.url.split("/").pop())).toEqual(["archive", "unarchive"]);
 });
+
+test("the account button opens Cairn's own menu with settings, help and news", async () => {
+  const app = await start();
+  await app.press("open-settings-btn");
+  await app.waitFor("account-menu-changelog");
+  const menu = ["设置…", "使用手册", "发送反馈…", "加入社区", "更新日志"];
+  expect(app.texts().filter((text) => menu.includes(text))).toEqual(menu);
+  await app.press("account-menu-settings");
+  await app.waitUntil(() => !app.shows("account-menu-changelog"));
+});

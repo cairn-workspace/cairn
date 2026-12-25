@@ -1,10 +1,8 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, effect, Image, platform, signal, Text, token, View } from "nsh";
+import { effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
-import type { CairnContextUsage } from "../api/types";
-import { formatCompactTokens } from "../lib/format";
 import {
   computeAnchoredOrigin,
   cornerOf, FloatingSurface,
@@ -32,8 +30,8 @@ export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
-export const CONTROL_FILL = `${HOVER_FADE} bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]`;
-const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
+export const CONTROL_FILL = `${HOVER_FADE} bg-fill-strong hover:bg-fill-press active:bg-fill-deep`;
+const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-small";
 
 type MenuItems = readonly (MenuItem | null | undefined | false)[];
 
@@ -59,7 +57,7 @@ export function MacButton(props: {
   const primary = () => props.variant === "primary" && !props.disabled;
   const skin = () => {
     if (primary()) return props.busy ? "bg-primary" : `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
-    return off() ? "bg-foreground/[0.05]" : CONTROL_FILL;
+    return off() ? "bg-fill" : CONTROL_FILL;
   };
   const tone = () => (primary() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground");
   return (
@@ -74,7 +72,7 @@ export function MacButton(props: {
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
-      <Text class={`${props.labelClass ?? "text-[13px]"} ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
+      <Text class={`${props.labelClass ?? "text-body"} ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
         {props.label}
       </Text>
       <If when={props.busy}>
@@ -98,8 +96,8 @@ export function PopUpButton(props: {
   const look = () => props.look ?? "button";
   const shell = () => {
     if (look() === "field") return `flex-row items-center pl-3 pr-2 ${FIELD_SHELL} ${props.disabled ? "" : FILL.idle}`;
-    if (look() === "plain") return `h-[30px] flex-row items-center rounded-[9px] pl-2.5 pr-2 active:bg-foreground/[0.14] ${props.disabled ? "" : FILL.idle}`;
-    return `${CONTROL_SHAPE} pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`;
+    if (look() === "plain") return `h-[30px] flex-row items-center rounded-row pl-2.5 pr-2 active:bg-fill-press ${props.disabled ? "" : FILL.idle}`;
+    return `${CONTROL_SHAPE} pl-2.5 pr-1.5 ${props.disabled ? "bg-fill" : CONTROL_FILL}`;
   };
   return (
     <NativeMenuButton
@@ -113,7 +111,7 @@ export function PopUpButton(props: {
     >
       <If when={props.icon}>{props.icon}</If>
       <Text
-        class={`min-w-0 shrink text-[13px] ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}
+        class={`min-w-0 shrink text-body ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}
         style={{ numberOfLines: 1 }}
       >
         {props.value}
@@ -143,9 +141,15 @@ export function StatusDot(props: { tone: Tone; size?: number; testID?: string })
   return <View testID={props.testID} class={`rounded-full shrink-0 ${bg()}`} style={{ width: s(), height: s() }} />;
 }
 
-export function LocalBadge() {
+export function Tag(props: { label: string; testID?: string }) {
   return (
-    <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">本机</Text>
+    <Text
+      testID={props.testID}
+      class="shrink-0 rounded-mark bg-fill-strong px-1.5 py-[1px] text-mini text-muted-foreground"
+      style={{ borderCurve: "continuous", numberOfLines: 1 }}
+    >
+      {props.label}
+    </Text>
   );
 }
 
@@ -168,7 +172,7 @@ export function StatusBadge(props: { label: string; tone?: Tone }) {
   };
   return (
     <View class={`rounded-md px-1.5 py-0.5 shrink-0 ${cls()}`}>
-      <Text class="text-[12px] font-medium" style={{ numberOfLines: 1 }}>
+      <Text class="text-note font-medium" style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
     </View>
@@ -203,8 +207,8 @@ export function GlassCircleButton(props: {
       class={`group items-center justify-center shrink-0 ${surfaceShellClass("capsule")}`}
     >
       <View
-        class={`items-center justify-center rounded-full group-active:bg-foreground/[0.14] ${
-          props.active ? FILL.selected : "group-hover:bg-foreground/[0.055]"
+        class={`items-center justify-center rounded-full group-active:bg-fill-press ${
+          props.active ? FILL.selected : "group-hover:bg-fill"
         }`}
         style={{ width: dim() - 8, height: dim() - 8 }}
       >
@@ -235,7 +239,7 @@ export function GlassIconButton(props: {
         view = r;
       }}
       onPress={() => pressOrMenu(props, view)}
-      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
+      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-fill-press shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
     >
       <If when={props.loading}>
         <Spinner size={14} />
@@ -285,7 +289,7 @@ export function PanelToggleButton(props: {
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${FILL.idle}`}
+      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-fill-press shrink-0 ${FILL.idle}`}
     >
       <PanelToggleGlyph side={props.side} shown={props.shown} />
     </Button>
@@ -326,19 +330,19 @@ export function NavHistoryPill(props: {
         disabled={!props.canBack}
         onPressDown={props.onBack}
         class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center ${
-          props.canBack ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
+          props.canBack ? "hover:bg-fill active:bg-fill-press" : "opacity-35"
         }`}
       >
         <Icon name="back" size={20} tone="fg" />
       </Button>
-      <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
+      <View class="h-3.5 w-[0.5px] bg-fill-strong" />
       <Button
         testID="settings-history-forward"
         accessibilityLabel="前进"
         disabled={!props.canForward}
         onPressDown={props.onForward}
         class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center ${
-          props.canForward ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
+          props.canForward ? "hover:bg-fill active:bg-fill-press" : "opacity-35"
         }`}
       >
         <Icon name="forward" size={20} tone="fg" />
@@ -350,9 +354,9 @@ export function NavHistoryPill(props: {
 export function PopoverDetailRow(props: { label: string; value: string; mono?: boolean }) {
   return (
     <View class="flex-row items-start justify-between gap-3 py-1.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
-      <Text class="text-[12px] text-muted-foreground shrink-0">{props.label}</Text>
+      <Text class="text-note text-muted-foreground shrink-0">{props.label}</Text>
       <Text
-        class={`text-[12px] text-foreground flex-1 text-right ${props.mono ? "font-mono" : ""}`}
+        class={`text-note text-foreground flex-1 text-right ${props.mono ? "font-mono" : ""}`}
         style={{ userSelect: "text" }}
       >
         {props.value}
@@ -366,14 +370,14 @@ export function SettingsGroup(props: { title?: string; note?: string; children?:
     <View class="gap-1.5">
       <If when={props.title}>
         <View class="flex-row items-center justify-between gap-2 px-3.5">
-          <Text class="text-[13px] font-medium text-foreground">{props.title}</Text>
+          <Text class="text-body font-medium text-foreground">{props.title}</Text>
           <If when={props.note}>
-            <Text class="text-[13px] text-muted-foreground">{props.note}</Text>
+            <Text class="text-body text-muted-foreground">{props.note}</Text>
           </If>
         </View>
       </If>
       <View
-        class="rounded-[16px] bg-card px-3.5 overflow-hidden"
+        class="rounded-card bg-card px-3.5 overflow-hidden"
         style={{ borderCurve: "continuous" }}
       >
         {props.children}
@@ -392,7 +396,7 @@ export function SettingsPressRow(props: {
     <Button
       testID={props.testID}
       onPress={props.onPress}
-      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-fill active:bg-fill-press"
     >
       {props.children}
       <If when={!props.last}>
@@ -417,12 +421,12 @@ export function SettingsRow(props: {
     >
       <If when={props.iconBadge}>{props.iconBadge}</If>
       <View class="flex-1 min-w-0 gap-0.5">
-        <Text class="text-[13px] font-normal text-foreground">{props.label}</Text>
+        <Text class="text-body font-normal text-foreground">{props.label}</Text>
         <If when={props.problem}>
-          <Text class="text-[12px] text-status-error">{props.problem}</Text>
+          <Text class="text-note text-status-error">{props.problem}</Text>
         </If>
         <If when={!props.problem && props.description}>
-          <Text class="text-[12px] text-muted-foreground">{props.description}</Text>
+          <Text class="text-note text-muted-foreground">{props.description}</Text>
         </If>
       </View>
       <View class="shrink-0 max-w-[60%] flex-row items-center gap-1.5 justify-end">
@@ -440,7 +444,7 @@ export function SectionCard(props: { title?: string; children?: JSX.Element; cla
     <View class={`rounded-xl border border-hairline bg-card/85 overflow-hidden ${props.class ?? ""}`}>
       <If when={props.title}>
         <View class="border-b border-hairline px-3.5 py-2">
-          <Text class="text-[13px] font-semibold text-muted-foreground">{props.title}</Text>
+          <Text class="text-body font-semibold text-muted-foreground">{props.title}</Text>
         </View>
       </If>
       <View class="p-3.5 gap-2">{props.children}</View>
@@ -480,7 +484,7 @@ export function BranchLineRow(props: {
       onPress={props.onPress}
       onContextMenu={props.onContextMenu}
       style={{ height: height() - 2, borderCurve: "continuous" }}
-      class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
+      class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-row pl-1.5 pr-2 ${
         props.active ? FILL.selected : FILL.idle
       }`}
     >
@@ -506,120 +510,19 @@ export function BranchLineRow(props: {
       </If>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text
-          class={`${props.subtitle ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`}
+          class={`${props.subtitle ? "text-body font-medium" : "text-body"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`}
           style={{ numberOfLines: 1 }}
         >
           {props.title}
         </Text>
         <If when={props.subtitle}>
-          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {props.subtitle}
           </Text>
         </If>
       </View>
     </Button>
     </View>
-  );
-}
-
-export function ContextRing(props: { context?: CairnContextUsage | null; zoom: number }) {
-
-  const tokens = () => props.context?.tokens ?? props.context?.used ?? 0;
-  const maxWin = () => props.context?.contextWindow ?? props.context?.limit ?? 0;
-  const compactAt = () => props.context?.compactAt ?? 0;
-
-  const pct = () => {
-    if (typeof props.context?.ratio === "number" && props.context.ratio >= 0) {
-      return Math.min(
-        100,
-        Math.round(props.context.ratio > 1 ? props.context.ratio : props.context.ratio * 100),
-      );
-    }
-    if (maxWin() > 0 && tokens() >= 0) {
-      return Math.min(100, Math.round((tokens() / maxWin()) * 100));
-    }
-    return 0;
-  };
-
-  const nearCompaction = () => pct() >= 75 || (compactAt() > 0 && tokens() >= compactAt() * 0.9);
-
-  const drawRing = (cx: CanvasRenderingContext2D, size: { width: number; height: number }) => {
-    const track = token("muted-foreground");
-    const arc = nearCompaction() ? token("status-waiting") : token("foreground");
-    const value = pct();
-    cx.save();
-    cx.scale(size.width / 18, size.height / 18);
-    cx.beginPath();
-    cx.arc(9, 9, 7, 0, Math.PI * 2);
-    cx.strokeStyle = track;
-    cx.globalAlpha = 0.3;
-    cx.lineWidth = 2;
-    cx.stroke();
-    cx.globalAlpha = 1;
-    if (value > 0) {
-      const start = -Math.PI / 2;
-      cx.beginPath();
-      cx.arc(9, 9, 7, start, value >= 100 ? start + Math.PI * 2 : start + Math.PI * 2 * (value / 100));
-      cx.strokeStyle = arc;
-      cx.lineWidth = 2;
-      cx.lineCap = "round";
-      cx.stroke();
-    }
-    cx.restore();
-  };
-
-  const open = signal(false);
-  const known = () => maxWin() > 0;
-  const compactPct = () => (known() && compactAt() > 0 && compactAt() < maxWin() ? (compactAt() / maxWin()) * 100 : null);
-
-  return (
-    <NativePopover
-      testID="context-usage"
-      open={open()}
-      onOpenChange={(next) => open.set(next)}
-      zoom={props.zoom}
-      width={264}
-      estimatedHeight={compactPct() === null ? 62 : 88}
-      placement="top"
-      align="end"
-      offset={10}
-      trigger={({ measure, toggle, warmAnchor }) => (
-        <NativePressButton
-          testID="context-ring-trigger"
-          accessibilityLabel={`上下文已用 ${pct()}%（${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}）`}
-          active={open()}
-          onHover={warmAnchor}
-          onPressDown={toggle}
-          class="h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full"
-        >
-          {measure}
-          <Canvas style={{ width: 18, height: 18 }} draw={drawRing} />
-        </NativePressButton>
-      )}
-    >
-      <View class="gap-2.5 px-4 py-3.5">
-        <View class="flex-row items-baseline gap-2">
-          <Text class="flex-1 text-[13px] font-medium text-foreground">{known() ? `上下文已用 ${pct()}%` : "上下文"}</Text>
-          <Text class={`text-[12px] text-muted-foreground ${known() ? "font-mono" : ""}`} style={known() ? { fontVariant: ["tabular-nums"] } : undefined}>
-            {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : "发出消息后显示"}
-          </Text>
-        </View>
-        <View class="relative h-1.5 rounded-full bg-foreground/[0.1]">
-          <View
-            class={`h-1.5 rounded-full ${nearCompaction() ? "bg-status-waiting" : "bg-foreground"}`}
-            style={{ width: `${pct()}%`, minWidth: pct() > 0 ? 6 : 0 }}
-          />
-          <If when={compactPct() !== null}>
-            <View class="w-[2px] rounded-full bg-muted-foreground" style={{ position: "absolute", top: -3, bottom: -3, left: `${compactPct() ?? 0}%` }} />
-          </If>
-        </View>
-        <If when={compactPct() !== null}>
-          <Text class="text-[12px] text-muted-foreground">
-            {tokens() < compactAt() ? `再用 ${formatCompactTokens(compactAt() - tokens())} 会自动压缩，对话不中断` : "下一轮会自动压缩，对话不中断"}
-          </Text>
-        </If>
-      </View>
-    </NativePopover>
   );
 }
 
@@ -837,7 +740,8 @@ export function NativePopover(props: {
     <>
       {props.trigger({ measure, toggle, warmAnchor, open: props.open })}
       <FloatingWindow
-        id={id} corner={cornerOf("popover")}
+        id={id}
+        corner={cornerOf("popover")}
         parent={host}
         open={props.open}
         width={props.width}

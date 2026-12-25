@@ -149,4 +149,8 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "attachments.next": "Next",
   "attachments.openDefault": "Open with default app",
   "attachments.close": "Close",
+  "composerSuggest.cmd.find.blocked": "Only in the main conversation",
+  "conversation.messageGone": "That message was not found. It may have been withdrawn.",
+  "conversation.loadingEarlier": "Loading earlier messages…",
+  "conversation.showEarlier": "Show earlier messages",
 };

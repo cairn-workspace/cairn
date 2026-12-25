@@ -208,7 +208,7 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-machines");
   expect(app.texts().join(" ")).toContain("设备");
-  await app.type("settings-global-search", "执行机");
+  await app.type("settings-global-search", "电脑");
   expect(app.shows("settings-nav-machines")).toBe(true);
   await app.type("settings-global-search", "");
   await app.press("settings-nav-machines");

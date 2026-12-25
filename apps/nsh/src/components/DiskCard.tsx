@@ -30,29 +30,29 @@ export function DiskCard() {
                 <View style={{ position: "absolute", top: 0, left: 1 }}>
                   <DiskGauge percent={now().usedPercent} tone={now().level === "critical" ? "error" : "waiting"} />
                 </View>
-                <Text class="font-mono text-[11px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{`${now().usedPercent}%`}</Text>
+                <Text class="font-mono text-mini font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{`${now().usedPercent}%`}</Text>
               </View>
               <View>
-                <Text class="text-[12px] font-medium leading-[15px] text-foreground" style={{ numberOfLines: 2 }}>
+                <Text class="text-note font-medium leading-[15px] text-foreground" style={{ numberOfLines: 2 }}>
                   {now().title}
                 </Text>
                 <View class="flex-row items-center gap-1">
                   <View testID="disk-card-machine">
                     <Icon name="monitor" size={12} tone="muted" />
                   </View>
-                  <Text class="min-w-0 shrink text-[12px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="min-w-0 shrink text-note leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {deviceName(now().machine)}
                   </Text>
                 </View>
               </View>
             </View>
-            <MacButton testID="disk-card-open" label={cleanable(now()) ? t("diskCard.cleanup") : t("diskCard.view")} class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={() => (cleanable(now()) ? cleanupOpen.set(true) : openMachineSettings(now().machine.id))} />
+            <MacButton testID="disk-card-open" label={cleanable(now()) ? t("diskCard.cleanup") : t("diskCard.view")} class="h-[22px] rounded-full px-2.5 text-note" onPress={() => (cleanable(now()) ? cleanupOpen.set(true) : openMachineSettings(now().machine.id))} />
             <Button
               testID="disk-card-close"
               accessibilityLabel={t("diskCard.dismiss")}
               onPress={() => dismissed.set(keyOf(now()))}
               style={{ position: "absolute", top: 5, right: 5 }}
-              class="h-5 w-5 items-center justify-center rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+              class="h-5 w-5 items-center justify-center rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-fill active:bg-fill-press"
             >
               <Icon name="close" size={12} tone="muted" />
             </Button>

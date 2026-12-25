@@ -193,7 +193,7 @@ test("files waiting to be sent sit inside the composer with their type, and each
   const row = app.layout("pending-attachments")!;
   expect(row.y >= bar.y && row.y + row.height <= bar.y + bar.height).toBe(true);
   expect(app.texts().includes("Markdown")).toBe(true);
-  await app.press("移除 笔记.md");
+  await app.press("移除笔记.md");
   await app.waitUntil(() => !app.texts().includes("笔记.md"));
   expect(app.texts().includes("演示.mp4")).toBe(true);
 });
@@ -205,7 +205,7 @@ test("a task the Coordinator dispatched shows as a row in its conversation", asy
     { id: "dispatch-call-w1", role: "assistant", content: { kind: "toolcall", call } },
   ]);
   await app.waitFor("started-task-t1");
-  expect(app.shows("chief-work-group")).toBe(false);
+  expect(app.shows("message-work")).toBe(false);
   expect(app.count("assistant-bubble")).toBe(0);
 });
 

@@ -13,7 +13,7 @@ description: "所有交互式合并统一经由绑定精确 SHA 的 ask_user 确
 
 ## 决策
 
-交互式合并唯一入口为绑定 `mergeSessionId` 与精确 commit SHA 的合并确认卡（`apps/server/src/services/tasks/merge-confirm.ts`），依据执行机 `GitReceipt`（`apps/daemon/src/oar-git-receipt.ts`）构建，并统一通过 `answerChiefQuestion` 执行；新提交到来时旧卡片自动作废并重新发起确认。
+交互式合并唯一入口为绑定 `mergeSessionId` 与精确 commit SHA 的合并确认卡（`apps/server/src/services/tasks/merge-confirm.ts`），依据 Runner `GitReceipt`（`apps/daemon/src/oar-git-receipt.ts`）构建，并统一通过 `answerChiefQuestion` 执行；新提交到来时旧卡片自动作废并重新发起确认。
 
 ## 影响与护栏
 

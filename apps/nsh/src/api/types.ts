@@ -23,7 +23,7 @@ import type {
   ProjectBranchesResponse,
   ProjectRepository,
 } from "../../../../packages/shared/src/records/project";
-import type { SkillRecord } from "../../../../packages/shared/src/records/skill";
+import type { ArchivedSkill, SkillRecord } from "../../../../packages/shared/src/records/skill";
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
 import type {
   OarPreparing,
@@ -222,7 +222,7 @@ export interface CairnChiefThread {
   projectId?: string | null;
   title?: string | null;
   activeRun?: unknown;
-  pending?: ChiefPendingMessage[];
+  pending?: readonly ChiefPendingMessage[];
 }
 
 export interface CairnModelChoice {
@@ -283,6 +283,7 @@ export interface CairnContextUsage {
 }
 
 export type CairnSkill = Partial<SkillRecord>;
+export type { ArchivedSkill };
 
 export interface CairnProvider {
   id?: string;
@@ -437,8 +438,7 @@ export type ComputerRecord = Pick<SharedComputerRecord, "id"> & {
 
 export type ActiveView =
   | { kind: "coordinator" }
-  | { kind: "project"; projectId: string }
-  | { kind: "worker"; todoId: string; projectId?: string | null };
+  | { kind: "project"; projectId: string };
 
 export type RightTabId = "tasks" | "outputs" | "browser" | "computers" | "terminal" | "memory";
 
@@ -476,6 +476,7 @@ export interface RightPanelTab {
 
 export interface PendingAttachment {
   id: string;
+  scope: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;

@@ -20,7 +20,7 @@ export const zhCNMachines = {
   "takeoverCard.viewScreen": "查看画面",
   "takeoverCard.takeOver": "接管",
 
-  "machineEnroll.title": "允许新执行机加入？",
+  "machineEnroll.title": "允许新电脑加入？",
   "machineEnroll.later": "稍后",
   "machineEnroll.deny": "拒绝",
   "machineEnroll.allow": "允许",
@@ -29,11 +29,11 @@ export const zhCNMachines = {
   "machineEnroll.unnamed": "未命名的电脑",
   "machineEnroll.code": "验证码",
 
-  "machineHandoff.offlineTitle": "原执行机「{name}」已离线",
+  "machineHandoff.offlineTitle": "原来的电脑「{name}」已离线",
   "machineHandoff.switching": "正在换到 {name}…",
   "machineHandoff.switchTo": "换到 {name} 继续",
-  "machineHandoff.searching": "正在查找可用的在线执行机…",
-  "machineHandoff.noneAvailable": "暂无其他可用的在线执行机",
+  "machineHandoff.searching": "正在查找可用的在线电脑…",
+  "machineHandoff.noneAvailable": "暂无其他可用的在线电脑",
 
   "diskCard.cleanup": "清理空间",
   "diskCard.view": "查看",

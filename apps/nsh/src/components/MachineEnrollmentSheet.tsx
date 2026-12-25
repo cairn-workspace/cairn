@@ -60,20 +60,20 @@ export function MachineEnrollmentSheet() {
       <If when={current()}>
         {(entry) => (
           <View class="gap-4">
-            <Text class="text-[13px] leading-[19px] text-muted-foreground">
+            <Text class="text-body leading-[19px] text-muted-foreground">
               {t("machineEnroll.confirmCode")}
             </Text>
 
             <SheetCard>
               <SheetRow label={t("machineEnroll.computer")}>
-                <Text class="text-[13px] font-medium text-foreground">
+                <Text class="text-body font-medium text-foreground">
                   {entry().name || t("machineEnroll.unnamed")}
                 </Text>
               </SheetRow>
               <SheetRow label={t("machineEnroll.code")}>
                 <Text
                   testID="machine-enrollment-code"
-                  class="font-mono text-[16px] font-semibold tracking-wider text-foreground"
+                  class="font-mono text-lead font-semibold tracking-wider text-foreground"
                   style={{ userSelect: "text" }}
                 >
                   {entry().code}

@@ -43,7 +43,7 @@ test("hides desktop surface for self machine while keeping terminal", () => {
 
 test("a machine that never reported its desktop asks for an update", () => {
   const surfaces = machineSurfaces(makeMachine("m-bare", "Build Box"), [desktopComputer("d1", "m-bare")]);
-  expect(surfaces.find((s) => s.id === "desktop")).toMatchObject({ available: false, detail: "需要更新这台机器上的 Cairn" });
+  expect(surfaces.find((s) => s.id === "desktop")).toMatchObject({ available: false, detail: "需要更新这台电脑上的 Cairn" });
 });
 
 test("hides desktop surface for headless remote machines", () => {
