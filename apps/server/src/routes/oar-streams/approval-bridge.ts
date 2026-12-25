@@ -259,7 +259,12 @@ export async function answerOarSessionApproval(
         requestId: cardId,
         answers: [{ header: 'Sensitive approval', choices: [cardLabel] }],
       });
-    } catch {}
+    } catch (err) {
+      console.warn('[approval-bridge] failed to settle approval card', {
+        cardId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   const resumed = ctx.db
@@ -324,9 +329,21 @@ export async function syncApprovalSettlementToSession(
         requestId: settled.approvalRequestId,
         decision,
       });
-    } catch {}
+    } catch (err) {
+      console.warn('[approval-bridge] failed to dispatch approval decision', {
+        sessionId: row.id,
+        requestId: settled.approvalRequestId,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   try {
     await appendSettledApprovalRecord(ctx, row, settled.approvalRequestId, answerLabel);
-  } catch {}
+  } catch (err) {
+    console.warn('[approval-bridge] failed to append settled approval record', {
+      sessionId: row.id,
+      requestId: settled.approvalRequestId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
 }

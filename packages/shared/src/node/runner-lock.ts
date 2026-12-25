@@ -153,7 +153,12 @@ export function acquireRunnerLock(home: string): RunnerLockResult {
   if (serving !== null) {
     try {
       lockfile.unlockSync(target, { realpath: false });
-    } catch {}
+    } catch (err) {
+      console.warn('[runner-lock] failed to unlock contested lockfile', {
+        target,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     return { acquired: false, pid: serving };
   }
   try {
@@ -161,7 +166,12 @@ export function acquireRunnerLock(home: string): RunnerLockResult {
   } catch (error) {
     try {
       lockfile.unlockSync(target, { realpath: false });
-    } catch {}
+    } catch (unlockErr) {
+      console.warn('[runner-lock] failed to unlock after write error', {
+        target,
+        err: unlockErr instanceof Error ? unlockErr.message : String(unlockErr),
+      });
+    }
     throw error;
   }
   return { acquired: true };
@@ -193,7 +203,12 @@ export function releaseRunnerLock(home: string): void {
   const target = lockPath(home);
   try {
     rmSync(target, { force: true });
-  } catch {}
+  } catch (err) {
+    console.warn('[runner-lock] failed to remove lock file', {
+      target,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
   try {
     lockfile.unlockSync(target, { realpath: false });
   } catch (error) {
