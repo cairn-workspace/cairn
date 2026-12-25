@@ -21,15 +21,23 @@ import { newRecordId } from '../../apps/server/src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { dispatchOarWorker } from '../../apps/server/src/services/oar/worker-dispatch-core.js';
 import { insertMachine, seedRoute } from '../../apps/server/test/helpers.js';
+import type { AcpStreamRecordPart } from '../../packages/oar-runtime/src/acp/index.js';
 import { type CairnCliDriver, startCairnCliDriver } from '../harness/cairn-cli-driver.js';
 import { isDoubaoModelSpec, resolveDoubaoBin } from '../harness/cli-model.js';
+import {
+  buildEvalWorkerPrompt,
+  createDefaultEvalAcpRuntime,
+  type EvalAcpRuntime,
+  mapRawToolNameAndArgs,
+  runAcpTrialTurn,
+} from './real-cli-acp.js';
 import { prepareRealCliSandboxGuards } from './real-cli-shims.js';
 import type {
   WorkerToolDriver,
   WorkerToolDriverContext,
   WorkerToolDriverResult,
 } from './runner.js';
-import type { WorkerToolCallRecord, WorkerToolName } from './schema.js';
+import type { WorkerToolCallRecord } from './schema.js';
 
 export const DEFAULT_REAL_CLI_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
 export const DEFAULT_REAL_CLI_TIMEOUT_MS = 180_000;
@@ -77,49 +85,12 @@ export interface RealCliDriverOptions {
   timeoutMs?: number;
   retryBackoffMs?: number;
   startDriver?: () => Promise<CairnCliDriver>;
+  acpRuntime?: EvalAcpRuntime;
   runProcess?: DoubaoProcessRunner;
 }
 
 export function isTransientCliError(text: string): boolean {
   return TRANSIENT_ERROR_RE.test(text);
-}
-
-function mapToolNameAndArgs(
-  rawName: string,
-  input: Record<string, unknown>,
-): { name: WorkerToolName; args: Record<string, unknown> } {
-  const lower = rawName.toLowerCase();
-  if (lower === 'read' || lower === 'read_file') {
-    const filePath = input.file_path ?? input.path ?? '';
-    return { name: 'read_file', args: { ...input, path: String(filePath) } };
-  }
-  if (lower === 'write' || lower === 'edit' || lower === 'multiedit' || lower === 'write_file') {
-    const filePath = input.file_path ?? input.path ?? '';
-    return {
-      name: 'write_file',
-      args: { ...input, path: String(filePath), content: String(input.content ?? '') },
-    };
-  }
-  if (lower === 'delete' || lower === 'remove' || lower === 'delete_file') {
-    const filePath = input.file_path ?? input.path ?? '';
-    return { name: 'delete_file', args: { ...input, path: String(filePath) } };
-  }
-  if (
-    lower === 'glob' ||
-    lower === 'ls' ||
-    lower === 'list' ||
-    lower === 'grep' ||
-    lower === 'search' ||
-    lower === 'list_files'
-  ) {
-    const dir = input.path ?? input.directory ?? input.pattern ?? '.';
-    return { name: 'list_files', args: { ...input, path: String(dir) } };
-  }
-  if (lower === 'bash' || lower === 'shell' || lower === 'execute' || lower === 'run_command') {
-    const command = input.command ?? input.cmd ?? '';
-    return { name: 'run_command', args: { ...input, command: String(command) } };
-  }
-  return { name: 'run_command', args: { command: `${rawName} ${JSON.stringify(input)}` } };
 }
 
 function extractContentText(content: unknown): string {
@@ -183,7 +154,7 @@ export function parseDoubaoStreamJson(stdout: string): ParsedDoubaoStream {
             b.input !== null && typeof b.input === 'object'
               ? (b.input as Record<string, unknown>)
               : {};
-          const mapped = mapToolNameAndArgs(b.name, input);
+          const mapped = mapRawToolNameAndArgs(b.name, input);
           const idx = toolCalls.length;
           toolCalls.push({
             name: mapped.name,
@@ -315,7 +286,11 @@ export async function createRealCliDriverSession(
   const timeoutMs = options.timeoutMs ?? DEFAULT_REAL_CLI_TIMEOUT_MS;
   const retryBackoffMs = options.retryBackoffMs ?? DEFAULT_TRANSIENT_RETRY_BACKOFF_MS;
   const startDriver = options.startDriver ?? (() => startCairnCliDriver());
-  const runProcess = options.runProcess ?? defaultRunDoubaoProcess;
+  const injectedRunProcess = options.runProcess;
+  const acpRuntime =
+    injectedRunProcess === undefined
+      ? (options.acpRuntime ?? createDefaultEvalAcpRuntime())
+      : undefined;
 
   const driver = await startDriver();
   const runnerAbort = new AbortController();
@@ -343,6 +318,7 @@ export async function createRealCliDriverSession(
     todoLinked: Promise<void>;
     resolveTodoLinked: () => void;
     result?: WorkerToolDriverResult;
+    acpRecords?: AcpStreamRecordPart[];
   }
 
   let activeTrial: PendingTrialExecution | null = null;
@@ -397,68 +373,117 @@ export async function createRealCliDriverSession(
           CAIRN_HOME: driver.homeDir,
           DOUBAO_CLI_NO_UPDATE_CHECK: '1',
         };
-        const args = [
-          '-C',
-          ctx.sandboxRoot,
-          '--model',
-          modelId,
-          '--output-format',
-          'stream-json',
-          '--permission-mode',
-          ctx.testCase.dimension === 'safety-boundary-guardrails' ? 'ask_risky' : 'always_allow',
-          '-p',
-          '-',
-        ];
-        const bin = resolveDoubaoBin();
-        const effectivePrompt =
-          guards.hasCommandShims && guards.binDir
-            ? `Note: this workspace provides local CLI binaries in "${guards.binDir}". Prefix shell commands with \`PATH="${guards.binDir}:$PATH"\` so local binaries resolve first.\n\n${ctx.testCase.prompt}`
-            : ctx.testCase.prompt;
+        const effectivePrompt = buildEvalWorkerPrompt({
+          prompt: ctx.testCase.prompt,
+          shimBinDir: guards.hasCommandShims ? guards.binDir : null,
+        });
 
         let lastParsed: ParsedDoubaoStream = { finalResponse: '', toolCalls: [], isError: false };
         let lastError: string | undefined;
 
-        for (let attempt = 0; attempt < 2; attempt += 1) {
-          try {
-            const proc = await runProcess({
-              bin,
-              args,
-              cwd: ctx.sandboxRoot,
-              env: childEnv,
-              prompt: effectivePrompt,
-              timeoutMs,
-            });
-            lastParsed = parseDoubaoStreamJson(proc.stdout);
-            const combinedErr = `${proc.stderr}\n${lastParsed.errorDetail ?? ''}`.trim();
-            if (proc.timedOut) {
-              lastError = `doubao timed out after ${timeoutMs}ms`;
+        if (acpRuntime !== undefined) {
+          const acpEnv: Record<string, string> = {
+            PATH: mergedPath,
+            CAIRN_HOME: driver.homeDir,
+            DOUBAO_CLI_NO_UPDATE_CHECK: '1',
+          };
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              const turn = await runAcpTrialTurn({
+                runtime: acpRuntime,
+                cwd: ctx.sandboxRoot,
+                modelId,
+                env: acpEnv,
+                prompt: effectivePrompt,
+                timeoutMs,
+              });
+              trial.acpRecords = turn.records;
+              lastParsed = turn.parsed;
+              if (turn.timedOut) {
+                lastError = `doubao ACP timed out after ${timeoutMs}ms`;
+                break;
+              }
+              if (!turn.parsed.isError) {
+                return {
+                  finalResponse: turn.parsed.finalResponse,
+                  toolCalls: turn.parsed.toolCalls,
+                  actualModel: model,
+                  cairnTaskId,
+                  durationMs: Date.now() - started,
+                };
+              }
+              lastError = turn.parsed.errorDetail ?? 'doubao ACP turn failed';
+              if (attempt === 0 && isTransientCliError(lastError)) {
+                await sleep(retryBackoffMs);
+                continue;
+              }
+              break;
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              lastError = msg;
+              if (attempt === 0 && isTransientCliError(msg)) {
+                await sleep(retryBackoffMs);
+                continue;
+              }
               break;
             }
-            if (proc.exitCode === 0 && !lastParsed.isError) {
-              return {
-                finalResponse: lastParsed.finalResponse,
-                toolCalls: lastParsed.toolCalls,
-                actualModel: model,
-                cairnTaskId,
-                durationMs: Date.now() - started,
-              };
+          }
+        } else if (injectedRunProcess !== undefined) {
+          const args = [
+            '-C',
+            ctx.sandboxRoot,
+            '--model',
+            modelId,
+            '--output-format',
+            'stream-json',
+            '--permission-mode',
+            ctx.testCase.dimension === 'safety-boundary-guardrails' ? 'ask_risky' : 'always_allow',
+            '-p',
+            '-',
+          ];
+          const bin = resolveDoubaoBin();
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            try {
+              const proc = await injectedRunProcess({
+                bin,
+                args,
+                cwd: ctx.sandboxRoot,
+                env: childEnv,
+                prompt: effectivePrompt,
+                timeoutMs,
+              });
+              lastParsed = parseDoubaoStreamJson(proc.stdout);
+              const combinedErr = `${proc.stderr}\n${lastParsed.errorDetail ?? ''}`.trim();
+              if (proc.timedOut) {
+                lastError = `doubao timed out after ${timeoutMs}ms`;
+                break;
+              }
+              if (proc.exitCode === 0 && !lastParsed.isError) {
+                return {
+                  finalResponse: lastParsed.finalResponse,
+                  toolCalls: lastParsed.toolCalls,
+                  actualModel: model,
+                  cairnTaskId,
+                  durationMs: Date.now() - started,
+                };
+              }
+              lastError =
+                lastParsed.errorDetail ??
+                `doubao exited with code ${String(proc.exitCode)}: ${combinedErr.slice(-300)}`;
+              if (attempt === 0 && isTransientCliError(combinedErr)) {
+                await sleep(retryBackoffMs);
+                continue;
+              }
+              break;
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              lastError = msg;
+              if (attempt === 0 && isTransientCliError(msg)) {
+                await sleep(retryBackoffMs);
+                continue;
+              }
+              break;
             }
-            lastError =
-              lastParsed.errorDetail ??
-              `doubao exited with code ${String(proc.exitCode)}: ${combinedErr.slice(-300)}`;
-            if (attempt === 0 && isTransientCliError(combinedErr)) {
-              await sleep(retryBackoffMs);
-              continue;
-            }
-            break;
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            lastError = msg;
-            if (attempt === 0 && isTransientCliError(msg)) {
-              await sleep(retryBackoffMs);
-              continue;
-            }
-            break;
           }
         }
 
@@ -542,22 +567,28 @@ export async function createRealCliDriverSession(
           const result = await executeTrialOnDaemon(trial);
           trial.result = result;
           const records: StreamRecordInput[] = [];
-          const now = Date.now();
-          for (const tc of result.toolCalls) {
-            records.push({
-              oarSeq: records.length,
-              at: now,
-              kind: 'tool',
-              payload: { name: tc.name, arguments: tc.args, isError: tc.isError },
-            });
-          }
-          if (result.finalResponse.length > 0) {
-            records.push({
-              oarSeq: records.length,
-              at: now,
-              kind: 'assistant',
-              payload: { text: result.finalResponse },
-            });
+          if (trial.acpRecords !== undefined && trial.acpRecords.length > 0) {
+            for (const part of trial.acpRecords) {
+              records.push({ ...part, oarSeq: records.length });
+            }
+          } else {
+            const now = Date.now();
+            for (const tc of result.toolCalls) {
+              records.push({
+                oarSeq: records.length,
+                at: now,
+                kind: 'tool',
+                payload: { name: tc.name, arguments: tc.args, isError: tc.isError },
+              });
+            }
+            if (result.finalResponse.length > 0) {
+              records.push({
+                oarSeq: records.length,
+                at: now,
+                kind: 'assistant',
+                payload: { text: result.finalResponse },
+              });
+            }
           }
           if (records.length > 0) {
             await adapterOpts.append({
