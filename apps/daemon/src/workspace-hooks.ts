@@ -286,7 +286,14 @@ export async function runWorkspaceHook(
         }
         try {
           process.kill(-child.pid, 'SIGKILL');
-        } catch {}
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+            console.warn('[workspace-hooks] failed to SIGKILL hook process group', {
+              pid: child.pid,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
         const tree = new ProcessTree(child.pid, { env: HOOK_TREE_ENV, value: hookTreeId }, 100);
         void tree.kill().finally(() => finish(null));
         return;

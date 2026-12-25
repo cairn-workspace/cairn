@@ -552,7 +552,9 @@ export function createWorkspaceFileService(
         await fileHandle.close().catch(() => {});
         try {
           closeSync(rootFd);
-        } catch {}
+        } catch (err) {
+          console.warn('[workspace-file-read] closeSync(rootFd) failed', String(err));
+        }
       };
 
       const totalSize = Number(info.size);
