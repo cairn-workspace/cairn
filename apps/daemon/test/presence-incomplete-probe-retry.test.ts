@@ -1,5 +1,5 @@
 import type { OarRuntimeInventoryEntry } from '@cairn/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createOarPresenceCapabilitiesCollector,
   presenceProbeIncomplete,
@@ -20,7 +20,12 @@ const claudeBase = {
 } as const;
 
 describe('presence runtime inventory after a probe that timed out', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('probes again so models a slow machine missed on startup show up later', async () => {
+    vi.useFakeTimers();
     let calls = 0;
     const collector = createOarPresenceCapabilitiesCollector({
       antigravity: absent,
@@ -37,13 +42,14 @@ describe('presence runtime inventory after a probe that timed out', () => {
       },
     });
     await collector();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.advanceTimersByTimeAsync(200);
     const after = await collector();
     expect(after.runtimes?.[0]?.models?.map((m) => m.id)).toEqual(['opus']);
     expect(calls).toBe(2);
   });
 
   it('stops probing once the retry budget is spent', async () => {
+    vi.useFakeTimers();
     let calls = 0;
     const collector = createOarPresenceCapabilitiesCollector({
       antigravity: absent,
@@ -56,11 +62,12 @@ describe('presence runtime inventory after a probe that timed out', () => {
       },
     });
     await collector();
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await vi.advanceTimersByTimeAsync(250);
     expect(calls).toBe(3);
   });
 
   it('does not treat runner-only ACP runtimes without models as incomplete while still retrying claude', async () => {
+    vi.useFakeTimers();
     const doubaoEntry: OarRuntimeInventoryEntry = {
       runtime: 'doubao',
       installState: 'available',
@@ -83,7 +90,7 @@ describe('presence runtime inventory after a probe that timed out', () => {
       },
     });
     await collector();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await vi.advanceTimersByTimeAsync(120);
     expect(calls).toBe(1);
   });
 });
