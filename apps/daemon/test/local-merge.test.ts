@@ -162,3 +162,34 @@ test('stale receipt ref not reachable from main is ignored and re-lands cleanly'
   expect(retried.outcome).toBe('merged');
   expect(readFileSync(join(f.dir, 'file.txt'), 'utf8')).toBe('candidate\n');
 });
+
+test('concurrent landLocalMerge calls on the same repo execute strictly serially against latest HEAD', async () => {
+  const f = await fixture();
+  const commands = [];
+  for (let i = 1; i <= 4; i += 1) {
+    const branch = `work-${i}`;
+    await f.git(['checkout', '-b', branch, f.base]);
+    writeFileSync(join(f.dir, `part-${i}.txt`), `content-${i}\n`);
+    await f.git(['add', `part-${i}.txt`]);
+    await f.git(['commit', '-m', `feat: part ${i}`]);
+    const head = await f.git(['rev-parse', branch]);
+    commands.push({
+      buildId: `build-${i}`,
+      defaultBranch: 'main',
+      workBranch: branch,
+      judgedBase: f.base,
+      judgedHead: head,
+      message: `land part ${i}`,
+      identity,
+    });
+  }
+  await f.git(['checkout', 'main']);
+
+  const results = await Promise.all(commands.map((cmd) => landLocalMerge(f.dir, cmd)));
+  for (const res of results) {
+    expect(res.outcome).toBe('merged');
+  }
+  for (let i = 1; i <= 4; i += 1) {
+    expect(readFileSync(join(f.dir, `part-${i}.txt`), 'utf8')).toBe(`content-${i}\n`);
+  }
+});
