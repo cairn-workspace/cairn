@@ -500,7 +500,7 @@ export function SubscriptionTabBody(props: {
         </If>
         <If when={machinesState() === "loading"}>
           <View class="py-4">
-            <LoadingLine testID="provider-machines-loading" label="正在检测本机设备与登录账号…" />
+            <LoadingLine testID="provider-machines-loading" label={t("addProvider.detectingLocal")} />
           </View>
         </If>
         <If when={machinesState() === "empty"}>

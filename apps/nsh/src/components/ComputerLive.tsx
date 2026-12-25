@@ -14,6 +14,7 @@ import {
   type WebViewRef,
 } from "nsh";
 import { Button } from "nsh/base";
+import { t } from "../i18n";
 import { actLasts, flightLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../lib/cairn-pointer";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { clamp, mix } from "../lib/curves";
@@ -181,7 +182,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   const ask = async (control: boolean) => {
     if (asked() !== null || Boolean(session()?.leaseId) === control) return;
     asked.set(control);
-    await connectComputer(props.computerId, control).catch((err) => showToast(`控制切换失败：${errorText(err)}`));
+    await connectComputer(props.computerId, control).catch((err) => showToast(t("computerLive.controlSwitchFailed", { error: errorText(err) })));
     asked.set(null);
   };
 
@@ -190,11 +191,11 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     <If when={!session() && failure() === null}>
       <View class="flex-1 items-center justify-center gap-2.5 px-6">
         <Spinner size={16} />
-        <Text class="text-[12.5px] text-muted-foreground">正在连接画面…</Text>
+        <Text class="text-[12.5px] text-muted-foreground">{t("computerLive.connecting")}</Text>
       </View>
     </If>
     <If when={!session() ? failure() : null}>
-      {(message) => <EmptyState title="打不开画面" detail={message()} action={{ label: "重试", onPress: () => void connect() }} />}
+      {(message) => <EmptyState title={t("computerLive.openFailed")} detail={message()} action={{ label: t("computerLive.retry"), onPress: () => void connect() }} />}
     </If>
     <If when={session()}>
       <View
@@ -205,7 +206,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
         <If when={controlling()}>
           <Button
             testID="computer-live-backdrop"
-            accessibilityLabel="点画面外交还控制权"
+            accessibilityLabel={t("computerLive.handBackLabel")}
             onPress={() => void ask(false)}
             class="absolute inset-0"
           >
@@ -245,7 +246,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
           <If when={!controlling()}>
             <Button
               testID="computer-live-takeover-overlay"
-              accessibilityLabel="点画面接管"
+              accessibilityLabel={t("computerLive.takeOverLabel")}
               onPress={() => void ask(true)}
               class="absolute inset-0"
             >

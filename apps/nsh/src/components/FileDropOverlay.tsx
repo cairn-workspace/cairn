@@ -1,4 +1,5 @@
 import { colorScheme, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, token, View } from "nsh";
+import { t } from "../i18n";
 import { GLYPHS } from "../ui/glyph-registry";
 import { Mark } from "../ui/icons";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
@@ -67,7 +68,7 @@ export function FileDropOverlay(props: { active: boolean }) {
         <View class="flex-1 items-center justify-center gap-3">
           <Mark src={fanIconsUri(colorScheme() === "dark")} style={{ width: 144, height: 58 }} />
           <Text class="text-[16.5px] font-semibold text-foreground tracking-[-0.015em]">
-            上传到当前对话
+            {t("fileDrop.uploadHere")}
           </Text>
         </View>
       </View>

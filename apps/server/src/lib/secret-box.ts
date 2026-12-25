@@ -19,7 +19,10 @@ export class SecretBoxError extends Error {
 
 export type KeySecretBox = SecretBox & { keyBytes: Buffer };
 
-function codec(key: Buffer): KeySecretBox {
+export function createAesGcmEnvelopeCodec(key: Buffer): KeySecretBox {
+  if (key.length !== AES_256_GCM_KEY_BYTES) {
+    throw new SecretBoxError(`invalid key length (expected ${AES_256_GCM_KEY_BYTES} bytes)`);
+  }
   return {
     keyBytes: key,
     seal(plaintext: string): string {
@@ -69,9 +72,9 @@ export function createKeyfileSecretBox(keyfilePath: string): KeySecretBox {
       `keyfile malformed (expected base64 of ${AES_256_GCM_KEY_BYTES} bytes): ${keyfilePath}`,
     );
   }
-  return codec(key);
+  return createAesGcmEnvelopeCodec(key);
 }
 
 export function createEphemeralSecretBox(): KeySecretBox {
-  return codec(randomBytes(AES_256_GCM_KEY_BYTES));
+  return createAesGcmEnvelopeCodec(randomBytes(AES_256_GCM_KEY_BYTES));
 }

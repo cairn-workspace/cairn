@@ -15,6 +15,7 @@ import {
   untracked,
 } from "nsh";
 import { Button } from "nsh/base";
+import { t } from "../i18n";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import {
   accountSwitchedHeadline,
@@ -182,16 +183,16 @@ let readLines: (() => ThreadLine[]) | undefined;
 
 function copyText(text: string, done: string) {
   if (text) void Clipboard.writeText(text);
-  showToast(text ? done : "这个对话还没有内容");
+  showToast(text ? done : t("convPane.emptyCopy"));
 }
 
 export function copyConversation() {
-  copyText(threadTranscript(readLines?.() ?? [], "Cairn"), "已复制整段对话");
+  copyText(threadTranscript(readLines?.() ?? [], "Cairn"), t("convPane.copiedConversation"));
 }
 
 export function copyLatestReply() {
   const reply = (readLines?.() ?? []).filter((line) => line.from === "agent" && line.text.trim()).at(-1);
-  copyText(reply?.text.trim() ?? "", "已复制最新回复");
+  copyText(reply?.text.trim() ?? "", t("convPane.copiedLatestReply"));
 }
 
 
@@ -224,7 +225,7 @@ export function ConversationPane() {
       showToast(problem.message, {
         tone: "warn",
         action: problem.settings
-          ? { label: "打开系统设置", testID: "voice-open-settings", onPress: () => void openMacPermissionPane("privacy") }
+          ? { label: t("convPane.openSettings"), testID: "voice-open-settings", onPress: () => void openMacPermissionPane("privacy") }
           : undefined,
       }),
   });
@@ -260,14 +261,14 @@ export function ConversationPane() {
 
   const composerPlaceholder = () =>
     voice.active()
-      ? "请说话…"
+      ? t("convPane.placeholderListening")
       : question()
         ? question()!.card.questions[question()!.step()]!.options.length > 0
-          ? "输入你的回答，或选上面一项…"
-          : "输入你的回答…"
+          ? t("convPane.placeholderQuestionOptions")
+          : t("convPane.placeholderQuestion")
         : narrow()
-          ? "发送消息…"
-          : "发送消息，@ 提及工具或 / 输入命令…";
+          ? t("convPane.placeholderCompact")
+          : t("convPane.placeholderDefault");
 
   const boxWidth = () => (starting() ? "max-w-[608px]" : "max-w-[820px]");
 
@@ -390,7 +391,7 @@ export function ConversationPane() {
   const headerTitle = () => {
     const v = activeView();
     if (v.kind === "coordinator") return "Coordinator";
-    if (v.kind === "project") return currentProject()?.name ?? "项目总管";
+    if (v.kind === "project") return currentProject()?.name ?? t("convPane.projectFallback");
     return currentTodo()?.title ?? "Worker";
   };
 
@@ -628,15 +629,15 @@ export function ConversationPane() {
         style={stageMotion.style}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
-          <LoadingLine testID="connecting" label="正在连接 Cairn…" />
+          <LoadingLine testID="connecting" label={t("convPane.connecting")} />
         </If>
 
         <If when={isOarView()}>
           <If when={oarLoading()}>
-            <SkeletonMessages label="正在加载任务执行记录" />
+            <SkeletonMessages label={t("convPane.loadingOar")} />
           </If>
           <If when={oarError()}>
-            <NoticeCard tone="error" title="任务记录加载失败" detail={oarError() ?? undefined} />
+            <NoticeCard tone="error" title={t("convPane.oarLoadFailed")} detail={oarError() ?? undefined} />
           </If>
           <View
             selectable
@@ -736,15 +737,15 @@ export function ConversationPane() {
 
         <If when={!isOarView()}>
           <If when={messagesLoading()}>
-            <SkeletonMessages label="正在加载对话记录" />
+            <SkeletonMessages label={t("convPane.loadingMessages")} />
           </If>
 
           <If when={messagesError() && connectionState() !== "error"}>
             <NoticeCard
               tone="error"
-              title="消息加载失败"
+              title={t("convPane.messagesLoadFailed")}
               detail={messagesError() ?? undefined}
-              action={{ testID: "messages-retry", label: "重试", onPress: () => void loadCurrentMessages() }}
+              action={{ testID: "messages-retry", label: t("convPane.retry"), onPress: () => void loadCurrentMessages() }}
             />
           </If>
 
@@ -757,7 +758,7 @@ export function ConversationPane() {
             }}
             selectionMenu={[
               {
-                label: "引用追问",
+                label: t("convPane.quoteFollowup"),
                 symbol: "quote.bubble",
                 onSelect: () => {
                   const s = selectionQuote();
@@ -864,14 +865,14 @@ export function ConversationPane() {
                             openNativeMenu(
                               [
                                 {
-                                  label: "复制全文",
+                                  label: t("convPane.copyFullText"),
                                   symbol: "doc.on.doc",
                                   onSelect: () => {
                                     void Clipboard.writeText(readableReply(text()));
                                   },
                                 },
                                 {
-                                  label: "引用追问",
+                                  label: t("convPane.quoteFollowup"),
                                   symbol: "quote.bubble",
                                   onSelect: () => {
                                     quotedSnippet.set({ msgId: msg().id, text: readableReply(text()).slice(0, 200) });
@@ -926,7 +927,7 @@ export function ConversationPane() {
               <ReplyChips
                 testID="quick-replies"
                 itemID="quick-reply"
-                label="建议回复"
+                label={t("convPane.suggestedReplies")}
                 replies={suggestedReplies()}
                 disabled={sendingReply() || sendingMessage()}
                 keyed={draft().trim().length === 0 && !modelPickerOpen()}
@@ -968,7 +969,7 @@ export function ConversationPane() {
 
         <If when={starting()}>
           <StartPage
-            projectName={activeView().kind === "project" ? (currentProject()?.name ?? "该项目") : null}
+            projectName={activeView().kind === "project" ? (currentProject()?.name ?? t("convPane.thisProjectFallback")) : null}
             lift={dockLift()}
             dockHeight={composerHeight()}
             suggestions={startSuggestions({
@@ -1003,7 +1004,7 @@ export function ConversationPane() {
                   class="h-[34px] flex-row items-center gap-2 rounded-full pl-3 pr-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                 >
                   <Icon name="key" size={16} tone="fg" />
-                  <Text class="text-[13px] text-foreground">{`还缺 ${secretTitle(card())}`}</Text>
+                  <Text class="text-[13px] text-foreground">{t("convPane.missingSecret", { title: secretTitle(card()) })}</Text>
                   <Icon name="arrow-up" size={12} tone="muted" />
                 </Button>
               </FloatingSurface>
@@ -1079,7 +1080,7 @@ export function ConversationPane() {
                     <If when={isRunningNow() && !canSend()}>
                       <Button
                         testID="composer-stop-btn"
-                        accessibilityLabel="停止运行"
+                        accessibilityLabel={t("convPane.stopRun")}
                         onPress={() => void stopActiveRun()}
                         class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
                       >

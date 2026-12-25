@@ -1,5 +1,6 @@
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t, type I18nKey } from "../i18n";
 import { encodeQr, qrPathData } from "../../../../packages/shared/src/qr-code";
 import {
   addSecret,
@@ -26,9 +27,9 @@ const FIELD = { width: 280 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 type Delivery = "plaintext" | "http";
-const DELIVERIES: Record<Delivery, { label: string; hint: string; icon: string }> = {
-  plaintext: { label: "环境变量", hint: "任务里的程序直接读取", icon: "terminal" },
-  http: { label: "HTTP 请求头", hint: "只加到指定网站的请求里", icon: "globe" },
+const DELIVERIES: Record<Delivery, { labelKey: I18nKey; hintKey: I18nKey; icon: string }> = {
+  plaintext: { labelKey: "connect.delivery.plaintext.label", hintKey: "connect.delivery.plaintext.hint", icon: "terminal" },
+  http: { labelKey: "connect.delivery.http.label", hintKey: "connect.delivery.http.hint", icon: "globe" },
 };
 
 function SecretSheet() {
@@ -74,8 +75,8 @@ function SecretSheet() {
       testID="secret-sheet"
       open={secretFormOpen()}
       icon={<SettingsIconBadge icon="key" size={24} />}
-      title="新增密钥"
-      confirm={saving() ? "保存中…" : "保存"}
+      title={t("connect.secretAddTitle")}
+      confirm={saving() ? t("connect.saving") : t("connect.save")}
       busy={saving()}
       disabled={!ready()}
       onConfirm={() => void submit()}
@@ -83,7 +84,7 @@ function SecretSheet() {
     >
       <View class="gap-3">
       <SheetCard>
-        <SheetRow label="名称" hint="大写字母、数字和下划线">
+        <SheetRow label={t("connect.secretNameLabel")} hint={t("connect.secretNameHint")}>
           <Input
             testID="secret-name"
             autoFocus
@@ -94,21 +95,21 @@ function SecretSheet() {
             style={FIELD}
           />
         </SheetRow>
-        <SheetRow label="值" hint="加密保存在服务器，之后不再显示">
+        <SheetRow label={t("connect.secretValueLabel")} hint={t("connect.secretValueHint")}>
           <Input testID="secret-value" masked value={value()} onChange={(e) => value.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
       </SheetCard>
       <SheetCard>
-        <SheetRow label="使用方式" hint={DELIVERIES[delivery()].hint}>
+        <SheetRow label={t("connect.deliveryLabel")} hint={t(DELIVERIES[delivery()].hintKey)}>
           <PopUpButton
             testID="secret-delivery"
-            accessibilityLabel="使用方式"
+            accessibilityLabel={t("connect.deliveryLabel")}
             look="field"
             icon={<Icon name={DELIVERIES[delivery()].icon} tone="fg" />}
-            value={DELIVERIES[delivery()].label}
+            value={t(DELIVERIES[delivery()].labelKey)}
             items={() =>
               (["plaintext", "http"] as const).map((id) => ({
-                label: DELIVERIES[id].label,
+                label: t(DELIVERIES[id].labelKey),
                 checked: delivery() === id,
                 onSelect: () => delivery.set(id),
               }))
@@ -116,7 +117,7 @@ function SecretSheet() {
           />
         </SheetRow>
         <If when={delivery() === "http"}>
-          <SheetRow label="网站">
+          <SheetRow label={t("connect.websiteLabel")}>
             <Input
               testID="secret-origin"
               value={origin()}
@@ -126,21 +127,21 @@ function SecretSheet() {
               style={FIELD}
             />
           </SheetRow>
-          <SheetRow label="请求头">
+          <SheetRow label={t("connect.headerLabel")}>
             <Input testID="secret-header" value={header()} onChange={(e) => header.set(e.value)} class={SHEET_INPUT} style={FIELD} />
           </SheetRow>
-          <SheetRow label="格式" hint="{secret} 会换成密钥">
+          <SheetRow label={t("connect.formatLabel")} hint={t("connect.formatHint")}>
             <Input testID="secret-template" value={template()} onChange={(e) => template.set(e.value)} class={SHEET_INPUT} style={FIELD} />
           </SheetRow>
         </If>
       </SheetCard>
       <SheetCard>
-        <SheetRow label="说明" hint="可选">
+        <SheetRow label={t("connect.descriptionLabel")} hint={t("connect.optional")}>
           <Input
             testID="secret-description"
             value={description()}
             onChange={(e) => description.set(e.value)}
-            placeholder="用来做什么"
+            placeholder={t("connect.descriptionPlaceholder")}
             class={SHEET_INPUT}
             style={FIELD}
           />
@@ -171,15 +172,15 @@ function SecretValueSheet() {
       testID="secret-value-sheet"
       open={secretBeingChanged() !== null}
       icon={<SettingsIconBadge icon="key" size={24} />}
-      title={`更换 ${secretBeingChanged()?.name ?? ""}`}
-      confirm={saving() ? "保存中…" : "保存"}
+      title={t("connect.secretReplaceTitle", { name: secretBeingChanged()?.name ?? "" })}
+      confirm={saving() ? t("connect.saving") : t("connect.save")}
       busy={saving()}
       disabled={!value()}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="新的值">
+        <SheetRow label={t("connect.newValueLabel")}>
           <Input
             testID="secret-new-value"
             autoFocus
@@ -203,23 +204,23 @@ function PairingSheet() {
       testID="pairing-sheet"
       open={pairingCode() !== null}
       icon={<SettingsIconBadge icon="globe" size={24} />}
-      title="添加设备"
-      confirm="换一个"
+      title={t("connect.addDeviceTitle")}
+      confirm={t("connect.regenerate")}
       onConfirm={() => void createPairingCode()}
       onClose={() => pairingCode.set(null)}
     >
       <SheetCard>
-        <SheetRow label="服务器地址">
+        <SheetRow label={t("connect.serverUrlLabel")}>
           <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
             {hostConfig()?.url ?? ""}
           </Text>
-          <CopyButton text={() => hostConfig()?.url ?? ""} label="复制地址" copiedLabel="已复制地址" />
+          <CopyButton text={() => hostConfig()?.url ?? ""} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
         </SheetRow>
-        <SheetRow label="配对码" hint={`${minutes()} 分钟内有效，只能用一次`}>
+        <SheetRow label={t("connect.pairCodeLabel")} hint={t("connect.pairCodeHint", { minutes: minutes() })}>
           <Text testID="pairing-code" class="font-mono text-[14px] text-foreground" style={{ userSelect: "text" }}>
             {pairingCode()?.code ?? ""}
           </Text>
-          <CopyButton text={() => pairingCode()?.code ?? ""} label="复制配对码" copiedLabel="已复制配对码" />
+          <CopyButton text={() => pairingCode()?.code ?? ""} label={t("connect.copyPairCode")} copiedLabel={t("connect.copiedPairCode")} />
         </SheetRow>
       </SheetCard>
     </FormSheet>
@@ -248,18 +249,18 @@ function SlackSheet() {
       testID="slack-sheet"
       open={slackFormOpen()}
       icon={<AppBrandTile slug="slack" name="Slack" size={24} />}
-      title="连接 Slack"
-      confirm={saving() ? "连接中…" : "连接"}
+      title={t("connect.slackTitle")}
+      confirm={saving() ? t("connect.connecting") : t("connect.connect")}
       busy={saving()}
       disabled={!ready()}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="App Token" hint="以 xapp- 开头">
+        <SheetRow label="App Token" hint={t("connect.slackAppTokenHint")}>
           <Input testID="slack-app-token" autoFocus masked value={appToken()} onChange={(e) => appToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
-        <SheetRow label="Bot Token" hint="以 xoxb- 开头">
+        <SheetRow label="Bot Token" hint={t("connect.slackBotTokenHint")}>
           <Input testID="slack-bot-token" masked value={botToken()} onChange={(e) => botToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
       </SheetCard>
@@ -280,9 +281,9 @@ function WechatSheet() {
     <FormSheet
       testID="wechat-sheet"
       open={wechatLogin() !== null}
-      icon={<AppBrandTile slug="wechat" name="微信" size={24} />}
-      title="连接微信"
-      confirm="换一个二维码"
+      icon={<AppBrandTile slug="wechat" name={t("connect.wechatName")} size={24} />}
+      title={t("connect.wechatTitle")}
+      confirm={t("connect.wechatRefresh")}
       onConfirm={() => void openWechatLogin()}
       onClose={() => wechatLogin.set(null)}
     >
@@ -292,7 +293,7 @@ function WechatSheet() {
             {(login) => (
               <Image
                 testID="wechat-qr"
-                accessibilityLabel="微信登录二维码"
+                accessibilityLabel={t("connect.wechatQrLabel")}
                 src={qrImage(login().qr)}
                 class={login().expired ? "opacity-20" : ""}
                 style={{ width: 200, height: 200, borderRadius: 10 }}
@@ -300,7 +301,7 @@ function WechatSheet() {
             )}
           </If>
           <Text class="text-[12px] text-muted-foreground">
-            {wechatLogin()?.expired ? "二维码已过期，请换一个" : "用手机微信扫码，确认后会自动连接"}
+            {wechatLogin()?.expired ? t("connect.wechatExpired") : t("connect.wechatScanHint")}
           </Text>
         </View>
       </SheetCard>
@@ -329,8 +330,8 @@ function InstructionsSheet() {
       open={globalInstructions() !== null}
       width={640}
       icon={<SettingsIconBadge icon="file-text" size={24} />}
-      title="全局指令"
-      confirm={saving() ? "保存中…" : "保存"}
+      title={t("connect.globalInstructionsTitle")}
+      confirm={saving() ? t("connect.saving") : t("connect.save")}
       busy={saving()}
       disabled={edited() === null || edited() === globalInstructions()?.text}
       onConfirm={() => void submit()}
@@ -344,13 +345,13 @@ function InstructionsSheet() {
             autoFocus
             value={text()}
             onChange={(e) => edited.set(e.value)}
-            placeholder="每个任务都会先读到这里的内容"
+            placeholder={t("connect.globalInstructionsPlaceholder")}
             class="h-[320px] font-mono text-[12px] leading-[18px] text-foreground"
           />
         </View>
         <If when={(globalInstructions()?.conflicts ?? 0) > 0}>
           <Text class="px-1 text-[12px] text-status-waiting">
-            有 {globalInstructions()?.conflicts} 台电脑上的内容和这里不同
+            {t("connect.globalInstructionsConflicts", { count: globalInstructions()?.conflicts ?? 0 })}
           </Text>
         </If>
       </View>

@@ -1,5 +1,6 @@
 import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
+import { t } from "../i18n";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry, type DirectoryCategory } from "../lib/mcp-directory";
 import { formatConnectorTransport } from "../lib/settings-presenters";
 import {
@@ -64,10 +65,10 @@ export function AppsPageActions() {
       <GlassIconButton
         testID="apps-filter"
         icon="list-filter"
-        accessibilityLabel="按分类筛选"
+        accessibilityLabel={t("apps.filterLabel")}
         active={appsCategory() !== "all"}
         menu={() => [
-          { label: "全部分类", checked: appsCategory() === "all", onSelect: () => appsCategory.set("all") },
+          { label: t("apps.allCategories"), checked: appsCategory() === "all", onSelect: () => appsCategory.set("all") },
           { type: "separator" },
           ...CATEGORIES.map((c) => ({
             label: CATEGORY_LABELS[c],
@@ -79,7 +80,7 @@ export function AppsPageActions() {
       <GlassIconButton
         testID="apps-custom"
         icon="plus"
-        accessibilityLabel="添加自定义应用"
+        accessibilityLabel={t("apps.addCustomLabel")}
         onPress={() => customAppOpen.set(true)}
       />
     </GlassPillGroup>
@@ -120,8 +121,8 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
       >
         <MacButton
           testID={`catalog-add-${props.app.id}`}
-          accessibilityLabel={`添加 ${props.app.name}`}
-          label="添加"
+          accessibilityLabel={t("apps.addNamed", { name: props.app.name })}
+          label={t("apps.add")}
           busy={busy()}
           disabled={connectingAppId().length > 0 && !busy()}
           onPress={() => void addApp(props.app)}
@@ -144,16 +145,16 @@ function CatalogGrid(props: { apps: readonly DirectoryAppEntry[] }) {
 function ConnectedRow(props: { app: ConnectedApp }) {
   const needsLogin = () => props.app.status === "needs_auth" || props.app.status === "revoked";
   const state = () => {
-    if (needsLogin()) return "需要重新登录";
-    return props.app.status === "error" ? "连接出错" : formatConnectorTransport(props.app.transport);
+    if (needsLogin()) return t("apps.needsRelogin");
+    return props.app.status === "error" ? t("apps.connectError") : formatConnectorTransport(props.app.transport);
   };
   const confirmRemove = async () => {
     const answer = await AlertDialog.show({
-      title: `移除「${props.app.title}」？`,
-      description: "移除后 Agent 不能再使用它，需要时可以重新添加。",
+      title: t("apps.removeTitle", { title: props.app.title }),
+      description: t("apps.removeDesc"),
       actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "移除", role: "destructive" },
+        { id: "cancel", label: t("apps.cancel"), role: "cancel" },
+        { id: "delete", label: t("apps.remove"), role: "destructive" },
       ],
     });
     if (answer.action === "delete") await removeApp(props.app.id);
@@ -174,11 +175,11 @@ function ConnectedRow(props: { app: ConnectedApp }) {
       </View>
       <RowMenuButton
         testID={`app-menu-${props.app.id}`}
-        accessibilityLabel={`${props.app.title} 的操作`}
+        accessibilityLabel={t("apps.actionsFor", { title: props.app.title })}
         onPress={() =>
           openNativeMenu([
-            needsLogin() && { label: "重新登录", symbol: "arrow.clockwise", onSelect: () => void loginApp(props.app.id) },
-            { label: "移除", symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
+            needsLogin() && { label: t("apps.relogin"), symbol: "arrow.clockwise", onSelect: () => void loginApp(props.app.id) },
+            { label: t("apps.remove"), symbol: "trash", destructive: true, onSelect: () => void confirmRemove() },
           ])
         }
       />
@@ -203,15 +204,15 @@ export function ComposioKeySheet() {
       testID="composio-sheet"
       open={composioKeyFor() !== null}
       icon={<Icon name="key" size={20} tone="fg" />}
-      title={`添加 ${composioKeyFor()?.name ?? ""}`}
-      confirm={busy() ? "验证中…" : "继续"}
+      title={t("apps.addNamed", { name: composioKeyFor()?.name ?? "" })}
+      confirm={busy() ? t("apps.composioConfirmBusy") : t("apps.composioConfirm")}
       busy={busy()}
       disabled={key().trim().length < 8}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="Composio 密钥" hint="这个应用通过 Composio 连接，只需要填一次">
+        <SheetRow label={t("apps.composioKeyLabel")} hint={t("apps.composioKeyHint")}>
           <Input
             testID="composio-key"
             autoFocus
@@ -224,7 +225,7 @@ export function ComposioKeySheet() {
         </SheetRow>
       </SheetCard>
       <Button onPress={() => void openUrl("https://app.composio.dev/developers")} class="self-start px-1 pt-3 hover:opacity-70">
-        <Text class="text-[12px] text-muted-foreground underline">在 Composio 网站获取密钥</Text>
+        <Text class="text-[12px] text-muted-foreground underline">{t("apps.composioGetKey")}</Text>
       </Button>
     </FormSheet>
   );
@@ -248,15 +249,15 @@ function CustomAppSheet() {
       testID="custom-app-sheet"
       open={customAppOpen()}
       icon={<Icon name="plug" size={20} tone="fg" />}
-      title="添加自定义应用"
-      confirm={connectingAppId() ? "连接中…" : "添加"}
+      title={t("apps.customTitle")}
+      confirm={connectingAppId() ? t("apps.customConfirmBusy") : t("apps.add")}
       busy={connectingAppId().length > 0}
       disabled={!/[a-z0-9]/i.test(name()) || !/^https:\/\/\S+$/.test(url().trim())}
       onConfirm={() => void submit()}
       onClose={close}
     >
       <SheetCard>
-        <SheetRow label="名称">
+        <SheetRow label={t("apps.nameLabel")}>
           <Input
             testID="custom-app-name"
             autoFocus
@@ -267,7 +268,7 @@ function CustomAppSheet() {
             style={{ width: 260 }}
           />
         </SheetRow>
-        <SheetRow label="MCP 地址" hint="需要登录的，添加后点“重新登录”">
+        <SheetRow label={t("apps.mcpUrlLabel")} hint={t("apps.mcpUrlHint")}>
           <Input
             testID="custom-app-url"
             value={url()}
@@ -288,8 +289,8 @@ export function GithubCodeSheet() {
       testID="github-sheet"
       open={githubCode() !== null}
       icon={<AppBrandTile slug="github" name="GitHub" size={24} />}
-      title="在浏览器里完成 GitHub 授权"
-      confirm="复制代码并打开网页"
+      title={t("apps.githubAuthTitle")}
+      confirm={t("apps.githubAuthConfirm")}
       onConfirm={() => {
         const code = githubCode();
         if (!code) return;
@@ -299,7 +300,7 @@ export function GithubCodeSheet() {
       onClose={() => githubCode.set(null)}
     >
       <SheetCard>
-        <SheetRow label="输入这个代码" hint="授权完成后这里会自动更新">
+        <SheetRow label={t("apps.githubCodeLabel")} hint={t("apps.githubCodeHint")}>
           <Text class="font-mono text-[18px] font-semibold text-foreground" style={{ userSelect: "text" }}>
             {githubCode()?.code ?? ""}
           </Text>
@@ -325,7 +326,7 @@ export function AppsSection() {
     const popular = all.slice(0, PREVIEW_COUNT);
     const shown = new Set(popular.map((a) => a.key));
     return [
-      { id: "popular", title: "热门", total: popular.length, apps: popular },
+      { id: "popular", title: t("apps.popular"), total: popular.length, apps: popular },
       ...CATEGORIES.map((c) => {
         const inCategory = all.filter((a) => a.categories[0] === c && !shown.has(a.key));
         return { id: c as string, title: CATEGORY_LABELS[c], total: inCategory.length, apps: inCategory.slice(0, PREVIEW_COUNT) };
@@ -339,17 +340,17 @@ export function AppsSection() {
       <If when={Boolean(entry()?.error)}>
         <InlineError
           testID="apps-load-error"
-          message="读取失败"
+          message={t("apps.loadError")}
           detail={entry()?.error ?? ""}
           onRetry={() => void loadSettingsSection("apps")}
         />
       </If>
       <If when={entry()?.loading && connectedApps().length === 0}>
-        <SkeletonRows label="正在读取已连接应用" />
+        <SkeletonRows label={t("apps.loading")} />
       </If>
       <If when={connected().length > 0 && appsCategory() === "all"}>
         <View>
-          <SectionHeader title="已连接" />
+          <SectionHeader title={t("apps.connectedHeading")} />
           <SettingsGroup>
             <Each of={connected()} key={(c) => c.id}>
               {(c) => <ConnectedRow app={c()} />}
@@ -366,7 +367,7 @@ export function AppsSection() {
                 action={
                   s().total > s().apps.length
                     ? {
-                        label: "查看全部",
+                        label: t("apps.seeAll"),
                         testID: `apps-see-all-${s().id}`,
                         onPress: () => appsCategory.set(s().id as DirectoryCategory),
                       }
@@ -380,9 +381,9 @@ export function AppsSection() {
       </If>
       <If when={!browsing()}>
         <View>
-          <SectionHeader title={appsCategory() === "all" ? "可以添加的应用" : CATEGORY_LABELS[appsCategory()]} detail={`${catalog().length} 个`} />
+          <SectionHeader title={appsCategory() === "all" ? t("apps.availableHeading") : CATEGORY_LABELS[appsCategory()]} detail={t("apps.countSuffix", { count: catalog().length })} />
           <If when={catalog().length === 0}>
-            <Text class="py-10 text-center text-[13px] text-muted-foreground">没有匹配的应用</Text>
+            <Text class="py-10 text-center text-[13px] text-muted-foreground">{t("apps.emptyMatch")}</Text>
           </If>
           <If when={catalog().length > 0}>
             <CatalogGrid apps={results()} />
@@ -391,7 +392,7 @@ export function AppsSection() {
             <MacButton
               testID="apps-load-more-btn"
              
-              label="显示更多"
+              label={t("apps.showMore")}
               onPress={() => visibleCount.update((n) => n + PAGE_SIZE)}
               class="mt-3 self-center"
             />
