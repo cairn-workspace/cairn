@@ -161,6 +161,10 @@ export interface OarRuntimeSession {
   contextBreakdown?(): Promise<ContextBreakdown | null>;
   lastModelRequest?(): Promise<ModelRequest | null>;
   answerQuestion?(requestId: string, answer: UserQuestionAnswer): Promise<AnswerQuestionOutcome>;
+  configure?(configuration: {
+    readonly model?: string;
+    readonly effort?: string | null;
+  }): Promise<OarControlOutcome>;
   setModel?(model: string): Promise<OarControlOutcome>;
   setEffort?(effort: string): Promise<OarControlOutcome>;
   steer?(input: string): Promise<OarControlOutcome>;
@@ -323,9 +327,25 @@ export class OarWorkerControl {
     return session.answerQuestion(requestId, answer);
   }
 
+  async configure(configuration: {
+    readonly model?: string;
+    readonly effort?: string | null;
+  }): Promise<OarControlOutcome> {
+    const session = this.session;
+    if (session?.configure === undefined) {
+      return {
+        kind: 'rejected',
+        code: 'unsupported',
+        reason: 'the live worker session does not support live configuration; reopen required',
+      };
+    }
+    return session.configure(configuration);
+  }
+
   async setModel(model: string): Promise<OarControlOutcome> {
     const session = this.session;
     if (session?.setModel === undefined) {
+      if (session?.configure !== undefined) return session.configure({ model });
       return {
         kind: 'rejected',
         code: 'unsupported',
@@ -338,6 +358,7 @@ export class OarWorkerControl {
   async setEffort(effort: string): Promise<OarControlOutcome> {
     const session = this.session;
     if (session?.setEffort === undefined) {
+      if (session?.configure !== undefined) return session.configure({ effort });
       return {
         kind: 'rejected',
         code: 'unsupported',
