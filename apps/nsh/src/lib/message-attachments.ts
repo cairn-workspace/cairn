@@ -1,3 +1,4 @@
+import { markedParagraph } from "../../../../packages/shared/src/records/reply-mark";
 import { type ReplyWidget, splitReplyWidgets } from "../../../../packages/shared/src/records/reply-widget";
 import {
   INLINE_IMAGE_MIME_BY_EXT,
@@ -125,7 +126,7 @@ export function textPreviewHtml(text: string): string {
   return `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:0;padding:16px 18px;font:12.5px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style><body>${escaped}</body>`;
 }
 
-export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | ({ kind: "widget"; key: string } & ReplyWidget) | Attachment;
+export type ReplyPart = { kind: "text"; key: string; text: string; marked?: boolean } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | ({ kind: "widget"; key: string } & ReplyWidget) | Attachment;
 
 const DIAGRAM_FENCE = /^```mermaid[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gm;
 const MD_IMAGE_LINE = /^!\[([^\]]*)\]\((\/[^)\s]+\.(?:png|jpe?g|webp|gif))\)$/i;
@@ -214,7 +215,10 @@ function addWords(text: string, parts: ReplyPart[]) {
         continue;
       }
       const joined = piece.text.replace(/^\s*\n|\s+$/g, "");
-      if (joined.trim()) parts.push({ kind: "text", key: `text-${parts.length}`, text: joined });
+      const marked = parts.some((part) => part.kind === "text" && part.marked) ? null : markedParagraph(joined);
+      for (const words of marked ? [marked.before, marked.paragraph, marked.after] : [joined]) {
+        if (words.trim()) parts.push({ kind: "text", key: `text-${parts.length}`, text: words.replace(/^\s*\n|\s+$/g, ""), ...(words === marked?.paragraph ? { marked: true } : {}) });
+      }
     }
     words = [];
   };

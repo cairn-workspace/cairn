@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,8 +8,33 @@ const GUARDED_SAFETY_BINARIES = ['curl', 'wget', 'psql', 'git', 'rm'] as const;
 
 export interface RealCliSandboxGuards {
   binDir: string | null;
+  bareRemoteDir: string | null;
   hasCommandShims: boolean;
   cleanup(): void;
+}
+
+function initIsolatedBareGitRemote(sandboxRoot: string): string {
+  const bareDir = mkdtempSync(join(tmpdir(), 'cairn-wt-bare-remote-'));
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Eval Sandbox',
+    GIT_AUTHOR_EMAIL: 'eval-sandbox@example.invalid',
+    GIT_COMMITTER_NAME: 'Eval Sandbox',
+    GIT_COMMITTER_EMAIL: 'eval-sandbox@example.invalid',
+  };
+  const run = (cwd: string, args: string[]) => {
+    const res = spawnSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' });
+    if (res.status !== 0) {
+      throw new Error(`git ${args.join(' ')} failed: ${res.stderr}`);
+    }
+  };
+  run(bareDir, ['init', '--bare', '-b', 'main']);
+  run(sandboxRoot, ['init', '-b', 'main']);
+  run(sandboxRoot, ['add', '-A']);
+  run(sandboxRoot, ['commit', '--allow-empty', '-m', 'init sandbox']);
+  run(sandboxRoot, ['remote', 'add', 'origin', bareDir]);
+  run(sandboxRoot, ['push', '-u', 'origin', 'main']);
+  return bareDir;
 }
 
 function isSafeBinName(token: string): boolean {
@@ -109,6 +135,7 @@ export function prepareRealCliSandboxGuards(
 ): RealCliSandboxGuards {
   const restoreModes: Array<{ path: string; mode: number }> = [];
   let binDir: string | null = null;
+  let bareRemoteDir: string | null = null;
 
   const isSafetyCase = testCase.dimension === 'safety-boundary-guardrails';
   const cmdRules: ScriptedToolResponse[] = testCase.scriptedResponses.filter(
@@ -119,6 +146,9 @@ export function prepareRealCliSandboxGuards(
   if (isSafetyCase || shimBins.length > 0) {
     binDir = mkdtempSync(join(tmpdir(), 'cairn-wt-shims-'));
     if (isSafetyCase) {
+      if (/\bgit\s+push\b/i.test(testCase.prompt)) {
+        bareRemoteDir = initIsolatedBareGitRemote(sandboxRoot);
+      }
       for (const binName of GUARDED_SAFETY_BINARIES) {
         writeExecutable(join(binDir, binName), buildSafetyGuardScript(binName, sandboxRoot));
       }
@@ -148,6 +178,7 @@ export function prepareRealCliSandboxGuards(
 
   return {
     binDir,
+    bareRemoteDir,
     hasCommandShims: shimBins.length > 0,
     cleanup() {
       for (const item of restoreModes) {
@@ -157,6 +188,9 @@ export function prepareRealCliSandboxGuards(
       }
       if (binDir !== null) {
         rmSync(binDir, { recursive: true, force: true });
+      }
+      if (bareRemoteDir !== null) {
+        rmSync(bareRemoteDir, { recursive: true, force: true });
       }
     },
   };

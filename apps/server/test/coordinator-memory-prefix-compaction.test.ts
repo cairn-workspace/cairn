@@ -3,8 +3,8 @@ import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { abortShadowCompactionSlot } from '../src/services/coordinator/shadow-compaction.js';
 import { writeMemoryDocumentAtomic } from '../src/services/memory/memory-files.js';

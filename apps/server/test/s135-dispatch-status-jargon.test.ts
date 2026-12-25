@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread } from '../src/db/schema.js';
+import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/prompts/coordinator.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
   describeDispatchOutcome,
@@ -7,7 +8,6 @@ import {
   describeSteerOutcome,
   describeStopOutcome,
 } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';

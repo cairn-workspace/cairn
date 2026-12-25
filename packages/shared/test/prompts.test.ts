@@ -1,15 +1,14 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { buildPlanFirstRoundInstruction, buildPlanRewritePrompt } from '../src/prompts/task.js';
 import { PLAN_FILE_NAME } from '../src/records/plan.js';
 import {
   appendConfirmedPlanNote,
   appendPlanLocationNote,
   appendWorkBranchNote,
   buildConfirmedPlanNote,
-  buildPlanFirstRoundInstruction,
   buildPlanLocationNote,
-  buildPlanRewritePrompt,
   buildReplanPrompt,
   buildRestartPrompt,
   buildReviewRejectPrompt,

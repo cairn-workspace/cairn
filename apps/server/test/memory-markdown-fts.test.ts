@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -16,6 +16,7 @@ import {
   memoryFtsMatchQuery,
   rebuildMemoryIndex,
   reconcileMemoryFts,
+  searchMemoryFts,
 } from '../src/services/memory/memory-index.js';
 import {
   executeMemorySearchTool,
@@ -434,5 +435,54 @@ describe('markdown memory FTS', () => {
     const bounded = boundMemoryPrompt(cjk);
     expect(Buffer.byteLength(bounded, 'utf8')).toBeLessThanOrEqual(25 * 1024);
     expect(bounded.includes('\uFFFD')).toBe(false);
+  });
+
+  test('applies relative exponential recencyBoost so newer longer supersession docs outrank older obsolete docs (#7023)', () => {
+    const f = fixture('team-recency-decay');
+    const oldDoc = write(f, 'memory/old-deploy.md', 'billing proxy deploy port 8080\n').document;
+    const newDoc = write(
+      f,
+      'memory/new-deploy.md',
+      'billing proxy deploy port updated to 9443 after migrating off the legacy staging listener with additional health checks and canary monitoring notes\n',
+    ).document;
+
+    const oldDate = new Date('2026-10-01T00:00:00Z');
+    const newDate = new Date('2026-11-14T00:00:00Z'); // 44 days newer
+    utimesSync(oldDoc.absPath, oldDate, oldDate);
+    utimesSync(newDoc.absPath, newDate, newDate);
+    reconcileMemoryFts(f.db, f.dataDir, { teamId: f.scope.teamId });
+
+    const { hits } = searchMemoryFts(f.db, {
+      teamId: f.scope.teamId,
+      query: 'billing proxy deploy port',
+      limit: 5,
+    });
+    expect(hits.map((h) => h.relPath)).toEqual(['memory/new-deploy.md', 'memory/old-deploy.md']);
+    expect(hits[0]?.score ?? 0).toBeLessThan(hits[1]?.score ?? 0);
+    // Relative score advantage over 44 days must be substantial (far above the old ~3.8e-7 bug).
+    expect((hits[0]?.score ?? 0) / (hits[1]?.score ?? -1)).toBeGreaterThan(1.15);
+
+    // projectBoost (1.25) still outranks max recencyBoost (0.75) for scoped project hits.
+    const projectScope = { teamId: f.scope.teamId, projectId: 'project-recency' };
+    const oldProjectDoc = writeMemoryDocumentAtomic(f.deps, {
+      scope: projectScope,
+      relPath: 'memory/project-deploy.md',
+      content: 'billing proxy deploy port 7443\n',
+      actor: 'owner',
+    }).document;
+    utimesSync(
+      oldProjectDoc.absPath,
+      new Date('2025-01-01T00:00:00Z'),
+      new Date('2025-01-01T00:00:00Z'),
+    );
+    reconcileMemoryFts(f.db, f.dataDir, { teamId: f.scope.teamId });
+
+    const scoped = searchMemoryFts(f.db, {
+      teamId: f.scope.teamId,
+      projectId: 'project-recency',
+      query: 'billing proxy deploy port',
+      limit: 5,
+    });
+    expect(scoped.hits[0]?.relPath).toBe('memory/project-deploy.md');
   });
 });

@@ -1,15 +1,6 @@
-export const DEFAULT_REANCHOR_INTERVAL = 8;
+import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../../prompts/coordinator.js';
 
-export const DEFAULT_COORDINATOR_REANCHOR_NOTE = [
-  '[Coordinator discipline reminder]',
-  '- Reply directly in 1–3 crisp sentences; zero preamble or filler ("好的，我来帮你…" / "Sure," / "Let me…"), never repeat details already shown in cards.',
-  '- Verify live task, history, or machine state with available tools before answering; never guess or claim you lack visibility without checking.',
-  '- Refer to any task ONLY with its `[title](todo:<id>)` `link` from tool results or wake prompts (never plain text or raw IDs) so the owner can click straight into that Worker.',
-  '- Delegate repo inspection, coding, prototyping, and verification to Workers via `dispatch_task` without rewriting the owner’s words; omit machine names on default dispatch replies. Never quote internal status/phase codes, queues, runner IDs, verify-mac-*, .local suffixes, or raw hostnames (mention a clean display name like Mac mini only if the owner explicitly asked).',
-  '- End status reports, error explanations, inspection alerts, and dispatch/steer confirmations with plain declarative sentences—never append trailing offer questions ("要我…吗？" / "需要我…吗？" / "Would you like me to…?") when no owner decision is required.',
-  '- When the owner explicitly adds to, corrects, or follows up on an already running/active task, call `steer_task` on that task instead of creating a duplicate todo; for all new work, call `dispatch_task` normally.',
-  '- End a substantive answer with its `<replies>["…"]</replies>` line.',
-].join('\n');
+export const DEFAULT_REANCHOR_INTERVAL = 8;
 
 const VOLATILE_TIMESTAMP_PATTERNS: ReadonlyArray<{
   readonly label: string;

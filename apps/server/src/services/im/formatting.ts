@@ -14,6 +14,7 @@ import {
   serverText,
   turnErrorId,
   widgetsAsTitles,
+  withoutMarks,
 } from '@cairn/shared';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -79,7 +80,7 @@ export function scrubFailureLine(text: string): string {
 export function sanitizeOutbound(msg: ImOutboundMessage): ImOutboundMessage {
   return {
     ...msg,
-    text: redactPostText(widgetsAsTitles(msg.text)),
+    text: redactPostText(widgetsAsTitles(withoutMarks(msg.text))),
     ...(msg.buttons === undefined
       ? {}
       : {

@@ -431,6 +431,10 @@ export function ConversationPane() {
         !coordinatorWork().folded.has(m.id) &&
         !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
+  const awaitedReply = computed(() => {
+    const last = visibleMessages().findLast((message) => message.role === "user" || extractMessageText(visibleReply(message.content)).length > 0);
+    return last && last.role !== "user" ? last.id : null;
+  });
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
@@ -888,7 +892,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} awaited={msg().id === awaitedReply()} tokenUsage={msg().tokenUsage ?? undefined} />
                         </View>
                       </If>
                       </View>

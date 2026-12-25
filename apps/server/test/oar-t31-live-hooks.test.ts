@@ -3,9 +3,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { chiefMessage, notification, project } from '../src/db/schema.js';
+import {
+  buildWorkerHelperInstructions,
+  WORKER_HAND_BACK_INSTRUCTIONS,
+} from '../src/prompts/worker.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { buildWorkerHelperInstructions } from '../src/services/oar/hierarchical-workers.js';
-import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/oar/worker-hand-back.js';
 import {
   bootServer,
   insertMachine,

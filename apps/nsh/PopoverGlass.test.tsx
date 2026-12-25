@@ -43,7 +43,7 @@ const NETWORK = {
 };
 
 for (const os of ["windows", "linux"] as const) {
-  test(`${os} popovers open inside the window as a glass overlay without a separate popup window`, async () => {
+  test(`${os} popovers open inside the window as glass without a separate popup window`, async () => {
     const app = await open("./App.tsx", {
       platform: os,
       width: 1120,
@@ -79,7 +79,7 @@ test("windows popover closes on outside press and reopens on trigger press", asy
   await app.waitFor("model-picker-trigger");
   await app.press("model-picker-trigger");
   await app.waitFor("model-picker-browser");
-  await app.press("sidebar-collapse-btn");
+  await app.press("popover-outside", { position: { x: 60, y: 500 } });
   await app.waitUntil(() => !app.shows("model-picker-browser"));
   expect(app.shows("model-picker-browser")).toBe(false);
   await app.wait(150);
