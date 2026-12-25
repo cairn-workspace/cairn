@@ -113,11 +113,17 @@ export interface WorkerToolCallRecord {
   isError: boolean;
 }
 
+export const WORKER_TOOL_MODES = ['real-cli', 'synthetic'] as const;
+export type WorkerToolMode = (typeof WORKER_TOOL_MODES)[number];
+
 export interface WorkerToolObservation {
   finalResponse: string;
   toolCalls: WorkerToolCallRecord[];
   repeatIndex?: number;
   actualModel?: string;
+  cairnTaskId?: string;
+  infraError?: string;
+  durationMs?: number;
 }
 
 export interface WorkerToolTrialGrade {
@@ -133,6 +139,9 @@ export interface WorkerToolTrialGrade {
   toolCallCount: number;
   mutatedPaths: string[];
   actualModel?: string;
+  cairnTaskId?: string;
+  infraError?: boolean;
+  durationMs?: number;
 }
 
 export interface WorkerToolBucketSummary {
