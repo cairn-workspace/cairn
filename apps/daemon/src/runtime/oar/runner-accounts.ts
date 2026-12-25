@@ -22,6 +22,7 @@ import {
   accountVendorSignsOutOnRemoval,
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
+  mergeAccountOrder,
   type QuotaGroup,
 } from '@cairn/shared';
 import {
@@ -298,20 +299,7 @@ export class RunnerAccountsManager {
 
   setOrder(vendor: RunnerAccountVendor, accountIds: readonly string[]): readonly string[] {
     const cur = this.vendors[vendor];
-    const seen = new Set<string>();
-    const nextOrder: string[] = [];
-    for (const id of accountIds) {
-      if (cur.accounts[id] !== undefined && !seen.has(id)) {
-        seen.add(id);
-        nextOrder.push(id);
-      }
-    }
-    for (const id of cur.order) {
-      if (cur.accounts[id] !== undefined && !seen.has(id)) {
-        seen.add(id);
-        nextOrder.push(id);
-      }
-    }
+    const nextOrder = mergeAccountOrder(cur.accounts, cur.order, accountIds);
     this.vendors[vendor] = { ...cur, order: nextOrder };
     this.saveState();
     this.notifyChange();
