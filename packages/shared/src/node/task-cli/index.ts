@@ -1,16 +1,55 @@
+import { type CairnApiOpDef, listCliApiDomains } from '../../client-api/index.js';
 import { flagBool, flagStr, isTaskCliInvocation, parseTaskCliArgs, taskCliUsage } from './args.js';
+import { executeAutoOpsSubcommand } from './auto-ops-command.js';
 import { executeTaskSubcommand, type TaskCliIo } from './commands.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { resolveTaskTarget } from './target.js';
 
 export { isTaskCliInvocation, type TaskCliIo };
 
-export async function runTaskCliCommand(args: readonly string[], io: TaskCliIo): Promise<number> {
+export interface RunTaskCliOptions {
+  readonly ops?: readonly CairnApiOpDef[];
+}
+
+export async function runTaskCliCommand(
+  args: readonly string[],
+  io: TaskCliIo,
+  options?: RunTaskCliOptions,
+): Promise<number> {
   let json = false;
   try {
-    const parsed = parseTaskCliArgs(args);
+    const extraDomains = options?.ops ? new Set(listCliApiDomains(options.ops)) : undefined;
+    const parsed = parseTaskCliArgs(args, extraDomains);
     json = flagBool(parsed.flags, '--json');
     const help = flagBool(parsed.flags, '--help', '-h');
+    if (parsed.autoDomain !== null) {
+      if (help) {
+        return await executeAutoOpsSubcommand(
+          parsed.autoDomain,
+          parsed.positional,
+          parsed.flags,
+          {
+            target: { transport: 'http', baseUrl: '', display: '', token: '', homeDir: '' },
+            ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}),
+          },
+          io,
+          options?.ops ? { ops: options.ops } : undefined,
+        );
+      }
+      const target = resolveTaskTarget({
+        homeFlag: flagStr(parsed.flags, '--home'),
+        hostFlag: flagStr(parsed.flags, '--host'),
+        env: io.env,
+      });
+      return await executeAutoOpsSubcommand(
+        parsed.autoDomain,
+        parsed.positional,
+        parsed.flags,
+        { target, ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}) },
+        io,
+        options?.ops ? { ops: options.ops } : undefined,
+      );
+    }
     if (help || parsed.subcommand === null) {
       const usage = taskCliUsage(io.command);
       if (help) {

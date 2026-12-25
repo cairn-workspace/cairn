@@ -1,5 +1,5 @@
+import { nshApiClient } from "./http";
 import type { HostConfig } from "./types";
-import { cairnFetch } from "./http";
 
 export interface BtwSideQuestionUsage {
   inputTokens?: number;
@@ -41,11 +41,7 @@ export function askOarBtw(
   sessionId: string,
   question: string,
 ): Promise<BtwSideQuestionResult> {
-  return cairnFetch<BtwSideQuestionResult>(
-    host,
-    `/api/oar/sessions/${encodeURIComponent(sessionId)}/btw`,
-    { method: "POST", body: { question } },
-  );
+  return nshApiClient(host).oar.btw<BtwSideQuestionResult>(sessionId, question);
 }
 
 export function askChiefBtw(
@@ -54,11 +50,7 @@ export function askChiefBtw(
   threadId: string,
   question: string,
 ): Promise<BtwSideQuestionResult> {
-  return cairnFetch<BtwSideQuestionResult>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/btw`,
-    { method: "POST", body: { question } },
-  );
+  return nshApiClient(host).chief.btw<BtwSideQuestionResult>(teamId, threadId, question);
 }
 
 export function askTodoBtw(
@@ -66,19 +58,12 @@ export function askTodoBtw(
   todoId: string,
   question: string,
 ): Promise<BtwSideQuestionResult> {
-  return cairnFetch<BtwSideQuestionResult>(
-    host,
-    `/api/todos/${encodeURIComponent(todoId)}/btw`,
-    { method: "POST", body: { question } },
-  );
+  return nshApiClient(host).todos.btw<BtwSideQuestionResult>(todoId, question);
 }
 
 export function fetchTodoRecap(
   host: HostConfig,
   todoId: string,
 ): Promise<TaskThreadRecapRecord> {
-  return cairnFetch<TaskThreadRecapRecord>(
-    host,
-    `/api/todos/${encodeURIComponent(todoId)}/recap`,
-  );
+  return nshApiClient(host).todos.recap<TaskThreadRecapRecord>(todoId);
 }
