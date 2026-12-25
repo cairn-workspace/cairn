@@ -22,6 +22,43 @@ export interface CairnParamSpec {
 
 export type CairnOpInput = Record<string, unknown>;
 
+export const AGENT_TOOL_GROUP_IDS = [
+  'read-settings',
+  'switch-runtime',
+  'workspace-ops',
+  'confirm-actions',
+] as const;
+
+export type AgentToolGroupId = (typeof AGENT_TOOL_GROUP_IDS)[number];
+
+export const AGENT_POLICY_RISKS = ['low', 'confirm', 'forbid'] as const;
+
+export type AgentPolicyRisk = (typeof AGENT_POLICY_RISKS)[number];
+
+export interface CairnAgentPolicy {
+  readonly group: AgentToolGroupId;
+  readonly risk: AgentPolicyRisk;
+  readonly readOnly?: boolean;
+}
+
+export const DEFAULT_AGENT_TOOL_GROUPS: Readonly<Record<AgentToolGroupId, boolean>> = {
+  'read-settings': true,
+  'switch-runtime': true,
+  'workspace-ops': true,
+  'confirm-actions': true,
+};
+
+export interface AgentToolPolicySummary {
+  groupCounts: Record<AgentToolGroupId, number>;
+  riskCounts: Record<AgentPolicyRisk, number>;
+  blockedOps: string[];
+}
+
+export interface AgentToolSettingsEnvelope {
+  groups: Record<AgentToolGroupId, boolean>;
+  policySummary: AgentToolPolicySummary;
+}
+
 export interface CairnApiOpDef {
   readonly id: string;
   readonly domain: string;
@@ -30,6 +67,7 @@ export interface CairnApiOpDef {
   readonly routeTemplate: string;
   readonly summary: string;
   readonly uiOnly?: true;
+  readonly agentPolicy: CairnAgentPolicy;
   readonly params: Readonly<Record<string, CairnParamSpec>>;
   buildPath(input: CairnOpInput): string;
   buildBody?(input: CairnOpInput, ctx?: CairnRequestContext): unknown;

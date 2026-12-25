@@ -31,6 +31,7 @@ describe('single-source client-api and auto-derived CLI', () => {
         method: 'POST',
         routeTemplate: '/api/teams/:id/demo/:itemId',
         summary: 'Echo demo payload.',
+        agentPolicy: { group: 'workspace-ops', risk: 'low' },
         params: {
           teamId: {
             in: 'path',

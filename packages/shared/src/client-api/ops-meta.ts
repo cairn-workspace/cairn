@@ -9,6 +9,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     routeTemplate: '/api/teams/:id/code-requests',
     summary: 'Answer a pending code request card.',
     uiOnly: true,
+    agentPolicy: { group: 'confirm-actions', risk: 'forbid' },
     params: {
       teamId: {
         in: 'path',
@@ -35,6 +36,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/threads/:id/design',
     summary: 'Fetch design pages attached to a coordinator thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       threadId: {
         in: 'path',
@@ -53,6 +55,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/drafts/:scope',
     summary: 'Fetch saved composer draft for a scope.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       teamId: {
         in: 'path',
@@ -74,6 +77,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'PUT',
     routeTemplate: '/api/teams/:id/drafts/:scope',
     summary: 'Save composer draft content for a scope.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       teamId: {
         in: 'path',
@@ -97,6 +101,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/usage/daily',
     summary: 'Fetch daily token/model usage for a team.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
     params: {
       teamId: {
         in: 'path',
@@ -125,6 +130,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/usage/conversations',
     summary: 'Fetch per-conversation usage totals for a team.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
     params: {
       teamId: {
         in: 'path',
@@ -145,6 +151,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     routeTemplate: '/api/uploads/grant',
     summary: 'Request a multipart attachment upload grant.',
     uiOnly: true,
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       body: { in: 'body', type: 'json', required: true, description: 'Upload grant metadata' },
     },
@@ -159,6 +166,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     routeTemplate: '/api/fs/pick',
     summary: 'Open the native folder picker on the host.',
     uiOnly: true,
+    agentPolicy: { group: 'switch-runtime', risk: 'low' },
     params: {},
     buildPath: () => '/api/fs/pick',
     buildBody: () => ({}),
@@ -170,6 +178,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/projects',
     summary: 'List projects belonging to a team.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       teamId: {
         in: 'path',
@@ -198,6 +207,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/projects',
     summary: 'Create a project inside a team.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       teamId: {
         in: 'path',
@@ -219,6 +229,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'PATCH',
     routeTemplate: '/api/projects/:id',
     summary: 'Update fields on a project.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       projectId: {
         in: 'path',
@@ -239,6 +250,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/projects/:id/archive',
     summary: 'Archive a project.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       projectId: {
         in: 'path',
@@ -257,6 +269,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/projects/:id/unarchive',
     summary: 'Unarchive a project.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       projectId: {
         in: 'path',
@@ -275,6 +288,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/projects/:id/branches',
     summary: 'List git branches for a project.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       projectId: {
         in: 'path',
@@ -293,6 +307,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/oar/sessions',
     summary: 'List OAR worker/helper sessions.',
+    agentPolicy: { group: 'switch-runtime', risk: 'low', readOnly: true },
     params: {
       kind: { in: 'query', type: 'string', description: 'Optional session kind filter' },
       limit: { in: 'query', type: 'number', description: 'Maximum sessions to return' },
@@ -310,6 +325,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/oar/sessions/:id',
     summary: 'Fetch details for a single OAR session.',
+    agentPolicy: { group: 'switch-runtime', risk: 'low', readOnly: true },
     params: {
       sessionId: {
         in: 'path',
@@ -328,6 +344,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/oar/sessions/:id/stop',
     summary: 'Stop an active OAR session.',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
       sessionId: {
         in: 'path',
@@ -346,6 +363,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/artifacts',
     summary: 'List artifacts across the instance.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {},
     buildPath: () => '/api/artifacts',
   },
@@ -356,6 +374,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/instance',
     summary: 'Fetch instance metadata and default team ID.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
     params: {},
     buildPath: () => '/api/instance',
   },
@@ -366,6 +385,7 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/bootstrap',
     summary: 'Fetch the full client bootstrap snapshot.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
     params: {},
     buildPath: () => '/api/bootstrap',
   },
