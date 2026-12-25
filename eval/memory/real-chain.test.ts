@@ -11,6 +11,7 @@ import {
 import {
   extractCoordinatorReplyText,
   extractMemorySearchIdsFromMessages,
+  extractMemorySearchIdsFromStreamRecords,
 } from './real-coordinator.js';
 import { executeMemoryCase, runRetrievalOnlyCase } from './runner.js';
 
@@ -294,5 +295,34 @@ describe('eval/memory real production chain wiring', () => {
     expect(extractCoordinatorReplyText(messages)).toBe(
       'The current default model is claude-sonnet-5-5.',
     );
+
+    const streamExtracted = extractMemorySearchIdsFromStreamRecords(
+      [
+        {
+          kind: 'tool',
+          payload: {
+            callId: 'tc-1',
+            name: 'mcp__cairn__memory_search',
+            stage: 'started',
+            input: { action: 'search', query: 'default model' },
+          },
+        },
+        {
+          kind: 'tool',
+          payload: {
+            callId: 'tc-1',
+            stage: 'ended',
+            result: 'ok',
+            output: JSON.stringify({
+              action: 'search',
+              results: [{ path: 'memory/e2.md' }, { path: 'memory/e1.md' }],
+            }),
+          },
+        },
+      ],
+      map,
+    );
+    expect(streamExtracted.retrievedIds).toEqual(['e2', 'e1']);
+    expect(streamExtracted.toolCalls).toHaveLength(1);
   });
 });
