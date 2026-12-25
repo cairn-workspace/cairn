@@ -38,16 +38,18 @@ test('shadow, glass, popup windows, press effects and copy buttons come from the
 });
 
 test('the composer keeps its glass and nothing opaque sits behind it', () => {
-  const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
+  const read = (name) => readFileSync(join(APP, `src/components/${name}.tsx`), 'utf8');
+  const view = read('ConversationView');
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(tokens, /const GLASS: ViewStyle = \{ glassEffect: "regular interactive"/);
-  const dock = pane.slice(
-    pane.indexOf('composerHeight.set('),
-    pane.indexOf('testID="composer-bar"'),
-  );
-  assert.ok(dock.length > 0);
-  assert.match(dock, /preset="composer"/);
-  assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
+  const dock = view.slice(view.indexOf('follow.onDock('));
+  assert.match(dock, /<Composer /);
+  assert.doesNotMatch(dock, /bg-background/);
+  const composer = read('Composer');
+  assert.equal([...composer.matchAll(/preset="composer"/g)].length, 1);
+  assert.match(composer, /<ComposerBar\s+testID=\{id\("bar"\)\}/);
+  assert.match(composer, /<ComposerBar\s+testID=\{`\$\{desk\.prefix\}selection-comment`\}/);
+  assert.doesNotMatch(composer, /<Input\b|h-\[46px\]/);
 });
 
 test('every floating surface shares the composer glass, with no fill under it', () => {
@@ -79,7 +81,7 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
     own.map((path) => relative(APP, path)),
     [],
   );
-  for (const page of ['ConversationPane', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
+  for (const page of ['ConversationView', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
     assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
   }
 });
@@ -121,13 +123,12 @@ test('buttons have one skin', () => {
 });
 
 const HOVER_FILLS = new Set([
-  'foreground/[0.055]',
-  'foreground/[0.085]',
-  'foreground/[0.12]',
+  'fill',
+  'fill-strong',
+  'fill-press',
   'foreground/80',
   'primary/90',
   'white/[0.2]',
-  'resize/40',
 ]);
 
 test('rows and plain buttons light up with one hover fill', () => {
@@ -141,6 +142,28 @@ test('rows and plain buttons light up with one hover fill', () => {
       .map(([, fill]) => `${relative(APP, path)} ${fill}`),
   );
   assert.deepEqual(other, []);
+});
+
+const BY_HAND = [
+  ['text size', /(?<![\w-])text-\[[\d.]+px\]/],
+  ['corner', /(?<![\w-])rounded(?:-[a-z]+)?-\[(?:[4-9]|\d{2,})(?:\.\d+)?px\]/],
+  ['grey fill or line', /(?<![\w-])(?:bg|border)-foreground\/\[/],
+  ['confirmation', /\{ id: "cancel", label: "取消", role: "cancel" \}/],
+];
+
+function byHand(source) {
+  return BY_HAND.filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
+}
+
+test('text sizes, corners, grey fills and confirmations have one named source', () => {
+  const found = sources(APP)
+    .map((path) => [relative(APP, path), byHand(readFileSync(path, 'utf8'))])
+    .filter(([path, names]) => path !== 'src/ui/confirm.ts' && names.length > 0);
+  assert.deepEqual(found, []);
+  assert.deepEqual(byHand('class="text-[12.5px]"'), ['text size']);
+  assert.deepEqual(byHand('class="rounded-tl-[6px]"'), ['corner']);
+  assert.deepEqual(byHand('class="hover:bg-foreground/[0.055]"'), ['grey fill or line']);
+  assert.deepEqual(byHand('class="text-body rounded-row bg-fill border-line rounded-[2px]"'), []);
 });
 
 test('dialogs, switches and spinners come from the shared native controls', () => {
@@ -388,6 +411,29 @@ test('apps/nsh/src/api/types.ts imports shared record contracts instead of hand-
       `expected hand-mirrored declaration ${re} to be replaced by @cairn/shared import`,
     );
   }
+});
+
+test('ordered list markers use monospace tabular figures', () => {
+  const editor = readFileSync(join(APP, 'src/ui/composer-editor.tsx'), 'utf8');
+  assert.match(editor, /orderedMarker:\s*"[^"]*\bfont-mono\b[^"]*\btabular-nums\b/);
+});
+
+test('question receipt and work trace turn title keep the 3-tier contrast hierarchy', () => {
+  const question = readFileSync(join(APP, 'src/components/QuestionPanel.tsx'), 'utf8');
+  const trace = readFileSync(join(APP, 'src/components/WorkTrace.tsx'), 'utf8');
+  assert.match(
+    question,
+    /testID="question-receipt-icon"[^>]*\bopacity-70\b[\s\S]*?<Icon name="help" size=\{16\} tone="fg"/,
+  );
+  assert.match(question, /text-read leading-\[23px\] text-foreground\/70/);
+  assert.match(question, /function Outcome[\s\S]*?text-muted-foreground\/75/);
+  assert.match(trace, /const TURN_LABEL = "[^"]*\btext-muted-foreground\/75\b/);
+  assert.match(trace, /const ROW_LABEL = "[^"]*\btext-muted-foreground\/75\b/);
+  assert.match(trace, /<Text class=\{TURN_LABEL\}>\{title\(\)\}<\/Text>/);
+  assert.match(
+    trace,
+    /testID="work-step-failure-icon"[\s\S]*?<Icon name="x-circle" size=\{16\} tone="error"/,
+  );
 });
 
 test('floating windows clip their root to a declared continuous corner radius', () => {

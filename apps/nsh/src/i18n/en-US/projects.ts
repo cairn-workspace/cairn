@@ -32,7 +32,7 @@ export const enUSProjects: Record<keyof typeof zhCNProjects, string> = {
   "git.projectsTitle": "Project repositories",
   "git.projectsLoading": "Loading project repositories…",
   "git.emptyProjectsTitle": "No projects yet",
-  "git.emptyProjectsDetail": "Create a project linked to a local folder or GitHub repository to manage its Git settings here.",
+  "git.emptyProjectsDetail": "Link a folder or a GitHub repository to open its Git settings here.",
 
   "memories.deleteTitle": "Delete \"{name}\"?",
   "memories.deleteDesc": "Future tasks will no longer see it. This cannot be undone.",
@@ -76,4 +76,5 @@ export const enUSProjects: Record<keyof typeof zhCNProjects, string> = {
   "sidebarProjects.renameGroupLabel": "Rename group",
   "sidebarProjects.newProject": "New project",
   "sidebarProjects.empty": "No projects yet",
+  "git.moreRepos": " and more ({count} repositories)",
 };

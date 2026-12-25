@@ -178,8 +178,6 @@ test("2 real online machines show inline selector without ghost server and switc
   const multiText = app.texts().join(" ");
   expect(multiText).toContain("登录到设备");
   expect(multiText).toContain("目标设备：MacBook Air");
-  expect(multiText).not.toContain("登录到执行机");
-  expect(multiText).not.toContain("目标执行机");
   expect(multiText).not.toContain("Cairn 服务器");
   expect(multiText).toContain("ian@cairn.dev");
 

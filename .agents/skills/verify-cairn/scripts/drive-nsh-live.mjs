@@ -99,9 +99,11 @@ export function buildLiveHarnessSource({
 }) {
   const expectedUrl = apiUrl.replace(/\/+$/, '');
   const hostValue = JSON.stringify({
+    id: expectedUrl,
     url: expectedUrl,
     token: SCRATCH_HOST_TOKEN,
     name: 'verify-cairn',
+    source: 'paired',
   });
   const screenSpecs = screens.map((id) => LIVE_SCREENS[id]);
   const standIns = captureScreenshots ? '' : '    modules: { os: { homedir: () => "/nobody" } },\n';

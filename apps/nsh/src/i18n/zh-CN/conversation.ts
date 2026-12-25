@@ -147,4 +147,8 @@ export const zhCNConversation = {
   "attachments.next": "下一个",
   "attachments.openDefault": "用默认应用打开",
   "attachments.close": "关闭",
+  "composerSuggest.cmd.find.blocked": "只能用在主对话里",
+  "conversation.messageGone": "没有找到这条消息，它可能已被撤回",
+  "conversation.loadingEarlier": "正在读取更早的消息…",
+  "conversation.showEarlier": "查看更早的消息",
 } as const;

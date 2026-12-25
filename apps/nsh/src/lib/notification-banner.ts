@@ -6,6 +6,7 @@ export interface NotificationRecordLike {
   agent?: { name?: string } | null;
   snippet?: string | null;
   notice?: unknown;
+  readAt?: number | null;
 }
 
 export interface NotificationBanner {

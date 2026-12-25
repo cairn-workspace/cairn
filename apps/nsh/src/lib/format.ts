@@ -11,12 +11,12 @@ import {
   type QuotaUsageRecap,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import { questionCardOf } from "./pending-question";
+import { threadReportOf } from "./thread-reports";
 import { secretCardOf } from "./secret-card";
-import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
-import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
+import type { CairnMachine, CairnMessage } from "../api/types";
 
 export function phaseTone(phase?: string | null): "running" | "waiting" | "error" | "done" {
   const p = (phase ?? "").toLowerCase();
@@ -52,7 +52,6 @@ export function phaseLabel(phase?: string | null): string {
   if (p === "queued") return "排队中";
   if (p === "confirm") return "待确认";
   if (p === "needs_input") return "待回答";
-  if (p === "waiting_merge") return "待合并";
   if (p === "closed") return "已归档";
   if (p.includes("run") || p.includes("work") || p.includes("build")) return "运行中";
   if (p.includes("plan")) return "规划中";
@@ -203,8 +202,8 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
 }
 
 export function isPureSystemNoise(msg: CairnMessage): boolean {
-  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id) || reportedTaskOf(msg.content, msg.id)) return false;
-  if (extractRunnerOfflineNotice(msg.content)) return false;
+  if (turnFailureOf(msg.content) || questionCardOf(msg.content) || secretCardOf(msg.content) || takeoverCardOf(msg.content, msg.id)) return false;
+  if (extractRunnerOfflineNotice(msg.content) || threadReportOf(msg)) return false;
   if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
@@ -467,7 +466,7 @@ export function machineActivity(machine: CairnMachine) {
 }
 
 export function deviceName(m?: CairnMachine) {
-  if (!m) return "执行机";
+  if (!m) return "电脑";
   return machineDisplayName({ name: m.name || m.hostname || m.id, capabilities: m.capabilities });
 }
 
@@ -510,4 +509,12 @@ export const effortName = (level: string | null) => effortNames[level ?? "auto"]
 
 export function providerName(key: string, label?: string) {
   return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
+}
+
+export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";
+
+export function epochMs(at: string | number | null | undefined): number | null {
+  if (at == null) return null;
+  const ms = typeof at === "number" ? at : Date.parse(at);
+  return Number.isNaN(ms) ? null : ms;
 }

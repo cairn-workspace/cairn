@@ -177,3 +177,35 @@ test("moving to another conversation ends dictation and keeps the words where th
   expect(refused).toBe(true);
   expect(draftText(app)).not.toContain("迟到的话");
 });
+
+const played = (app: App) => app.audio().flatMap((call) => (call.command === "play" ? [call.src.split("/").at(-1)] : []));
+
+test("stop stands exactly where the microphone was and send does not move", async () => {
+  const { app } = await openApp();
+  await app.type("id:composer-input", "请看");
+  const microphone = app.layout("id:composer-mic-btn")!;
+  const send = app.layout("id:composer-send-btn")!;
+  const plus = app.layout("id:composer-plus-btn")!;
+  await app.press("id:composer-mic-btn");
+  await listening(app);
+  expect(app.layout("id:voice-done")).toMatchObject({ x: microphone.x, width: microphone.width, height: microphone.height });
+  expect(app.layout("id:voice-send")).toMatchObject({ x: send.x, width: send.width, height: send.height });
+  expect(app.layout("id:voice-cancel")).toMatchObject({ x: plus.x, width: plus.width });
+});
+
+test("dictation starts and ends with a sound", async () => {
+  const { app } = await openApp();
+  await app.press("id:composer-mic-btn");
+  await listening(app);
+  await app.waitUntil(() => played(app).length === 1);
+  await app.press("id:voice-done");
+  await done(app);
+  expect(played(app)).toEqual(["dictation-start.wav", "dictation-end.wav"]);
+});
+
+test("refused dictation makes no sound", async () => {
+  const { app } = await openApp({}, false);
+  await app.press("id:composer-mic-btn");
+  await app.waitUntil(() => app.shows("没有可用的麦克风，请接上或换一个后再试"));
+  expect(played(app)).toEqual([]);
+});

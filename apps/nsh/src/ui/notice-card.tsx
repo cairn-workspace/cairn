@@ -4,10 +4,10 @@ import { MacButton } from "./primitives";
 
 export const CARD_ROW = {
   shape: { borderRadius: 13, borderCurve: "continuous" },
-  fill: "bg-foreground/[0.055]",
-  rim: "border-[0.5px] border-foreground/[0.06]",
-  title: "text-[13px] font-medium leading-[19px] text-foreground",
-  detail: "text-[13px] leading-[19px] text-muted-foreground",
+  fill: "bg-fill",
+  rim: "border-[0.5px] border-line",
+  title: "text-body font-medium leading-[19px] text-foreground",
+  detail: "text-body leading-[19px] text-muted-foreground",
 } as const;
 
 export function NoticeCard(props: {

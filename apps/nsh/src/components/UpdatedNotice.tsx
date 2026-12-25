@@ -71,12 +71,12 @@ export function ReleaseNotesBody(props: {
   return (
     <View class="gap-4">
       <View class="gap-1.5">
-        <Text class="text-[18px] font-semibold leading-[24px] text-foreground">{props.title}</Text>
+        <Text class="text-title font-semibold leading-[24px] text-foreground">{props.title}</Text>
         <View class="flex-row items-center gap-2">
-          <View class="rounded-full bg-foreground/[0.06] px-2 py-0.5">
-            <Text class="font-mono text-[11.5px] font-medium text-muted-foreground">{props.version}</Text>
+          <View class="rounded-full bg-fill px-2 py-0.5">
+            <Text class="font-mono text-note font-medium text-muted-foreground">{props.version}</Text>
           </View>
-          <Text class="text-[12px] text-muted-foreground">{subtitle()}</Text>
+          <Text class="text-note text-muted-foreground">{subtitle()}</Text>
         </View>
       </View>
 
@@ -84,7 +84,7 @@ export function ReleaseNotesBody(props: {
         when={sections().length > 0}
         else={
           <View class="py-4">
-            <Text class="text-[13px] leading-[20px] text-muted-foreground">
+            <Text class="text-body leading-[20px] text-muted-foreground">
               {props.emptyText ?? "本次更新未附带详细说明，点击左下角 GitHub 图标查看完整提交记录。"}
             </Text>
           </View>
@@ -96,17 +96,17 @@ export function ReleaseNotesBody(props: {
               <View class="gap-2">
                 <View class="flex-row items-center gap-1.5">
                   <Icon name={SECTION_ICON[section().kind]} size={16} tone="muted" />
-                  <Text class="text-[14px] font-semibold text-foreground">{section().label}</Text>
+                  <Text class="text-read font-semibold text-foreground">{section().label}</Text>
                 </View>
                 <View class="gap-2 pl-0.5">
                   <Each of={section().items} key={(item, idx) => `${idx}:${item.text}`}>
                     {(item) => (
                       <View class="flex-row items-start gap-2">
-                        <Text class="mt-[1px] text-[13px] leading-[20px] text-foreground/70">•</Text>
+                        <Text class="mt-[1px] text-body leading-[20px] text-foreground/70">•</Text>
                         <TextView
                           selectable
                           markdown={formatReleaseNoteItemMarkdown(item())}
-                          class="min-w-0 flex-1 text-[13px] leading-[20px] text-foreground"
+                          class="min-w-0 flex-1 text-body leading-[20px] text-foreground"
                         />
                       </View>
                     )}
@@ -137,15 +137,15 @@ function UpdatedNoticePill(props: { version: string; onOpen: () => void; onClose
     <View class="px-2 pt-3" style={motion.style}>
       <FloatingSurface preset="pill" testID="updated-notice" class="h-7 flex-row items-center gap-1 pl-1.5 pr-1">
         <CheckSeal size={14} color={token("update-seal")} />
-        <Text class="min-w-0 flex-1 pl-0.5 text-[12px] font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
+        <Text class="min-w-0 flex-1 pl-0.5 text-note font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
           {`已更新到 ${props.version}`}
         </Text>
-        <MacButton testID="updated-notice-open" label="更新内容" class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={props.onOpen} />
+        <MacButton testID="updated-notice-open" label="更新内容" class="h-[22px] rounded-full px-2.5 text-note" onPress={props.onOpen} />
         <Button
           testID="updated-notice-close"
           accessibilityLabel="关闭"
           onPress={props.onClose}
-          class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-foreground/[0.055] hover:opacity-70"
+          class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-fill hover:opacity-70"
         >
           <Icon name="close" size={12} tone="fg" />
         </Button>
@@ -286,7 +286,7 @@ export function ChangelogWindow() {
       <TooltipZoom.Provider value={() => 1}>
         <View testID="changelog-window" class="flex-1 bg-background">
           <TopBar class="flex-row items-center justify-center px-20">
-            <Text class="text-[13px] font-semibold text-foreground">更新日志</Text>
+            <Text class="text-body font-semibold text-foreground">更新日志</Text>
           </TopBar>
 
           <View class="border-b-[0.5px] border-hairline px-5 pb-3 pt-1">
@@ -299,11 +299,11 @@ export function ChangelogWindow() {
             />
           </View>
 
-          <AppScroll testID="changelog-window-scroll" fadeEdges class="min-h-0 flex-1" contentClass="px-6 pt-5 pb-10 gap-6">
+          <AppScroll testID="changelog-window-scroll" class="min-h-0 flex-1" contentClass="px-6 pt-5 pb-10 gap-6">
             <If when={loading() && activeEntries().length === 0}>
               <View testID="changelog-window-loading" class="items-center justify-center gap-2 py-16">
                 <Spinner size={18} />
-                <Text class="text-[13px] text-muted-foreground">正在加载更新日志…</Text>
+                <Text class="text-body text-muted-foreground">正在加载更新日志…</Text>
               </View>
             </If>
 
@@ -336,8 +336,8 @@ export function ChangelogWindow() {
                 when={selectedChannel() === "stable"}
                 else={
                   <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
-                    <Text class="text-[14px] font-medium text-foreground">暂无可显示的更新记录</Text>
-                    <Text class="text-center text-[13px] leading-[20px] text-muted-foreground">
+                    <Text class="text-read font-medium text-foreground">暂无可显示的更新记录</Text>
+                    <Text class="text-center text-body leading-[20px] text-muted-foreground">
                       无法获取该渠道的发布说明，请检查网络或点击下方按钮在 GitHub 查看。
                     </Text>
                     <MacButton testID="changelog-window-retry" label="重新加载" onPress={() => void loadReleases(true)} />
@@ -345,11 +345,11 @@ export function ChangelogWindow() {
                 }
               >
                 <View testID="changelog-window-stable-empty" class="items-center justify-center gap-3 py-16">
-                  <View class="h-10 w-10 items-center justify-center rounded-full bg-foreground/[0.06]">
+                  <View class="h-10 w-10 items-center justify-center rounded-full bg-fill">
                     <Icon name="layers" size={18} tone="muted" />
                   </View>
-                  <Text class="text-[15px] font-semibold text-foreground">正式版尚未发布</Text>
-                  <Text class="max-w-[340px] text-center text-[13px] leading-[20px] text-muted-foreground">
+                  <Text class="text-read font-semibold text-foreground">正式版尚未发布</Text>
+                  <Text class="max-w-[340px] text-center text-body leading-[20px] text-muted-foreground">
                     正式版尚未发布，当前更新请查看预览版或金丝雀版。
                   </Text>
                   <View class="flex-row items-center gap-2 pt-1">
@@ -378,10 +378,10 @@ export function ChangelogWindow() {
             />
             <View class="flex-row items-center gap-3">
               <If when={usedFallback()}>
-                <Text class="text-[12px] text-muted-foreground">已回退到本地缓存</Text>
+                <Text class="text-note text-muted-foreground">已回退到本地缓存</Text>
               </If>
               <If when={currentVersion()}>
-                {(version) => <Text class="text-[12px] text-muted-foreground">{`当前版本 ${version()}`}</Text>}
+                {(version) => <Text class="text-note text-muted-foreground">{`当前版本 ${version()}`}</Text>}
               </If>
             </View>
           </View>

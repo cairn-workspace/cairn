@@ -58,10 +58,9 @@ function createMemoryTransport(initial: Record<string, ComposerDraftSnapshot> = 
   };
 }
 
-test("draftScopeForView maps coordinator, project, and worker views to server scopes", () => {
+test("draftScopeForView maps coordinator and project views to server scopes", () => {
   expect(draftScopeForView({ kind: "coordinator" })).toBe("chief");
   expect(draftScopeForView({ kind: "project", projectId: "p1" })).toBe("chief:p1");
-  expect(draftScopeForView({ kind: "worker", todoId: "t42", projectId: "p1" })).toBe("todo:t42");
 });
 
 test("isolates drafts per conversation when switching chats and flushes on switch", async () => {

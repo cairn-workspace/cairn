@@ -214,7 +214,7 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/dispatch_task/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/0 repo reads/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/执行机/);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/电脑/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/未能加载/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/Omit machine names on dispatch/i);
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('verify-mac-*');

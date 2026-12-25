@@ -1,5 +1,4 @@
 import { Text, View } from "nsh";
-import { AlertDialog } from "nsh/base";
 import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
@@ -13,6 +12,7 @@ import {
   SERVER_HOST_ID,
   serverAccountHost,
 } from "../store/app-store";
+import { confirmed } from "../ui/confirm";
 
 export const hostTitle = (host: CairnMachine) =>
   host.id === SERVER_HOST_ID ? t("addProvider.webLogin") : deviceName(host);
@@ -71,53 +71,43 @@ export async function addAccount(host: CairnMachine, vendor: string, window: Log
   const target = { hostId: host.id, hostName: hostTitle(host), vendor, window };
   if (slot?.detected) return beginAccountLogin({ ...target, mode: "import" });
   if (!held || !accountVendorSignsInOncePerRunner(vendor)) return beginAccountLogin(target);
-  const answer = await AlertDialog.show({
+  const sure = await confirmed({
     title: t("accountParts.replaceTitle", { provider: providerName(vendor) }),
-    description: t("accountParts.replaceDescription", {
-      host: hostTitle(host),
-      provider: providerName(vendor),
-      held: accountTitle(held),
-    }),
-    actions: [
-      { id: "cancel", label: t("accountParts.cancel"), role: "cancel" },
-      { id: "replace", label: t("accountParts.replace"), role: "destructive" },
-    ],
+    description: t("accountParts.replaceDescription", { host: hostTitle(host), provider: providerName(vendor), held: accountTitle(held) }),
+    action: t("accountParts.replace"),
   });
-  if (answer.action === "replace") return beginAccountLogin({ ...target, mode: "replace" });
+  if (sure) return beginAccountLogin({ ...target, mode: "replace" });
 }
 
 export async function removeAccount(host: CairnMachine, vendor: string, account: MachineAccountEntry) {
   const name = accountTitle(account);
-  const answer = await AlertDialog.show({
-    title: t("accountParts.removeTitle", { host: hostTitle(host), name }),
+  const sure = await confirmed({
+    title: t("accountParts.removeTitle", { host: hostTitle(host), name: name }),
     description: account.hostLogin
       ? t("accountParts.removeDescriptionHostLogin", { host: hostTitle(host), provider: providerName(vendor) })
       : t("accountParts.removeDescriptionLocal", { host: hostTitle(host) }),
-    actions: [
-      { id: "cancel", label: t("accountParts.cancel"), role: "cancel" },
-      { id: "remove", label: t("accountParts.remove"), role: "destructive" },
-    ],
+    action: t("accountParts.remove"),
   });
-  if (answer.action === "remove") await dropMachineAccount(host.id, vendor, account.id, name);
+  if (sure) await dropMachineAccount(host.id, vendor, account.id, name);
 }
 
 export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
   const width = () => props.barWidth ?? 64;
   return (
     <View class="h-[18px] flex-row items-center gap-2">
-      <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 flex-1 text-mini text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.line.label}
       </Text>
-      <View class="h-1.5 overflow-hidden rounded-full bg-foreground/[0.09]" style={{ width: width() }}>
+      <View class="h-1.5 overflow-hidden rounded-full bg-fill-strong" style={{ width: width() }}>
         <View
           style={{ width: (width() * props.line.left) / 100 }}
           class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
         />
       </View>
-      <Text class="w-14 text-right text-[11px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="w-14 text-right text-mini text-foreground" style={{ numberOfLines: 1 }}>
         {t("accountParts.quotaLeft", { left: props.line.left })}
       </Text>
-      <Text class="w-9 text-right text-[11px] text-muted-foreground">{props.line.reset}</Text>
+      <Text class="w-9 text-right text-mini text-muted-foreground">{props.line.reset}</Text>
     </View>
   );
 }

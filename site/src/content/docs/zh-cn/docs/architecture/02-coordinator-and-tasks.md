@@ -12,7 +12,7 @@ sequenceDiagram
   participant O as 主人
   participant C as Coordinator
   participant D as 调度器
-  participant R as 执行机
+  participant R as Runner
   participant H as 助手 (depth 1)
 
   O->>C: 提出需求或修复
@@ -76,7 +76,7 @@ stateDiagram-v2
 ## 故障与恢复保障
 
 - **旧会话淘汰**：重开与续跑前校验 `isSupersededWorkerSession`，防止过期 Worker 覆盖最新状态。
-- **执行机掉线**：活跃会话原地挂起为 `parked_offline`，机器重连后由 `reconcileOarWorkerPresence` 恢复且不递增 `runEpoch`。
+- **Runner 掉线**：活跃会话原地挂起为 `parked_offline`，机器重连后由 `reconcileOarWorkerPresence` 恢复且不递增 `runEpoch`。
 - **搁浅任务自愈**：`repairStrandedWorkerTodos` 周期性修复丢失的状态同步事件。
 - **删除/归档彻底清理**：经由 `apps/server/src/services/tasks/build-stop.ts` 同步停止运行中会话、追问、限额等待与合并队列项。
 

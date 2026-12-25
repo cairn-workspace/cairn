@@ -1,5 +1,4 @@
-import { gitReceiptOfStreamPayload } from "../../../../packages/shared/src/records/stream";
-import type { OarStreamRecord } from "../api/types";
+import { cairnTool } from "./tool-words";
 
 export type WorkStepIcon =
   | "terminal"
@@ -9,7 +8,8 @@ export type WorkStepIcon =
   | "plug"
   | "message"
   | "globe"
-  | "sparkles";
+  | "sparkles"
+  | "lightbulb";
 
 export function describeTool(name: string): [string, WorkStepIcon] {
   switch (name.toLowerCase()) {
@@ -63,38 +63,16 @@ export function describeTool(name: string): [string, WorkStepIcon] {
       return ["Request a Key", "message"];
     case "request_approval":
       return ["Request Approval", "message"];
-    case "inspect_task":
-      return ["Inspect Task", "git-branch"];
-    case "list_tasks":
-    case "list_todos":
-      return ["List Tasks", "git-branch"];
     case "toolsearch":
     case "tool_search":
     case "mcp_search_tools":
+    case "查找合适的工具":
       return ["Find Tools", "search"];
-    case "archive_tasks":
-      return ["Archive Tasks", "git-branch"];
-    case "memory_search":
-      return ["Search Memory", "search"];
-    case "attach_file":
-      return ["Attach File", "file"];
-    case "dispatch_task":
-      return ["Dispatch Worker", "git-branch"];
     case "call_helper":
       return ["Call Helper", "git-branch"];
     case "wait_helpers":
       return ["Wait for Helpers", "git-branch"];
     default:
-      return [name || "Tool", name.startsWith("git") ? "git-branch" : "plug"];
+      return [name || "Tool", cairnTool(name)?.icon ?? (name.startsWith("git") ? "git-branch" : "plug")];
   }
-}
-
-export function taskCheckoutBranch(records: OarStreamRecord[]): string | null {
-  for (const rec of records) {
-    if (rec.kind !== "tool") continue;
-    const receipt = gitReceiptOfStreamPayload(rec.payload);
-    const branch = receipt?.branch?.trim();
-    if (branch) return branch;
-  }
-  return null;
 }

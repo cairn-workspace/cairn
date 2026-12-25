@@ -24,7 +24,7 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { quotaPeriod } from "../lib/accounts";
-import { bootstrapData, openSettings } from "../store/app-store";
+import { bootstrapData, catalogLabel, openSettings } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { EventDivider } from "../ui/event-divider";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -73,7 +73,7 @@ function ProportionalBar(props: { percent: number; fillClass: string }) {
   const filled = () => Math.max(2, Math.min(100, Math.round(props.percent)));
   const rest = () => Math.max(0, 100 - filled());
   return (
-    <View class="h-[5px] w-full flex-row overflow-hidden rounded-full bg-foreground/[0.07]">
+    <View class="h-[5px] w-full flex-row overflow-hidden rounded-full bg-fill-strong">
       <View
         class={`h-[5px] rounded-full ${props.fillClass}`}
         style={{ flexGrow: filled(), flexBasis: 0 }}
@@ -94,34 +94,34 @@ function ConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
         const task = taskOf(props.item);
         if (task) openTask(task);
       }}
-      class={`w-full rounded-[8px] px-2 py-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+      class={`w-full rounded-small px-2 py-1.5 ${FILL.press}`}
     >
       <View class="w-full gap-1.5">
         <View class="flex-row items-center justify-between gap-2.5">
           <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
             <Text
-              class="shrink text-[13px] font-medium text-foreground"
+              class="shrink text-body font-medium text-foreground"
               style={{ numberOfLines: 1 }}
             >
               {props.item.title}
             </Text>
             <If when={props.item.model}>
               {(model) => (
-                <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {model()}
+                <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {catalogLabel("", model())}
                 </Text>
               )}
             </If>
           </View>
           <View class="shrink-0 flex-row items-center gap-1.5">
             <Text
-              class="text-[12.5px] text-muted-foreground"
+              class="text-note text-muted-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {formatCompactTokens(props.item.totalTokens)}
             </Text>
             <Text
-              class="w-[34px] text-right text-[12.5px] font-semibold text-foreground"
+              class="w-[34px] text-right text-note font-semibold text-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {props.item.sharePercent}%
@@ -142,28 +142,28 @@ function PlainConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
       <View class="flex-row items-center justify-between gap-2.5">
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <Text
-            class="shrink text-[13px] font-medium text-foreground"
+            class="shrink text-body font-medium text-foreground"
             style={{ numberOfLines: 1 }}
           >
             {props.item.title}
           </Text>
           <If when={props.item.model}>
             {(model) => (
-              <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {model()}
+              <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {catalogLabel("", model())}
               </Text>
             )}
           </If>
         </View>
         <View class="shrink-0 flex-row items-center gap-1.5">
           <Text
-            class="text-[12.5px] text-muted-foreground"
+            class="text-note text-muted-foreground"
             style={{ fontVariant: ["tabular-nums"] }}
           >
             {formatCompactTokens(props.item.totalTokens)}
           </Text>
           <Text
-            class="w-[34px] text-right text-[12.5px] font-semibold text-foreground"
+            class="w-[34px] text-right text-note font-semibold text-foreground"
             style={{ fontVariant: ["tabular-nums"] }}
           >
             {props.item.sharePercent}%
@@ -191,18 +191,18 @@ function ExhaustedAccountStrip(props: {
           return (
             <View
               style={{ borderCurve: "continuous" }}
-              class="min-w-[190px] flex-1 gap-1.5 rounded-[9px] border-[0.5px] border-foreground/[0.065] bg-background px-3 py-2"
+              class="min-w-[190px] flex-1 gap-1.5 rounded-row border-[0.5px] border-line bg-background px-3 py-2"
             >
               <View class="flex-row items-center justify-between gap-2">
                 <Text
-                  class="shrink text-[12px] font-medium text-foreground"
+                  class="shrink text-note font-medium text-foreground"
                   style={{ numberOfLines: 1 }}
                 >
                   {acct().label}
                 </Text>
                 <If when={resetLabel().length > 0}>
                   <Text
-                    class={`text-[11px] font-medium ${isEarliest() ? "text-status-waiting" : "text-muted-foreground"}`}
+                    class={`text-mini font-medium ${isEarliest() ? "text-status-waiting" : "text-muted-foreground"}`}
                     style={{ fontVariant: ["tabular-nums"] }}
                   >
                     {resetLabel()}
@@ -211,13 +211,13 @@ function ExhaustedAccountStrip(props: {
                 </If>
               </View>
               <View class="flex-row items-center gap-2">
-                <Text class="text-[11px] text-muted-foreground">
+                <Text class="text-mini text-muted-foreground">
                   {periodOf(acct())}
                 </Text>
-                <View class="h-[5px] flex-1 overflow-hidden rounded-full bg-foreground/[0.09]">
+                <View class="h-[5px] flex-1 overflow-hidden rounded-full bg-fill-strong">
                   <View class="h-[5px] rounded-full bg-status-waiting" style={{ width: `${left() ?? 0}%` }} />
                 </View>
-                <Text class="text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                <Text class="text-mini text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                   {left() === null ? "余量未知" : `剩 ${left()}%`}
                 </Text>
               </View>
@@ -273,21 +273,21 @@ function UsageRecapCard(props: {
     <View
       testID={`recap-card-${props.id}`}
       style={{ borderCurve: "continuous" }}
-      class={`w-full max-w-[620px] self-center gap-2.5 rounded-[13px] border-[0.5px] bg-card px-3.5 py-3 ${props.mode === "exhausted" ? "border-status-waiting/35" : "border-foreground/[0.08]"}`}
+      class={`w-full max-w-[620px] self-center gap-2.5 rounded-card border-[0.5px] bg-card px-3.5 py-3 ${props.mode === "exhausted" ? "border-status-waiting/35" : "border-line"}`}
     >
       <View class="gap-1.5">
         <View class="flex-row items-center justify-between gap-2">
           <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
             <BrandMark vendor={props.vendor} size={14} />
             <Text
-              class="shrink text-[13px] font-semibold text-foreground"
+              class="shrink text-body font-semibold text-foreground"
               style={{ numberOfLines: 1 }}
             >
               {headerTitle()}
             </Text>
             <If when={props.machineName}>
               {(host) => (
-                <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {host()}
                 </Text>
               )}
@@ -306,7 +306,7 @@ function UsageRecapCard(props: {
         <View class="flex-row flex-wrap items-center gap-x-2.5 gap-y-1">
           <If when={props.mode === "switched" && (primaryLeft() !== null || resetText().length > 0)}>
             <Text
-              class="text-[12px] font-medium text-status-waiting"
+              class="text-note font-medium text-status-waiting"
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {periodOf(primaryAccount())}{primaryLeft() !== null ? ` 剩 ${primaryLeft()}%` : ""}
@@ -314,19 +314,19 @@ function UsageRecapCard(props: {
             </Text>
           </If>
           <If when={props.mode === "switched" && primaryAccount()?.weeklyLeftPercent !== undefined}>
-            <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            <Text class="text-note text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
               7 天 剩 {primaryAccount()!.weeklyLeftPercent}%
             </Text>
           </If>
           <If when={props.mode === "exhausted" && props.earliestResetAt}>
             <Text
-              class="text-[12px] font-medium text-status-waiting"
+              class="text-note font-medium text-status-waiting"
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {props.accountLabel ? "" : "最早 "}{formatResetMoment(props.earliestResetAt)} 重置
             </Text>
           </If>
-          <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          <Text class="text-note text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {summaryText()}
           </Text>
         </View>
@@ -356,19 +356,19 @@ function UsageRecapCard(props: {
         </View>
       </If>
 
-      <View class="flex-row items-center justify-between gap-2 border-t-[0.5px] border-foreground/[0.07] pt-2">
+      <View class="flex-row items-center justify-between gap-2 border-t-[0.5px] border-line pt-2">
         <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
           <StatusDot tone={props.mode === "exhausted" ? "waiting" : "running"} size={6} />
-          <Text class="shrink text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="shrink text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {footerText()}
           </Text>
         </View>
         <Button
           testID={`recap-open-usage-${props.id}`}
           onPress={() => openSettings("usage")}
-          class={`shrink-0 flex-row items-center gap-0.5 rounded-[6px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+          class={`shrink-0 flex-row items-center gap-0.5 rounded-small px-1.5 py-0.5 ${FILL.press}`}
         >
-          <Text class="text-[12.5px] font-medium text-foreground">查看用量</Text>
+          <Text class="text-note font-medium text-foreground">查看用量</Text>
           <Icon name="chevron-right" size={12} tone="muted" />
         </Button>
       </View>
@@ -383,13 +383,13 @@ function RecapToggleButton(props: { testID: string; open: boolean; onPress: () =
       accessibilityState={{ expanded: props.open }}
       onPress={props.onPress}
       style={{ borderCurve: "continuous" }}
-      class={`h-6 flex-row items-center gap-1 rounded-[7px] pl-2 pr-1.5 ${HOVER_FADE} ${
+      class={`h-6 flex-row items-center gap-1 rounded-small pl-2 pr-1.5 ${HOVER_FADE} ${
         props.open
-          ? "bg-foreground/[0.085] hover:bg-foreground/[0.12] active:bg-foreground/[0.14]"
-          : "bg-foreground/[0.05] hover:bg-foreground/[0.085] active:bg-foreground/[0.12]"
+          ? "bg-fill-strong hover:bg-fill-press active:bg-fill-deep"
+          : "bg-fill hover:bg-fill-strong active:bg-fill-press"
       }`}
     >
-      <Text class="text-[12.5px] font-medium text-foreground">本轮用量</Text>
+      <Text class="text-note font-medium text-foreground">本轮用量</Text>
       <FoldChevron open={props.open} ms={150} size={12} />
     </Button>
   );
@@ -437,7 +437,7 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
             trigger={
               <EventDivider testID={`account-switched-${props.id}`}>
                 <BrandMark vendor={props.notice.vendor} size={14} />
-                <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
+                <Text testID={`recap-headline-${props.id}`} class="shrink text-body text-muted-foreground">
                   {headline()}
                 </Text>
                 <RecapToggleButton
@@ -464,7 +464,7 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
       <If when={!props.notice.recap}>
         <EventDivider testID={`account-switched-${props.id}`}>
           <BrandMark vendor={props.notice.vendor} size={14} />
-          <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
+          <Text testID={`recap-headline-${props.id}`} class="shrink text-body text-muted-foreground">
                   {headline()}
                 </Text>
         </EventDivider>
@@ -483,7 +483,7 @@ export function QuotaExhaustedDivider(props: { id: string; notice: QuotaExhauste
         trigger={
           <EventDivider testID={`quota-exhausted-${props.id}`}>
             <BrandMark vendor={props.notice.vendor} size={14} />
-            <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] font-medium text-status-waiting">
+            <Text testID={`recap-headline-${props.id}`} class="shrink text-body font-medium text-status-waiting">
               {headline()}
             </Text>
             <RecapToggleButton

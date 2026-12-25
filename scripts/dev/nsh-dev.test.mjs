@@ -1,63 +1,35 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import test from 'node:test';
-import {
-  assertIsolatedFromRelease,
-  NSH_DEV_APP_ID,
-  NSH_DEV_APP_NAME,
-  NSH_DEV_DEFAULT_PORT,
-  readDevPidState,
-  resolveNshDevConfig,
-  stopDevProcesses,
-  writeDevPidState,
-} from './nsh-dev.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { devConfig, serverEnv } from './nsh-dev.mjs';
 
-test('resolves isolated Cairn Dev config with dev.cairn.nsh.dev, ~/.cairn-dev, hot reload, and dedicated port', () => {
-  const cfg = resolveNshDevConfig({
-    homeDir: '/Users/example',
-    repoRoot: '/tmp/worktree',
-  });
-  assert.equal(cfg.appId, NSH_DEV_APP_ID);
-  assert.equal(cfg.appName, NSH_DEV_APP_NAME);
-  assert.equal(cfg.port, NSH_DEV_DEFAULT_PORT);
-  assert.equal(cfg.devHome, '/Users/example/.cairn-dev');
-  assert.equal(cfg.serverEnv.CAIRN_HOME, '/Users/example/.cairn-dev');
-  assert.equal(cfg.clientEnv.NSH_APP_ID, 'dev.cairn.nsh.dev');
-  assert.equal(cfg.clientEnv.NSH_HOT_RELOAD, '1');
-  assert.doesNotThrow(() => assertIsolatedFromRelease(cfg, '/Users/example'));
+const APPS = join(dirname(fileURLToPath(import.meta.url)), '../../apps');
+const released = JSON.parse(readFileSync(join(APPS, 'nsh/nsh.json'), 'utf8'));
+
+test('the development app cannot be taken for the released one', () => {
+  const dev = devConfig(released);
+  assert.notEqual(dev.id, released.id);
+  assert.notEqual(dev.name, released.name);
+  assert.equal(dev.updater, undefined);
+  assert.equal(dev.schemes, undefined);
+  assert.deepEqual(dev.capabilities, released.capabilities);
 });
 
-test('refuses any config that collides with released app id, ~/.cairn, or prod port 8785', () => {
-  const base = resolveNshDevConfig({ homeDir: '/Users/example', repoRoot: '/tmp/wt' });
-  assert.throws(() =>
-    assertIsolatedFromRelease({ ...base, appId: 'dev.cairn.nsh' }, '/Users/example'),
+test('every path of the development app exists beside it', () => {
+  const dev = devConfig(released);
+  const paths = [dev.entry, dev.rust, dev.theme, ...Object.values(dev.icon)];
+  for (const path of paths) assert.ok(existsSync(join(APPS, path)), path);
+  assert.deepEqual(
+    Object.values(dev.resolve.alias).map((path) => join(APPS, path)),
+    Object.values(released.resolve.alias).map((path) => join(APPS, 'nsh', path)),
   );
-  assert.throws(() =>
-    assertIsolatedFromRelease({ ...base, devHome: '/Users/example/.cairn' }, '/Users/example'),
-  );
-  assert.throws(() => assertIsolatedFromRelease({ ...base, port: 8785 }, '/Users/example'));
 });
 
-test('persists server and client PIDs and stops both cleanly without leaving stale state', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cairn-nsh-dev-'));
-  try {
-    const pidFile = join(dir, 'nsh-dev.pids.json');
-    writeDevPidState(pidFile, { serverPid: 41001, clientPid: 41002, port: 8791 });
-    assert.deepEqual(readDevPidState(pidFile), { serverPid: 41001, clientPid: 41002, port: 8791 });
-
-    const killed = [];
-    const result = stopDevProcesses(pidFile, (pid, signal) => {
-      killed.push([pid, signal]);
-    });
-    assert.equal(result.stopped, true);
-    assert.deepEqual(killed, [
-      [41002, 'SIGTERM'],
-      [41001, 'SIGTERM'],
-    ]);
-    assert.equal(readDevPidState(pidFile), null);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test('the development server never inherits the settings of another Cairn', () => {
+  const env = serverEnv({ PATH: '/bin', CAIRN_HOME: '/real', CAIRN_TOKEN: 'real' }, '/dev-home');
+  assert.equal(env.CAIRN_HOME, '/dev-home');
+  assert.equal(env.CAIRN_TOKEN, undefined);
+  assert.equal(env.PATH, '/bin');
 });

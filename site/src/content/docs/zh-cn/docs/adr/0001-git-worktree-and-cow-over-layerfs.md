@@ -5,11 +5,11 @@ description: "保持 Git worktree 与 CoW 依赖模板复用作为唯一工作�
 
 - **状态**：已采纳（Accepted）
 - **日期**：2026-12-23
-- **关联专题**：[04. 执行机 Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
+- **关联专题**：[04. Runner Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
 
 ## 背景
 
-在单机或多台执行机上并发运行几十个 Agent 会话时，需要工作区隔离与快速依赖准备。此前讨论过是否新增 `WorkspaceProvider` 抽象并引入 `LayerFSProvider` 与 Git worktree 并存。
+在单机或多台 Runner 上并发运行几十个 Agent 会话时，需要工作区隔离与快速依赖准备。此前讨论过是否新增 `WorkspaceProvider` 抽象并引入 `LayerFSProvider` 与 Git worktree 并存。
 
 ## 决策
 

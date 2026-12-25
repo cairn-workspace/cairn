@@ -1,13 +1,15 @@
 import type { CairnProject, CairnTodo } from "../api/types";
-import { phaseLabel, phaseTone } from "./format";
+import type { SearchMessageHit } from "../../../../packages/shared/src/protocol/search";
+import { formatMessageTime, phaseLabel, phaseTone } from "./format";
 import { taskStanding, taskTone } from "./task-standing";
 
-export type SearchScope = "all" | "tasks" | "projects" | "actions";
+export type SearchScope = "all" | "tasks" | "projects" | "messages" | "actions";
 
 export const SEARCH_SCOPES: readonly { id: SearchScope; label: string }[] = [
   { id: "all", label: "全部" },
   { id: "tasks", label: "任务" },
   { id: "projects", label: "项目" },
+  { id: "messages", label: "消息" },
   { id: "actions", label: "操作" },
 ];
 
@@ -15,6 +17,7 @@ export type SearchTarget =
   | { kind: "coordinator" }
   | { kind: "project"; projectId: string }
   | { kind: "task"; todoId: string; projectId: string | null }
+  | { kind: "message"; threadId: string; messageId: string; query: string }
   | { kind: "action"; actionId: string }
   | { kind: "tab"; tabId: string };
 
@@ -119,6 +122,7 @@ export function buildSearchItems(input: {
   searching: boolean;
   inTask: boolean;
   includeDevActions?: boolean;
+  found?: { query: string; messages: readonly SearchMessageHit[] };
 }): SearchItem[] {
   const projectMap = new Map(input.projects.map((p) => [p.id, p]));
   const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
@@ -193,8 +197,22 @@ export function buildSearchItems(input: {
   const here = CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map(action);
   const general = SEARCH_ACTIONS.filter((a) => input.includeDevActions || !a.devOnly).map(action);
 
+  const { query = "", messages: hits = [] } = input.found ?? {};
+  const messages = hits.map(
+    (hit): SearchItem => ({
+      id: `message:${hit.id}`,
+      label: hit.snippet,
+      group: "消息",
+      detail: `${hit.projectName ?? "Coordinator"} · ${formatMessageTime(hit.createdAt)}`,
+      icon: "message",
+      keywords: [query],
+      target: { kind: "message", threadId: hit.threadId, messageId: hit.id, query },
+    }),
+  );
+
+  if (input.scope === "messages") return messages;
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;
   if (input.scope === "actions") return [...here, ...general];
-  return input.searching ? [...waiting, ...rest, ...projects, ...here, ...general] : [...here, ...waiting, ...rest, ...general];
+  return input.searching ? [...waiting, ...rest, ...projects, ...messages, ...here, ...general] : [...here, ...waiting, ...rest, ...general];
 }

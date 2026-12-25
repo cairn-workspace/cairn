@@ -367,12 +367,10 @@ test("AccountMenu replaces refresh with Changelog and opens the scrollable multi
 
   await app.waitFor("open-settings-btn");
   await app.press("open-settings-btn");
-  await app.waitUntil(() => app.menu() !== null);
-  const labels = app.menu()?.map((item) => item.label) ?? [];
-  expect(labels).toContain("更新日志");
-  expect(labels).not.toContain("刷新数据");
+  await app.waitFor("account-menu-changelog");
+  expect(app.shows("text:刷新数据")).toBe(false);
 
-  await app.chooseMenuItem("更新日志");
+  await app.press("account-menu-changelog");
   await app.waitFor("changelog-window");
   await app.waitFor("changelog-window-scroll");
   await app.waitUntil(() => app.texts().join(" ").includes("预览版独立更新日志窗口"), { timeout: 5000 });

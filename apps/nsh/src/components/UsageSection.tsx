@@ -105,7 +105,7 @@ function UsageBars(props: { bars: readonly UsageBar[]; hovered: string | null; o
       </View>
       <View class="flex-row justify-between">
         <Each of={marks()} key={(d) => d}>
-          {(date) => <Text class="text-[11px] text-muted-foreground">{dayLabel(date())}</Text>}
+          {(date) => <Text class="text-mini text-muted-foreground">{dayLabel(date())}</Text>}
         </Each>
       </View>
     </View>
@@ -123,7 +123,7 @@ function UsageHeatmap(props: { grid: UsageGrid; onHover: (date: string | null) =
                 class="items-end justify-center pr-0.5"
                 style={{ height: CELL, width: 16 }}
               >
-                <Text class="text-[11px] text-muted-foreground">{label()}</Text>
+                <Text class="text-mini text-muted-foreground">{label()}</Text>
               </View>
             )}
           </Each>
@@ -140,7 +140,7 @@ function UsageHeatmap(props: { grid: UsageGrid; onHover: (date: string | null) =
               {(m, idx) => (
                 <If when={m() !== null}>
                   <Text
-                    class="text-[11px] text-muted-foreground"
+                    class="text-mini text-muted-foreground"
                     style={{
                       position: "absolute",
                       left: idx() * (CELL + CELL_GAP),
@@ -189,18 +189,18 @@ function UsageHeatmap(props: { grid: UsageGrid; onHover: (date: string | null) =
 
 function BreakdownRow(props: { label: string; note?: string; tokens: number; peak: number; mark?: JSX.Element }) {
   return (
-    <View class={`relative h-9 flex-row items-center gap-2.5 rounded-[10px] px-2.5 ${FILL.idle}`}>
+    <View class={`relative h-9 flex-row items-center gap-2.5 rounded-row px-2.5 ${FILL.idle}`}>
       {props.mark}
-      <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="shrink text-body text-foreground" style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
-      <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="flex-1 text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
         {props.note ?? ""}
       </Text>
       <View class="h-1 w-24 overflow-hidden rounded-full bg-heat-0">
         <View class="h-1 rounded-full bg-heat-3" style={{ width: `${Math.max(3, Math.round((props.tokens / Math.max(1, props.peak)) * 100))}%` }} />
       </View>
-      <Text class="w-16 text-right text-[13px] text-foreground">{formatCompactTokens(props.tokens)}</Text>
+      <Text class="w-16 text-right text-body text-foreground">{formatCompactTokens(props.tokens)}</Text>
     </View>
   );
 }
@@ -423,20 +423,20 @@ export function UsageSection() {
                 testID="usage-share-privacy-toggle"
                 onPressDown={() => hideProjects.update((v) => !v)}
                 style={{ borderCurve: "continuous" }}
-                class={`h-7 px-3 rounded-[9px] border-[0.5px] items-center justify-center ${
+                class={`h-7 px-3 rounded-row border-[0.5px] items-center justify-center ${
                   hideProjects()
-                    ? "bg-foreground/[0.09] border-foreground/[0.14]"
-                    : "bg-transparent border-hairline hover:bg-foreground/[0.055]"
+                    ? "bg-fill-strong border-line-strong"
+                    : "bg-transparent border-hairline hover:bg-fill"
                 }`}
               >
-                <Text class="text-[12px] font-medium text-foreground">
+                <Text class="text-note font-medium text-foreground">
                   {hideProjects() ? "星号打码已开启" : "星号打码"}
                 </Text>
               </Button>
             </View>
 
             <View
-              class="w-full rounded-[12px] overflow-hidden border-[0.5px] border-hairline"
+              class="w-full rounded-card overflow-hidden border-[0.5px] border-hairline"
               style={{ height: 336, borderCurve: "continuous" }}
             >
               <WebView
@@ -477,17 +477,17 @@ export function UsageSection() {
         </NativePopover>
       </View>
 
-      <View testID="usage-chart-card" class="overflow-hidden rounded-[16px] border-[0.5px] border-hairline bg-card" style={{ borderCurve: "continuous" }}>
+      <View testID="usage-chart-card" class="overflow-hidden rounded-card border-[0.5px] border-hairline bg-card" style={{ borderCurve: "continuous" }}>
         <View class="gap-4 p-4">
           <If when={dailyUsageError()}>
-            <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
-              <Text class="flex-1 text-[12px] text-muted-foreground">Cairn 的用量没有读出来：{dailyUsageError()}</Text>
+            <View class="flex-row items-center gap-2 rounded-card bg-fill py-1.5 pl-3 pr-1.5">
+              <Text class="flex-1 text-note text-muted-foreground">Cairn 的用量没有读出来：{dailyUsageError()}</Text>
               <MacButton label="重试" onPress={() => void loadDailyUsage()} />
             </View>
           </If>
           <View class="flex-row items-end gap-4">
             <View class="flex-1 gap-0.5">
-              <Text testID="usage-readout" class="text-[12px] text-muted-foreground">
+              <Text testID="usage-readout" class="text-note text-muted-foreground">
                 {hovered() ? dayLabel(hovered()!) : `${shownRange().title}总用量`}
               </Text>
               <If when={firstLoad()}>
@@ -496,20 +496,20 @@ export function UsageSection() {
                 </View>
               </If>
               <If when={!firstLoad()}>
-                <Text testID="usage-total" class="text-[28px] font-semibold text-foreground leading-[34px]">
+                <Text testID="usage-total" class="text-hero font-semibold text-foreground leading-[34px]">
                   {formatCompactTokens(headline())}
                 </Text>
               </If>
-              <Text class="h-4 text-[12px] text-muted-foreground">{costNote()}</Text>
+              <Text class="h-4 text-note text-muted-foreground">{costNote()}</Text>
             </View>
             <Each of={SOURCES} key={(s) => s.id}>
               {(source) => (
                 <View testID={`usage-source-${source().id}`} class="items-end gap-0.5 pb-0.5">
                   <View class="flex-row items-center gap-1.5">
                     <View class={`h-2 w-2 rounded-[2.5px] ${source().fill}`} />
-                    <Text class="text-[12px] text-muted-foreground">{source().label}</Text>
+                    <Text class="text-note text-muted-foreground">{source().label}</Text>
                   </View>
-                  <Text class="text-[13px] font-medium text-foreground">{formatCompactTokens(sourceTokens(source().id))}</Text>
+                  <Text class="text-body font-medium text-foreground">{formatCompactTokens(sourceTokens(source().id))}</Text>
                 </View>
               )}
             </Each>
@@ -530,19 +530,19 @@ export function UsageSection() {
           <Each of={metrics()} key={(m) => m.label}>
             {(m) => (
               <View class="flex-1 gap-0.5">
-                <Text class="text-[12px] text-muted-foreground">{m().label}</Text>
-                <Text class="text-[15px] font-medium text-foreground">{m().value}</Text>
+                <Text class="text-note text-muted-foreground">{m().label}</Text>
+                <Text class="text-lead font-medium text-foreground">{m().value}</Text>
               </View>
             )}
           </Each>
         </View>
       </View>
 
-      <Text testID="usage-outside-note" class="px-1 text-[12px] text-muted-foreground leading-[17px]">
+      <Text testID="usage-outside-note" class="px-1 text-note text-muted-foreground leading-[17px]">
         「Cairn 之外」是每台电脑上直接用 Claude Code、Codex、OpenCode 和 Antigravity 的量。电脑只把每天的合计发到你的 Cairn 服务器，对话内容和文件路径留在本机。
       </Text>
 
-      <View testID="usage-breakdown" class="gap-2 rounded-[16px] border-[0.5px] border-hairline bg-card p-2" style={{ borderCurve: "continuous" }}>
+      <View testID="usage-breakdown" class="gap-2 rounded-card border-[0.5px] border-hairline bg-card p-2" style={{ borderCurve: "continuous" }}>
         <View class="flex-row items-center px-1 pt-1">
           <SegmentedControl
             testIDPrefix="usage-breakdown"
@@ -557,11 +557,11 @@ export function UsageSection() {
             ]}
             onChange={(id) => breakdown.set(id as Breakdown)}
           />
-          <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
+          <Text class="flex-1 pr-1.5 text-right text-note text-muted-foreground">
             {breakdown() === "conversations" ? "只含 Cairn 里的会话，过去一年" : breakdown() === "machines" ? `只含 Cairn 之外，${shownRange().title}` : shownRange().title}
           </Text>
         </View>
-        <AppScroll fadeEdges style={{ height: 300 }}>
+        <AppScroll style={{ height: 300 }}>
           <If when={firstLoad()}>
             <SkeletonRows label="正在读取用量" />
           </If>

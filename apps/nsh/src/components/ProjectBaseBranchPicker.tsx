@@ -109,12 +109,12 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
               onHover={warmAnchor}
               onPressDown={toggle}
               accessibilityLabel={`目标分支，${triggerLabel()}`}
-              class="h-7 max-w-[220px] rounded-[8px] bg-foreground/[0.06] px-2.5 flex-row items-center gap-1.5 hover:bg-foreground/[0.12]"
+              class="h-7 max-w-[220px] rounded-small bg-fill px-2.5 flex-row items-center gap-1.5 hover:bg-fill-strong"
             >
               {measure}
               <Icon name="git-branch" size={16} tone="muted" />
               <Text
-                class="min-w-0 shrink text-[12.5px] font-medium text-foreground"
+                class="min-w-0 shrink text-note font-medium text-foreground"
                 style={{ numberOfLines: 1 }}
               >
                 {saving() ? "保存中…" : loading() && !branchesData() ? "加载分支…" : triggerLabel()}
@@ -138,7 +138,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
             </If>
             <If when={!loading() && loadError()}>
               <View class="gap-2 px-1 py-2">
-                <Text class="text-[12px] text-status-error">{loadError()}</Text>
+                <Text class="text-note text-status-error">{loadError()}</Text>
                 <MacButton
                   testID="project-base-branch-popover-retry"
                   label="重试"
@@ -151,7 +151,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                 <EmptyState title="没有匹配的分支" detail="试试其他分支名关键词" />
               </If>
               <If when={filteredOptions().length > 0}>
-                <AppScroll fadeEdges class="max-h-[220px]" contentClass="gap-0.5">
+                <AppScroll class="max-h-[220px]" contentClass="gap-0.5">
                   <Each of={filteredOptions()} key={(opt) => opt.value || "__default__"}>
                     {(opt) => (
                       <OptionRow
@@ -161,7 +161,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                         selected={opt().isCurrent}
                         trailing={
                           <View class="flex-row items-center gap-1.5">
-                            <If when={opt().isDefault}>
+                            <If when={opt().isDefault && opt().label !== "默认分支"}>
                               <OptionDetail text="默认" />
                             </If>
                             <If when={opt().isCurrent}>
@@ -187,7 +187,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
         </If>
       </View>
       <If when={activeError()}>
-        <Text testID="project-base-branch-error" class="text-[11.5px] text-status-error">
+        <Text testID="project-base-branch-error" class="text-note text-status-error">
           {activeError()}
         </Text>
       </If>

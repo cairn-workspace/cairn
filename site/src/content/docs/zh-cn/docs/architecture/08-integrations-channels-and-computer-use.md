@@ -3,7 +3,7 @@ title: "08. 外部集成、IM、定时与电脑控制"
 description: "GitHub App、Composio、MCP 连接器、Slack/微信渠道、定时/Webhook 自动化以及浏览器、桌面 CUA 与 PTY 控制面。"
 ---
 
-除了读写 Git 仓库，Cairn 还通过统一的服务端/执行机契约接入外部 SaaS、聊天软件、定时任务、无头与自有浏览器、原生桌面操作以及交互式终端。
+除了读写 Git 仓库，Cairn 还通过统一的服务端/Runner 契约接入外部 SaaS、聊天软件、定时任务、无头与自有浏览器、原生桌面操作以及交互式终端。
 
 ## 集成与设备控制全景
 
@@ -53,5 +53,5 @@ flowchart TD
 
 ## 相关决策
 
-- [04. 执行机 Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
+- [04. Runner Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
 - [10. 安全边界、形式化验证与运维](/zh-cn/docs/architecture/10-security-verification-and-operations/)

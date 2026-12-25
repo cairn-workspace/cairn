@@ -59,7 +59,7 @@ export function MomentField(props: { testID: string; value: number; withDate?: b
           }))
         }
       />
-      <Text class="text-[13px] text-muted-foreground">:</Text>
+      <Text class="text-body text-muted-foreground">:</Text>
       <PopUpButton
         testID={`${props.testID}-minute`}
         accessibilityLabel="选择分钟"

@@ -6,6 +6,7 @@ import { STORAGE_KEYS } from "./src/lib/storage-keys";
 const SELF_MACHINE = {
   id: "m-self",
   name: "Mac mini",
+  hostname: "Desk-Mini",
   kind: "local",
   online: true,
   capabilities: {

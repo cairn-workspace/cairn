@@ -52,9 +52,9 @@ export function ConnectionTest(props: {
           accessibilityLabel={props.accessibilityLabel}
           disabled={busy() || props.disabled}
           onPress={() => void start()}
-          class={`h-6 min-w-10 items-center justify-center rounded-[6px] bg-foreground/[0.06] px-2 hover:bg-foreground/[0.12] focus-visible:opacity-100 ${busy() || result() ? "" : "opacity-0 group-hover:opacity-100"}`}
+          class={`h-6 min-w-10 items-center justify-center rounded-small bg-fill px-2 hover:bg-fill-strong focus-visible:opacity-100 ${busy() || result() ? "" : "opacity-0 group-hover:opacity-100"}`}
         >
-          <If when={busy()} else={<Text class="text-[11px] text-foreground">{props.label ?? "测试"}</Text>}>
+          <If when={busy()} else={<Text class="text-mini text-foreground">{props.label ?? "测试"}</Text>}>
             <Spinner size={11} />
           </If>
         </Button>
@@ -67,8 +67,8 @@ export function ConnectionTest(props: {
           <FloatingSurface preset="popover" testID={`${props.testID}-result`} width={292} style={{ position: "absolute", top: 34, right: 0, zIndex: 60 }} class="flex-row items-start gap-2.5 px-3.5 py-2.5">
             <Icon name={found().ok ? "check-circle" : "alert-circle"} size={16} tone={found().ok ? "running" : "waiting"} />
             <View role="status" accessibilityLabel={`${found().title}，${found().detail}`} class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-[13px] font-semibold text-foreground">{found().title}</Text>
-              <Text class="text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: 10 }}>{found().detail}</Text>
+              <Text class="text-body font-semibold text-foreground">{found().title}</Text>
+              <Text class="text-note leading-[17px] text-muted-foreground" style={{ numberOfLines: 10 }}>{found().detail}</Text>
             </View>
           </FloatingSurface>
         )}

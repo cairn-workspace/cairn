@@ -149,7 +149,7 @@ test("Claude Duet voice bar shows waveform and voice-send finishes and sends", a
     height: 820,
     storage: {
       [STORAGE_KEYS.ONBOARDING_DONE]: "1",
-      [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }),
+      [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify({ engine: "system", triggerMode: "both" }),
     },
     modules: MICROPHONE,
     network: {

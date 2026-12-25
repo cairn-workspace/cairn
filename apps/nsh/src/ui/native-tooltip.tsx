@@ -267,7 +267,7 @@ export function NativeTooltip(props: {
           >
             <If when={Boolean(props.content)}>{props.content}</If>
             <If when={!props.content}>
-              <Text class="shrink text-[12.5px] leading-[17px] font-medium text-popover-foreground" style={{ numberOfLines: 5 }}>
+              <Text class="shrink text-note leading-[17px] font-medium text-popover-foreground" style={{ numberOfLines: 5 }}>
                 {props.text}
               </Text>
               <If when={props.keys}>{(keys) => <KeyCaps keys={keys()} />}</If>

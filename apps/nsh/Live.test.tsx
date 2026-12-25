@@ -1,5 +1,6 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
 import { open } from "./test/open-app";
+import { taskTabMenu } from "./test/task-tab-menu";
 
 const todo = (id: string, oarSessionId: string, title: string) => ({
   id,
@@ -89,7 +90,8 @@ test("an open worker keeps updating without a reload and settles when its turn e
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("目录已核对");
-  expect(app.shows("work-tool-row")).toBe(true);
+  await app.waitFor("work-tool-row");
+  expect(app.shows("trace-turn")).toBe(false);
   expect(reads).toBe(1);
   expect(seen.length).toBe(1);
   expect(seen[0].url).toContain("afterSeq=2");
@@ -192,10 +194,9 @@ test("an open helper keeps updating, and its status follows the server", async (
   });
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
-  await app.waitFor("show-helpers");
-  await app.press("show-helpers");
-  await app.waitUntil(() => app.menu() !== null);
-  await app.chooseMenuItem("pi · Working · 123456");
+  await app.waitFor("task-thread-composer-input");
+  await taskTabMenu(app, "t1", "助手");
+  await app.chooseMenuItem("助手 > pi · Working · 123456");
   await app.waitFor("助手已完成");
   await app.waitUntil(() => app.texts().some((t) => t.includes("Helper · pi · Done")));
   await app.press("close-helper");
@@ -230,9 +231,9 @@ test("a message sent to a running worker shows once, before and after the worker
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("进行中");
-  expect(app.shows("task-thread-stop-btn")).toBe(true);
+  expect(app.shows("task-thread-composer-stop-btn")).toBe(true);
   await app.type("task-thread-composer-input", "补充说明");
-  await app.press("task-thread-send-btn");
+  await app.press("task-thread-composer-send-btn");
   await app.waitFor("text:补充说明");
   expect(app.count("user-bubble")).toBe(1);
   await app.waitFor("收到补充");
@@ -302,8 +303,12 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("Running command");
-  await app.press("task-thread-stop-btn");
+  await app.press("task-thread-composer-stop-btn");
   expect(stops).toBe(1);
+  await app.waitFor("Attempted to run commands");
+  expect(app.shows("Stopped")).toBe(false);
+  expect(app.shows("work-tool-row")).toBe(false);
+  await app.press("trace-turn");
   await app.waitFor("Command stopped");
   expect(app.shows("Running command")).toBe(false);
   await app.press("worker-row-t2");
@@ -328,11 +333,10 @@ test("long streamed output stays collapsible while records keep arriving", async
   });
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
-  await app.waitFor("trace-group");
-  for (let i = 0; i < 5; i += 1) await app.press("trace-group");
-  await app.waitFor("Ran 81 commands");
+  await app.waitFor("work-tool-row");
+  await app.waitFor("echo 79");
   expect(app.count("work-tool-row")).toBe(81);
-  expect(app.count("trace-group")).toBe(1);
+  expect(app.shows("trace-group")).toBe(false);
 });
 
 test("a stream that ends and is back at once does not tell the owner that updates stopped", async () => {
@@ -384,15 +388,15 @@ test("the trace speaks the language the owner chose for the account, and switche
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("正在运行 2 条命令");
-  await app.press("trace-group");
   await app.waitFor("正在运行命令");
+  await app.waitFor("sleep 9");
+  await app.waitFor("work-tool-row");
   expect(app.shows("运行命令")).toBe(true);
   expect(app.texts().filter((s) => /Run|Thinking|Worked/.test(s))).toEqual([]);
   locale = "en";
   await app.setLifecycle("inactive");
   await app.setLifecycle("active");
-  await app.waitFor("Running 2 commands");
+  await app.waitFor("Running command");
   expect(app.shows("Run Command")).toBe(true);
 });
 
@@ -444,6 +448,7 @@ test("copying turns the button into a checkmark for a moment and shows a glass t
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
+  await app.waitFor("work-tool-row");
   await app.press("work-tool-row");
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");
@@ -487,7 +492,7 @@ test("the Coordinator's conversation keeps a turn's steps and passing words in o
   );
   await app.waitFor("coordinator-work");
   expect(app.count("coordinator-work")).toBe(1);
-  expect(app.shows("chief-work-group")).toBe(false);
+  expect(app.shows("message-work")).toBe(false);
   const top = (id: string) => app.layout(id)!.y;
   expect(top("text:去修登录") < top("coordinator-work")).toBe(true);
   expect(top("coordinator-work") < top("started-task-t1") && top("started-task-t1") < top("text:已派发。")).toBe(true);
@@ -670,6 +675,7 @@ test("a lone thought is one row that opens to the reasoning, without a turn arou
   });
   await app.press("worker-row-t1");
   await app.waitFor("work-thought-row");
+  expect(app.shows("trace-turn")).toBe(false);
   expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Thought for 4s"]);
   expect(app.shows("work-thought-text")).toBe(false);
   await app.press("work-thought-row");
@@ -694,10 +700,10 @@ test("a turn with several pieces of work folds under its time and keeps the orde
   await app.waitFor("trace-turn");
   expect(app.shows("work-thought-row")).toBe(false);
   await app.press("trace-turn");
-  await app.waitFor("trace-group");
+  await app.waitFor("work-thought-row");
   const shown = app.texts();
-  const order = ["Thought for 2s", "我先看目录。", "Ran 2 commands", "看完了。"].map((t) => shown.indexOf(t));
-  expect(order.every((at, i) => at >= 0 && (i === 0 || at > (order[i - 1] ?? 0)))).toBe(true);
+  const order = ["Thought for 2s", "我先看目录。", "Ran command", "看完了。"].map((t) => shown.indexOf(t));
+  expect(order[0] >= 0 && order[1] > order[0] && order[3] > order[1]).toBe(true);
 });
 
 test("a running thought names what it is about and settles into its time", async () => {
@@ -712,7 +718,109 @@ test("a running thought names what it is about and settles into its time", async
     ]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("Thinking: Checking the sign-in flow");
   await app.waitFor("Thought for 3s");
+  expect(app.shows("trace-turn")).toBe(false);
   expect(app.shows("Thinking: Checking the sign-in flow")).toBe(false);
+});
+
+test("1A: one WorkTrace wraps a mid-turn question, pinning it below when collapsed and in chronological order when expanded", async () => {
+  const card = {
+    kind: "ask_user_question",
+    requestId: "ask-1",
+    status: "answered",
+    questions: [{ header: "渠道", question: "发布走哪个渠道？", options: [{ label: "稳定版" }, { label: "测试版" }] }],
+    answers: [{ header: "渠道", choices: ["测试版"] }],
+  };
+  const app = await start(
+    coordinatorNetwork(
+      [
+        say("u1", "user", "帮我发布", 1000),
+        say("ask-1", "assistant", JSON.stringify(card), 9000),
+        say("a1", "assistant", "已确认走测试版渠道。", 26000),
+      ],
+      [chief("co-1", { status: "idle" })],
+      {
+        "GET *api/oar/sessions/co-1/records*": page(
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1000, kind: "user", payload: { text: "帮我发布" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 2, globalSeq: 2, at: 1500, kind: "tool", payload: { callId: "ft1", stage: "ended", tool: "查找合适的工具", input: { query: "list_tasks" }, output: "schema-1", result: "ok" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 3, globalSeq: 3, at: 1600, kind: "tool", payload: { callId: "ft2", stage: "ended", tool: "查找合适的工具", input: { query: "ask_user" }, output: "schema-2", result: "ok" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 4, globalSeq: 4, at: 1700, kind: "tool", payload: { callId: "ft3", stage: "ended", tool: "查找合适的工具", input: { query: "list_tasks" }, output: "schema-3", result: "ok" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 5, globalSeq: 5, at: 2000, kind: "thinking", payload: { text: "先查任务" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 6, globalSeq: 6, at: 5000, kind: "tool", payload: { callId: "t1", stage: "ended", tool: "list_tasks", input: {}, result: "[]" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 7, globalSeq: 7, at: 7000, kind: "tool", payload: { callId: "q1", stage: "started", tool: "ask_user", input: {} } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 8, globalSeq: 8, at: 15000, kind: "user", payload: { text: "测试版" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 9, globalSeq: 9, at: 16000, kind: "thinking", payload: { text: "再查记忆" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 10, globalSeq: 10, at: 22000, kind: "tool", payload: { callId: "t2", stage: "ended", tool: "memory_search", input: { query: "release" }, result: "failed" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 11, globalSeq: 11, at: 26000, kind: "assistant", payload: { text: "已确认走测试版渠道。" } },
+          { sessionId: "co-1", runEpoch: 1, oarSeq: 12, globalSeq: 12, at: 26500, kind: "lifecycle", payload: { event: "turn_ended" } },
+        ),
+      },
+    ),
+  );
+  await app.waitFor("question-receipt-ask-1");
+  await app.waitFor("trace-turn");
+  const turnY = app.layout("trace-turn")!.y;
+  const qCollapsedY = app.layout("question-receipt-ask-1")!.y;
+  const bodyY = app.layout("assistant-bubble")!.y;
+  expect(turnY).toBeLessThan(qCollapsedY);
+  expect(qCollapsedY).toBeLessThan(bodyY);
+  expect(app.shows("text:Find Tools")).toBe(false);
+  expect(app.texts().filter((t) => t.startsWith("Worked for")).length).toBe(1);
+  expect(app.shows("text:Listed tasks")).toBe(false);
+
+  await app.press("trace-turn");
+  await app.waitFor("text:Searched tools 3 times");
+  await app.waitFor("text:List tasks");
+  await app.waitFor("text:Search Memory");
+  const turnX = app.layout("trace-turn")!.x;
+  const ftY = app.layout("text:Searched tools 3 times")!.y;
+  const thoughtPreY = app.layout("text:Thought for 3s")!.y;
+  const preY = app.layout("text:List tasks")!.y;
+  const qExpandedY = app.layout("question-receipt-ask-1")!.y;
+  const thoughtPostY = app.layout("text:Thought for 6s")!.y;
+  const postY = app.layout("text:Search Memory")!.y;
+  expect(ftY).toBeLessThan(thoughtPreY);
+  expect(thoughtPreY).toBeLessThan(preY);
+  expect(preY).toBeLessThan(qExpandedY);
+  expect(qExpandedY).toBeLessThan(thoughtPostY);
+  expect(thoughtPostY).toBeLessThan(postY);
+  expect(app.shows("question-receipt-icon")).toBe(true);
+  expect(app.shows("work-step-failure-icon")).toBe(true);
+  expect(app.shows("text:3×")).toBe(false);
+  expect(app.shows("text:list_tasks, ask_user")).toBe(false);
+  expect(app.shows("text:release")).toBe(false);
+  expect(app.shows("text:Failure")).toBe(false);
+  expect(app.layout("text:Searched tools 3 times")!.x).toBe(turnX);
+  expect(app.layout("text:Thought for 3s")!.x).toBe(turnX);
+  expect(app.layout("text:List tasks")!.x).toBe(turnX);
+  expect(app.layout("work-step-failure-icon")!.x).toBe(turnX);
+  await app.press("text:Search Memory");
+  await app.waitFor("work-tool-card");
+  expect(app.shows("text:Failure")).toBe(true);
+  await app.press("text:Search Memory");
+  await app.press("text:Searched tools 3 times");
+  await app.waitFor("work-tool-card");
+  expect(app.texts().join("\n")).toContain("schema-1");
+  expect(app.texts().join("\n")).toContain("schema-2");
+  expect(app.texts().join("\n")).toContain("schema-3");
+});
+
+test("a pure group of three commands shows its semantic title directly without Worked for", async () => {
+  const app = await start({
+    [RECORDS]: page(
+      rec("oar-1", 1, "user", { control: "prompt", text: "跑三条命令" }),
+      rec("oar-1", 2, "tool", { tool: "bash", callId: "c1", stage: "ended", result: "ok", command: "printf 'pear\\napple' | sort" }),
+      rec("oar-1", 3, "tool", { tool: "bash", callId: "c2", stage: "ended", result: "ok", command: "false" }),
+      rec("oar-1", 4, "tool", { tool: "bash", callId: "c3", stage: "ended", result: "ok", command: "echo done" }),
+      rec("oar-1", 5, "lifecycle", { event: "turn_ended" }),
+    ),
+    [LIVE]: sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("Ran 3 commands");
+  expect(app.texts().filter((t) => t.startsWith("Worked for")).length).toBe(0);
+  await app.press("trace-turn");
+  await app.waitFor("text:printf 'pear\\napple' | sort");
+  expect(app.shows("text:false")).toBe(true);
+  expect(app.shows("text:echo done")).toBe(true);
 });

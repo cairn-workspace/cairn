@@ -26,7 +26,7 @@ function TakeoverBadge(props: { outcome: TakeoverCardContent["outcome"] }) {
     <View class="relative shrink-0">
       <View
         style={{ borderCurve: "continuous" }}
-        class="h-7 w-7 items-center justify-center rounded-[7px] border-[0.5px] border-hairline bg-background"
+        class="h-7 w-7 items-center justify-center rounded-small border-[0.5px] border-hairline bg-background"
       >
         <Icon name="monitor" size={16} tone="fg" />
       </View>
@@ -100,7 +100,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
         <View
           testID={`takeover-receipt-${props.card.id}`}
           style={{ borderCurve: "continuous" }}
-          class={`relative z-10 mt-1 max-w-full self-start flex-row items-center gap-3 overflow-hidden rounded-[16px] bg-background px-2.5 py-2`}
+          class={`relative z-10 mt-1 max-w-full self-start flex-row items-center gap-3 overflow-hidden rounded-card bg-background px-2.5 py-2`}
         >
           <View class={`absolute inset-0 ${CARD_ROW.fill}`} />
           <TakeoverBadge outcome={props.card.outcome} />
@@ -124,7 +124,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
       <View
         testID={`takeover-card-${props.card.id}`}
         style={{ borderCurve: "continuous" }}
-        class="relative z-10 mt-1 w-[520px] max-w-full self-start overflow-hidden rounded-[16px] bg-background"
+        class="relative z-10 mt-1 w-[520px] max-w-full self-start overflow-hidden rounded-card bg-background"
       >
         <View class={`absolute inset-0 ${CARD_ROW.fill}`} />
         <View class="gap-3 p-2.5">
@@ -138,7 +138,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
           <View class="flex-row items-center gap-2">
             <Text
               testID="takeover-status"
-              class="min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground"
+              class="min-w-0 flex-1 text-note leading-[17px] text-muted-foreground"
             >
               {statusText()}
             </Text>

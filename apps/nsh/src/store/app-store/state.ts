@@ -3,13 +3,12 @@ import type { SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import type { HostContent } from "../../api/auth-and-machines";
 import type { ViewerSocket } from "../../lib/computer-viewer-html";
-import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
 import { createPageHeights } from "../../lib/page-heights";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
 import type { MacPermissionStatus } from "../../api/cairn-client";
-import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
+import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
 
 export const hostConfig = signal<HostConfig | null>(null);
@@ -42,6 +41,7 @@ export const activeView = signal<ActiveView>({ kind: "coordinator" });
 export const messages = signal<CairnMessage[]>([]);
 
 export const messagesLoading = signal(false);
+export const openingConversation = signal(false);
 
 export const messagesError = signal<string | null>(null);
 export const messagesKept = signal(false);
@@ -52,45 +52,9 @@ export const activeRun = signal<unknown>(null);
 
 export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale);
 
-export const helperSessions = signal<ChildSession[]>([]);
-
-export const nativeAgents = signal<string[][]>([]);
-
-export const helperView = signal<{
-  session: ChildSession;
-  records: OarStreamRecord[];
-  loading: boolean;
-  reconnecting?: boolean;
-  error?: string;
-} | null>(null);
-
 export const liveActivity = signal("");
 
-export const oarReconnecting = signal(false);
-
-export const pendingInputs = signal<{ sessionId: string; id: string; text: string }[]>([]);
-
-export const currentOarSession = signal<CairnOarSession | null>(null);
-
 export const switchingSessionAccount = signal<string | null>(null);
-
-export const oarRecords = signal<OarStreamRecord[]>([]);
-
-export const oarLoading = signal(false);
-
-export const oarError = signal<string | null>(null);
-
-export const earlierLoading = signal(false);
-
-export const handoffTargets = signal<OarHandoffTarget[]>([]);
-
-export const handoffTargetsLoading = signal(false);
-
-export const handoffTargetsError = signal<string | null>(null);
-
-export const handoffBusyMachineId = signal<string | null>(null);
-
-export const handoffError = signal<string | null>(null);
 
 export const liveStreamText = signal("");
 
@@ -139,13 +103,6 @@ export const computerScreenSessions = signal<
   >
 >({});
 
-export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null);
-
-export const selectionQuote = signal<{
-  text: string;
-  pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
-} | null>(null);
-
 export const artifacts = signal<CairnArtifact[]>([]);
 
 export const artifactStatus = signal<"loading" | "failed" | "ready">("ready");
@@ -161,7 +118,6 @@ export const computers = signal<ComputerRecord[]>([]);
 export const computersFailed = signal(false);
 
 export const computersLoading = signal(false);
-
 
 export const dailyUsage = signal<DailyUsageResponse | null>(null);
 
@@ -216,7 +172,6 @@ export const macPerms = signal<MacPermissionStatus>({
   cuaInstalled: false,
 });
 
-
 export const connectedMcpIds = signal<Record<string, boolean>>({});
 
 export const providerSaving = signal(false);
@@ -224,7 +179,6 @@ export const providerSaving = signal(false);
 export const appearanceMode = signal<"system" | "light" | "dark">("system");
 
 export const colorSchemeId = signal<ColorSchemeId>("graphite");
-
 
 export function openNativeMenu(
   items: readonly (MenuItem | null | undefined | false)[],
@@ -247,18 +201,12 @@ export function activeTodos(): CairnTodo[] {
 }
 
 export function viewKeyOf(v: ActiveView): string {
-  return v.kind === "worker" ? `w:${v.todoId}` : v.kind === "project" ? `p:${v.projectId}` : "coord";
-}
-
-export function currentTodo(): CairnTodo | null {
-  const v = activeView();
-  if (v.kind !== "worker") return null;
-  return activeTodos().find((t) => t.id === v.todoId) ?? null;
+  return v.kind === "project" ? `p:${v.projectId}` : "coord";
 }
 
 export function currentProject(): CairnProject | null {
   const v = activeView();
-  const pid = v.kind === "project" ? v.projectId : v.kind === "worker" ? v.projectId : null;
+  const pid = v.kind === "project" ? v.projectId : null;
   if (!pid) return null;
   return activeProjects().find((p) => p.id === pid) ?? null;
 }
@@ -277,11 +225,7 @@ export function currentConversationId(): string | null {
   if (v.kind === "coordinator") {
     return boot.coordinatorChief?.threadId ?? boot.chiefThreads?.[0]?.id ?? null;
   }
-  if (v.kind === "project") {
-    return boot.chiefThreads.find((t) => t.projectId === v.projectId)?.id ?? null;
-  }
-  const todo = activeTodos().find((t) => t.id === v.todoId);
-  return todo?.latestBuildId ?? null;
+  return boot.chiefThreads.find((t) => t.projectId === v.projectId)?.id ?? null;
 }
 
 export function errorText(err: unknown): string {
@@ -295,7 +239,6 @@ export const shortcutsOpen = signal(false);
 type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
 
 export const recentlyClosed: ClosedTab[] = [];
-
 
 export const trayPopoverOpen = signal(false);
 
@@ -312,10 +255,7 @@ export const notificationPermission = signal<"default" | "granted" | "denied" | 
 
 export function sameView(a: ActiveView, b: ActiveView): boolean {
   if (a.kind === "coordinator" || b.kind === "coordinator") return a.kind === b.kind;
-  if (a.kind === "project" || b.kind === "project") {
-    return a.kind === b.kind && a.projectId === b.projectId;
-  }
-  return a.todoId === b.todoId;
+  return a.projectId === b.projectId;
 }
 
 export const appZoom = signal(1);
@@ -329,7 +269,6 @@ export const enrollmentActionBusy = signal(false);
 export const enrollmentError = signal<string | null>(null);
 
 export const retryingTurn = signal(false);
-
 
 export const settingsQuery = signal("");
 

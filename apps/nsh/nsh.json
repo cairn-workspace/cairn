@@ -5,6 +5,25 @@
   "build": 1,
   "rust": "native",
   "theme": "tokens.json",
+  "tailwind": {
+    "fontSize": {
+      "mini": 11,
+      "note": 12,
+      "body": 13,
+      "read": 14,
+      "lead": 15,
+      "title": 17,
+      "big": 22,
+      "hero": 28,
+      "display": 38
+    },
+    "radius": {
+      "mark": 5,
+      "small": 8,
+      "row": 10,
+      "card": 14
+    }
+  },
   "resolve": {
     "alias": {
       "pele": "../../node_modules/pele/dist/pele.js",
@@ -64,6 +83,7 @@
     "application": true,
     "statusBar": true,
     "speech": true,
+    "audio": true,
     "fs": {
       "read": [
         "${homeDir}/Library/Application Support/com.xiechimon.cairn",

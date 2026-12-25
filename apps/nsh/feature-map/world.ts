@@ -4,6 +4,8 @@ import { STORAGE_KEYS } from "../src/lib/storage-keys.ts";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
+const FROM_GITHUB = { kind: "github", repo: "acme/skills", updateAvailable: false, modified: false, localChangesUnknown: false };
+
 const NOW = Date.now();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -62,8 +64,8 @@ const machine = (id: string, name: string, over: Record<string, unknown> = {}, c
     hardware: { cpuCores: 10, memoryTotalMb: 32 * GB, diskFreeMb: 210 * GB },
     workspaceDisk: { freeMb: 210 * GB, location: { totalMb: 512 * GB } },
     runtimes: [
-      { runtime: "claude", installState: "available", version: "2.1.90", authState: "logged_in" },
-      { runtime: "codex", installState: "available", version: "0.177.3", authState: "logged_in" },
+      { runtime: "claude", installState: "available", version: "2.1.90 (Claude Code)", authState: "logged_in" },
+      { runtime: "codex", installState: "available", version: "codex-cli 0.177.3", authState: "logged_in" },
       { runtime: "opencode", installState: "available", version: "1.9.0", authState: "logged_out" },
     ],
     accounts: ACCOUNTS,
@@ -109,8 +111,11 @@ const task = (id: string, title: string, projectId: string, section: string, pha
   seqNum,
   oarSessionId: `oar-${id}`,
   latestBuildId: `b-${id}`,
+  sourceKind: "orchestration",
+  sourceRef: "chief:main",
   lastRunAt: ago(seqNum * MIN),
-  request: title,
+  spec: title,
+  request: { segments: [{ text: title, author: "owner", source: null }] },
   execution: { runtime: "claude", modelId: "claude-sonnet-5-5", provider: "claude", machineId: "m1" },
   ...over,
 });
@@ -129,12 +134,12 @@ const BOOTSTRAP = {
   teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: false }],
   user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
   githubLogin: "alexchen",
-  gitSettings: { branchPrefix: "cairn/", autoFixNewPrs: true, autoArchiveMerged: false },
+  gitSettings: { branchPrefix: "cairn", autoFixNewPrs: true, autoArchiveMerged: false },
   projects: [
     {
       id: "p1",
       name: "小店",
-      icon: "cart",
+      icon: "rocket",
       color: "teal",
       group: "项目",
       description: "网店前台和结账",
@@ -149,8 +154,8 @@ const BOOTSTRAP = {
       ],
     },
     { id: "p2", name: "官网", icon: "globe", color: "slate", group: "项目", repoKind: "local", localPath: "~/code/site", localMachineId: "m1", baseBranch: "main", landingMode: "main" },
-    { id: "p3", name: "读书笔记", icon: "book", color: "amber", group: "生活" },
-    { id: "p-old", name: "旧版后台", icon: "box", group: "项目", archivedAt: iso(ago(40 * DAY)) },
+    { id: "p3", name: "读书笔记", icon: "book-open", color: "amber", group: "生活" },
+    { id: "p-old", name: "旧版后台", icon: "box", group: "项目", archivedAt: ago(40 * DAY) },
   ],
   todos: TODOS,
   prs: [
@@ -163,12 +168,12 @@ const BOOTSTRAP = {
   ],
   machines: MACHINES,
   chiefThreads: [
-    { id: "coord-1", projectId: null, title: "Coordinator" },
+    { id: "chief-main", projectId: null, title: "Coordinator" },
     { id: "chief-p1", projectId: "p1" },
     { id: "chief-p2", projectId: "p2" },
     { id: "chief-p3", projectId: "p3" },
   ],
-  coordinatorChief: { threadId: "coord-1", chief: { context: { tokens: 39_522, contextWindow: 960_000, compactAt: 367_000 } } },
+  coordinatorChief: { threadId: "chief-main", chief: { context: { tokens: 39_522, contextWindow: 960_000, compactAt: 367_000 } } },
   providers: {
     providers: [
       { id: "prov-1", providerId: "opencode-go", label: "OpenCode Go", baseUrl: "https://opencode.ai/inference/go/openai/v1", enabled: true, models: [{ id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash" }] },
@@ -190,9 +195,9 @@ const BOOTSTRAP = {
   },
   topModels: { models: [{ provider: "anthropic", modelId: "claude-sonnet-5-5", thinkingLevel: null }], updatedAt: 1 },
   skills: [
-    { id: "s1", name: "diagnosing-bugs", description: "排查难复现的问题和性能回退", source: "github", enabled: true },
-    { id: "s2", name: "write-release-notes", description: "按提交记录写更新日志", source: "team", enabled: true },
-    { id: "s3", name: "design-review", description: "对照设计稿检查界面", source: "github", enabled: false },
+    { id: "s1", name: "diagnosing-bugs", description: "排查难复现的问题和性能回退", origin: "cairn", source: FROM_GITHUB, enabled: true },
+    { id: "s2", name: "write-release-notes", description: "按提交记录写更新日志", origin: "cairn", enabled: true },
+    { id: "s3", name: "design-review", description: "对照设计稿检查界面", origin: "local", sourceHarness: "claude", enabled: false },
   ],
 };
 
@@ -266,6 +271,7 @@ const worker = (sessionId: string, request: string, reply: string) => [
   ...called(sessionId, 7, "bash", { command: "pnpm test login" }, "312 passed (18.2s)"),
   record(sessionId, 9, "assistant", { text: reply }),
   record(sessionId, 10, "lifecycle", { event: "turn_ended", status: "completed" }),
+  record(sessionId, 11, "tool", { type: "git_receipt", stage: "ended", result: "ok", output: { branch: "cairn/safari-sign-in" } }),
 ];
 
 const recordsOf = (sessionId: string) => {
@@ -275,11 +281,62 @@ const recordsOf = (sessionId: string) => {
   if (sessionId === "oar-t-ask") return worker(sessionId, "登录页改用通行密钥", "通行密钥已经能注册和登录，还差一个决定。");
   return [];
 };
+const reported = (id: string, title: string, phase: string, line: string, before: number) =>
+  said(`report-${id}`, "system", JSON.stringify({ kind: "thread-report", todoId: id, phase, seqNum: 1, title, line }), before);
+
+const ROUND = [
+  said("r-ask", "user", "Safari 的登录按钮和 1.8 的更新日志一起做，做完告诉我。", 40 * MIN),
+  said("r-plan", "assistant", "两件事互不影响，我分成两个任务同时做。", 38 * MIN),
+  dispatched("t-merge", "修复 Safari 里点不动的登录按钮", 37.6 * MIN),
+  dispatched("t-done", "写 1.8 版更新日志", 37.5 * MIN),
+  said("r-sent", "assistant", "都派出去了，回来以后我把结果合在一起告诉你。", 37 * MIN),
+  reported("t-done", "写 1.8 版更新日志", "done", "整理了 14 项改动，按新功能、改进和修复分好了组", 21 * MIN),
+  reported("t-merge", "修复 Safari 里点不动的登录按钮", "review", "加载遮罩加载完后不再挡住点击，312 项测试通过", 20 * MIN),
+  said("r-end", "assistant", "两件都做完了：\n\n- **登录按钮**：Safari 里恢复正常，等你看过就合并。\n- **更新日志**：14 项改动已经分好组。", 18 * MIN),
+];
+const roundRecords = () => {
+  let n = 0;
+  const put = (kind: string, payload: Record<string, unknown>, before: number) => {
+    n++;
+    return { sessionId: "oar-main", runEpoch: 1, oarSeq: n, globalSeq: n, at: ago(before), kind, payload };
+  };
+  const call = (tool: string, input: Record<string, unknown>, output: string, before: number, seconds: number) => {
+    const callId = `r${n}`;
+    return [put("tool", { callId, stage: "started", tool, input }, before), put("tool", { callId, stage: "ended", tool, output, result: "ok" }, before - (seconds / 60) * MIN)];
+  };
+  return [
+    put("user", { text: "Safari 的登录按钮和 1.8 的更新日志一起做" }, 40 * MIN),
+    put("thinking", { content: { kind: "text", text: "登录按钮的问题之前出现过，先查记忆和还开着的任务，别重复派。" } }, 39.9 * MIN),
+    ...call("read_file", { path: "docs/browsers.md" }, "发布前先在 Safari 里实测", 39.8 * MIN, 1),
+    ...call("memory_search", { query: "Safari 登录" }, "发布前先看 Safari", 39.7 * MIN, 1),
+    ...call("list_tasks", {}, "没有重复的任务", 39.6 * MIN, 1),
+    ...call("bash", { command: "git log --oneline v1.7..HEAD | wc -l", description: "数一数 1.7 以来有多少改动" }, "14", 39.4 * MIN, 3),
+    put("assistant", { text: "两件事互不影响，我分成两个任务同时做。" }, 38 * MIN),
+    put("lifecycle", { event: "turn_ended", status: "completed" }, 36.9 * MIN),
+    put("user", { text: "[task reports]" }, 19.9 * MIN),
+    put("thinking", { content: { kind: "text", text: "两个都回来了。登录按钮还等确认，更新日志已经写完，合在一起说清楚就行。" } }, 19.8 * MIN),
+    put("thinking", { content: { kind: "text", text: "" } }, 19.7 * MIN),
+    put("assistant", { text: "两件都做完了" }, 18 * MIN),
+    put("lifecycle", { event: "turn_ended", status: "completed" }, 17.9 * MIN),
+  ];
+};
+
+const browserStop = (state: string) => {
+  const records = called("oar-coord", 18, "user_computer_browser", { commands: "goto https://bank.example.com" }, `[own-browser-setup: ${state}]`);
+  return {
+    network: {
+      "GET *api/oar/sessions?*": ok({ sessions: [{ id: "oar-coord", parentChiefThreadId: "chief-main", kind: "coordinator", status: "completed" }] }),
+      "GET *api/oar/sessions/*/records*": ok({ records, summary: {}, latestGlobalSeq: 19 }),
+      "GET *api/conversations/chief-main/messages*": ok({ messages: [said("own1", "user", "用我的浏览器看看这个月的账单。", 8 * MIN), said("own2", "assistant", "要先连接你的浏览器，按下面的步骤做完就能继续。", 5 * MIN)] }),
+    },
+  };
+};
 const recordsPage = (url: string) => {
   const records = recordsOf(/sessions\/([^/]+)\/records/.exec(url)?.[1] ?? "");
   return ok({ records, summary: {}, latestGlobalSeq: records.at(-1)?.globalSeq ?? 0 });
 };
 
+const workSession = (id: string, status: string) => ({ id: `oar-${id}`, runtime: "claude", status, machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } });
 const HELPER = { id: "agent-123456", parentSessionId: "oar-t-merge", kind: "helper", runtime: "pi", status: "completed" };
 
 const PROJECT_TALK = [
@@ -299,7 +356,7 @@ const [n, setN] = useState(200);
 
 <LineChart title="付款页耗时（秒）" x="day" y={["改前", "改后"]} data={[{day:"周一","改前":4.2,"改后":1.9},{day:"周二","改前":4.6,"改后":1.8},{day:"周三","改前":4.1,"改后":1.7},{day:"周四","改前":4.8,"改后":1.6}]} />
 `;
-PROJECT_TALK.push(said("pu2", "user", "结账现在快了多少？", 2 * HOUR), said("pa2", "assistant", REPORT, 2 * HOUR - MIN));
+PROJECT_TALK.push(said("pu2", "user", "结账现在快了多少？", 2 * HOUR), said("pa2", "assistant", REPORT, 2 * HOUR - MIN), said("quick-replies-pr1", "system", { kind: "quick_replies", stepId: "pr1", replies: ["把付款页的改动发给团队", "再看看上周的数据", "先不发，继续优化"] }, 90_000));
 
 const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400"><rect width="640" height="400" fill="#e2ece7"/><rect x="170" y="56" width="300" height="288" rx="16" fill="#fff"/><rect x="200" y="88" width="120" height="16" rx="4" fill="#282828"/><rect x="200" y="130" width="240" height="34" rx="8" fill="#e8e8e4"/><rect x="200" y="186" width="240" height="34" rx="8" fill="#e8e8e4"/><rect x="200" y="268" width="240" height="38" rx="10" fill="#006046"/></svg>`;
 
@@ -324,7 +381,7 @@ const SEARCH_ENGINES = [
 
 export const NETWORK: Network = {
   "GET *api/bootstrap": ok(BOOTSTRAP),
-  "GET *api/conversations/coord-1/messages*": ok({ messages: COORDINATOR }),
+  "GET *api/conversations/chief-main/messages*": ok({ messages: COORDINATOR }),
   "GET *api/conversations/chief-p2/messages*": ok({
     messages: [said("qu", "user", "把登录页改用通行密钥", 4 * MIN), said("ask-1", "assistant", JSON.stringify(CARD), 2 * MIN)],
   }),
@@ -339,6 +396,8 @@ export const NETWORK: Network = {
   "GET *api/oar/sessions?kind=helper*": ok({ sessions: [HELPER] }),
   "GET *api/oar/sessions?*": ok({ sessions: [] }),
   "GET *api/oar/sessions/*/records*": (request) => recordsPage(request.url),
+  "GET *api/oar/sessions/oar-t-merge": ok({ session: workSession("t-merge", "active") }),
+  "GET *api/oar/sessions/oar-t-run": ok({ session: workSession("t-run", "active") }),
   "GET *api/oar/sessions/*/events*": stream,
   "GET *api/teams/team-demo/stream*": stream,
   "GET *api/teams/team-demo/drafts/*": ok({ content: "", updatedAt: 1 }),
@@ -354,12 +413,13 @@ export const NETWORK: Network = {
   "GET *api/teams/team-demo/usage/conversations*": ok({
     conversations: TODOS.slice(0, 4).map((todo, i) => ({ id: todo.id, kind: "task", title: todo.title, lastActivityAt: ago(i * HOUR), tokens: 42_000_000 / (i + 1), cost: 6.4 / (i + 1), models: [] })),
   }),
+  "GET *api/teams/team-demo/projects*": ok(BOOTSTRAP.projects),
   "GET *api/teams/team-demo/memories": ok([
     { id: "mem-1", projectId: "p1", layer: "core", title: "发布前先看 Safari", content: "登录页在 Safari 里出过两次问题，发布前必须实测。", updatedAt: ago(2 * DAY) },
     { id: "mem-2", projectId: "p1", layer: "core", title: "结账用的支付渠道", content: "国内走微信和支付宝，海外走 Stripe。", updatedAt: ago(5 * DAY) },
     { id: "mem-3", projectId: null, layer: "core", title: "回复先给结论", content: "先一句话说结果，再列依据。", updatedAt: ago(9 * DAY) },
   ]),
-  "GET *api/teams/team-demo/git-settings": ok({ branchPrefix: "cairn/", autoFixNewPrs: true, autoArchiveMerged: false }),
+  "GET *api/teams/team-demo/git-settings": ok({ branchPrefix: "cairn", autoFixNewPrs: true, autoArchiveMerged: false }),
   "GET *api/teams/team-demo/worktrees": ok({
     worktrees: [
       { id: "tree-1", machineId: "m1", projectId: "p1", branch: "cairn/safari-sign-in", todoId: "t-merge", lastUsedAt: ago(20 * MIN), sizeBytes: 1.4e9 },
@@ -384,7 +444,7 @@ export const NETWORK: Network = {
   "POST *api/teams/team-demo/computers/*/screen": ok({ path: "wss://cairn.test/screen", wsProtocols: [] }),
   "GET *api/schedules*": ok([
     { id: "auto-1", projectId: "p1", todoId: null, chiefThreadId: "chief-p1", kind: "cron", cron: "0 9 * * 1-5", prompt: "看一遍昨晚的报错，把新的问题分给助手", enabled: true, at: null, tz: "Asia/Shanghai", nextRunAt: NOW + 14 * HOUR, lastRunAt: ago(10 * HOUR), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "小店", projectName: "小店" } },
-    { id: "auto-2", projectId: null, todoId: null, chiefThreadId: "coord-1", kind: "cron", cron: "0 18 * * 5", prompt: "汇总这周完成的任务", enabled: false, at: null, tz: "Asia/Shanghai", nextRunAt: null, lastRunAt: ago(5 * DAY), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "Coordinator", projectName: "Coordinator" } },
+    { id: "auto-2", projectId: null, todoId: null, chiefThreadId: "chief-main", kind: "cron", cron: "0 18 * * 5", prompt: "汇总这周完成的任务", enabled: false, at: null, tz: "Asia/Shanghai", nextRunAt: null, lastRunAt: ago(5 * DAY), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "Coordinator", projectName: "Coordinator" } },
   ]),
   "GET *api/teams/team-demo/mcp-connectors": ok([{ id: "mcp-1", label: "browsermcp", transport: "stdio", command: "npx browsermcp" }]),
   "GET *api/teams/team-demo/github/connection": ok({ connected: true, login: "alexchen" }),
@@ -394,6 +454,9 @@ export const NETWORK: Network = {
   "GET *api/teams/team-demo/global-instructions": ok({ content: "用中文回答，先给结论。" }),
   "GET *im/connections": ok({ connections: [{ id: "im-1", platform: "wechat", accountLabel: "Alex", status: "ready" }] }),
   "GET *im/pairing-requests": ok({ requests: [{ id: "r1", platform: "slack", senderId: "U1", senderName: "Sam", status: "pending" }] }),
+  "GET *api/teams/team-demo/archived-skills": ok([
+    { id: "old-notes", name: "old-notes", description: "整理会议记录", archivedAt: NOW - 12 * DAY },
+  ]),
   "GET *api/teams/team-demo/secrets": ok([
     { id: "sec-1", name: "STRIPE_KEY", delivery: "http", kind: "secret", description: "结账测试环境" },
     { id: "sec-2", name: "FEATURE_FLAG", delivery: "plaintext", kind: "env" },
@@ -432,15 +495,24 @@ const RECAP = {
   ],
   topConsumers: [
     { kind: "task", id: "t-merge", title: "修复 Safari 里点不动的登录按钮", seqNum: 25, model: "claude-opus-5-6", input: 158_000, output: 56_000, cacheRead: 816_000, cacheWrite: 0, totalTokens: 1_030_000, sharePercent: 54 },
-    { kind: "coordinator", id: "coord-1", title: "Coordinator", model: "claude-sonnet-5-5", input: 85_000, output: 36_000, cacheRead: 753_000, cacheWrite: 0, totalTokens: 874_000, sharePercent: 46 },
+    { kind: "coordinator", id: "chief-main", title: "Coordinator", model: "claude-sonnet-5-5", input: 85_000, output: 36_000, cacheRead: 753_000, cacheWrite: 0, totalTokens: 874_000, sharePercent: 46 },
   ],
 };
+
+const LONG_AGO = [
+  said("old-u1", "user", "客户问退款要多久，帮我查一下现在的规则。", 3 * DAY + MIN),
+  said("old-a1", "assistant", "退款按原路返回，三天内到账。", 3 * DAY),
+  ...["把订单导出改成每晚两点跑", "首页的轮播图换成静态的", "给后台加一个搜索框"].flatMap((ask, i) => [
+    said(`old-q${i}`, "user", ask, 2 * DAY - i * HOUR),
+    said(`old-r${i}`, "assistant", "已经改好并上线，检查全部通过。", 2 * DAY - i * HOUR - MIN),
+  ]),
+];
 
 export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "modules"> & { network?: Network }> = {
   "server-unreachable": {
     storage: {
       [STORAGE_KEYS.CACHE_BOOTSTRAP]: JSON.stringify({ hostUrl: "https://cairn.test", data: BOOTSTRAP }),
-      [STORAGE_KEYS.CACHE_MESSAGES]: JSON.stringify([{ conversationId: "coord-1", messages: COORDINATOR }]),
+      [STORAGE_KEYS.CACHE_MESSAGES]: JSON.stringify([{ conversationId: "chief-main", messages: COORDINATOR }]),
     },
     network: { "GET *api/bootstrap": { status: 503, body: {} }, "GET *api/conversations/*": { status: 503, body: {} } },
   },
@@ -454,25 +526,51 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
     },
   },
   "task-account-at-its-limit": {
-    network: { "GET *api/oar/sessions/oar-t-merge": ok({ session: { id: "oar-t-merge", runtime: "claude", status: "rate_limited", machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } } }) },
+    network: { ...changed({ todos: TODOS.map((one) => (one.id === "t-merge" ? { ...one, quotaWait: { kind: "quota", providerId: "claude", label: null, retryAfterMs: 2 * HOUR, probeAt: NOW + 2 * HOUR, userResumeAt: NOW + 2 * HOUR } } : one)) }), "GET *api/oar/sessions/oar-t-merge": ok({ session: workSession("t-merge", "rate_limited") }) },
   },
   "every-account-at-its-limit": {
     network: {
-      "GET *api/conversations/coord-1/messages*": ok({
+      "GET *api/conversations/chief-main/messages*": ok({
         messages: [...COORDINATOR, said("ex-1", "system", JSON.stringify({ kind: "quota_exhausted", machineId: "m1", machineName: "Mac Studio", vendor: "claude", pausedTasks: 2, earliestResetAt: iso(NOW + 2 * HOUR), recap: RECAP }), MIN)],
       }),
     },
   },
   "agent-asks-for-a-key": {
     network: {
-      "GET *api/conversations/coord-1/messages*": ok({
+      "GET *api/conversations/chief-main/messages*": ok({
         messages: [...COORDINATOR, said("key-1", "assistant", { kind: "request_secret", requestId: "key-1", status: "waiting", askedFor: [], name: "TAVILY_API_KEY", label: "Tavily", engine: "tavily", projectId: null, description: "用来联网搜索，在 app.tavily.com 领取，有免费额度。" }, MIN)],
       }),
     },
   },
+  unread: {
+    network: { "GET *api/teams/*/notifications": ok({ unreadThreadIds: ["chief-p1", "chief-p2"] }) },
+  },
+  "tasks-reported": {
+    network: {
+      "GET *api/oar/sessions?*": ok({ sessions: [{ id: "oar-main", parentChiefThreadId: "chief-main", kind: "coordinator", status: "completed" }] }),
+      "GET *api/oar/sessions/*/records*": (request) => (request.url.includes("/oar-main/") ? ok({ records: roundRecords(), summary: {}, latestGlobalSeq: 99 }) : recordsPage(request.url)),
+      "GET *api/conversations/chief-main/messages*": ok({ messages: ROUND }),
+    },
+  },
+  "browser-not-connected": browserStop("not-connected"),
+  "browser-pairing": browserStop("pairing 418 206"),
+  "message-waiting": {
+    network: {
+      ...changed({ chiefThreads: BOOTSTRAP.chiefThreads.map((one) => (one.id === "chief-main" ? { ...one, pending: [{ messageId: "u-new", state: "queued" }] } : one)) }),
+      "GET *api/conversations/chief-main/messages*": ok({ messages: [...COORDINATOR, said("u-new", "user", "等等，先别合并，我想看一眼截图。", MIN / 2)], activeRun: { phase: "chief" } }),
+      "GET *api/oar/sessions/oar-t-run": ok({ session: { ...workSession("t-run", "active"), queuedInputs: [{ clientMessageId: "w-1", text: "高亮颜色用浅黄，别用红色。", at: NOW }] } }),
+    },
+  },
+  "long-conversation": {
+    network: {
+      "GET *api/conversations/chief-main/messages*": (request) =>
+        request.url.includes("before=") ? ok({ messages: LONG_AGO, nextCursor: null }) : ok({ messages: COORDINATOR, nextCursor: COORDINATOR[0]!.id }),
+      "GET *api/search*": ok({ todos: [], projects: [], messages: [{ id: "old-a1", threadId: "chief-main", projectId: null, projectName: null, role: "assistant", snippet: "退款按原路返回，三天内到账。", createdAt: ago(3 * DAY) }] }),
+    },
+  },
   "agent-asks-for-takeover": {
     network: {
-      "GET *api/conversations/coord-1/messages*": ok({
+      "GET *api/conversations/chief-main/messages*": ok({
         messages: [
           ...COORDINATOR,
           said("tk-1", "assistant", { kind: "toolcall", call: { name: "request_takeover", arguments: { reason: "登录 GitHub 完成验证" }, startedAt: NOW - MIN } }, MIN),
@@ -485,7 +583,7 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
     modules: MICROPHONE,
     network: { "POST *api/teams/team-demo/transcriptions/session": { status: 503, body: { error: "No online runner supports voice transcription", code: "no_capable_runner", fallback: "system-speech" } } },
   },
-  "system-speech": { modules: MICROPHONE, storage: { [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }) } },
+  "system-speech": { modules: MICROPHONE, storage: { [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify({ engine: "system", triggerMode: "both" }) } },
   "nothing-connected": {
     network: {
       "GET *api/teams/team-demo/mcp-connectors/composio": ok({ configured: false }),

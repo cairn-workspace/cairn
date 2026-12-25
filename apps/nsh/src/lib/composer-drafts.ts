@@ -53,7 +53,6 @@ interface ScopeState {
 
 export function draftScopeForView(view: ActiveView): string {
   if (view.kind === "project") return `chief:${view.projectId}`;
-  if (view.kind === "worker") return `todo:${view.todoId}`;
   return "chief";
 }
 

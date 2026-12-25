@@ -20,15 +20,15 @@ function ProjectGitRow(props: { project: CairnProject; prs: readonly CairnThread
   return (
     <SettingsPressRow testID={`git-project-${props.project.id}`} last={props.last} onPress={() => openProjectSettings(props.project.id)}>
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {props.project.name}
         </Text>
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? t("git.extraRepos", { count: count() }) : ""}`}
+        <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? t("git.moreRepos", { count: count() }) : ""}`}
         </Text>
       </View>
       <If when={hasRepo(props.project)}>
-        <Text class="shrink-0 text-[12px] text-muted-foreground">
+        <Text class="shrink-0 text-note text-muted-foreground">
           {[props.project.baseBranch?.trim() || "main", active() > 0 && t("git.activePrs", { count: active() })].filter(Boolean).join(" · ")}
         </Text>
       </If>
@@ -79,8 +79,8 @@ export function GitSection() {
           <SettingsGroup title="Pull Request">
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{settings() ? t("git.autoFixDefaultTitle") : t("git.autoFixTitle")}</Text>
-                <Text class="text-[12px] text-muted-foreground">
+                <Text class="text-body font-medium text-foreground">{settings() ? t("git.autoFixDefaultTitle") : "AutoFix"}</Text>
+                <Text class="text-note text-muted-foreground">
                   {settings() ? t("git.autoFixDefaultDesc") : t("git.autoFixDesc")}
                 </Text>
               </View>

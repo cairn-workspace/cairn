@@ -31,6 +31,10 @@ export function attachmentOf({ attachmentId, label, ext }: AttachmentRef, index:
     : { kind: "file", key, attachmentId, label, ext };
 }
 
+export function wordsSent(texts: readonly string[]): string[] {
+  return texts.map((text) => splitMessageAttachments(text).text.trim()).filter((text) => text.length > 0);
+}
+
 export function splitMessageAttachments(text: string): { text: string; attachments: Attachment[] } {
   const refs = parseAttachmentTokenLines(text);
   if (refs.length === 0) return { text, attachments: [] };
