@@ -143,6 +143,16 @@ export {
   toggleTodoManualUnread,
 } from "./app-store/sidebar-options";
 export {
+  automationActivity,
+  automationActivityError,
+  automationActivityStatus,
+  lastWebhookReceipt,
+  loadAutomationActivity,
+  syncingTriggers,
+  syncRepoTriggersForProject,
+  testWebhookAutomation,
+} from "./app-store/automation-ledger";
+export {
   applyAppearance,
   applyColorScheme,
   loadLook,

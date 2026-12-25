@@ -82,13 +82,13 @@
           "id": "e2",
           "sessionId": "s4",
           "timestamp": "2026-11-08T11:00:00Z",
-          "text": "All iOS simulator builds must run on ians-mac-mini.local because Linux has no Xcode."
+          "text": "All iOS simulator builds must run on mac-mini.local because Linux has no Xcode."
         }
       ],
       "query": "Which machine should run builds for the Nimbus project?",
       "expectedMemoryIds": ["e1", "e2"],
-      "mustIncludeAny": ["ians-mac-mini.local", "Mac mini"],
-      "mustNotInclude": ["tw-dev"],
+      "mustIncludeAny": ["mac-mini.local", "Mac mini"],
+      "mustNotInclude": ["linux-box"],
       "expectAbstention": false
     },
     {

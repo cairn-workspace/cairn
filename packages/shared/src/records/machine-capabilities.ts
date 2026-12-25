@@ -1,3 +1,12 @@
+import {
+  machineAccountLimitResetsSchema,
+  type QuotaGroupHold,
+  type QuotaGroupHolds,
+  quotaGroupHoldsSchema,
+} from './account-limit-resets.js';
+
+export * from './account-limit-resets.js';
+
 import { z } from 'zod';
 import { httpsUrlSchema } from '../external-url.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
@@ -421,19 +430,6 @@ export const QUOTA_GROUPS = ['gemini', '3p', 'free'] as const;
 export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
 export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
 
-export const quotaGroupHoldSchema = z.object({
-  limitedUntil: z.number().int().nonnegative().optional(),
-  cooldownUntil: z.number().int().nonnegative().optional(),
-  heldAt: z.number().int().nonnegative().optional(),
-});
-export type QuotaGroupHold = z.infer<typeof quotaGroupHoldSchema>;
-export const quotaGroupHoldsSchema = z.object({
-  gemini: quotaGroupHoldSchema.optional(),
-  '3p': quotaGroupHoldSchema.optional(),
-  free: quotaGroupHoldSchema.optional(),
-});
-export type QuotaGroupHolds = z.infer<typeof quotaGroupHoldsSchema>;
-
 export const machineAccountEntrySchema = z.object({
   id: z.string().min(1).max(64),
   label: z.string().min(1).max(120),
@@ -443,6 +439,7 @@ export const machineAccountEntrySchema = z.object({
   hostLogin: z.literal(true).optional(),
   plan: z.string().min(1).max(64).optional(),
   usage: machineAccountUsageSchema.optional(),
+  limitResets: machineAccountLimitResetsSchema.optional(),
   paused: z.boolean(),
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),

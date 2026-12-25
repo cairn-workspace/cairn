@@ -311,7 +311,7 @@ export const machineOarHelperRegisterBodySchema = z.object({
   helperKey: z.string().min(1).max(200),
   runtime: harnessRuntimeSchema,
   runtimeSessionId: z.string().min(1).optional(),
-  workspaceMode: helperWorkspaceModeSchema,
+  workspaceMode: helperWorkspaceModeSchema.default('own'),
 });
 export type MachineOarHelperRegisterBody = z.infer<typeof machineOarHelperRegisterBodySchema>;
 

@@ -80,6 +80,10 @@ export interface OarCoordinatorSupervisorDeps {
   readonly defaultCwd?: string;
   readonly socketDirectory?: string;
   readonly keepaliveTtlMs?: number;
+  readonly idleCloseMs?: number;
+  readonly idleSweepIntervalMs?: number;
+  readonly now?: () => number;
+  readonly isThreadBusy?: (threadId: string) => boolean;
   readonly env?: Record<string, string | undefined>;
   readonly preTtlIdleLeadMs?: number;
   readonly preTtlIdleDelayOverrideMs?: number;
@@ -225,6 +229,8 @@ export interface SupervisorState {
   readonly openingTurns: Map<string, OpeningTurnSlot>;
   readonly refreshingTools: Map<string, Promise<void>>;
   readonly pendingDisposals: Map<string, Promise<void>>;
+  readonly lastActiveBySession: WeakMap<ManagedThreadSession, number>;
+  idleEvictionTimer: ReturnType<typeof setInterval> | null;
   readonly reanchorTracker: PromptReanchorTracker;
   readonly subdirAgentsTracker: ReturnType<typeof createSubdirAgentsSessionTracker>;
   disposingAll: boolean;

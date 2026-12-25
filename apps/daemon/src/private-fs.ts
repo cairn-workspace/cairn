@@ -138,7 +138,12 @@ export function writePrivateFile(path: string, contents: string): void {
     if (!closed) {
       try {
         closeSync(fd);
-      } catch {}
+      } catch (closeErr) {
+        console.warn('[private-fs] failed to close temp file descriptor', {
+          temporary,
+          err: closeErr instanceof Error ? closeErr.message : String(closeErr),
+        });
+      }
     }
     rmSync(temporary, { force: true });
     throw error;

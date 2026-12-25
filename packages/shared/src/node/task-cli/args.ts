@@ -9,16 +9,55 @@ export const TASK_CLI_COMMANDS = new Set([
   'send',
   'status',
   'open',
+  'stop',
+  'cancel',
+  'retry',
+  'archive',
+  'questions',
+  'answer',
+  'approve',
+  'decline',
+  'artifacts',
+  'helpers',
+  'pr',
+  'chat',
+  'history',
+  'api',
 ] as const);
 
 export type TaskCliSubcommand =
-  'run' | 'ls' | 'wait' | 'logs' | 'attach' | 'send' | 'status' | 'open';
+  | 'run'
+  | 'ls'
+  | 'wait'
+  | 'logs'
+  | 'attach'
+  | 'send'
+  | 'status'
+  | 'open'
+  | 'stop'
+  | 'cancel'
+  | 'retry'
+  | 'archive'
+  | 'questions'
+  | 'answer'
+  | 'approve'
+  | 'decline'
+  | 'artifacts'
+  | 'helpers'
+  | 'pr'
+  | 'chat'
+  | 'history'
+  | 'api';
 
 const VALUED_FLAGS = new Set([
   '--home',
   '--host',
   '--harness',
   '--provider',
+  '--model',
+  '--effort',
+  '--machine',
+  '--helper-policy',
   '--new-workspace',
   '--workspace',
   '--cwd',
@@ -29,6 +68,9 @@ const VALUED_FLAGS = new Set([
   '--poll-ms',
   '--section',
   '--name',
+  '--task',
+  '--limit',
+  '--data',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
@@ -146,15 +188,30 @@ export function parsePositiveInt(raw: string | undefined, name: string): number 
 }
 
 export function taskCliUsage(command: string): string {
+  const prefix = `${command} [--home <path> | --host <target>]`;
   return [
     'Usage:',
-    `  ${command} [--home <path> | --host <target>] run [options] "<prompt>"`,
-    `  ${command} [--home <path> | --host <target>] ls [--all] [--section <name>] [--json]`,
-    `  ${command} [--home <path> | --host <target>] wait <taskId> [--timeout <ms>] [--output-schema <file|json>] [--json] [-q]`,
-    `  ${command} [--home <path> | --host <target>] logs <taskId> [--tail N] [-f] [--json]`,
-    `  ${command} [--home <path> | --host <target>] attach <taskId> [--json]`,
-    `  ${command} [--home <path> | --host <target>] send <taskId> "<follow-up>" [--json]`,
-    `  ${command} [--home <path> | --host <target>] status [--json]`,
-    `  ${command} [--home <path> | --host <target>] open <dir> [--name <name>] [--json]`,
+    `  ${prefix} run [--model <id>] [--effort <level>] [--harness <name>] [--machine <id>] [--helper-policy inherit|none] [options] "<prompt>"`,
+    `  ${prefix} ls [--all] [--section <name>] [--json]`,
+    `  ${prefix} wait <taskId> [--timeout <ms>] [--output-schema <file|json>] [--json] [-q]`,
+    `  ${prefix} logs <taskId> [--tail N] [-f] [--json]`,
+    `  ${prefix} attach <taskId> [--json]`,
+    `  ${prefix} send <taskId> "<follow-up>" [--json]`,
+    `  ${prefix} stop <taskId> [--json]`,
+    `  ${prefix} cancel <taskId> [--json]`,
+    `  ${prefix} retry <taskId> [--json]`,
+    `  ${prefix} archive <taskId> [--json]`,
+    `  ${prefix} questions [--task <id>] [--json]`,
+    `  ${prefix} answer <requestId> "<text>" [--json]`,
+    `  ${prefix} approve <requestId> [--json]`,
+    `  ${prefix} decline <requestId> [--json]`,
+    `  ${prefix} artifacts <taskId> [--json]`,
+    `  ${prefix} helpers <taskId> [--json]`,
+    `  ${prefix} pr <taskId> [--json]`,
+    `  ${prefix} chat "<message>" | - [--json]`,
+    `  ${prefix} history [--limit N] [--json]`,
+    `  ${prefix} api <METHOD> <PATH> [--data <json|@file|->] [--json]`,
+    `  ${prefix} status [--json]`,
+    `  ${prefix} open <dir> [--name <name>] [--json]`,
   ].join('\n');
 }

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_GIT_AUTO_ARCHIVE_MERGED,
   DEFAULT_GIT_AUTO_FIX_NEW_PRS,
   DEFAULT_GIT_BRANCH_PREFIX,
   type GitSettings,
@@ -21,6 +22,7 @@ export function readTeamGitSettings(db: Db, teamId: string): GitSettings {
     .select({
       branchPrefix: team.gitBranchPrefix,
       autoFixNewPrs: team.gitAutoFixNewPrs,
+      autoArchiveMerged: team.gitAutoArchiveMerged,
     })
     .from(team)
     .where(eq(team.id, teamId))
@@ -29,6 +31,7 @@ export function readTeamGitSettings(db: Db, teamId: string): GitSettings {
   return {
     branchPrefix: row.branchPrefix || DEFAULT_GIT_BRANCH_PREFIX,
     autoFixNewPrs: row.autoFixNewPrs ?? DEFAULT_GIT_AUTO_FIX_NEW_PRS,
+    autoArchiveMerged: row.autoArchiveMerged ?? DEFAULT_GIT_AUTO_ARCHIVE_MERGED,
   };
 }
 
@@ -41,11 +44,13 @@ export function updateTeamGitSettings(
   const next: GitSettings = {
     branchPrefix: patch.branchPrefix ?? current.branchPrefix,
     autoFixNewPrs: patch.autoFixNewPrs ?? current.autoFixNewPrs,
+    autoArchiveMerged: patch.autoArchiveMerged ?? current.autoArchiveMerged,
   };
   db.update(team)
     .set({
       gitBranchPrefix: next.branchPrefix,
       gitAutoFixNewPrs: next.autoFixNewPrs,
+      gitAutoArchiveMerged: next.autoArchiveMerged,
     })
     .where(eq(team.id, teamId))
     .run();
@@ -166,6 +171,9 @@ export async function requestRemoveMachineWorktree(
   if (outcome.status === 'running') {
     throw new HttpError(409, outcome.error ?? 'Worktree is in use by a running task');
   }
+  if (outcome.status === 'dirty') {
+    throw new HttpError(409, outcome.error ?? 'Worktree has uncommitted or unpushed changes');
+  }
   if (outcome.status === 'offline') {
     throw new HttpError(409, 'Machine is offline');
   }
@@ -177,4 +185,33 @@ export async function requestRemoveMachineWorktree(
     throw new HttpError(504, 'Timed out waiting for machine to remove worktree');
   }
   throw new HttpError(500, outcome.error);
+}
+
+export async function archiveCleanWorktreesForBuild(
+  deps: { db: Db; machineHub?: RunnerReplyHub },
+  teamId: string,
+  buildId: string,
+  timeoutMs = WORKTREE_REMOVE_TIMEOUT_MS,
+): Promise<number> {
+  if (!deps.machineHub) return 0;
+  const settings = readTeamGitSettings(deps.db, teamId);
+  if (!settings.autoArchiveMerged) return 0;
+  const candidates = listTeamWorktrees(deps.db, teamId).filter(
+    (entry) => entry.id === buildId && !entry.running && !entry.onlyHere,
+  );
+  let archived = 0;
+  for (const entry of candidates) {
+    const outcome = await requestRunnerReply<MachineWorktreesRemoveResult, { status: 'timeout' }>(
+      deps.machineHub,
+      entry.machineId,
+      'worktrees-remove',
+      { type: 'machine.worktrees.remove', worktreeId: buildId, onlyIfClean: true },
+      { ms: timeoutMs, outcome: { status: 'timeout' } },
+    );
+    if (outcome.status === 'removed' || outcome.status === 'not_found') {
+      removeStoredMachineWorktree(deps.db, entry.machineId, buildId);
+      if (outcome.status === 'removed') archived += 1;
+    }
+  }
+  return archived;
 }

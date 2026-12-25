@@ -62,7 +62,6 @@ import {
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from '../schedules/schedules.js';
 import { reconcileOwners } from '../system/owner.js';
 import { includingArchived } from './active-records.js';
-import { checkBlockedBy } from './blockers.js';
 import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from './phase.js';
 import {
   abandonsQuestions,
@@ -246,7 +245,6 @@ export function createAutonomousTodo(
     output?: TodoOutputKind;
     userSpecAttachmentIds?: string[];
     request?: TaskRequest;
-    blockedBy?: string[];
     orderFirst?: boolean;
     routeOverride?: RouteOverride;
     publish?: boolean;
@@ -275,10 +273,6 @@ export function createAutonomousTodo(
     .get();
   const now = nowMs();
   const id = newRecordId();
-  const blockedBy =
-    input.blockedBy === undefined
-      ? undefined
-      : checkBlockedBy(db, { id, teamId: input.teamId, latestBuildId: null }, input.blockedBy);
   const title =
     input.title.trim() || derivePlaceholderTitle(input.spec) || PLACEHOLDER_TITLE_FALLBACK;
   db.transaction((tx) => {
@@ -318,7 +312,6 @@ export function createAutonomousTodo(
           ? { userSpecAttachmentIds: input.userSpecAttachmentIds }
           : {}),
         ...(input.request !== undefined ? { request: input.request } : {}),
-        ...(blockedBy !== undefined ? { blockedBy } : {}),
         ...(input.routeOverride !== undefined ? { routeOverride: input.routeOverride } : {}),
       })
       .run();
@@ -359,7 +352,6 @@ export function updateAutonomousTodo(
     orderIndex?: number;
     projectId?: string;
     routeOverride?: RouteOverride | null;
-    blockedBy?: string[];
   },
   opts: {
     manualPhase?: boolean;
@@ -391,7 +383,6 @@ export function updateAutonomousTodo(
   }
 
   const sets: Partial<TodoRow> = {};
-  if (patch.blockedBy !== undefined) sets.blockedBy = checkBlockedBy(db, row, patch.blockedBy);
   const githubLabelIds =
     patch.githubLabelIds === undefined ? undefined : [...new Set(patch.githubLabelIds)];
   const move =

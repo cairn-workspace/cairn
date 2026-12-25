@@ -1,4 +1,5 @@
 import { animateLayout } from "../../lib/animate-layout";
+import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
@@ -78,9 +79,9 @@ export function closeOnboarding(markDone = true) {
   }
   const update = appUpdateState();
   if (update.phase === "ready" && update.version) {
-    showToast(`${update.version} 已在后台准备好，重启后生效`, {
+    showToast(t("storeUi.updateReadyOnboarding", { version: update.version }), {
       tone: "ok",
-      action: { label: "立即重启", testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
+      action: { label: t("storeUi.restartNow"), testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
     });
   }
 }
@@ -361,9 +362,10 @@ export async function checkAppUpdate(manual: boolean) {
     if (manual) {
       if (before.phase === "downloading") {
         const pct = formatUpdatePercent(before.progress);
-        showToast(`正在下载 ${before.version ?? "新版本"}${pct ? `（${pct}）` : "…"}`);
+        const version = before.version ?? t("storeUi.newVersion");
+        showToast(pct ? t("storeUi.downloadingPct", { version, pct }) : t("storeUi.downloading", { version }));
       } else if (before.phase === "installing") {
-        showToast("正在重启并更新…");
+        showToast(t("storeUi.restarting"));
       }
     }
     return;
@@ -373,13 +375,13 @@ export async function checkAppUpdate(manual: boolean) {
   const state = appUpdateState();
   if (state.phase === "failed") {
     appUpdateManualFailure.set(true);
-    showToast("检查更新失败：" + state.error, { tone: "error" });
+    showToast(t("storeUi.checkUpdateFailed", { error: state.error ?? "" }), { tone: "error" });
   } else if (state.phase === "idle") {
-    showToast("已是最新版本");
+    showToast(t("storeUi.upToDate"));
   } else if (state.phase === "ready") {
-    showToast(`${state.version} 已经下载好，退出再打开就是新版本`, {
+    showToast(t("storeUi.downloadedReady", { version: state.version ?? "" }), {
       tone: "ok",
-      action: { label: "立即重启", testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
+      action: { label: t("storeUi.restartNow"), testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
     });
   }
 }
@@ -389,7 +391,7 @@ export async function relaunchIntoUpdate() {
   const state = appUpdateState();
   if (state.phase === "failed") {
     appUpdateManualFailure.set(true);
-    showToast("重启更新失败：" + state.error, { tone: "error" });
+    showToast(t("storeUi.relaunchUpdateFailed", { error: state.error ?? "" }), { tone: "error" });
   }
 }
 

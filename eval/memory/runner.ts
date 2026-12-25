@@ -11,7 +11,12 @@ import {
   searchMemoryFts,
   writeMemoryDocumentAtomic,
 } from '../../apps/server/src/services/memory/memory-files.js';
-import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';
+import {
+  isClaudeModelSpec,
+  isDoubaoModelSpec,
+  runClaudePrompt,
+  runDoubaoPrompt,
+} from '../harness/cli-model.js';
 import { gradeMemoryCase, summarizeMemorySuite } from './grader.js';
 import { type MemoryEntrySeed, type MemoryEvalCase, memoryEvalSuiteSchema } from './schema.js';
 
@@ -322,6 +327,15 @@ async function askModel(
   explicitModel: string | undefined,
   prompt: string,
 ): Promise<{ model: string; provider: string; answer: string }> {
+  const requestedModel = explicitModel ?? process.env.CAIRN_EVAL_MODEL;
+  if (requestedModel && isDoubaoModelSpec(requestedModel)) {
+    const res = await runDoubaoPrompt({ modelSpec: requestedModel, prompt, timeoutMs: 120_000 });
+    return { model: requestedModel, provider: 'doubao-cli', answer: res.text.trim() };
+  }
+  if (requestedModel && isClaudeModelSpec(requestedModel)) {
+    const res = await runClaudePrompt({ modelSpec: requestedModel, prompt, timeoutMs: 120_000 });
+    return { model: requestedModel, provider: 'claude-cli', answer: res.text.trim() };
+  }
   const httpTargets = resolveEvalHttpTargets(explicitModel);
   if (httpTargets.length > 0) {
     const result = await askHttpTargetsWithFallback(httpTargets, prompt, {
@@ -330,11 +344,7 @@ async function askModel(
     preferredProvider = result.provider;
     return result;
   }
-  const model = explicitModel ?? process.env.CAIRN_EVAL_MODEL ?? DEFAULT_CLI_MODEL;
-  if (isClaudeModelSpec(model)) {
-    const res = await runClaudePrompt({ modelSpec: model, prompt, timeoutMs: 120_000 });
-    return { model, provider: 'claude-cli', answer: res.text.trim() };
-  }
+  const model = requestedModel ?? DEFAULT_CLI_MODEL;
   const { stdout } = await execFileAsync(
     process.env.OPENCODE_BIN ?? 'opencode',
     ['run', '-m', model, prompt],
@@ -358,11 +368,19 @@ async function main(): Promise<void> {
   );
   const selected =
     dimension === null ? suite.cases : suite.cases.filter((c) => c.dimension === dimension);
-  const httpTarget = resolveEvalHttpTarget(explicitModel);
-  let resolvedModel =
-    httpTarget?.model ?? explicitModel ?? process.env.CAIRN_EVAL_MODEL ?? DEFAULT_CLI_MODEL;
+  const candidateModel = explicitModel ?? process.env.CAIRN_EVAL_MODEL ?? DEFAULT_CLI_MODEL;
+  const httpTarget =
+    isDoubaoModelSpec(candidateModel) || isClaudeModelSpec(candidateModel)
+      ? null
+      : resolveEvalHttpTarget(explicitModel);
+  let resolvedModel = httpTarget?.model ?? candidateModel;
   let resolvedProvider =
-    httpTarget?.provider ?? (isClaudeModelSpec(resolvedModel) ? 'claude-cli' : 'opencode-cli');
+    httpTarget?.provider ??
+    (isDoubaoModelSpec(resolvedModel)
+      ? 'doubao-cli'
+      : isClaudeModelSpec(resolvedModel)
+        ? 'claude-cli'
+        : 'opencode-cli');
   const grades = [];
   for (let i = 0; i < selected.length; i += 1) {
     const testCase = selected[i];

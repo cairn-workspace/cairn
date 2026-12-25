@@ -108,7 +108,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "reply-ui", title: "回答里的组件与图表", enter: [{ press: "project-open-p1" }], shows: "reply-card",
     use: "An answer can hold cards, sliders, tabs, tables, charts, diagrams and pages; moving a slider updates everything that uses its value.",
-    code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/lib/reply-ui/parse.ts"],
+    code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/ui/reply-markdown-styles.ts", "src/lib/reply-ui/parse.ts"],
   },
   {
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",
@@ -129,16 +129,12 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
-    also: ["task-state"], use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
+    use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
     code: ["src/components/TaskThreadTab.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-group" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
     use: "Pressing a step shows its command, output or diff; pressing again closes it.", code: ["src/components/WorkTrace.tsx"],
-  },
-  {
-    id: "helper", title: "任务里的助手", after: "task", enter: [{ press: "show-helpers" }, { choose: "pi · 已完成 · 123456" }], shows: "helper-inspector",
-    use: "Read only: what a helper of this task did. `close-helper` returns to the task.", code: ["src/components/ConversationPane.tsx"],
   },
   {
     id: "task-computer-offline", title: "执行电脑离线", given: "task-computer-offline", enter: [{ press: "worker-row-t-merge" }], shows: "machine-handoff-banner",
@@ -328,7 +324,11 @@ export const FEATURES: readonly Feature[] = [
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/components/WebSearchSection.tsx"],
   },
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
-  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/data/automation-templates.ts"]),
+  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/data/automation-templates.ts"]),
+  {
+    id: "automations-ledger", title: "自动化运行台账", after: "settings-automations", window: "settings", enter: [{ press: "automations-tab-ledger" }], shows: "automations-ledger-panel",
+    use: "Inspect recent automation runs and webhook deliveries, expand failure reasons and payload summaries, and retry.", code: ["src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts"],
+  },
   {
     id: "new-automation", title: "新建自动化", after: "settings-automations", window: "settings", enter: [{ press: "automation-new" }, { choose: "手动创建" }], shows: "automation-sheet",
     use: "What to do, where and when. The summary line says the next run.", code: ["src/components/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],
@@ -379,8 +379,8 @@ export const FEATURES: readonly Feature[] = [
     use: "A one-time code for the other device.", code: ["src/components/ConnectSheets.tsx"],
   },
   {
-    id: "self-host-relay", title: "自部署中继", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "自部署中继…" }], shows: "relay-guide-sheet",
-    use: "Cloudflare Workers E2EE relay deploy command and docs link.", code: ["src/components/SettingsWindow.tsx"],
+    id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
+    use: "All 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), Copy for AI prompt, and docs link.", code: ["src/components/SettingsWindow.tsx", "src/components/RemoteAccessGuideSheet.tsx"],
   },
   settings("secrets", "密钥", "secret-row-sec-1", "Names of the secrets agents may use; values are never shown.", ["src/components/SettingsWindow.tsx"]),
   {

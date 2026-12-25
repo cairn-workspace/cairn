@@ -1,3 +1,4 @@
+import type { AutomationActivityResponse, TriggerSyncResult } from "../lib/automation-ledger";
 import { run } from "process";
 import type {
   CairnSchedule,
@@ -6,6 +7,7 @@ import type {
   CreateScheduleInput,
   HostConfig,
 } from "./types";
+import { t } from "../i18n";
 import { cairnFetch } from "./http";
 
 export async function fetchSettingsSectionData(
@@ -90,6 +92,42 @@ export function runSchedule(host: HostConfig, id: string): Promise<unknown> {
   return cairnFetch(host, `/api/schedules/${encodeURIComponent(id)}/run`, { method: "POST", body: {} });
 }
 
+export function fetchAutomationActivity(
+  host: HostConfig,
+  opts?: { projectId?: string; status?: string; limit?: number },
+): Promise<AutomationActivityResponse> {
+  const qs = new URLSearchParams();
+  if (opts?.projectId) qs.set("projectId", opts.projectId);
+  if (opts?.status) qs.set("status", opts.status);
+  if (opts?.limit) qs.set("limit", String(opts.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return cairnFetch(host, `/api/schedules/activity${suffix}`);
+}
+
+export function syncProjectTriggers(host: HostConfig, projectId: string): Promise<TriggerSyncResult> {
+  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}/triggers/sync`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export async function sendWebhookTest(
+  webhookUrl: string,
+  payload: Record<string, unknown> = { event: "cairn.test", sentAt: Date.now() },
+): Promise<{ ok: boolean; status: number; body: string }> {
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const text = await res.text().catch(() => "");
+    return { ok: res.ok, status: res.status, body: text.slice(0, 200) };
+  } catch (err) {
+    return { ok: false, status: 0, body: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function connectApp(host: HostConfig, teamId: string, app: ConnectAppInput): Promise<ConnectAppResult> {
   const base = `/api/teams/${encodeURIComponent(teamId)}/mcp-connectors`;
   const slug = app.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
@@ -108,7 +146,7 @@ export async function connectApp(host: HostConfig, teamId: string, app: ConnectA
       await cairnFetch(host, `${base}/github/bind`, { method: "POST", body: {} });
       return { status: "connected" };
     }
-    if (!github.available) throw new Error("这台服务器还没有配置 GitHub App");
+    if (!github.available) throw new Error(t("apiSettings.githubAppNotConfigured"));
     const device = await cairnFetch<{ attemptId: string; userCode: string; verificationUri: string }>(
       host,
       `${base}/github/device`,

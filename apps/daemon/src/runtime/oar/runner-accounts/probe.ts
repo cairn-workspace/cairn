@@ -17,6 +17,7 @@ import {
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
 } from '@cairn/shared';
+import { parseProbedLimitResets } from './limit-reset.js';
 import { accountDisplayName, accountIdIdentityOf, withoutLastIdentity } from './storage.js';
 import type {
   ProbedUsageRecord,
@@ -345,12 +346,14 @@ export async function probeRunnerAccount(
   }
 
   let probedWindows: MachineAccountUsageWindow[] | undefined;
+  let probedLimitResets: MachineAccountEntry['limitResets'];
   if (usageRaw && typeof usageRaw === 'object') {
     const u = usageRaw as {
       kind?: string;
       plan?: string;
       email?: string;
       rateLimited?: boolean;
+      limitResets?: unknown;
       windows?: Array<{
         id?: string;
         name?: string;
@@ -368,6 +371,7 @@ export async function probeRunnerAccount(
     if (plan === undefined && typeof u.plan === 'string' && u.plan.trim() !== '') {
       plan = u.plan.trim().slice(0, 64);
     }
+    probedLimitResets = parseProbedLimitResets(u.limitResets);
     if (u.rateLimited === true && state === 'signed-in') {
       state = 'limited';
       reason = 'limited';
@@ -639,6 +643,7 @@ export async function probeRunnerAccount(
       : {}),
     ...(plan !== undefined ? { plan } : {}),
     ...(usage !== undefined ? { usage } : {}),
+    ...(probedLimitResets !== undefined ? { limitResets: probedLimitResets } : {}),
     paused: meta.paused,
     ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
     ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),

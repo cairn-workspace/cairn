@@ -1,4 +1,5 @@
 import { filterSidebarTodos } from "../../lib/sidebar-list-options";
+import { t } from "../../i18n";
 import { sidebarListOptions } from "./sidebar-options";
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
@@ -35,11 +36,11 @@ export function tasksBySection(): {
   items: CairnTodo[];
 }[] {
   const defs: { id: string; label: string; tone: "waiting" | "error" | "running" | "done" }[] = [
-    { id: "failed", label: "失败", tone: "error" },
-    { id: "needs_input", label: "等你处理", tone: "waiting" },
-    { id: "working", label: "进行中", tone: "running" },
-    { id: "up_next", label: "待开始", tone: "done" },
-    { id: "resolved", label: "已解决", tone: "done" },
+    { id: "failed", label: t("storeProjects.sec.failed"), tone: "error" },
+    { id: "needs_input", label: t("storeProjects.sec.needsInput"), tone: "waiting" },
+    { id: "working", label: t("storeProjects.sec.working"), tone: "running" },
+    { id: "up_next", label: t("storeProjects.sec.upNext"), tone: "done" },
+    { id: "resolved", label: t("storeProjects.sec.resolved"), tone: "done" },
   ];
   const buckets = new Map<string, CairnTodo[]>();
   for (const t of activeTodos()) {
@@ -117,7 +118,7 @@ export function moveSidebarProject(projectId: string, target: { group: string; b
   if (fromGroup === target.group || !host) return;
   patchProject(host, projectId, { group: nextGroup }).catch(() => {
     setProjectGroupLocally(projectId, fromGroup === DEFAULT_PROJECT_GROUP ? null : fromGroup);
-    showToast("无法移动项目，请重试");
+    showToast(t("storeProjects.moveFailed"));
   });
 }
 
@@ -154,7 +155,7 @@ export async function renameSidebarProject(projectId: string, nextName: string):
     return true;
   } catch {
     setProjectNameLocally(projectId, previousName);
-    showToast("重命名项目失败，请重试");
+    showToast(t("storeProjects.renameFailed"));
     return false;
   }
 }
@@ -199,7 +200,7 @@ export async function renameSidebarGroup(oldGroup: string, nextGroup: string): P
       setProjectsGroupLocally(plan.projectIds, plan.oldGroup);
       foldedGroups.set(previousFolded);
     });
-    showToast("重命名分组失败，请重试");
+    showToast(t("storeProjects.renameGroupFailed"));
     return false;
   }
 }
@@ -228,14 +229,14 @@ export async function dissolveSidebarGroup(groupName: string): Promise<boolean> 
       setProjectsGroupLocally(plan.projectIds, plan.groupName);
       foldedGroups.set(previousFolded);
     });
-    showToast("解散分组失败，请重试");
+    showToast(t("storeProjects.dissolveGroupFailed"));
     return false;
   }
 }
 
 export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {
   const host = hostConfig();
-  if (!host) throw new Error("未连接到服务器");
+  if (!host) throw new Error(t("storeProjects.notConnected"));
   try {
     return await fetchProjectBranches(host, projectId);
   } catch (err) {
@@ -248,7 +249,7 @@ export async function updateProjectBaseBranch(
   baseBranch: string | null,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const host = hostConfig();
-  if (!host) return { ok: false, error: "未连接到服务器" };
+  if (!host) return { ok: false, error: t("storeProjects.notConnected") };
   try {
     await patchProject(host, projectId, { baseBranch });
     bootstrapData.update((data) =>
@@ -261,11 +262,11 @@ export async function updateProjectBaseBranch(
           }
         : data,
     );
-    showToast(baseBranch ? `已将目标分支更新为 ${baseBranch}` : "已恢复使用默认分支");
+    showToast(baseBranch ? t("storeProjects.branchUpdated", { branch: baseBranch }) : t("storeProjects.branchReset"));
     return { ok: true };
   } catch (err) {
     const message = errorText(err);
-    showToast(`保存目标分支失败：${message}`);
+    showToast(t("storeProjects.branchSaveFailed", { message }));
     return { ok: false, error: message };
   }
 }
@@ -304,7 +305,7 @@ export async function updateProjectGitSettings(
           : data,
       );
     }
-    showToast("Git 设置已保存");
+    showToast(t("storeProjects.gitSaved"));
     return true;
   } catch {
     if (previous) {
@@ -317,7 +318,7 @@ export async function updateProjectGitSettings(
           : data,
       );
     }
-    showToast("保存 Git 设置失败，请重试");
+    showToast(t("storeProjects.gitSaveFailed"));
     return false;
   }
 }
@@ -365,12 +366,12 @@ export async function createNewProject(
         ...(req.color ? { color: req.color } : {}),
         ...(req.group?.trim() ? { group: req.group.trim() } : {}),
         ...(req.description?.trim() ? { description: req.description.trim() } : {}),
-      }).catch((err) => showToast(`项目已创建，但图标没有保存：${errorText(err)}`));
+      }).catch((err) => showToast(t("storeProjects.createdIconFailed", { message: errorText(err) })));
     }
     await sessionBridge.refreshBootstrapQuiet();
     return created.id;
   } catch (err) {
-    showToast(`创建项目失败：${errorText(err)}`);
+    showToast(t("storeProjects.createFailed", { message: errorText(err) }));
     return null;
   }
 }
@@ -381,7 +382,7 @@ export async function browseProjectFolder(): Promise<string | null> {
   try {
     return await pickLocalFolder(host);
   } catch (err) {
-    showToast(`打开文件夹选择器失败：${errorText(err)}`);
+    showToast(t("storeProjects.folderPickerFailed", { message: errorText(err) }));
     return null;
   }
 }

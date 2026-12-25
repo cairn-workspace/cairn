@@ -521,3 +521,5 @@ export function providerName(key: string, label?: string) {
   if (key === "doubao" || key === "acp:doubao") return t("format.provider.doubao");
   return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
 }
+
+export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";

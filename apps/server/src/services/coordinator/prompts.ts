@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { build, message, project, todo } from '../../db/schema.js';
+import { build, message, project } from '../../db/schema.js';
 import {
   evaluateWorkerArtifactCheck,
   formatWorkerArtifactCheckLines,
@@ -133,14 +133,4 @@ function wakeFactText(
     case 'hand_back':
       return `Task ${ref} (todoId: ${todoRecord.id}) handed an out-of-scope follow-up back to the Coordinator via hand_back${errorMessage ? ` (${errorMessage})` : ''}. ${handBackInstruction()}`;
   }
-}
-
-export function blockerRef(db: Db, todoId: string): string {
-  const row = db.select().from(todo).where(eq(todo.id, todoId)).get();
-  return row === undefined ? 'a deleted task' : stateTaskRef(row);
-}
-
-function stateTaskRef(row: typeof todo.$inferSelect): string {
-  const author = titleAuthor(row);
-  return taskLink(row.id, author === 'owner' || author === 'coordinator' ? row.title : 'task');
 }

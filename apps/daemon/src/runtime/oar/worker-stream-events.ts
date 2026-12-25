@@ -123,6 +123,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onAccountDelete?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.delete' }>,
   ) => void | Promise<void>;
+  readonly onAccountRedeemLimitReset?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.account.redeem_limit_reset' }>,
+  ) => void | Promise<void>;
   readonly onAccountsRefresh?: () => void;
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
@@ -266,6 +269,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.account.delete':
         runAsync(() => options.onAccountDelete?.(event));
+        return;
+      case 'machine.account.redeem_limit_reset':
+        runAsync(() => options.onAccountRedeemLimitReset?.(event));
         return;
       case 'machine.accounts.refresh':
         runAsync(() => options.onAccountsRefresh?.());

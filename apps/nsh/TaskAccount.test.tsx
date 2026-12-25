@@ -1,3 +1,13 @@
+async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, name: string) {
+  try {
+    const picture = await target.screenshot(`dist/nsh-screenshots/${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported")) throw err;
+  }
+}
+
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
@@ -153,6 +163,9 @@ test("shows available accounts in the rate-limit notice and switches on one clic
 
   await app.waitFor("task-account-limit-notice");
   await app.waitFor("task-account-limit-switch-acc-2");
+  expect(app.shows("task-state")).toBe(false);
+  await new Promise((r) => setTimeout(r, 300));
+  await maybeShoot(app, "pr2-task-account-redesigned");
   await app.press("task-account-limit-switch-acc-2");
 
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);

@@ -2,6 +2,7 @@ import { cleanup, Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
 import { NativeTooltip } from "./native-tooltip";
+import { CONTROL_FILL } from "./primitives";
 
 const COPIED_MS = 1500;
 
@@ -11,6 +12,7 @@ export function CopyButton(props: {
   copiedLabel: string;
   testID?: string;
   revealOnHover?: boolean;
+  showLabel?: boolean;
   class?: string;
 }) {
   const copied = signal(false);
@@ -22,6 +24,26 @@ export function CopyButton(props: {
     clearTimeout(timer);
     timer = setTimeout(() => copied.set(false), COPIED_MS);
   };
+  if (props.showLabel) {
+    return (
+      <Button
+        testID={props.testID}
+        accessibilityLabel={copied() ? props.copiedLabel : props.label}
+        onPress={() => void copy()}
+        class={`h-[30px] shrink-0 flex-row items-center gap-1.5 rounded-full px-3.5 ${CONTROL_FILL} ${props.class ?? ""}`}
+      >
+        <View
+          testID={copied() && props.testID ? `${props.testID}-done` : undefined}
+          class="flex-row items-center gap-1.5"
+        >
+          <Icon name={copied() ? "check" : "copy"} size={12} tone="fg" />
+          <Text class="text-[13px] font-medium text-foreground">
+            {copied() ? props.copiedLabel : props.label}
+          </Text>
+        </View>
+      </Button>
+    );
+  }
   return (
     <Button
       testID={props.testID}

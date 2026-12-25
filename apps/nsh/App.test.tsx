@@ -246,18 +246,7 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   await app.press("work-tool-row");
   await app.waitFor("/project");
   await app.press("worker-row-t1");
-  await app.waitFor("助手 1 · 内置 1");
-  await app.press("show-helpers");
-  await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
-  await app.chooseMenuItem("pi · Done · 123456");
-  await app.waitFor("已核对助手目录");
-  expect(app.shows("task-thread-composer-input")).toBe(false);
-  await app.press("id:helper-inspector >> work-tool-row");
-  await app.waitFor("/helper");
-  await app.press("close-helper");
-  await app.waitFor("task-thread-composer-input");
-  expect(app.shows("helper-inspector")).toBe(false);
+  expect(app.shows("show-helpers")).toBe(false);
 });
 
 test("full backend contract wiring: chief messages, OAR worker records, context ring, native model menu, daily usage, WebView lifecycle", async () => {

@@ -17,6 +17,7 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
+import { archiveCleanWorktreesForBuild } from '../src/services/machines/machine-worktrees.js';
 import { redactStreamRecordPayload } from '../src/services/oar/oar-stream-file-io.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { buildOarWorkerEvent } from '../src/services/oar/oar-worker-dispatch.js';
@@ -76,33 +77,63 @@ describe('git settings and team worktrees (#6370)', () => {
   test('bootstrap exposes default gitSettings and PATCH updates one or both fields with validation', async () => {
     const s = boot();
     const initial = (await (await s.app.request('/api/bootstrap')).json()) as {
-      gitSettings?: { branchPrefix: string; autoFixNewPrs: boolean };
+      gitSettings?: { branchPrefix: string; autoFixNewPrs: boolean; autoArchiveMerged: boolean };
     };
-    expect(initial.gitSettings).toEqual({ branchPrefix: 'cairn', autoFixNewPrs: true });
+    expect(initial.gitSettings).toEqual({
+      branchPrefix: 'cairn',
+      autoFixNewPrs: true,
+      autoArchiveMerged: false,
+    });
 
     const disableFix = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/git-settings`, {
       autoFixNewPrs: false,
     });
     expect(disableFix.status).toBe(200);
-    expect(await disableFix.json()).toEqual({ branchPrefix: 'cairn', autoFixNewPrs: false });
+    expect(await disableFix.json()).toEqual({
+      branchPrefix: 'cairn',
+      autoFixNewPrs: false,
+      autoArchiveMerged: false,
+    });
+
+    const enableArchive = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/git-settings`, {
+      autoArchiveMerged: true,
+    });
+    expect(enableArchive.status).toBe(200);
+    expect(await enableArchive.json()).toEqual({
+      branchPrefix: 'cairn',
+      autoFixNewPrs: false,
+      autoArchiveMerged: true,
+    });
 
     const setPrefix = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/git-settings`, {
       branchPrefix: '  alex/dev  ',
     });
     expect(setPrefix.status).toBe(200);
-    expect(await setPrefix.json()).toEqual({ branchPrefix: 'alex/dev', autoFixNewPrs: false });
+    expect(await setPrefix.json()).toEqual({
+      branchPrefix: 'alex/dev',
+      autoFixNewPrs: false,
+      autoArchiveMerged: true,
+    });
 
     const both = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/git-settings`, {
       branchPrefix: 'team-x',
       autoFixNewPrs: true,
     });
     expect(both.status).toBe(200);
-    expect(await both.json()).toEqual({ branchPrefix: 'team-x', autoFixNewPrs: true });
+    expect(await both.json()).toEqual({
+      branchPrefix: 'team-x',
+      autoFixNewPrs: true,
+      autoArchiveMerged: true,
+    });
 
     const after = (await (await s.app.request('/api/bootstrap')).json()) as {
-      gitSettings?: { branchPrefix: string; autoFixNewPrs: boolean };
+      gitSettings?: { branchPrefix: string; autoFixNewPrs: boolean; autoArchiveMerged: boolean };
     };
-    expect(after.gitSettings).toEqual({ branchPrefix: 'team-x', autoFixNewPrs: true });
+    expect(after.gitSettings).toEqual({
+      branchPrefix: 'team-x',
+      autoFixNewPrs: true,
+      autoArchiveMerged: true,
+    });
 
     for (const bad of ['', '   ', 'bad prefix', 'a..b', 'foo/.bar', 'foo.lock', '/lead', 'tail/']) {
       const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/git-settings`, {
@@ -640,6 +671,57 @@ describe('git settings and team worktrees (#6370)', () => {
     } finally {
       online.unsubscribe();
       offline.unsubscribe();
+    }
+  });
+
+  test('archiveCleanWorktreesForBuild respects autoArchiveMerged and onlyIfClean', async () => {
+    const s = boot();
+    const cleanBuildId = 'ffffffffffffffffffff1';
+    const dirtyBuildId = 'ffffffffffffffffffff2';
+    const online = attachRunner(s, 'archive-box', (event) => {
+      if (event.worktreeId === cleanBuildId && event.onlyIfClean) return { status: 'removed' };
+      return { status: 'dirty', error: 'Worktree has uncommitted or unpushed changes' };
+    });
+    try {
+      await s.app.request(`/api/machine/${online.id}/worktrees`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${online.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          worktrees: [
+            {
+              id: cleanBuildId,
+              branch: `cairn/task-${cleanBuildId}`,
+              running: false,
+              onlyHere: false,
+            },
+            {
+              id: dirtyBuildId,
+              branch: `cairn/task-${dirtyBuildId}`,
+              running: false,
+              onlyHere: true,
+            },
+          ],
+        }),
+      });
+      expect(await archiveCleanWorktreesForBuild(s, s.team.id, cleanBuildId)).toBe(0);
+      expect(online.requests).toHaveLength(0);
+      await req(s.app, 'PATCH', `/api/teams/${s.team.id}/git-settings`, {
+        autoArchiveMerged: true,
+      });
+      expect(await archiveCleanWorktreesForBuild(s, s.team.id, dirtyBuildId)).toBe(0);
+      expect(online.requests).toHaveLength(0);
+      expect(await archiveCleanWorktreesForBuild(s, s.team.id, cleanBuildId)).toBe(1);
+      expect(online.requests).toHaveLength(1);
+      expect(online.requests[0]).toMatchObject({
+        type: 'machine.worktrees.remove',
+        worktreeId: cleanBuildId,
+        onlyIfClean: true,
+      });
+      const afterRes = await s.app.request(`/api/teams/${s.team.id}/worktrees`);
+      const after = (await afterRes.json()) as { worktrees: Array<{ id: string }> };
+      expect(after.worktrees.map((w) => w.id)).toEqual([dirtyBuildId]);
+    } finally {
+      online.unsubscribe();
     }
   });
 });

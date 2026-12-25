@@ -220,7 +220,6 @@ export const coordinatorUpdateTodoParamsSchema = z
     projectId: z.string().min(1).optional(),
     addMessageIds: ownerMessageIdListSchema.optional(),
     replaceMessageIds: ownerMessageIdListSchema.optional(),
-    blockedBy: todoIdListSchema.optional(),
     platform: z.enum([...RUNNER_OS, 'any']).optional(),
   })
   .strict()
@@ -624,9 +623,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
           'Optional short summary title for a Coordinator-created request task (≤50 chars, plain text). Refused when the todo has no cited request. Does not change the owner request body.',
         ),
         projectId: str('Optional target project id. Only for a todo that has not started.'),
-        blockedBy: idArr(
-          'Optional replacement list of todo ids that must finish first; [] removes every blocker.',
-        ),
         addMessageIds: idArr(
           'Optional unique ids of later owner messages in this Coordinator thread to append verbatim. Only for a todo that has not started.',
         ),

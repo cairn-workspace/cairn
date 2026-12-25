@@ -88,7 +88,13 @@ function startCrew(server: ReturnType<typeof createServer>, turn: (turn: Scripte
       return upload;
     },
   });
-  const call = () => crew.callHelper({ runtime: 'codex', task: 'look around', name: 'scout' });
+  const call = () =>
+    crew.callHelper({
+      runtime: 'codex',
+      task: 'look around',
+      name: 'scout',
+      workspaceMode: 'shared',
+    });
   return { crew, call, settled: () => Promise.all(uploads.map((upload) => upload.settled())) };
 }
 
@@ -290,7 +296,12 @@ describe('a helper is uploaded as a session of its own', () => {
     const results = [];
     for (let i = 1; i <= 6; i++) {
       results.push(
-        await crew.callHelper({ runtime: 'codex', task: `job-00${i}`, name: `scout-${i}` }),
+        await crew.callHelper({
+          runtime: 'codex',
+          task: `job-00${i}`,
+          name: `scout-${i}`,
+          workspaceMode: 'shared',
+        }),
       );
     }
     expect(results.every((r) => r.ok)).toBe(true);
@@ -341,7 +352,12 @@ describe('a helper is uploaded as a session of its own', () => {
       waitHelperSlot: (id, signal) => waitForHelperSlotOnServer(queueServer, id, signal),
     });
     for (let i = 1; i <= 6; i++) {
-      await crew2.callHelper({ runtime: 'codex', task: `stop-${i}`, name: `stop-${i}` });
+      await crew2.callHelper({
+        runtime: 'codex',
+        task: `stop-${i}`,
+        name: `stop-${i}`,
+        workspaceMode: 'shared',
+      });
     }
     await vi.waitFor(() => expect(spawnedAfterStop).toHaveLength(4));
     for (const q of queuedSlots) cancelledSlots.add(q);
@@ -414,7 +430,12 @@ describe('a helper is uploaded as a session of its own', () => {
         }),
     });
 
-    await crew.callHelper({ runtime: 'codex', task: 'check spool', name: 'scout' });
+    await crew.callHelper({
+      runtime: 'codex',
+      task: 'check spool',
+      name: 'scout',
+      workspaceMode: 'shared',
+    });
     await crew.waitHelpers(['scout'], 5_000);
     await vi.waitFor(() => expect(spool.listPending().length).toBe(1));
     const spooledCount = spool.listPending()[0]!.records.length;

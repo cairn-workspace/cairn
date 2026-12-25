@@ -71,7 +71,11 @@ export async function startClaudeSetupToken(
     output = '';
     try {
       pty.kill();
-    } catch {}
+    } catch (err) {
+      console.warn('[claude-setup-token] failed to kill setup PTY', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     rmSync(configDir, { recursive: true, force: true });
     outcome();
   };

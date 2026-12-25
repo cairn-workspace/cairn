@@ -8,7 +8,11 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { ASK_USER_TOOL_INPUT_SCHEMA, TOOL_NAMES } from '@cairn/shared';
+import {
+  ASK_USER_TOOL_INPUT_SCHEMA,
+  REQUEST_SECRET_TOOL_DEF,
+  TOOL_NAMES,
+} from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -50,6 +54,7 @@ import {
 import {
   type AutomationsHandler,
   type AutomationsInput,
+  COORDINATOR_ASK_USER_INPUT_SCHEMA,
   type CoordinatorMcpDeps,
   type MemorySearchHandler,
   type MemorySearchInput,
@@ -57,6 +62,7 @@ import {
   type MemoryWriteInput,
   TODO_ID_PARAM_DESCRIPTION,
 } from './oar-coordinator-mcp-validation.js';
+import { coordinatorWakeTools } from './oar-coordinator-mcp-wake-tools.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 
 export type {
@@ -101,20 +107,10 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.memorySearch,
   TOOL_NAMES.memoryWrite,
   TOOL_NAMES.automations,
+  TOOL_NAMES.sendLater,
+  TOOL_NAMES.subscribePr,
   TOOL_NAMES.attachment,
 ] as const;
-
-const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
-  ...ASK_USER_TOOL_INPUT_SCHEMA,
-  properties: {
-    ...ASK_USER_TOOL_INPUT_SCHEMA.properties,
-    mergeSessionId: {
-      type: 'string',
-      minLength: 1,
-      description: 'workerSessionId of the finished task this question asks to merge.',
-    },
-  },
-} as const;
 
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
@@ -582,6 +578,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
   return [
     ...tieredCore,
     ...coordinatorActionTools(deps),
+    ...coordinatorWakeTools(deps),
     searchHistoryTool(deps),
     cairnDocsSearchTool(),
     findThreadTool(deps),

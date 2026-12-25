@@ -21,7 +21,15 @@ import {
   WEEK_ORDER,
 } from "../lib/automation-cadence";
 import {
+  buildWebhookUrl,
+  isRepoYamlSchedule,
+  isWebhookSchedule,
+} from "../lib/automation-ledger";
+import {
+  activeProjects,
   bootstrapData,
+  hostConfig,
+  loadAutomationActivity,
   loadSchedules,
   openNativeMenu,
   removeAutomation,
@@ -32,8 +40,11 @@ import {
   schedulesStatus,
   settingsQuery,
   startCoordinatorDraft,
+  syncingTriggers,
+  syncRepoTriggersForProject,
   toggleAutomation,
 } from "../store/app-store";
+import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
 import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -56,10 +67,13 @@ interface Draft {
   prompt: string;
   cadence: Cadence;
   zone?: string | null;
+  webhook?: boolean;
+  webhookUrl?: string | null;
 }
 
 const draft = signal<Draft | null>(null);
 const showAllTemplates = signal(false);
+const activeTab = signal<"rules" | "ledger">("rules");
 
 function newAutomation(template?: AutomationTemplate) {
   draft.set({
@@ -80,6 +94,13 @@ export function newAutomationMenu(): MenuItem[] {
   ];
 }
 
+function resolvedWebhookUrl(schedule: CairnSchedule): string | null {
+  if (schedule.webhookUrl) return schedule.webhookUrl;
+  const host = hostConfig();
+  if (host && schedule.webhookToken) return buildWebhookUrl(host.url, schedule.webhookToken);
+  return null;
+}
+
 function editAutomation(schedule: CairnSchedule) {
   draft.set({
     id: schedule.id,
@@ -88,6 +109,8 @@ function editAutomation(schedule: CairnSchedule) {
     prompt: schedule.prompt,
     cadence: scheduleCadence(schedule) ?? DEFAULT_CADENCE,
     zone: schedule.kind === "cron" ? foreignZone(schedule.tz) : null,
+    webhook: isWebhookSchedule(schedule),
+    webhookUrl: resolvedWebhookUrl(schedule),
   });
 }
 
@@ -98,7 +121,9 @@ function scheduleCadence(schedule: CairnSchedule): Cadence | null {
 
 function AutomationRow(props: { schedule: CairnSchedule }) {
   const s = () => props.schedule;
-  const editable = () => scheduleCadence(s()) !== null;
+  const repoYaml = () => isRepoYamlSchedule(s());
+  const webhook = () => isWebhookSchedule(s());
+  const editable = () => !repoYaml() && (webhook() || scheduleCadence(s()) !== null);
   const state = () => scheduleState(s());
   const rawError = () => (state().failed ? s().lastRunError || s().pausedReason : null);
   const where = () => s().todo?.title ?? s().thread?.projectName ?? "Coordinator";
@@ -125,9 +150,21 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
       >
         <SettingsIconBadge icon="clock" size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-            {automationTitle(s().prompt) || where()}
-          </Text>
+          <View class="flex-row items-center gap-1.5">
+            <Text class="text-[13px] text-foreground shrink" style={{ numberOfLines: 1 }}>
+              {automationTitle(s().prompt) || where()}
+            </Text>
+            <If when={repoYaml()}>
+              <View testID={`automation-yaml-badge-${s().id}`} class="rounded-full bg-foreground/[0.08] px-1.5 py-0.5">
+                <Text class="text-[10px] font-medium text-muted-foreground">{t("automations.yamlBadge")}</Text>
+              </View>
+            </If>
+            <If when={webhook()}>
+              <View testID={`automation-webhook-badge-${s().id}`} class="rounded-full bg-accent/15 px-1.5 py-0.5">
+                <Text class="text-[10px] font-medium text-accent">{t("automations.webhookBadge")}</Text>
+              </View>
+            </If>
+          </View>
           <Text
             class="text-[12px] text-muted-foreground"
             style={{ numberOfLines: 1 }}
@@ -226,12 +263,17 @@ function AutomationSheet() {
       todoId: current().todoId,
       projectId: current().projectId,
       prompt: current().prompt,
-      ...(cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
+      ...(current().webhook ? { kind: "webhook" as const } : cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
     });
     saving.set(false);
     if (saved) draft.set(null);
   };
   const chooseEvery = (every: string) => {
+    if (every === "webhook") {
+      patch({ webhook: true });
+      return;
+    }
+    patch({ webhook: false });
     if (every === "once") patchCadence({ every: "once", at: cadence().at ?? nextFullHour() });
     if (every === "hours") patchCadence({ every: "hours", minute: 0 });
     if (every === "time") patchCadence({ every: "time" });
@@ -246,7 +288,7 @@ function AutomationSheet() {
       title={current().id ? t("automations.sheetTitleEdit") : t("automations.sheetTitleNew")}
       confirm={saving() ? t("automations.confirmSaving") : current().id ? t("automations.confirmSave") : t("automations.confirmCreate")}
       busy={saving()}
-      disabled={current().prompt.trim().length === 0 || upcoming() === null}
+      disabled={current().prompt.trim().length === 0 || (!current().webhook && upcoming() === null)}
       footer={
         <If when={cadence().every === "once" || current().zone ? null : upcoming()}>
           {(at) => <FooterFact testID="automation-next" icon="clock" label={t("automations.nextRun")} value={momentLabel(at())} />}
@@ -289,15 +331,20 @@ function AutomationSheet() {
       <SheetHeading label={t("automations.whenHeading")}>
         <SegmentedControl
           testIDPrefix="automation-every"
-          value={cadence().every}
+          value={current().webhook ? "webhook" : cadence().every}
           options={[
             { id: "once", label: t("automations.everyOnce") },
             { id: "hours", label: t("automations.everyHours") },
             { id: "time", label: t("automations.everyTime") },
+            { id: "webhook", label: t("automations.triggerWebhook") },
           ]}
           onChange={chooseEvery}
         />
       </SheetHeading>
+      <If when={Boolean(current().webhook)}>
+        <WebhookEditorBlock webhookUrl={current().webhookUrl ?? null} />
+      </If>
+      <If when={!current().webhook}>
       <SheetCard>
         <View class="h-[52px] flex-row items-center gap-3">
           <If when={cadence().every === "once"}>
@@ -342,8 +389,9 @@ function AutomationSheet() {
           </If>
         </View>
       </SheetCard>
+      </If>
       <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
-        {upcoming() === null
+        {current().webhook ? t("automations.webhookSummary", { project: projectName() }) : upcoming() === null
           ? t("automations.pickFuture")
           : t("automations.summary", {
               cadence: describeCadence(cadence()),
@@ -364,8 +412,46 @@ export function AutomationsSection() {
     (["code", "work", "local"] as const)
       .map((group) => ({ group, items: templates().filter((item) => item.group === group) }))
       .filter((g) => g.items.length > 0);
+  const switchTab = (next: string) => {
+    const tab = next === "ledger" ? "ledger" : "rules";
+    activeTab.set(tab);
+    if (tab === "ledger") void loadAutomationActivity();
+  };
+  const onSyncRepo = () => {
+    const projects = activeProjects();
+    if (projects.length === 1) {
+      void syncRepoTriggersForProject(projects[0]!.id);
+      return;
+    }
+    if (projects.length > 1) {
+      openNativeMenu(projects.map((p) => ({ label: p.name, symbol: "folder", onSelect: () => void syncRepoTriggersForProject(p.id) })));
+    }
+  };
   return (
     <View testID="settings-automations-section" class="gap-5">
+      <View class="flex-row items-center justify-between gap-2">
+        <SegmentedControl
+          testIDPrefix="automations-tab"
+          value={activeTab()}
+          options={[
+            { id: "rules", label: t("automations.tabRules") },
+            { id: "ledger", label: t("automations.tabLedger") },
+          ]}
+          onChange={switchTab}
+        />
+        <If when={activeProjects().length > 0}>
+          <MacButton
+            testID="automations-sync-repo-btn"
+            label={syncingTriggers() ? t("automations.syncing") : t("automations.syncRepo")}
+            disabled={syncingTriggers()}
+            onPress={onSyncRepo}
+          />
+        </If>
+      </View>
+      <If when={activeTab() === "ledger"}>
+        <AutomationLedgerPanel />
+      </If>
+      <If when={activeTab() === "rules"}>
       <If when={schedulesStatus() === "loading"}>
         <SkeletonRows label={t("automations.loading")} />
       </If>
@@ -412,6 +498,7 @@ export function AutomationsSection() {
         <If when={groups().length === 0 && mine().length === 0}>
           <Text class="py-10 text-center text-[13px] text-muted-foreground">{t("automations.emptyMatch")}</Text>
         </If>
+      </If>
       </If>
       <AutomationSheet />
     </View>

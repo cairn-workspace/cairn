@@ -58,7 +58,14 @@ export async function measureDirectoryBytesLowPriority(
         } else if (st.isFile()) {
           total += st.size;
         }
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.warn('[worktree-catalog] failed to stat entry', {
+            path: full,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }
   return total;
@@ -176,6 +183,7 @@ export async function removeWorktreeById(input: {
   worktreeId: string;
   activeSessionIds: ReadonlySet<string>;
   logger: DaemonLogger;
+  onlyIfClean?: boolean;
 }): Promise<MachineWorktreesRemoveResult> {
   const { worktreeId } = input;
   if (!CONV_DIR_PATTERN.test(worktreeId)) {
@@ -193,6 +201,9 @@ export async function removeWorktreeById(input: {
     return { status: 'not_found' };
   }
   if (isScratchDir(dir)) {
+    if (input.onlyIfClean) {
+      return { status: 'dirty', error: 'Scratch folder cannot be auto-archived' };
+    }
     if (input.activeSessionIds.has(worktreeId)) {
       return { status: 'running', error: 'Worktree is in use by a running task' };
     }
@@ -205,7 +216,15 @@ export async function removeWorktreeById(input: {
   }
   try {
     const dirty = await gitPrim.dirtyPaths(dir);
-    let extraMeta: Record<string, unknown> = { manualRemoval: true };
+    if (input.onlyIfClean) {
+      const unpushed = dirty.length > 0 ? 0 : await gitPrim.unpushedCommitCount(dir).catch(() => 1);
+      if (dirty.length > 0 || unpushed > 0) {
+        return { status: 'dirty', error: 'Worktree has uncommitted or unpushed changes' };
+      }
+    }
+    let extraMeta: Record<string, unknown> = input.onlyIfClean
+      ? { autoArchivedMerged: true }
+      : { manualRemoval: true };
     if (dirty.length > 0) {
       const diffText = (await gitPrim.diffHead(dir, 15_000).catch(() => null)) ?? '';
       saveDirtyWorktreePatch({

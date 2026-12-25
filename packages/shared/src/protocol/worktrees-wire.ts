@@ -32,12 +32,14 @@ export const machineWorktreesRemoveEventSchema = z.object({
   type: z.literal('machine.worktrees.remove'),
   requestId: accountChangeRequestIdSchema,
   worktreeId: z.string().min(1).max(256),
+  onlyIfClean: z.boolean().optional(),
 });
 export type MachineWorktreesRemoveEvent = z.infer<typeof machineWorktreesRemoveEventSchema>;
 
 export const machineWorktreesRemoveResultSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('removed') }),
   z.strictObject({ status: z.literal('running'), error: z.string().max(500).optional() }),
+  z.strictObject({ status: z.literal('dirty'), error: z.string().max(500).optional() }),
   z.strictObject({ status: z.literal('not_found') }),
   z.strictObject({ status: z.literal('failed'), error: z.string().max(500) }),
 ]);

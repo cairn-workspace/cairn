@@ -8,7 +8,6 @@ import { build, chiefThread, coordinatorTurnSnapshot, project, todo } from '../.
 import { listedProjects } from '../projects/project-scope.js';
 import { ownershipOf } from '../system/owner.js';
 import { activeTodoScope } from '../tasks/active-records.js';
-import { blockedNow } from '../tasks/blockers.js';
 
 type StepRow = { id: string; buildId: string };
 
@@ -57,7 +56,6 @@ const todoClosure = z.object({
   archivedAt: z.number().nullable(),
   seqNum: z.number(),
   orderIndex: z.number(),
-  blockedBy: z.array(z.string()).nullable(),
   latestBuildId: z.string().nullable(),
   sourceKind: z.string().nullable(),
   sourceRef: z.string().nullable(),
@@ -193,7 +191,6 @@ export function captureCoordinatorClaim(
     archivedAt: t.archivedAt ?? null,
     seqNum: t.seqNum,
     orderIndex: t.orderIndex,
-    blockedBy: t.blockedBy ?? null,
     latestBuildId: t.latestBuildId ?? null,
     sourceKind: t.sourceKind ?? null,
     sourceRef: t.sourceRef ?? null,
@@ -229,7 +226,7 @@ export function captureCoordinatorClaim(
     return {
       id: t.id,
       ownership: ownership === null ? null : { owner: ownership.owner, reason: ownership.reason },
-      blocks: blockedNow(db, { blockedBy: [t.id] }),
+      blocks: false,
     };
   });
   const projects = db

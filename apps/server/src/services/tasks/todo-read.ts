@@ -729,7 +729,6 @@ function todoRecordOf(
     hasPlan: row.hasPlan,
     buildHistory: history,
     sourceTodo: row.sourceTodo,
-    blockedBy: row.blockedBy ?? null,
     v: row.v,
     createdBy: row.createdBy,
     ownerId: row.ownerId,

@@ -1,5 +1,10 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import type { HelperCrewHostTarget, HelperSendMode, HelperWorkspaceMode } from './types.js';
+import {
+  DEFAULT_HELPER_WORKSPACE_MODE,
+  type HelperCrewHostTarget,
+  type HelperSendMode,
+  type HelperWorkspaceMode,
+} from './types.js';
 
 function readOptionalString(
   args: Readonly<Record<string, unknown>>,
@@ -35,7 +40,13 @@ export function buildHelperHostTools(manager: HelperCrewHostTarget): readonly Ho
           name: { type: 'string', minLength: 1 },
           model: { type: 'string', minLength: 1 },
           effort: { type: 'string', minLength: 1 },
-          workspaceMode: { type: 'string', enum: ['shared', 'worktree'] },
+          workspaceMode: {
+            type: 'string',
+            enum: ['shared', 'worktree'],
+            default: DEFAULT_HELPER_WORKSPACE_MODE,
+            description:
+              'Defaults to "worktree" (isolated git worktree). Pass "shared" explicitly only for read-only review.',
+          },
         },
         required: ['runtime', 'task'],
         additionalProperties: false,

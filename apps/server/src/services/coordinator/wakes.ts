@@ -23,7 +23,7 @@ import { tidyText } from '../../lib/tidy-text.js';
 import { enqueueCoalescedWorkerWake } from '../oar/oar-worker-wake-coalesce.js';
 import { handBackProvenance } from '../oar/turn-provenance.js';
 import { researchProjectId } from '../projects/projects.js';
-import { deadEndBlocker } from '../tasks/blockers.js';
+import { scheduleFireStatePatch } from '../schedules/wake-tools.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
@@ -41,7 +41,7 @@ import {
   pickedProjectOf,
   promptWithPickedProject,
 } from './helpers.js';
-import { blockerRef, settleWakePrompt, wakeFacts } from './prompts.js';
+import { settleWakePrompt, wakeFacts } from './prompts.js';
 import { enqueueChiefStep, wakeProvenance } from './steps.js';
 
 export function addChiefWatch(
@@ -370,13 +370,8 @@ export function enqueueOwnershipWake(
   if (record === null) return null;
   const threadId = ownershipWakeThread(deps, record);
   if (reason === 'blocked') {
-    const blocker = deadEndBlocker(deps.db, { blockedBy: record.blockedBy ?? null });
     return enqueueChiefStep(deps, threadId, {
-      prompt: wakeFacts(
-        'blocked',
-        record,
-        blocker === null ? null : `${blockerRef(deps.db, blocker.id)}（${blocker.phase}）`,
-      ),
+      prompt: wakeFacts('blocked', record, null),
       trigger: 'wake',
       provenance: watchProvenance(record.id),
       ownerMessageIds: [],
@@ -470,14 +465,7 @@ export function scheduleChiefThreadTurn(
       const messageId = newRecordId();
       const updated = tx
         .update(schedule)
-        .set({
-          lastRunAt: input.now,
-          lastRunStatus: 'started',
-          lastRunError: null,
-          retryNotBefore: null,
-          lastRunStepId: stepId,
-          nextRunAt: input.recurring ? input.nextRunAt : null,
-        })
+        .set(scheduleFireStatePatch(schedRow, input.now, stepId, input.nextRunAt, input.recurring))
         .where(
           and(
             eq(schedule.id, input.scheduleId),

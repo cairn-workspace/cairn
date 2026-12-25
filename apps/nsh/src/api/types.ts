@@ -65,9 +65,7 @@ export interface CairnUser {
 
 export type { MachineWorktree, ProjectBranchesResponse, ProjectRepository };
 
-export interface GitSettings extends SharedGitSettings {
-  autoArchiveMerged?: boolean;
-}
+export type GitSettings = Omit<SharedGitSettings, "autoArchiveMerged"> & { autoArchiveMerged?: boolean };
 
 export interface CairnProject {
   repositories?: ProjectRepository[];
@@ -579,10 +577,14 @@ export interface CairnSchedule {
   pausedReason: string | null;
   todo: { title: string; projectName: string } | null;
   thread: { title: string; projectName: string } | null;
+  webhookUrl?: string | null;
+  webhookToken?: string | null;
+  sourceKind?: string | null;
+  sourceFile?: string | null;
 }
 
 export interface CreateScheduleInput {
-  kind: "cron" | "once";
+  kind: "cron" | "once" | "webhook";
   cron?: string;
   at?: number;
   chiefThreadId: string;

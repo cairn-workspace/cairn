@@ -6,7 +6,11 @@ import { nowMs } from '../../../lib/ids.js';
 import { recordCompactionMarker } from '../../conversations/compaction-state.js';
 import { scheduleCompactionSummary } from '../../conversations/compaction-summary.js';
 import { evaluatePreTtlIdleCompaction } from '../../conversations/compaction-window.js';
-import { clearSessionMemoryPrefix } from '../../memory/memory-prefix-cache.js';
+import {
+  clearSessionMemoryPrefix,
+  promoteSessionMemoryPrefix,
+  resetSessionMemoryDelivered,
+} from '../../memory/memory-prefix-cache.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { openCoordinatorOarSession } from '../oar-coordinator-runtime.js';
 import type { ShadowCompactionSlot } from '../shadow-compaction.js';
@@ -154,6 +158,9 @@ export function applyReadyShadowSwap(
   managed.pendingHandoff = true;
   managed.pendingShadowIncrementalTurns = [...slot.incrementalTurns];
   managed.shadowCompaction = null;
+  if (prepared.memoryPrefixKey !== undefined) {
+    promoteSessionMemoryPrefix(prepared.memoryPrefixKey, managed.threadId, state.deps.db);
+  }
   const ts = nowMs();
   state.deps.db
     .update(chiefThread)
@@ -198,6 +205,7 @@ export function startShadowCompaction(
   const run = async (): Promise<void> => {
     const flushSessionRef: { current: LiveCoordinatorSession | null } = { current: null };
     const prewarmedLiveRef: { current: LiveCoordinatorSession | null } = { current: null };
+    let shadowMemoryPrefixKey: string | null = null;
     try {
       const prepared = await runWithShadowTimeout(
         (async () => {
@@ -271,8 +279,12 @@ export function startShadowCompaction(
             throw new Error('shadow compaction aborted');
           }
 
-          clearSessionMemoryPrefix(managed.threadId, state.deps.db);
-          freezeMemoryPrefix(state, managed.threadId, managed.teamId, managed.projectId);
+          managed.shadowEpochSeq += 1;
+          const shadowEpoch = managed.shadowEpochSeq;
+          const memoryPrefixKey = `${managed.threadId}:shadow:${shadowEpoch}`;
+          shadowMemoryPrefixKey = memoryPrefixKey;
+          clearSessionMemoryPrefix(memoryPrefixKey, state.deps.db);
+          freezeMemoryPrefix(state, memoryPrefixKey, managed.teamId, managed.projectId);
           const appendSystemPrompt = await state.loadAppendSystemPrompt({
             teamId: managed.teamId,
             threadId: managed.threadId,
@@ -286,13 +298,12 @@ export function startShadowCompaction(
           const nextAccountEnv = fresh.accountEnv;
           const nextCredentialFingerprint = fresh.credentialFingerprint;
 
-          managed.shadowEpochSeq += 1;
           const shadowCreated = await state.deps.store.createSessionIfAbsent({
             teamId: managed.teamId,
             kind: 'coordinator',
             runtime: managed.runtime,
             parentChiefThreadId: managed.threadId,
-            dispatchClientMessageId: `${managed.threadId}:shadow:${managed.shadowEpochSeq}:${nowMs()}`,
+            dispatchClientMessageId: `${managed.threadId}:shadow:${shadowEpoch}:${nowMs()}`,
           });
           prewarmedLiveRef.current = await openFreshManagedLiveSession(state, managed, {
             sessionId: shadowCreated.session.id,
@@ -310,6 +321,10 @@ export function startShadowCompaction(
             ...(nextEnv !== undefined ? { env: nextEnv } : {}),
             flush: flushResult,
             route: 'handoff' as const,
+            memoryPrefixKey,
+            onDiscard: () => {
+              clearSessionMemoryPrefix(memoryPrefixKey, state.deps.db);
+            },
           };
         })(),
         timeoutMs,
@@ -321,17 +336,25 @@ export function startShadowCompaction(
         state.threads.get(managed.threadId) !== managed ||
         managed.shadowCompaction !== slot
       ) {
+        prepared.onDiscard?.();
+        shadowMemoryPrefixKey = null;
         await prepared.live.dispose().catch(() => {});
         return;
       }
 
       prewarmedLiveRef.current = null;
+      shadowMemoryPrefixKey = null;
       slot.prepared = prepared;
       slot.state = 'ready';
       if (managed.inFlight === null && !managed.processingQueue) {
         applyReadyShadowSwap(state, managed);
       }
     } catch (error) {
+      abortController.abort();
+      if (shadowMemoryPrefixKey !== null) {
+        clearSessionMemoryPrefix(shadowMemoryPrefixKey, state.deps.db);
+        shadowMemoryPrefixKey = null;
+      }
       if (flushSessionRef.current !== null) {
         await flushSessionRef.current.dispose().catch(() => {});
       }
@@ -375,6 +398,7 @@ export async function compactAfterOverflow(
     }
     if (outcome.kind === 'completed') {
       managed.compactDue = false;
+      resetSessionMemoryDelivered(managed.threadId, state.deps.db);
       noteCompaction(state, managed, {
         route: 'native',
         trigger: 'context_overflow',
@@ -519,6 +543,7 @@ export async function compactIdleThread(
       managed.lastTurnCacheRead = 0;
       managed.lastTurnCacheWrite = 0;
       managed.lastTurnCacheWrite1h = 0;
+      resetSessionMemoryDelivered(managed.threadId, state.deps.db);
       recordCompactionAndSchedule(state, managed, trigger);
       return { route: 'native', trigger, flush };
     }

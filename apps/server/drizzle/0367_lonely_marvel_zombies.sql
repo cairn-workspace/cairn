@@ -1,0 +1,1 @@
+ALTER TABLE `team` ADD `gitAutoArchiveMerged` integer DEFAULT false NOT NULL;

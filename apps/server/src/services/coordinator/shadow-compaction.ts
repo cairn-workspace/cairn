@@ -21,6 +21,8 @@ export interface PreparedShadowSession<TLive> {
   readonly env?: Readonly<Record<string, string>>;
   readonly flush: 'done' | 'failed';
   readonly route: 'handoff';
+  readonly memoryPrefixKey?: string;
+  readonly onDiscard?: () => void;
 }
 
 export interface ShadowCompactionSlot<TLive> {
@@ -86,6 +88,7 @@ export function abortShadowCompactionSlot<TLive>(
   const prepared = slot.prepared;
   slot.prepared = null;
   if (prepared !== null) {
+    prepared.onDiscard?.();
     void disposeLive(prepared.live).catch(() => {});
   }
 }
