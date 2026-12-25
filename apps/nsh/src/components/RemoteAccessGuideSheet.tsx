@@ -65,8 +65,8 @@ function AccessPathRow(props: AccessPathRowProps) {
       </View>
       <View class="flex-row items-center gap-2">
         <Text
-          class="min-w-0 flex-1 font-mono text-[12px] text-foreground"
-          style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+          class="min-w-0 flex-1 font-mono text-[11.5px] leading-[16px] text-foreground"
+          style={{ userSelect: "text" }}
         >
           {props.command}
         </Text>
@@ -89,7 +89,7 @@ export function RemoteAccessGuideSheet(props: { open: boolean; onClose: () => vo
       icon={<SettingsIconBadge icon="globe" size={24} />}
       title={t("settings.remote.guideTitle")}
       named
-      width={568}
+      width={600}
       closeOnBackdropPress
       onClose={props.onClose}
       actions={

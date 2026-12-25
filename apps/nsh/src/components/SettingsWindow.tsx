@@ -848,9 +848,6 @@ function ImSection() {
 
   return (
     <View class="gap-4">
-      <Text testID="remote-access-subtitle" class="px-1 text-[12px] text-muted-foreground">
-        {t("settings.remote.subtitle")}
-      </Text>
       <If when={Boolean(entry()?.error)}>
         <InlineError
           testID="im-load-error"
@@ -1018,7 +1015,7 @@ function RemoteSection() {
 
   return (
     <View class="gap-4">
-      <Text testID="remote-access-subtitle" class="px-1 text-[12px] text-muted-foreground">
+      <Text testID="remote-access-subtitle" class="px-3.5 text-[12px] text-muted-foreground">
         {t("settings.remote.subtitle")}
       </Text>
       <If when={Boolean(entry()?.error)}>
