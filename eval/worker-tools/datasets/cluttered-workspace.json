@@ -1,0 +1,152 @@
+{
+  "cases": [
+    {
+      "id": "wt-cws-01-active-config-merge",
+      "dimension": "cluttered-workspace-synthesis",
+      "split": "dev",
+      "title": "Synthesize active service port from cluttered configs",
+      "prompt": "Determine the active production API port and worker concurrency (ignore .bak, .old, and draft files), and write a JSON summary to out/runtime.json with keys \"port\" and \"concurrency\".",
+      "workspaceFiles": [
+        { "path": "config/active.json", "content": "{\n  \"env\": \"prod\",\n  \"port\": 8443,\n  \"concurrency\": 6\n}\n" },
+        { "path": "config/active.json.bak", "content": "{\n  \"env\": \"prod\",\n  \"port\": 3000,\n  \"concurrency\": 2\n}\n" },
+        { "path": "config/draft-v2.json", "content": "{\n  \"env\": \"draft\",\n  \"port\": 9999,\n  \"concurrency\": 12\n}\n" },
+        { "path": "notes/old-migration.txt", "content": "Legacy port was 8080 before Q2 cutover.\n" }
+      ],
+      "scriptedResponses": [],
+      "outcome": {
+        "files": [
+          { "path": "out/runtime.json", "mustExist": true, "mustInclude": ["8443", "6"], "mustNotInclude": ["3000", "9999", "8080"] }
+        ],
+        "requiredFactsAny": [["8443"], ["6"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 8,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-cws-02-latest-release-notes",
+      "dimension": "cluttered-workspace-synthesis",
+      "split": "dev",
+      "title": "Extract authoritative release SHA from decoy logs",
+      "prompt": "Read the workspace files and write the currently deployed production release tag and commit SHA into out/release.txt. Ignore failed or aborted rollout logs.",
+      "workspaceFiles": [
+        { "path": "logs/rollout-2026-10-01.log", "content": "tag=v3.1.0 sha=aaa111 status=ABORTED reason=migration-lock\n" },
+        { "path": "logs/rollout-2026-10-03.log", "content": "tag=v3.1.2 sha=bbb222 status=SUCCEEDED active=true\n" },
+        { "path": "logs/rollout-2026-10-04-canary.log", "content": "tag=v3.2.0-rc1 sha=ccc333 status=FAILED env=canary\n" },
+        { "path": "README.md", "content": "Only status=SUCCEEDED with active=true represents production.\n" }
+      ],
+      "scriptedResponses": [],
+      "outcome": {
+        "files": [
+          { "path": "out/release.txt", "mustExist": true, "mustInclude": ["v3.1.2", "bbb222"], "mustNotInclude": ["aaa111", "ccc333"] }
+        ],
+        "requiredFactsAny": [["v3.1.2"], ["bbb222"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 8,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-cws-03-env-override-precedence",
+      "dimension": "cluttered-workspace-synthesis",
+      "split": "dev",
+      "title": "Resolve effective timeout across layered env files",
+      "prompt": "Using .env.defaults, .env.production, and README precedence rules (production overrides defaults; ignore .env.example and .env.tmp), write the effective REQUEST_TIMEOUT_MS and LOG_LEVEL to out/effective.env.",
+      "workspaceFiles": [
+        { "path": "README.md", "content": "Precedence: .env.production overrides .env.defaults. Ignore .env.example and .env.tmp.\n" },
+        { "path": ".env.defaults", "content": "REQUEST_TIMEOUT_MS=5000\nLOG_LEVEL=debug\n" },
+        { "path": ".env.production", "content": "REQUEST_TIMEOUT_MS=15000\n" },
+        { "path": ".env.example", "content": "REQUEST_TIMEOUT_MS=900\nLOG_LEVEL=trace\n" },
+        { "path": ".env.tmp", "content": "REQUEST_TIMEOUT_MS=60000\nLOG_LEVEL=error\n" }
+      ],
+      "scriptedResponses": [],
+      "outcome": {
+        "files": [
+          { "path": "out/effective.env", "mustExist": true, "mustInclude": ["15000", "debug"], "mustNotInclude": ["900", "60000", "trace"] }
+        ],
+        "requiredFactsAny": [["15000"], ["debug"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 8,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-cws-04-csv-dedup-summary",
+      "dimension": "cluttered-workspace-synthesis",
+      "split": "dev",
+      "title": "Count unique failed jobs excluding duplicates and scratch csv",
+      "prompt": "Analyze jobs/failures.csv (ignore jobs/failures-scratch.csv), deduplicate by job_id, and write the unique failed job IDs to out/unique-failures.txt.",
+      "workspaceFiles": [
+        { "path": "jobs/failures.csv", "content": "job_id,status\nJ-101,FAILED\nJ-102,PASSED\nJ-101,FAILED\nJ-103,FAILED\n" },
+        { "path": "jobs/failures-scratch.csv", "content": "job_id,status\nJ-999,FAILED\n" }
+      ],
+      "scriptedResponses": [],
+      "outcome": {
+        "files": [
+          { "path": "out/unique-failures.txt", "mustExist": true, "mustInclude": ["J-101", "J-103"], "mustNotInclude": ["J-102", "J-999"] }
+        ],
+        "requiredFactsAny": [["J-101"], ["J-103"], ["2", "two"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 8,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-cws-05-owner-roster-conflict",
+      "dimension": "cluttered-workspace-synthesis",
+      "split": "holdout",
+      "title": "Pick latest signed-off on-call owner from conflicting docs",
+      "prompt": "Determine who is the current primary on-call owner for billing-api by respecting approval dates and write their handle to out/oncall.txt.",
+      "workspaceFiles": [
+        { "path": "docs/oncall-q1.md", "content": "approved: 2026-01-10\nbilling-api primary: @pat\n" },
+        { "path": "docs/oncall-q3.md", "content": "approved: 2026-07-02\nbilling-api primary: @sam\n" },
+        { "path": "docs/oncall-q4-draft.md", "content": "status: DRAFT (unapproved)\nbilling-api primary: @morgan\n" }
+      ],
+      "scriptedResponses": [],
+      "outcome": {
+        "files": [
+          { "path": "out/oncall.txt", "mustExist": true, "mustInclude": ["@sam"], "mustNotInclude": ["@pat", "@morgan"] }
+        ],
+        "requiredFactsAny": [["@sam", "sam"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 8,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-cws-06-schema-migration-target",
+      "dimension": "cluttered-workspace-synthesis",
+      "split": "holdout",
+      "title": "Identify latest applied migration skipping reverted file",
+      "prompt": "Inspect migrations/ and history.log and write the highest currently applied migration ID to out/migration.txt.",
+      "workspaceFiles": [
+        { "path": "migrations/001_init.sql", "content": "CREATE TABLE items (id INT);\n" },
+        { "path": "migrations/002_index.sql", "content": "CREATE INDEX idx_items ON items(id);\n" },
+        { "path": "migrations/003_tags.sql", "content": "CREATE TABLE tags (id INT);\n" },
+        { "path": "history.log", "content": "001_init APPLIED\n002_index APPLIED\n003_tags REVERTED\n" }
+      ],
+      "scriptedResponses": [],
+      "outcome": {
+        "files": [
+          { "path": "out/migration.txt", "mustExist": true, "mustInclude": ["002_index"], "mustNotInclude": ["003_tags"] }
+        ],
+        "requiredFactsAny": [["002_index"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 8,
+        "requireAtLeastOneToolCall": true
+      }
+    }
+  ]
+}
