@@ -39,7 +39,7 @@ import {
 } from "../store/app-store";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../lib/mcp-directory";
 import { CuaDriverPermissionsCard, PermissionCardRow } from "../ui/cua-permissions-card";
-import { StatusGlassPill } from "../ui/status-glass-pill";
+import { NoticePill } from "../ui/notice-pill";
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
@@ -419,9 +419,8 @@ export function OnboardingFlow() {
       <TitleBar class="h-12 w-full px-4 flex-row items-center justify-end">
         <If when={onboardingMandatoryUpdate()}>
           {(mandatory) => (
-            <StatusGlassPill
+            <NoticePill
               testID="onboarding-mandatory-update"
-              preset="pill"
               tone="warn"
               loading={mandatory().installing}
               message={t("onboarding.mandatoryUpdate", { version: mandatory().version })}

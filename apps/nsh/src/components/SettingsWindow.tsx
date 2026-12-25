@@ -137,7 +137,7 @@ import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
 import { loadWebSearch } from "../store/web-search";
-import { ToastBanner } from "./ToastBanner";
+import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
 import { WebSearchSection } from "./WebSearchSection";
@@ -1319,6 +1319,7 @@ function PageActions(props: { section: SettingsSectionId }) {
 export function SettingsWindow() {
   let scroll: ScrollRef | undefined;
   const history = signal<SettingsSectionId[]>(["general"]);
+  const actionsWidth = signal(0);
   const histIdx = signal(0);
 
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
@@ -1472,9 +1473,11 @@ export function SettingsWindow() {
                 <Text class="min-w-0 flex-1 text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                   {currentTitle()}
                 </Text>
+                <View class="flex-row items-center" onLayout={(e) => actionsWidth.set(e.bounds.size.width)}>
                 <Each of={[activeId()]} key={(id) => id}>
                   {(id) => <PageActions section={id()} />}
                 </Each>
+                </View>
               </View>
             </TopBar>
             <TopBarScroll
@@ -1534,7 +1537,9 @@ export function SettingsWindow() {
         <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
-        <ToastBanner />
+        <NoticeCorner right={8 + actionsWidth() + 10} room={440}>
+          <ToastBanner />
+        </NoticeCorner>
       </TooltipZoom.Provider>
     </Window>
   );

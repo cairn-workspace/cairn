@@ -1,5 +1,5 @@
 import type { ToastTone } from "../lib/toast";
-import { platform, type ViewStyle } from "nsh";
+import { colorScheme, platform, type ViewStyle } from "nsh";
 
 const isMac = platform.os === "macos";
 
@@ -33,7 +33,6 @@ export const ELEVATION = {
 export type SurfacePreset =
   | "popover"
   | "palette"
-  | "toast"
   | "notice"
   | "pill"
   | "tooltip"
@@ -102,32 +101,14 @@ export const MOBILE_BEZEL_COLORS = {
 } as const;
 export type NoticeTone = ToastTone;
 
-export const NOTICE_INK: Record<NoticeTone, { glow: string; dot: string; darkDot: string }> = {
-  ok: { glow: "#615e57", dot: "#3f3f3c", darkDot: "#d6d3cd" },
-  info: { glow: "#3b6ea5", dot: "#355d8a", darkDot: "#8fb4dc" },
-  warn: { glow: "#b45309", dot: "#92400e", darkDot: "#f0a35e" },
-  error: { glow: "#b91c1c", dot: "#991b1b", darkDot: "#f28b8b" },
+const NOTICE_INK: Record<NoticeTone, { light: string; dark: string }> = {
+  ok: { light: "#006046", dark: "#34d399" },
+  info: { light: "#355d8a", dark: "#8fb4dc" },
+  warn: { light: "#92400e", dark: "#f0a35e" },
+  error: { light: "#991b1b", dark: "#f28b8b" },
 };
 
-const ellipse = (color: string, alpha: string): ViewStyle => ({
-  position: "absolute",
-  backgroundImage: `radial-gradient(ellipse closest-side, ${color}${alpha}, ${color}00)`,
-});
-
-export function noticeGlow(tone: NoticeTone): ViewStyle[] {
-  const { glow } = NOTICE_INK[tone];
-  return [
-    { ...ellipse(glow, "56"), left: "5%", width: "90%", top: "-40%", height: "60%" },
-    { ...ellipse(glow, "56"), left: "-50%", width: "200%", top: "-105%", height: "180%" },
-  ];
-}
-
-const HALO_PX = 40;
-
-export function noticeHalo(tone: NoticeTone, dotBox: number): ViewStyle {
-  const at = (dotBox - HALO_PX) / 2;
-  return { ...ellipse(NOTICE_INK[tone].glow, "4d"), left: at, top: at, width: HALO_PX, height: HALO_PX };
-}
+export const noticeInk = (tone: NoticeTone): string => NOTICE_INK[tone][colorScheme() === "dark" ? "dark" : "light"];
 
 const GLASS: ViewStyle = { glassEffect: "regular interactive", borderCurve: "continuous" };
 
@@ -138,7 +119,6 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   palette: isMac
     ? { ...GLASS, borderRadius: 20, boxShadow: FLOATING_SHADOW }
     : { borderRadius: 20, boxShadow: FLOATING_SHADOW },
-  toast: isMac ? { ...GLASS, borderRadius: 15 } : { borderRadius: 15 },
   notice: isMac ? { ...GLASS, borderRadius: 13 } : { borderRadius: 13 },
   pill: isMac ? { ...GLASS, borderRadius: 999 } : { borderRadius: 999 },
   tooltip: isMac
@@ -190,8 +170,6 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "notice":
     case "pill":
       return isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95";
-    case "toast":
-      return isMac ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "composer":
     case "question":
       return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";

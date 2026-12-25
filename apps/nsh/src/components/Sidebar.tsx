@@ -1,7 +1,6 @@
 import { DiskCard } from "./DiskCard";
 import { SidebarListOptionsButton } from "./SidebarListOptionsButton";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
-import { UpdatedNotice } from "./UpdatedNotice";
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
@@ -726,7 +725,6 @@ export function Sidebar() {
       </TopBarScroll>
 
       <DiskCard />
-      <UpdatedNotice />
       <View class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
         <View class="flex-1 min-w-0 flex-row">
           <AccountMenu />

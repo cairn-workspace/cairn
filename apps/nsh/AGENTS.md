@@ -67,7 +67,7 @@
 - `src/api/this-computer.ts` alone starts and stops what runs here: its own server, or its Runner for a remote server (`runsTasksHere` in the saved host). Quit and sign-out stop it.
 
 ## App Updates
-- Updates use `nsh/updater` (`app-update.ts`, `app-store.ts`) and reuse `appUpdateSettingsSummary`, `appUpdateTooltip`, `UpdateProgressRing`, `StatusGlassPill`.
+- Updates use `nsh/updater` (`app-update.ts`, `app-store.ts`) and reuse `appUpdateSettingsSummary`, `appUpdateTooltip`, `UpdateProgressRing`, `NoticePill`.
 - Checks and downloads run in the background, and an update installs at quit; only the user restarts early.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
 
