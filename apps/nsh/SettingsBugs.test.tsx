@@ -2,6 +2,15 @@ import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
+const TAILSCALE_QUICK_CMD = "tailscale up";
+const NAT_VPS_RELAY_CMD =
+  "./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001";
+const NAT_VPS_FRPC_WIN_CMD =
+  '.\\infra\\nat-relay\\connect-home-windows.ps1 -ServerHost <vps-ip> -BindPort 20000 -PublicPort 20001 -TokenPath "$env:USERPROFILE\\.cairn\\frp\\frps-token.txt" -InstallTask';
+const SSH_REVERSE_TUNNEL_CMD =
+  "ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>";
+const RELAY_DEPLOY_CMD = "cd infra/workers/relay-worker && npx wrangler deploy";
+
 const BASE_BOOTSTRAP = {
   teamId: "team-demo",
   githubLogin: "octocat",
@@ -19,12 +28,20 @@ const BASE_BOOTSTRAP = {
   machines: [{ id: "m1", name: "MacBook Pro", kind: "local", online: true }],
 };
 
-async function openSettingsApp(extraNetwork: Record<string, unknown> = {}) {
+async function openSettingsApp(
+  extraNetwork: Record<string, unknown> = {},
+  options: { colorScheme?: "light" | "dark" } = {},
+) {
+  const colorScheme = options.colorScheme ?? "light";
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
+    colorScheme,
+    storage: {
+      [STORAGE_KEYS.LEGACY_ONBOARDED]: "1",
+      ...(colorScheme === "dark" ? { [STORAGE_KEYS.APPEARANCE]: "dark" } : {}),
+    },
     network: {
       "GET *api/bootstrap": { status: 200, body: BASE_BOOTSTRAP },
       "GET *api/teams/team-demo/projects*": { status: 200, body: BASE_BOOTSTRAP.projects },
@@ -137,7 +154,7 @@ test("opening settings defaults to the General section without needing a click",
   expect(app.shows("GitHub · octocat")).toBe(true);
 });
 
-test("remote settings explains server vs devices and organizes all 4 paths behind the + menu sheet", async () => {
+test("remote settings explains server vs devices and switches all 4 paths with top segmented tabs", async () => {
   const app = await openSettingsApp({
     "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
     "GET *api/remote/devices": { status: 200, body: [] },
@@ -154,35 +171,143 @@ test("remote settings explains server vs devices and organizes all 4 paths behin
   await app.press("pairing-new");
   await app.chooseMenuItem("远程接入方式…");
   await app.waitFor("relay-guide-sheet");
-  await app.waitFor("copy-tailscale-cmd");
-  await app.waitFor("copy-nat-vps-cmd");
-  await app.waitFor("copy-ssh-tunnel-cmd");
-  await app.waitFor("copy-relay-deploy-cmd");
+  await app.waitFor("remote-access-tab-tailscale");
+  await app.waitFor("remote-access-tab-nat-vps");
+  await app.waitFor("remote-access-tab-ssh");
+  await app.waitFor("remote-access-tab-cloudflare");
   await app.waitFor("copy-remote-access-ai-prompt");
   await app.waitFor("open-relay-docs-btn");
+  await app.waitFor("copy-tailscale-cmd");
 
-  const visible = app.texts().join(" ");
-  expect(visible).toContain("Tailscale 直连（推荐）");
-  expect(visible).toContain("tailscale up");
-  expect(visible).toContain("国内中转（NAT VPS · frp）");
-  expect(visible).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
-  expect(visible).toContain("SSH 反向隧道");
-  expect(visible).toContain("ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
-  expect(visible).toContain("Cloudflare Workers E2EE 中继");
-  expect(visible).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
-  expect(visible).toContain("复制给 AI");
-  expect(visible).toContain("查看文档…");
+  expect(app.shows("copy-nat-vps-cmd")).toBe(false);
+  expect(app.shows("copy-nat-vps-win-cmd")).toBe(false);
+  expect(app.shows("copy-ssh-tunnel-cmd")).toBe(false);
+  expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
+
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.wait(200);
+  await app.screenshot(`${shotDir}/remote-access-tailscale-light.png`).catch(() => undefined);
+
+  let visible = app.texts().join(" ");
+  expect(visible).toContain("Tailscale");
+  expect(visible).toContain("国内中转");
+  expect(visible).toContain("SSH 隧道");
+  expect(visible).toContain("Cloudflare");
+  expect(visible).toContain(TAILSCALE_QUICK_CMD);
+  expect(visible).toContain("tailscale serve 8787");
+  expect(visible).not.toContain(NAT_VPS_RELAY_CMD);
+  expect(visible).not.toContain(SSH_REVERSE_TUNNEL_CMD);
+  expect(visible).not.toContain(RELAY_DEPLOY_CMD);
 
   await app.press("copy-remote-access-ai-prompt");
   await app.waitFor("copy-remote-access-ai-prompt-done");
-  const copied = app.clipboard() ?? "";
-  expect(copied).toContain("tailscale up");
-  expect(copied).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
-  expect(copied).toContain("ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
-  expect(copied).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
-  expect(copied).toContain("docs/deploy/nat-vps-relay.md");
+  let copied = app.clipboard() ?? "";
+  expect(copied).toContain(TAILSCALE_QUICK_CMD);
   expect(copied).toContain("docs/remote-access-tunnels.md");
   expect(copied).toContain("CAIRN_REQUIRE_TOKEN=1");
+  expect(copied).not.toContain(NAT_VPS_RELAY_CMD);
+  expect(copied).not.toContain(SSH_REVERSE_TUNNEL_CMD);
+  expect(copied).not.toContain(RELAY_DEPLOY_CMD);
+
+  await app.press("remote-access-tab-nat-vps");
+  await app.waitFor("copy-nat-vps-cmd");
+  await app.waitFor("copy-nat-vps-win-cmd");
+  expect(app.shows("copy-tailscale-cmd")).toBe(false);
+  expect(app.shows("copy-ssh-tunnel-cmd")).toBe(false);
+  expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
+  visible = app.texts().join(" ");
+  expect(visible).toContain("./infra/nat-relay/install-nat-relay.sh");
+  expect(visible).toContain("--host <vps-ip> --bind-port 20000 --public-port 20001");
+  expect(visible).toContain(".\\infra\\nat-relay\\connect-home-windows.ps1");
+  expect(visible).toContain('-TokenPath "$env:USERPROFILE\\.cairn\\frp\\frps-token.txt" -InstallTask');
+  expect(visible).toContain("CAIRN_REQUIRE_TOKEN=1");
+  expect(visible).not.toContain(TAILSCALE_QUICK_CMD);
+
+  await app.press("copy-nat-vps-cmd");
+  await app.waitUntil(() => (app.clipboard() ?? "") === NAT_VPS_RELAY_CMD);
+  await app.press("copy-nat-vps-win-cmd");
+  await app.waitUntil(() => (app.clipboard() ?? "") === NAT_VPS_FRPC_WIN_CMD);
+
+  await app.wait(360);
+  await app.screenshot(`${shotDir}/remote-access-nat-vps-light.png`).catch(() => undefined);
+
+  await app.press("copy-remote-access-ai-prompt");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes(NAT_VPS_RELAY_CMD));
+  copied = app.clipboard() ?? "";
+  expect(copied).toContain(NAT_VPS_RELAY_CMD);
+  expect(copied).toContain(NAT_VPS_FRPC_WIN_CMD);
+  expect(copied).toContain("docs/deploy/nat-vps-relay.md");
+  expect(copied).toContain("CAIRN_REQUIRE_TOKEN=1");
+  expect(copied).not.toContain(RELAY_DEPLOY_CMD);
+
+  await app.press("remote-access-tab-ssh");
+  await app.waitFor("copy-ssh-tunnel-cmd");
+  expect(app.shows("copy-tailscale-cmd")).toBe(false);
+  expect(app.shows("copy-nat-vps-cmd")).toBe(false);
+  expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
+  visible = app.texts().join(" ");
+  expect(visible).toContain("ssh -N -o ServerAliveInterval=30");
+  expect(visible).toContain("-R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
+  expect(visible).toContain("GatewayPorts");
+
+  await app.press("copy-ssh-tunnel-cmd");
+  await app.waitUntil(() => (app.clipboard() ?? "") === SSH_REVERSE_TUNNEL_CMD);
+
+  await app.press("copy-remote-access-ai-prompt");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes(SSH_REVERSE_TUNNEL_CMD));
+  copied = app.clipboard() ?? "";
+  expect(copied).toContain(SSH_REVERSE_TUNNEL_CMD);
+  expect(copied).toContain("GatewayPorts");
+  expect(copied).toContain("docs/deploy/nat-vps-relay.md");
+  expect(copied).toContain("CAIRN_REQUIRE_TOKEN=1");
+  expect(copied).not.toContain(NAT_VPS_RELAY_CMD);
+
+  await app.press("remote-access-tab-cloudflare");
+  await app.waitFor("copy-relay-deploy-cmd");
+  expect(app.shows("copy-tailscale-cmd")).toBe(false);
+  expect(app.shows("copy-nat-vps-cmd")).toBe(false);
+  expect(app.shows("copy-ssh-tunnel-cmd")).toBe(false);
+  visible = app.texts().join(" ");
+  expect(visible).toContain(RELAY_DEPLOY_CMD);
+  expect(visible).toContain("端到端加密");
+
+  await app.press("copy-remote-access-ai-prompt");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes(RELAY_DEPLOY_CMD));
+  copied = app.clipboard() ?? "";
+  expect(copied).toContain(RELAY_DEPLOY_CMD);
+  expect(copied).toContain("docs/remote-access-tunnels.md");
+  expect(copied).toContain("CAIRN_REQUIRE_TOKEN=1");
+  expect(copied).not.toContain(SSH_REVERSE_TUNNEL_CMD);
+
+  await app.press("relay-guide-sheet-close");
+  await app.waitUntil(() => !app.shows("relay-guide-sheet"));
+});
+
+test("remote access sheet renders crisp dark mode tabs", async () => {
+  const app = await openSettingsApp(
+    {
+      "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
+      "GET *api/remote/devices": { status: 200, body: [] },
+    },
+    { colorScheme: "dark" },
+  );
+  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-remote");
+  await app.waitFor("pairing-new");
+  await app.press("pairing-new");
+  await app.chooseMenuItem("远程接入方式…");
+  await app.waitFor("relay-guide-sheet");
+  await app.waitFor("copy-tailscale-cmd");
+
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.wait(200);
+  await app.screenshot(`${shotDir}/remote-access-tailscale-dark.png`).catch(() => undefined);
+
+  await app.press("remote-access-tab-nat-vps");
+  await app.waitFor("copy-nat-vps-cmd");
+  await app.waitFor("copy-nat-vps-win-cmd");
+  await app.wait(360);
+  await app.screenshot(`${shotDir}/remote-access-nat-vps-dark.png`).catch(() => undefined);
 });
 
 test("settings sidebar folds 7 lower-frequency pages under Advanced toggle", async () => {

@@ -290,6 +290,54 @@ describe('send_later and subscribe_pr tools', () => {
     expect(mergedBody.routedScheduleIds).toEqual([created.id]);
   });
 
+  test('worker subscribe_pr delivers wake when scheduler ticks after merged PR webhook', async () => {
+    const { s, machineId, token } = boot();
+    const { workerId } = await setupProjectTodoAndWorker(s, machineId, {
+      githubRepo: 'acme/cairn',
+    });
+    s.machineHub.isConnected = () => true;
+    const sent: Array<Record<string, unknown>> = [];
+    s.machineHub.sendToMachine = (_id, ev) => {
+      sent.push(ev as Record<string, unknown>);
+      return true;
+    };
+
+    const res = await postMachine(s, token, MACHINE_API_ROUTES.oarSubscribePr, {
+      sessionId: workerId,
+      runEpoch: 1,
+      prNumber: 42,
+      repo: 'acme/cairn',
+      note: 'PR 42 merged; run post-merge verification',
+    });
+    expect(res.status).toBe(200);
+    const created = (await res.json()) as { id: string; kind: string };
+    expect(created.kind).toBe('event');
+
+    const merged = await postGithubPrWebhook(s, 'pr-merged-42-fire', {
+      action: 'closed',
+      repository: { full_name: 'acme/cairn' },
+      pull_request: { number: 42, merged: true, title: 'PR 42' },
+    });
+    expect(((await merged.json()) as { routedScheduleIds: string[] }).routedScheduleIds).toEqual([
+      created.id,
+    ]);
+
+    const scheduler = createScheduler(
+      { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+      { tickMs: 60_000 },
+    );
+    await scheduler.tick(Date.now() + 1_000);
+
+    const after = s.db.select().from(schedule).where(eq(schedule.id, created.id)).get();
+    expect(after?.pausedReason).toBeNull();
+    expect(after?.lastRunStatus).toBe('started');
+    expect(after?.enabled).toBe(false);
+    expect(after?.nextRunAt).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(String(sent[0]?.text ?? '')).toContain('PR 42 merged; run post-merge verification');
+    expect(sent[0]?.sessionId).toBe(workerId);
+  });
+
   test('coordinator subscribe_pr omits repository clause when repo is omitted and disables after firing once', async () => {
     const { s, machineId } = boot();
     const { projectId } = await setupProjectTodoAndWorker(s, machineId, {

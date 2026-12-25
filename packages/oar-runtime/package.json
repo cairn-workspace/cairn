@@ -33,8 +33,10 @@
     "@aws-lambda-powertools/jmespath": "^2.37.0",
     "@botiverse/oar": "0.159.1",
     "@cairn/shared": "workspace:*",
+    "@jitl/quickjs-singlefile-cjs-release-sync": "^0.32.0",
     "@modelcontextprotocol/client": "2.6.0",
-    "@modelcontextprotocol/server": "2.6.0"
+    "@modelcontextprotocol/server": "2.6.0",
+    "quickjs-emscripten-core": "^0.32.0"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

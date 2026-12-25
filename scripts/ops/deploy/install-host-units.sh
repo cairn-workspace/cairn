@@ -28,9 +28,21 @@ case "$GROUP" in deploy-build | eval | all) ;; *) usage ;; esac
 groups=("$GROUP")
 [ "$GROUP" != all ] || groups=(deploy-build eval)
 
-if [ "$GROUP" != eval ]; then
-  if [ -z "$ENV_FILE" ] && [ -f "$UNIT_DIR/cairn-self-deploy.service" ]; then
-    ENV_FILE="$(sed -n 's/^EnvironmentFile=//p' "$UNIT_DIR/cairn-self-deploy.service" | head -n1)"
+needs_env_file=0
+env_unit_name=""
+for group in "${groups[@]}"; do
+  while IFS= read -r template; do
+    if grep -q '@ENV_FILE@' "$template"; then
+      needs_env_file=1
+      env_unit_name="$(basename "$template")"
+      break
+    fi
+  done < <(node "$HERE/host-units.mjs" list "$group" "$TREE")
+  [ "$needs_env_file" = 0 ] || break
+done
+if [ "$needs_env_file" = 1 ]; then
+  if [ -z "$ENV_FILE" ] && [ -n "$env_unit_name" ] && [ -f "$UNIT_DIR/$env_unit_name" ]; then
+    ENV_FILE="$(sed -n 's/^EnvironmentFile=//p' "$UNIT_DIR/$env_unit_name" | head -n1)"
   fi
   [ -n "$ENV_FILE" ] || ENV_FILE="$HOME/.config/cairn/deploy.env"
   case "$ENV_FILE" in *[[:space:]]*) echo "systemd EnvironmentFile paths cannot contain whitespace" >&2; exit 2 ;; esac

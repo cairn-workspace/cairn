@@ -27,8 +27,8 @@ const execFile = promisify(execFileCb);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const REPO_ROOT = resolve(__dirname, '../../../..');
-const DEFAULT_AGENT_PASSAGE_SCRIPT = join(REPO_ROOT, 'scripts/ops/verify/agent-passage.mjs');
+const REPO_ROOT = resolve(__dirname, '../../..');
+export const DEFAULT_AGENT_PASSAGE_SCRIPT = join(REPO_ROOT, 'scripts/ops/verify/agent-passage.mjs');
 
 const TEST_MODEL_CHAIN = Object.freeze([
   'opencode-go/iceman-contributor-free',

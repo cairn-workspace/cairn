@@ -764,7 +764,7 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
         id,
         teamId: s.team.id,
         name: proj.name,
-        ...(proj.repo ? { githubRepo: proj.repo } : {}),
+        ...(proj.repo ? { repoKind: 'github' as const, githubRepo: proj.repo } : {}),
         ...(proj.instructions ? { instructions: proj.instructions } : {}),
       })
       .run();

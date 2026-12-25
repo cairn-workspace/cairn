@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { canSignIn, sourceOfVendor } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
-import { resolveMachineCollectionState } from "../lib/async-list-state";
+import { resolveMachineCollectionState, resolveSubscriptionAccountsState } from "../lib/async-list-state";
 import {
   beginAccountLogin,
   bootstrapData,
@@ -292,7 +292,7 @@ export function createSubscriptionState(props: {
   const unchecked = signal<Record<string, true>>({});
 
   const onlineMachines = () => onlineAccountHosts();
-  const machinesState = () =>
+  const rawMachinesState = () =>
     resolveMachineCollectionState({
       connectionState: connectionState(),
       hasBootstrap: bootstrapData() !== null,
@@ -309,6 +309,11 @@ export function createSubscriptionState(props: {
     }
     return defaultOnlineMachine(list);
   };
+  const machinesState = () =>
+    resolveSubscriptionAccountsState({
+      machineState: rawMachinesState(),
+      activeMachine: activeMachine(),
+    });
   const partitioned = () => partitionSubscriptionVendors(activeMachine());
   const selectedDetected = () => {
     const host = activeMachine();
@@ -479,7 +484,7 @@ export function SubscriptionTabBody(props: {
 
   return (
     <View class="flex-1 min-h-0">
-      <If when={multiMachine() ? active() : null}>
+      <If when={machinesState() !== "loading" && multiMachine() ? active() : null}>
         {(host) => (
           <MachineSelectorBar
             machines={machines()}

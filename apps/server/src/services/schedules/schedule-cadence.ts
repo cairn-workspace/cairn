@@ -186,6 +186,7 @@ export function assertWorkerScheduleInterval(
   fromMs: number,
   checkOnce = true,
 ): void {
+  if (isTriggerKind(cadence.kind)) return;
   const first = computeNextRunAt(cadence.kind, cadence.at, cadence.tz, fromMs, cadence.cron);
   if (cadence.kind === 'once') {
     if (checkOnce && first - fromMs < WORKER_SCHEDULE_MIN_INTERVAL_MS) {

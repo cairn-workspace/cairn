@@ -685,9 +685,13 @@ export async function resolveLocalProjectDispatchTarget(
     return unwrapSelection(tryWorkerDispatchRunner(deps, input.requestedMachineId, runnerOptions));
   }
   const freshPlacement = resolveFreshProjectPlacement(deps.db, input.projectId);
-  if (freshPlacement.kind === 'scratch' && input.requestedMachineId === undefined) {
-    const runner = projectFolderRunner(deps, input.projectId, runnerOptions);
-    if (runner !== null) return { runner };
+  if (
+    freshPlacement.kind === 'scratch' &&
+    freshPlacement.projectFolder !== undefined &&
+    input.requestedMachineId === undefined
+  ) {
+    const holder = projectFolderRunner(deps, input.projectId, runnerOptions);
+    if (holder !== null) return unwrapSelection(holder);
   }
   const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
   if (

@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   buildAccountsSnapshot,
+  detectVendorHostLogin,
   type HostLoginContext,
   probeVendorHostLogin,
+  resolveVendorHostLogin,
 } from '../src/runtime/oar/runner-accounts/host-login.js';
 import { defaultVendorState } from '../src/runtime/oar/runner-accounts/storage.js';
 import {
@@ -240,5 +242,79 @@ describe('three-layer fast host discovery', () => {
     expect(probeCodebuddyAccount).toHaveBeenCalledTimes(1);
     expect(authStatus).not.toHaveBeenCalled();
     expect(accountUsage).not.toHaveBeenCalled();
+  });
+
+  test('createCachedAccountProber omits accounts when snapshot exceeds grace and cache is empty', async () => {
+    const { createCachedAccountProber } = await import('../src/machine-oar-runner/capabilities.js');
+    let resolveSnap: (v: Record<string, never>) => void = () => {};
+    const prober = createCachedAccountProber({
+      snapshot: () =>
+        new Promise((resolve) => {
+          resolveSnap = resolve;
+        }),
+      cachedSnapshot: () => ({}),
+      withGrace: async () => undefined,
+    });
+    const result = await prober.probe();
+    expect(result).toBeUndefined();
+    resolveSnap({});
+  });
+
+  test('negative cache stops L1 from re-emitting stale devin credentials until the file changes', async () => {
+    const fakeHome = makeTempDir('cairn-devin-home-');
+    const devinDir = join(fakeHome, '.local', 'share', 'devin');
+    mkdirSync(devinDir, { recursive: true });
+    const credPath = join(devinDir, 'credentials.toml');
+    writeFileSync(credPath, 'windsurf_api_key = "expired-key"\n');
+
+    const prevHome = process.env.HOME;
+    const prevXdg = process.env.XDG_DATA_HOME;
+    process.env.HOME = fakeHome;
+    process.env.XDG_DATA_HOME = join(fakeHome, '.local', 'share');
+
+    try {
+      let authKind: 'logged_out' | 'logged_in' = 'logged_out';
+      const emitted: Array<{ detected: boolean }> = [];
+      const { ctx } = createContext({
+        onVendorSnapshot: (vendor, data) => {
+          if (vendor === 'devin') {
+            emitted.push({ detected: data.detected !== undefined });
+          }
+        },
+      });
+      ctx.detectHostLogin = (v, i) => detectVendorHostLogin(ctx, v, i);
+      ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
+      ctx.runtimes.devin = {
+        installation: async () => ({
+          kind: 'available',
+          via: 'executable',
+          command: '/usr/bin/devin',
+        }),
+        authStatus: async () => ({ kind: authKind }),
+      } as unknown as RunnerAccountRuntime;
+
+      const snap1 = await buildAccountsSnapshot(ctx);
+      expect(snap1.devin?.detected).toBeUndefined();
+
+      emitted.length = 0;
+      const snap2 = await buildAccountsSnapshot(ctx);
+      expect(snap2.devin?.detected).toBeUndefined();
+      expect(emitted.some((e) => e.detected)).toBe(false);
+
+      writeFileSync(credPath, 'windsurf_api_key = "fresh-valid-key-longer"\n');
+      authKind = 'logged_in';
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+      try {
+        const snap3 = await buildAccountsSnapshot(ctx);
+        expect(snap3.devin?.detected).toBeDefined();
+      } finally {
+        nowSpy.mockRestore();
+      }
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = prevXdg;
+    }
   });
 });

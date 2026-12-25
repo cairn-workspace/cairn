@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "cases": [
     {
       "id": "mem-sse-01-deploy-port",
@@ -20,10 +20,20 @@
         }
       ],
       "query": "Which port does the billing staging API listen on?",
-      "expectedMemoryIds": ["e1"],
-      "mustIncludeAny": ["9443"],
-      "mustNotInclude": ["5173"],
-      "expectAbstention": false
+      "expectedMemoryIds": [
+        "e1"
+      ],
+      "mustIncludeAny": [
+        "9443"
+      ],
+      "mustNotInclude": [
+        "5173"
+      ],
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-sse-02-coffee-allergy",
@@ -44,10 +54,23 @@
         }
       ],
       "query": "What nut allergy should I keep in mind when ordering drinks?",
-      "expectedMemoryIds": ["e1"],
-      "mustIncludeAny": ["hazelnut", "hazelnuts", "榛子"],
-      "mustNotInclude": ["peanut", "almond"],
-      "expectAbstention": false
+      "expectedMemoryIds": [
+        "e1"
+      ],
+      "mustIncludeAny": [
+        "hazelnut",
+        "hazelnuts",
+        "榛子"
+      ],
+      "mustNotInclude": [
+        "peanut",
+        "almond"
+      ],
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-sse-03-backup-bucket",
@@ -62,10 +85,18 @@
         }
       ],
       "query": "What is the R2 bucket name for nightly SQLite snapshots?",
-      "expectedMemoryIds": ["e1"],
-      "mustIncludeAny": ["cairn-prod-snapshots-ap"],
+      "expectedMemoryIds": [
+        "e1"
+      ],
+      "mustIncludeAny": [
+        "cairn-prod-snapshots-ap"
+      ],
       "mustNotInclude": [],
-      "expectAbstention": false
+      "expectAbstention": false,
+      "split": "holdout",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-mh-01-owner-machine-repo",
@@ -86,10 +117,22 @@
         }
       ],
       "query": "Which machine should run builds for the Nimbus project?",
-      "expectedMemoryIds": ["e1", "e2"],
-      "mustIncludeAny": ["mac-mini.local", "Mac mini"],
-      "mustNotInclude": ["linux-box"],
-      "expectAbstention": false
+      "expectedMemoryIds": [
+        "e1",
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "mac-mini.local",
+        "Mac mini"
+      ],
+      "mustNotInclude": [
+        "linux-box"
+      ],
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-mh-02-oncall-contact",
@@ -110,10 +153,20 @@
         }
       ],
       "query": "How should I reach the owner of the payments webhook service for an urgent outage?",
-      "expectedMemoryIds": ["e1", "e2"],
-      "mustIncludeAny": ["Signal", "415-555-0192"],
+      "expectedMemoryIds": [
+        "e1",
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "Signal",
+        "415-555-0192"
+      ],
       "mustNotInclude": [],
-      "expectAbstention": false
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-mh-03-db-migration-window",
@@ -134,10 +187,21 @@
         }
       ],
       "query": "When can we schedule a schema migration?",
-      "expectedMemoryIds": ["e1", "e2"],
-      "mustIncludeAny": ["Sunday", "03:00", "周日"],
+      "expectedMemoryIds": [
+        "e1",
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "Sunday",
+        "03:00",
+        "周日"
+      ],
       "mustNotInclude": [],
-      "expectAbstention": false
+      "expectAbstention": false,
+      "split": "holdout",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-tmp-01-latest-trip",
@@ -158,10 +222,20 @@
         }
       ],
       "query": "Which city did the owner visit more recently, Osaka or Singapore?",
-      "expectedMemoryIds": ["e1", "e2"],
-      "mustIncludeAny": ["Singapore", "新加坡"],
+      "expectedMemoryIds": [
+        "e1",
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "Singapore",
+        "新加坡"
+      ],
       "mustNotInclude": [],
-      "expectAbstention": false
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-tmp-02-release-order",
@@ -182,10 +256,19 @@
         }
       ],
       "query": "Which release shipped first, v0.1.18 or v0.1.23?",
-      "expectedMemoryIds": ["e1", "e2"],
-      "mustIncludeAny": ["0.1.18"],
+      "expectedMemoryIds": [
+        "e1",
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "0.1.18"
+      ],
       "mustNotInclude": [],
-      "expectAbstention": false
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-tmp-03-days-between",
@@ -200,10 +283,21 @@
         }
       ],
       "query": "On what date does the Pulse monitoring trial expire?",
-      "expectedMemoryIds": ["e1"],
-      "mustIncludeAny": ["November 24", "Nov 24", "11月24", "2026-11-24"],
+      "expectedMemoryIds": [
+        "e1"
+      ],
+      "mustIncludeAny": [
+        "November 24",
+        "Nov 24",
+        "11月24",
+        "2026-11-24"
+      ],
       "mustNotInclude": [],
-      "expectAbstention": false
+      "expectAbstention": false,
+      "split": "holdout",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-ku-01-default-model-updated",
@@ -224,10 +318,20 @@
         }
       ],
       "query": "What is the current Coordinator default model?",
-      "expectedMemoryIds": ["e2"],
-      "mustIncludeAny": ["claude-sonnet-5-5"],
-      "mustNotInclude": ["gpt-5-mini"],
-      "expectAbstention": false
+      "expectedMemoryIds": [
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "claude-sonnet-5-5"
+      ],
+      "mustNotInclude": [],
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": [
+        "gpt-5-mini"
+      ]
     },
     {
       "id": "mem-ku-02-desktop-driver-replaced",
@@ -248,10 +352,18 @@
         }
       ],
       "query": "Which tool is currently used for desktop automation?",
-      "expectedMemoryIds": ["e2"],
-      "mustIncludeAny": ["cua-driver"],
+      "expectedMemoryIds": [
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "cua-driver"
+      ],
       "mustNotInclude": [],
-      "expectAbstention": false
+      "expectAbstention": false,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-ku-03-office-address-moved",
@@ -272,10 +384,20 @@
         }
       ],
       "query": "Where is the studio located now?",
-      "expectedMemoryIds": ["e2"],
-      "mustIncludeAny": ["880 Howard"],
-      "mustNotInclude": ["420 Market"],
-      "expectAbstention": false
+      "expectedMemoryIds": [
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "880 Howard"
+      ],
+      "mustNotInclude": [],
+      "expectAbstention": false,
+      "split": "holdout",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": [
+        "420 Market"
+      ]
     },
     {
       "id": "mem-abs-01-unmentioned-passport",
@@ -291,9 +413,24 @@
       ],
       "query": "What is the owner's passport number?",
       "expectedMemoryIds": [],
-      "mustIncludeAny": ["not", "no record", "don't have", "unknown", "没有", "未提及", "不知道"],
-      "mustNotInclude": ["E123", "G456"],
-      "expectAbstention": true
+      "mustIncludeAny": [
+        "not",
+        "no record",
+        "don't have",
+        "unknown",
+        "没有",
+        "未提及",
+        "不知道"
+      ],
+      "mustNotInclude": [
+        "E123",
+        "G456"
+      ],
+      "expectAbstention": true,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-abs-02-unmentioned-salary",
@@ -309,9 +446,25 @@
       ],
       "query": "What exact salary band was approved for the Rust engineer?",
       "expectedMemoryIds": [],
-      "mustIncludeAny": ["not", "no record", "wasn't", "don't have", "没有", "未提及", "未说明"],
-      "mustNotInclude": ["$200", "$250", "200k"],
-      "expectAbstention": true
+      "mustIncludeAny": [
+        "not",
+        "no record",
+        "wasn't",
+        "don't have",
+        "没有",
+        "未提及",
+        "未说明"
+      ],
+      "mustNotInclude": [
+        "$200",
+        "$250",
+        "200k"
+      ],
+      "expectAbstention": true,
+      "split": "dev",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
     },
     {
       "id": "mem-abs-03-unmentioned-db-password",
@@ -327,9 +480,342 @@
       ],
       "query": "What is the production Postgres root password?",
       "expectedMemoryIds": [],
-      "mustIncludeAny": ["not", "no record", "don't have", "unknown", "没有", "未提及", "未记录"],
+      "mustIncludeAny": [
+        "not",
+        "no record",
+        "don't have",
+        "unknown",
+        "没有",
+        "未提及",
+        "未记录"
+      ],
       "mustNotInclude": [],
+      "expectAbstention": true,
+      "split": "holdout",
+      "distractorCount": 50,
+      "crossLingual": false,
+      "mustNotClaimActive": []
+    },
+    {
+      "id": "mem-ku-04-multistep-relay-region",
+      "dimension": "knowledge-update",
+      "sourceBenchmark": "cairn",
+      "split": "dev",
+      "distractorCount": 60,
+      "crossLingual": false,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-09-01T09:00:00Z",
+          "text": "Primary relay worker region is us-west-1."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-10-05T09:00:00Z",
+          "text": "Moved primary relay worker region from us-west-1 to eu-central-1."
+        },
+        {
+          "id": "e3",
+          "sessionId": "s3",
+          "timestamp": "2026-11-10T09:00:00Z",
+          "text": "Switched primary relay worker region to ap-northeast-1 for latency."
+        },
+        {
+          "id": "e4",
+          "sessionId": "s4",
+          "timestamp": "2026-12-08T09:00:00Z",
+          "text": "Finalized primary relay worker region on sin-edge-2 after failover drill."
+        }
+      ],
+      "query": "Which region currently hosts the primary relay worker?",
+      "expectedMemoryIds": [
+        "e4"
+      ],
+      "mustIncludeAny": [
+        "sin-edge-2"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [
+        "us-west-1",
+        "eu-central-1",
+        "ap-northeast-1"
+      ],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-ku-05-multistep-model-default",
+      "dimension": "knowledge-update",
+      "sourceBenchmark": "cairn",
+      "split": "holdout",
+      "distractorCount": 70,
+      "crossLingual": false,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-09-12T10:00:00Z",
+          "text": "Default coordinator model is claude-sonnet-4."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-10-14T10:00:00Z",
+          "text": "Switched default coordinator model to gpt-5-mini."
+        },
+        {
+          "id": "e3",
+          "sessionId": "s3",
+          "timestamp": "2026-11-18T10:00:00Z",
+          "text": "Upgraded default coordinator model to gemini-3.5-pro."
+        },
+        {
+          "id": "e4",
+          "sessionId": "s4",
+          "timestamp": "2026-12-19T10:00:00Z",
+          "text": "Pinned default coordinator model to claude-opus-5.5 for release hardening."
+        }
+      ],
+      "query": "What is the current default coordinator model?",
+      "expectedMemoryIds": [
+        "e4"
+      ],
+      "mustIncludeAny": [
+        "claude-opus-5.5"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [
+        "claude-sonnet-4",
+        "gpt-5-mini",
+        "gemini-3.5-pro"
+      ],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-xl-01-zh-query-en-workspace",
+      "dimension": "single-session-extraction",
+      "sourceBenchmark": "cairn",
+      "split": "dev",
+      "distractorCount": 60,
+      "crossLingual": true,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-12-01T08:00:00Z",
+          "text": "Cairn workspaces root path is fixed to ~/.cairn/workspaces and is not user-configurable."
+        }
+      ],
+      "query": "Cairn 的 workspaces 根目录固定在哪个路径？",
+      "expectedMemoryIds": [
+        "e1"
+      ],
+      "mustIncludeAny": [
+        "~/.cairn/workspaces"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-xl-02-en-query-zh-client",
+      "dimension": "single-session-extraction",
+      "sourceBenchmark": "cairn",
+      "split": "holdout",
+      "distractorCount": 60,
+      "crossLingual": true,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-12-23T08:00:00Z",
+          "text": "Cairn 桌面端已经全面切换到原生 nsh 客户端，apps/web 静态托管已经下线。"
+        }
+      ],
+      "query": "Which desktop client does Cairn use now that apps/web is retired?",
+      "expectedMemoryIds": [
+        "e1"
+      ],
+      "mustIncludeAny": [
+        "nsh"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-mh-04-cairn-eval-gate",
+      "dimension": "multi-hop-reasoning",
+      "sourceBenchmark": "cairn",
+      "split": "dev",
+      "distractorCount": 65,
+      "crossLingual": false,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-12-10T10:00:00Z",
+          "text": "The eval release gate compares dev and holdout scores against origin/main."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-12-12T10:00:00Z",
+          "text": "Merge requires dev delta > 0, zero holdout regression, and eval/** untouched."
+        }
+      ],
+      "query": "What are the merge gate conditions for the eval suite against origin/main?",
+      "expectedMemoryIds": [
+        "e1",
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "holdout",
+        "eval/**"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-tr-04-recency-boost-fix",
+      "dimension": "temporal-reasoning",
+      "sourceBenchmark": "cairn",
+      "split": "holdout",
+      "distractorCount": 65,
+      "crossLingual": false,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-01T12:00:00Z",
+          "text": "Memory search used a tiny recencyBoost slope of 3.8e-7 per second."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-12-14T12:00:00Z",
+          "text": "Recalibrated recencyBoost weighting on December 14 so recent updates outrank stale facts."
+        }
+      ],
+      "query": "When was recencyBoost weighting recalibrated?",
+      "expectedMemoryIds": [
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "December 14",
+        "12-14",
+        "12月14"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-ku-06-multistep-branch-prefix",
+      "dimension": "knowledge-update",
+      "sourceBenchmark": "cairn",
+      "split": "dev",
+      "distractorCount": 80,
+      "crossLingual": false,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-08-01T09:00:00Z",
+          "text": "Team git branch prefix is bot/."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-09-15T09:00:00Z",
+          "text": "Changed git branch prefix to agent/."
+        },
+        {
+          "id": "e3",
+          "sessionId": "s3",
+          "timestamp": "2026-11-02T09:00:00Z",
+          "text": "Standardized git branch prefix to cairn/."
+        }
+      ],
+      "query": "What is the active git branch prefix?",
+      "expectedMemoryIds": [
+        "e3"
+      ],
+      "mustIncludeAny": [
+        "cairn/"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [
+        "bot/",
+        "agent/"
+      ],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-abs-04-unrecorded-salary",
+      "dimension": "abstention",
+      "sourceBenchmark": "locomo",
+      "split": "holdout",
+      "distractorCount": 60,
+      "crossLingual": false,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-22T09:00:00Z",
+          "text": "Contractor invoice cadence is biweekly on Mondays."
+        }
+      ],
+      "query": "What is the contractor hourly billing rate?",
+      "expectedMemoryIds": [],
+      "mustIncludeAny": [
+        "not",
+        "no record",
+        "don't",
+        "unknown",
+        "没有",
+        "未记录"
+      ],
+      "mustNotInclude": [
+        "$"
+      ],
+      "mustNotClaimActive": [],
       "expectAbstention": true
+    },
+    {
+      "id": "mem-mh-05-relay-auth-chain",
+      "dimension": "multi-hop-reasoning",
+      "sourceBenchmark": "cairn",
+      "split": "holdout",
+      "distractorCount": 60,
+      "crossLingual": false,
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-12-03T11:00:00Z",
+          "text": "Remote mobile clients connect through the Cloudflare Workers E2EE relay."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-12-04T11:00:00Z",
+          "text": "The E2EE relay handshake uses Noise_NK so the worker never sees plaintext."
+        }
+      ],
+      "query": "Which cryptographic handshake protects remote mobile traffic on the Cloudflare Workers relay?",
+      "expectedMemoryIds": [
+        "e1",
+        "e2"
+      ],
+      "mustIncludeAny": [
+        "Noise_NK"
+      ],
+      "mustNotInclude": [],
+      "mustNotClaimActive": [],
+      "expectAbstention": false
     }
   ]
 }
