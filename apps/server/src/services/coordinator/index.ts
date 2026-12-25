@@ -444,6 +444,10 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     sweepWorkspaces();
   };
 
+  const unavailablePrewarmKeys = new Set<string>();
+  const isUnavailableRuntimeError = (error: unknown): boolean =>
+    /is unavailable:\s*(not_found|not_installed|unsupported)\b/i.test(String(error));
+
   const launchPrewarmTarget = (
     target: { id: string; teamId: string; projectId: string | null },
     logMessage: string,
@@ -452,6 +456,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     if (verdict === null || 'refusal' in verdict) return;
     const launch = resolveThreadLaunchConfig(target.teamId, target.id, target.projectId);
     if (launch.resolvedProvider === undefined || launch.formattedModel === undefined) return;
+    if (coordinatorRuntimeBlock(db, target.teamId, launch.resolvedProvider) !== null) return;
+    const prewarmKey = `${target.teamId}:${launch.runtime ?? launch.resolvedProvider}`;
+    if (unavailablePrewarmKeys.has(prewarmKey)) return;
     void supervisor
       .prewarmThread({
         teamId: target.teamId,
@@ -462,7 +469,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         model: launch.formattedModel,
         ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
       })
+      .then(() => {
+        unavailablePrewarmKeys.delete(prewarmKey);
+      })
       .catch((error: unknown) => {
+        if (isUnavailableRuntimeError(error)) {
+          unavailablePrewarmKeys.add(prewarmKey);
+        }
         logger.warn({ threadId: target.id, error: String(error) }, logMessage);
       });
   };

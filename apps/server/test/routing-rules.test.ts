@@ -326,8 +326,10 @@ describe('rules store provider ids', () => {
     s: TestServer,
     online = true,
     auth: ClaudeCodeReport['auth'] = undefined,
+    kind: 'local' | 'remote' = 'local',
   ): string {
     const id = insertMachine(s, {
+      kind,
       claudeCodeReport: {
         installed: true,
         hostname: 'h',
@@ -542,9 +544,8 @@ describe('rules store provider ids', () => {
     const none = { reason: 'none', provider: null, modelId: null };
     expect(coordinatorDefault()).toEqual(none);
 
-    const runnerId = insertMachine(
-      s,
-      readyMachine({
+    const runnerId = insertMachine(s, {
+      ...readyMachine({
         online: true,
         capabilities: {
           accounts: {
@@ -566,7 +567,8 @@ describe('rules store provider ids', () => {
           devin: { installed: true },
         },
       }),
-    );
+      kind: 'local',
+    });
 
     expect(coordinatorDefault()).toEqual({
       reason: 'antigravity',

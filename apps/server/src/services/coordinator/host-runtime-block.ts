@@ -17,6 +17,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
+import { machineRuntimeAvailable } from '../machines/runtime-availability.js';
 import {
   activeServerPiProviderFor,
   expiredServerAccountFor,
@@ -76,14 +77,27 @@ function hostBlock(
 ): RuntimeBlock | null {
   const at = { machineId: host.id, machineName: host.name, vendor };
   const runtime = managedUpdateRuntimeSchema.safeParse(vendor).data;
+  const normalized = runtime === undefined ? undefined : normalizeManagedUpdateRuntime(runtime);
   const inventory =
-    runtime === undefined
+    normalized === undefined
       ? undefined
-      : capabilities?.runtimes?.find(
-          (entry) => entry.runtime === normalizeManagedUpdateRuntime(runtime),
-        );
-  if (runtime !== undefined && inventory?.installState === 'not_found' && inventory.installable) {
+      : capabilities?.runtimes?.find((entry) => entry.runtime === normalized);
+  if (runtime !== undefined && inventory?.installState === 'not_found') {
     return { reason: 'not_installed', ...at, runtime };
+  }
+  if (runtime !== undefined && normalized !== undefined && inventory === undefined) {
+    const available =
+      normalized === 'doubao'
+        ? capabilities?.acp?.agents.some(
+            (agent) => agent.id === DOUBAO_ACP_AGENT_ID && agent.status === 'available',
+          ) === true
+        : machineRuntimeAvailable(
+            { capabilities, claudeCodeReport: host.claudeCodeReport },
+            normalized,
+          );
+    if (!available) {
+      return { reason: 'not_installed', ...at, runtime };
+    }
   }
   const slot = capabilities?.accounts?.[vendor];
   if (slot === undefined || slot.accounts.some((account) => !accountNeedsSignIn(account))) {
