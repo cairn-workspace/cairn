@@ -182,6 +182,33 @@ export async function getMachineAccountsSnapshot(
   return parseStoredCapabilities(row.capabilities)?.accounts ?? {};
 }
 
+function rawAccountDetail(
+  capabilities: unknown,
+  vendor: AccountVendor,
+  accountId: string,
+): string | undefined {
+  if (typeof capabilities !== 'object' || capabilities === null || !('accounts' in capabilities)) {
+    return undefined;
+  }
+  const accountsMap = capabilities.accounts;
+  if (typeof accountsMap !== 'object' || accountsMap === null || !(vendor in accountsMap)) {
+    return undefined;
+  }
+  const vendorState = (accountsMap as Record<string, unknown>)[vendor];
+  if (typeof vendorState !== 'object' || vendorState === null || !('accounts' in vendorState)) {
+    return undefined;
+  }
+  const entries = (vendorState as { accounts?: unknown }).accounts;
+  if (!Array.isArray(entries)) return undefined;
+  const match = entries.find(
+    (item): item is { id?: unknown; detail?: unknown } =>
+      typeof item === 'object' && item !== null && 'id' in item && item.id === accountId,
+  );
+  return typeof match?.detail === 'string' && match.detail.trim() !== ''
+    ? match.detail.trim()
+    : undefined;
+}
+
 export async function setMachineVendorActiveAccount(
   ctx: AppContext,
   input: { teamId: string; machineId: string; vendor: AccountVendor; accountId: string },
@@ -191,6 +218,35 @@ export async function setMachineVendorActiveAccount(
     return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
   }
   const target = requireActiveMachine(ctx, input.teamId, input.machineId);
+  const storedAccount = parseStoredCapabilities(target.capabilities)?.accounts?.[
+    input.vendor
+  ]?.accounts.find((a) => a.id === input.accountId);
+  if (storedAccount !== undefined) {
+    const detail = rawAccountDetail(target.capabilities, input.vendor, input.accountId);
+    const suffix = detail !== undefined ? `: ${detail}` : '';
+    if (storedAccount.paused) {
+      throw new HttpError(
+        409,
+        `Cannot switch to paused account ${storedAccount.label}${suffix}. Resume it first.`,
+      );
+    }
+    if (
+      storedAccount.state === 'signed-out' ||
+      storedAccount.state === 'expired' ||
+      storedAccount.state === 'unknown'
+    ) {
+      const stateReason =
+        storedAccount.state === 'signed-out'
+          ? 'is signed out'
+          : storedAccount.state === 'expired'
+            ? 'has expired'
+            : 'could not be verified';
+      throw new HttpError(
+        409,
+        `Cannot switch to account ${storedAccount.label} because it ${stateReason}${suffix}. Re-authenticate or remove it before switching.`,
+      );
+    }
+  }
   noteManualAccountSelection(input.teamId, target.id, input.vendor);
   const row = await changeAccountsOnRunner(ctx, target, {
     type: 'machine.account.set_active',

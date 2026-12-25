@@ -1,8 +1,21 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { accountDirFor, accountEnvFor } from '../src/account-env.js';
+import {
+  accountDirFor,
+  accountEnvFor,
+  accountProbeEnvFor,
+  createAntigravityOwnStore,
+} from '../src/account-env.js';
 import { resolveOarHarnessRuntime } from '../src/harness-registry.js';
 
 const dirs: string[] = [];
@@ -49,5 +62,41 @@ describe('the agy process of an Antigravity account reads that account credentia
     expect(argsB).toContain(join(home, 'accounts', 'antigravity', 'acct-b', '.gemini'));
     expect(argsB).toContain('force=1');
     expect(argsB).not.toContain(join(home, 'accounts', 'antigravity', 'acct-a', '.gemini'));
+  });
+
+  test('fresh store creation and login/probe env do not symlink host or shared conversations until session launch', () => {
+    const hostHome = scratch();
+    const home = join(hostHome, '.cairn');
+    const hostConvDir = join(hostHome, '.gemini', 'antigravity-cli', 'conversations');
+    mkdirSync(hostConvDir, { recursive: true });
+    writeFileSync(join(hostConvDir, 'old-session.db'), 'history');
+
+    createAntigravityOwnStore(home, 'acct-fresh', { hostHome });
+    accountProbeEnvFor(home, 'antigravity', 'acct-fresh', { hostHome });
+
+    const freshConvLink = join(
+      accountDirFor(home, 'antigravity', 'acct-fresh'),
+      '.gemini',
+      'antigravity-cli',
+      'conversations',
+    );
+    expect(existsSync(freshConvLink)).toBe(false);
+
+    accountEnvFor(home, 'antigravity', 'acct-fresh', { hostHome });
+    expect(existsSync(join(freshConvLink, 'old-session.db'))).toBe(true);
+
+    const isolatedHome = scratch();
+    createAntigravityOwnStore(isolatedHome, 'acct-iso');
+    accountProbeEnvFor(isolatedHome, 'antigravity', 'acct-iso');
+    const isoConvLink = join(
+      accountDirFor(isolatedHome, 'antigravity', 'acct-iso'),
+      '.gemini',
+      'antigravity-cli',
+      'conversations',
+    );
+    expect(existsSync(isoConvLink)).toBe(false);
+
+    accountEnvFor(isolatedHome, 'antigravity', 'acct-iso');
+    expect(existsSync(isoConvLink)).toBe(true);
   });
 });

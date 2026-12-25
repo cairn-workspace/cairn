@@ -128,4 +128,69 @@ describe('s119 runner accounts server routes & presence', () => {
       srv.dispose();
     }
   });
+
+  it('rejects switching to signed-out, expired, unknown, or paused accounts with 409 and sends no runner command', async () => {
+    const srv = bootServer();
+    try {
+      const teamId = srv.team.id;
+      const machineId = newRecordId();
+      srv.db
+        .insert(machine)
+        .values({
+          id: machineId,
+          teamId,
+          name: 'tw-dev-unhealthy',
+          online: true,
+          kind: 'remote',
+          lastSeenAt: nowMs(),
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+            accounts: {
+              antigravity: {
+                activeAccountId: 'healthy',
+                accounts: [
+                  { id: 'healthy', label: 'Healthy', state: 'signed-in', paused: false },
+                  { id: 'out', label: 'Signed Out', state: 'signed-out', paused: false },
+                  { id: 'exp', label: 'Expired', state: 'expired', paused: false },
+                  {
+                    id: 'unk',
+                    label: 'Unverified',
+                    state: 'unknown',
+                    paused: false,
+                    detail: 'Verify your account to continue',
+                  } as never,
+                  { id: 'pau', label: 'Paused', state: 'signed-in', paused: true },
+                ],
+              },
+            },
+          },
+        })
+        .run();
+
+      const { frames: sentFrames } = runnerConfirmingAccountChanges(srv, machineId);
+
+      for (const [accountId, expectedText] of [
+        ['out', 'signed out'],
+        ['exp', 'expired'],
+        ['unk', 'Verify your account to continue'],
+        ['pau', 'paused'],
+      ] as const) {
+        const res = await req(
+          srv.app,
+          'PUT',
+          `/api/teams/${teamId}/machines/${machineId}/accounts/antigravity/active`,
+          { accountId },
+        );
+        expect(res.status).toBe(409);
+        const body = (await res.json()) as { error?: string };
+        expect(body.error?.toLowerCase()).toContain(expectedText.toLowerCase());
+      }
+
+      expect(sentFrames.some((frame) => frame.type === 'machine.account.set_active')).toBe(false);
+    } finally {
+      srv.dispose();
+    }
+  });
 });

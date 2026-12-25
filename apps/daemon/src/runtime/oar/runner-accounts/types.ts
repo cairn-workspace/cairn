@@ -121,6 +121,7 @@ export interface HostLoginProbeResult {
   loggedIn: boolean;
   signedOut?: boolean;
   reason?: string;
+  detail?: string;
   identity?: string;
   plan?: string;
   authRaw?: unknown;

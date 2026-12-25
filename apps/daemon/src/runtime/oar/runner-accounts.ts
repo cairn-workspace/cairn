@@ -710,8 +710,8 @@ export class RunnerAccountsManager {
       cancelLogin: (id) => this.cancelLogin(id),
       saveState: () => this.saveState(),
       notifyChange: () => this.notifyChange(),
-      signedInTwinOf: (v, freshId, result, inst) =>
-        findSignedInTwin(this.loginContext(), v, freshId, result, inst),
+      signedInTwinOf: (v, freshId, result, inst, prefetchedProbe) =>
+        findSignedInTwin(this.loginContext(), v, freshId, result, inst, prefetchedProbe),
     };
   }
   private hostLoginContext(): HostLoginContext {
