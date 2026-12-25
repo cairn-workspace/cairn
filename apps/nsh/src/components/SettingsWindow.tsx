@@ -158,7 +158,6 @@ import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
 import { TracingSection } from "./TracingSection";
-import { AgentToolsSection } from "./AgentToolsSection";
 import { WebSearchSection } from "./WebSearchSection";
 
 function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: boolean }) {
@@ -1336,9 +1335,6 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
       </If>
       <If when={props.section === "tracing"}>
         <TracingSection />
-      </If>
-      <If when={props.section === "agent-tools"}>
-        <AgentToolsSection />
       </If>
       <If when={props.section === "secrets"}>
         <SecretsSection />
