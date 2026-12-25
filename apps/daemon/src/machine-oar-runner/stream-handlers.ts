@@ -51,6 +51,7 @@ import {
   type OarMachineRunnerOptions,
   type OarRunnerSelfUpdateWiring,
 } from './types.js';
+import { closeWsSafely as closeWs } from './ws-close.js';
 
 export interface RunnerStreamHandlers {
   readonly ptySessions: PtySessionManager;
@@ -234,9 +235,7 @@ export function createRunnerStreamHandlers(options: {
         });
         ws.binaryType = 'arraybuffer';
         const closeWebSocket = () => {
-          try {
-            ws.close();
-          } catch {}
+          closeWs(ws, options.logger.machine, 'Screen relay ws.close');
           finishRelay();
         };
         liveConn.stream.once('end', closeWebSocket);
@@ -553,9 +552,7 @@ export function createRunnerStreamHandlers(options: {
             })
             .catch((err: unknown) => {
               options.logger.machine(`Transcribe attach failed (${channel.id}): ${messageOf(err)}`);
-              try {
-                ws.close(1011, 'failed');
-              } catch {}
+              closeWs(ws, options.logger.machine, 'Transcribe ws.close', 1011, 'failed');
               finishRelay();
             });
         });
@@ -604,9 +601,7 @@ export function createRunnerStreamHandlers(options: {
                   ws.send(typeof data === 'string' ? data : new Uint8Array(data));
                 },
                 close(code, reason) {
-                  try {
-                    ws.close(code, reason);
-                  } catch {}
+                  closeWs(ws, options.logger.machine, 'PTY ws.close', code, reason);
                 },
               },
             )
@@ -627,9 +622,7 @@ export function createRunnerStreamHandlers(options: {
             })
             .catch((err: unknown) => {
               options.logger.machine(`PTY attach failed: ${messageOf(err)}`);
-              try {
-                ws.close(1011, 'pty_attach_failed');
-              } catch {}
+              closeWs(ws, options.logger.machine, 'PTY ws.close', 1011, 'pty_attach_failed');
               finishRelay();
             });
         });

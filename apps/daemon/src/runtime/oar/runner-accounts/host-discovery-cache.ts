@@ -18,20 +18,43 @@ interface HostDiscoveryCacheFile {
   readonly vendors: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>;
 }
 
-export function computeCredentialFingerprint(paths: readonly string[]): string | undefined {
+function isMissingPathError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null | undefined)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+function warnCacheError(
+  op: string,
+  filePath: string,
+  err: unknown,
+  onWarn?: (m: string) => void,
+): void {
+  const detail = err instanceof Error ? err.message : String(err);
+  const msg = `[host-discovery-cache] ${op} failed for ${filePath}: ${detail}`;
+  if (onWarn) onWarn(msg);
+  else console.warn(msg);
+}
+
+export function computeCredentialFingerprint(
+  paths: readonly string[],
+  onWarn?: (m: string) => void,
+): string | undefined {
   const parts: string[] = [];
   for (const filePath of paths) {
     try {
       const st = statSync(filePath);
       if (!st.isFile()) continue;
       parts.push(`${filePath}|${Math.trunc(st.mtimeMs)}:${st.size}`);
-    } catch {}
+    } catch (err) {
+      if (!isMissingPathError(err)) warnCacheError('stat', filePath, err, onWarn);
+    }
   }
   return parts.length > 0 ? parts.sort().join(';') : undefined;
 }
 
 export function loadHostDiscoveryCache(
   filePath: string,
+  onWarn?: (m: string) => void,
 ): Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>> {
   try {
     const raw = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<HostDiscoveryCacheFile>;
@@ -43,7 +66,8 @@ export function loadHostDiscoveryCache(
       return {};
     }
     return raw.vendors;
-  } catch {
+  } catch (err) {
+    if (!isMissingPathError(err)) warnCacheError('load', filePath, err, onWarn);
     return {};
   }
 }
@@ -51,6 +75,7 @@ export function loadHostDiscoveryCache(
 export function saveHostDiscoveryCache(
   filePath: string,
   vendors: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>,
+  onWarn?: (m: string) => void,
 ): void {
   try {
     mkdirSync(dirname(filePath), { recursive: true });
@@ -61,7 +86,8 @@ export function saveHostDiscoveryCache(
     const tmp = `${filePath}.tmp.${process.pid}`;
     writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, filePath);
-  } catch {
+  } catch (err) {
+    warnCacheError('save', filePath, err, onWarn);
     return;
   }
 }
