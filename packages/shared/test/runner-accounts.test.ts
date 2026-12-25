@@ -38,6 +38,8 @@ describe('runner-accounts', () => {
     expect(isAccountVendor('codebuddy')).toBe(true);
     expect(accountVendorReportsQuota('codebuddy')).toBe(true);
     expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('codebuddy');
+    expect(accountVendorReportsQuota('doubao')).toBe(true);
+    expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('doubao');
     expect(ACCOUNT_VENDOR_NAMES.codebuddy).toBe('CodeBuddy');
     expect(DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS).toBe(5 * 60 * 60 * 1000);
   });
@@ -270,11 +272,11 @@ describe('Doubao account vendor and phone-scan login', () => {
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-  it('is a runner account vendor signed in once per OS user without a quota source', () => {
+  it('is a runner account vendor signed in once per OS user with a quota source', () => {
     expect(isAccountVendor('doubao')).toBe(true);
     expect(ACCOUNT_VENDOR_NAMES.doubao).toBe('豆包');
     expect(accountVendorSignsInOncePerRunner('doubao')).toBe(true);
-    expect(accountVendorReportsQuota('doubao')).toBe(false);
+    expect(accountVendorReportsQuota('doubao')).toBe(true);
     expect(OAR_RUNNER_ACCOUNT_VENDORS).toContain('doubao');
     expect(OAR_SERVER_ONLY_ACCOUNT_VENDORS).not.toContain('doubao');
   });

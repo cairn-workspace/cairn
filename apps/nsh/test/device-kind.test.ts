@@ -26,8 +26,9 @@ test("accountDisplay hides raw numeric IDs, promotes custom labels, and marks qu
   expect(accountDisplay({ id: "a", identity: "ID 123456", label: "豆包" }, "doubao")).toEqual({
     primary: "豆包",
     secondary: null,
-    supportsQuota: false,
+    supportsQuota: true,
   });
+  expect(accountDisplay({ id: "a2", identity: null, label: "Devin" }, "devin").supportsQuota).toBe(false);
   expect(accountDisplay({ id: "b", identity: "me@example.com", label: "工作号" }, "codex")).toEqual({
     primary: "工作号",
     secondary: "me@example.com",
