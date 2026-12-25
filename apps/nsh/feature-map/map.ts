@@ -37,9 +37,14 @@ export interface Feature {
   code: readonly string[];
 }
 
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "git"]);
+
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
-  enter: [{ press: `settings-nav-${section}` }], shows, also, use, code,
+  enter: ADVANCED_SETTINGS_SECTIONS.has(section)
+    ? [{ press: "settings-nav-advanced-toggle" }, { press: `settings-nav-${section}` }]
+    : [{ press: `settings-nav-${section}` }],
+  shows, also, use, code,
 });
 
 export const FEATURES: readonly Feature[] = [

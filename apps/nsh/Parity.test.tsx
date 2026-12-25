@@ -128,6 +128,7 @@ async function settings(app: Awaited<ReturnType<typeof start>>, section: string)
   await app.waitFor("new-project-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
+  if (!app.shows(`settings-nav-${section}`)) await app.press("settings-nav-advanced-toggle");
   await app.press(`settings-nav-${section}`);
 }
 
