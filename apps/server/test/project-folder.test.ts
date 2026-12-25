@@ -141,6 +141,29 @@ describe('the folder of a project without a repository', () => {
     expect(((await res.json()) as { machineId: string }).machineId).toBe(other);
   });
 
+  test('a project whose repository Cairn hosts goes on elsewhere, as no computer holds it', async () => {
+    const s = start();
+    s.db
+      .update(project)
+      .set({ repoKind: 'hosted', repoName: 'reports' })
+      .where(eq(project.id, PROJECT))
+      .run();
+    const other = runner(s, 'other');
+    const away = insertMachine(s, { name: 'away' });
+    s.db.update(machine).set({ online: false }).where(eq(machine.id, away)).run();
+    s.db
+      .insert(session)
+      .values(ran(s, 'in-the-project', away, PROJECT))
+      .run();
+    const res = await s.app.request('/api/oar/worker-sessions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Go on', projectId: PROJECT, clientMessageId: 'go-on' }),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { machineId: string }).machineId).toBe(other);
+  });
+
   test('the next task goes to the computer that holds the files, however busy it is', async () => {
     const s = start();
     const idle = runner(s, 'idle');
