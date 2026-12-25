@@ -587,7 +587,7 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
           </If>
         </View>
         <If when={compactPct() !== null}>
-          <Text class="text-[12px] text-muted-foreground">
+          <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {tokens() < compactAt() ? t("ui.primitives.contextCompactIn", { remaining: formatCompactTokens(compactAt() - tokens()) }) : t("ui.primitives.contextCompactNext")}
           </Text>
         </If>

@@ -1,6 +1,6 @@
 export const zhCNMachinesSection = {
-  "machinesSec.cpuCores": "{cores} 核",
-  "machinesSec.diskFree": "余 {gb} GB",
+  "machinesSec.cpuCores": "{cores}\u00a0核",
+  "machinesSec.diskFree": "余 {gb}\u00a0GB",
   "machinesSec.removeTitle": "移除设备「{name}」？",
   "machinesSec.removeDesc": "移除后它不再接收任务，需要重新配对才能再连接。",
   "machinesSec.cancel": "取消",

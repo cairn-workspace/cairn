@@ -1,6 +1,7 @@
 import { effect, platform, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
+import { TYPE } from "../ui/typography-tokens";
 import { getLocale, t } from "../i18n";
 import {
   type ChannelReleasesMap,
@@ -75,10 +76,10 @@ export function ReleaseNotesBody(props: {
   return (
     <View class="gap-4">
       <View class="gap-1.5">
-        <Text class="text-[18px] font-semibold leading-[24px] text-foreground">{props.title}</Text>
+        <Text class={`${TYPE.noticeTitle} text-foreground`}>{props.title}</Text>
         <View class="flex-row items-center gap-2">
           <View class="rounded-full bg-foreground/[0.06] px-2 py-0.5">
-            <Text class="font-mono text-[11.5px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.version}</Text>
+            <Text class="font-mono text-[11px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.version}</Text>
           </View>
           <Text class="text-[12px] text-muted-foreground">{subtitle()}</Text>
         </View>

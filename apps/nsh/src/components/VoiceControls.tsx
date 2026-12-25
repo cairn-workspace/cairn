@@ -77,7 +77,7 @@ export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
     <NativeTooltip
       content={
         <View class="gap-0.5 py-0.5">
-          <Text class="text-[12.5px] font-medium leading-[17px] text-popover-foreground">
+          <Text class="text-[12px] font-medium leading-[17px] text-popover-foreground">
             {t("voiceControls.tipHold")}
           </Text>
           <Text class="text-[12px] leading-[16px] text-muted-foreground">

@@ -63,7 +63,7 @@ test("TaskBeforeLog and task row show preparing step with elapsed time", async (
   expect(app.texts().some((t) => t.includes("正在安装依赖"))).toBe(true);
   await app.press("task-row-t1");
   await app.waitFor("task-before-log-state");
-  expect(app.texts().some((t) => /正在安装依赖 · 已用 \d+ 秒/.test(t))).toBe(true);
+  expect(app.texts().some((t) => /正在安装依赖 · 已用 \d+\u00a0秒/.test(t))).toBe(true);
 });
 
 test("TaskBeforeLog renders preparing step even when oarSessionId is set and zero records arrived", async () => {
@@ -86,7 +86,7 @@ test("TaskBeforeLog renders preparing step even when oarSessionId is set and zer
   await app.waitFor("new-project-btn");
   await app.keyboard.press("mod+alt+down");
   await app.waitFor("task-before-log-state");
-  expect(app.texts().some((t) => /正在拉取代码 · 已用 \d+ 秒/.test(t))).toBe(true);
+  expect(app.texts().some((t) => /正在拉取代码 · 已用 \d+\u00a0秒/.test(t))).toBe(true);
 });
 
 test("TaskBeforeLog stays hidden once stream records arrive", async () => {

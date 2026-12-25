@@ -72,6 +72,13 @@
 - Checks and downloads run in the background, and an update installs at quit; only the user restarts early.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
 
+## Typography
+- Source of truth: `src/ui/typography-tokens.ts` (`TYPE`, `MEASURE`, `TABULAR_STYLE`, `opticalCenterPadding`) and `src/ui/reply-markdown-styles.ts` (`scripts/gates/nsh-typography-gate.test.mjs`).
+- Integer type scale only (no half-pixel sizes); `>= 20px` headings and metrics pair tighter leading with negative tracking.
+- Reading measure (`MEASURE.conversation`, 680px inner prose column), `15px / 24px` reply prose (`READING`) vs `13px / 18px` tool traces (`TYPE.trace`), and `13px` inline code in Markdown.
+- Use `TABULAR_STYLE` on numeric readouts/counts/durations, `nbUnit()` (`\u00a0`) between numbers and units, and `opticalCenterPadding()` on centered CJK headings ending in full-width punctuation.
+- Grouped cards (`SheetCard`) keep hairline separators; open forms and prose use proximity spacing rather than per-row dividers.
+
 ## Gates
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits. CI runs `nsh check` and headless `*.test.tsx` on Linux (`native-client`, including the Rust crate) using the `nsh` pin in `scripts/testing/install-nsh.mjs`; raise both together.
 - Composer mentions are `[label](kind:id)` in text (`src/lib/mentions.ts`), as on the web; show owner text through `mentionsAsText`.

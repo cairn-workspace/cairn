@@ -17,7 +17,7 @@ import {
 import type { CairnMachine } from "../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { accountDisplay } from "../lib/accounts";
-import { deviceName, machineActivity, providerName, versionNumber } from "../lib/format";
+import { deviceName, machineActivity, nbUnit, providerName, versionNumber } from "../lib/format";
 import { machineSubtitleLine } from "../lib/machine-subtitle";
 import {
   buildStdioConnectorBody,
@@ -63,6 +63,7 @@ import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
+import { TABULAR_STYLE } from "../ui/typography-tokens";
 
 function machineSpecLine(machine: CairnMachine): string {
   const cap = machine.capabilities;
@@ -83,7 +84,7 @@ function machineSpecLine(machine: CairnMachine): string {
     os,
     cap?.arch,
     hardware?.cpuCores ? t("machinesSec.cpuCores", { cores: hardware.cpuCores }) : "",
-    hardware?.memoryTotalMb ? `${Math.max(1, Math.round(hardware.memoryTotalMb / 1024))} GB` : "",
+    hardware?.memoryTotalMb ? nbUnit(Math.max(1, Math.round(hardware.memoryTotalMb / 1024)), "GB") : "",
     hardware?.diskFreeMb !== undefined ? t("machinesSec.diskFree", { gb: Number((hardware.diskFreeMb / 1024).toFixed(0)) }) : "",
   ]
     .filter(Boolean)
@@ -628,8 +629,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
                           {providerName(r().runtime)}
                         </Text>
-                        <Text class="text-[11.5px] text-muted-foreground font-mono">{versionNumber(r().version)}</Text>
-                        <Text class="w-14 text-right text-[11.5px] text-muted-foreground">
+                        <Text class="text-[11px] text-muted-foreground font-mono" style={TABULAR_STYLE}>{versionNumber(r().version)}</Text>
+                        <Text class="w-14 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
                           {r().authState === "logged_in"
                             ? t("machinesSec.signedIn")
                             : r().authState === "logged_out"
@@ -656,7 +657,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <If when={accounts().length > 0}>
                 <SettingsGroup title={t("machinesSec.accountsGroup")}>
                   <View class="py-2 flex-row items-center justify-between border-b-[0.5px] border-hairline">
-                    <Text class="text-[12px] text-muted-foreground">{t("machinesSec.accountsTotal", { count: accounts().length })}</Text>
+                    <Text class="text-[12px] text-muted-foreground" style={TABULAR_STYLE}>{t("machinesSec.accountsTotal", { count: accounts().length })}</Text>
                     <MacButton
                       testID={`machine-accounts-${machine().id}`}
                       label={t("machinesSec.manageAccounts")}
@@ -675,14 +676,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                             </Text>
                             <If when={info().secondary}>
                               {(sec) => (
-                                <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                                <Text class="shrink text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                                   {sec()}
                                 </Text>
                               )}
                             </If>
                             <If when={a().account.plan}>
                               {(plan) => (
-                                <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
+                                <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] text-muted-foreground">
                                   {plan()}
                                 </Text>
                               )}
@@ -778,7 +779,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <If when={addTab() !== "tailnet" && resolvingRoute() && candidates().length === 0}>
             <SheetCard>
               <View class="px-3.5 py-4">
-                <Text class="text-[12.5px] text-muted-foreground">{t("machinesSec.detectingUrl")}</Text>
+                <Text class="text-[12px] text-muted-foreground">{t("machinesSec.detectingUrl")}</Text>
               </View>
             </SheetCard>
           </If>
@@ -830,7 +831,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <SheetCard>
                 <View class="flex-row items-center justify-between gap-3 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
                   <View class="flex-1 min-w-0 gap-0.5">
-                    <Text class="text-[12.5px] font-medium text-foreground">{t("machinesSec.step1DesktopTitle")}</Text>
+                    <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.step1DesktopTitle")}</Text>
                     <Text class="text-[12px] text-muted-foreground">{t("machinesSec.step1DesktopDesc")}</Text>
                   </View>
                   <MacButton
@@ -841,7 +842,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">
                   <View class="flex-row items-center justify-between">
-                    <Text class="text-[12.5px] font-medium text-foreground">{t("machinesSec.step2DesktopTitle")}</Text>
+                    <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.step2DesktopTitle")}</Text>
                     <Text class="text-[11px] text-muted-foreground">{activeCandidate()?.label ?? ""}</Text>
                   </View>
                   <View class="flex-row items-center gap-2">
@@ -859,23 +860,23 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       copiedLabel={t("machinesSec.copiedServerUrl")}
                     />
                   </View>
-                  <Text class="text-[11.5px] text-muted-foreground">{t("machinesSec.step2DesktopHint")}</Text>
+                  <Text class="text-[12px] text-muted-foreground">{t("machinesSec.step2DesktopHint")}</Text>
                 </View>
               </SheetCard>
               <If when={lanHosts().length > 0}>
                 <SheetCard>
                   <View class="px-3.5 py-2 border-b-[0.5px] border-hairline/70">
-                    <Text class="text-[11.5px] font-medium text-muted-foreground">{t("machinesSec.lanServersHeading")}</Text>
+                    <Text class="text-[12px] font-medium text-muted-foreground">{t("machinesSec.lanServersHeading")}</Text>
                   </View>
                   <Each of={lanHosts()} key={(h) => h.instanceId}>
                     {(h) => (
                       <View class="flex-row items-center gap-2.5 px-3.5 py-2 border-b-[0.5px] border-hairline/60 last:border-b-0">
                         <Icon name="laptop" size={16} tone="muted" />
                         <View class="flex-1 min-w-0">
-                          <Text class="text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {h().hostName}
                           </Text>
-                          <Text class="text-[11.5px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
                             {h().url}
                           </Text>
                         </View>
@@ -937,7 +938,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                           {p().name}
                         </Text>
-                        <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                           {`${p().os} · ${badge()}`}
                         </Text>
                       </View>

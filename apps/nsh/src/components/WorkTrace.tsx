@@ -12,6 +12,7 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { READING } from "../ui/surface-tokens";
+import { MEASURE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
@@ -75,7 +76,7 @@ function TraceDisclosure(props: {
   );
 }
 
-const ROW_LABEL = "text-[14px] text-muted-foreground transition-colors duration-150 group-hover:text-foreground";
+const ROW_LABEL = `${TYPE.trace} text-muted-foreground transition-colors duration-150 group-hover:text-foreground`;
 
 function ThoughtRow(props: { step: WorkStep }) {
   const open = signal(false);
@@ -95,7 +96,7 @@ function ThoughtRow(props: { step: WorkStep }) {
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
-            class="ml-4 mr-4 flex-1 text-[14px] text-muted-foreground leading-[23px]"
+            class="ml-4 mr-4 flex-1 text-[13px] text-muted-foreground leading-[20px]"
           />
         </View>
       }
@@ -104,12 +105,12 @@ function ThoughtRow(props: { step: WorkStep }) {
         <Icon name="sparkles" size={16} tone="muted" />
       </View>
       <If when={s().underway}>
-        <ShimmerText testID="work-thinking" class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <ShimmerText testID="work-thinking" class={`${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
         </ShimmerText>
       </If>
       <If when={!s().underway}>
-        <Text class={`shrink ${words() ? ROW_LABEL : "text-[14px] text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+        <Text class={`shrink ${words() ? ROW_LABEL : `${TYPE.trace} text-muted-foreground`}`} style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
         </Text>
       </If>
@@ -178,7 +179,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
               <ShellCommand command={shown(input())} cwd={s().cwd} />
             </If>
             <If when={!shell()}>
-              <Text class={`text-foreground leading-[20px] ${s().icon === "message" ? "text-[13.5px]" : "text-[13px] font-mono"}`}>
+              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" ? "" : "font-mono"}`}>
                 {shown(input())}
               </Text>
             </If>
@@ -346,7 +347,7 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
         <View class="gap-1.5">
           <View class="flex-row items-center gap-1.5">
             <Icon name="image" size={15} tone="muted" />
-            <Text class="text-[13.5px] text-muted-foreground">
+            <Text class={`${TYPE.trace} text-muted-foreground`}>
               {deduped() > 0
                 ? t("workTrace.viewedImagesDeduped", { total: allImgs().length, hidden: shownImgs().length })
                 : t("workTrace.viewedImages", { total: allImgs().length })}
@@ -406,7 +407,7 @@ export function WorkTraceDisclosure(props: {
   const pinned = () => !props.collapsible && (active() || props.state === "stopped" || (props.state !== "failed" && onlyRow()));
   return (
     <If when={active() || sections().length > 0 || Boolean(props.header)}>
-      <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
+      <View testID={props.testID ?? "oar-work-group"} class={`w-full ${MEASURE.workTrace}`}>
         <TraceDisclosure
           testID={props.triggerTestID ?? "trace-turn"}
           level="turn"
@@ -450,7 +451,7 @@ export function WorkTraceDisclosure(props: {
                 )}
               </Each>
               <If when={active() && props.steps.length === 0}>
-                <ShimmerText class="text-[14px] text-muted-foreground">{traceText().thinking}</ShimmerText>
+                <ShimmerText class={`${TYPE.trace} text-muted-foreground`}>{traceText().thinking}</ShimmerText>
               </If>
             </View>
           }
@@ -474,8 +475,8 @@ export function CheckoutBranchRow(props: { branch: string }) {
   return (
     <View testID="task-checkout-branch" class="flex-row items-center gap-2 py-1">
       <Icon name="git-branch" size={16} tone="muted" />
-      <Text class="text-[14px] text-muted-foreground shrink-0">{traceText().workingDirCreated}</Text>
-      <Text class="text-[13.5px] font-mono text-muted-foreground/75 shrink" style={{ numberOfLines: 1 }}>
+      <Text class={`${TYPE.trace} text-muted-foreground shrink-0`}>{traceText().workingDirCreated}</Text>
+      <Text class={`${TYPE.trace} font-mono text-muted-foreground/75 shrink`} style={{ numberOfLines: 1 }}>
         {props.branch}
       </Text>
     </View>

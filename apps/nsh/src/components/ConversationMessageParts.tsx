@@ -230,7 +230,7 @@ export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
                 <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                   {art().fileName}
                 </Text>
-                <Text class="font-mono text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
+                <Text class="font-mono text-[12px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
                   {t("convParts.version", { seq: art().seq })}
                 </Text>
               </View>

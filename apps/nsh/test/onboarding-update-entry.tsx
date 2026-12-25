@@ -31,7 +31,7 @@ function OnboardingUpdateEntry() {
       <If when={!onboardingOpen()}>
         <View testID="post-onboarding-surface" class="flex-1 items-center justify-center bg-background">
           <Text class="text-[20px] font-medium text-foreground">欢迎进入 Cairn</Text>
-          <Text class="mt-2 text-[13.5px] text-muted-foreground">引导已完成，后台预下载的更新可按需重启生效。</Text>
+          <Text class="mt-2 text-[13px] text-muted-foreground">引导已完成，后台预下载的更新可按需重启生效。</Text>
         </View>
       </If>
       <View class="absolute left-3 bottom-3 flex-row gap-2 opacity-0">
