@@ -101,6 +101,8 @@ test("Coordinator composer sends arrival interrupt on Enter and arrival queue on
   });
 
   await app.waitFor("composer-input");
+  await app.waitFor("composer-arrival-hint");
+  expect(app.texts()).toContain("↵ 插队 · ⌘↵ 排队");
   await app.type("composer-input", "先停一下改用方案二");
   await app.keyboard.press("enter");
   await app.waitUntil(() => sent.length === 1);
@@ -162,7 +164,7 @@ test("Coordinator queued message shows send now and withdraw actions and calls t
   await app.waitUntil(() => withdrawn.includes("m-q2"));
 });
 
-test("Task composer sends arrival interrupt on Enter, arrival queue on Cmd+Enter, and supports send now and withdraw", async () => {
+test("Task composer sends arrival steer on Enter, arrival queue on Cmd+Enter, and supports send now (interrupt) and withdraw", async () => {
   const inputs: Record<string, unknown>[] = [];
   const withdrawn: string[] = [];
   let queuedInputs: { clientMessageId: string; text: string; at: number }[] = [];
@@ -196,11 +198,13 @@ test("Task composer sends arrival interrupt on Enter, arrival queue on Cmd+Enter
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("task-thread-composer-input");
+  await app.waitFor("composer-arrival-hint");
+  expect(app.texts()).toContain("↵ 本步后切入 · ⌘↵ 排队");
 
-  await app.type("task-thread-composer-input", "立刻切换分支");
+  await app.type("task-thread-composer-input", "顺便抽个 helper");
   await app.keyboard.press("enter");
   await app.waitUntil(() => inputs.length === 1);
-  expect(inputs[0]?.arrival).toBe("interrupt");
+  expect(inputs[0]?.arrival).toBe("steer");
 
   await app.type("task-thread-composer-input", "等当前步骤完再跑单测");
   await app.keyboard.press("mod+enter");

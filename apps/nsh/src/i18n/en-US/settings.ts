@@ -309,7 +309,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "shortcuts.nav.settings": "Open Settings",
   "shortcuts.nav.help": "Keyboard shortcuts",
   "shortcuts.group.chat": "Chat & Models",
-  "shortcuts.chat.send": "Send message (interrupts reply)",
+  "shortcuts.chat.send": "Send message (interrupts Coordinator, steers task after current step)",
   "shortcuts.chat.queue": "Queue after current reply",
   "shortcuts.chat.copyReply": "Copy latest reply",
   "shortcuts.chat.attach": "Attach files",

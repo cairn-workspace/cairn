@@ -1,4 +1,4 @@
-import { effect, type JSX, signal, untracked, View, type ViewRef } from "nsh";
+import { effect, type JSX, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button, type RichEditorPastedFiles } from "nsh/base";
 import { t } from "../i18n";
 import type { VoiceInput } from "../lib/voice-input";
@@ -28,6 +28,7 @@ export function SharedComposerShell(props: {
   canSend: boolean;
   busy: boolean;
   running?: boolean;
+  arrivalHint?: string;
   stopLabel?: string;
   onSend: () => void;
   onStop?: () => void;
@@ -43,7 +44,17 @@ export function SharedComposerShell(props: {
   const row = () => (
     <>
       {props.leading}
-      <View class="flex-1" />
+      <View class="min-w-0 flex-1 flex-row items-center pl-1.5 pr-2">
+        <If when={Boolean(props.running) && !props.hideSend && Boolean(props.arrivalHint)}>
+          <Text
+            testID="composer-arrival-hint"
+            class="min-w-0 shrink text-[12px] leading-[16px] text-muted-foreground/70"
+            style={{ numberOfLines: 1 }}
+          >
+            {props.arrivalHint}
+          </Text>
+        </If>
+      </View>
       {props.controls}
       <If when={Boolean(props.voice) && (props.showVoiceButton ?? true) && Boolean(props.voice?.available())}>
         <VoiceButton voice={props.voice!} testID={props.micTestID} />

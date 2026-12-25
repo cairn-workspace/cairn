@@ -121,6 +121,8 @@ export const zhCNConversation = {
   "convPane.placeholderQuestion": "输入你的回答…",
   "convPane.placeholderCompact": "发送消息…",
   "convPane.placeholderDefault": "发送消息，@ 提及工具或 / 输入命令…",
+  "composer.arrivalHint.coordinator": "↵ 插队 · ⌘↵ 排队",
+  "composer.arrivalHint.worker": "↵ 本步后切入 · ⌘↵ 排队",
   "convPane.projectFallback": "项目总管",
   "convPane.connecting": "正在连接 Cairn…",
   "convPane.loadingOar": "正在加载任务执行记录",

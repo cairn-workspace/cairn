@@ -599,7 +599,8 @@ export function ConversationPane() {
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
-    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? "interrupt") : undefined;
+    const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
+    const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
     pinned = true;
     held = false;
     if (starting()) animateLayout("dock");
@@ -1087,6 +1088,11 @@ export function ConversationPane() {
               canSend={canSend()}
               busy={sendingMessage()}
               running={isRunningNow()}
+              arrivalHint={
+                !narrow() && !question() && isRunningNow()
+                  ? t(activeView().kind === "worker" ? "composer.arrivalHint.worker" : "composer.arrivalHint.coordinator")
+                  : undefined
+              }
               hideSend={question() !== null}
               stopLabel={t("convPane.stopRun")}
               onSend={() => void sendDraft()}

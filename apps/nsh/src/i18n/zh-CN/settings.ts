@@ -307,7 +307,7 @@ export const zhCNSettings = {
   "shortcuts.nav.settings": "打开设置",
   "shortcuts.nav.help": "快捷键帮助",
   "shortcuts.group.chat": "对话与模型",
-  "shortcuts.chat.send": "发送消息（回复中立即打断）",
+  "shortcuts.chat.send": "发送消息（总管插队 / 任务本步后切入）",
   "shortcuts.chat.queue": "排队等待当前回复结束",
   "shortcuts.chat.copyReply": "复制最新回复",
   "shortcuts.chat.attach": "添加文件",

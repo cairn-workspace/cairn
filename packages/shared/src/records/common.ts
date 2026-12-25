@@ -45,5 +45,5 @@ export const roleTagsSchema = z
     return out;
   });
 
-export const messageArrivalSchema = z.enum(['interrupt', 'queue']);
+export const messageArrivalSchema = z.enum(['interrupt', 'steer', 'queue']);
 export type MessageArrival = z.infer<typeof messageArrivalSchema>;

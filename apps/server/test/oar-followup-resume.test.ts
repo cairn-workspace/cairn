@@ -122,7 +122,7 @@ async function postFollowup(
   sessionId: string,
   text: string,
   clientMessageId?: string,
-  arrival?: 'interrupt' | 'queue',
+  arrival?: 'interrupt' | 'steer' | 'queue',
 ) {
   const res = await s.app.request(`/api/oar/sessions/${sessionId}/input`, {
     method: 'POST',
@@ -313,6 +313,20 @@ describe('oar follow-up resume lifecycle', () => {
       expect(w.inputs()).toEqual([
         expect.objectContaining({ clientMessageId: 'cm-now', interrupt: true }),
       ]);
+    });
+
+    test('steers at the next tool boundary without interrupt flag when arrival is steer', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'prefer the helper function', 'cm-steer', 'steer');
+      const sent = w.inputs();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toEqual(
+        expect.objectContaining({
+          clientMessageId: 'cm-steer',
+          text: 'prefer the helper function',
+        }),
+      );
+      expect(sent[0]).not.toHaveProperty('interrupt', true);
     });
 
     test('waits for the answer to end, one queued message a turn, without calling the task done', async () => {
