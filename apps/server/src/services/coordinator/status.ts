@@ -36,6 +36,7 @@ import {
   toChiefRecord,
   turnErrorOf,
 } from './helpers.js';
+import { getThreadHoldingUpdates } from './holding-updates.js';
 import { coordinatorRuntimeBlock } from './host-runtime-block.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
@@ -353,6 +354,7 @@ export function toLiveChiefThreadRecord(db: Db, _teamId: string, row: ThreadRow)
     ...toChiefThreadRecord(row),
     turnRunning: hasRunningChiefTurn(db, row.id),
     pending: chiefPendingMessages(db, row.id),
+    holdingUpdates: getThreadHoldingUpdates(db, row.id),
   };
 }
 

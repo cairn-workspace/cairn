@@ -13,6 +13,7 @@ import {
   deliveryFact,
   shipLandedOnBase,
 } from './delivery-fact.js';
+import { enrichFlushedWakePrompt } from './holding-updates.js';
 
 type WakeStateKind = 'headline-chief' | 'headline-worker' | 'delivery' | 'closing';
 
@@ -111,33 +112,41 @@ function currentDelivery(
   return { ...fact, suffix };
 }
 
-export function renderWakeState(db: Db, content: string): string {
-  if (!content.includes('⟦wake:')) return content;
-  return content.replace(TOKEN_RE, (_whole, kind: WakeStateKind, todoId: string, raw?: string) => {
-    const row = db.select().from(todo).where(eq(todo.id, todoId)).get();
-    if (row === undefined) return '（任务记录已不存在）';
-    if (kind === 'headline-chief') return headlineChief(row.phase);
-    if (kind === 'headline-worker') return headlineWorker(row.phase);
-    const data = dataOf(raw);
-    const delivery = currentDelivery(db, row, data);
-    if (kind === 'closing') {
-      const sessionId = row.latestBuildId ?? data.sessionId ?? null;
-      const deliverables = listSessionDeliverables(db, {
-        teamId: row.teamId,
-        sessionId,
-        todoId: row.id,
+export function renderWakeState(
+  db: Db,
+  content: string,
+  meta?: { readonly threadId: string; readonly stepId: string },
+): string {
+  const rendered = !content.includes('⟦wake:')
+    ? content
+    : content.replace(TOKEN_RE, (_whole, kind: WakeStateKind, todoId: string, raw?: string) => {
+        const row = db.select().from(todo).where(eq(todo.id, todoId)).get();
+        if (row === undefined) return '（任务记录已不存在）';
+        if (kind === 'headline-chief') return headlineChief(row.phase);
+        if (kind === 'headline-worker') return headlineWorker(row.phase);
+        const data = dataOf(raw);
+        const delivery = currentDelivery(db, row, data);
+        if (kind === 'closing') {
+          const sessionId = row.latestBuildId ?? data.sessionId ?? null;
+          const deliverables = listSessionDeliverables(db, {
+            teamId: row.teamId,
+            sessionId,
+            todoId: row.id,
+          });
+          const artifactWarn =
+            deliverables.length > 0 &&
+            evaluateWorkerArtifactCheck({
+              title: row.title,
+              requestText: requestTextOfTodo(row),
+              spec: row.spec,
+              deliverables,
+              hasChanges: row.hasChanges,
+            }).status === 'warn';
+          return closingInstruction(row.phase, delivery.landed, artifactWarn, sessionId ?? '');
+        }
+        return `${delivery.text}${delivery.suffix}`;
       });
-      const artifactWarn =
-        deliverables.length > 0 &&
-        evaluateWorkerArtifactCheck({
-          title: row.title,
-          requestText: requestTextOfTodo(row),
-          spec: row.spec,
-          deliverables,
-          hasChanges: row.hasChanges,
-        }).status === 'warn';
-      return closingInstruction(row.phase, delivery.landed, artifactWarn, sessionId ?? '');
-    }
-    return `${delivery.text}${delivery.suffix}`;
-  });
+  return meta === undefined
+    ? rendered
+    : enrichFlushedWakePrompt(db, meta.threadId, meta.stepId, rendered);
 }

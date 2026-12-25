@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export const PROJECT_COLOR_VALUES = {
   gray: { light: "#7c7c80", dark: "#a1a1a6" },
   slate: { light: "#4f6d8f", dark: "#8fb0d6" },
@@ -11,13 +13,27 @@ export const PROJECT_COLOR_VALUES = {
 export type ProjectColorName = keyof typeof PROJECT_COLOR_VALUES;
 
 export const PROJECT_COLOR_LABELS: Record<ProjectColorName, string> = {
-  gray: "灰",
-  slate: "蓝灰",
-  teal: "青",
-  moss: "绿",
-  amber: "橙",
-  rose: "红",
-  plum: "紫",
+  get gray() {
+    return t("projectColor.gray");
+  },
+  get slate() {
+    return t("projectColor.slate");
+  },
+  get teal() {
+    return t("projectColor.teal");
+  },
+  get moss() {
+    return t("projectColor.moss");
+  },
+  get amber() {
+    return t("projectColor.amber");
+  },
+  get rose() {
+    return t("projectColor.rose");
+  },
+  get plum() {
+    return t("projectColor.plum");
+  },
 };
 
 export const PROJECT_COLOR_NAMES = Object.keys(PROJECT_COLOR_VALUES) as ProjectColorName[];

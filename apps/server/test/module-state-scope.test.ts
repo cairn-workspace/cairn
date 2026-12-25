@@ -32,7 +32,6 @@ const ALLOWED: Record<string, string> = {
     'whether a volume folds case is a filesystem fact shared by every instance',
   'apps/server/src/lib/remote-routes.ts:WILDCARD_HOSTS': 'constant lookup table',
   'apps/server/src/lib/token-auth.ts:READ_METHODS': 'constant lookup table',
-  'apps/server/src/services/tasks/blockers.ts:DEAD_ENDS': 'constant lookup table',
   'apps/server/src/services/conversations/document-preview.ts:TAG_NAME_END':
     'constant lookup table',
   'apps/server/src/services/machines/browser-vault.ts:dispatchSecretGrants':
@@ -127,6 +126,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/worker-artifact-check.ts:SPREADSHEET_EXTS': 'constant lookup table',
   'apps/server/src/services/oar/worker-artifact-check.ts:DOCUMENT_EXTS': 'constant lookup table',
   'apps/server/src/services/oar/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
+  'apps/server/src/services/integrations/mcp-http-transport.ts:detectedProtocolByUrl':
+    'Bounded (max 256) process-wide cache of detected Streamable HTTP vs legacy SSE protocol per normalized external MCP URL',
 };
 
 function sources(dir: string): string[] {

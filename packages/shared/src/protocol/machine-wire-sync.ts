@@ -135,6 +135,17 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/send-later',
+    reason: '[design] OAR runner host-tool send_later one-shot automation for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/subscribe-pr',
+    reason:
+      '[design] OAR runner host-tool subscribe_pr GitHub merged event trigger for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/attachments/read',
     reason: '[design] OAR runner host-tool attachment read for its owned session',
   },

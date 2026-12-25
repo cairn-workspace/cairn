@@ -1,4 +1,5 @@
 import type { CairnArtifact, CairnMessage, OarStreamRecord } from "../api/types";
+import { t } from "../i18n";
 import { extractMessageText } from "./format";
 import { type Attachment, isPageFile, isVideoFile, splitReply } from "./message-attachments";
 import { groupOarRecords } from "./work-trace";
@@ -9,7 +10,20 @@ export type Output = { key: string; type: OutputType; name: string; attachmentId
   | { item: Attachment; artifact?: undefined }
 );
 
-export const OUTPUT_TYPE_NAMES: Record<OutputType, string> = { page: "网页", image: "图片", video: "视频", file: "文件" };
+export const OUTPUT_TYPE_NAMES: Record<OutputType, string> = {
+  get page() {
+    return t("outputs.type.page");
+  },
+  get image() {
+    return t("outputs.type.image");
+  },
+  get video() {
+    return t("outputs.type.video");
+  },
+  get file() {
+    return t("outputs.type.file");
+  },
+};
 
 function typeOf(item: Attachment): OutputType {
   if (item.kind === "image") return "image";

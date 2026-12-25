@@ -126,6 +126,7 @@ import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { CreateProjectSheet } from "./CreateProjectSheet";
+import { RemoteAccessGuideSheet } from "./RemoteAccessGuideSheet";
 import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
@@ -971,7 +972,7 @@ function ImSection() {
   );
 }
 
-const RELAY_DEPLOY_CMD = "cd infra/workers/relay-worker && npx wrangler deploy";
+const relayGuideOpen = signal(false);
 
 function RemoteSection() {
   const showWebSessions = signal(false);
@@ -1013,6 +1014,9 @@ function RemoteSection() {
 
   return (
     <View class="gap-4">
+      <Text testID="remote-access-subtitle" class="px-3.5 text-[12px] text-muted-foreground">
+        {t("settings.remote.subtitle")}
+      </Text>
       <If when={Boolean(entry()?.error)}>
         <InlineError
           testID="remote-load-error"
@@ -1038,19 +1042,7 @@ function RemoteSection() {
         </Each>
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings.remote.relayGroup")}>
-        <SettingsRow label={RELAY_DEPLOY_CMD}>
-          <CopyButton
-            testID="copy-relay-deploy-cmd"
-            text={() => RELAY_DEPLOY_CMD}
-            label={t("settings.remote.relayCopyCmd")}
-            copiedLabel={t("settings.remote.relayCopiedCmd")}
-          />
-        </SettingsRow>
-        <SettingsRow label={t("settings.remote.relayGuideTitle")} description={t("settings.remote.relayGuideDesc")}>
-          <MacButton testID="open-relay-docs-btn" label={t("settings.remote.relayDocsBtn")} onPress={() => void openCairnDocs(traceLocale())} />
-        </SettingsRow>
-      </SettingsGroup>
+      <RemoteAccessGuideSheet open={relayGuideOpen()} onClose={() => relayGuideOpen.set(false)} />
 
       <SettingsGroup title={entry()?.data ? t("settings.remote.pairedGroupCount", { count: presented().devices.length }) : t("settings.remote.pairedGroup")}>
         <If when={!entry()?.data && !entry()?.error}>
@@ -1306,7 +1298,15 @@ function PageActions(props: { section: SettingsSectionId }) {
         <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel={t("settings.action.newSecret")} onPress={() => secretFormOpen.set(true)} />
       </If>
       <If when={props.section === "remote"}>
-        <GlassCircleButton testID="pairing-new" icon="plus" accessibilityLabel={t("settings.action.addDevice")} onPress={() => void createPairingCode()} />
+        <GlassCircleButton
+          testID="pairing-new"
+          icon="plus"
+          accessibilityLabel={t("settings.action.addDevice")}
+          menu={() => [
+            { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
+            { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
+          ]}
+        />
       </If>
       <If when={props.section === "skills"}>
         <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel={t("settings.action.importSkill")} onPress={() => importSkillOpen.set(true)} />

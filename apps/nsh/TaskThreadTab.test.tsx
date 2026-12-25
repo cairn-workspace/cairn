@@ -197,6 +197,7 @@ test("a long task keeps its state and its menu in reach at the end of the record
   await app.wait(900);
   const tab = app.layout("task-thread-tab-t1")!;
   const menu = app.layout("task-thread-menu-btn")!;
+  expect(app.shows("task-state")).toBe(false);
   expect(menu.y).toBeGreaterThan(tab.y - 1);
-  expect(menu.y + menu.height).toBeLessThan(tab.y + 60);
+  expect(menu.y + menu.height).toBeLessThan(tab.y + tab.height + 1);
 });

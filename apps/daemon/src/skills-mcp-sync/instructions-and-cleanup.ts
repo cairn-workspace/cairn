@@ -127,7 +127,14 @@ export function backupGlobalInstructionFile(
       pruneInstructionBackups(backupDir, safeName, keep);
       return;
     }
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn('[instructions-cleanup] failed to list backup directory', {
+        backupDir,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   const dest = join(backupDir, `${opts.nowMs ?? Date.now()}-${safeName}-${hash12}.md`);
   writeFileSync(dest, content, 'utf8');
   pruneInstructionBackups(backupDir, safeName, keep);
@@ -312,7 +319,14 @@ export function brokenSymlinkEntries(
           const display = toDisplayPath(fullPath, homeDir);
           if (!byDisplay.has(display)) byDisplay.set(display, fullPath);
         }
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.warn('[instructions-cleanup] failed to inspect skill entry', {
+            fullPath,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }
 
@@ -322,7 +336,14 @@ export function brokenSymlinkEntries(
         const display = toDisplayPath(candidate, homeDir);
         if (!byDisplay.has(display)) byDisplay.set(display, candidate);
       }
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[instructions-cleanup] failed to inspect instruction candidate', {
+          candidate,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 
   return [...byDisplay.entries()]

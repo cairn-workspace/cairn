@@ -1,7 +1,7 @@
 import { effect, platform, signal, Text, untracked, View } from "nsh";
 import { TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { t } from "../i18n";
+import { getLocale, t } from "../i18n";
 import {
   type ChannelReleasesMap,
   fetchAllChannelReleases,
@@ -11,6 +11,7 @@ import {
   type ReleaseChannelId,
   type ReleaseNoteKind,
   releasePageUrlForChannel,
+  resolveLocalizedReleaseNotes,
 } from "../lib/app-update";
 import {
   appReleaseChannel,
@@ -20,7 +21,6 @@ import {
   closeChangelogWindow,
   configuredUpdaterManifestUrls,
   getAppVersionInfo,
-  traceLocale,
   updatedMeta,
   updatedTo,
 } from "../store/app-store";
@@ -62,11 +62,14 @@ export function ReleaseNotesBody(props: {
   channel: string;
   date?: string | null;
   notes: string | null | undefined;
+  notesZh?: string | null | undefined;
   locale?: string | null;
   emptyText?: string;
 }) {
-  const sections = () => parseStructuredReleaseNotes(props.notes, props.locale);
-  const resolvedDate = () => props.date ?? parseReleaseMeta(props.notes).date ?? null;
+  const effectiveLocale = () => props.locale ?? getLocale();
+  const activeNotes = () => resolveLocalizedReleaseNotes(props.notes, props.notesZh, effectiveLocale());
+  const sections = () => parseStructuredReleaseNotes(activeNotes(), effectiveLocale());
+  const resolvedDate = () => props.date ?? parseReleaseMeta(activeNotes()).date ?? null;
   const subtitle = () => (resolvedDate() ? `${props.channel} · ${resolvedDate()}` : props.channel);
 
   return (
@@ -126,8 +129,11 @@ export function UpdatedNotice() {
   const sheetOpen = signal(false);
   const channel = () => appReleaseChannel();
   const releaseUrl = () => appReleasePageUrl();
+  const locale = () => getLocale();
   const rawNotes = () => updatedMeta()?.notes ?? null;
-  const meta = () => parseReleaseMeta(rawNotes());
+  const rawNotesZh = () => updatedMeta()?.notesZh ?? null;
+  const activeNotes = () => resolveLocalizedReleaseNotes(rawNotes(), rawNotesZh(), locale());
+  const meta = () => parseReleaseMeta(activeNotes());
 
   const openChangelog = () => {
     sheetOpen.set(true);
@@ -164,7 +170,8 @@ export function UpdatedNotice() {
                   channel={channel()}
                   date={meta().date}
                   notes={rawNotes()}
-                  locale={traceLocale()}
+                  notesZh={rawNotesZh()}
+                  locale={locale()}
                 />
               </AppScroll>
 
@@ -209,6 +216,7 @@ export function ChangelogWindow() {
         channel: defaultChannel(),
         version: local?.version ?? null,
         notes: local?.notes ?? null,
+        notesZh: local?.notesZh ?? null,
         manifestUrls: configuredUpdaterManifestUrls(),
       });
       releases.set(result.releases);
@@ -280,7 +288,9 @@ export function ChangelogWindow() {
             <If when={!(loading() && activeEntries().length === 0) && activeEntries().length > 0}>
               <Each of={activeEntries()} key={(entry) => `${entry.channel}:${entry.tag}:${entry.version}`}>
                 {(entry, idx) => {
-                  const meta = () => parseReleaseMeta(entry().notes);
+                  const activeNotes = () =>
+                    resolveLocalizedReleaseNotes(entry().notes, entry().notesZh, getLocale());
+                  const meta = () => parseReleaseMeta(activeNotes());
                   const date = () =>
                     entry().publishedAt ? entry().publishedAt!.slice(0, 10) : (meta().date ?? null);
                   const title = () =>
@@ -293,7 +303,8 @@ export function ChangelogWindow() {
                         channel={CHANNEL_DISPLAY[entry().channel]}
                         date={date()}
                         notes={entry().notes}
-                        locale={traceLocale()}
+                        notesZh={entry().notesZh}
+                        locale={getLocale()}
                       />
                     </View>
                   );

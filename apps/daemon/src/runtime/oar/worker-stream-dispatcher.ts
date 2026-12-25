@@ -308,6 +308,20 @@ export class OarWorkerSessionDispatcher {
         });
         return;
       }
+      if (payload.action === 'configure') {
+        const res = await ctrl.configure({
+          ...(payload.model !== undefined ? { model: payload.model } : {}),
+          ...(payload.effort !== undefined ? { effort: payload.effort } : {}),
+        });
+        await sendResult({
+          requestId: event.requestId,
+          runEpoch: event.runEpoch,
+          ok: res.kind === 'accepted',
+          result: res,
+          ...(res.kind === 'rejected' ? { error: res.reason } : {}),
+        });
+        return;
+      }
       if (payload.action === 'setEffort') {
         const res = await ctrl.setEffort(payload.effort);
         await sendResult({

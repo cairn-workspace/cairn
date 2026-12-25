@@ -272,6 +272,11 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'archive a Coordinator thread, generate a structured handoff memo, and start a clean continuation thread preserving pending todo links',
   },
   {
+    method: 'POST',
+    path: '/api/teams/{id}/chief/threads/{threadId}/holding-updates/flush',
+    note: 'flush held background worker updates for a Coordinator thread into one structured catch-up summary immediately',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/chief/memory-usage',
     note: '{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists',

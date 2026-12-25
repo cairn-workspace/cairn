@@ -1,3 +1,13 @@
+async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, name: string) {
+  try {
+    const picture = await target.screenshot(`dist/nsh-screenshots/${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported")) throw err;
+  }
+}
+
 import { expect, test } from "nsh/test";
 import { TAKEOVER_HANDED_BACK } from "../../packages/shared/src/protocol/computer-tool-constants";
 import { open } from "./test/open-app";
@@ -74,6 +84,8 @@ test("waiting takeover card shows reason and countdown and opens live screen wit
     startedAt: Date.now(),
   });
   await app.waitFor("takeover-card-takeover-1");
+  await new Promise((r) => setTimeout(r, 300));
+  await maybeShoot(app, "pr2-takeover-card");
   const before = app.texts().join(" ");
   expect(before).toContain("需要你登录");
   expect(before).toContain("登录 GitHub");

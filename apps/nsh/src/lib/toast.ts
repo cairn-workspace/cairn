@@ -26,9 +26,9 @@ export interface ShowToastOptions {
 
 export function toastTone(item: Pick<ToastItem, "message" | "tone">): ToastTone {
   if (item.tone) return item.tone;
-  if (/失败|出错|错误|拒绝|无法|未保存|没有保存/.test(item.message)) return "error";
-  if (/离线|用完|超过|请先|请等待|暂|尚未|别处/.test(item.message)) return "warn";
-  if (/已|通过|完成|成功|Copied|copied/.test(item.message)) return "ok";
+  if (/[\u5931][\u8d25]|[\u51fa][\u9519]|[\u9519][\u8bef]|[\u62d2][\u7edd]|[\u65e0][\u6cd5]|[\u672a][\u4fdd][\u5b58]|[\u6ca1][\u6709][\u4fdd][\u5b58]|\b(failed|error|denied|cannot|could not|not saved)\b/i.test(item.message)) return "error";
+  if (/[\u79bb][\u7ebf]|[\u7528][\u5b8c]|[\u8d85][\u8fc7]|[\u8bf7][\u5148]|[\u8bf7][\u7b49][\u5f85]|[\u6682]|[\u5c1a][\u672a]|[\u522b][\u5904]|\b(offline|exhausted|exceeds|please|waiting)\b/i.test(item.message)) return "warn";
+  if (/[\u5df2]|[\u901a][\u8fc7]|[\u5b8c][\u6210]|[\u6210][\u529f]|\b(copied|saved|updated|removed|connected|completed)\b/i.test(item.message)) return "ok";
   return "info";
 }
 

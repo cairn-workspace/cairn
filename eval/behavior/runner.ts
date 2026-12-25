@@ -43,7 +43,12 @@ import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-
 import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar/oar-worker-todo-sync.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
-import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';
+import {
+  isClaudeModelSpec,
+  isDoubaoModelSpec,
+  runClaudePrompt,
+  runDoubaoPrompt,
+} from '../harness/cli-model.js';
 import { acquireEvalSlot } from '../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../harness/script.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
@@ -272,6 +277,31 @@ async function runClaudeWithModel(
   const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
   try {
     const res = await runClaudePrompt({
+      modelSpec,
+      prompt,
+      systemPrompt: CLAUDE_SHIM_SYSTEM_PROMPT,
+      cwd: shimDir,
+      timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      ...(abandoned !== undefined ? { signal: abandoned } : {}),
+    });
+    return { parsed: extractFirstJson(res.text), usage: res.usage };
+  } finally {
+    slotLease.release();
+  }
+}
+
+async function runDoubaoWithModel(
+  shimDir: string,
+  modelSpec: string,
+  prompt: string,
+  abandoned?: AbortSignal,
+): Promise<{
+  parsed: ParsedModelTurn;
+  usage: { prompt: number; completion: number; cached: number };
+}> {
+  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+  try {
+    const res = await runDoubaoPrompt({
       modelSpec,
       prompt,
       systemPrompt: CLAUDE_SHIM_SYSTEM_PROMPT,
@@ -535,7 +565,9 @@ export async function startShimBridge(
           try {
             result = isClaudeModelSpec(candidate)
               ? await runClaudeWithModel(shimDir, candidate, prompt, abandoned.signal)
-              : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
+              : isDoubaoModelSpec(candidate)
+                ? await runDoubaoWithModel(shimDir, candidate, prompt, abandoned.signal)
+                : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
             activeModel = candidate;
             break;
           } catch (err) {

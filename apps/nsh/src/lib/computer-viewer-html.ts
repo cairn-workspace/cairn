@@ -1,3 +1,4 @@
+import { getLocale, t } from "../i18n";
 import { BROWSER_SCREEN_SCRIPT } from "./browser-screen-script";
 import { DESKTOP_SCREEN_SCRIPT } from "./desktop-screen-script";
 
@@ -13,11 +14,31 @@ export interface ComputerViewerOptions extends ViewerSocket {
   interactive: boolean;
 }
 
+const escapeHtml = (value: string) =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
 export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
   const payload = JSON.stringify(opts).replace(/</g, "\\u003c");
+  const copy = {
+    browserClosed: t("viewer.browserClosed"),
+    cannotOpen: t("viewer.cannotOpen"),
+    connecting: t("viewer.connecting"),
+    cannotCreateConn: t("viewer.cannotCreateConn"),
+    disconnected: t("viewer.disconnected"),
+    reconnecting: t("viewer.reconnecting"),
+    streamInterrupted: t("viewer.streamInterrupted"),
+    extraAuthPrefix: t("viewer.extraAuthPrefix"),
+    extraAuthSep: t("viewer.extraAuthSep"),
+    extraAuthSuffix: t("viewer.extraAuthSuffix"),
+    unsupportedEncodingPrefix: t("viewer.unsupportedEncodingPrefix"),
+    unsupportedEncodingSuffix: t("viewer.unsupportedEncodingSuffix"),
+    unknownRfbPrefix: t("viewer.unknownRfbPrefix"),
+    unknownRfbSuffix: t("viewer.unknownRfbSuffix"),
+  };
+  const copyJson = JSON.stringify(copy).replace(/</g, "\\u003c");
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${getLocale()}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
@@ -50,8 +71,8 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
 <body>
 <div class="stage">
   <canvas id="screen" tabindex="0"></canvas>
-  <textarea id="keys" aria-label="在网页里输入" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
-  <div id="touch-keys" role="toolbar" aria-label="触控快捷按键">
+  <textarea id="keys" aria-label="${escapeHtml(t("viewer.typeInPage"))}" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+  <div id="touch-keys" role="toolbar" aria-label="${escapeHtml(t("viewer.touchKeys"))}">
     <button type="button" data-key="Escape">Esc</button>
     <button type="button" data-key="Tab">Tab</button>
     <button type="button" data-key="Control" data-sticky="1">Ctrl</button>
@@ -59,17 +80,18 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
     <button type="button" data-key="ArrowUp">↑</button>
     <button type="button" data-key="ArrowDown">↓</button>
     <button type="button" data-key="ArrowRight">→</button>
-    <button type="button" id="kb-toggle">键盘</button>
+    <button type="button" id="kb-toggle">${escapeHtml(t("viewer.keyboard"))}</button>
     <button type="button" id="zoom-reset">1×</button>
   </div>
   <div id="status" class="status">
     <div id="dot" class="dots"><span></span><span></span><span></span></div>
-    <div id="msg" class="msg">正在连接画面…</div>
+    <div id="msg" class="msg">${escapeHtml(t("viewer.connecting"))}</div>
     <div id="sub" class="sub"></div>
-    <button id="retry" style="display:none">重新连接</button>
+    <button id="retry" style="display:none">${escapeHtml(t("viewer.reconnect"))}</button>
   </div>
 </div>
 <script>
+window.CAIRN_VIEWER_COPY = ${copyJson};
 ${BROWSER_SCREEN_SCRIPT}
 ${DESKTOP_SCREEN_SCRIPT}
 (() => {
@@ -126,7 +148,7 @@ ${DESKTOP_SCREEN_SCRIPT}
     failed: (message) => {
       ended = true;
       ws.close();
-      setStatus("画面打不开", message, true);
+      setStatus(window.CAIRN_VIEWER_COPY.cannotOpen, message, true);
     },
   });
 
@@ -152,11 +174,11 @@ ${DESKTOP_SCREEN_SCRIPT}
     dotEl.style.display = "";
     screen.open();
     followActs();
-    if (!swapping) setStatus("正在连接画面…", cfg.title || "", false);
+    if (!swapping) setStatus(window.CAIRN_VIEWER_COPY.connecting, cfg.title || "", false);
     try {
       ws = new WebSocket(cfg.wsUrl, cfg.wsProtocols);
     } catch (err) {
-      setStatus("无法创建画面连接", String(err), true);
+      setStatus(window.CAIRN_VIEWER_COPY.cannotCreateConn, String(err), true);
       return;
     }
     const mine = ws;
@@ -170,8 +192,8 @@ ${DESKTOP_SCREEN_SCRIPT}
       const wasLive = canvas.classList.contains("live") && !swapping;
       canvas.classList.remove("live");
       swapping = false;
-      if (!wasLive) return window.cairnFailed("画面连接断开了");
-      setStatus("正在重新连接…", cfg.title || "", false);
+      if (!wasLive) return window.cairnFailed(window.CAIRN_VIEWER_COPY.disconnected);
+      setStatus(window.CAIRN_VIEWER_COPY.reconnecting, cfg.title || "", false);
       tell({ type: "reconnect" });
     };
   }
@@ -187,7 +209,7 @@ ${DESKTOP_SCREEN_SCRIPT}
   };
 
   retryBtn.onclick = () => {
-    setStatus("正在重新连接…", cfg.title || "", false);
+    setStatus(window.CAIRN_VIEWER_COPY.reconnecting, cfg.title || "", false);
     tell({ type: "reconnect" });
   };
   window.addEventListener("beforeunload", () => {

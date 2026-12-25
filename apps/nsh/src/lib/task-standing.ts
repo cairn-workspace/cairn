@@ -1,17 +1,18 @@
 import type { OarPreparing } from "../../../../packages/shared/src/records/stream";
 import type { CairnTodo } from "../api/types";
+import { t } from "../i18n";
 import { formatRelativeAge, phaseLabel, phaseTone } from "./format";
 
 export function preparingLabel(preparing?: OarPreparing | null): string {
   switch (preparing?.step) {
     case "fetching":
-      return "正在拉取代码";
+      return t("standing.prep.fetching");
     case "worktree":
-      return "正在准备工作区";
+      return t("standing.prep.worktree");
     case "dependencies":
-      return "正在安装依赖";
+      return t("standing.prep.dependencies");
     case "starting-agent":
-      return "正在启动代理";
+      return t("standing.prep.startingAgent");
     default:
       return "";
   }
@@ -21,10 +22,10 @@ export function formatPreparingElapsed(since?: number | null, now = Date.now()):
   if (typeof since !== "number" || !Number.isFinite(since)) return "";
   const totalSec = Math.max(0, Math.floor((now - since) / 1000));
   if (totalSec < 1) return "";
-  if (totalSec < 60) return `${totalSec} 秒`;
+  if (totalSec < 60) return t("standing.elapsedSec", { sec: totalSec });
   const min = Math.floor(totalSec / 60);
   const sec = totalSec % 60;
-  return sec === 0 ? `${min} 分钟` : `${min} 分 ${sec} 秒`;
+  return sec === 0 ? t("standing.elapsedMin", { min }) : t("standing.elapsedMinSec", { min, sec });
 }
 
 const LATIN_FONT_FIRST = "\u200e";
@@ -63,39 +64,42 @@ export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof 
 }
 
 function mergeStanding(todo: CairnTodo): string {
-  if (todo.mergeConflict?.state === "stuck") return "接不上最新主干";
+  if (todo.mergeConflict?.state === "stuck") return t("standing.mergeConflict");
   switch (mergeState(todo)) {
     case "queued":
-      return todo.ship?.ahead ? `排队合并，前面还有 ${todo.ship.ahead} 个` : "排队合并";
+      return todo.ship?.ahead ? t("standing.mergeQueuedAhead", { ahead: todo.ship.ahead }) : t("standing.mergeQueued");
     case "shipping":
-      return "正在合并";
+      return t("standing.mergeShipping");
     case "failed":
-      return "合并没成功";
+      return t("standing.mergeFailed");
     default:
       return "";
   }
 }
 
 export function taskStanding(todo: CairnTodo): string {
-  if (todo.waitingOn?.on === "machine") return "等待执行机上线";
-  if (todo.quotaWait) return todo.quotaWait.kind === "quota" ? "额度用完，等待恢复" : "被限流，等待恢复";
+  if (todo.waitingOn?.on === "machine") return t("standing.waitingMachine");
+  if (todo.quotaWait) return todo.quotaWait.kind === "quota" ? t("standing.quotaWait") : t("standing.rateLimitWait");
   const merge = mergeStanding(todo);
   if (merge) return merge;
-  if (asksWhileRunning(todo)) return "待回答";
+  if (asksWhileRunning(todo)) return t("standing.needsAnswer");
   if (phaseTone(todo.phase) === "running" || todo.phase === "queued") {
     const preparing = preparingLabel(todo.execution?.preparing);
     if (preparing) return preparing;
   }
-  if (todo.phase === "queued") return todo.section === "up_next" ? "等前置任务完成" : "准备开工";
-  return todo.hasChanges && todo.phase !== "waiting_merge" ? `${phaseLabel(todo.phase)} · 有改动` : phaseLabel(todo.phase);
+  if (todo.phase === "queued") return todo.section === "up_next" ? t("standing.waitingPrereq") : t("standing.readyToStart");
+  return todo.hasChanges && todo.phase !== "waiting_merge" ? t("standing.withChanges", { phase: phaseLabel(todo.phase) }) : phaseLabel(todo.phase);
 }
 
-const SAID_BY_HEADING = new Set(["working:运行中", "failed:失败", "resolved:已完成"]);
+const isSaidByHeading = (section: string | null | undefined, standing: string) =>
+  (section === "working" && standing === t("format.phase.running")) ||
+  (section === "failed" && standing === t("format.phase.failed")) ||
+  (section === "resolved" && standing === t("format.phase.done"));
 
 export function rowDetail(todo: CairnTodo, projectName: string): string {
   const standing = taskStanding(todo);
   const ended = todo.section === "failed" || todo.section === "resolved";
-  const state = SAID_BY_HEADING.has(`${todo.section}:${standing}`) ? "" : standing;
+  const state = isSaidByHeading(todo.section, standing) ? "" : standing;
   const parts = [projectName, state, ended ? formatRelativeAge(todo.lastRunAt) : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : standing;
 }

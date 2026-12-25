@@ -34,10 +34,10 @@ import type {
 } from "../../../../packages/shared/src/records/stream";
 import type { PrPanelRow } from "../../../../packages/shared/src/records/thread-pr";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
-import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
+import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/records/chief";
 import type { MessageArrival } from "../../../../packages/shared/src/records/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/records/token-usage";
-export type { ChiefPendingMessage, MessageArrival };
+export type { ChiefPendingMessage, HoldingUpdatesState, MessageArrival };
 export interface OarQueuedInput {
   clientMessageId: string;
   text: string;
@@ -65,9 +65,7 @@ export interface CairnUser {
 
 export type { MachineWorktree, ProjectBranchesResponse, ProjectRepository };
 
-export interface GitSettings extends SharedGitSettings {
-  autoArchiveMerged?: boolean;
-}
+export type GitSettings = Omit<SharedGitSettings, "autoArchiveMerged"> & { autoArchiveMerged?: boolean };
 
 export interface CairnProject {
   repositories?: ProjectRepository[];
@@ -222,6 +220,7 @@ export interface CairnChiefThread {
   projectId?: string | null;
   title?: string | null;
   activeRun?: unknown;
+  holdingUpdates?: HoldingUpdatesState | null;
   pending?: ChiefPendingMessage[];
 }
 
@@ -579,10 +578,14 @@ export interface CairnSchedule {
   pausedReason: string | null;
   todo: { title: string; projectName: string } | null;
   thread: { title: string; projectName: string } | null;
+  webhookUrl?: string | null;
+  webhookToken?: string | null;
+  sourceKind?: string | null;
+  sourceFile?: string | null;
 }
 
 export interface CreateScheduleInput {
-  kind: "cron" | "once";
+  kind: "cron" | "once" | "webhook";
   cron?: string;
   at?: number;
   chiefThreadId: string;

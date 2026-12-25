@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   issues: write
+  pull-requests: write
 
 jobs:
   drift:
@@ -21,8 +22,15 @@ jobs:
           node-version: 24
           cache: pnpm
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Compare with the newest OAR and keep one issue up to date
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/ops/quality/oar-drift-audit.mjs --check-npm --sync-issue --repo "$GITHUB_REPOSITORY"
+      - name: Raise or update OAR upgrade PR when a mature newer version exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/ops/quality/oar-update-pr.mjs --repo "$GITHUB_REPOSITORY"

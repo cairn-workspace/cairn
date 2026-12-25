@@ -14,6 +14,10 @@ import type { AppToken, UserToken } from '../../lib/github-token.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
 import { githubReadToken } from '../integrations/github-autonomous-token.js';
+import {
+  archiveCleanWorktreesForBuild,
+  readTeamGitSettings,
+} from '../machines/machine-worktrees.js';
 import { pendingWorkerQuestions } from '../oar/worker-question-store.js';
 import { githubRepoOfProject } from '../projects/git.js';
 import type { BuildDeps } from './build-core.js';
@@ -559,14 +563,15 @@ export function createPrAutoFixWatcher(
       const todoRow = deps.db.select().from(todo).where(eq(todo.id, target.threadId)).get();
       const wanted = state === 'merged' ? 'done' : 'closed';
       if (
-        todoRow !== undefined &&
-        todoRow.latestBuildId === target.buildId &&
+        todoRow?.latestBuildId === target.buildId &&
         todoRow.archivedAt === null &&
         todoRow.phase !== wanted &&
         canTransitionPhase(todoRow.phase, wanted)
       ) {
         setTodoPhase(deps, todoRow.id, wanted);
       }
+      if (state === 'merged' && existing?.state !== 'merged')
+        void archiveCleanWorktreesForBuild(deps, target.teamId, target.buildId).catch(() => {});
     }
 
     const finished = FINISHED_PR_STATES.includes(state);
@@ -643,12 +648,7 @@ export function createPrAutoFixWatcher(
 
     let currentPrRow: typeof threadPr.$inferSelect | undefined;
     if (existing === undefined) {
-      const autoFixDefault =
-        deps.db
-          .select({ autoFixNewPrs: team.gitAutoFixNewPrs })
-          .from(team)
-          .where(eq(team.id, target.teamId))
-          .get()?.autoFixNewPrs ?? true;
+      const autoFixDefault = readTeamGitSettings(deps.db, target.teamId).autoFixNewPrs;
       const id = newRecordId();
       deps.db
         .insert(threadPr)

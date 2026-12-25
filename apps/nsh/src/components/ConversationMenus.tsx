@@ -51,6 +51,7 @@ import { OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
 import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
+import { HoldingUpdatesPill } from "./HoldingUpdatesIndicator";
 import { TaskAccountPopover } from "./TaskAccountControls";
 import { TraceReconnecting, traceText } from "./WorkTrace";
 
@@ -383,6 +384,9 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
           </If>
         </View>
         <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
+          <If when={activeView().kind !== "worker"}>
+            <HoldingUpdatesPill />
+          </If>
           <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
             <TaskAccountPopover state={props.taskAccount} />
           </If>

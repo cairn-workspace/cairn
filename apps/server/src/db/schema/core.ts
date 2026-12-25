@@ -54,6 +54,7 @@ export const team = sqliteTable('team', {
   desiredHarnessVersions: json<DesiredHarnessVersions | null>('desiredHarnessVersions'),
   gitBranchPrefix: text('gitBranchPrefix').notNull().default('cairn'),
   gitAutoFixNewPrs: bool('gitAutoFixNewPrs').notNull().default(true),
+  gitAutoArchiveMerged: bool('gitAutoArchiveMerged').notNull().default(false),
 });
 
 export const project = sqliteTable('project', {

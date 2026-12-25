@@ -882,7 +882,10 @@ function isMainModule(): boolean {
   }
 }
 
-if (isMainModule()) void main();
+if (isMainModule()) {
+  process.title = 'cairn-runner';
+  void main();
+}
 
 const ENROLL_WAIT_MS = 15_000;
 

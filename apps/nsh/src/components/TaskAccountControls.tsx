@@ -16,7 +16,7 @@ import { EngineMark, Icon } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton, StatusDot } from "../ui/primitives";
-import { DividerAction, EventDivider } from "../ui/event-divider";
+import { NoticeCard } from "../ui/notice-card";
 import { OPTION_ROW } from "../ui/surface-tokens";
 
 function triggerTaskAccountLogin(state: TaskAccountState, onClose?: () => void) {
@@ -45,7 +45,7 @@ function triggerTaskAccountLogin(state: TaskAccountState, onClose?: () => void) 
   void beginAccountLogin(mode ? { ...target, mode } : target);
 }
 
-export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
+export function TaskAccountPopover(props: { state: () => TaskAccountState; placement?: "top" | "bottom" }) {
   const open = signal(false);
   const st = () => props.state();
   const busyId = () => switchingSessionAccount();
@@ -69,7 +69,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
         onOpenChange={(next) => open.set(next)}
         width={300}
         estimatedHeight={220}
-        placement="bottom"
+        placement={props.placement ?? "bottom"}
         align="end"
         offset={8}
         trigger={({ measure, toggle, warmAnchor }) => (
@@ -197,63 +197,57 @@ export function TaskAccountLimitNotice(props: {
 }) {
   const st = () => props.state();
   const busyId = () => switchingSessionAccount();
+  const titleText = () =>
+    st().switching
+      ? t("taskAccount.exhaustedSwitching", { label: st().currentAccountLabel })
+      : st().status === "offline"
+        ? t("taskAccount.exhaustedOffline", { label: st().currentAccountLabel, host: st().hostName })
+        : st().status === "no-other-account"
+          ? t("taskAccount.exhaustedNoOther", { label: st().currentAccountLabel, host: st().hostName })
+          : t("taskAccount.exhaustedPaused", { label: st().currentAccountLabel });
+  const titleId = () =>
+    st().status === "offline"
+      ? "task-account-limit-offline"
+      : st().status === "no-other-account"
+        ? "task-account-limit-no-account"
+        : undefined;
 
   return (
     <If when={st().status !== "unsupported" && st().rateLimited}>
-      <View testID="task-account-limit-notice" class="w-full gap-1">
-        <EventDivider testID="task-account-limit-divider">
-          <Text
-            testID={
-              st().status === "offline"
-                ? "task-account-limit-offline"
-                : st().status === "no-other-account"
-                  ? "task-account-limit-no-account"
-                  : undefined
-            }
-            class="shrink text-[13px] text-muted-foreground"
-            style={{ numberOfLines: 1 }}
-          >
-            {st().switching
-              ? t("taskAccount.exhaustedSwitching", { label: st().currentAccountLabel })
-              : st().status === "offline"
-                ? t("taskAccount.exhaustedOffline", { label: st().currentAccountLabel, host: st().hostName })
-                : st().status === "no-other-account"
-                  ? t("taskAccount.exhaustedNoOther", { label: st().currentAccountLabel, host: st().hostName })
-                  : t("taskAccount.exhaustedPaused", { label: st().currentAccountLabel })}
-          </Text>
-          <If when={st().status === "switchable"}>
-            <Each of={st().otherAccounts} key={(a) => a.id}>
-              {(acc) => {
-                const label = () => accountDisplayName(acc());
-                return (
-                  <DividerAction
-                    testID={`task-account-limit-switch-${acc().id}`}
-                    label={busyId() === acc().id ? t("taskAccount.switching") : t("taskAccount.switchTo", { label: label() })}
-                    disabled={busyId() !== null}
-                    onPress={() => {
-                      const sid = st().sessionId;
-                      if (sid) void switchTaskSessionAccount(sid, acc().id, label());
-                    }}
-                  />
-                );
-              }}
-            </Each>
-          </If>
-          <If when={st().status === "no-other-account" && st().canSignIn}>
-            <DividerAction
-              testID="task-account-limit-login"
-              label={t("taskAccount.signInNew")}
-              onPress={() => triggerTaskAccountLogin(st())}
-            />
-          </If>
-          <DividerAction
-            testID="task-account-limit-model"
-            label={t("taskAccount.swapModel")}
-            onPress={props.onOpenModelPicker}
+      <NoticeCard testID="task-account-limit-notice" titleTestID={titleId()} tone="waiting" title={titleText()}>
+        <If when={st().status === "switchable"}>
+          <Each of={st().otherAccounts} key={(a) => a.id}>
+            {(acc, idx) => {
+              const label = () => accountDisplayName(acc());
+              return (
+                <MacButton
+                  testID={`task-account-limit-switch-${acc().id}`}
+                  variant={idx() === 0 ? "primary" : "default"}
+                  label={busyId() === acc().id ? t("taskAccount.switching") : t("taskAccount.switchTo", { label: label() })}
+                  disabled={busyId() !== null}
+                  onPress={() => {
+                    const sid = st().sessionId;
+                    if (sid) void switchTaskSessionAccount(sid, acc().id, label());
+                  }}
+                />
+              );
+            }}
+          </Each>
+        </If>
+        <If when={st().status === "no-other-account" && st().canSignIn}>
+          <MacButton
+            testID="task-account-limit-login"
+            variant="primary"
+            label={t("taskAccount.signInNew")}
+            onPress={() => triggerTaskAccountLogin(st())}
           />
-        </EventDivider>
-      </View>
+        </If>
+        <MacButton
+          testID="task-account-limit-model"
+          label={t("taskAccount.swapModel")}
+          onPress={props.onOpenModelPicker}
+        />
+      </NoticeCard>
     </If>
   );
 }
-

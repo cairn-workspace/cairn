@@ -176,7 +176,12 @@ export interface WorkerRouteCandidate extends ResolvedWorkerRoute {
 
 type WorkerRouteOptions = {
   explicitRuntime?: HarnessRuntime;
-  overrideModel?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  overrideModel?: {
+    provider: string;
+    modelId: string;
+    thinkingLevel?: string | null;
+    serviceTier?: ServiceTier | null;
+  } | null;
   machineId?: string | undefined;
 };
 
@@ -278,7 +283,15 @@ export function resolveWorkerRouteCandidates(
       );
     }
     const effort = resolveHarnessEffort(runtime, override.thinkingLevel);
-    return [{ runtime, model, ...(effort !== undefined ? { effort } : {}), source: 'override' }];
+    return [
+      {
+        runtime,
+        model,
+        ...(effort !== undefined ? { effort } : {}),
+        ...(override.serviceTier ? { serviceTier: override.serviceTier } : {}),
+        source: 'override',
+      },
+    ];
   }
   const top = listAvailableTopModels(db, teamId)
     .map((picked, index) => {
@@ -305,6 +318,7 @@ export function resolveWorkerRouteCandidates(
         runtime,
         model,
         ...(effort !== undefined ? { effort } : {}),
+        ...(picked.serviceTier ? { serviceTier: picked.serviceTier } : {}),
         source: 'top_models' as const,
         rank,
         ref: `${picked.provider}/${picked.modelId}`,
@@ -312,6 +326,7 @@ export function resolveWorkerRouteCandidates(
           provider: picked.provider,
           modelId: picked.modelId,
           thinkingLevel: picked.thinkingLevel ?? null,
+          ...(picked.serviceTier !== undefined ? { serviceTier: picked.serviceTier } : {}),
         },
       };
     });
@@ -348,6 +363,7 @@ export function resolveWorkerRouteCandidates(
       runtime,
       ...(model !== undefined ? { model } : {}),
       ...(effort !== undefined ? { effort } : {}),
+      ...(coord?.serviceTier ? { serviceTier: coord.serviceTier } : {}),
       source: route === null ? 'default' : 'coordinator_rule',
       ...(route !== null && runtime === routedRuntime
         ? {

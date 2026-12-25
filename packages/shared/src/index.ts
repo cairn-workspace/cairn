@@ -62,6 +62,7 @@ export * from './model-routing.js';
 export * from './noop.js';
 export * from './notification-text.js';
 export * from './oar-harnesses.js';
+export * from './oar-install-progress.js';
 export * from './otel-context.js';
 export * from './patterns.js';
 export * from './phase.js';

@@ -99,7 +99,7 @@ function createZrleReader() {
   let at = 0;
   const more = async () => {
     const { value, done } = await reader.read();
-    if (done) throw new Error("画面数据中断了");
+    if (done) throw new Error(window.CAIRN_VIEWER_COPY ? window.CAIRN_VIEWER_COPY.streamInterrupted : "Screen stream interrupted");
     const joined = new Uint8Array(bytes.length - at + value.length);
     joined.set(bytes.subarray(at));
     joined.set(value, bytes.length - at);
@@ -156,7 +156,10 @@ function createDesktopScreen(host) {
     const refusal = async () => new Error(text.decode(await take(u32(await take(4), 0))));
     const kinds = spoken === 3 ? [u32(await take(4), 0)] : Array.from(await take((await take(1))[0]));
     if (kinds.length === 0 || kinds[0] === 0) throw await refusal();
-    if (!kinds.includes(1)) throw new Error("远端需要额外认证（" + kinds.join("、") + "）");
+    if (!kinds.includes(1)) {
+      const c = window.CAIRN_VIEWER_COPY;
+      throw new Error((c ? c.extraAuthPrefix : "Remote requires extra authentication (") + kinds.join(c ? c.extraAuthSep : ", ") + (c ? c.extraAuthSuffix : ")"));
+    }
     if (spoken > 3) say(1);
     if (spoken === 8 && u32(await take(4), 0) !== 0) throw await refusal();
     say(1);
@@ -189,7 +192,10 @@ function createDesktopScreen(host) {
       } else if (encoding === -223) {
         resize(width, height);
         ask(false);
-      } else throw new Error("暂不支持此视频编码（" + encoding + "）");
+      } else {
+        const c = window.CAIRN_VIEWER_COPY;
+        throw new Error((c ? c.unsupportedEncodingPrefix : "Unsupported video encoding (") + encoding + (c ? c.unsupportedEncodingSuffix : ")"));
+      }
     }
     host.live(size.width, size.height);
   }
@@ -203,7 +209,10 @@ function createDesktopScreen(host) {
       if (kind === 0) await update(take, unpack);
       else if (kind === 1) await take(u16(await take(5), 3) * 6);
       else if (kind === 3) await take(u32(await take(7), 3));
-      else if (kind !== 2) throw new Error("收到未知 RFB 消息（" + kind + "）");
+      else if (kind !== 2) {
+        const c = window.CAIRN_VIEWER_COPY;
+        throw new Error((c ? c.unknownRfbPrefix : "Unknown RFB message (") + kind + (c ? c.unknownRfbSuffix : ")"));
+      }
     }
   }
 

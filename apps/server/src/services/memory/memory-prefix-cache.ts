@@ -109,6 +109,36 @@ export function markSessionMemoryDelivered(
   if (existing !== undefined) existing.delivered = fingerprintsOf(entries);
 }
 
+export function promoteSessionMemoryPrefix(
+  fromSessionKey: string,
+  toSessionKey: string,
+  scope: object = DEFAULT_CACHE_SCOPE,
+): boolean {
+  const sessionPrefixes = prefixesFor(scope);
+  const snapshot = sessionPrefixes.get(fromSessionKey);
+  if (snapshot === undefined) {
+    return false;
+  }
+  sessionPrefixes.delete(fromSessionKey);
+  sessionPrefixes.set(toSessionKey, snapshot);
+  return true;
+}
+
+/**
+ * Reset delivered tracking back to the session's frozen open-time prefix so
+ * mid-session additions, edits, or deletions summarized away by native
+ * compaction are re-delivered on the next turn without altering the prefix.
+ */
+export function resetSessionMemoryDelivered(
+  sessionKey: string,
+  scope: object = DEFAULT_CACHE_SCOPE,
+): void {
+  const existing = prefixesFor(scope).get(sessionKey);
+  if (existing !== undefined) {
+    existing.delivered = fingerprintsOf(existing.entries);
+  }
+}
+
 export function clearSessionMemoryPrefix(
   sessionKey: string,
   scope: object = DEFAULT_CACHE_SCOPE,

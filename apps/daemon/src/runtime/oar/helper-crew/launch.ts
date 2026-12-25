@@ -1,14 +1,15 @@
 import { CLIENT_ERROR_CODES } from '@cairn/shared';
 import { cleanupHelperWorktree, createHelperWorktree } from './git-workspace.js';
 import { buildHelperSpawnOptions } from './readonly-runtime.js';
-import type {
-  CallHelperInput,
-  CallHelperResult,
-  GitSnapshot,
-  HelperCrewContext,
-  HelperSpawnResult,
-  HelperWorkspaceMode,
-  TrackedHelper,
+import {
+  type CallHelperInput,
+  type CallHelperResult,
+  DEFAULT_HELPER_WORKSPACE_MODE,
+  type GitSnapshot,
+  type HelperCrewContext,
+  type HelperSpawnResult,
+  type HelperWorkspaceMode,
+  type TrackedHelper,
 } from './types.js';
 
 export function reportPreUploadTermination(
@@ -224,7 +225,7 @@ export async function callHelperImpl(
       };
     }
   }
-  const workspaceMode: HelperWorkspaceMode = input.workspaceMode ?? 'shared';
+  const workspaceMode: HelperWorkspaceMode = input.workspaceMode ?? DEFAULT_HELPER_WORKSPACE_MODE;
   const registration = ctx.registerHelperCallback
     ? await ctx.registerHelperCallback({ runtime: input.runtime, workspaceMode })
     : undefined;

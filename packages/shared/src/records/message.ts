@@ -22,7 +22,7 @@ import { approvalDecisionSchema } from '../i18n/approval-choice.js';
 import { fill } from '../i18n/ui/fill.js';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
-import { activeRunSchema } from './chief.js';
+import { activeRunSchema, holdingUpdatesStateSchema } from './chief.js';
 import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { runtimeBlockSchema } from './runtime-block.js';
 import { stepActivitySchema } from './step.js';
@@ -736,6 +736,7 @@ export const conversationMessagesResponseSchema = z.object({
   agentTodo: z.array(agentTodoItemSchema).nullable().optional(),
   activeActivity: stepActivitySchema.nullable().optional(),
   activeRun: activeRunSchema,
+  holdingUpdates: holdingUpdatesStateSchema.nullable().optional(),
   nextCursor: z.unknown(),
 });
 export type ConversationMessagesResponse = z.infer<typeof conversationMessagesResponseSchema>;
@@ -758,7 +759,5 @@ export const buildSteerBodySchema = z
   });
 export type BuildSteerBody = z.infer<typeof buildSteerBodySchema>;
 
-export const buildStopBodySchema = z.object({
-  discard: z.boolean(),
-});
+export const buildStopBodySchema = z.object({ discard: z.boolean() });
 export type BuildStopBody = z.infer<typeof buildStopBodySchema>;

@@ -1,5 +1,6 @@
 import type { CredentialFreeMcpServerSpec } from '@cairn/oar-runtime';
 import {
+  ASK_USER_TOOL_INPUT_SCHEMA,
   askUserAnswersText,
   type GitIdentity,
   imPlatformOfTranscriptRow,
@@ -16,7 +17,6 @@ import {
   chiefMessage,
   chiefThread,
   coordinatorInput,
-  machine,
   project,
   todo,
   user,
@@ -24,7 +24,7 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
 import type { ConnectorBrokerDeps } from '../integrations/connector-broker.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { VapidKeys } from '../notifications/push.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
@@ -140,6 +140,18 @@ export function bool(raw: Readonly<Record<string, unknown>>, key: string): boole
   const value = raw[key];
   return typeof value === 'boolean' ? value : undefined;
 }
+
+export const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
+  ...ASK_USER_TOOL_INPUT_SCHEMA,
+  properties: {
+    ...ASK_USER_TOOL_INPUT_SCHEMA.properties,
+    mergeSessionId: {
+      type: 'string',
+      minLength: 1,
+      description: 'workerSessionId of the finished task this question asks to merge.',
+    },
+  },
+} as const;
 
 export const TODO_ID_PARAM_DESCRIPTION =
   "Task todoId, from list_tasks or a (todo:<id>) link; give it instead of sessionId to target the task's latest Worker session.";
@@ -572,10 +584,5 @@ export function resolveCoordinatorMachineName(
   id: string | null | undefined,
 ): string | null {
   if (!id) return null;
-  const row = deps.db
-    .select({ name: machine.name, capabilities: machine.capabilities })
-    .from(machine)
-    .where(and(eq(machine.id, id), eq(machine.teamId, deps.teamId)))
-    .get();
-  return row === undefined ? null : machineRowDisplayName(row);
+  return coordinatorMachineNames(deps.db, deps.teamId).get(id) ?? null;
 }

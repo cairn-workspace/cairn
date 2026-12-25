@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SecretBox } from '@cairn/shared';
@@ -10,7 +10,10 @@ import { provider } from '../../db/schema.js';
 import { activeServerPiProviders } from '../machines/server-host-accounts.js';
 import { resolvePiModelDefinition } from '../providers/provider-catalog.js';
 import { openProviderKey } from '../providers/providers.js';
-import { installCoordinatorPiTurnLockExtension } from './oar-pi-turn-lock-extension.js';
+import {
+  installCoordinatorPiTurnLockExtension,
+  removeTurnLockFile,
+} from './oar-pi-turn-lock-extension.js';
 
 export type PiSerializedModel = Record<string, unknown> & {
   id: string;
@@ -163,6 +166,32 @@ function stableSyncFingerprint(
       JSON.stringify({ providers: sortedProviders, auth: sortedAuth, noProxy: noProxy ?? null }),
     )
     .digest('hex');
+}
+
+const SAFE_PI_AGENT_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * Remove a disposed Coordinator session's `<dataDir>/pi-agent/<sessionId>` directory
+ * (if present), mirroring the daemon's `cleanupPiAgentDir`.
+ */
+export function cleanupCoordinatorPiAgentDir(dataDir: string | undefined, sessionId: string): void {
+  if (!dataDir) return;
+  if (!SAFE_PI_AGENT_SESSION_ID_RE.test(sessionId) || sessionId.includes('..')) return;
+  rmSync(join(dataDir, 'pi-agent', sessionId), { recursive: true, force: true });
+}
+
+/**
+ * Remove per-session disk artifacts created for a disposed Coordinator session
+ * (turn-lock file and any session-scoped `pi-agent/<sessionId>` directory).
+ */
+export function cleanupCoordinatorSessionArtifacts(
+  dataDir: string | undefined,
+  session: { readonly sessionId: string; readonly turnLockFile?: string },
+): void {
+  if (session.turnLockFile !== undefined) {
+    removeTurnLockFile(session.turnLockFile);
+  }
+  cleanupCoordinatorPiAgentDir(dataDir, session.sessionId);
 }
 
 export function syncCoordinatorPiAgentDir(args: {

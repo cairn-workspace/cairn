@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { isAcpProviderId } from './acp-wire.js';
+import { modelOptionDetailSchema } from './fast-mode.js';
+import { oarRuntimeInstallProgressSchema } from './oar-install-progress.js';
 import { ACCOUNT_VENDORS, type AccountVendor, isAccountVendor } from './records/runner-accounts.js';
 import { type HarnessRuntime, harnessRuntimeSchema } from './records/stream.js';
 import { thinkingLevelSchema } from './thinking-levels.js';
@@ -11,14 +13,8 @@ export type RepoInstructionFilename = (typeof REPO_INSTRUCTION_FILENAMES)[number
 
 const NATIVE_CLAUDE: readonly RepoInstructionFilename[] = Object.freeze(['CLAUDE.md']);
 const NATIVE_AGENTS: readonly RepoInstructionFilename[] = Object.freeze(['AGENTS.md']);
-const NATIVE_AGENTS_CLAUDE: readonly RepoInstructionFilename[] = Object.freeze([
-  'AGENTS.md',
-  'CLAUDE.md',
-]);
-const NATIVE_GEMINI_AGENTS: readonly RepoInstructionFilename[] = Object.freeze([
-  'GEMINI.md',
-  'AGENTS.md',
-]);
+const NATIVE_AGENTS_CLAUDE = Object.freeze(['AGENTS.md', 'CLAUDE.md'] as const);
+const NATIVE_GEMINI_AGENTS = Object.freeze(['GEMINI.md', 'AGENTS.md'] as const);
 const NATIVE_NONE: readonly RepoInstructionFilename[] = Object.freeze([]);
 
 export const HARNESS_CREDENTIAL_STORAGE_MODES = [
@@ -374,8 +370,10 @@ export const oarRuntimeModelSchema = z.object({
   id: z.string().min(1).max(256),
   name: z.string().min(1).max(256),
   thinkingLevels: z.array(thinkingLevelSchema).max(12).optional(),
+  thinkingDetails: z.array(modelOptionDetailSchema).max(12).optional(),
   thinkingUnknown: z.literal(true).optional(),
   supportsFastMode: z.literal(true).optional(),
+  serviceTierDetails: z.array(modelOptionDetailSchema).max(12).optional(),
 });
 export type OarRuntimeModel = z.infer<typeof oarRuntimeModelSchema>;
 
@@ -394,6 +392,7 @@ export const oarRuntimeInventoryEntrySchema = z.object({
   models: z.array(oarRuntimeModelSchema).max(500).optional(),
   reason: z.string().min(1).max(400).optional(),
   probedAt: z.number().int().nonnegative(),
+  progress: oarRuntimeInstallProgressSchema.nullable().optional(),
 });
 export type OarRuntimeInventoryEntry = z.infer<typeof oarRuntimeInventoryEntrySchema>;
 

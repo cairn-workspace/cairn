@@ -14,7 +14,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { stageRunner, stageServer, summarizeStagedDir } from './stage-local-host.mjs';
+import {
+  brandWindowsHostBinary,
+  localHostNodeFilename,
+  stageRunner,
+  stageServer,
+  summarizeStagedDir,
+} from './stage-local-host.mjs';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const DAEMON_DIR = join(REPO_ROOT, 'apps', 'daemon');
@@ -211,5 +217,43 @@ test('staged scripts are smaller, still run, and keep function names', () => {
     );
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('localHostNodeFilename brands Windows runtime as cairn-host.exe and keeps node on darwin', () => {
+  assert.equal(localHostNodeFilename('win32'), 'cairn-host.exe');
+  assert.equal(localHostNodeFilename('darwin'), 'node');
+});
+
+test('brandWindowsHostBinary invokes rcedit with Cairn PE metadata and icon when available', () => {
+  const calls = [];
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-rcedit-'));
+  try {
+    const exe = join(dir, 'cairn-host.exe');
+    const ico = join(dir, 'cairn.ico');
+    writeFileSync(exe, 'mz');
+    writeFileSync(ico, 'ico');
+    const result = brandWindowsHostBinary(exe, {
+      rceditPath: 'rcedit-x64.exe',
+      iconPath: ico,
+      version: '0.2.0',
+      runner: (cmd, args) => {
+        calls.push({ cmd, args });
+      },
+    });
+    assert.deepEqual(result, { branded: true, iconApplied: true });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].cmd, 'rcedit-x64.exe');
+    assert.ok(calls[0].args.includes('ProductName') && calls[0].args.includes('Cairn'));
+    assert.ok(calls[0].args.includes('FileDescription') && calls[0].args.includes('Cairn Helper'));
+    assert.ok(
+      calls[0].args.includes('OriginalFilename') && calls[0].args.includes('cairn-host.exe'),
+    );
+    assert.ok(calls[0].args.includes('--set-icon') && calls[0].args.includes(ico));
+
+    const skipped = brandWindowsHostBinary(exe, { rceditPath: null });
+    assert.deepEqual(skipped, { branded: false, reason: 'rcedit-unavailable' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -17,6 +17,7 @@ import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
+import { type I18nKey, t } from "../i18n";
 
 export function phaseTone(phase?: string | null): "running" | "waiting" | "error" | "done" {
   const p = (phase ?? "").toLowerCase();
@@ -47,22 +48,22 @@ export function phaseTone(phase?: string | null): "running" | "waiting" | "error
 
 export function phaseLabel(phase?: string | null): string {
   const p = (phase ?? "").toLowerCase();
-  if (!p) return "待命";
-  if (p === "todo") return "待开始";
-  if (p === "queued") return "排队中";
-  if (p === "confirm") return "待确认";
-  if (p === "needs_input") return "待回答";
-  if (p === "waiting_merge") return "待合并";
-  if (p === "closed") return "已归档";
-  if (p.includes("run") || p.includes("work") || p.includes("build")) return "运行中";
-  if (p.includes("plan")) return "规划中";
-  if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "等你确认";
-  if (p.includes("review")) return "待验收";
-  if (p.includes("fail") || p.includes("error")) return "失败";
-  if (p.includes("stop") || p.includes("cancel")) return "已停止";
+  if (!p) return t("format.phase.standby");
+  if (p === "todo") return t("format.phase.todo");
+  if (p === "queued") return t("format.phase.queued");
+  if (p === "confirm") return t("format.phase.confirm");
+  if (p === "needs_input") return t("format.phase.needsInput");
+  if (p === "waiting_merge") return t("format.phase.waitingMerge");
+  if (p === "closed") return t("format.phase.closed");
+  if (p.includes("run") || p.includes("work") || p.includes("build")) return t("format.phase.running");
+  if (p.includes("plan")) return t("format.phase.planning");
+  if (p.includes("wait") || p.includes("ask") || p.includes("need")) return t("format.phase.awaitingYou");
+  if (p.includes("review")) return t("format.phase.review");
+  if (p.includes("fail") || p.includes("error")) return t("format.phase.failed");
+  if (p.includes("stop") || p.includes("cancel")) return t("format.phase.stopped");
   if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed"))
-    return "已完成";
-  return phase ?? "待命";
+    return t("format.phase.done");
+  return phase ?? t("format.phase.standby");
 }
 
 export interface SystemEventView {
@@ -103,20 +104,20 @@ export function extractSystemEvent(content: unknown): SystemEventView | null {
     const state = typeof obj.state === "string" ? obj.state : "updated";
     const quota =
       obj.quota && typeof obj.quota === "object" ? (obj.quota as Record<string, unknown>) : null;
-    const provider = typeof quota?.providerId === "string" ? quota.providerId : "未知服务商";
+    const provider = typeof quota?.providerId === "string" ? quota.providerId : t("format.unknownProvider");
     const reason = typeof quota?.reason === "string" ? quota.reason : "";
     const stateText =
       state === "cancelled"
-        ? "已取消"
+        ? t("format.quotaState.cancelled")
         : state === "waiting"
-          ? "等待恢复"
+          ? t("format.quotaState.waiting")
           : state === "resumed"
-            ? "已恢复"
+            ? t("format.quotaState.resumed")
             : state;
     return {
       kind,
-      label: `配额等待${stateText} · ${provider}`,
-      detail: reason || `会话配额状态已更新为 ${stateText}`,
+      label: t("format.quotaWaitLabel", { state: stateText, provider }),
+      detail: reason || t("format.quotaWaitDetail", { state: stateText }),
       tone: state === "cancelled" ? "done" : state === "waiting" ? "waiting" : "running",
       raw: JSON.stringify(obj, null, 2),
     };
@@ -125,8 +126,8 @@ export function extractSystemEvent(content: unknown): SystemEventView | null {
   if (kind === "compaction") {
     return {
       kind,
-      label: "上下文已完成无感压缩",
-      detail: "主会话保持不中断，旧上下文摘要已自动衔接。",
+      label: t("format.compactionLabel"),
+      detail: t("format.compactionDetail"),
       tone: "done",
       raw: JSON.stringify(obj, null, 2),
     };
@@ -141,8 +142,8 @@ export function extractSystemEvent(content: unknown): SystemEventView | null {
   if (!hasProse && (kind || typeof obj.sessionId === "string" || typeof obj.teamId === "string")) {
     return {
       kind: kind || "system",
-      label: kind ? `系统事件 · ${kind}` : "系统状态记录",
-      detail: "点击展开查看原始事件数据",
+      label: kind ? t("format.systemEventKind", { kind }) : t("format.systemEventFallback"),
+      detail: t("format.systemEventDetail"),
       tone: "done",
       raw: JSON.stringify(obj, null, 2),
     };
@@ -158,14 +159,14 @@ export function turnFailureOf(content: unknown): TurnErrorSource | null {
 
 export function turnFailureText(error: TurnErrorSource): { title: string; why: string; swap: boolean } {
   const copy = turnErrorCopy(error, true);
-  const vars: Record<string, string> = { ...copy.vars, provider: (error.provider ? providerName(error.provider) : "") || "该服务商" };
+  const vars: Record<string, string> = { ...copy.vars, provider: (error.provider ? providerName(error.provider) : "") || t("format.thisProvider") };
   const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? "");
   const usableAt = /next usable at (\S+)/.exec(error.message)?.[1];
   const at = usableAt ? new Date(usableAt) : null;
   const known = at !== null && !Number.isNaN(at.getTime());
   const day = known && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
   return {
-    title: known ? `${fill(copy.title)}，${day}${formatTimeShort(at.getTime())} 恢复` : fill(copy.title),
+    title: known ? t("format.turnResumeAt", { title: fill(copy.title), day, time: formatTimeShort(at.getTime()) }) : fill(copy.title),
     why: known ? "" : fill(copy.why),
     swap: copy.actions.includes("swap") || copy.actions.includes("pick"),
   };
@@ -339,19 +340,19 @@ function headlineLabel(label: string): string {
 }
 
 export function accountSwitchedHeadline(notice: AccountSwitchedContent): string {
-  const tail = notice.moved > 0 ? `（${notice.moved} 个任务继续）` : "";
+  const tail = notice.moved > 0 ? t("format.switchedMovedTail", { moved: notice.moved }) : "";
   if (notice.automatic) {
-    return `已从 ${headlineLabel(notice.fromLabel)} 切至 ${headlineLabel(notice.toLabel)}${tail}`;
+    return t("format.switchedAuto", { from: headlineLabel(notice.fromLabel), to: headlineLabel(notice.toLabel), tail });
   }
-  return `已手动切至 ${headlineLabel(notice.toLabel)}${tail}`;
+  return t("format.switchedManual", { to: headlineLabel(notice.toLabel), tail });
 }
 
 export function quotaExhaustedHeadline(notice: QuotaExhaustedContent): string {
-  const reset = notice.earliestResetAt ? `，${formatResetMoment(notice.earliestResetAt)} 自动继续` : "";
+  const reset = notice.earliestResetAt ? t("format.exhaustedResetTail", { moment: formatResetMoment(notice.earliestResetAt) }) : "";
   const who = notice.exhaustedAccountLabel
-    ? `${headlineLabel(notice.exhaustedAccountLabel)} 额度用完`
-    : "全部账号已用完";
-  return `${providerName(notice.vendor)} ${who} · ${notice.pausedTasks} 个任务暂停${reset}`;
+    ? t("format.exhaustedWhoAccount", { account: headlineLabel(notice.exhaustedAccountLabel) })
+    : t("format.exhaustedWhoAll");
+  return t("format.exhaustedHeadline", { vendor: providerName(notice.vendor), who, paused: notice.pausedTasks, reset });
 }
 
 export function extractMessageText(content: unknown): string {
@@ -405,7 +406,15 @@ export function formatTimeShort(ts?: string | number | null): string {
   return `${hh}:${mm}`;
 }
 
-const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const WEEKDAY_KEYS: readonly I18nKey[] = [
+  "format.weekday.0",
+  "format.weekday.1",
+  "format.weekday.2",
+  "format.weekday.3",
+  "format.weekday.4",
+  "format.weekday.5",
+  "format.weekday.6",
+];
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 export function formatMessageTime(ts?: string | number | null, now = Date.now()): string {
@@ -415,10 +424,10 @@ export function formatMessageTime(ts?: string | number | null, now = Date.now())
   const today = new Date(now);
   const days = Math.round((startOfDay(today) - startOfDay(at)) / 86_400_000);
   if (days <= 0) return time;
-  if (days === 1) return `昨天 ${time}`;
-  if (days < 7) return `${WEEKDAYS[at.getDay()]} ${time}`;
-  const date = `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${time}`;
-  return at.getFullYear() === today.getFullYear() ? date : `${at.getFullYear()} 年 ${date}`;
+  if (days === 1) return t("format.yesterdayTime", { time });
+  if (days < 7) return `${t(WEEKDAY_KEYS[at.getDay()]!)} ${time}`;
+  const date = t("format.monthDayTime", { month: at.getMonth() + 1, day: at.getDate(), time });
+  return at.getFullYear() === today.getFullYear() ? date : t("format.yearDate", { year: at.getFullYear(), date });
 }
 
 export function formatResetMoment(ts?: string | number | null, now: number = Date.now()): string {
@@ -450,24 +459,24 @@ export function formatRelativeAge(ts?: string | number | null): string {
   const ms = typeof ts === "number" ? ts : new Date(ts).getTime();
   if (!Number.isFinite(ms)) return "";
   const diffSec = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (diffSec < 60) return "刚刚";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
-  return `${Math.floor(diffSec / 86400)} 天前`;
+  if (diffSec < 60) return t("format.justNow");
+  if (diffSec < 3600) return t("format.minutesAgo", { count: Math.floor(diffSec / 60) });
+  if (diffSec < 86400) return t("format.hoursAgo", { count: Math.floor(diffSec / 3600) });
+  return t("format.daysAgo", { count: Math.floor(diffSec / 86400) });
 }
 
 export function machineActivity(machine: CairnMachine) {
   if (!machine.online) {
-    if (machine.starting) return "启动中";
+    if (machine.starting) return t("format.machine.starting");
     const age = formatRelativeAge(machine.lastSeenAt);
-    return age ? `离线 · ${age}` : "离线";
+    return age ? t("format.machine.offlineAge", { age }) : t("format.machine.offline");
   }
   const running = machine.running?.length ?? 0;
-  return running > 0 ? `运行中 ${running}` : "空闲";
+  return running > 0 ? t("format.machine.runningCount", { count: running }) : t("format.machine.idle");
 }
 
 export function deviceName(m?: CairnMachine) {
-  if (!m) return "执行机";
+  if (!m) return t("format.deviceFallback");
   return machineDisplayName({ name: m.name || m.hostname || m.id, capabilities: m.capabilities });
 }
 
@@ -479,8 +488,6 @@ const providerNames: Record<string, string> = {
   devin: "Devin",
   opencode: "OpenCode",
   codebuddy: "CodeBuddy",
-  doubao: "豆包",
-  "acp:doubao": "豆包",
   kiro: "Kiro CLI",
   "acp:kiro": "Kiro CLI",
   "opencode-go": "OpenCode Go",
@@ -495,19 +502,25 @@ const providerNames: Record<string, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
 };
-const effortNames: Record<string, string> = {
-  auto: "默认",
-  none: "关闭",
-  minimal: "最低",
-  low: "低",
-  medium: "中",
-  high: "高",
-  xhigh: "极高",
-  max: "最高",
+const effortKeys: Record<string, I18nKey> = {
+  auto: "format.effort.auto",
+  none: "format.effort.none",
+  minimal: "format.effort.minimal",
+  low: "format.effort.low",
+  medium: "format.effort.medium",
+  high: "format.effort.high",
+  xhigh: "format.effort.xhigh",
+  max: "format.effort.max",
 };
 
-export const effortName = (level: string | null) => effortNames[level ?? "auto"] ?? level ?? "默认";
+export const effortName = (level: string | null) => {
+  const key = effortKeys[level ?? "auto"];
+  return key ? t(key) : (level ?? t("format.effort.auto"));
+};
 
 export function providerName(key: string, label?: string) {
+  if (key === "doubao" || key === "acp:doubao") return t("format.provider.doubao");
   return providerNames[key] ?? ACCOUNT_VENDOR_NAMES[key as AccountVendor] ?? label ?? key;
 }
+
+export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";

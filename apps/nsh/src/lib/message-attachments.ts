@@ -4,6 +4,7 @@ import {
   parseAttachmentTokenLines,
 } from "../../../../packages/shared/src/attachment-token";
 import type { Program } from "acorn";
+import { type I18nKey, t } from "../i18n";
 import { splitUi, type UiElement } from "./reply-ui/parse";
 
 export interface MessageImage {
@@ -75,6 +76,28 @@ export function opensInViewer(item: Attachment): boolean {
   return item.kind === "image" || isVideoFile(item.ext);
 }
 
+const FILE_TYPE_KEYS: Record<string, I18nKey> = {
+  csv: "attachment.csv",
+  tsv: "attachment.tsv",
+  xls: "attachment.excel",
+  xlsx: "attachment.excel",
+  doc: "attachment.word",
+  docx: "attachment.word",
+  ppt: "attachment.ppt",
+  pptx: "attachment.ppt",
+  zip: "attachment.archive",
+  tar: "attachment.archive",
+  gz: "attachment.archive",
+  tgz: "attachment.archive",
+  rar: "attachment.archive",
+  "7z": "attachment.archive",
+  mp4: "attachment.video",
+  mov: "attachment.video",
+  m4v: "attachment.video",
+  mp3: "attachment.audio",
+  wav: "attachment.audio",
+};
+
 const FILE_TYPE_NAMES: Record<string, string> = {
   pdf: "PDF",
   html: "HTML",
@@ -86,32 +109,14 @@ const FILE_TYPE_NAMES: Record<string, string> = {
   js: "JavaScript",
   jsx: "JavaScript",
   json: "JSON",
-  csv: "CSV 表格",
-  tsv: "TSV 表格",
-  xls: "Excel 表格",
-  xlsx: "Excel 表格",
-  doc: "Word 文档",
-  docx: "Word 文档",
-  ppt: "演示文稿",
-  pptx: "演示文稿",
-  zip: "压缩包",
-  tar: "压缩包",
-  gz: "压缩包",
-  tgz: "压缩包",
-  rar: "压缩包",
-  "7z": "压缩包",
-  mp4: "视频",
-  mov: "视频",
-  m4v: "视频",
-  mp3: "音频",
-  wav: "音频",
 };
 
 export function fileTypeName(ext: string): string {
   const key = ext.toLowerCase();
+  if (FILE_TYPE_KEYS[key]) return t(FILE_TYPE_KEYS[key]!);
   if (FILE_TYPE_NAMES[key]) return FILE_TYPE_NAMES[key]!;
   if (isPageFile(key)) return "HTML";
-  return key ? key.toUpperCase() : "文件";
+  return key ? key.toUpperCase() : t("attachment.file");
 }
 
 export function textPreviewHtml(text: string): string {

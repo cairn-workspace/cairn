@@ -137,16 +137,49 @@ test("opening settings defaults to the General section without needing a click",
   expect(app.shows("GitHub · octocat")).toBe(true);
 });
 
-test("remote settings shows the Cloudflare Workers E2EE relay deploy command and docs button", async () => {
+test("remote settings explains server vs devices and organizes all 4 paths behind the + menu sheet", async () => {
   const app = await openSettingsApp({
     "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
     "GET *api/remote/devices": { status: 200, body: [] },
   });
   await app.press("settings-nav-remote");
+  await app.waitFor("pairing-new");
+  await app.waitFor("remote-access-subtitle");
+  expect(app.texts().join(" ")).toContain("将客户端连接到当前 Cairn 服务器；添加远程执行机请前往「设备」。");
+  expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
+  expect(app.shows("copy-remote-access-ai-prompt")).toBe(false);
+  expect(app.texts().join(" ")).not.toContain("Cloudflare Workers E2EE 中继");
+
+  await app.press("pairing-new");
+  await app.chooseMenuItem("远程接入方式…");
+  await app.waitFor("relay-guide-sheet");
+  await app.waitFor("copy-tailscale-cmd");
+  await app.waitFor("copy-nat-vps-cmd");
+  await app.waitFor("copy-ssh-tunnel-cmd");
   await app.waitFor("copy-relay-deploy-cmd");
+  await app.waitFor("copy-remote-access-ai-prompt");
   await app.waitFor("open-relay-docs-btn");
+
   const visible = app.texts().join(" ");
-  expect(visible).toContain("E2EE 中继（Cloudflare Workers）");
+  expect(visible).toContain("Tailscale 直连（推荐）");
+  expect(visible).toContain("tailscale up");
+  expect(visible).toContain("国内中转（NAT VPS · frp）");
+  expect(visible).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
+  expect(visible).toContain("SSH 反向隧道");
+  expect(visible).toContain("ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
+  expect(visible).toContain("Cloudflare Workers E2EE 中继");
   expect(visible).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
-  expect(visible).toContain("部署到自己的 Cloudflare 免费账号，端到端加密零明文");
+  expect(visible).toContain("复制给 AI");
+  expect(visible).toContain("查看文档…");
+
+  await app.press("copy-remote-access-ai-prompt");
+  await app.waitFor("copy-remote-access-ai-prompt-done");
+  const copied = app.clipboard() ?? "";
+  expect(copied).toContain("tailscale up");
+  expect(copied).toContain("./infra/nat-relay/install-nat-relay.sh --host <vps-ip> --bind-port 20000 --public-port 20001");
+  expect(copied).toContain("ssh -N -o ServerAliveInterval=30 -R 0.0.0.0:20001:127.0.0.1:8787 -p <ssh-port> user@<vps-ip>");
+  expect(copied).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
+  expect(copied).toContain("docs/deploy/nat-vps-relay.md");
+  expect(copied).toContain("docs/remote-access-tunnels.md");
+  expect(copied).toContain("CAIRN_REQUIRE_TOKEN=1");
 });

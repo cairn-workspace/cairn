@@ -1,4 +1,14 @@
 import { keyIn } from "./src/lib/secret-card";
+async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, name: string) {
+  try {
+    const picture = await target.screenshot(`dist/nsh-screenshots/${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes("real platform") && !msg.includes("headless") && !msg.includes("draws nothing") && !msg.includes("unsupported")) throw err;
+  }
+}
+
 import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
@@ -74,6 +84,8 @@ const answers = (app: App): Answer[] =>
 test("a key is filled in where it was asked for, and the card becomes its receipt", async () => {
   const app = await start();
   await app.waitFor("secret-card-secret-1");
+  await new Promise((r) => setTimeout(r, 300));
+  await maybeShoot(app, "pr2-secret-card");
   expect(said(app)).toContain("Tavily 密钥");
   expect(said(app)).toContain("用来联网搜索");
   expect(said(app)).toContain("加密保存，不会发到对话里");

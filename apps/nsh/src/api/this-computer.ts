@@ -6,10 +6,8 @@ import {
   normalizeDiscoveredLanHosts,
 } from "../../../../packages/shared/src/mdns";
 import { HOME_IN_USE } from "../../../../packages/shared/src/protocol/local-host";
+import { t } from "../i18n";
 import type { HostConfig } from "./types";
-
-
-const START_FAILED = "本机的 Cairn 没能启动";
 
 export type LocalAwakeMode = "off" | "when_runner_active" | "always";
 export type LocalRunnerState = "starting" | "on" | "served" | "off" | "failed";
@@ -60,15 +58,17 @@ export const canUseThisComputer = (): boolean => LocalHost.available();
 
 export const savedThisComputer: HostConfig = {
   id: "this-computer",
-  name: "本机",
+  get name() {
+    return t("thisComputer.name");
+  },
   url: "",
   token: "this-computer",
   source: "this-computer",
 };
 
 function startError(message: string | undefined): Error {
-  if (message === HOME_IN_USE) return new Error(`请先退出另一个 Cairn（它正在使用本机数据）`);
-  return new Error(message ? `${START_FAILED}：${message}` : START_FAILED);
+  if (message === HOME_IN_USE) return new Error(t("thisComputer.homeInUse"));
+  return new Error(message ? t("thisComputer.startFailedWithMsg", { message }) : t("thisComputer.startFailed"));
 }
 
 async function askLocalHost<T>(

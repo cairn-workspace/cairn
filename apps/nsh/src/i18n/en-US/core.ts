@@ -114,4 +114,5 @@ export const enUSCore: Record<keyof typeof zhCNCore, string> = {
   "takeover.hint.controlling": "Cairn paused. Click outside or Cairn to hand back",
   "takeover.overlayLabel": "Click screen to take over",
   "takeover.backdropLabel": "Click outside to hand control back",
+  "core.commaSep": ", ",
 };

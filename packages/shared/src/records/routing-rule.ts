@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { serviceTierSchema } from '../fast-mode.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { epochMs, nonBlankText, recordId } from './common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from './machine-capabilities.js';
 import type { StepKind } from './step.js';
+import { helperPolicySchema } from './stream.js';
 import { topModelSchema } from './top-models.js';
 import { workPolicyRecordSchema } from './work-policy.js';
 
@@ -16,6 +18,9 @@ export const routeOverrideSchema = z.object({
   machineId: recordId.optional(),
   requiredCapabilities: requiredCapabilitiesSchema.optional(),
   model: topModelSchema.optional(),
+  effort: thinkingLevelSchema.optional(),
+  harness: nonBlankText.max(100).optional(),
+  helperPolicy: helperPolicySchema.optional(),
   profileId: z.string().min(1).max(64).optional(),
 });
 export type RouteOverride = z.infer<typeof routeOverrideSchema>;
@@ -45,6 +50,7 @@ export const routingRuleRecordSchema = z.object({
   provider: z.string(),
   modelId: z.string(),
   thinkingLevel: z.string().nullable(),
+  serviceTier: serviceTierSchema.nullable().optional(),
   machineId: recordId.nullable(),
   requiredCapabilities: requiredCapabilitiesSchema.nullable(),
   seededFromAgentId: recordId.nullable(),
@@ -58,6 +64,7 @@ export const patchRoutingRuleBodySchema = z
     provider: nonBlankText.optional(),
     modelId: nonBlankText.optional(),
     thinkingLevel: thinkingLevelSchema.nullable().optional(),
+    serviceTier: serviceTierSchema.nullable().optional(),
     machineId: nonBlankText.nullable().optional(),
     requiredCapabilities: requiredCapabilitiesSchema.nullable().optional(),
     expectedUpdatedAt: epochMs.optional(),

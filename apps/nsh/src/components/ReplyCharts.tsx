@@ -80,6 +80,16 @@ const readout = (view: UiView, data: ReturnType<typeof chartData>, index: number
     return [`${data.series.length > 1 ? one.label : data.labels[index]}  ${view.format(value)}`];
   });
 
+function ChartTitle(props: { view: UiView }) {
+  return (
+    <If when={props.view.words("title")}>
+      <Text testID="reply-chart-title" class="text-[14px] font-semibold leading-[20px] text-foreground">
+        {props.view.words("title")}
+      </Text>
+    </If>
+  );
+}
+
 export function LineChart(props: { view: UiView }) {
   const data = computed(() => chartData(props.view));
   const hovered = signal<number | null>(null);
@@ -188,6 +198,7 @@ export function LineChart(props: { view: UiView }) {
   };
   return (
     <View class="w-full gap-2">
+      <ChartTitle view={props.view} />
       <Legend view={props.view} />
       <View
         testID="reply-line-chart"
@@ -311,6 +322,7 @@ export function BarChart(props: { view: UiView }) {
   };
   return (
     <View class="w-full gap-2">
+      <ChartTitle view={props.view} />
       <Legend view={props.view} />
       <View
         testID="reply-bar-chart"
@@ -352,6 +364,7 @@ export function Ranges(props: { view: UiView }) {
   const marker = () => (props.view.has("marker") ? props.view.number("marker", min()) : null);
   return (
     <View testID="reply-ranges" class="w-full gap-2">
+      <ChartTitle view={props.view} />
       <Each of={rows()} key="index">
         {(row) => (
           <View class="flex-row items-center gap-3">

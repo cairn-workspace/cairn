@@ -32,6 +32,9 @@ import {
   type StoredVendorState,
 } from './types.js';
 
+const HOST_INSTALL_DISCOVERY_TIMEOUT_MS = 4_000;
+const HOST_LOGIN_DISCOVERY_TIMEOUT_MS = 5_000;
+
 export interface HostLoginContext {
   readonly home: string;
   readonly disableHostProbes: boolean;
@@ -82,6 +85,7 @@ export interface HostLoginContext {
   ): { identity?: string } | null;
   saveState(): void;
   notifyChange(): void;
+  onVendorSnapshot?(vendor: RunnerAccountVendor, data: MachineVendorAccounts): void;
 }
 
 export function resetVendorHostLoginRetry(
@@ -178,7 +182,11 @@ export async function probeVendorHostLogin(
     typeof authStatusFn === 'function' || vendor === 'devin' || vendor === 'opencode';
 
   const authBudgetMs =
-    typeof runtime.accountUsage === 'function' ? ctx.usageProbeTimeoutMs : ctx.probeTimeoutMs;
+    account !== undefined && typeof runtime.accountUsage === 'function'
+      ? ctx.usageProbeTimeoutMs
+      : account !== undefined || ctx.platform === 'win32'
+        ? ctx.probeTimeoutMs
+        : Math.min(ctx.probeTimeoutMs, HOST_LOGIN_DISCOVERY_TIMEOUT_MS);
   const authRaw: unknown =
     availableInst !== null && typeof authStatusFn === 'function'
       ? await withTimeout(
@@ -398,13 +406,17 @@ export async function buildAccountsSnapshot(
     RUNNER_ACCOUNT_VENDORS.map(async (vendor) => {
       const runtime = ctx.runtimes[vendor];
       const installFn = runtime.installation;
+      const installBudgetMs =
+        ctx.platform === 'win32'
+          ? ctx.probeTimeoutMs
+          : Math.min(ctx.probeTimeoutMs, HOST_INSTALL_DISCOVERY_TIMEOUT_MS);
       const inst =
         !ctx.disableHostProbes && typeof installFn === 'function'
           ? await withTimeout(
               singleFlightRuntimeProbe(runtime, 'installation', () =>
-                installFn.call(runtime, { timeoutMs: ctx.probeTimeoutMs }),
+                installFn.call(runtime, { timeoutMs: installBudgetMs }),
               ),
-              ctx.probeTimeoutMs,
+              installBudgetMs,
               null,
             )
           : null;
@@ -443,19 +455,18 @@ export async function buildAccountsSnapshot(
           activeAccountId = healthy.id;
         }
       }
-      return [
-        vendor,
-        {
-          activeAccountId,
-          accounts: entries,
-          canSignIn: typeof runtime.login === 'function',
-          ...(detected !== null
-            ? {
-                detected: detected.identity !== undefined ? { identity: detected.identity } : {},
-              }
-            : {}),
-        },
-      ] as [RunnerAccountVendor, MachineVendorAccounts];
+      const vendorData: MachineVendorAccounts = {
+        activeAccountId,
+        accounts: [...entries],
+        canSignIn: typeof runtime.login === 'function',
+        ...(detected !== null
+          ? {
+              detected: detected.identity !== undefined ? { identity: detected.identity } : {},
+            }
+          : {}),
+      };
+      ctx.onVendorSnapshot?.(vendor, vendorData);
+      return [vendor, vendorData] as [RunnerAccountVendor, MachineVendorAccounts];
     }),
   );
   const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};

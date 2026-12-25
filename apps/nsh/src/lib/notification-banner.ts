@@ -1,3 +1,5 @@
+import { type I18nKey, t } from "../i18n";
+
 export interface NotificationRecordLike {
   id?: string;
   type?: string;
@@ -14,18 +16,18 @@ export interface NotificationBanner {
   body: string;
 }
 
-const HEADLINES: Record<string, string> = {
-  plan_ready: "计划等你确认",
-  build_review: "改动等你验收",
-  coordinator_handoff: "任务已交接",
-  chief_message: "Coordinator 有新消息",
-  quota_wait: "额度用完，已暂停",
-  model_fallback: "已换用备用模型",
-  no_machine: "没有在线的电脑",
-  todo_done: "任务已完成",
-  todo_failed: "任务失败",
-  schedule_run: "自动化已运行",
-  watchdog_flag: "任务可能卡住了",
+const HEADLINE_KEYS: Record<string, I18nKey> = {
+  plan_ready: "notify.plan_ready",
+  build_review: "notify.build_review",
+  coordinator_handoff: "notify.coordinator_handoff",
+  chief_message: "notify.chief_message",
+  quota_wait: "notify.quota_wait",
+  model_fallback: "notify.model_fallback",
+  no_machine: "notify.no_machine",
+  todo_done: "notify.todo_done",
+  todo_failed: "notify.todo_failed",
+  schedule_run: "notify.schedule_run",
+  watchdog_flag: "notify.watchdog_flag",
 };
 
 const TARGET = /^cairn:(thread|todo):(.+)$/;
@@ -40,15 +42,16 @@ function plain(text: string): string {
 }
 
 export function notificationBanner(record: NotificationRecordLike | undefined): NotificationBanner | null {
-  const headline = HEADLINES[record?.type ?? ""];
-  if (!record?.entityId || !headline) return null;
+  const key = HEADLINE_KEYS[record?.type ?? ""];
+  if (!record?.entityId || !key) return null;
+  const headline = t(key);
   const subject = record.entityRef?.title?.trim() ?? "";
   const snippet = plain(record.snippet ?? "").slice(0, 180);
   const kind = record.type === "chief_message" ? "thread" : "todo";
   return {
     id: `cairn:${kind}:${record.entityId}`,
     title: subject || record.agent?.name || headline,
-    body: snippet ? (record.type === "chief_message" ? snippet : `${headline}：${snippet}`) : headline,
+    body: snippet ? (record.type === "chief_message" ? snippet : t("notify.bodyWithSnippet", { headline, snippet })) : headline,
   };
 }
 

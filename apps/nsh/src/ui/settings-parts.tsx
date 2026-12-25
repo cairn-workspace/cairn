@@ -1,4 +1,5 @@
 import { cleanup, type InputRef, type JSX, keymap, openUrl, reduceMotion, signal, Text, View } from "nsh";
+import { t } from "../i18n";
 import { animateLayout } from "../lib/animate-layout";
 import { showToast } from "../lib/toast";
 import { Button, Input, Switch } from "nsh/base";
@@ -52,7 +53,7 @@ export function HeaderSearch(props: {
       <GlassFill corner={999} />
       <Button
         testID={`${props.testID}-open`}
-        accessibilityLabel="搜索"
+        accessibilityLabel={t("ui.settingsParts.search")}
         onPress={expand}
         class={`h-9 w-9 shrink-0 items-center justify-center rounded-full ${open() ? "" : FILL.idle}`}
       >
@@ -85,7 +86,7 @@ export function HeaderSearch(props: {
         <If when={props.value.length > 0}>
           <Button
             testID={`${props.testID}-clear`}
-            accessibilityLabel="清除搜索"
+            accessibilityLabel={t("ui.searchField.clear")}
             onPress={() => {
               props.onChange("");
               input?.focus();
@@ -225,7 +226,7 @@ export function SheetFooter(props: {
         <View class="min-w-0 flex-1 flex-row items-center">{props.leading}</View>
       </If>
       <If when={props.onCancel}>
-        <SheetButton testID={`${props.testID}-cancel`} label="取消" onPress={() => props.onCancel?.()} />
+        <SheetButton testID={`${props.testID}-cancel`} label={t("ui.settingsParts.cancel")} onPress={() => props.onCancel?.()} />
       </If>
       <If when={props.confirm}>
         <SheetButton
@@ -408,7 +409,7 @@ export function GithubLinkButton(props: {
   const openExternal = () => {
     void openUrl(props.url).catch(() => {
       if (props.onError) props.onError();
-      else showToast("无法打开链接");
+      else showToast(t("ui.settingsParts.openLinkFailed"));
     });
   };
   return (

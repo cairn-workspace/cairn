@@ -63,7 +63,11 @@ const clampInt = (value: number, min: number, max: number): number =>
 const safely = (fn: () => void): void => {
   try {
     fn();
-  } catch {}
+  } catch (err) {
+    console.warn('[pty-session-manager] callback failed', {
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
 };
 
 function buildPtyEnv(ptyId: string): Record<string, string> {

@@ -65,12 +65,19 @@ async function socketRequest(
   });
 }
 
-export async function requestTaskApi<T>(
+export type TaskHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+export interface TaskApiRawResponse {
+  readonly status: number;
+  readonly text: string;
+}
+
+export async function requestTaskApiRaw(
   opts: TaskCliClientOptions,
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  method: TaskHttpMethod,
   path: string,
   body?: unknown,
-): Promise<T> {
+): Promise<TaskApiRawResponse> {
   const headers = buildHeaders(opts.target, body !== undefined);
   const serializedBody = body === undefined ? undefined : JSON.stringify(body);
   let status: number;
@@ -114,6 +121,21 @@ export async function requestTaskApi<T>(
     status = response.status;
     raw = await response.text();
   }
+
+  return { status, text: raw };
+}
+
+export function extractApiErrorMessage(raw: string, status: number): string {
+  return extractErrorMessage(raw, status);
+}
+
+export async function requestTaskApi<T>(
+  opts: TaskCliClientOptions,
+  method: TaskHttpMethod,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const { status, text: raw } = await requestTaskApiRaw(opts, method, path, body);
 
   if (status >= 200 && status < 300) {
     if (!raw) return undefined as T;

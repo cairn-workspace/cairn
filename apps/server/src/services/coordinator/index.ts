@@ -43,6 +43,7 @@ import {
   type CoordinatorRuntimeRegistry,
   createCoordinatorRuntimeRegistry,
 } from './oar-coordinator-runtime.js';
+import { DEFAULT_COORDINATOR_IDLE_CLOSE_MS } from './oar-coordinator-supervisor/idle-eviction.js';
 import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { renderWakeState } from './wake-state.js';
 
@@ -148,6 +149,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       },
       registry,
       stateMachine,
+      idleCloseMs: options.idleCloseMs ?? DEFAULT_COORDINATOR_IDLE_CLOSE_MS,
+      now: options.now ?? nowMs,
+      isThreadBusy: (threadId) => draining.has(threadId) || runningSteps.has(threadId),
       logger: {
         info: ((obj: unknown, msg?: string) =>
           logger.info(
@@ -238,7 +242,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         teamId,
         threadId: row.buildId,
         kind,
-        prompt: renderWakeState(db, row.prompt ?? ''),
+        prompt: renderWakeState(db, row.prompt ?? '', { threadId: row.buildId, stepId: row.id }),
         ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
           ? { ownerMessageIds: row.ownerMessageIds }
           : {}),

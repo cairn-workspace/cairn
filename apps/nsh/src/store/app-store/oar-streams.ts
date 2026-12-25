@@ -1,4 +1,5 @@
-import { phrase } from "../../lib/phrase";
+import { getLocale, t } from "../../i18n";
+import { joinWords } from "../../lib/task-standing";
 import { latestStep } from "../../lib/trace-text";
 import { traceLocale, errorText } from "./state";
 import { showToast } from "../../lib/toast";
@@ -87,7 +88,7 @@ export async function inspectHelper(session: ChildSession) {
     });
     helperStream = stream;
   } catch {
-    update({ loading: false, error: "读取助手会话失败" });
+    update({ loading: false, error: t("storeOar.helperLoadFailed") });
   }
 }
 
@@ -247,7 +248,7 @@ export async function loadCoordinatorRecords(host: HostConfig, threadId: string)
     coordinatorSessions.set(loaded);
     followCoordinatorSession(host, threadId, newest.id, latest);
   } catch {
-    if (!stale()) showToast("读取主对话的步骤失败");
+    if (!stale()) showToast(t("storeOar.stepsLoadFailed"));
   }
 }
 
@@ -266,7 +267,7 @@ async function loadChildren(host: HostConfig, parent: string, request: number, q
     if (view && session && session.status !== view.session.status) helperView.set({ ...view, session });
   } catch {
     if (!quiet && recordRequest === request && currentTodo()?.oarSessionId === parent)
-      showToast("读取助手列表失败");
+      showToast(t("storeOar.helpersListFailed"));
   }
 }
 
@@ -308,7 +309,7 @@ export async function loadHandoffTargets(sessionId: string, offlineMachineId?: s
   } catch (err) {
     if (request !== handoffRequest || handoffSessionId !== sessionId) return;
     handoffTargetsError.set(
-      `读取可用执行机失败：${errorText(err)}`,
+      t("storeOar.handoffTargetsFailed", { message: errorText(err) }),
     );
   } finally {
     if (request === handoffRequest) handoffTargetsLoading.set(false);
@@ -326,7 +327,9 @@ export async function runMachineHandoff(
   try {
     await handoffOarSession(host, sessionId, { machineId: target.machineId });
     handoffBusyMachineId.set(null);
-    showToast(phrase`已换到 ${target.name} 继续`);
+    const prefix = t("storeOar.handoffPrefix");
+    const suffix = t("storeOar.handoffSuffix");
+    showToast(getLocale().startsWith("zh") ? joinWords(prefix, target.name, suffix) : `${prefix} ${target.name} ${suffix}`);
     await sessionBridge.refreshBootstrapQuiet();
     if (currentTodo()?.oarSessionId === sessionId) {
       await loadWorkerRecords(host, sessionId);
@@ -355,7 +358,7 @@ export async function loadEarlierRecords() {
     if (workerSessionId === id && oarRecords()[0]?.globalSeq === first)
       oarRecords.update((prev) => mergeRecords(page.records, prev));
   } catch {
-    showToast("读取更早的记录失败，请重试");
+    showToast(t("storeOar.earlierLoadFailed"));
   } finally {
     earlierLoading.set(false);
   }
@@ -432,7 +435,7 @@ export async function sendQueuedOarInput(sessionId: string, item: Pick<OarQueued
     await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
   } catch (err) {
     pendingInputs.update((prev) => prev.filter((p) => p.id !== item.clientMessageId));
-    showToast(`发送失败：${errorText(err)}`);
+    showToast(t("storeOar.sendFailed", { message: errorText(err) }));
   }
   refreshCurrentOarSession(host);
 }
@@ -444,7 +447,7 @@ export async function withdrawQueuedOarInput(sessionId: string, clientMessageId:
   try {
     await withdrawOarInput(host, sessionId, clientMessageId);
   } catch (err) {
-    showToast(`撤回失败：${errorText(err)}`);
+    showToast(t("storeOar.withdrawFailed", { message: errorText(err) }));
   }
   refreshCurrentOarSession(host);
 }

@@ -259,6 +259,11 @@ export const machineOarWorkerControlActionSchema = z.discriminatedUnion('action'
   z.object({ action: z.literal('setModel'), model: z.string().min(1) }),
   z.object({ action: z.literal('setEffort'), effort: z.string().min(1) }),
   z.object({
+    action: z.literal('configure'),
+    model: z.string().min(1).optional(),
+    effort: z.string().min(1).nullable().optional(),
+  }),
+  z.object({
     action: z.literal('sideQuestion'),
     question: z.string().min(1),
     model: z.string().min(1).optional(),
@@ -310,7 +315,7 @@ export const machineOarHelperRegisterBodySchema = z.object({
   helperKey: z.string().min(1).max(200),
   runtime: harnessRuntimeSchema,
   runtimeSessionId: z.string().min(1).optional(),
-  workspaceMode: helperWorkspaceModeSchema,
+  workspaceMode: helperWorkspaceModeSchema.default('own'),
 });
 export type MachineOarHelperRegisterBody = z.infer<typeof machineOarHelperRegisterBodySchema>;
 

@@ -355,7 +355,7 @@ describe('s250 ③ the harness report names every degraded control', () => {
       (report?.degradations ?? []).map((entry) => [entry.control, entry.mode]),
     );
     expect(modes).toMatchObject({
-      side_question: 'queued_turn',
+      side_question: 'isolated_read_only',
       steer: 'queued_turn',
       compaction: 'handoff',
       system_prompt: 'native',

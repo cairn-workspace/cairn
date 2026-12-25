@@ -4,6 +4,7 @@ import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
 import type { CairnContextUsage } from "../api/types";
+import { t } from "../i18n";
 import { formatCompactTokens } from "../lib/format";
 import {
   computeAnchoredOrigin,
@@ -105,7 +106,7 @@ export function PopUpButton(props: {
   return (
     <NativeMenuButton
       testID={props.testID}
-      accessibilityLabel={`${props.accessibilityLabel}，${props.value}`}
+      accessibilityLabel={`${props.accessibilityLabel}${t("core.commaSep")}${props.value}`}
       disabled={props.disabled}
       zoom={1}
       items={props.items}
@@ -146,7 +147,7 @@ export function StatusDot(props: { tone: Tone; size?: number; testID?: string })
 
 export function LocalBadge() {
   return (
-    <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">本机</Text>
+    <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">{t("ui.primitives.local")}</Text>
   );
 }
 
@@ -326,7 +327,7 @@ export function NavHistoryPill(props: {
       <GlassFill corner={999} />
       <Button
         testID="settings-history-back"
-        accessibilityLabel="后退"
+        accessibilityLabel={t("ui.primitives.back")}
         disabled={!props.canBack}
         onPressDown={props.onBack}
         class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center ${
@@ -338,7 +339,7 @@ export function NavHistoryPill(props: {
       <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
       <Button
         testID="settings-history-forward"
-        accessibilityLabel="前进"
+        accessibilityLabel={t("ui.primitives.forward")}
         disabled={!props.canForward}
         onPressDown={props.onForward}
         class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center ${
@@ -560,7 +561,7 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
       trigger={({ measure, toggle, warmAnchor }) => (
         <NativePressButton
           testID="context-ring-trigger"
-          accessibilityLabel={`上下文已用 ${pct()}%（${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}）`}
+          accessibilityLabel={t("ui.primitives.contextA11y", { pct: pct(), used: formatCompactTokens(tokens()), max: formatCompactTokens(maxWin()) })}
           active={open()}
           onHover={warmAnchor}
           onPressDown={toggle}
@@ -573,9 +574,9 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
     >
       <View class="gap-2.5 px-4 py-3.5">
         <View class="flex-row items-baseline gap-2">
-          <Text class="flex-1 text-[13px] font-medium text-foreground">{known() ? `上下文已用 ${pct()}%` : "上下文"}</Text>
+          <Text class="flex-1 text-[13px] font-medium text-foreground">{known() ? t("ui.primitives.contextUsed", { pct: pct() }) : t("ui.primitives.contextTitle")}</Text>
           <Text class={`text-[12px] text-muted-foreground ${known() ? "font-mono" : ""}`} style={known() ? { fontVariant: ["tabular-nums"] } : undefined}>
-            {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : "发出消息后显示"}
+            {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : t("ui.primitives.contextAfterSend")}
           </Text>
         </View>
         <View class="relative h-1.5 rounded-full bg-foreground/[0.1]">
@@ -589,7 +590,7 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
         </View>
         <If when={compactPct() !== null}>
           <Text class="text-[12px] text-muted-foreground">
-            {tokens() < compactAt() ? `再用 ${formatCompactTokens(compactAt() - tokens())} 会自动压缩，对话不中断` : "下一轮会自动压缩，对话不中断"}
+            {tokens() < compactAt() ? t("ui.primitives.contextCompactIn", { remaining: formatCompactTokens(compactAt() - tokens()) }) : t("ui.primitives.contextCompactNext")}
           </Text>
         </If>
       </View>

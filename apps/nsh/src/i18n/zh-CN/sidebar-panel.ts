@@ -122,6 +122,11 @@ export const zhCNSidebarPanel = {
   "taskBeforeLog.waitingFirst": "{prefix}还没有传来第一条记录",
   "taskBeforeLog.offlineSuffix": "{name}（离线）",
 
+  "taskRecap.title": "前情提要",
+  "taskRecap.sleepingBadge": "休眠线程",
+  "taskRecap.evictedBadge": "已休眠释放 · 数据库直出",
+  "taskRecap.dismissLabel": "关闭提要",
+
   "taskThread.builtinPrefix": "内置 · {path}",
   "taskThread.assistantCount": "助手 {count}",
   "taskThread.builtinCount": "内置 {count}",

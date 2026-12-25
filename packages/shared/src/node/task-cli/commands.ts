@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename, resolve } from 'node:path';
-import type { Readable } from 'node:stream';
+import { THINKING_LEVELS } from '../../thinking-levels.js';
+import { executeApiSubcommand } from './api-command.js';
 import {
   flagBool,
   flagStr,
@@ -10,98 +11,36 @@ import {
 } from './args.js';
 import { requestTaskApi, streamTaskSse, type TaskCliClientOptions } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
+import { executeInspectSubcommand } from './inspect-commands.js';
+import { executeLifecycleSubcommand } from './lifecycle-commands.js';
+import { executeQuestionsSubcommand } from './questions-commands.js';
 import {
   buildSchemaPromptInstruction,
   type JsonSchemaObject,
   parseOutputSchema,
   validateAgainstSchema,
 } from './schema.js';
+import {
+  contentToText,
+  conversationIdOf,
+  formatMessageLine,
+  type MessageSummary,
+  type MessagesResponse,
+  type ProjectSummary,
+  readStreamText,
+  requireTaskId,
+  type TaskCliIo,
+  TERMINAL_PHASES,
+  type TodoSummary,
+} from './shared-types.js';
 import type { ResolvedTaskTarget } from './target.js';
 
-export interface TaskCliIo {
-  readonly command: string;
-  readonly env: NodeJS.ProcessEnv;
-  readonly cwd?: string;
-  readonly stdin?: Readable;
-  readonly stdinIsTty?: boolean;
-  readonly fetchImpl?: typeof fetch;
-  writeOut(text: string): void;
-  writeErr(text: string): void;
-}
+export type { TaskCliIo };
 
-interface TodoSummary {
-  readonly id: string;
-  readonly projectId: string;
-  readonly title: string;
-  readonly phase: string;
-  readonly conversationId?: string | null;
-  readonly latestBuildId?: string | null;
-  readonly oarSessionId?: string | null;
-  readonly updatedAt?: number;
-}
-
-interface ProjectSummary {
-  readonly id: string;
-  readonly name: string;
-  readonly localPath?: string | null;
-}
-
-interface MessageSummary {
-  readonly id?: string;
-  readonly role?: string;
-  readonly content?: unknown;
-  readonly createdAt?: number;
-}
-
-interface MessagesResponse {
-  readonly messages: readonly MessageSummary[];
-}
-
-function conversationIdOf(item: TodoSummary): string | null {
-  return item.conversationId ?? item.latestBuildId ?? item.oarSessionId ?? null;
-}
-
-const TERMINAL_PHASES = new Set(['done', 'failed', 'closed']);
 const DEFAULT_POLL_MS = 250;
 const DEFAULT_WAIT_TIMEOUT_MS = 600_000;
-
-async function readStreamText(stream: Readable): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-function contentToText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (content === null || content === undefined) return '';
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => {
-        if (typeof part === 'string') return part;
-        if (
-          part &&
-          typeof part === 'object' &&
-          'text' in part &&
-          typeof (part as { text?: unknown }).text === 'string'
-        ) {
-          return (part as { text: string }).text;
-        }
-        return '';
-      })
-      .filter((s) => s.length > 0)
-      .join('\n');
-  }
-  if (
-    typeof content === 'object' &&
-    'text' in content &&
-    typeof (content as { text?: unknown }).text === 'string'
-  ) {
-    return (content as { text: string }).text;
-  }
-  return JSON.stringify(content);
-}
+const VALID_EFFORTS = new Set<string>(THINKING_LEVELS);
+const VALID_HELPER_POLICIES = new Set(['inherit', 'none']);
 
 function lastAssistantOutput(messages: readonly MessageSummary[]): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -112,12 +51,6 @@ function lastAssistantOutput(messages: readonly MessageSummary[]): string {
     }
   }
   return '';
-}
-
-function formatMessageLine(msg: MessageSummary): string {
-  const role = msg.role ?? 'event';
-  const text = contentToText(msg.content).replaceAll('\n', ' ');
-  return `[${role}] ${text}`;
 }
 
 function deriveTitle(prompt: string, explicitTitle?: string): string {
@@ -340,10 +273,46 @@ export async function executeTaskSubcommand(
   const cwd = io.cwd ?? process.cwd();
 
   switch (subcommand) {
+    case 'stop':
+    case 'cancel':
+    case 'retry':
+    case 'archive':
+      return executeLifecycleSubcommand(subcommand, positional, json, client, io);
+    case 'questions':
+    case 'answer':
+    case 'approve':
+    case 'decline':
+      return executeQuestionsSubcommand(subcommand, positional, flags, json, client, io);
+    case 'artifacts':
+    case 'helpers':
+    case 'pr':
+    case 'chat':
+    case 'history':
+      return executeInspectSubcommand(subcommand, positional, flags, json, client, io);
+    case 'api':
+      return executeApiSubcommand(positional, flags, client, io);
     case 'run': {
       const schemaFlag = flagStr(flags, '--output-schema');
       const schema = schemaFlag !== undefined ? parseOutputSchema(schemaFlag) : null;
       const harness = flagStr(flags, '--harness') ?? flagStr(flags, '--provider');
+      const model = flagStr(flags, '--model');
+      const effort = flagStr(flags, '--effort');
+      const machineId = flagStr(flags, '--machine');
+      const helperPolicy = flagStr(flags, '--helper-policy');
+      if (effort !== undefined && !VALID_EFFORTS.has(effort)) {
+        throw new TaskCliError(
+          `--effort must be one of: ${THINKING_LEVELS.join(', ')}.`,
+          TASK_CLI_EXIT.usage,
+          'INVALID_OPTION',
+        );
+      }
+      if (helperPolicy !== undefined && !VALID_HELPER_POLICIES.has(helperPolicy)) {
+        throw new TaskCliError(
+          '--helper-policy must be "inherit" or "none".',
+          TASK_CLI_EXIT.usage,
+          'INVALID_OPTION',
+        );
+      }
       const wantsDashStdin = positional.includes('-');
       const promptParts = positional.filter((part) => part !== '-');
       let stdinText = '';
@@ -359,27 +328,27 @@ export async function executeTaskSubcommand(
           'MISSING_PROMPT',
         );
       }
-      const specParts: string[] = [];
-      if (harness !== undefined) specParts.push(`[harness: ${harness}]`);
-      specParts.push(combined);
+      const specParts = [combined];
       if (schema !== null) specParts.push(buildSchemaPromptInstruction(schema));
       const spec = specParts.join('\n\n');
       const title = deriveTitle(promptText || combined, flagStr(flags, '--title'));
       const projectId = await resolveWorkspaceId(client, flags, cwd);
+      const createBody: Record<string, unknown> = { title, spec, start: true };
+      if (machineId !== undefined) createBody.machineId = machineId;
+      if (model !== undefined) createBody.model = model;
+      if (effort !== undefined) createBody.effort = effort;
+      if (harness !== undefined) createBody.harness = harness;
+      if (helperPolicy !== undefined) createBody.helperPolicy = helperPolicy;
       const todo = await requestTaskApi<TodoSummary>(
         client,
         'POST',
         `/api/projects/${encodeURIComponent(projectId)}/todos`,
-        { title, spec, start: true },
+        createBody,
       );
       if (flagBool(flags, '--no-wait')) {
-        if (quiet) {
-          io.writeOut(`${todo.id}\n`);
-        } else if (json) {
-          io.writeOut(`${JSON.stringify({ ok: true, taskId: todo.id, todo })}\n`);
-        } else {
-          io.writeOut(`${todo.id}\t${todo.phase}\t${todo.title}\n`);
-        }
+        if (quiet) io.writeOut(`${todo.id}\n`);
+        else if (json) io.writeOut(`${JSON.stringify({ ok: true, taskId: todo.id, todo })}\n`);
+        else io.writeOut(`${todo.id}\t${todo.phase}\t${todo.title}\n`);
         return TASK_CLI_EXIT.done;
       }
       return waitForTask(
@@ -407,24 +376,13 @@ export async function executeTaskSubcommand(
         'GET',
         query ? `/api/todos?${query}` : '/api/todos',
       );
-      if (json) {
-        io.writeOut(`${JSON.stringify({ tasks })}\n`);
-      } else if (tasks.length === 0) {
-        io.writeOut('No tasks found.\n');
-      } else {
-        io.writeOut(`${tasks.map((t) => `${t.id}\t${t.phase}\t${t.title}`).join('\n')}\n`);
-      }
+      if (json) io.writeOut(`${JSON.stringify({ tasks })}\n`);
+      else if (tasks.length === 0) io.writeOut('No tasks found.\n');
+      else io.writeOut(`${tasks.map((t) => `${t.id}\t${t.phase}\t${t.title}`).join('\n')}\n`);
       return TASK_CLI_EXIT.done;
     }
     case 'wait': {
-      const taskId = positional[0];
-      if (!taskId) {
-        throw new TaskCliError(
-          `Task ID is required.\n${taskCliUsage(io.command)}`,
-          TASK_CLI_EXIT.usage,
-          'MISSING_TASK_ID',
-        );
-      }
+      const taskId = requireTaskId(positional, io.command);
       const schemaFlag = flagStr(flags, '--output-schema');
       const schema = schemaFlag !== undefined ? parseOutputSchema(schemaFlag) : null;
       return waitForTask(
@@ -442,14 +400,7 @@ export async function executeTaskSubcommand(
       );
     }
     case 'logs': {
-      const taskId = positional[0];
-      if (!taskId) {
-        throw new TaskCliError(
-          `Task ID is required.\n${taskCliUsage(io.command)}`,
-          TASK_CLI_EXIT.usage,
-          'MISSING_TASK_ID',
-        );
-      }
+      const taskId = requireTaskId(positional, io.command);
       const tail = parsePositiveInt(flagStr(flags, '--tail'), '--tail');
       const follow = flagBool(flags, '-f', '--follow');
       return streamTaskLogs(
@@ -460,14 +411,7 @@ export async function executeTaskSubcommand(
       );
     }
     case 'attach': {
-      const taskId = positional[0];
-      if (!taskId) {
-        throw new TaskCliError(
-          `Task ID is required.\n${taskCliUsage(io.command)}`,
-          TASK_CLI_EXIT.usage,
-          'MISSING_TASK_ID',
-        );
-      }
+      const taskId = requireTaskId(positional, io.command);
       return streamTaskLogs(client, taskId, { tail: 25, follow: true, json, attach: true }, io);
     }
     case 'send': {
@@ -504,15 +448,12 @@ export async function executeTaskSubcommand(
         content,
         clientMessageId: `cli-${randomUUID()}`,
       });
-      if (json) {
-        io.writeOut(`${JSON.stringify({ ok: true, ...result })}\n`);
-      } else {
-        io.writeOut(`Sent follow-up to ${result.todoId} (${result.conversationId})\n`);
-      }
+      if (json) io.writeOut(`${JSON.stringify({ ok: true, ...result })}\n`);
+      else io.writeOut(`Sent follow-up to ${result.todoId} (${result.conversationId})\n`);
       return TASK_CLI_EXIT.done;
     }
     case 'status': {
-      const [instance, tasks] = await Promise.all([
+      const [instanceRes, tasks] = await Promise.all([
         requestTaskApi<Record<string, unknown>>(client, 'GET', '/api/instance'),
         requestTaskApi<TodoSummary[]>(client, 'GET', '/api/todos'),
       ]);
@@ -521,14 +462,17 @@ export async function executeTaskSubcommand(
         ok: true,
         target: target.display,
         transport: target.transport,
-        instance,
+        instance: instanceRes,
         tasks: { total: tasks.length, active: activeCount },
       };
       if (json) {
         io.writeOut(`${JSON.stringify(summary)}\n`);
       } else {
-        const name =
-          typeof instance.name === 'string' ? instance.name : String(instance.id ?? 'cairn');
+        const inner =
+          instanceRes.instance && typeof instanceRes.instance === 'object'
+            ? (instanceRes.instance as Record<string, unknown>)
+            : instanceRes;
+        const name = typeof inner.name === 'string' ? inner.name : String(inner.id ?? 'cairn');
         io.writeOut(
           `Connected to ${target.display} (${name}) — ${activeCount} active / ${tasks.length} total tasks\n`,
         );
@@ -552,11 +496,8 @@ export async function executeTaskSubcommand(
         created = true;
       }
       const url = `${target.baseUrl}/projects/${encodeURIComponent(proj.id)}`;
-      if (json) {
-        io.writeOut(`${JSON.stringify({ ok: true, created, project: proj, url })}\n`);
-      } else {
-        io.writeOut(`${proj.id}\t${proj.name}\t${resolvedDir}\t${url}\n`);
-      }
+      if (json) io.writeOut(`${JSON.stringify({ ok: true, created, project: proj, url })}\n`);
+      else io.writeOut(`${proj.id}\t${proj.name}\t${resolvedDir}\t${url}\n`);
       return TASK_CLI_EXIT.done;
     }
   }

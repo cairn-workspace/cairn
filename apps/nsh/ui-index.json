@@ -34,6 +34,10 @@
       "name": "额度用完自动切换"
     },
     {
+      "id": "automations-ledger",
+      "name": "自动化运行台账"
+    },
+    {
       "id": "base-branch",
       "name": "基础分支"
     },
@@ -100,10 +104,6 @@
     {
       "id": "global-instructions",
       "name": "通用指令"
-    },
-    {
-      "id": "helper",
-      "name": "任务里的助手"
     },
     {
       "id": "import-skill",
@@ -230,6 +230,10 @@
       "name": "填写密钥"
     },
     {
+      "id": "self-host-relay",
+      "name": "远程接入方式"
+    },
+    {
       "id": "settings",
       "name": "设置"
     },
@@ -321,6 +325,10 @@
   "uiComponents": {
     "src/ui/account-face.tsx": [
       "AccountFace"
+    ],
+    "src/ui/action-card.tsx": [
+      "CardActionPill",
+      "InlineActionCard"
     ],
     "src/ui/app-scroll.tsx": [
       "AppScroll"
@@ -499,6 +507,10 @@
     ],
     "src/ui/reply-chips.tsx": [
       "ReplyChips"
+    ],
+    "src/ui/reply-markdown-styles.ts": [
+      "REPLY_BLOCK_BORDER_WIDTH",
+      "REPLY_BLOCK_RADIUS"
     ],
     "src/ui/reveal.tsx": [
       "Arriving",

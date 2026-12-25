@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export interface PairedDeviceRecord {
   id: string;
   name: string;
@@ -29,7 +31,7 @@ export interface DesktopDevicesPresentation {
 }
 
 const ACTIVE_WINDOW_MS = 7 * 24 * 3600 * 1000;
-const WEB_SESSION_RE = /\b(browser|chrome|safari|firefox|edge|arc|brave|opera|chromium)\b|网页浏览器/i;
+const WEB_SESSION_RE = /\b(browser|chrome|safari|firefox|edge|arc|brave|opera|chromium)\b|\u7f51\u9875\u6d4f\u89c8\u5668/i;
 
 function isWebSessionName(raw: string): boolean {
   return WEB_SESSION_RE.test(raw.trim());
@@ -37,10 +39,10 @@ function isWebSessionName(raw: string): boolean {
 
 function cleanDesktopDeviceName(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return "未命名设备";
-  if (/^browser$/i.test(trimmed)) return "网页浏览器";
-  if (/^cairn\s+desktop\s*\(macos\)$/i.test(trimmed)) return "Mac 桌面端";
-  if (/^macos$/i.test(trimmed)) return "另一台 Mac";
+  if (!trimmed) return t("paired.unnamedDevice");
+  if (/^browser$/i.test(trimmed)) return t("paired.webBrowser");
+  if (/^cairn\s+desktop\s*\(macos\)$/i.test(trimmed)) return t("paired.macDesktop");
+  if (/^macos$/i.test(trimmed)) return t("paired.anotherMac");
   if (/^linux\s*·\s*chrome$/i.test(trimmed)) return "Linux Chrome";
   const cleaned = trimmed
     .replace(/\s+Cairn\.app$/i, "")
@@ -49,13 +51,13 @@ function cleanDesktopDeviceName(raw: string): string {
     .replace(/\s*\(macOS\)$/i, "")
     .replace(/\s*·\s*/g, " ")
     .trim();
-  return cleaned || "未命名设备";
+  return cleaned || t("paired.unnamedDevice");
 }
 
 export function groupPairedDevices(devices: readonly PairedDeviceRecord[], now: number): PairedDeviceGroup[] {
   const byName = new Map<string, PairedDeviceGroup>();
   for (const d of devices) {
-    const name = d.name.trim() || "未命名设备";
+    const name = d.name.trim() || t("paired.unnamedDevice");
     const seen = d.lastSeenAt ?? null;
     const g = byName.get(name) ?? { name, pairings: 0, lastSeenAt: null, current: false, activeRecently: false };
     g.pairings += 1;

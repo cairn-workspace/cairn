@@ -137,7 +137,12 @@ function writeCacheFileAtomic(
   } catch (error) {
     try {
       rmSync(tmpPath, { force: true });
-    } catch {}
+    } catch (cleanupErr) {
+      console.warn('[provider-catalog-cache] failed to remove temp cache file', {
+        tmpPath,
+        err: cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+      });
+    }
     log?.(
       `provider catalog cache write failed: ${error instanceof Error ? error.message : String(error)}`,
     );

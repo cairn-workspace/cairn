@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { t } from "../i18n";
 import { Icon } from "./icons";
 import { MacButton } from "./primitives";
 
@@ -28,7 +29,7 @@ export function InlineError(props: {
       <If when={Boolean(props.onRetry)}>
         <MacButton
           testID={retryId()}
-          label={props.retryLabel ?? "重试"}
+          label={props.retryLabel ?? t("ui.feedback.retry")}
           onPress={() => props.onRetry?.()}
         />
       </If>

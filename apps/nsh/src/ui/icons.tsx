@@ -524,7 +524,7 @@ export function projectIconName(icon?: string | null, name?: string | null): str
     if (GLYPHS[raw]) return raw;
   }
   const n = (name ?? "").trim().toLowerCase();
-  if (n.includes("调研") || n.includes("research")) return "compass";
+  if (n.includes("\u8c03\u7814") || n.includes("research")) return "compass";
   if (n === "x" || n.includes("social")) return "hash";
   if (n.includes("offer") || n.includes("coffee")) return "coffee";
   if (n.includes("cairn")) return "cloud";

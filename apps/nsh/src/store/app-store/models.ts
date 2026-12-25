@@ -1,7 +1,7 @@
 import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
-import { isConflict } from "../../lib/request-error";
+import { t } from "../../i18n"; import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import {
   accountVendorOf,
@@ -24,7 +24,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) {
-    showToast("请先连接 Cairn 服务器后再保存服务商");
+    showToast(t("storeModels.connectBeforeSave"));
     return false;
   }
   providerSaving.set(true);
@@ -33,7 +33,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
     void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
-    showToast(`保存失败：${errorText(err)}`);
+    showToast(t("storeModels.saveFailed", { message: errorText(err) }));
     return false;
   } finally {
     providerSaving.set(false);
@@ -46,15 +46,15 @@ export async function testModelConnection(input: {
   modelId: string;
   label: string;
 }): Promise<ConnectionResult> {
-  const failed = (detail: string) => ({ ok: false, title: joinWords(input.label, "没有回应"), detail });
+  const failed = (detail: string) => ({ ok: false, title: joinWords(input.label, t("storeModels.noResponse")), detail });
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return failed("还没有连上 Cairn 服务器");
+  if (!host || !teamId) return failed(t("storeModels.notConnectedCairn"));
   const res = input.providerId
     ? await testProvider(host, teamId, input.providerId, input.modelId)
     : await testSubscriptionModel(host, teamId, input.subscriptionVendor ?? "", input.modelId);
-  if (!res || res.ok === false || res.status === "failed") return failed(res?.reason ?? res?.error ?? "服务没有说明原因");
-  return { ok: true, title: joinWords(input.label, "可以用"), detail: typeof res.latencyMs === "number" ? `用时 ${Math.round(res.latencyMs)} ms` : "收到了回答" };
+  if (!res || res.ok === false || res.status === "failed") return failed(res?.reason ?? res?.error ?? t("storeWeb.noReason"));
+  return { ok: true, title: joinWords(input.label, t("storeModels.usable")), detail: typeof res.latencyMs === "number" ? t("storeModels.latencyMs", { ms: Math.round(res.latencyMs) }) : t("storeModels.gotReply") };
 }
 
 export async function reorderProviders(nextOrder: readonly string[]) {
@@ -66,7 +66,7 @@ export async function reorderProviders(nextOrder: readonly string[]) {
     bootstrapData()?.providers?.order ??
     null;
   providerOrderOverride.set([...nextOrder]);
-  const ok = await withHost("服务商排序未保存", async (host, teamId) => {
+  const ok = await withHost(t("storeModels.reorderFailed"), async (host, teamId) => {
     await saveProviderOrder(host, teamId, nextOrder);
     bootstrapData.update((boot) =>
       boot
@@ -99,7 +99,7 @@ export async function toggleFavoriteModel(
   const data = bootstrapData();
   const teamId = data?.teamId;
   if (!host || !teamId) {
-    showToast("请先连接服务器");
+    showToast(t("storeModels.connectFirst"));
     return false;
   }
   const previous = data.topModels ?? null;
@@ -128,7 +128,7 @@ export async function toggleFavoriteModel(
     }
     const moved = isConflict(err);
     if (moved) await sessionBridge.refreshBootstrapQuiet();
-    showToast(moved ? "别处刚改过常用模型，已同步最新状态，请再点一次" : "常用模型没有保存，请检查连接后再试");
+    showToast(moved ? t("storeModels.favConflict") : t("storeModels.favNotSaved"));
     return false;
   }
 }
@@ -136,7 +136,7 @@ export async function toggleFavoriteModel(
 export async function resetProjectModelOverride(projectId: string): Promise<boolean> {
   const host = hostConfig();
   if (!host) {
-    showToast("请先连接服务器");
+    showToast(t("storeModels.connectFirst"));
     return false;
   }
   try {
@@ -161,10 +161,10 @@ export async function resetProjectModelOverride(projectId: string): Promise<bool
           : cur,
       );
     }
-    showToast("已重置为默认模型");
+    showToast(t("storeModels.resetDefault"));
     return true;
   } catch {
-    showToast("重置项目模型失败，请检查连接后再试");
+    showToast(t("storeModels.resetFailed"));
     return false;
   }
 }
@@ -177,7 +177,7 @@ export async function saveCoordinator(
 ) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) throw new Error("请先连接服务器");
+  if (!host || !teamId) throw new Error(t("storeModels.connectFirst"));
   const saved = await cairnFetch<NonNullable<CairnBootstrap["routingSettings"]>["rules"][number]>(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/routing-rules/coordinator`,
@@ -262,7 +262,7 @@ export function modelCatalog(): ProviderModelGroup[] {
 
   const tops = boot?.topModels?.models ?? [];
   if (tops.length > 0) {
-    ensureGroup("favorites", "常用", "sparkles", true);
+    ensureGroup("favorites", t("storeModels.favorites"), "sparkles", true);
     for (const m of tops) {
       const modelId = m.modelId ?? m.id ?? m.name ?? "";
       const provider = m.provider ?? m.providerId ?? m.vendor ?? "auto";
@@ -273,7 +273,7 @@ export function modelCatalog(): ProviderModelGroup[] {
         provider,
         label: m.label ?? m.name ?? catalogLabel(provider, modelId),
         runnable: true,
-        source: "常用模型",
+        source: t("storeModels.favoriteSource"),
       });
     }
   }
@@ -307,7 +307,7 @@ export function modelCatalog(): ProviderModelGroup[] {
 
   for (const prov of boot?.providers?.providers ?? []) {
     const key = prov.providerId || prov.id || prov.label || prov.name || "custom";
-    const label = prov.label || prov.name || prov.providerId || "自定义服务商";
+    const label = prov.label || prov.name || prov.providerId || t("storeModels.customProvider");
     ensureGroup(key, label, key, prov.enabled !== false);
     for (const m of prov.models ?? []) {
       pushModel(key, {
@@ -343,7 +343,7 @@ export function modelCatalog(): ProviderModelGroup[] {
         provider: key,
         label: mid,
         runnable: conn.available,
-        source: conn.kind === "subscription" ? "订阅连接" : conn.kind,
+        source: conn.kind === "subscription" ? t("storeModels.subscriptionConn") : conn.kind,
       });
     }
   }
@@ -385,7 +385,7 @@ function hostsForBootstrap(data: CairnBootstrap | null | undefined) {
   if (!accounts) return machines;
   return [
     ...machines,
-    { id: "server", name: "Cairn 服务器", kind: "server" as const, online: true, capabilities: { accounts } },
+    { id: "server", name: t("storeMachines.cairnServer"), kind: "server" as const, online: true, capabilities: { accounts } },
   ];
 }
 
@@ -583,7 +583,7 @@ export async function chooseConversationModel(
     }
   } catch (err) {
     if (sameView(activeView(), v)) showModelChoice(previous);
-    showToast(`模型切换失败：${errorText(err)}`);
+    showToast(t("storeModels.switchFailed", { message: errorText(err) }));
   }
 }
 

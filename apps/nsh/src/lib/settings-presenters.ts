@@ -1,4 +1,5 @@
 import type { CairnSkill } from "../api/types";
+import { t } from "../i18n";
 
 export interface ImConnectionRecord {
   id: string;
@@ -26,10 +27,10 @@ export interface SkillGroup {
 
 const PLATFORM_META: Record<string, { slug: string; name: string }> = {
   slack: { slug: "slack", name: "Slack" },
-  wechat: { slug: "wechat", name: "微信" },
-  weixin: { slug: "wechat", name: "微信" },
-  feishu: { slug: "feishu", name: "飞书" },
-  lark: { slug: "feishu", name: "飞书" },
+  wechat: { slug: "wechat", get name() { return t("settingsPres.platform.wechat"); } },
+  weixin: { slug: "wechat", get name() { return t("settingsPres.platform.wechat"); } },
+  feishu: { slug: "feishu", get name() { return t("settingsPres.platform.feishu"); } },
+  lark: { slug: "feishu", get name() { return t("settingsPres.platform.feishu"); } },
   telegram: { slug: "telegram", name: "Telegram" },
   discord: { slug: "discord", name: "Discord" },
 };
@@ -47,15 +48,15 @@ function normalizeImPlatform(raw: string): string {
 function statusMeta(status: string): { label: string; tone: "running" | "waiting" | "neutral" } {
   const s = status.trim().toLowerCase();
   if (s === "ready" || s === "connected" || s === "active" || s === "online") {
-    return { label: "已连接", tone: "running" };
+    return { label: t("settingsPres.status.connected"), tone: "running" };
   }
   if (s === "pending" || s === "authorizing" || s === "waiting" || s === "qr") {
-    return { label: "待确认", tone: "waiting" };
+    return { label: t("settingsPres.status.pending"), tone: "waiting" };
   }
   if (s === "error" || s === "failed" || s === "expired") {
-    return { label: "需重新连接", tone: "waiting" };
+    return { label: t("settingsPres.status.reconnect"), tone: "waiting" };
   }
-  return { label: status || "未连接", tone: "neutral" };
+  return { label: status || t("settingsPres.status.disconnected"), tone: "neutral" };
 }
 
 export function dedupeImChannels(connections: readonly ImConnectionRecord[]): ImChannelRow[] {
@@ -81,9 +82,9 @@ export function dedupeImChannels(connections: readonly ImConnectionRecord[]): Im
         slug: meta.slug,
         name: meta.name,
         connected: false,
-        statusLabel: "未连接",
+        statusLabel: t("settingsPres.status.disconnected"),
         statusTone: "neutral",
-        accountLabel: "未连接",
+        accountLabel: t("settingsPres.status.disconnected"),
         rawConnections: [],
       };
     }
@@ -95,7 +96,7 @@ export function dedupeImChannels(connections: readonly ImConnectionRecord[]): Im
     const st = statusMeta(primary.status);
     const accountLabel =
       matched.length > 1
-        ? `${primary.label} 等 ${matched.length} 个账号`
+        ? t("settingsPres.accountSummary", { primary: primary.label, count: matched.length })
         : primary.label || meta.name;
     return {
       key,
@@ -111,10 +112,10 @@ export function dedupeImChannels(connections: readonly ImConnectionRecord[]): Im
 }
 
 function skillGroupOf(skill: CairnSkill): { key: string; title: string; order: number } {
-  if (skill.computerName) return { key: `on:${skill.computerName}`, title: `${skill.computerName} 上的技能`, order: 3 };
-  if (skill.source?.kind === "github") return { key: "github", title: "GitHub 技能", order: 1 };
-  if (skill.origin === "local" || skill.source) return { key: "local", title: "从电脑导入", order: 2 };
-  return { key: "cairn", title: "Cairn 技能", order: 0 };
+  if (skill.computerName) return { key: `on:${skill.computerName}`, title: t("settingsPres.skillsOn", { computer: skill.computerName }), order: 3 };
+  if (skill.source?.kind === "github") return { key: "github", title: t("settingsPres.skillsGithub"), order: 1 };
+  if (skill.origin === "local" || skill.source) return { key: "local", title: t("settingsPres.skillsLocal"), order: 2 };
+  return { key: "cairn", title: t("settingsPres.skillsCairn"), order: 0 };
 }
 
 export function groupSkillsBySource(skills: readonly CairnSkill[]): SkillGroup[] {
@@ -132,27 +133,27 @@ export function groupSkillsBySource(skills: readonly CairnSkill[]): SkillGroup[]
 
 export function formatSecretDelivery(raw?: string | null): string {
   const clean = (raw ?? "").trim().toLowerCase();
-  if (clean === "plaintext") return "环境直传";
-  if (clean === "http") return "HTTP 代理注入";
-  if (clean === "env" || clean === "environment") return "环境变量";
-  if (clean === "file" || clean === "mount") return "文件挂载";
-  if (clean === "header" || clean === "http_header") return "请求头注入";
-  return "服务器注入";
+  if (clean === "plaintext") return t("settingsPres.delivery.plaintext");
+  if (clean === "http") return t("settingsPres.delivery.http");
+  if (clean === "env" || clean === "environment") return t("settingsPres.delivery.env");
+  if (clean === "file" || clean === "mount") return t("settingsPres.delivery.file");
+  if (clean === "header" || clean === "http_header") return t("settingsPres.delivery.header");
+  return t("settingsPres.delivery.default");
 }
 
 export function formatSecretKind(raw?: string | null): string {
   const clean = (raw ?? "").trim().toLowerCase();
-  if (clean === "secret" || clean === "encrypted") return "加密凭据";
-  if (clean === "env" || clean === "environment") return "环境变量";
-  if (clean === "plaintext" || clean === "plain" || clean === "config") return "普通配置";
-  if (clean === "token" || clean === "oauth") return "访问令牌";
-  if (clean === "api_key" || clean === "apikey") return "API 密钥";
-  return "配置项";
+  if (clean === "secret" || clean === "encrypted") return t("settingsPres.kind.secret");
+  if (clean === "env" || clean === "environment") return t("settingsPres.kind.env");
+  if (clean === "plaintext" || clean === "plain" || clean === "config") return t("settingsPres.kind.plaintext");
+  if (clean === "token" || clean === "oauth") return t("settingsPres.kind.token");
+  if (clean === "api_key" || clean === "apikey") return t("settingsPres.kind.apiKey");
+  return t("settingsPres.kind.default");
 }
 
 export function formatConnectorTransport(raw?: string | null): string {
   const clean = (raw ?? "").trim().toLowerCase();
-  if (clean === "stdio" || clean === "local" || clean === "command") return "本机运行";
+  if (clean === "stdio" || clean === "local" || clean === "command") return t("settingsPres.transport.local");
   if (
     clean === "sse" ||
     clean === "http" ||
@@ -160,8 +161,8 @@ export function formatConnectorTransport(raw?: string | null): string {
     clean === "streamable_http" ||
     clean === "remote"
   ) {
-    return "远程服务";
+    return t("settingsPres.transport.remote");
   }
-  if (clean === "mcp") return "标准连接";
-  return "扩展服务";
+  if (clean === "mcp") return t("settingsPres.transport.mcp");
+  return t("settingsPres.transport.default");
 }

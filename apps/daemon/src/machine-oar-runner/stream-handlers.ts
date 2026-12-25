@@ -6,7 +6,6 @@ import {
   DOUBAO_ACP_AGENT_ID,
   type MachineModelCheckResult,
   normalizeManagedUpdateRuntime,
-  type RunnerAccountChangeResult,
 } from '@cairn/shared';
 import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
 import { WebSocket } from 'undici';
@@ -30,7 +29,6 @@ import { startClaudeSetupToken } from '../runtime/oar/claude-setup-token.js';
 import { checkModelOnce } from '../runtime/oar/model-check.js';
 import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
 import {
-  AccountStillSignedInError,
   isRunnerAccountVendor,
   type RunnerAccountsManager,
   type RunnerAccountVendor,
@@ -45,6 +43,7 @@ import type { WorkspaceManager } from '../workspace.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import { testMergeWorkspace } from '../workspace-test-merge.js';
+import { runAccountChange } from './account-change-helper.js';
 import type { PresenceController } from './presence.js';
 import {
   type CachedAccountProber,
@@ -96,6 +95,7 @@ export interface RunnerStreamHandlers {
     | 'onAccountOrder'
     | 'onAccountSync'
     | 'onAccountDelete'
+    | 'onAccountRedeemLimitReset'
     | 'onError'
   >;
 }
@@ -158,38 +158,11 @@ export function createRunnerStreamHandlers(options: {
     options.presence.triggerPresenceIfConnected();
   };
 
-  const applyAccountChange = async (
+  const applyAccountChange = (
     event: { readonly vendor: string; readonly requestId?: string | undefined },
     label: string,
     apply: (vendor: RunnerAccountVendor) => boolean | undefined | Promise<void>,
-  ): Promise<void> => {
-    let result: RunnerAccountChangeResult;
-    try {
-      if (!isRunnerAccountVendor(event.vendor)) {
-        throw new Error(`${event.vendor} accounts are not kept on runners`);
-      }
-      result =
-        (await apply(event.vendor)) === false
-          ? { status: 'refused', refusal: 'not-applied', detail: 'No such account on this runner.' }
-          : { status: 'done' };
-    } catch (error) {
-      options.logger.machine(`account ${label} failed: ${messageOf(error)}`);
-      result = {
-        status: 'refused',
-        refusal: error instanceof AccountStillSignedInError ? 'still-signed-in' : 'not-applied',
-        detail: messageOf(error).slice(0, 500),
-      };
-    }
-    const connectionId = options.presence.getActiveConnectionId();
-    if (connectionId === undefined) return;
-    void options.presence.sendPresence(connectionId);
-    if (event.requestId === undefined) return;
-    await options.client
-      .accountChangeReply(event.requestId, { connectionId, result }, options.signal)
-      .catch((error: unknown) => {
-        options.logger.machine(`account ${label} confirmation failed: ${messageOf(error)}`);
-      });
-  };
+  ): Promise<void> => runAccountChange(options, event, label, apply);
 
   const accountSync = createAccountSyncAgent({
     machineId: options.machineId,
@@ -467,11 +440,30 @@ export function createRunnerStreamHandlers(options: {
     onRuntimeUpdate: async (event) => {
       const target = normalizeManagedUpdateRuntime(event.runtime);
       try {
-        const outcome = await installManagedRuntime(target);
+        const outcome = await installManagedRuntime(target, {
+          installOptions: {
+            onProgress: (progress) =>
+              options.presence.recordRuntimeInstallProgress(target, progress),
+          },
+        });
+        options.presence.recordRuntimeInstallProgress(target, {
+          stageIndex: 0,
+          totalStages: 1,
+          step: 'install',
+          phase: outcome.ok ? 'completed' : 'failed',
+          ...(outcome.error ? { message: outcome.error } : {}),
+        });
         options.logger.machine(
           `managed runtime ${target} ${outcome.action} (ok=${outcome.ok}${outcome.after.version ? ` v${outcome.after.version}` : ''}${outcome.error ? ` err=${outcome.error}` : ''})`,
         );
       } catch (err) {
+        options.presence.recordRuntimeInstallProgress(target, {
+          stageIndex: 0,
+          totalStages: 1,
+          step: 'install',
+          phase: 'failed',
+          message: messageOf(err),
+        });
         options.logger.machine(
           `managed runtime ${target} install/update failed: ${messageOf(err)}`,
         );
@@ -699,6 +691,7 @@ export function createRunnerStreamHandlers(options: {
         worktreeId: event.worktreeId,
         activeSessionIds: options.activeSessionIds ?? new Set<string>(),
         logger: options.logger,
+        onlyIfClean: event.onlyIfClean,
       });
       if (result.status === 'removed') {
         options.portAllocator?.release(event.worktreeId);
@@ -788,6 +781,13 @@ export function createRunnerStreamHandlers(options: {
         });
         if (vendor === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
       }),
+    onAccountRedeemLimitReset: (event) =>
+      applyAccountChange(event, 'redeem-limit-reset', (vendor) =>
+        options.accounts.redeemLimitReset(vendor, event.accountId, {
+          idempotencyKey: event.idempotencyKey,
+          ...(event.resetId !== undefined ? { resetId: event.resetId } : {}),
+        }),
+      ),
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
   };

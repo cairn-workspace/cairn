@@ -72,16 +72,17 @@ describe('Coordinator tools that write todo text take no task text', () => {
 
   it('update_todo parameters equal the routing allowlist', () => {
     expect(paramNames('update_todo')).toEqual(
-      [
-        'todoId',
-        'title',
-        'projectId',
-        'addMessageIds',
-        'replaceMessageIds',
-        'blockedBy',
-        'platform',
-      ].sort(),
+      ['todoId', 'title', 'projectId', 'addMessageIds', 'replaceMessageIds', 'platform'].sort(),
     );
+  });
+
+  it('update_todo rejects retired blockedBy parameter fail-closed', () => {
+    expect(paramNames('update_todo')).not.toContain('blockedBy');
+    const parsed = coordinatorUpdateTodoParamsSchema.safeParse({
+      todoId: 'todo-1',
+      blockedBy: ['todo-2'],
+    });
+    expect(parsed.success).toBe(false);
   });
 
   it('the tools carry no codeChangeQuote or difficulty', () => {
