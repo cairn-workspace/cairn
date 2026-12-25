@@ -48,7 +48,9 @@ import {
   restoreRightTab,
   runnerStateLabel,
   startHostEventStream,
+  startPresenceHeartbeat,
   stopHostEventStream,
+  stopPresenceHeartbeat,
   syncDesktopPresence,
   toggleLocalRunner,
   loadSavedHosts,
@@ -153,6 +155,14 @@ function Workspace() {
   void noteAppVersion();
   startAppUpdateChecks();
   startHostEventStream();
+  effect(() => {
+    if (connectionState() === "connected") {
+      startPresenceHeartbeat();
+      cleanup(stopPresenceHeartbeat);
+    } else {
+      stopPresenceHeartbeat();
+    }
+  });
   effect(() => {
     const conn = connectionState();
     const open = mainWindowOpen();

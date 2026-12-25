@@ -2,6 +2,7 @@ export const zhCNSettings = {
   "settings.group.general": "常规",
   "settings.group.ai": "AI 与执行",
   "settings.group.integrations": "集成与安全",
+  "settings.group.advanced": "高级",
   "settings.nav.general": "通用",
   "settings.nav.projects": "项目",
   "settings.nav.usage": "用量",

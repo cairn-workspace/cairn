@@ -4322,6 +4322,117 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
               "additionalProperties": false,
               "properties": {
                 "action": {
+                  "const": "answer_approval",
+                  "type": "string",
+                },
+                "decision": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "option",
+                          "type": "string",
+                        },
+                        "optionId": {
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "optionId",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "allow_once",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "reject",
+                          "type": "string",
+                        },
+                        "reason": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "cancel",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                      ],
+                      "type": "object",
+                    },
+                  ],
+                },
+                "requestId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "action",
+                "requestId",
+                "decision",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "configure",
+                  "type": "string",
+                },
+                "effort": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "model": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "required": [
+                "action",
+              ],
+              "type": "object",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
                   "const": "sideQuestion",
                   "type": "string",
                 },
@@ -8276,6 +8387,94 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
       "maximum": 9007199254740991,
       "minimum": -9007199254740991,
       "type": "integer",
+    },
+    "holdingUpdates": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "doneCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "failedCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "flushAt": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "heldCount": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+            },
+            "heldSince": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "needsYouCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "presence": {
+              "enum": [
+                "active",
+                "away",
+              ],
+              "type": "string",
+            },
+            "reason": {
+              "enum": [
+                "active_chat",
+                "concurrent_workers",
+                "away",
+              ],
+              "type": "string",
+            },
+            "stillWorkingCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "todoIds": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+          },
+          "required": [
+            "heldCount",
+            "todoIds",
+            "doneCount",
+            "failedCount",
+            "stillWorkingCount",
+            "needsYouCount",
+            "reason",
+            "heldSince",
+            "flushAt",
+            "presence",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "messages": {
       "items": {
@@ -16097,6 +16296,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/chief/threads/{tid}/handoff",
   },
   {
+    "method": "POST",
+    "note": "flush held background worker updates for a Coordinator thread into one structured catch-up summary immediately",
+    "path": "/api/teams/{id}/chief/threads/{threadId}/holding-updates/flush",
+  },
+  {
     "method": "GET",
     "note": "{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists",
     "path": "/api/teams/{id}/chief/memory-usage",
@@ -16959,6 +17163,94 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
       "maximum": 9007199254740991,
       "minimum": -9007199254740991,
       "type": "integer",
+    },
+    "holdingUpdates": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "doneCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "failedCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "flushAt": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "heldCount": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+            },
+            "heldSince": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "needsYouCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "presence": {
+              "enum": [
+                "active",
+                "away",
+              ],
+              "type": "string",
+            },
+            "reason": {
+              "enum": [
+                "active_chat",
+                "concurrent_workers",
+                "away",
+              ],
+              "type": "string",
+            },
+            "stillWorkingCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "todoIds": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+          },
+          "required": [
+            "heldCount",
+            "todoIds",
+            "doneCount",
+            "failedCount",
+            "stillWorkingCount",
+            "needsYouCount",
+            "reason",
+            "heldSince",
+            "flushAt",
+            "presence",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "id": {
       "type": "string",
@@ -24548,6 +24840,69 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     "maximum": 9007199254740991,
                     "minimum": 0,
                     "type": "integer",
+                  },
+                  "progress": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "completed": {
+                            "minimum": 0,
+                            "type": "number",
+                          },
+                          "message": {
+                            "maxLength": 400,
+                            "type": "string",
+                          },
+                          "phase": {
+                            "enum": [
+                              "started",
+                              "progress",
+                              "completed",
+                              "failed",
+                            ],
+                            "type": "string",
+                          },
+                          "stageIndex": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
+                          },
+                          "step": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "total": {
+                            "minimum": 0,
+                            "type": "number",
+                          },
+                          "totalStages": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer",
+                          },
+                          "unit": {
+                            "enum": [
+                              "bytes",
+                              "packages",
+                              "percent",
+                            ],
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "stageIndex",
+                          "totalStages",
+                          "step",
+                          "phase",
+                        ],
+                        "type": "object",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
                   },
                   "reason": {
                     "maxLength": 400,

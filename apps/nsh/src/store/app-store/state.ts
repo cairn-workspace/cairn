@@ -10,7 +10,7 @@ import { linkedSignal, signal, Storage } from "nsh";
 import { createPageHeights } from "../../lib/page-heights";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
 import type { MacPermissionStatus } from "../../api/cairn-client";
-import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
+import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
 
 export const hostConfig = signal<HostConfig | null>(null);
@@ -50,6 +50,9 @@ export const messagesKept = signal(false);
 export const sendingMessage = signal(false);
 
 export const activeRun = signal<unknown>(null);
+
+export const holdingUpdates = signal<HoldingUpdatesState | null>(null);
+export const flushingHoldingUpdates = signal(false);
 
 export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale);
 

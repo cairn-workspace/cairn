@@ -93,6 +93,23 @@ export const activeRunSchema = z
   .nullable();
 export type ActiveRun = z.infer<typeof activeRunSchema>;
 
+export const holdingUpdatesReasonSchema = z.enum(['active_chat', 'concurrent_workers', 'away']);
+export type HoldingUpdatesReason = z.infer<typeof holdingUpdatesReasonSchema>;
+
+export const holdingUpdatesStateSchema = z.object({
+  heldCount: z.number().int().min(1),
+  todoIds: z.array(recordId),
+  doneCount: z.number().int().min(0),
+  failedCount: z.number().int().min(0),
+  stillWorkingCount: z.number().int().min(0),
+  needsYouCount: z.number().int().min(0),
+  reason: holdingUpdatesReasonSchema,
+  heldSince: epochMs,
+  flushAt: epochMs.nullable(),
+  presence: z.enum(['active', 'away']),
+});
+export type HoldingUpdatesState = z.infer<typeof holdingUpdatesStateSchema>;
+
 export const chiefOrchestrationActivitySchema = z.object({
   machineId: recordId,
   running: z.number().int(),
@@ -219,6 +236,7 @@ export const chiefThreadSchema = z.object({
   toolDefHashes: z.record(z.string(), z.string()),
   toolResultHashes: z.record(z.string(), z.string()),
   activeRun: activeRunSchema,
+  holdingUpdates: holdingUpdatesStateSchema.nullable().optional(),
   archived: z.boolean().optional(),
   lastTurnError: z.string().nullable().optional(),
   pending: z.array(chiefPendingMessageSchema).optional(),

@@ -142,6 +142,7 @@ test("remote settings explains server vs devices and organizes all 4 paths behin
     "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
     "GET *api/remote/devices": { status: 200, body: [] },
   });
+  await app.press("settings-nav-advanced-toggle");
   await app.press("settings-nav-remote");
   await app.waitFor("pairing-new");
   await app.waitFor("remote-access-subtitle");
@@ -182,4 +183,24 @@ test("remote settings explains server vs devices and organizes all 4 paths behin
   expect(copied).toContain("docs/deploy/nat-vps-relay.md");
   expect(copied).toContain("docs/remote-access-tunnels.md");
   expect(copied).toContain("CAIRN_REQUIRE_TOKEN=1");
+});
+
+test("settings sidebar folds 7 lower-frequency pages under Advanced toggle", async () => {
+  const app = await openSettingsApp();
+  for (const id of ["general", "projects", "models", "machines", "apps", "skills", "usage"]) {
+    expect(app.shows(`settings-nav-${id}`)).toBe(true);
+  }
+  expect(app.shows("settings-nav-advanced-toggle")).toBe(true);
+  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "git"]) {
+    expect(app.shows(`settings-nav-${id}`)).toBe(false);
+  }
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.screenshot(`${shotDir}/settings-advanced-collapsed.png`).catch(() => undefined);
+  await app.press("settings-nav-advanced-toggle");
+  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "git"]) {
+    expect(app.shows(`settings-nav-${id}`)).toBe(true);
+  }
+  await app.screenshot(`${shotDir}/settings-advanced-expanded.png`).catch(() => undefined);
+  await app.press("settings-nav-advanced-toggle");
+  expect(app.shows("settings-nav-git")).toBe(false);
 });

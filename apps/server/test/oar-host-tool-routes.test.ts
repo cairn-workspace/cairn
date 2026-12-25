@@ -578,7 +578,7 @@ describe('OAR worker host-tool routes', () => {
     expect(String(dispatched[0]?.prompt ?? '')).toContain('A');
   });
 
-  test('native approval stream record does not set waiting_approval or create a card', async () => {
+  test('native approval stream record sets waiting_approval without creating a card when unlinked', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = insertMachine(s, { name: 'tw-dev-approval-stream' });
     const token = machineToken(s, machineId);
@@ -603,7 +603,7 @@ describe('OAR worker host-tool routes', () => {
     expect(append.status).toBe(200);
     expect(
       s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
-    ).toBe('active');
+    ).toBe('waiting_approval');
     expect(s.db.select().from(chiefMessage).all()).toHaveLength(0);
   });
 

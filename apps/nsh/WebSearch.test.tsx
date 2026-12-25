@@ -44,6 +44,7 @@ async function start(network: Network) {
   await app.waitFor("new-project-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
+  await app.press("settings-nav-advanced-toggle");
   await app.press("settings-nav-web-search");
   return app;
 }

@@ -6,7 +6,7 @@ import type {
   ResponseRecord,
   RuntimeEventBody,
 } from '@botiverse/oar';
-import { appRequestKind, appRequestText, userQuestionOf } from '@botiverse/oar/observe';
+import { appRequestKind, appRequestText, approvalOf, userQuestionOf } from '@botiverse/oar/observe';
 import {
   isFastModeServiceTier,
   type StreamRecordInput,
@@ -263,7 +263,40 @@ function mapToAppRequest(record: RequestRecord): OarStreamRecordPart {
     const prompt = userQuestionOf(type, native);
     return part(record, 'question', prompt !== undefined ? { ...payload, prompt } : payload);
   }
-  if (classification === 'approval') return part(record, 'approval', payload);
+  if (classification === 'approval') {
+    const prompt = approvalOf(type, native);
+    if (prompt !== null && prompt.options.length > 0) {
+      const rawInput =
+        prompt.action.input !== null &&
+        typeof prompt.action.input === 'object' &&
+        !Array.isArray(prompt.action.input)
+          ? (prompt.action.input as Record<string, unknown>)
+          : undefined;
+      const input =
+        rawInput !== undefined
+          ? {
+              ...(typeof rawInput.command === 'string' ? { command: rawInput.command } : {}),
+              ...(typeof rawInput.path === 'string' ? { path: rawInput.path } : {}),
+            }
+          : undefined;
+      const action = {
+        title:
+          prompt.action.title ?? prompt.action.toolName ?? appRequestText(type, native) ?? type,
+        kind: prompt.action.kind ?? 'approval',
+        ...(prompt.action.toolCallId !== undefined ? { toolCallId: prompt.action.toolCallId } : {}),
+        ...(prompt.action.toolName !== undefined ? { toolName: prompt.action.toolName } : {}),
+        ...(input !== undefined && Object.keys(input).length > 0 ? { input } : {}),
+      };
+      const options = prompt.options.map((opt) => ({
+        optionId: opt.optionId,
+        label:
+          opt.label !== undefined && opt.label.trim().length > 0 ? opt.label.trim() : opt.optionId,
+        kind: opt.kind,
+      }));
+      return part(record, 'approval', { ...payload, action, options });
+    }
+    return part(record, 'approval', payload);
+  }
   if (classification === 'service') {
     return part(record, 'lifecycle', { ...payload, event: 'app_service_request' });
   }

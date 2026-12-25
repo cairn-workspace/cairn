@@ -7,16 +7,18 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { chiefThread, pushDelivery, pushSubscription, todo } from '../db/schema.js';
-import { parseWith } from '../lib/errors.js';
+import { notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
+import { flushHeldUpdatesNow } from '../services/coordinator/holding-updates.js';
+import { getChiefThread, requireWritableThread } from '../services/coordinator/service.js';
 import { assertDeviceActive } from '../services/machines/paired-devices.js';
 import { formatApnsEndpoint, loadApnsConfigFromEnv } from '../services/notifications/apns.js';
 import { reconcilePendingAwayNotifications } from '../services/notifications/notification-router.js';
 import { CAIRN_NATIVE_HOME_LINK } from '../services/notifications/push.js';
 import { pushAlertWakeups, sendMustReachAlert } from '../services/notifications/push-alerts.js';
 import { clearClientPresence, recordClientPresence } from '../services/tasks/thread-presence.js';
-import { jsonBody, requireTeam, zodJson } from './helpers.js';
+import { jsonBody, requireTeam, svcOf, zodJson } from './helpers.js';
 
 const clientPresenceBodySchema = z
   .object({
@@ -29,6 +31,8 @@ const clientPresenceBodySchema = z
     canNotify: z.boolean(),
     seq: z.number().int().min(0),
     automation: z.boolean().optional(),
+    lastActivityAt: z.number().int().min(0).optional(),
+    userActivity: z.boolean().optional(),
   })
   .strict();
 
@@ -103,6 +107,8 @@ export function createPushRoutes(ctx: AppContext) {
         canNotify: body.canNotify,
         seq: body.seq,
         automation: body.automation === true,
+        ...(body.lastActivityAt !== undefined ? { lastActivityAt: body.lastActivityAt } : {}),
+        ...(body.userActivity !== undefined ? { userActivity: body.userActivity } : {}),
       });
       if (accepted && shouldReconcile) {
         reconcilePendingAwayNotifications(
@@ -117,6 +123,16 @@ export function createPushRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       clearClientPresence(ctx.db, ctx.user.id, body.clientId, body.seq);
       return c.json({ ok: true });
+    })
+    .post('/api/teams/:id/chief/threads/:threadId/holding-updates/flush', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const threadId = c.req.param('threadId');
+      const svc = svcOf(ctx);
+      const thread = getChiefThread(svc, threadId);
+      if (!thread || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
+      requireWritableThread(ctx.db, thread);
+      const flushed = flushHeldUpdatesNow(svc, threadId, 'manual');
+      return c.json({ ok: true, flushed });
     })
     .post('/api/teams/:id/push/receipts', zodJson(pushReceiptBodySchema), (c) => {
       requireTeam(ctx, c.req.param('id'));

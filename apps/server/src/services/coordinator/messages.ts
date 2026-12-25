@@ -64,6 +64,7 @@ import {
   requireWritableQuestionTarget,
   requireWritableThread,
 } from './helpers.js';
+import { recordUserMessagePresence } from './holding-updates.js';
 import { toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
 import { type ChiefHandoffPayload, handoffChiefThread } from './thread-handoff.js';
@@ -221,6 +222,12 @@ export function submitChiefMessage(
         .where(eq(chiefThread.id, threadRow.id))
         .run();
       if (origin === 'user') {
+        recordUserMessagePresence(deps.db, {
+          userId: deps.user.id,
+          teamId,
+          threadId: threadRow.id,
+          now,
+        });
         pauseAutomationsOnHumanTakeover(deps.db, {
           teamId,
           chiefThreadId: threadRow.id,

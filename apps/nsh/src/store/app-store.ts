@@ -19,6 +19,8 @@ export {
   messagesKept,
   sendingMessage,
   activeRun,
+  holdingUpdates,
+  flushingHoldingUpdates,
   traceLocale,
   helperSessions,
   nativeAgents,
@@ -367,6 +369,17 @@ export {
   openMobileLiveTab,
 } from "./app-store/panels";
 export {
+  btwCardFor,
+  dismissBtwCard,
+  askBtwForConversation,
+  askBtwForTaskThread,
+  taskRecapOf,
+  isTaskRecapDismissed,
+  dismissTaskRecap,
+  loadTaskThreadRecap,
+  type BtwCardEntry,
+} from "./app-store/btw-and-recap";
+export {
   taskThreads,
   taskThreadOf,
   ensureTaskThreadLoaded,
@@ -450,6 +463,10 @@ export {
   saveUnlockCredentials,
   clearUnlockCredentials,
   desktopPresence,
+  flushThreadHoldingUpdates,
+  notePresenceActivity,
+  startPresenceHeartbeat,
+  stopPresenceHeartbeat,
   syncDesktopPresence,
   reportSystemLocked,
   reportSystemSleeping,

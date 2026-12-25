@@ -215,7 +215,7 @@ describe('s250 ③ hot-switch controls degrade by session capabilities', () => {
     expect(byControl).toEqual({
       model_switch: 'cold_reopen',
       thinking_depth: 'cold_reopen',
-      side_question: 'queued_turn',
+      side_question: 'isolated_read_only',
       mcp: 'credential_free_bridge',
       steer: 'queued_turn',
       compaction: 'handoff',

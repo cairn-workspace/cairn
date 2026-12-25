@@ -33,8 +33,12 @@ const INFERRED_ROUTES = [
   'PUT /api/oar/sessions/{id}/model',
   'POST /api/oar/sessions/{id}/model',
   'POST /api/oar/sessions/{id}/side-question',
+  'POST /api/oar/sessions/{id}/btw',
   'GET /api/teams/{id}/chief/threads/{tid}/context-breakdown',
   'POST /api/teams/{id}/chief/threads/{tid}/side-question',
+  'POST /api/teams/{id}/chief/threads/{tid}/btw',
+  'POST /api/todos/{id}/btw',
+  'GET /api/todos/{id}/recap',
   'GET /api/oar/runtimes/antigravity',
   'GET /api/oar/sessions',
   'GET /api/oar/sessions/{id}',
@@ -308,6 +312,7 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/harness-versions',
   'POST /api/teams/{id}/machines/{machineId}/align',
   'GET /api/release/desktop',
+  'POST /api/oar/sessions/{id}/approvals/{requestId}',
 ];
 
 const CORE_ROUTES = [

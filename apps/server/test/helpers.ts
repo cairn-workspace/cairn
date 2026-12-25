@@ -186,6 +186,7 @@ export function bootServer(
     im?: AppContext['im'];
     machineHub?: MachineWakeHub;
     oarHandoffSummarize?: AppContext['oarHandoffSummarize'];
+    btwIsolatedAnswer?: AppContext['btwIsolatedAnswer'];
     piProviderAuthFactory?: PiProviderAuthFactory;
   } = {},
 ) {
@@ -267,6 +268,9 @@ export function bootServer(
       ...(opts.im !== undefined ? { im: opts.im } : {}),
       ...(opts.oarHandoffSummarize !== undefined
         ? { oarHandoffSummarize: opts.oarHandoffSummarize }
+        : {}),
+      ...(opts.btwIsolatedAnswer !== undefined
+        ? { btwIsolatedAnswer: opts.btwIsolatedAnswer }
         : {}),
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,
       claimHoldMs: opts.claimHoldMs ?? 250,

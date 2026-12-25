@@ -22,7 +22,7 @@ import { approvalDecisionSchema } from '../i18n/approval-choice.js';
 import { fill } from '../i18n/ui/fill.js';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
-import { activeRunSchema } from './chief.js';
+import { activeRunSchema, holdingUpdatesStateSchema } from './chief.js';
 import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { runtimeBlockSchema } from './runtime-block.js';
 import { stepActivitySchema } from './step.js';
@@ -404,6 +404,7 @@ export const askUserQuestionSchema = z.object({
     )
     .max(8),
   multiSelect: z.boolean().optional(),
+  command: z.string().optional(),
 });
 export type AskUserQuestion = z.infer<typeof askUserQuestionSchema>;
 
@@ -500,7 +501,6 @@ export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]):
     };
   });
 }
-
 export const ASK_USER_ANSWER_MAX_ATTACHMENTS = 10;
 
 export const askUserAnswerAttachmentTokenSchema = z.string().refine(
@@ -604,6 +604,7 @@ export const askUserQuestionContentSchema = z.object({
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
   merge: mergeConfirmationSchema.optional(),
+  todoId: z.string().min(1).optional(),
   forwardedFrom: z
     .object({
       todoId: z.string().min(1),
@@ -736,6 +737,7 @@ export const conversationMessagesResponseSchema = z.object({
   agentTodo: z.array(agentTodoItemSchema).nullable().optional(),
   activeActivity: stepActivitySchema.nullable().optional(),
   activeRun: activeRunSchema,
+  holdingUpdates: holdingUpdatesStateSchema.nullable().optional(),
   nextCursor: z.unknown(),
 });
 export type ConversationMessagesResponse = z.infer<typeof conversationMessagesResponseSchema>;
@@ -758,7 +760,5 @@ export const buildSteerBodySchema = z
   });
 export type BuildSteerBody = z.infer<typeof buildSteerBodySchema>;
 
-export const buildStopBodySchema = z.object({
-  discard: z.boolean(),
-});
+export const buildStopBodySchema = z.object({ discard: z.boolean() });
 export type BuildStopBody = z.infer<typeof buildStopBodySchema>;

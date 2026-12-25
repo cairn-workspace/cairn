@@ -28,6 +28,7 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { animateLayout } from "../lib/animate-layout";
+import { parseBtwCommand } from "../lib/btw-command";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
@@ -58,27 +59,9 @@ import {
   type WorkStep,
 } from "../lib/work-trace";
 import {
-  activeRun,
-  activeTodos,
-  activeView,
-  appZoom,
-  artifacts,
-  bootstrapData,
-  traceLocale,
-  connectionState,
-  conversationContext,
-  coordinatorRecords,
-  currentConversationId,
-  currentOarSession,
-  currentProject,
-  currentTodo,
-  earlierLoading,
-  followTaskSteps,
-  hasEarlierRecords,
-  helperView,
-  liveActivity,
-  liveStreamText,
-  liveStreamThinking,
+  activeRun, activeTodos, activeView, appZoom, artifacts, askBtwForConversation, bootstrapData, traceLocale,
+  connectionState, conversationContext, coordinatorRecords, currentConversationId, currentOarSession, currentProject, currentTodo,
+  earlierLoading, followTaskSteps, hasEarlierRecords, helperView, liveActivity, liveStreamText, liveStreamThinking,
   loadCurrentMessages,
   loadEarlierRecords,
   messages,
@@ -133,6 +116,7 @@ import {
   SelectionCommentOverlay,
   SendButton,
 } from "./ConversationComposer";
+import { BtwAnswerCard } from "./BtwAnswerCard";
 import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
 import { ConnectionNotice } from "./ConnectionNotice";
@@ -308,7 +292,7 @@ export function ConversationPane() {
     return new Set((thread?.pending ?? []).filter((p) => p.state === "queued" || p.state === "held").map((p) => p.messageId));
   };
   const isRunningNow = () =>
-    workerRunning() || Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
+    workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
 
   effect(() => {
     const v = activeView();
@@ -591,6 +575,11 @@ export function ConversationPane() {
     if (!canSend() || sendingMessage() || keptFromSending()) return;
     const quote = quotedSnippet();
     const words = draft();
+    const btw = parseBtwCommand(words);
+    if (btw.isBtw) {
+      await sendAndEmpty(() => askBtwForConversation(currentDraftScope(), btw.question));
+      return;
+    }
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
@@ -1041,6 +1030,7 @@ export function ConversationPane() {
                 </Reveal>
               )}
             </If>
+            <BtwAnswerCard scope={currentDraftScope} />
             <FloatingSurface
               preset="composer"
               testID="composer-bar"

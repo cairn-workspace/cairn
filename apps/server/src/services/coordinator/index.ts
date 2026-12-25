@@ -242,7 +242,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         teamId,
         threadId: row.buildId,
         kind,
-        prompt: renderWakeState(db, row.prompt ?? ''),
+        prompt: renderWakeState(db, row.prompt ?? '', { threadId: row.buildId, stepId: row.id }),
         ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
           ? { ownerMessageIds: row.ownerMessageIds }
           : {}),

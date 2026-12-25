@@ -16,11 +16,19 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import { wakeCoordinator } from '../coordinator/coordinator-context.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { directThreadMessagesSinceLastTurn, getChiefThread } from '../coordinator/helpers.js';
+import {
+  activeChatQuietRemainingMs,
+  CONCURRENT_WORKERS_HOLD_CAP_MS,
+  evaluateSmartPresence,
+  flushHeldUpdatesNow,
+  getThreadHoldingUpdates,
+  registerHeldWorkerWake,
+} from '../coordinator/holding-updates.js';
 import { type ChatOrigin, imChatOfTodo } from '../im/task-origin.js';
 import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 
 export const OAR_COALESCED_WAKE_MAX_CHARS = 24_000;
-export const DEFAULT_WAKE_COALESCE_MS = 1_500;
+export const DEFAULT_WAKE_COALESCE_MS = CONCURRENT_WORKERS_HOLD_CAP_MS;
 
 const BLOCK_HEADER_RE =
   /^provenance=(watch:[^\s\n]+)\s+status=(completed|failed|stopped)\n([\s\S]*)$/;
@@ -244,17 +252,39 @@ export function enqueueCoalescedWorkerWake(
   let wasIdle = false;
   let hasActiveClaimedTurn = false;
   let siblingsActive = false;
+  let todoTitle: string | undefined;
+  const eventNow = entry.createdAt ?? nowMs();
+
+  const presenceStatus = evaluateSmartPresence(
+    deps.db,
+    threadRow.userId,
+    threadRow.teamId,
+    eventNow,
+  ).status;
+  const quietRemainingMs =
+    deps.wakeCoalesceMs === 0 ? 0 : activeChatQuietRemainingMs(deps.db, threadId, eventNow);
+  const coalesceMs = deps.wakeCoalesceMs ?? DEFAULT_WAKE_COALESCE_MS;
+  const alreadyHeld = getThreadHoldingUpdates(deps.db, threadId, eventNow) !== null;
 
   deps.db.transaction((tx) => {
-    const now = entry.createdAt ?? nowMs();
+    const now = eventNow;
     const incomingOrigin = imChatOfTodo(tx, entry.todoId);
+    todoTitle =
+      tx.select({ title: todo.title }).from(todo).where(eq(todo.id, entry.todoId)).get()?.title ??
+      undefined;
 
     const threadState = tx
       .select({ activeRun: chiefThread.activeRun })
       .from(chiefThread)
       .where(eq(chiefThread.id, threadId))
       .get();
-    wasIdle = threadState?.activeRun == null;
+    const existingPhase =
+      typeof threadState?.activeRun === 'object' &&
+      threadState.activeRun !== null &&
+      'phase' in threadState.activeRun
+        ? (threadState.activeRun as { phase?: unknown }).phase
+        : null;
+    wasIdle = threadState?.activeRun == null || existingPhase === 'holding_updates';
     siblingsActive = hasOtherActiveWatchedSibling(tx, threadId, entry.todoId);
 
     const activeRunValue = threadState?.activeRun;
@@ -360,43 +390,124 @@ export function enqueueCoalescedWorkerWake(
       }
     }
 
-    const activeRun = threadState?.activeRun ?? ({ phase: 'chief' } satisfies ActiveRun);
+    const willHold =
+      presenceStatus === 'away' ||
+      quietRemainingMs > 0 ||
+      (siblingsActive &&
+        (wasIdle || alreadyHeld || pendingCoalesceTimers.has(threadId)) &&
+        coalesceMs > 0);
+    const activeRun =
+      threadState?.activeRun != null && existingPhase !== 'holding_updates'
+        ? threadState.activeRun
+        : ({ phase: willHold ? 'holding_updates' : 'chief' } satisfies ActiveRun);
     tx.update(chiefThread)
       .set({ activeRun, updatedAt: now })
       .where(eq(chiefThread.id, threadId))
       .run();
   });
 
-  const coalesceMs = deps.wakeCoalesceMs ?? DEFAULT_WAKE_COALESCE_MS;
-  const flushNow = () => {
-    const armed = pendingCoalesceTimers.get(threadId);
-    if (armed !== undefined) {
-      clearTimeout(armed);
-      pendingCoalesceTimers.delete(threadId);
-    }
+  const summaryDetail =
+    entry.body
+      .split('\n')
+      .map((line) => line.trim())
+      .find((line) => line !== '' && !line.startsWith('[') && !line.startsWith('provenance='))
+      ?.slice(0, 140) ?? undefined;
+  const heldItem = {
+    todoId: entry.todoId,
+    status: entry.status,
+    ...(todoTitle !== undefined ? { title: todoTitle } : {}),
+    ...(summaryDetail !== undefined ? { detail: summaryDetail } : {}),
+  };
+  const wakeMachine = () => {
     deps.machineHub?.wake(threadRow.teamId);
-    wakeCoordinator(threadId);
   };
 
-  if (siblingsActive && (wasIdle || pendingCoalesceTimers.has(threadId)) && coalesceMs > 0) {
-    if (!pendingCoalesceTimers.has(threadId)) {
-      runAfterCommit(deps, 'wakeCoordinatorCoalesce', () => {
-        if (pendingCoalesceTimers.has(threadId)) return;
-        const timer = setTimeout(() => {
-          pendingCoalesceTimers.delete(threadId);
-          deps.machineHub?.wake(threadRow.teamId);
-          wakeCoordinator(threadId);
-        }, coalesceMs);
-        timer.unref?.();
-        pendingCoalesceTimers.set(threadId, timer);
+  if (presenceStatus === 'away') {
+    runAfterCommit(deps, 'holdWorkerWakeAway', () => {
+      registerHeldWorkerWake(deps.db, {
+        threadId,
+        teamId: threadRow.teamId,
+        userId: threadRow.userId,
+        stepId,
+        reason: 'away',
+        item: heldItem,
+        delayMs: null,
+        now: eventNow,
+        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        wakeMachine,
       });
-    }
+    });
+    return { stepId, folded, deferredMs: CONCURRENT_WORKERS_HOLD_CAP_MS };
+  }
+
+  if (quietRemainingMs > 0) {
+    runAfterCommit(deps, 'holdWorkerWakeQuiet', () => {
+      registerHeldWorkerWake(deps.db, {
+        threadId,
+        teamId: threadRow.teamId,
+        userId: threadRow.userId,
+        stepId,
+        reason: 'active_chat',
+        item: heldItem,
+        delayMs: quietRemainingMs,
+        now: eventNow,
+        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        wakeMachine,
+      });
+    });
+    return { stepId, folded, deferredMs: quietRemainingMs };
+  }
+
+  if (
+    siblingsActive &&
+    (wasIdle || alreadyHeld || pendingCoalesceTimers.has(threadId)) &&
+    coalesceMs > 0
+  ) {
+    runAfterCommit(deps, 'holdWorkerWakeConcurrent', () => {
+      registerHeldWorkerWake(deps.db, {
+        threadId,
+        teamId: threadRow.teamId,
+        userId: threadRow.userId,
+        stepId,
+        reason: 'concurrent_workers',
+        item: heldItem,
+        delayMs: coalesceMs,
+        now: eventNow,
+        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        wakeMachine,
+      });
+    });
     if (hasActiveClaimedTurn) {
       // A turn is running: mark dirty now so drain re-runs immediately when it finishes.
       runAfterCommit(deps, 'wakeCoordinator', () => wakeCoordinator(threadId));
     }
     return { stepId, folded, deferredMs: coalesceMs };
   }
+
+  const flushNow = () => {
+    const armed = pendingCoalesceTimers.get(threadId);
+    if (armed !== undefined) {
+      clearTimeout(armed);
+      pendingCoalesceTimers.delete(threadId);
+    }
+    if (getThreadHoldingUpdates(deps.db, threadId, eventNow) !== null) {
+      registerHeldWorkerWake(deps.db, {
+        threadId,
+        teamId: threadRow.teamId,
+        userId: threadRow.userId,
+        stepId,
+        reason: 'concurrent_workers',
+        item: heldItem,
+        delayMs: null,
+        now: eventNow,
+        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        wakeMachine,
+      });
+      if (flushHeldUpdatesNow(deps, threadId, 'concurrent_batch')) return;
+    }
+    deps.machineHub?.wake(threadRow.teamId);
+    wakeCoordinator(threadId);
+  };
 
   runAfterCommit(deps, 'wakeCoordinator', flushNow);
   return { stepId, folded, deferredMs: 0 };
