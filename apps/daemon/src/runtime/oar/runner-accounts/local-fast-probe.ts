@@ -300,25 +300,22 @@ export function deferSlowVendorProbe(params: {
   readonly onVendorSnapshot?: (vendor: RunnerAccountVendor, data: MachineVendorAccounts) => void;
   readonly notifyChange: () => void;
 }): MachineVendorAccounts {
-  void params.detect().then((detectedBg) => {
-    if (detectedBg === null) return;
-    params.persist(detectedBg.identity);
-    params.onVendorSnapshot?.(params.vendor, {
-      activeAccountId: params.activeAccountId,
-      accounts: [],
-      canSignIn: params.canSignIn,
-      detected: detectedBg.identity !== undefined ? { identity: detectedBg.identity } : {},
-    });
-    params.notifyChange();
-  });
-  const vendorData: MachineVendorAccounts = {
+  const slotFor = (login: { identity?: string } | null): MachineVendorAccounts => ({
     activeAccountId: params.activeAccountId,
     accounts: [],
     canSignIn: params.canSignIn,
-    ...(params.known !== null
-      ? { detected: params.known.identity !== undefined ? { identity: params.known.identity } : {} }
+    ...(login !== null
+      ? { detected: login.identity !== undefined ? { identity: login.identity } : {} }
       : {}),
-  };
+  });
+  void params.detect().then((found) => {
+    if (found !== null) params.persist(found.identity);
+    if ((found === null) === (params.known === null) && found?.identity === params.known?.identity)
+      return;
+    params.onVendorSnapshot?.(params.vendor, slotFor(found));
+    params.notifyChange();
+  });
+  const vendorData = slotFor(params.known);
   params.onVendorSnapshot?.(params.vendor, vendorData);
   return vendorData;
 }
