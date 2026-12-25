@@ -3,6 +3,7 @@ import {
   ASK_USER_QUESTION_KIND,
   askUserQuestionContentSchema,
   COMPACTION_ROW_KIND,
+  codeCardOf,
   compactionRowContentSchema,
   NON_RUNNING_COMPACTION_PHASES,
   secretCardOf,
@@ -48,6 +49,13 @@ function pendingQuestionOf(content: unknown) {
   return question.success ? question.data : null;
 }
 
+export function cardAskOf(content: unknown) {
+  const card = secretCardOf(content) ?? codeCardOf(content);
+  if (card === null) return null;
+  const header = 'name' in card ? card.name : card.projectName;
+  return { header, question: card.description, waiting: card.status === 'waiting' };
+}
+
 export function compactionStateBlock(
   db: Db,
   input: { teamId: string; threadId: string },
@@ -90,11 +98,9 @@ export function compactionStateBlock(
     .orderBy(desc(chiefMessage.createdAt))
     .limit(QUESTION_SCAN_ROWS)
     .all()
-    .flatMap((row) => {
-      const secret = secretCardOf(row.content);
-      if (secret?.status === 'waiting') {
-        return [{ header: secret.name, question: secret.description }];
-      }
+    .flatMap((row): readonly { header: string; question: string }[] => {
+      const ask = cardAskOf(row.content);
+      if (ask !== null) return ask.waiting ? [ask] : [];
       const question = pendingQuestionOf(row.content);
       return question?.status === 'pending' ? question.questions : [];
     })

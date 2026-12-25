@@ -165,6 +165,7 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       'memory_write',
       'read_attachment',
       'read_thread',
+      'request_project_code',
       'request_secret',
       'search_history',
       'ship_task',

@@ -61,6 +61,8 @@ export function describeTool(name: string): [string, WorkStepIcon] {
       return ["Ask a Question", "message"];
     case "request_secret":
       return ["Request a Key", "message"];
+    case "request_project_code":
+      return ["Request Code", "message"];
     case "request_approval":
       return ["Request Approval", "message"];
     case "inspect_task":

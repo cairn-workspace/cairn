@@ -124,6 +124,7 @@ const zh: typeof en = {
     "Attach File": "上传附件",
     "Ask a Question": "向你提问",
     "Request a Key": "向你要密钥",
+    "Request Code": "请你关联代码",
     "Request Approval": "请求批准",
     "Inspect Task": "查看任务",
     "List Tasks": "列出任务",

@@ -3,6 +3,7 @@ export * from './account-sync-wire.js';
 export * from './chief-tools.js';
 export * from './claim-payload.js';
 export * from './client-state.js';
+export * from './code-request.js';
 export * from './computer.js';
 export * from './computer-presence.js';
 export * from './computer-screen.js';

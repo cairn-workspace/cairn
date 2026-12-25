@@ -290,6 +290,9 @@ describe('s96: one access level for every signed-in member and paired device of 
       );
       expect(secretReq.status, `${label} secret-requests`).not.toBe(403);
 
+      const codeReq = await call(s, 'POST', `/api/teams/${s.team.id}/code-requests`, headers, {});
+      expect(codeReq.status, `${label} code-requests`).not.toBe(403);
+
       const composioKey = await call(
         s,
         'DELETE',
