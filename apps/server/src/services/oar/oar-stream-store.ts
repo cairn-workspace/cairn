@@ -105,13 +105,13 @@ export class OarStreamStore implements RecordStream {
   ) {
     mkdirSync(deps.streamsDir, { recursive: true, mode: 0o700 });
     chmodSync(deps.streamsDir, 0o700);
-    this.cache = new OarStreamCache(deps.streamsDir, {
-      maxCachedSessions: deps.maxCachedSessions,
-      maxCachedRecords: deps.maxCachedRecords,
-    });
+    this.cache = new OarStreamCache(deps.streamsDir, deps);
   }
   cacheStats() {
     return this.cache.cacheStats();
+  }
+  streamsDir(): string {
+    return this.deps.streamsDir;
   }
   subscribe(sessionId: string, listener: OarSessionListener): () => void {
     let listeners = this.listeners.get(sessionId);
