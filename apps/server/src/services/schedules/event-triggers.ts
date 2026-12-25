@@ -18,6 +18,7 @@ import {
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { githubLoginOf } from '../integrations/github-connection.js';
 import { projectOfTodo } from '../projects/git.js';
 import type { TeamStreamHub } from '../system/events.js';
 import {
@@ -34,6 +35,7 @@ import {
   normalizeExternalEvent,
   resolveDeliveryId,
 } from './event-trigger-normalize.js';
+import { appendPrSubscriptionBatch, evaluatePrSubscriptionEvent } from './pr-subscription.js';
 import { clearScheduleDueEvent, notifyScheduleClock } from './schedules.js';
 
 export interface EventTriggerDeps {
@@ -349,7 +351,110 @@ export function ingestExternalEventTrigger(
   let sawDuplicate = false;
   let sawFilterRejected = false;
 
+  const teamGithubLogin = input.source === 'github' ? githubLoginOf(deps.db, teamId) : null;
+  const fallbackAllowedLogins = teamGithubLogin !== null ? [teamGithubLogin] : [];
+
   for (const row of activeCandidates) {
+    const prSub = row.triggerSpec?.prSubscription;
+    if (prSub !== undefined) {
+      if (prSub.wakeCount >= prSub.maxWakes) {
+        deps.db
+          .update(schedule)
+          .set({ enabled: false, nextRunAt: null })
+          .where(eq(schedule.id, row.id))
+          .run();
+        sawFilterRejected = true;
+        continue;
+      }
+      const evalResult = evaluatePrSubscriptionEvent(
+        prSub,
+        normalized.topic,
+        rawPayload,
+        normalized,
+        { at, fallbackAllowedLogins },
+      );
+      if (evalResult.outcome === 'ignore') {
+        sawFilterRejected = true;
+        continue;
+      }
+      if (evalResult.outcome === 'update_head') {
+        deps.db
+          .update(schedule)
+          .set({
+            triggerSpec: {
+              ...row.triggerSpec,
+              prSubscription: { ...prSub, headSha: evalResult.headSha },
+            },
+          })
+          .where(eq(schedule.id, row.id))
+          .run();
+        sawFilterRejected = true;
+        continue;
+      }
+      if (evalResult.outcome === 'close') {
+        deps.db
+          .update(schedule)
+          .set({ enabled: false, nextRunAt: null, lastWebhookPayload: null })
+          .where(eq(schedule.id, row.id))
+          .run();
+        sawFilterRejected = true;
+        continue;
+      }
+      const triggerKey = automationTriggerKey({
+        triggerKind: 'event',
+        deliveryId,
+        payload: filterPayload,
+      });
+      const decision = evaluateAutomationIngress(deps.db, row, {
+        triggerKind: 'event',
+        triggerKey,
+        payload: filterPayload,
+        now: at,
+      });
+      if (decision === 'duplicate') {
+        sawDuplicate = true;
+        continue;
+      }
+      const batchUpdate = appendPrSubscriptionBatch(
+        row.lastWebhookPayload,
+        evalResult.item,
+        evalResult.terminal,
+      );
+      if (batchUpdate.duplicate) {
+        sawDuplicate = true;
+        continue;
+      }
+      const scheduledAt = evalResult.terminal ? at : at + evalResult.debounceMs;
+      deps.db.transaction((tx) => {
+        tx.update(schedule)
+          .set({
+            nextRunAt: scheduledAt,
+            retryNotBefore: null,
+            lastTriggerKey: triggerKey,
+            lastWebhookPayload: batchUpdate.serialized,
+          })
+          .where(eq(schedule.id, row.id))
+          .run();
+        clearScheduleDueEvent(tx, row.id);
+      });
+      notifyScheduleClock(deps.db);
+      routedScheduleIds.push(row.id);
+      recordDeliveryLog(deps.db, {
+        teamId,
+        projectId: resolvedProject.id,
+        scheduleId: row.id,
+        source: input.source,
+        topic: normalized.topic,
+        deliveryId,
+        status: 'routed',
+        reason: null,
+        actor: normalized.actor,
+        repository: normalized.repository,
+        summary: normalized.summary,
+        createdAt: at,
+      });
+      continue;
+    }
     if (row.triggerSpec?.topic !== undefined && row.triggerSpec.topic !== normalized.topic) {
       sawFilterRejected = true;
       continue;

@@ -13,7 +13,10 @@ export type EventTriggerSource = z.infer<typeof eventTriggerSourceSchema>;
 
 export const EXTERNAL_EVENT_TOPICS = [
   'github.issue',
+  'github.issue_comment',
   'github.pull_request',
+  'github.pull_request_review',
+  'github.pull_request_review_comment',
   'github.check_run',
   'github.workflow_run',
   'slack.mention',
@@ -24,6 +27,38 @@ export const EXTERNAL_EVENT_TOPICS = [
 
 export const externalEventTopicSchema = z.enum(EXTERNAL_EVENT_TOPICS);
 export type ExternalEventTopic = z.infer<typeof externalEventTopicSchema>;
+
+export const PR_SUBSCRIPTION_EVENTS = ['merged', 'comment', 'review', 'check_failed'] as const;
+export const prSubscriptionEventSchema = z.enum(PR_SUBSCRIPTION_EVENTS);
+export type PrSubscriptionEvent = z.infer<typeof prSubscriptionEventSchema>;
+
+export const PR_SUBSCRIPTION_DEFAULT_MAX_WAKES = 5;
+export const PR_SUBSCRIPTION_MAX_WAKES = 50;
+export const PR_SUBSCRIPTION_DEFAULT_DEBOUNCE_MS = 15_000;
+export const PR_SUBSCRIPTION_MAX_DEBOUNCE_MS = 300_000;
+
+export const prSubscriptionSpecSchema = z.strictObject({
+  prNumber: z.number().int().positive(),
+  repo: z.string().trim().min(1).max(256).optional(),
+  events: z.array(prSubscriptionEventSchema).min(1).max(4),
+  headSha: z.string().trim().min(7).max(64).optional(),
+  allowedAuthors: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  selfAuthors: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  maxWakes: z
+    .number()
+    .int()
+    .min(1)
+    .max(PR_SUBSCRIPTION_MAX_WAKES)
+    .default(PR_SUBSCRIPTION_DEFAULT_MAX_WAKES),
+  wakeCount: z.number().int().min(0).default(0),
+  debounceMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(PR_SUBSCRIPTION_MAX_DEBOUNCE_MS)
+    .default(PR_SUBSCRIPTION_DEFAULT_DEBOUNCE_MS),
+});
+export type PrSubscriptionSpec = z.infer<typeof prSubscriptionSpecSchema>;
 
 export const eventTriggerFilterRulesSchema = z.strictObject({
   label: z.string().trim().min(1).max(200).optional(),

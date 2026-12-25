@@ -1,4 +1,10 @@
-import { automationFilterSchema, MACHINE_API_ROUTES } from '@cairn/shared';
+import {
+  automationFilterSchema,
+  MACHINE_API_ROUTES,
+  PR_SUBSCRIPTION_MAX_DEBOUNCE_MS,
+  PR_SUBSCRIPTION_MAX_WAKES,
+  prSubscriptionEventSchema,
+} from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -33,6 +39,12 @@ const oarHostToolSubscribePrBodySchema = z.object({
   prNumber: z.number().int().positive(),
   repo: z.string().trim().min(1).max(256).optional(),
   note: z.string().trim().min(1).max(16_000).optional(),
+  events: z.array(prSubscriptionEventSchema).min(1).max(4).optional(),
+  headSha: z.string().trim().min(7).max(64).optional(),
+  allowedAuthors: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  selfAuthors: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  maxWakes: z.number().int().min(1).max(PR_SUBSCRIPTION_MAX_WAKES).optional(),
+  debounceMs: z.number().int().min(0).max(PR_SUBSCRIPTION_MAX_DEBOUNCE_MS).optional(),
 });
 
 const oarHostToolWatchUrlBodySchema = z.object({
@@ -108,6 +120,12 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
         prNumber: body.prNumber,
         ...(body.repo !== undefined ? { repo: body.repo } : {}),
         ...(body.note !== undefined ? { note: body.note } : {}),
+        ...(body.events !== undefined ? { events: body.events } : {}),
+        ...(body.headSha !== undefined ? { headSha: body.headSha } : {}),
+        ...(body.allowedAuthors !== undefined ? { allowedAuthors: body.allowedAuthors } : {}),
+        ...(body.selfAuthors !== undefined ? { selfAuthors: body.selfAuthors } : {}),
+        ...(body.maxWakes !== undefined ? { maxWakes: body.maxWakes } : {}),
+        ...(body.debounceMs !== undefined ? { debounceMs: body.debounceMs } : {}),
       },
     );
     return c.json(record);

@@ -1,8 +1,13 @@
-import type {
-  AutomationFilter,
-  ScheduleRecord,
-  ScheduleTriggerSpec,
-  UserRecord,
+import {
+  type AutomationFilter,
+  PR_SUBSCRIPTION_DEFAULT_DEBOUNCE_MS,
+  PR_SUBSCRIPTION_DEFAULT_MAX_WAKES,
+  PR_SUBSCRIPTION_MAX_DEBOUNCE_MS,
+  PR_SUBSCRIPTION_MAX_WAKES,
+  type PrSubscriptionEvent,
+  type ScheduleRecord,
+  type ScheduleTriggerSpec,
+  type UserRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { schedule } from '../../db/schema.js';
@@ -30,10 +35,15 @@ export function isSendLaterSchedule(createdBy: string): boolean {
 }
 
 export function shouldDisableScheduleAfterFire(
-  row: { readonly kind: string; readonly createdBy: string },
+  row: {
+    readonly kind: string;
+    readonly createdBy: string;
+    readonly triggerSpec?: ScheduleTriggerSpec | null | undefined;
+  },
   options: { readonly recurring?: boolean; readonly triggerKind?: string } = {},
 ): boolean {
   if (options.recurring === true) return false;
+  if (row.kind === 'event' && row.triggerSpec?.prSubscription !== undefined) return false;
   if (row.kind === 'event' || row.kind === 'webhook') return true;
   if (options.triggerKind === 'timeout') return true;
   return row.kind === 'once' && isSendLaterSchedule(row.createdBy);
@@ -166,16 +176,101 @@ export interface SubscribePrInput {
   readonly prNumber: number;
   readonly repo?: string | undefined;
   readonly note?: string | undefined;
+  readonly events?: readonly PrSubscriptionEvent[] | undefined;
+  readonly headSha?: string | undefined;
+  readonly allowedAuthors?: readonly string[] | undefined;
+  readonly selfAuthors?: readonly string[] | undefined;
+  readonly maxWakes?: number | undefined;
+  readonly debounceMs?: number | undefined;
   readonly todoId?: string | undefined;
   readonly chiefThreadId?: string | undefined;
   readonly projectId?: string | null | undefined;
   readonly tz?: string | undefined;
 }
 
+function normalizePrEvents(
+  events?: readonly PrSubscriptionEvent[] | undefined,
+): PrSubscriptionEvent[] {
+  if (events === undefined || events.length === 0) return ['merged'];
+  const unique: PrSubscriptionEvent[] = [];
+  for (const ev of events) {
+    if (!unique.includes(ev)) unique.push(ev);
+  }
+  return unique;
+}
+
+export function buildPrSubscriptionTriggerSpec(input: {
+  readonly prNumber: number;
+  readonly repo?: string | undefined;
+  readonly events?: readonly PrSubscriptionEvent[] | undefined;
+  readonly headSha?: string | undefined;
+  readonly allowedAuthors?: readonly string[] | undefined;
+  readonly selfAuthors?: readonly string[] | undefined;
+  readonly maxWakes?: number | undefined;
+  readonly debounceMs?: number | undefined;
+}): ScheduleTriggerSpec {
+  if (!Number.isInteger(input.prNumber) || input.prNumber <= 0) {
+    throw new HttpError(400, 'prNumber must be a positive integer');
+  }
+  const events = normalizePrEvents(input.events);
+  const isMergeOnly =
+    events.length === 1 &&
+    events[0] === 'merged' &&
+    input.headSha === undefined &&
+    input.allowedAuthors === undefined &&
+    input.selfAuthors === undefined &&
+    input.maxWakes === undefined &&
+    input.debounceMs === undefined;
+  if (isMergeOnly) {
+    return buildPrMergedTriggerSpec({ prNumber: input.prNumber, repo: input.repo });
+  }
+  const maxWakes = input.maxWakes ?? PR_SUBSCRIPTION_DEFAULT_MAX_WAKES;
+  if (!Number.isInteger(maxWakes) || maxWakes < 1 || maxWakes > PR_SUBSCRIPTION_MAX_WAKES) {
+    throw new HttpError(
+      400,
+      `maxWakes must be an integer between 1 and ${PR_SUBSCRIPTION_MAX_WAKES}`,
+    );
+  }
+  const debounceMs = input.debounceMs ?? PR_SUBSCRIPTION_DEFAULT_DEBOUNCE_MS;
+  if (
+    !Number.isInteger(debounceMs) ||
+    debounceMs < 0 ||
+    debounceMs > PR_SUBSCRIPTION_MAX_DEBOUNCE_MS
+  ) {
+    throw new HttpError(
+      400,
+      `debounceMs must be an integer between 0 and ${PR_SUBSCRIPTION_MAX_DEBOUNCE_MS}`,
+    );
+  }
+  const repo = input.repo?.trim();
+  const headSha = input.headSha?.trim();
+  const allowedAuthors = input.allowedAuthors?.map((a) => a.trim()).filter((a) => a !== '');
+  const selfAuthors = input.selfAuthors?.map((a) => a.trim()).filter((a) => a !== '');
+  return {
+    source: 'github',
+    prSubscription: {
+      prNumber: input.prNumber,
+      ...(repo ? { repo } : {}),
+      events,
+      ...(headSha ? { headSha } : {}),
+      ...(allowedAuthors && allowedAuthors.length > 0 ? { allowedAuthors } : {}),
+      ...(selfAuthors && selfAuthors.length > 0 ? { selfAuthors } : {}),
+      maxWakes,
+      wakeCount: 0,
+      debounceMs,
+    },
+  };
+}
+
 export function subscribeToPrMerge(deps: ScheduleDeps, input: SubscribePrInput): ScheduleRecord {
   const repo = input.repo?.trim();
+  const events = normalizePrEvents(input.events);
   const label = repo ? `${repo}#${input.prNumber}` : `PR #${input.prNumber}`;
-  const prompt = input.note?.trim() || `PR ${label} was merged. Resume follow-up.`;
+  const defaultNote =
+    events.length === 1 && events[0] === 'merged'
+      ? `PR ${label} was merged. Resume follow-up.`
+      : `Update received on ${label} (${events.join(', ')}). Inspect and respond in this thread.`;
+  const prompt = input.note?.trim() || defaultNote;
   const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
   return createSchedule(deps, {
     teamId: input.teamId,
@@ -183,7 +278,16 @@ export function subscribeToPrMerge(deps: ScheduleDeps, input: SubscribePrInput):
     kind: 'event',
     tz,
     prompt,
-    triggerSpec: buildPrMergedTriggerSpec({ prNumber: input.prNumber, repo }),
+    triggerSpec: buildPrSubscriptionTriggerSpec({
+      prNumber: input.prNumber,
+      repo,
+      events: input.events,
+      headSha: input.headSha,
+      allowedAuthors: input.allowedAuthors,
+      selfAuthors: input.selfAuthors,
+      maxWakes: input.maxWakes,
+      debounceMs: input.debounceMs,
+    }),
     ...(input.todoId !== undefined ? { todoId: input.todoId } : {}),
     ...(input.chiefThreadId !== undefined ? { chiefThreadId: input.chiefThreadId } : {}),
     ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),

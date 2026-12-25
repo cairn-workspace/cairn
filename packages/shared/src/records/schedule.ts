@@ -4,6 +4,7 @@ import {
   EXTERNAL_EVENT_TOPICS,
   eventTriggerFilterRulesSchema,
   eventTriggerSourceSchema,
+  prSubscriptionSpecSchema,
 } from '../event-triggers.js';
 import { dateRangeEpochMs, epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 
@@ -29,6 +30,7 @@ export const scheduleTriggerSpecSchema = z
     filter: automationFilterSchema.optional(),
     wait: automationWaitSpecSchema.optional(),
     codeKey: z.string().trim().min(1).max(200).optional(),
+    prSubscription: prSubscriptionSpecSchema.optional(),
   })
   .refine(
     (spec) =>
@@ -36,9 +38,10 @@ export const scheduleTriggerSpecSchema = z
       spec.source !== undefined ||
       spec.rules !== undefined ||
       spec.filter !== undefined ||
-      spec.wait !== undefined,
+      spec.wait !== undefined ||
+      spec.prSubscription !== undefined,
     {
-      message: 'triggerSpec requires topic, source, rules, filter or wait',
+      message: 'triggerSpec requires topic, source, rules, filter, wait or prSubscription',
     },
   );
 export type ScheduleTriggerSpec = z.infer<typeof scheduleTriggerSpecSchema>;
