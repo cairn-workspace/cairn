@@ -1,7 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  isFreshCachedSignedOut,
+  loadHostDiscoveryCache,
+} from '../src/runtime/oar/runner-accounts/host-discovery-cache.js';
 import {
   buildAccountsSnapshot,
   detectVendorHostLogin,
@@ -9,6 +13,11 @@ import {
   probeVendorHostLogin,
   resolveVendorHostLogin,
 } from '../src/runtime/oar/runner-accounts/host-login.js';
+import {
+  probeCodebuddyAccountWithTimeout,
+  recordSignedOutInCache,
+} from '../src/runtime/oar/runner-accounts/local-fast-probe.js';
+import { probeDevinLocalAuth } from '../src/runtime/oar/runner-accounts/probe.js';
 import { defaultVendorState } from '../src/runtime/oar/runner-accounts/storage.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
@@ -219,7 +228,10 @@ describe('three-layer fast host discovery', () => {
   test('codebuddy uses single initialize probe when probeCodebuddyAccount is provided', async () => {
     const authStatus = vi.fn(async () => ({ kind: 'logged_in' }));
     const accountUsage = vi.fn(async () => ({}));
-    const probeCodebuddyAccount = vi.fn(async () => ({ nickname: 'xmon' }));
+    const probeCodebuddyAccount = vi.fn(async () => ({
+      kind: 'logged_in' as const,
+      account: { nickname: 'xmon' },
+    }));
     const { ctx } = createContext({ probeCodebuddyAccount });
     ctx.runtimes.codebuddy = {
       installation: async () => ({
@@ -310,6 +322,348 @@ describe('three-layer fast host discovery', () => {
       } finally {
         nowSpy.mockRestore();
       }
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = prevXdg;
+    }
+  });
+});
+
+function writeFakeCodebuddyCli(dir: string, body: string): string {
+  const cliPath = join(dir, 'codebuddy');
+  writeFileSync(cliPath, `#!/usr/bin/env node\n${body}\n`);
+  chmodSync(cliPath, 0o755);
+  return cliPath;
+}
+
+describe('3-state host probe semantics across all runner account vendors', () => {
+  test.skipIf(process.platform === 'win32')(
+    'codebuddy transient timeout, crash, and missing account never flip to signedOut or poison cache',
+    async () => {
+      const fakeHome = makeTempDir('cairn-cb-home-');
+      const storageDir = join(fakeHome, '.codebuddy', 'local_storage');
+      mkdirSync(storageDir, { recursive: true });
+      writeFileSync(join(storageDir, 'entry_1.info'), JSON.stringify({ userId: 'u-123' }));
+      const cachePath = join(makeTempDir('cairn-cb-cache-'), 'host-discovery-cache.json');
+      const prevHome = process.env.HOME;
+      process.env.HOME = fakeHome;
+      try {
+        const cliDir = makeTempDir('cairn-cb-cli-');
+        const cases = [
+          {
+            name: 'crash',
+            script: 'process.exit(1);',
+          },
+          {
+            name: 'timeout',
+            script: 'setTimeout(() => {}, 10_000);',
+          },
+          {
+            name: 'missing-account',
+            script: `
+let buf = '';
+process.stdin.on('data', (c) => {
+  buf += c;
+  const i = buf.indexOf('\\n');
+  if (i >= 0) {
+    const req = JSON.parse(buf.slice(0, i));
+    process.stdout.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, subtype: 'success', response: {} } }) + '\\n');
+  }
+});`,
+          },
+        ];
+
+        for (const item of cases) {
+          const itemDir = join(cliDir, item.name);
+          mkdirSync(itemDir, { recursive: true });
+          const cli = writeFakeCodebuddyCli(itemDir, item.script);
+          const { ctx } = createContext({
+            probeTimeoutMs: 250,
+            hostDiscoveryCachePath: cachePath,
+            probeCodebuddyAccount: probeCodebuddyAccountWithTimeout,
+          });
+          ctx.hostLogins.set('codebuddy', { identity: 'xmon' });
+          ctx.hostLoginSeenOut.add('codebuddy');
+          ctx.detectHostLogin = (v, i) => detectVendorHostLogin(ctx, v, i);
+          ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
+          ctx.runtimes.codebuddy = {
+            installation: async () => ({ kind: 'available', via: 'executable', command: cli }),
+            authStatus: async () => ({ kind: 'unknown' }),
+          } as unknown as RunnerAccountRuntime;
+
+          const probe = await probeVendorHostLogin(ctx, 'codebuddy', {
+            kind: 'available',
+            via: 'executable',
+            command: cli,
+          });
+          expect(probe.loggedIn, item.name).toBe(false);
+          expect(probe.signedOut, item.name).toBe(false);
+
+          const snap = await buildAccountsSnapshot(ctx);
+          expect(ctx.hostLogins.get('codebuddy'), item.name).toEqual({ identity: 'xmon' });
+          expect(snap.codebuddy?.detected, item.name).toEqual({ identity: 'xmon' });
+          if (existsSync(cachePath)) {
+            const disk = loadHostDiscoveryCache(cachePath);
+            expect(disk.codebuddy?.loggedIn, item.name).not.toBe(false);
+          }
+        }
+      } finally {
+        if (prevHome === undefined) delete process.env.HOME;
+        else process.env.HOME = prevHome;
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'codebuddy explicit account:null marks signedOut, evicts hostLogins, and caches negative result',
+    async () => {
+      const fakeHome = makeTempDir('cairn-cb-out-home-');
+      const storageDir = join(fakeHome, '.codebuddy', 'local_storage');
+      mkdirSync(storageDir, { recursive: true });
+      writeFileSync(join(storageDir, 'entry_1.info'), JSON.stringify({ other: 'value' }));
+      const cachePath = join(makeTempDir('cairn-cb-out-cache-'), 'host-discovery-cache.json');
+      const prevHome = process.env.HOME;
+      process.env.HOME = fakeHome;
+      try {
+        const cli = writeFakeCodebuddyCli(
+          makeTempDir('cairn-cb-out-cli-'),
+          `
+let buf = '';
+process.stdin.on('data', (c) => {
+  buf += c;
+  const i = buf.indexOf('\\n');
+  if (i >= 0) {
+    const req = JSON.parse(buf.slice(0, i));
+    process.stdout.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, subtype: 'success', response: { account: null } } }) + '\\n');
+  }
+});`,
+        );
+        const { ctx } = createContext({
+          probeTimeoutMs: 1_000,
+          hostDiscoveryCachePath: cachePath,
+          probeCodebuddyAccount: probeCodebuddyAccountWithTimeout,
+        });
+        ctx.hostLogins.set('codebuddy', { identity: 'xmon' });
+        ctx.detectHostLogin = (v, i) => detectVendorHostLogin(ctx, v, i);
+        ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
+        ctx.runtimes.codebuddy = {
+          installation: async () => ({ kind: 'available', via: 'executable', command: cli }),
+          authStatus: async () => ({ kind: 'logged_out' }),
+        } as unknown as RunnerAccountRuntime;
+
+        const probe = await probeVendorHostLogin(ctx, 'codebuddy', {
+          kind: 'available',
+          via: 'executable',
+          command: cli,
+        });
+        expect(probe.loggedIn).toBe(false);
+        expect(probe.signedOut).toBe(true);
+
+        const snap = await buildAccountsSnapshot(ctx);
+        expect(ctx.hostLogins.has('codebuddy')).toBe(false);
+        expect(snap.codebuddy?.detected).toBeUndefined();
+        const disk = loadHostDiscoveryCache(cachePath);
+        expect(disk.codebuddy?.loggedIn).toBe(false);
+      } finally {
+        if (prevHome === undefined) delete process.env.HOME;
+        else process.env.HOME = prevHome;
+      }
+    },
+  );
+
+  test('every vendor preserves confirmed hostLogins and skips negative cache on timeout or thrown error', async () => {
+    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+      const fakeHome = makeTempDir(`cairn-3state-${vendor}-`);
+      const prevHome = process.env.HOME;
+      const prevXdg = process.env.XDG_DATA_HOME;
+      process.env.HOME = fakeHome;
+      process.env.XDG_DATA_HOME = join(fakeHome, '.local', 'share');
+      try {
+        mkdirSync(join(fakeHome, '.codex'), { recursive: true });
+        writeFileSync(join(fakeHome, '.codex', 'auth.json'), '{}');
+        mkdirSync(join(fakeHome, '.claude'), { recursive: true });
+        writeFileSync(join(fakeHome, '.claude', '.credentials.json'), '{}');
+        mkdirSync(join(fakeHome, '.codebuddy', 'local_storage'), { recursive: true });
+        writeFileSync(join(fakeHome, '.codebuddy', 'local_storage', 'entry_1.info'), '{}');
+        mkdirSync(join(fakeHome, '.local', 'share', 'devin'), { recursive: true });
+        writeFileSync(join(fakeHome, '.local', 'share', 'devin', 'credentials.toml'), '');
+        mkdirSync(join(fakeHome, '.local', 'share', 'opencode'), { recursive: true });
+        writeFileSync(join(fakeHome, '.local', 'share', 'opencode', 'auth.json'), '{}');
+
+        for (const mode of ['timeout', 'throw'] as const) {
+          const cachePath = join(makeTempDir('cairn-3state-cache-'), 'host-discovery-cache.json');
+          const fakeCodebuddyCli =
+            vendor === 'codebuddy' && process.platform !== 'win32'
+              ? writeFakeCodebuddyCli(
+                  makeTempDir('cairn-3state-cb-'),
+                  mode === 'timeout' ? 'setTimeout(() => {}, 10_000);' : 'process.exit(1);',
+                )
+              : '/usr/bin/fake';
+          const { ctx } = createContext({
+            probeTimeoutMs: 120,
+            hostDiscoveryCachePath: cachePath,
+            deferSlowDoubao: false,
+            ...(vendor === 'codebuddy' && process.platform !== 'win32'
+              ? { probeCodebuddyAccount: probeCodebuddyAccountWithTimeout }
+              : {}),
+            ...(vendor === 'opencode'
+              ? {
+                  probeOpencodeAuth: vi.fn(async () => {
+                    if (mode === 'timeout') {
+                      return new Promise<never>(() => {});
+                    }
+                    throw new Error('opencode crashed');
+                  }),
+                }
+              : {}),
+          });
+          ctx.hostLogins.set(vendor, { identity: `${vendor}-user` });
+          ctx.hostLoginSeenOut.add(vendor);
+          ctx.detectHostLogin = (v, i) => detectVendorHostLogin(ctx, v, i);
+          ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
+          ctx.runtimes[vendor] = {
+            installation: async () => ({
+              kind: 'available',
+              via: 'executable',
+              command: fakeCodebuddyCli,
+            }),
+            authStatus: async () => {
+              if (mode === 'timeout') {
+                return new Promise<never>(() => {});
+              }
+              throw new Error(`${vendor} transient failure`);
+            },
+          } as unknown as RunnerAccountRuntime;
+
+          const probe = await probeVendorHostLogin(ctx, vendor, {
+            kind: 'available',
+            via: 'executable',
+            command: fakeCodebuddyCli,
+          });
+          expect(probe.loggedIn, `${vendor}:${mode}`).toBe(false);
+          expect(probe.signedOut, `${vendor}:${mode}`).toBe(false);
+
+          const snap = await buildAccountsSnapshot(ctx);
+          expect(ctx.hostLogins.get(vendor), `${vendor}:${mode}`).toEqual({
+            identity: `${vendor}-user`,
+          });
+          expect(snap[vendor]?.detected, `${vendor}:${mode}`).toEqual({
+            identity: `${vendor}-user`,
+          });
+          if (existsSync(cachePath)) {
+            const disk = loadHostDiscoveryCache(cachePath);
+            expect(disk[vendor]?.loggedIn, `${vendor}:${mode}`).not.toBe(false);
+          }
+
+          const coldCachePath = join(
+            makeTempDir('cairn-3state-cold-cache-'),
+            'host-discovery-cache.json',
+          );
+          const freshCtx = createContext({
+            probeTimeoutMs: 120,
+            hostDiscoveryCachePath: coldCachePath,
+            deferSlowDoubao: false,
+            ...(vendor === 'codebuddy' && process.platform !== 'win32'
+              ? { probeCodebuddyAccount: probeCodebuddyAccountWithTimeout }
+              : {}),
+            ...(vendor === 'opencode'
+              ? {
+                  probeOpencodeAuth: vi.fn(async () => {
+                    if (mode === 'timeout') {
+                      return new Promise<never>(() => {});
+                    }
+                    throw new Error('opencode crashed');
+                  }),
+                }
+              : {}),
+          }).ctx;
+          freshCtx.hostLoginSeenOut.add(vendor);
+          freshCtx.detectHostLogin = (v, i) => detectVendorHostLogin(freshCtx, v, i);
+          freshCtx.hostLoginOf = (v, host) => resolveVendorHostLogin(freshCtx, v, host);
+          freshCtx.runtimes[vendor] = ctx.runtimes[vendor];
+          await buildAccountsSnapshot(freshCtx);
+          expect(freshCtx.hostLoginSeenOut.has(vendor), `${vendor}:${mode}:seenOut`).toBe(false);
+          if (vendor !== 'claude') {
+            expect(freshCtx.hostLogins.has(vendor), `${vendor}:${mode}:cold`).toBe(false);
+          }
+          if (existsSync(coldCachePath)) {
+            const disk = loadHostDiscoveryCache(coldCachePath);
+            expect(disk[vendor]?.loggedIn, `${vendor}:${mode}:cold`).not.toBe(false);
+          }
+        }
+      } finally {
+        if (prevHome === undefined) delete process.env.HOME;
+        else process.env.HOME = prevHome;
+        if (prevXdg === undefined) delete process.env.XDG_DATA_HOME;
+        else process.env.XDG_DATA_HOME = prevXdg;
+      }
+    }
+  });
+
+  test('every vendor evicts hostLogins on explicit logged_out and CLI-only vendors never store negative cache', async () => {
+    const fakeHome = makeTempDir('cairn-explicit-out-');
+    const prevHome = process.env.HOME;
+    const prevXdg = process.env.XDG_DATA_HOME;
+    process.env.HOME = fakeHome;
+    process.env.XDG_DATA_HOME = join(fakeHome, '.local', 'share');
+    try {
+      for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+        const cachePath = join(makeTempDir('cairn-out-cache-'), 'host-discovery-cache.json');
+        const { ctx } = createContext({
+          probeTimeoutMs: 500,
+          hostDiscoveryCachePath: cachePath,
+          deferSlowDoubao: false,
+        });
+        ctx.hostLogins.set(vendor, { identity: `${vendor}-user` });
+        ctx.detectHostLogin = (v, i) => detectVendorHostLogin(ctx, v, i);
+        ctx.hostLoginOf = (v, host) => resolveVendorHostLogin(ctx, v, host);
+        ctx.runtimes[vendor] = {
+          installation: async () => ({
+            kind: 'available',
+            via: 'executable',
+            command: '/usr/bin/fake',
+          }),
+          authStatus: async () => ({ kind: 'logged_out' }),
+        } as unknown as RunnerAccountRuntime;
+
+        const snap = await buildAccountsSnapshot(ctx);
+        expect(ctx.hostLogins.has(vendor), vendor).toBe(false);
+        expect(snap[vendor]?.detected, vendor).toBeUndefined();
+        if (existsSync(cachePath)) {
+          const disk = loadHostDiscoveryCache(cachePath);
+          expect(disk[vendor]?.loggedIn, vendor).not.toBe(false);
+        }
+      }
+
+      const cliOnlyCache: Partial<
+        Record<RunnerAccountVendor, { loggedIn: boolean; fingerprint: string; cachedAt: number }>
+      > = {
+        doubao: { loggedIn: true, fingerprint: 'cli', cachedAt: Date.now() },
+      };
+      expect(
+        isFreshCachedSignedOut(
+          { doubao: { loggedIn: false, fingerprint: 'cli', cachedAt: Date.now() } },
+          'doubao',
+          undefined,
+        ),
+      ).toBe(false);
+      const changed = recordSignedOutInCache({
+        diskCache: cliOnlyCache,
+        vendor: 'doubao',
+        platform: 'darwin',
+      });
+      expect(changed).toBe(true);
+      expect(cliOnlyCache.doubao).toBeUndefined();
+
+      const devinUnreadableDir = join(fakeHome, '.local', 'share', 'devin', 'credentials.toml');
+      mkdirSync(devinUnreadableDir, { recursive: true });
+      const devinRes = probeDevinLocalAuth({
+        HOME: fakeHome,
+        XDG_DATA_HOME: join(fakeHome, '.local', 'share'),
+      });
+      expect(devinRes.kind).toBe('unknown');
     } finally {
       if (prevHome === undefined) delete process.env.HOME;
       else process.env.HOME = prevHome;

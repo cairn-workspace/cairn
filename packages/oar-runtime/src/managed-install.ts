@@ -502,7 +502,7 @@ export async function probeManagedRuntime(
         }
       }
     } else {
-      authState = 'logged_out';
+      authState = ocAuth.kind === 'logged_out' ? 'logged_out' : 'unknown';
     }
   }
 

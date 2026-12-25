@@ -318,4 +318,15 @@ describe('s295 OpenCode real account identity and authState', () => {
       );
     },
   );
+
+  it('returns unknown instead of logged_out when opencode facade throws without local credentials', async () => {
+    const xdg = makeTempDir('s295-oc-err-');
+    const result = await probeOpencodeProviderAuth(stubInstall, {
+      env: { XDG_DATA_HOME: xdg },
+      createFacade: async () => {
+        throw new Error('spawn timeout');
+      },
+    });
+    expect(result.kind).toBe('unknown');
+  });
 });
