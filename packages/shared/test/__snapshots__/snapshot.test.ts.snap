@@ -8274,6 +8274,94 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
       "minimum": -9007199254740991,
       "type": "integer",
     },
+    "holdingUpdates": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "doneCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "failedCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "flushAt": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "heldCount": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+            },
+            "heldSince": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "needsYouCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "presence": {
+              "enum": [
+                "active",
+                "away",
+              ],
+              "type": "string",
+            },
+            "reason": {
+              "enum": [
+                "active_chat",
+                "concurrent_workers",
+                "away",
+              ],
+              "type": "string",
+            },
+            "stillWorkingCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "todoIds": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+          },
+          "required": [
+            "heldCount",
+            "todoIds",
+            "doneCount",
+            "failedCount",
+            "stillWorkingCount",
+            "needsYouCount",
+            "reason",
+            "heldSince",
+            "flushAt",
+            "presence",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
     "messages": {
       "items": {
         "additionalProperties": {},
@@ -16956,6 +17044,94 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
       "maximum": 9007199254740991,
       "minimum": -9007199254740991,
       "type": "integer",
+    },
+    "holdingUpdates": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "doneCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "failedCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "flushAt": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "heldCount": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer",
+            },
+            "heldSince": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "needsYouCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "presence": {
+              "enum": [
+                "active",
+                "away",
+              ],
+              "type": "string",
+            },
+            "reason": {
+              "enum": [
+                "active_chat",
+                "concurrent_workers",
+                "away",
+              ],
+              "type": "string",
+            },
+            "stillWorkingCount": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer",
+            },
+            "todoIds": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+          },
+          "required": [
+            "heldCount",
+            "todoIds",
+            "doneCount",
+            "failedCount",
+            "stillWorkingCount",
+            "needsYouCount",
+            "reason",
+            "heldSince",
+            "flushAt",
+            "presence",
+          ],
+          "type": "object",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
     "id": {
       "type": "string",
