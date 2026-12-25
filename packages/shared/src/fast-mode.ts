@@ -6,6 +6,13 @@ export const SUPPORTED_SERVICE_TIERS = ['default', 'fast', 'priority', 'flex'] a
 export const serviceTierSchema = z.enum(SUPPORTED_SERVICE_TIERS);
 export type ServiceTier = z.infer<typeof serviceTierSchema>;
 
+export const modelOptionDetailSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(128).optional(),
+  description: z.string().min(1).max(512).optional(),
+});
+export type ModelOptionDetail = z.infer<typeof modelOptionDetailSchema>;
+
 export const FAST_MODE_SERVICE_TIERS = ['fast', 'priority'] as const;
 const FAST_MODE_SERVICE_TIER_SET: ReadonlySet<string> = new Set(FAST_MODE_SERVICE_TIERS);
 
