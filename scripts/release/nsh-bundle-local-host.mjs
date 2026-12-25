@@ -1,14 +1,87 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const FOLDER = 'local-host';
+export const HELPER_APP_NAME = 'Cairn Helper.app';
+export const HELPER_EXECUTABLE = 'Cairn Helper';
+export const HELPER_BUNDLE_ID = 'com.xiechimon.cairn.helper';
 
 const ICON = join(import.meta.dirname, '../../apps/nsh/assets/macos');
 
 export function localHostFolder(app) {
   return app.endsWith('.app') ? join(app, 'Contents', 'Resources', FOLDER) : join(app, FOLDER);
+}
+
+export function helperAppPath(app) {
+  return join(app, 'Contents', 'Helpers', HELPER_APP_NAME);
+}
+
+export function helperExecutablePath(app) {
+  return join(helperAppPath(app), 'Contents', 'MacOS', HELPER_EXECUTABLE);
+}
+
+function helperInfoPlistXml() {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    '<dict>',
+    '  <key>CFBundleDevelopmentRegion</key>',
+    '  <string>en</string>',
+    '  <key>CFBundleDisplayName</key>',
+    `  <string>${HELPER_EXECUTABLE}</string>`,
+    '  <key>CFBundleExecutable</key>',
+    `  <string>${HELPER_EXECUTABLE}</string>`,
+    '  <key>CFBundleIconFile</key>',
+    '  <string>AppIcon</string>',
+    '  <key>CFBundleIconName</key>',
+    '  <string>AppIcon</string>',
+    '  <key>CFBundleIdentifier</key>',
+    `  <string>${HELPER_BUNDLE_ID}</string>`,
+    '  <key>CFBundleInfoDictionaryVersion</key>',
+    '  <string>6.0</string>',
+    '  <key>CFBundleName</key>',
+    `  <string>${HELPER_EXECUTABLE}</string>`,
+    '  <key>CFBundlePackageType</key>',
+    '  <string>APPL</string>',
+    '  <key>LSUIElement</key>',
+    '  <true/>',
+    '</dict>',
+    '</plist>',
+    '',
+  ].join('\n');
+}
+
+export function installHelperApp(app) {
+  const stagedNode = join(localHostFolder(app), 'node');
+  if (!existsSync(stagedNode)) return null;
+  const helperApp = helperAppPath(app);
+  const macosDir = join(helperApp, 'Contents', 'MacOS');
+  const resourcesDir = join(helperApp, 'Contents', 'Resources');
+  rmSync(helperApp, { recursive: true, force: true });
+  mkdirSync(macosDir, { recursive: true });
+  mkdirSync(resourcesDir, { recursive: true });
+  const helperBin = helperExecutablePath(app);
+  copyFileSync(stagedNode, helperBin);
+  chmodSync(helperBin, 0o755);
+  rmSync(stagedNode, { force: true });
+  for (const name of ['AppIcon.icns', 'Assets.car']) {
+    const src = join(ICON, name);
+    if (existsSync(src)) copyFileSync(src, join(resourcesDir, name));
+  }
+  writeFileSync(join(helperApp, 'Contents', 'Info.plist'), helperInfoPlistXml(), 'utf8');
+  return helperApp;
 }
 
 function onlyMatch(dir, matches, what) {
@@ -89,12 +162,22 @@ export function bundle(staged, out) {
   if (app.endsWith('.app')) {
     installIcon(app);
     installLanguages(app);
+    const helperApp = installHelperApp(app);
     const sign = [
       '--force',
       ...signingArguments(process.env),
       '--timestamp=none',
       '--preserve-metadata=entitlements,flags',
     ];
+    if (helperApp) {
+      execFileSync(
+        'codesign',
+        ['--force', ...signingArguments(process.env), '--timestamp=none', helperApp],
+        {
+          stdio: 'inherit',
+        },
+      );
+    }
     execFileSync('codesign', [...sign, app], { stdio: 'inherit' });
     execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
   }

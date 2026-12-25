@@ -9,6 +9,9 @@ use nsh_core::{JsonValue, prelude::*};
 
 const FOLDER: &str = "local-host";
 const FOLDER_OVERRIDE: &str = "CAIRN_NSH_LOCAL_HOST_DIR";
+const HELPER_APP_NAME: &str = "Cairn Helper.app";
+const HELPER_EXECUTABLE: &str = "Cairn Helper";
+const WINDOWS_HOST_EXE: &str = "cairn-host.exe";
 
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct LocalHostAddress {
@@ -37,8 +40,47 @@ fn folder() -> Option<PathBuf> {
     Some(root.join(FOLDER)).filter(|dir| dir.is_dir())
 }
 
+fn helper_executable_for(dir: &Path) -> Option<PathBuf> {
+    if dir.file_name()?.to_str()? != FOLDER {
+        return None;
+    }
+    let resources = dir.parent()?;
+    if resources.file_name()?.to_str()? != "Resources" {
+        return None;
+    }
+    let contents = resources.parent()?;
+    if contents.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    Some(
+        contents
+            .join("Helpers")
+            .join(HELPER_APP_NAME)
+            .join("Contents")
+            .join("MacOS")
+            .join(HELPER_EXECUTABLE),
+    )
+}
+
+fn resolve_node_executable(dir: &Path) -> PathBuf {
+    if cfg!(target_os = "macos")
+        && let Some(helper) = helper_executable_for(dir)
+        && helper.is_file()
+    {
+        return helper;
+    }
+    if cfg!(windows) {
+        let branded = dir.join(WINDOWS_HOST_EXE);
+        if branded.is_file() {
+            return branded;
+        }
+        return dir.join("node.exe");
+    }
+    dir.join("node")
+}
+
 fn command_in(dir: &Path) -> Command {
-    let node = dir.join(if cfg!(windows) { "node.exe" } else { "node" });
+    let node = resolve_node_executable(dir);
     let runner = dir.join("runner").join("dist").join("cli.mjs");
     let mut command = Command::new(node);
     command
@@ -163,5 +205,25 @@ mod tests {
         );
         assert_eq!(parse_address(""), None);
         assert_eq!(parse_address(r#"{"event":"other","url":"x","token":"k"}"#), None);
+    }
+
+    #[test]
+    fn helper_executable_resolves_inside_macos_app_bundle() {
+        let dir = Path::new("/Applications/Cairn.app/Contents/Resources/local-host");
+        assert_eq!(
+            helper_executable_for(dir),
+            Some(PathBuf::from(
+                "/Applications/Cairn.app/Contents/Helpers/Cairn Helper.app/Contents/MacOS/Cairn Helper"
+            ))
+        );
+        assert_eq!(helper_executable_for(Path::new("/tmp/custom-local-host")), None);
+    }
+
+    #[test]
+    fn resolve_node_executable_falls_back_when_helper_missing() {
+        let dir = Path::new("/tmp/nonexistent-local-host-dir");
+        let resolved = resolve_node_executable(dir);
+        let expected = if cfg!(windows) { dir.join("node.exe") } else { dir.join("node") };
+        assert_eq!(resolved, expected);
     }
 }

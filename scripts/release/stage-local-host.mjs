@@ -20,6 +20,39 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const serverDir = join(repoRoot, 'apps', 'server');
 const daemonDir = join(repoRoot, 'apps', 'daemon');
 
+export const LOCAL_HOST_WINDOWS_EXE = 'cairn-host.exe';
+
+export function localHostNodeFilename(platform) {
+  return platform === 'win32' ? LOCAL_HOST_WINDOWS_EXE : 'node';
+}
+
+export function brandWindowsHostBinary(exePath, opts = {}) {
+  const rceditPath = opts.rceditPath !== undefined ? opts.rceditPath : process.env.CAIRN_RCEDIT_BIN;
+  if (!rceditPath) return { branded: false, reason: 'rcedit-unavailable' };
+  const args = [
+    exePath,
+    '--set-version-string',
+    'ProductName',
+    'Cairn',
+    '--set-version-string',
+    'FileDescription',
+    'Cairn Helper',
+    '--set-version-string',
+    'OriginalFilename',
+    LOCAL_HOST_WINDOWS_EXE,
+  ];
+  if (opts.version) {
+    args.push('--set-file-version', opts.version, '--set-product-version', opts.version);
+  }
+  const iconApplied = Boolean(opts.iconPath && existsSync(opts.iconPath));
+  if (iconApplied) {
+    args.push('--set-icon', opts.iconPath);
+  }
+  const run = opts.runner ?? ((cmd, argv) => execFileSync(cmd, argv, { stdio: 'inherit' }));
+  run(rceditPath, args);
+  return { branded: true, iconApplied };
+}
+
 function toPosix(filePath) {
   return filePath.replaceAll('\\', '/');
 }
@@ -239,7 +272,7 @@ export function stageRunner(platform, arch, opts) {
 
 function stageNodeBinary(platform, arch, resourcesDir) {
   const isWin = platform === 'win32';
-  const target = join(resourcesDir, isWin ? 'node.exe' : 'node');
+  const target = join(resourcesDir, localHostNodeFilename(platform));
   const explicit = process.env.CAIRN_NODE_BIN;
   if (explicit && existsSync(explicit)) {
     copyFileSync(explicit, target);
@@ -313,8 +346,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   stageRunner(platform, arch, { resourcesDir });
   stageNodeBinary(platform, arch, resourcesDir);
   if (platform === 'darwin') stripMacNode(join(resourcesDir, 'node'));
+  if (platform === 'win32') {
+    brandWindowsHostBinary(join(resourcesDir, LOCAL_HOST_WINDOWS_EXE), {
+      iconPath: process.env.CAIRN_WINDOWS_ICON_PATH,
+      version: process.env.CAIRN_BUILD_VERSION,
+    });
+  }
   if (platform === process.platform && arch === process.arch) {
-    const node = join(resourcesDir, platform === 'win32' ? 'node.exe' : 'node');
+    const node = join(resourcesDir, localHostNodeFilename(platform));
     assertNodeLoadsDatabase(node, join(resourcesDir, 'server'));
   }
   const total = summarizeStagedDir(resourcesDir);
