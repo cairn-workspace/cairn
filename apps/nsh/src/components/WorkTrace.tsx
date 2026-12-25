@@ -14,6 +14,8 @@ import { ShimmerText } from "../ui/loading";
 import { READING } from "../ui/surface-tokens";
 import { MEASURE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
+import { isRememberedStep } from "../lib/remembered-memory";
+import { RememberedStepRow } from "./RememberedStepRow";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
 
@@ -268,7 +270,10 @@ function StepRow(props: { step: WorkStep; active: boolean }) {
       <If when={props.step.kind === "thinking"}>
         <ThoughtRow step={props.step} />
       </If>
-      <If when={props.step.kind !== "thinking"}>
+      <If when={props.step.kind !== "thinking" && isRememberedStep(props.step)}>
+        <RememberedStepRow step={props.step} active={props.active} />
+      </If>
+      <If when={props.step.kind !== "thinking" && !isRememberedStep(props.step)}>
         <ToolStepRow step={props.step} active={props.active} />
       </If>
     </View>
@@ -340,7 +345,9 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
     return dedup && dedup.size > 0 ? allImgs().filter((p) => !dedup.has(imageFileNameOf(p).toLowerCase())) : allImgs();
   };
   const deduped = () => allImgs().length - shownImgs().length;
-  const nonImgs = () => props.steps.filter((t) => stepImagePath(t) === null);
+  const remembered = () => props.steps.filter(isRememberedStep);
+  const otherSteps = () => props.steps.filter((t) => !isRememberedStep(t));
+  const nonImgs = () => otherSteps().filter((t) => stepImagePath(t) === null);
   return (
     <View class="gap-2">
       <If when={allImgs().length >= 2}>
@@ -361,8 +368,15 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
       <If when={allImgs().length >= 2 && nonImgs().length > 0}>
         <TraceGroup steps={nonImgs()} active={props.active} live={props.live} stopped={props.stopped} />
       </If>
-      <If when={allImgs().length < 2}>
-        <TraceGroup steps={props.steps} active={props.active} live={props.live} stopped={props.stopped} />
+      <If when={allImgs().length < 2 && otherSteps().length > 0}>
+        <TraceGroup steps={otherSteps()} active={props.active} live={props.live} stopped={props.stopped} />
+      </If>
+      <If when={remembered().length > 0}>
+        <View>
+          <Each of={remembered()} key={(s) => s.key}>
+            {(s) => <RememberedStepRow step={s()} active={props.active} />}
+          </Each>
+        </View>
       </If>
     </View>
   );

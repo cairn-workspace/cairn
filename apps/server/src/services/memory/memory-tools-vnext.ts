@@ -453,9 +453,9 @@ function assertNoThirdPartyFence(text: string | undefined): void {
     );
   }
 }
-
-function writeResult(result: ReturnType<typeof writeMemoryDocumentAtomic>) {
+function writeResult(scope: MemoryScope, result: ReturnType<typeof writeMemoryDocumentAtomic>) {
   return {
+    memoryId: memoryDocumentStableId(scope, result.document.relPath),
     path: result.document.relPath,
     version: result.document.sha256,
     previousVersion: result.before?.sha256 ?? null,
@@ -500,14 +500,14 @@ function finalizeWriteResult(
         ? `MEMORY.md exceeds session load limits (${MEMORY_INDEX_MAX_LINES} lines / ${MEMORY_INDEX_MAX_BYTES} bytes); lines past the limit are omitted at session start—move detailed notes into memory/<topic>.md files.`
         : undefined;
     return {
-      ...writeResult(result),
+      ...writeResult(scope, result),
       ...conflictFields,
       version: current.sha256,
       ...(rotated.rotated ? { rotated: true, trimmedBytes: rotated.trimmedBytes } : {}),
       ...(overLimitWarning !== undefined ? { warning: overLimitWarning } : {}),
     };
   }
-  return { ...writeResult(result), ...conflictFields };
+  return { ...writeResult(scope, result), ...conflictFields };
 }
 
 function copyWithinScope(
@@ -634,7 +634,7 @@ export function executeMemoryWriteTool(
         expectedBaseVersion: input.baseVersion,
         ...actorInput,
       });
-      return writeResult(result);
+      return writeResult(scope, result);
     }
     const deleted = softDeleteMemoryDocumentSync(deps, {
       scope,
@@ -660,7 +660,7 @@ export function executeMemoryWriteTool(
       throw new HttpError(400, `${input.op} requires destination`);
     const written = copyWithinScope(deps, scope, current, input.destination, input.actor);
     return {
-      ...writeResult(written),
+      ...writeResult(scope, written),
       previousPath: relPath,
       previousVersion: current.sha256,
     };

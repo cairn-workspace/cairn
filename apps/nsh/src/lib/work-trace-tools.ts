@@ -78,6 +78,9 @@ export function describeTool(name: string): [string, WorkStepIcon] {
       return ["Archive Tasks", "git-branch"];
     case "memory_search":
       return ["Search Memory", "search"];
+    case "memory_write":
+    case "save_memory":
+      return ["Remembered", "sparkles"];
     case "attach_file":
       return ["Attach File", "file"];
     case "dispatch_task":
