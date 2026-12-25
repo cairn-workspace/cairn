@@ -178,6 +178,10 @@
       "name": "右侧面板 → 成果"
     },
     {
+      "id": "panel-side-chat",
+      "name": "右侧面板 → 侧边对话"
+    },
+    {
       "id": "panel-tasks",
       "name": "右侧面板 → 任务"
     },

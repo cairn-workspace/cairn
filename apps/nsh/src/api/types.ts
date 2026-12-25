@@ -439,7 +439,7 @@ export type ActiveView =
   | { kind: "project"; projectId: string }
   | { kind: "worker"; todoId: string; projectId?: string | null };
 
-export type RightTabId = "tasks" | "outputs" | "browser" | "computers" | "terminal" | "memory";
+export type RightTabId = "tasks" | "outputs" | "browser" | "computers" | "terminal" | "memory" | "side-chat";
 
 export type RightPanelTabKind =
   | RightTabId
@@ -471,6 +471,7 @@ export interface RightPanelTab {
   machineId?: string;
   todoId?: string;
   projectId?: string | null;
+  sideChatScope?: string;
 }
 
 export interface PendingAttachment {

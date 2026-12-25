@@ -99,6 +99,12 @@ async function openWorkerTask(
   });
   await app.waitFor("Refactor worker");
   await app.press("Refactor worker");
+  await app.waitFor("task-thread-menu-btn");
+  if (extraNetwork["GET *oar/sessions/sess-1"]?.body && (extraNetwork["GET *oar/sessions/sess-1"].body as { session?: { status?: string } }).session?.status === "rate_limited") {
+    return app;
+  }
+  await app.press("task-thread-menu-btn");
+  await app.chooseMenuItem("打开任务详情");
   await app.waitFor("task-account-trigger");
   return app;
 }
@@ -170,7 +176,7 @@ test("shows available accounts in the rate-limit notice and switches on one clic
 
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
   expect(sent(app, "PUT", "/api/oar/sessions/sess-1/account")[0]).toEqual({ accountId: "acc-2" });
-  await app.waitFor("Work B");
+  await app.waitUntil(() => !app.shows("task-account-limit-notice"));
 });
 
 test("explains when no other account exists on the machine and offers login on that machine", async () => {
