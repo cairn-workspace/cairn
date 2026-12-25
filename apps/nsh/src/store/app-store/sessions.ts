@@ -387,6 +387,10 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
     await openMachineEnrollmentFromDeepLink(route.enrollId);
     return;
   }
+  if (route.kind === "pair") {
+    await signInTo({ way: "code", url: route.url, secret: route.code, deviceName: "Cairn" });
+    return;
+  }
   await applyAuthOutcomeRoute(route);
 }
 
@@ -405,6 +409,11 @@ async function applyAuthOutcomeRoute(
 export async function handleDeepLink(rawUrl: string, onFocus?: () => void): Promise<boolean> {
   const parsed = parseDeepLink(rawUrl);
   if (!parsed.ok) return false;
+  if (parsed.route.kind === "pair") {
+    focusForDeepLink(onFocus);
+    await applyDeepLinkRoute(parsed.route, onFocus);
+    return true;
+  }
   if (!bootstrapData()) {
     pendingDeepLink = { route: parsed.route, onFocus };
     focusForDeepLink(onFocus);

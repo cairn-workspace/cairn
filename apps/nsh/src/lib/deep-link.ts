@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { parseHostPairingLink } from "../../../../packages/shared/src/e2ee-relay/relay-protocol";
 
 export const CAIRN_URL_SCHEME = "cairn";
 
@@ -9,6 +10,7 @@ export type DeepLinkRoute =
   | { kind: "todo"; todoId: string }
   | { kind: "chief"; chiefId: string | null }
   | { kind: "machine-authorize"; enrollId: string }
+  | { kind: "pair"; url: string; code: string; environmentId: string; relayUrl?: string }
   | { kind: "auth-done"; authKind: DeepLinkAuthKind; connectorId: string | null }
   | {
       kind: "auth-error";
@@ -32,6 +34,7 @@ export interface DeepLinkHandlers {
   onTodo: (todoId: string) => void | Promise<void>;
   onChief: (chiefId: string | null) => void | Promise<void>;
   onMachineAuthorize: (enrollId: string) => void | Promise<void>;
+  onPair?: (payload: { url: string; code: string; environmentId: string; relayUrl?: string }) => void | Promise<void>;
   onAuthDone: (authKind: DeepLinkAuthKind, connectorId: string | null) => void | Promise<void>;
   onAuthError: (
     authKind: DeepLinkAuthKind,
@@ -191,6 +194,23 @@ export function parseDeepLink(rawUrl: string): DeepLinkParseResult {
     return { ok: true, route: { kind: "chief", chiefId } };
   }
 
+  if (host === "pair") {
+    if (segments.length > 0) return { ok: false, code: "unsupported-route" };
+    const normalized = trimmed.replace(/^cairn:\/\//i, "cairn://");
+    const pairPayload = parseHostPairingLink(normalized);
+    if (!pairPayload) return { ok: false, code: "unsafe-url" };
+    return {
+      ok: true,
+      route: {
+        kind: "pair",
+        url: pairPayload.url,
+        code: pairPayload.code,
+        environmentId: pairPayload.environmentId,
+        ...(pairPayload.relayUrl ? { relayUrl: pairPayload.relayUrl } : {}),
+      },
+    };
+  }
+
   if (host === "machines") {
     if (segments.length !== 1 || segments[0].toLowerCase() !== "authorize") {
       return { ok: false, code: "unsupported-route" };
@@ -311,6 +331,14 @@ export async function routeDeepLink(
       return true;
     case "machine-authorize":
       await handlers.onMachineAuthorize(route.enrollId);
+      return true;
+    case "pair":
+      await handlers.onPair?.({
+        url: route.url,
+        code: route.code,
+        environmentId: route.environmentId,
+        ...(route.relayUrl ? { relayUrl: route.relayUrl } : {}),
+      });
       return true;
     case "auth-done":
       await handlers.onAuthDone(route.authKind, route.connectorId);

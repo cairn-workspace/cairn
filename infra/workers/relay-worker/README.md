@@ -1,4 +1,6 @@
-# Cairn Self-Hostable E2EE Relay (Cloudflare Workers + Durable Objects)
+# Cairn Self-Hostable E2EE Relay (Cloudflare Workers / Docker / Node)
+
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cairn-workspace/cairn/tree/main/infra/workers/relay-worker)
 
 This package deploys a hardened blind WebSocket relay for Cairn's `Noise_NK_25519_ChaChaPoly_SHA256` end-to-end encrypted remote access transport.
 
@@ -7,7 +9,9 @@ This package deploys a hardened blind WebSocket relay for Cairn's `Noise_NK_2551
 - **Signed token authentication**: Optional `RELAY_REGISTRATION_KEY` + `RELAY_TOKEN_SECRET` gate `POST /v1/register` and enforce room- and role-scoped HMAC-SHA256 tokens on `/v1/rooms/:roomId`.
 - **Weak-network resilience**: Buffers encrypted frames for `RESUME_GRACE_S` (default 30s, capped at 64 frames / 1 MiB) during brief mobile/Wi-Fi handoffs and closes stalled peers exceeding backpressure limits (`1013`).
 
-## 1. Deploy to Cloudflare Workers
+## 1. One-Click Deploy to Cloudflare Workers
+
+Click the button above, or deploy via CLI:
 
 ```bash
 cd infra/workers/relay-worker
@@ -16,26 +20,34 @@ npx wrangler secret put RELAY_TOKEN_SECRET
 npx wrangler deploy
 ```
 
-Point Cairn's host relay setting to `wss://<your-worker>.workers.dev/v1`.
+Point Cairn's server environment variable `CAIRN_RELAY_URL` to `wss://<your-worker>.workers.dev/v1`.
 
-## 2. Self-Host with Docker + Caddy (Auto HTTPS)
+## 2. Self-Host with Docker Compose + Caddy (Auto HTTPS)
 
 ```bash
 cd infra/workers/relay-worker
-docker build -t cairn-e2ee-relay .
-docker run -d --name relay -p 8787:8787 \
-  -e RELAY_REGISTRATION_KEY=your-reg-key \
-  -e RELAY_TOKEN_SECRET=your-token-secret \
-  -e RESUME_GRACE_S=30 \
-  cairn-e2ee-relay
+RELAY_DOMAIN=relay.example.com \
+RELAY_REGISTRATION_KEY=your-reg-key \
+RELAY_TOKEN_SECRET=your-token-secret \
+docker compose up -d --build
 ```
 
-Pair with the included `Caddyfile` (`RELAY_DOMAIN=relay.example.com`) for automatic TLS termination.
+The container runs the zero-dependency production Node server (`src/node-server.ts`) directly behind Caddy automatic TLS termination.
 
-## 3. Local Tests
+## 3. Standalone Node Server
 
 ```bash
-node --test infra/workers/relay-worker/src/worker.test.ts
+cd infra/workers/relay-worker
+PORT=8787 \
+RELAY_REGISTRATION_KEY=your-reg-key \
+RELAY_TOKEN_SECRET=your-token-secret \
+node src/node-server.ts
+```
+
+## 4. Local Tests
+
+```bash
+pnpm exec vitest run infra/workers/relay-worker/src/worker.test.ts
 ```
 
 See `docs/remote-access-tunnels.md` for how the relay fits into Cairn's transport priority order.

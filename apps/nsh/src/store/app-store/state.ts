@@ -374,7 +374,12 @@ export const secretFormOpen = signal(false);
 
 export const secretBeingChanged = signal<{ id: string; name: string } | null>(null);
 
-export const pairingCode = signal<{ code: string; expiresAt: number } | null>(null);
+export const pairingCode = signal<{
+  code: string;
+  expiresAt: number;
+  environmentId?: string;
+  relayUrl?: string;
+} | null>(null);
 
 export const slackFormOpen = signal(false);
 

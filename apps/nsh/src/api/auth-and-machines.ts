@@ -91,7 +91,9 @@ export async function signOutDevice(host: HostConfig): Promise<void> {
   });
 }
 
-export function issuePairingCode(host: HostConfig): Promise<{ id: string; code: string; expiresAt: number }> {
+export function issuePairingCode(
+  host: HostConfig,
+): Promise<{ id: string; code: string; expiresAt: number; environmentId?: string; relayUrl?: string }> {
   return cairnFetch(host, "/api/remote/pairing", { method: "POST" });
 }
 

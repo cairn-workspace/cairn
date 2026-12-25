@@ -4,6 +4,7 @@ import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
 import { encodeQr, qrPathData } from "../../../../packages/shared/src/qr-code";
+import { buildHostPairingLink } from "../../../../packages/shared/src/e2ee-relay/relay-protocol";
 import {
   addSecret,
   addSlack,
@@ -201,6 +202,21 @@ function SecretValueSheet() {
 
 function PairingSheet() {
   const minutes = () => Math.max(1, Math.round(((pairingCode()?.expiresAt ?? 0) - Date.now()) / 60_000));
+  const pairLink = () => {
+    const info = pairingCode();
+    const url = hostConfig()?.url?.trim() ?? "";
+    if (!info || !url) return "";
+    try {
+      return buildHostPairingLink({
+        url,
+        code: info.code,
+        environmentId: info.environmentId ?? "default",
+        ...(info.relayUrl ? { relayUrl: info.relayUrl } : {}),
+      });
+    } catch {
+      return "";
+    }
+  };
   return (
     <FormSheet
       testID="pairing-sheet"
@@ -211,20 +227,48 @@ function PairingSheet() {
       onConfirm={() => void createPairingCode()}
       onClose={() => pairingCode.set(null)}
     >
-      <SheetCard>
-        <SheetRow label={t("connect.serverUrlLabel")}>
-          <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
-            {hostConfig()?.url ?? ""}
-          </Text>
-          <CopyButton text={() => hostConfig()?.url ?? ""} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
-        </SheetRow>
-        <SheetRow label={t("connect.pairCodeLabel")} hint={t("connect.pairCodeHint", { minutes: minutes() })}>
-          <Text testID="pairing-code" class="font-mono text-[14px] text-foreground" style={{ userSelect: "text" }}>
-            {pairingCode()?.code ?? ""}
-          </Text>
-          <CopyButton text={() => pairingCode()?.code ?? ""} label={t("connect.copyPairCode")} copiedLabel={t("connect.copiedPairCode")} />
-        </SheetRow>
-      </SheetCard>
+      <View class="gap-3">
+        <If when={pairLink() !== ""}>
+          <SheetCard>
+            <View class="items-center gap-2.5 py-4">
+              <Image
+                testID="pairing-qr"
+                accessibilityLabel={t("connect.pairQrLabel")}
+                src={qrImage(pairLink())}
+                style={{ width: 176, height: 176, borderRadius: 10 }}
+              />
+              <Text class="text-[12px] text-muted-foreground">{t("connect.pairScanHint")}</Text>
+              <CopyButton
+                testID="pairing-copy-link"
+                text={() => pairLink()}
+                label={t("connect.copyPairLink")}
+                copiedLabel={t("connect.copiedPairLink")}
+              />
+            </View>
+          </SheetCard>
+        </If>
+        <SheetCard>
+          <SheetRow label={t("connect.serverUrlLabel")}>
+            <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+              {hostConfig()?.url ?? ""}
+            </Text>
+            <CopyButton text={() => hostConfig()?.url ?? ""} label={t("connect.copyUrl")} copiedLabel={t("connect.copiedUrl")} />
+          </SheetRow>
+          <If when={Boolean(pairingCode()?.relayUrl)}>
+            <SheetRow label={t("connect.relayUrlLabel")}>
+              <Text testID="pairing-relay-url" class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+                {pairingCode()?.relayUrl ?? ""}
+              </Text>
+            </SheetRow>
+          </If>
+          <SheetRow label={t("connect.pairCodeLabel")} hint={t("connect.pairCodeHint", { minutes: minutes() })}>
+            <Text testID="pairing-code" class="font-mono text-[14px] text-foreground" style={{ userSelect: "text" }}>
+              {pairingCode()?.code ?? ""}
+            </Text>
+            <CopyButton text={() => pairingCode()?.code ?? ""} label={t("connect.copyPairCode")} copiedLabel={t("connect.copiedPairCode")} />
+          </SheetRow>
+        </SheetCard>
+      </View>
     </FormSheet>
   );
 }

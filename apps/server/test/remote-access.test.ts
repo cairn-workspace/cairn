@@ -126,6 +126,28 @@ test('issuing a pairing code deletes expired, redeemed and revoked grants', asyn
   expect(ids).not.toContain('revoked-grant');
 });
 
+test('POST /api/remote/pairing includes validated CAIRN_RELAY_URL when configured', async () => {
+  const prev = process.env.CAIRN_RELAY_URL;
+  try {
+    process.env.CAIRN_RELAY_URL = 'wss://relay.cairn.example/v1';
+    const s = bootServer({ authToken: OWNER });
+    const res = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { code: string; environmentId: string; relayUrl?: string };
+    expect(body.relayUrl).toBe('wss://relay.cairn.example/v1');
+    expect(body.environmentId.length).toBeGreaterThan(0);
+
+    process.env.CAIRN_RELAY_URL = 'https://not-websocket.example';
+    const res2 = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
+    expect(res2.status).toBe(201);
+    const body2 = (await res2.json()) as { relayUrl?: string };
+    expect(body2.relayUrl).toBeUndefined();
+  } finally {
+    if (prev === undefined) delete process.env.CAIRN_RELAY_URL;
+    else process.env.CAIRN_RELAY_URL = prev;
+  }
+});
+
 async function issueCode(s: TestServer): Promise<string> {
   const res = await call(s, 'POST', '/api/remote/pairing', { headers: ownerHeaders });
   expect(res.status).toBe(201);

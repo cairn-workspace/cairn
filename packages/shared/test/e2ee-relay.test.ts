@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { remoteHostSchema } from '../src/client-host/host-switch-schema.js';
 import {
+  buildHostPairingLink,
   buildRelayPairingLink,
+  parseHostPairingLink,
   parseRelayPairingLink,
   relayWireMessageSchema,
 } from '../src/e2ee-relay/relay-protocol.js';
@@ -134,6 +136,39 @@ describe('Blind Relay protocol & pairing link', () => {
       environmentId: 'env_main',
       code: 'PAIR-1234',
     });
+  });
+
+  it('round-trips host pairing links with and without relayUrl', () => {
+    const withRelay = buildHostPairingLink({
+      url: 'https://devbox.tailnet.ts.net',
+      code: 'PAIR-5678',
+      environmentId: 'env_local',
+      relayUrl: 'wss://relay.cairn.example/v1',
+    });
+    expect(parseHostPairingLink(withRelay)).toEqual({
+      url: 'https://devbox.tailnet.ts.net',
+      code: 'PAIR-5678',
+      environmentId: 'env_local',
+      relayUrl: 'wss://relay.cairn.example/v1',
+    });
+
+    const withoutRelay = buildHostPairingLink({
+      url: 'http://192.168.1.10:8787',
+      code: 'PAIR-9999',
+      environmentId: 'env_lan',
+    });
+    expect(parseHostPairingLink(withoutRelay)).toEqual({
+      url: 'http://192.168.1.10:8787',
+      code: 'PAIR-9999',
+      environmentId: 'env_lan',
+    });
+
+    expect(parseHostPairingLink('cairn://pair?url=javascript:alert(1)&code=x&env=e')).toBeNull();
+    expect(
+      parseHostPairingLink(
+        'cairn://pair?url=https://a.example&code=x&env=e&relay=https://not-ws.example',
+      ),
+    ).toBeNull();
   });
 
   it('validates blind relay wire messages', () => {
