@@ -484,4 +484,85 @@ describe('markdown memory FTS', () => {
     });
     expect(scoped.hits[0]?.relPath).toBe('memory/project-deploy.md');
   });
+
+  test('coverage reranking lifts multi-term matches over repetitive distractors and penalizes superseded docs', () => {
+    const f = fixture('team-coverage-superseded');
+    write(
+      f,
+      'memory/distractor.md',
+      'coffee coffee coffee coffee coffee coffee machine schedule\n',
+    );
+    write(f, 'memory/answer.md', 'ian has a peanut allergy when ordering coffee drinks\n');
+    write(f, 'memory/stale-allergy.md', '- [deprecated] peanut allergy coffee rule\n');
+    reconcileMemoryFts(f.db, f.dataDir, { teamId: f.scope.teamId });
+
+    const res = executeMemorySearchTool(f.tools, {
+      action: 'search',
+      query: 'What nut peanut allergy for coffee?',
+    }) as {
+      results: Array<{ path: string; updatedDate: string; superseded: boolean }>;
+      guidance?: string;
+    };
+    expect(res.results[0]?.path).toBe('memory/answer.md');
+    expect(res.results[0]?.superseded).toBe(false);
+    expect(res.results[0]?.updatedDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const staleHit = res.results.find((r) => r.path === 'memory/stale-allergy.md');
+    expect(staleHit?.superseded).toBe(true);
+    expect(res.results.indexOf(staleHit!)).toBeGreaterThan(0);
+    expect(res.guidance).toContain('updatedDate');
+
+    const empty = executeMemorySearchTool(f.tools, {
+      action: 'search',
+      query: 'nonexistent-zebra-token-9876',
+    }) as { results: unknown[]; hint?: string };
+    expect(empty.results).toEqual([]);
+    expect(empty.hint).toContain('action="list"');
+  });
+
+  test('stem matching, normalized BM25 recency for CJK rollbacks, and archive soft demotion', () => {
+    const f = fixture('team-v2-retrieval');
+    write(
+      f,
+      'memory/allergy.md',
+      'Owner is allergic to hazelnuts when ordering oat milk drinks.\n',
+    );
+    write(
+      f,
+      'memory/archive-allergy.md',
+      'Legacy archive: old allergy ordering note for sandbox.\n',
+    );
+    const oldPort = write(f, 'memory/port-old.md', '网关健康检查监听端口为 9443。\n').document;
+    const newPort = write(
+      f,
+      'memory/port-new.md',
+      '因旧代理已下线，网关健康检查端口已回滚至 9443，废弃 8443 与 7443。\n',
+    ).document;
+    utimesSync(oldPort.absPath, new Date('2026-09-01T10:00:00Z'), new Date('2026-09-01T10:00:00Z'));
+    utimesSync(newPort.absPath, new Date('2026-11-20T10:00:00Z'), new Date('2026-11-20T10:00:00Z'));
+    for (let i = 0; i < 6; i += 1) {
+      write(f, `memory/background-${i}.md`, `无关背景笔记 ${i}，记录前端打包与文档站构建。\n`);
+    }
+    reconcileMemoryFts(f.db, f.dataDir, { teamId: f.scope.teamId });
+
+    const allergyHits = searchMemoryFts(f.db, {
+      teamId: f.scope.teamId,
+      query: 'What nut allergy should I keep in mind when ordering drinks?',
+      limit: 5,
+    });
+    expect(allergyHits.hits[0]?.relPath).toBe('memory/allergy.md');
+
+    const sandboxQueryHits = searchMemoryFts(f.db, {
+      teamId: f.scope.teamId,
+      query: 'legacy archive allergy sandbox',
+      limit: 5,
+    });
+    expect(sandboxQueryHits.hits[0]?.relPath).toBe('memory/archive-allergy.md');
+
+    const cjkRollbackHits = searchMemoryFts(f.db, {
+      teamId: f.scope.teamId,
+      query: '当前网关健康检查监听哪个端口？',
+      limit: 5,
+    });
+    expect(cjkRollbackHits.hits[0]?.relPath).toBe('memory/port-new.md');
+  });
 });
