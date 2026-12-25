@@ -5,9 +5,9 @@ import { selfUpdatePaths, writeJson0600 } from './state.js';
 
 export const CAIRN_RUNNER_PID_ENV = 'CAIRN_RUNNER_PID';
 
-type ProcessParentLookup = (pid: number) => number | null;
+export type ProcessParentLookup = (pid: number) => number | null;
 
-type RunnerEscapeCheck =
+export type RunnerEscapeCheck =
   | {
       insideRunner: true;
       matchedPid: number;
@@ -19,7 +19,7 @@ type RunnerEscapeCheck =
       targetPids: number[];
     };
 
-interface DeferredSwapRequest {
+export interface DeferredSwapRequest {
   requestedAt: number;
   reason: string;
   targetVersion: string | null;
@@ -47,7 +47,7 @@ function parsePositivePid(raw: unknown): number | null {
   return null;
 }
 
-function defaultParentPidLookup(pid: number): number | null {
+export function defaultParentPidLookup(pid: number): number | null {
   if (!Number.isInteger(pid) || pid <= 1) return null;
   if (process.platform === 'linux') {
     try {
