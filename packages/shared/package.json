@@ -69,7 +69,8 @@
     "./mdns-enabled": "./src/node/mdns-enabled.ts",
     "./task-cli": "./src/node/task-cli/index.ts",
     "./e2ee-relay": "./src/e2ee-relay/index.ts",
-    "./e2ee-relay/noise": "./src/node/e2ee-relay/noise-nk.ts"
+    "./e2ee-relay/noise": "./src/node/e2ee-relay/noise-nk.ts",
+    "./client-host/runner-capabilities": "./src/client-host/runner-capabilities.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
