@@ -142,7 +142,7 @@ async function tryKeychainDelete(): Promise<void> {
       KEYCHAIN_SERVICE,
     ]);
   } catch (err) {
-    if (err instanceof SecurityCommandError && KEYCHAIN_ITEM_NOT_FOUND_PATTERN.test(err.stderr)) {
+    if (err instanceof SecurityCommandError && isKeychainItemNotFoundError(err)) {
       return;
     }
     const code = errorCodeOf(err) ?? (err instanceof Error ? err.name : 'unknown');
