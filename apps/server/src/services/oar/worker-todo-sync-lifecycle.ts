@@ -40,6 +40,7 @@ import {
   hasPendingQuestionFollowup,
 } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
+import { extractVerificationSummary } from './verification-evidence.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
 import { clearPendingScopeWait, resumeScopeUnblockedWorkers } from './worker-scope-dispatch.js';
 import { releaseWorkerScopeLease } from './worker-scope-leases.js';
@@ -342,6 +343,7 @@ async function syncOarWorkerTodoStatusInner(
         staleMemoryOutcome = null;
       }
     }
+    const verificationSummary = extractVerificationSummary(recordsForEpoch(records, targetEpoch));
     wakeUnlessQuiet(deps, threadId, {
       todoId: currentRecord.id,
       sessionId: sessionRow.id,
@@ -355,6 +357,7 @@ async function syncOarWorkerTodoStatusInner(
         gitReceipt,
         ownerFollowup,
         staleMemoryOutcome,
+        verificationSummary,
       ),
       scopeProjectId: record.projectId,
     });

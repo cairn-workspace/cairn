@@ -10,6 +10,7 @@ import {
   stripWorkerStaleMemoryLines,
   type TodoRecord,
   titleAuthor,
+  type VerificationSummary,
   type WorkerHandBack,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -26,6 +27,7 @@ import { setTodoPhase } from '../tasks/todos.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
+import { formatVerificationEvidenceLine } from './verification-evidence.js';
 import {
   evaluateWorkerArtifactCheck,
   formatDeliverableWithCategory,
@@ -104,6 +106,7 @@ export function completedWakePrompt(
   gitReceipt?: GitReceipt | null,
   ownerFollowup?: string | null,
   staleMemoryOutcome: ReconcileStaleMemoryHintsResult | null = null,
+  verificationSummary: VerificationSummary | null = null,
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
   const statusSuffix = `${sid} status=completed。${wakeStateToken('headline-worker', record.id)}`;
@@ -119,6 +122,7 @@ export function completedWakePrompt(
     freshDeliverableIds: new Set(deliverables.map((d) => d.id)),
     hasChanges: record.hasChanges,
   });
+  const verificationLine = formatVerificationEvidenceLine(verificationSummary);
   return [
     ...wakeTaskHeader(record, statusSuffix),
     ...(ownerFollowup != null
@@ -127,6 +131,7 @@ export function completedWakePrompt(
     shipLine,
     ...surfacedDeliverableLines(deliverables),
     ...formatWorkerArtifactCheckLines(artifactCheck),
+    ...(verificationLine !== null ? [verificationLine] : []),
     ...workerReplyLines(result, sessionId),
     ...(gitReceipt != null ? [formatGitReceiptLine(gitReceipt)] : []),
     ...staleMemoryLines(staleMemoryOutcome),

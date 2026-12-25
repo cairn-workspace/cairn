@@ -47,6 +47,7 @@ import {
   sessionRunStatus,
   streamTraceOf,
 } from './run-trace-stream.js';
+import { extractVerificationSummary } from './verification-evidence.js';
 
 export { listRuns, type RunListQuery, type RunTraceEnvironment };
 
@@ -125,6 +126,7 @@ function sessionsTrace(
     traceModels.push(dispatchedModel);
   }
   const fallbackTitle = promptParts[0] === undefined ? '' : firstLineOf(promptParts[0]);
+  const verification = extractVerificationSummary(records);
   return {
     kind: owner.kind === 'worker' ? 'task' : 'coordinator',
     id: owner.id,
@@ -152,6 +154,7 @@ function sessionsTrace(
       recordCount: records.length,
     }),
     linkedRuns: linkedRunsForSession(db, teamId, task),
+    ...(verification.total > 0 ? { verification } : {}),
     items: finalItems,
   };
 }

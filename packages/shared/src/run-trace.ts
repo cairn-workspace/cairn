@@ -128,6 +128,25 @@ export const linkedRunSchema = z.object({
 });
 export type LinkedRun = z.infer<typeof linkedRunSchema>;
 
+export const verificationCheckSchema = z.object({
+  command: z.string(),
+  exitCode: z.number().int().nullable(),
+  status: z.enum(['passed', 'failed', 'unknown']),
+  at,
+  toolName: z.string().optional(),
+});
+export type VerificationCheck = z.infer<typeof verificationCheckSchema>;
+
+export const verificationSummarySchema = z.object({
+  checks: z.array(verificationCheckSchema),
+  total: z.number().int().nonnegative(),
+  passed: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  unknown: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+});
+export type VerificationSummary = z.infer<typeof verificationSummarySchema>;
+
 export function runTracePath(id: string): string {
   return `/app/runs/${encodeURIComponent(id)}`;
 }
@@ -150,6 +169,7 @@ export const runTraceSchema = z.object({
   failure: z.object({ text: z.string(), itemId: z.string().nullable() }).nullable(),
   promptMeta: runPromptMetaSchema.optional(),
   linkedRuns: z.array(linkedRunSchema).optional(),
+  verification: verificationSummarySchema.optional(),
   items: z.array(runTraceItemSchema),
 });
 
