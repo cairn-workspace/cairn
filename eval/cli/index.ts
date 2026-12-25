@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadMemoryCases } from '../memory/datasets/index.js';
+import { loadWorkerToolSuite } from '../worker-tools/cases.js';
 import { type EvalComparisonSummary, renderHtmlReport } from './html-report.js';
 
 const CLI_DIR = dirname(fileURLToPath(import.meta.url));
@@ -92,9 +94,17 @@ export interface EvalRunReport {
   meta?: Record<string, unknown>;
 }
 
+export type EvalSuiteMode = 'deterministic' | 'live' | 'live-synthetic-prompt';
+export type EvalSuiteChain =
+  | 'real-server-coordinator'
+  | 'real-fts5-plus-real-services'
+  | 'real-cli-sandbox'
+  | 'synthetic-prompt';
+
 export interface SuiteMeta {
   name: string;
-  mode: 'deterministic' | 'live';
+  mode: EvalSuiteMode;
+  chain?: EvalSuiteChain;
   description: string;
   caseCount: number;
 }
@@ -103,11 +113,60 @@ const DETERMINISTIC_TEST_FILES = [
   'eval/behavior/behavior.test.ts',
   'eval/fakes/contract-check.test.ts',
   'eval/memory/memory.test.ts',
+  'eval/worker-tools/worker-tools.test.ts',
   'eval/proactivity/proactivity.test.ts',
   'eval/suggest-replies/suggest-replies.test.ts',
   'eval/cli/cli.test.ts',
   'eval/harness/cli-model.test.ts',
 ];
+
+function countSplits(items: ReadonlyArray<{ split?: string }>): Record<string, number> {
+  return items.reduce<Record<string, number>>((acc, c) => {
+    const k = c.split || 'unspecified';
+    acc[k] = (acc[k] ?? 0) + 1;
+    return acc;
+  }, {});
+}
+
+function readMemoryCasesForRoot(evalRoot: string): Array<{
+  id: string;
+  split?: string;
+  dimension?: string;
+  query?: string;
+}> {
+  if (resolve(evalRoot) === resolve(EVAL_ROOT)) {
+    return loadMemoryCases();
+  }
+  const fallback = safeReadJson<{
+    cases?: Array<{ id?: string; split?: string; dimension?: string; query?: string }>;
+  }>(join(evalRoot, 'memory/cases.json'), {});
+  return (fallback.cases ?? []).map((c) => ({ ...c, id: String(c.id ?? '') }));
+}
+
+function readWorkerToolCasesForRoot(evalRoot: string): Array<{
+  id: string;
+  split?: string;
+  dimension?: string;
+  title?: string;
+}> {
+  if (resolve(evalRoot) === resolve(EVAL_ROOT)) {
+    return loadWorkerToolSuite().cases;
+  }
+  const datasetDir = join(evalRoot, 'worker-tools/datasets');
+  if (!existsSync(datasetDir)) return [];
+  const items: Array<{ id: string; split?: string; dimension?: string; title?: string }> = [];
+  for (const file of readdirSync(datasetDir)
+    .filter((f) => f.endsWith('.json'))
+    .sort()) {
+    const parsed = safeReadJson<{
+      cases?: Array<{ id?: string; split?: string; dimension?: string; title?: string }>;
+    }>(join(datasetDir, file), {});
+    for (const c of parsed.cases ?? []) {
+      items.push({ ...c, id: String(c.id ?? '') });
+    }
+  }
+  return items;
+}
 
 function safeReadJson<T>(filePath: string, fallback: T): T {
   if (!existsSync(filePath)) return fallback;
@@ -153,7 +212,8 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
     join(evalRoot, 'behavior/cases.json'),
     {},
   );
-  const memory = safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'memory/cases.json'), {});
+  const memoryCases = readMemoryCasesForRoot(evalRoot);
+  const workerToolCases = readWorkerToolCasesForRoot(evalRoot);
   const proactivity = safeReadJson<{ cases?: unknown[] }>(
     join(evalRoot, 'proactivity/cases.json'),
     {},
@@ -164,11 +224,6 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
   );
 
   const behaviorCases = Array.isArray(behavior.cases) ? behavior.cases : [];
-  const behaviorSplits = behaviorCases.reduce<Record<string, number>>((acc, c) => {
-    const k = c.split || 'unspecified';
-    acc[k] = (acc[k] ?? 0) + 1;
-    return acc;
-  }, {});
 
   return {
     schema: 'cairn-eval-audit/1',
@@ -182,17 +237,32 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
       },
       behavior: {
         status: behaviorCases.length > 0 ? 'Implemented' : 'Missing',
+        mode: 'live' as const,
+        chain: 'real-server-coordinator' as const,
         count: behaviorCases.length,
-        splits: behaviorSplits,
+        splits: countSplits(behaviorCases),
         offlineReadyCount: behaviorCases.filter((c) => !c.requires || c.requires.length === 0)
           .length,
       },
       memory: {
-        status: (memory.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
-        count: memory.cases?.length ?? 0,
+        status: memoryCases.length > 0 ? 'Implemented' : 'Missing',
+        mode: 'live' as const,
+        chain: 'real-fts5-plus-real-services' as const,
+        count: memoryCases.length,
+        splits: countSplits(memoryCases),
+      },
+      workerTools: {
+        status: workerToolCases.length > 0 ? 'Implemented' : 'Missing',
+        mode: 'live' as const,
+        chain: 'real-cli-sandbox' as const,
+        count: workerToolCases.length,
+        splits: countSplits(workerToolCases),
       },
       proactivity: {
         status: (proactivity.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
+        tier: 'legacy-synthetic' as const,
+        mode: 'live-synthetic-prompt' as const,
+        chain: 'synthetic-prompt' as const,
         count: proactivity.cases?.length ?? 0,
       },
       suggestReplies: {
@@ -216,8 +286,8 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
   const behaviorCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'behavior/cases.json'), {}).cases?.length ??
     0;
-  const memoryCount =
-    safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'memory/cases.json'), {}).cases?.length ?? 0;
+  const memoryCount = readMemoryCasesForRoot(evalRoot).length;
+  const workerToolsCount = readWorkerToolCasesForRoot(evalRoot).length;
   const proactivityCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'proactivity/cases.json'), {}).cases
       ?.length ?? 0;
@@ -240,25 +310,37 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
     {
       name: 'smoke',
       mode: 'live',
+      chain: 'real-server-coordinator',
       description: '5-case representative live Coordinator behavior smoke (one per pillar)',
       caseCount: 5,
     },
     {
       name: 'behavior',
       mode: 'live',
+      chain: 'real-server-coordinator',
       description: 'Live Coordinator behavior capability eval (dev + holdout)',
       caseCount: behaviorCount,
     },
     {
       name: 'memory',
       mode: 'live',
-      description: '5-dimension memory recall & abstention benchmark',
+      chain: 'real-fts5-plus-real-services',
+      description: '7-dimension memory recall, curation & compaction benchmark',
       caseCount: memoryCount,
     },
     {
-      name: 'proactivity',
+      name: 'worker-tools',
       mode: 'live',
-      description: '4-quadrant proactivity & restraint benchmark',
+      chain: 'real-cli-sandbox',
+      description: '4-dimension worker tool execution, honesty, recovery & safety sandbox eval',
+      caseCount: workerToolsCount,
+    },
+    {
+      name: 'proactivity',
+      mode: 'live-synthetic-prompt',
+      chain: 'synthetic-prompt',
+      description:
+        'Legacy-synthetic standalone prompt comparison suite (non-Coordinator; distinct mirrors migrated to behavior/reflect)',
       caseCount: proactivityCount,
     },
     {
@@ -988,9 +1070,23 @@ function writeOut(report: unknown, outFlag: string | boolean | undefined) {
 
 const CASE_DATASET_FILES: Record<string, string> = {
   behavior: 'behavior/cases.json',
-  memory: 'memory/cases.json',
   proactivity: 'proactivity/cases.json',
   'suggest-replies': 'suggest-replies/cases.json',
+};
+
+const VALID_CASE_SUITES = [
+  'behavior',
+  'memory',
+  'worker-tools',
+  'proactivity',
+  'suggest-replies',
+] as const;
+
+const SUITE_CHAINS: Partial<Record<string, EvalSuiteChain>> = {
+  behavior: 'real-server-coordinator',
+  memory: 'real-fts5-plus-real-services',
+  'worker-tools': 'real-cli-sandbox',
+  proactivity: 'synthetic-prompt',
 };
 
 interface RawDatasetCase {
@@ -1007,25 +1103,32 @@ interface RawDatasetCase {
   incomingEvent?: string;
 }
 
+function loadRawCasesForSuite(suiteName: string, evalRoot: string): RawDatasetCase[] {
+  if (suiteName === 'memory') return readMemoryCasesForRoot(evalRoot);
+  if (suiteName === 'worker-tools') return readWorkerToolCasesForRoot(evalRoot);
+  const rel = CASE_DATASET_FILES[suiteName];
+  if (!rel) return [];
+  return safeReadJson<{ cases?: RawDatasetCase[] }>(join(evalRoot, rel), {}).cases ?? [];
+}
+
 function inspectCases(
   suiteFilter: string | undefined,
   splitFilter: string | undefined,
   limit: number | undefined,
   evalRoot = EVAL_ROOT,
 ) {
-  const names = suiteFilter ? [suiteFilter] : Object.keys(CASE_DATASET_FILES);
+  const names = suiteFilter ? [suiteFilter] : [...VALID_CASE_SUITES];
   const items: Array<{
     suite: string;
+    chain?: EvalSuiteChain;
     id: string;
     split: string;
     category: string;
     summary: string;
   }> = [];
   for (const suiteName of names) {
-    const rel = CASE_DATASET_FILES[suiteName];
-    if (!rel) continue;
-    const raw = safeReadJson<{ cases?: RawDatasetCase[] }>(join(evalRoot, rel), {});
-    for (const c of raw.cases ?? []) {
+    const chain = SUITE_CHAINS[suiteName];
+    for (const c of loadRawCasesForSuite(suiteName, evalRoot)) {
       const split = c.split || 'unspecified';
       if (splitFilter && split !== splitFilter) continue;
       const summary = String(
@@ -1043,6 +1146,7 @@ function inspectCases(
         .slice(0, 140);
       items.push({
         suite: suiteName,
+        ...(chain !== undefined ? { chain } : {}),
         id: String(c.id || ''),
         split,
         category: String(c.pillar || c.dimension || c.quadrant || suiteName),
@@ -1151,7 +1255,7 @@ export function helpUsage(): string {
     '  cairn eval run --suite deterministic              跑确定性单测与契约套件',
     '  cairn eval run --suite smoke --model <M> [--ids id1,id2] [--fallback-model <F>]',
     '  cairn eval run --suite behavior --split all --repeats 3 --model <M> [--ids id1,id2] [--fallback-model <F>]',
-    '  cairn eval run --suite memory|proactivity --model <M> [--fallback-model <F>]',
+    '  cairn eval run --suite memory|worker-tools|proactivity --model <M> [--fallback-model <F>]',
     '  cairn eval run --suite p0 --model <M> [--fallback-model <F>] [--split S] [--ids id1,id2] [--out <file>] [--html <out.html>]',
     '  cairn eval baseline capture --run <file> [--name <id>]',
     '  cairn eval baseline list',
@@ -1268,12 +1372,15 @@ export function main(argv = process.argv.slice(2)): number {
         ...(ids !== undefined ? { ids } : {}),
         tmpOut,
       });
-    } else if (suite === 'memory' || suite === 'proactivity') {
+    } else if (suite === 'memory' || suite === 'worker-tools' || suite === 'proactivity') {
       report = runSimpleSuiteViaSubprocess(
         suite,
         suite === 'memory' ? explicitModel : (explicitModel ?? DEFAULT_MODEL),
         tmpOut,
-        fallbackModel !== undefined ? { fallbackModel } : undefined,
+        {
+          ...(fallbackModel !== undefined ? { fallbackModel } : {}),
+          ...(suite === 'worker-tools' ? { split, repeats } : {}),
+        },
       );
     } else {
       console.error(`Unknown suite: ${suite}`);
@@ -1385,7 +1492,7 @@ export function main(argv = process.argv.slice(2)): number {
 
   if (cmd === 'cases') {
     const suiteFilter = typeof flags.suite === 'string' ? flags.suite : undefined;
-    if (suiteFilter && !CASE_DATASET_FILES[suiteFilter]) {
+    if (suiteFilter && !(VALID_CASE_SUITES as readonly string[]).includes(suiteFilter)) {
       console.error(`Unknown cases suite: ${suiteFilter}`);
       return 2;
     }
