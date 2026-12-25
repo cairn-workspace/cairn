@@ -94,4 +94,5 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "models.noMatch": "No matching models or providers",
   "models.addProviderEllipsis": "Add Provider…",
   "models.emptyOffers": "No models available yet",
+  "addProvider.detectingLocal": "Checking local devices and signed-in accounts…",
 };

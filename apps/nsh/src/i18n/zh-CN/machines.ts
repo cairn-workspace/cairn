@@ -53,4 +53,12 @@ export const zhCNMachines = {
   "diskCleanup.confirmBusy": "正在清理…",
   "diskCleanup.confirm": "清理所选",
   "diskCleanup.viewMachine": "查看 {machine}",
+
+  "asyncCollection.loadingDevices": "正在加载设备…",
+  "asyncCollection.noDevices": "暂无设备",
+  "asyncCollection.noDevicesHint": "在目标设备上安装并运行 CLI，配对后将显示在这里。",
+  "asyncCollection.addDevice": "添加设备…",
+  "asyncCollection.noComputers": "还没有连接电脑",
+  "asyncCollection.noComputersHint": "在设置的「设备」里添加一台。",
+  "asyncCollection.loadingModels": "正在加载模型与账号…",
 } as const;

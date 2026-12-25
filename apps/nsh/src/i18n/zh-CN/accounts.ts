@@ -92,4 +92,5 @@ export const zhCNAccounts = {
   "models.noMatch": "没有匹配的模型或服务商",
   "models.addProviderEllipsis": "添加服务商…",
   "models.emptyOffers": "还没有可用的模型",
+  "addProvider.detectingLocal": "正在检测本机设备与登录账号…",
 } as const;

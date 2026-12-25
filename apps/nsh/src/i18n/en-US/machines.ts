@@ -55,4 +55,12 @@ export const enUSMachines: Record<keyof typeof zhCNMachines, string> = {
   "diskCleanup.confirmBusy": "Cleaning…",
   "diskCleanup.confirm": "Clean selected",
   "diskCleanup.viewMachine": "View {machine}",
+
+  "asyncCollection.loadingDevices": "Loading devices…",
+  "asyncCollection.noDevices": "No devices yet",
+  "asyncCollection.noDevicesHint": "Install and run the CLI on a target device to pair it here.",
+  "asyncCollection.addDevice": "Add device…",
+  "asyncCollection.noComputers": "No computers connected yet",
+  "asyncCollection.noComputersHint": "Add one in Settings → Devices.",
+  "asyncCollection.loadingModels": "Loading models & accounts…",
 };
