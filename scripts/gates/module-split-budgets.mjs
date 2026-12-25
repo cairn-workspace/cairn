@@ -203,6 +203,7 @@ export const MODULE_SPLIT_BUDGETS = [
       'schedules-and-machines.ts',
       'secrets.ts',
       'skills.ts',
+      'tracing.ts',
       'web-search.ts',
     ],
     subMaxLines: 500,

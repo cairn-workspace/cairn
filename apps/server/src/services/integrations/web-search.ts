@@ -15,11 +15,9 @@ import {
   type WebToolOutput,
   webProviderSchema,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { secret } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { createSecret, deleteSecret, updateSecret } from './secrets.js';
+import { readTeamSecretValue, removeTeamSecret, upsertTeamSecret } from './team-secret-values.js';
 import {
   normalizeProviderBaseUrl,
   runProviderSearch,
@@ -41,53 +39,6 @@ interface StoredWebSearchPolicy {
   primaryProvider: WebProvider | null;
   fallbackOrder: WebProvider[];
   engines: Partial<Record<WebProvider, StoredEngineSettings>>;
-}
-
-function readTeamSecretRow(db: Db, teamId: string, name: string) {
-  return db
-    .select({ id: secret.id, valueCipher: secret.valueCipher })
-    .from(secret)
-    .where(and(eq(secret.teamId, teamId), eq(secret.name, name), isNull(secret.projectId)))
-    .get();
-}
-
-function readTeamSecretValue(
-  deps: Pick<WebSearchDeps, 'db' | 'box'>,
-  teamId: string,
-  name: string,
-): string | null {
-  const row = readTeamSecretRow(deps.db, teamId, name);
-  if (row?.valueCipher == null) return null;
-  try {
-    const value = deps.box.open(row.valueCipher).trim();
-    return value.length > 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function upsertTeamSecret(
-  deps: Pick<WebSearchDeps, 'db' | 'box'>,
-  teamId: string,
-  name: string,
-  value: string,
-  description: string,
-): void {
-  const row = readTeamSecretRow(deps.db, teamId, name);
-  if (row === undefined) {
-    createSecret(deps, { teamId, name, description, value });
-    return;
-  }
-  updateSecret(deps, teamId, row.id, { value });
-}
-
-function removeTeamSecret(
-  deps: Pick<WebSearchDeps, 'db' | 'box'>,
-  teamId: string,
-  name: string,
-): void {
-  const row = readTeamSecretRow(deps.db, teamId, name);
-  if (row !== undefined) deleteSecret(deps, teamId, row.id);
 }
 
 function normalizeFallbackOrder(input: readonly WebProvider[] | undefined): WebProvider[] {

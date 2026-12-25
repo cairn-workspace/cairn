@@ -25,4 +25,5 @@ export {
   normalizeRouteTemplate,
   type OutgoingMessageInput,
   oarApprovalPath,
+  tracingPath,
 } from './types.js';
