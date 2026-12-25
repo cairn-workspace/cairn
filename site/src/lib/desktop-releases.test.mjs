@@ -10,7 +10,7 @@ import {
 
 const BASE = `${siteConfig.githubRepoUrl}/releases/download/${siteConfig.desktopReleaseTag}`;
 
-test('selectPreviewPackages picks highest semver .dmg and .msi and ignores updater signatures', () => {
+test('selectPreviewPackages picks highest semver .dmg and -setup.exe and ignores updater signatures', () => {
   const assets = [
     {
       name: 'Cairn-0.1.7844-darwin-arm64.dmg',
@@ -29,6 +29,30 @@ test('selectPreviewPackages picks highest semver .dmg and .msi and ignores updat
       size: 145_479_636,
       updated_at: '2026-12-15T09:40:45Z',
       browser_download_url: `${BASE}/Cairn-0.1.7982-darwin-arm64.dmg`,
+    },
+    {
+      name: 'Cairn-0.1.9426-windows-x86_64-setup.exe',
+      size: 142_000_000,
+      updated_at: '2026-12-20T10:00:00Z',
+      browser_download_url: `${BASE}/Cairn-0.1.9426-windows-x86_64-setup.exe`,
+    },
+    {
+      name: 'Cairn-0.1.9507-windows-x86_64-setup.exe.sig',
+      size: 440,
+      updated_at: '2026-12-25T10:22:42Z',
+      browser_download_url: `${BASE}/Cairn-0.1.9507-windows-x86_64-setup.exe.sig`,
+    },
+    {
+      name: 'Cairn-0.1.9507-windows-x86_64-setup.exe',
+      size: 146_062_332,
+      updated_at: '2026-12-25T10:22:48Z',
+      browser_download_url: `${BASE}/Cairn-0.1.9507-windows-x86_64-setup.exe`,
+    },
+    {
+      name: 'Cairn-0.1.9508-windows-x86_64.zip',
+      size: 147_000_000,
+      updated_at: '2026-12-25T11:00:00Z',
+      browser_download_url: `${BASE}/Cairn-0.1.9508-windows-x86_64.zip`,
     },
     {
       name: 'Cairn-0.1.7993-windows-x86_64.zip.sig',
@@ -63,15 +87,20 @@ test('selectPreviewPackages picks highest semver .dmg and .msi and ignores updat
   assert.deepEqual(picked[1], {
     system: 'win-x64',
     label: 'Windows · x64',
-    file: 'Cairn-0.1.7993-windows-x86_64.zip',
-    version: 'v0.1.7993',
+    file: 'Cairn-0.1.9507-windows-x86_64-setup.exe',
+    version: 'v0.1.9507',
     sizeMb: 139,
-    url: `${BASE}/Cairn-0.1.7993-windows-x86_64.zip`,
+    url: `${BASE}/Cairn-0.1.9507-windows-x86_64-setup.exe`,
   });
 });
 
-test('selectPreviewPackages falls back cleanly when a platform asset is missing', () => {
+test('selectPreviewPackages falls back to Windows .zip when no -setup.exe asset exists', () => {
   const picked = selectPreviewPackages([
+    {
+      name: 'Cairn-0.1.7993-windows-x86_64.zip',
+      size: 140 * 1024 * 1024,
+      browser_download_url: `${BASE}/Cairn-0.1.7993-windows-x86_64.zip`,
+    },
     {
       name: 'Cairn-0.1.8100-windows-x86_64.zip',
       size: 150 * 1024 * 1024,
@@ -97,6 +126,11 @@ test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or networ
             browser_download_url: `${BASE}/Cairn-0.1.8001-darwin-arm64.dmg`,
           },
           {
+            name: 'Cairn-0.1.8002-windows-x86_64-setup.exe',
+            size: 141 * 1024 * 1024,
+            browser_download_url: `${BASE}/Cairn-0.1.8002-windows-x86_64-setup.exe`,
+          },
+          {
             name: 'Cairn-0.1.8002-windows-x86_64.zip',
             size: 141 * 1024 * 1024,
             browser_download_url: `${BASE}/Cairn-0.1.8002-windows-x86_64.zip`,
@@ -106,7 +140,7 @@ test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or networ
     }),
   });
   assert.equal(ok[0].file, 'Cairn-0.1.8001-darwin-arm64.dmg');
-  assert.equal(ok[1].file, 'Cairn-0.1.8002-windows-x86_64.zip');
+  assert.equal(ok[1].file, 'Cairn-0.1.8002-windows-x86_64-setup.exe');
 
   const http500 = await fetchDesktopPackages({
     useCache: false,
@@ -123,7 +157,7 @@ test('fetchDesktopPackages handles HTTP 200 and falls back on HTTP 500 or networ
   assert.deepEqual(networkErr, FALLBACK_PACKAGES);
 });
 
-test('renderPackagesHtml emits mac-arm64 DMG and win-x64 MSI without stale .exe or linux links', () => {
+test('renderPackagesHtml emits fallback links without download attr or linux links', () => {
   const html = renderPackagesHtml(FALLBACK_PACKAGES);
   assert.match(html, /^<div id="packages">.*<\/div>$/s);
   assert.ok(html.includes('data-system="mac-arm64"'));
