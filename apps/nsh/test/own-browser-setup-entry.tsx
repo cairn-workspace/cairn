@@ -14,8 +14,16 @@ const connected = signal(false);
 const lastAction = signal("idle");
 
 mount(() => (
-  <View testID="own-browser-stage" class="flex-1 bg-background p-8 gap-6">
-    <View class="flex-row gap-2">
+  <View testID="own-browser-stage" class="flex-1 bg-background px-8 pt-14 pb-8 gap-5">
+    <OwnBrowserSetupCard
+      card={STATES[active()]}
+      ownChromeReady={connected}
+      onCheckConnection={async () => connected()}
+      onContinue={() => lastAction.set(`continued:${active()}`)}
+      onSkip={() => lastAction.set(`skipped:${active()}`)}
+    />
+
+    <View class="flex-row items-center gap-2">
       <MacButton
         testID="mode-not-connected"
         label="Step 1"
@@ -45,21 +53,12 @@ mount(() => (
         label="Connect"
         onPress={() => connected.set(true)}
       />
+      <Text testID="own-browser-action-log" class="text-[12px] text-muted-foreground pl-2">
+        {lastAction()}
+      </Text>
     </View>
 
-    <OwnBrowserSetupCard
-      card={STATES[active()]}
-      ownChromeReady={connected}
-      onCheckConnection={async () => connected()}
-      onContinue={() => lastAction.set(`continued:${active()}`)}
-      onSkip={() => lastAction.set(`skipped:${active()}`)}
-    />
-
-    <Text testID="own-browser-action-log" class="text-[12px] text-muted-foreground">
-      {lastAction()}
-    </Text>
-
-    <View class="gap-3 pt-4">
+    <View class="gap-3 pt-2">
       <OwnBrowserSetupCard
         idPrefix="preview-step1"
         card={STATES["not-connected"]}
