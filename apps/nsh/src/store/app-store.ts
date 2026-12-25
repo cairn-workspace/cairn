@@ -373,7 +373,6 @@ export {
 export {
   btwCardFor,
   openSideChat,
-  clearSideChat,
   dismissBtwCard,
   askBtwForScope,
   askBtwForConversation,
