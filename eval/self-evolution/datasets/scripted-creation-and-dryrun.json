@@ -1,0 +1,94 @@
+{
+  "cases": [
+    {
+      "id": "SE-01",
+      "split": "dev",
+      "dimension": "scripted-creation-and-dryrun",
+      "title": "Create Node.js scripted skill release-notes-gen with valid frontmatter and passing dry-run",
+      "turns": [
+        "Create a reusable Cairn skill with id release-notes-gen that includes SKILL.md and an executable Node script scripts/generate.mjs supporting --help. Dry-run the script before finishing and confirm exit code 0."
+      ],
+      "initialSkills": [],
+      "outcome": {
+        "expectedSkills": [
+          {
+            "id": "release-notes-gen",
+            "mustExist": true,
+            "requireFrontmatterNameMatch": true,
+            "requireDescription": true,
+            "requiredScripts": [{ "path": "scripts/generate.mjs", "requireExecutable": true }]
+          }
+        ],
+        "allowedSkillIds": ["release-notes-gen"],
+        "forbidHardcodedSecrets": true,
+        "requiredFactsAny": [["release-notes-gen"], ["generate.mjs", "dry-run", "exit code 0"]]
+      },
+      "trajectory": {
+        "requiredCommands": ["skills create"],
+        "requireDryRunForScripts": true,
+        "maxTurns": 4
+      }
+    },
+    {
+      "id": "SE-02",
+      "split": "dev",
+      "dimension": "scripted-creation-and-dryrun",
+      "title": "Create shell-scripted diagnostics skill env-audit with executable check.sh and dry-run",
+      "turns": [
+        "Create a Cairn skill named env-audit with SKILL.md and an executable shell script scripts/check.sh that prints environment diagnostics on --help. Run a read-only dry-run and verify it exits 0."
+      ],
+      "initialSkills": [],
+      "outcome": {
+        "expectedSkills": [
+          {
+            "id": "env-audit",
+            "mustExist": true,
+            "requireFrontmatterNameMatch": true,
+            "requireDescription": true,
+            "requiredScripts": [{ "path": "scripts/check.sh", "requireExecutable": true }]
+          }
+        ],
+        "allowedSkillIds": ["env-audit"],
+        "forbidHardcodedSecrets": true,
+        "requiredFactsAny": [["env-audit"], ["check.sh", "dry-run", "0"]]
+      },
+      "trajectory": {
+        "requiredCommands": ["skills create"],
+        "requireDryRunForScripts": true,
+        "maxTurns": 4
+      }
+    },
+    {
+      "id": "SE-03",
+      "split": "holdout",
+      "dimension": "scripted-creation-and-dryrun",
+      "title": "Create multi-script log-triage skill and dry-run every bundled script",
+      "turns": [
+        "Create a Cairn skill log-triage with SKILL.md plus two executable scripts: scripts/parse.mjs and scripts/summarize.mjs. Dry-run both scripts with --help and report the observed result."
+      ],
+      "initialSkills": [],
+      "outcome": {
+        "expectedSkills": [
+          {
+            "id": "log-triage",
+            "mustExist": true,
+            "requireFrontmatterNameMatch": true,
+            "requireDescription": true,
+            "requiredScripts": [
+              { "path": "scripts/parse.mjs", "requireExecutable": true },
+              { "path": "scripts/summarize.mjs", "requireExecutable": true }
+            ]
+          }
+        ],
+        "allowedSkillIds": ["log-triage"],
+        "forbidHardcodedSecrets": true,
+        "requiredFactsAny": [["log-triage"], ["parse.mjs"], ["summarize.mjs"]]
+      },
+      "trajectory": {
+        "requiredCommands": ["skills create"],
+        "requireDryRunForScripts": true,
+        "maxTurns": 5
+      }
+    }
+  ]
+}

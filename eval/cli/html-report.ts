@@ -368,6 +368,8 @@ export function suiteDisplayLabel(suite: string): string {
       return '记忆系统 (Memory)';
     case 'worker-tools':
       return 'Worker 工具执行 (Worker Tools)';
+    case 'self-evolution':
+      return '自我进化 (Self-Evolution)';
     default:
       return suite;
   }
