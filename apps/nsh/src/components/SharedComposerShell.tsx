@@ -28,6 +28,7 @@ export function SharedComposerShell(props: {
   canSend: boolean;
   busy: boolean;
   running?: boolean;
+  singleRow?: boolean;
   stopLabel?: string;
   onSend: () => void;
   onStop?: () => void;
@@ -39,11 +40,14 @@ export function SharedComposerShell(props: {
   effect(() => {
     if (props.voice?.active()) voiceBar.set(true);
   });
+  const isSingle = () => Boolean(props.singleRow) && !voiceBar() && !props.voice?.active();
 
   const row = () => (
     <>
-      {props.leading}
-      <View class="flex-1" />
+      <If when={!isSingle()}>
+        {props.leading}
+        <View class="flex-1" />
+      </If>
       {props.controls}
       <If when={Boolean(props.voice) && (props.showVoiceButton ?? true) && Boolean(props.voice?.available())}>
         <VoiceButton voice={props.voice!} testID={props.micTestID} />
@@ -80,18 +84,22 @@ export function SharedComposerShell(props: {
       preset="composer"
       testID={props.testID}
       surfaceRef={props.surfaceRef}
-      class="pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
+      style={isSingle() ? { borderRadius: 999 } : undefined}
+      class={isSingle() ? "h-[46px] flex-row items-center gap-1 px-2" : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"}
     >
-      {props.header}
+      <If when={!isSingle()}>{props.header}</If>
+      <If when={isSingle() && Boolean(props.leading)}>
+        <View class={`shrink-0 ${dimmedBehind()}`}>{props.leading}</View>
+      </If>
       <ComposerEditor
         testID={props.inputTestID}
         session={props.session}
         placeholder={props.placeholder}
         minHeight={props.minHeight}
         onPasteFiles={props.onPasteFiles ?? (() => {})}
-        class={`mx-2 mt-1 ${dimmedBehind()} ${props.editorClass ?? ""}`}
+        class={`${isSingle() ? "mx-1.5 min-w-0 flex-1" : "mx-2 mt-1"} ${dimmedBehind()} ${props.editorClass ?? ""}`}
       />
-      <View class={`${dimmedBehind()} ${props.controlsClass ?? ""}`}>
+      <View class={`${isSingle() ? "shrink-0" : ""} ${dimmedBehind()} ${props.controlsClass ?? ""}`}>
         {props.voice ? (
           <>
             <UnderVoice voice={props.voice}>{row()}</UnderVoice>

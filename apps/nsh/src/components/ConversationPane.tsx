@@ -31,6 +31,7 @@ import {
 } from "../lib/format";
 import { animateLayout } from "../lib/animate-layout";
 import { parseSideChatCommand } from "../lib/btw-command";
+import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
@@ -62,7 +63,7 @@ import {
 } from "../lib/work-trace";
 import {
   activeRun, activeTodos, activeView, appZoom, artifacts, bootstrapData, traceLocale,
-  connectionState, conversationContext, coordinatorRecords, currentConversationId, currentOarSession, currentProject, currentTodo,
+  connectionState, conversationContext, coordinatorRecords, currentConversationId, currentModelMeta, currentOarSession, currentProject, currentTodo,
   earlierLoading, followTaskSteps, hasEarlierRecords, helperView, liveActivity, liveStreamText, liveStreamThinking,
   loadCurrentMessages, loadEarlierRecords, messages, messagesError, messagesKept, messagesLoading,
   modelSwitchMarks,
@@ -75,6 +76,9 @@ import {
   pendingAttachments,
   pendingInputs,
   quotedSnippet,
+  selectedModelChoice,
+  selectedModelLabel,
+  selectedThinkingLevel,
   selectionQuote,
   sendingMessage,
   serverAccountHost,
@@ -153,6 +157,7 @@ import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
 import { SharedComposerShell } from "./SharedComposerShell";
+import { effortDisplayLabel } from "./ModelPickerControl";
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
@@ -255,6 +260,23 @@ export function ConversationPane() {
           : t("convPane.placeholderDefault");
 
   const boxWidth = () => (starting() ? MEASURE.startComposer : MEASURE.composer);
+  const composerSingleRow = () =>
+    !composerNeedsTwoRows({
+      draft: mentionsAsText(draft()),
+      placeholder: composerPlaceholder(),
+      composerWidth: composerWidth(),
+      controlsWidth: mainComposerControlsWidth({
+        hasContextRing: Boolean(conversationContext()),
+        hasVoiceButton: voice.available(),
+        question: question() ? { canDismiss: question()!.canDismiss() } : null,
+        modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
+        effortLabel: selectedModelChoice()
+          ? effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)
+          : "",
+      }),
+      attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
+      voiceActive: voice.active(),
+    });
 
   let scrollRef: ScrollRef | undefined;
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
@@ -1105,6 +1127,7 @@ export function ConversationPane() {
               canSend={canSend()}
               busy={sendingMessage()}
               running={isRunningNow()}
+              singleRow={composerSingleRow()}
               hideSend={question() !== null}
               stopLabel={t("convPane.stopRun")}
               onSend={() => void sendDraft()}
