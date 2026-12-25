@@ -62,12 +62,7 @@ import {
   activeRun, activeTodos, activeView, appZoom, artifacts, bootstrapData, traceLocale,
   connectionState, conversationContext, coordinatorRecords, currentConversationId, currentOarSession, currentProject, currentTodo,
   earlierLoading, followTaskSteps, hasEarlierRecords, helperView, liveActivity, liveStreamText, liveStreamThinking,
-  loadCurrentMessages,
-  loadEarlierRecords,
-  messages,
-  messagesError,
-  messagesKept,
-  messagesLoading,
+  loadCurrentMessages, loadEarlierRecords, messages, messagesError, messagesKept, messagesLoading,
   modelSwitchMarks,
   oarError,
   oarLoading,
@@ -156,6 +151,7 @@ import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 import { MEASURE } from "../ui/typography-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
+import { OwnBrowserSetupPanel } from "./OwnBrowserSetupCard";
 import { ReplyChips } from "../ui/reply-chips";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../lib/message-attachments";
@@ -935,6 +931,7 @@ export function ConversationPane() {
                 </If>
               </View>
             </If>
+            <OwnBrowserSetupPanel messages={messages()} onSend={(text) => void submitMessage(text)} />
             <If when={suggestedReplies().length > 0 && !question()}>
               <ReplyChips
                 testID="quick-replies"
