@@ -6,7 +6,7 @@ export const InPopupWindow = context(false);
 
 const refused = signal(false);
 
-export function GlassFill(props: { corner: number; pressable?: boolean }) {
+export function GlassFill(props: { corner: number; pressable?: boolean; frosted?: boolean }) {
   if (GLASS_PANE.system) return null;
   const popup = InPopupWindow();
   const box = () => ({ borderRadius: props.corner, pointerEvents: "none" as const });
@@ -17,7 +17,7 @@ export function GlassFill(props: { corner: number; pressable?: boolean }) {
         when={popup}
         else={
           <If
-            when={refused()}
+            when={refused() || props.frosted}
             else={
               <Shader
                 source={LIQUID_GLASS}
