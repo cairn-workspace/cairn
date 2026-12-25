@@ -114,5 +114,4 @@ test("renders web artifact preview and captures dark-mode screenshot", async () 
   await app.waitFor("sidebar-toggle").catch(() => undefined);
   await new Promise((r) => setTimeout(r, 400));
   await maybeShoot(app, "pr1-dark-mode-artifacts");
-  await app.close();
 });
