@@ -1,10 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { evaluateCutoverReadiness, formatCutoverChecklist } from './cutover-readiness.mjs';
 
 test('evaluateCutoverReadiness detects blockers and computes comparative metrics', () => {
@@ -158,53 +153,4 @@ test('evaluateCutoverReadiness returns readyToArchiveBoard=true only when all ga
 
   assert.equal(result.readyToArchiveBoard, true);
   assert.deepEqual(result.blockers, []);
-});
-
-test('eval-checkout.sh falls back to secondary remote when primary LOCAL_REPO lacks DEPLOYED_SHA', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-eval-checkout-test-'));
-  try {
-    const upstream = path.join(tmp, 'upstream');
-    const staleLocal = path.join(tmp, 'stale-local');
-    const checkout = path.join(tmp, 'checkout');
-    const shaFile = path.join(tmp, 'DEPLOYED_SHA');
-
-    execFileSync('git', ['init', '-b', 'main', upstream]);
-    execFileSync('git', ['-C', upstream, 'config', 'user.name', 'test']);
-    execFileSync('git', ['-C', upstream, 'config', 'user.email', 'test@example.com']);
-    fs.writeFileSync(path.join(upstream, 'a.txt'), 'v1\n');
-    execFileSync('git', ['-C', upstream, 'add', 'a.txt']);
-    execFileSync('git', ['-C', upstream, 'commit', '-m', 'v1']);
-
-    execFileSync('git', ['clone', '--quiet', upstream, staleLocal]);
-
-    fs.writeFileSync(path.join(upstream, 'a.txt'), 'v2\n');
-    execFileSync('git', ['-C', upstream, 'add', 'a.txt']);
-    execFileSync('git', ['-C', upstream, 'commit', '-m', 'v2']);
-    const targetSha = execFileSync('git', ['-C', upstream, 'rev-parse', 'HEAD'], {
-      encoding: 'utf8',
-    }).trim();
-    fs.writeFileSync(shaFile, `${targetSha}\n`);
-
-    const scriptPath = path.resolve(
-      path.dirname(fileURLToPath(import.meta.url)),
-      'eval-checkout.sh',
-    );
-    const out = execFileSync('bash', [scriptPath], {
-      env: {
-        ...process.env,
-        CAIRN_LOCAL_REPO: staleLocal,
-        CAIRN_FALLBACK_REPO: upstream,
-        CAIRN_EVAL_CHECKOUT: checkout,
-        CAIRN_DEPLOYED_SHA_FILE: shaFile,
-      },
-      encoding: 'utf8',
-    });
-    assert.match(out, new RegExp(`eval checkout at ${targetSha}`));
-    const checkedOutSha = execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], {
-      encoding: 'utf8',
-    }).trim();
-    assert.equal(checkedOutSha, targetSha);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
 });

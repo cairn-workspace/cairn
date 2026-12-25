@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -10,6 +10,7 @@ import {
   assertSafeProbeBranch,
   buildProbeBranchName,
   checkMacbookHealthReadOnly,
+  DEFAULT_AGENT_PASSAGE_SCRIPT,
   evaluateProbeRun,
   extractProbeFailureCause,
   formatProbeSection,
@@ -20,6 +21,10 @@ import {
   selectModelChain,
   summarizeProbeProgress,
 } from './main-path-probe.mjs';
+
+it('runs the agent-passage script of its own tree', () => {
+  assert.ok(existsSync(DEFAULT_AGENT_PASSAGE_SCRIPT), DEFAULT_AGENT_PASSAGE_SCRIPT);
+});
 
 function makePassingSteps(baseMs = 1000) {
   return Object.fromEntries(
