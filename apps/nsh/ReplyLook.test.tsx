@@ -1,10 +1,25 @@
 import { expect, open, test } from "nsh/test";
 
+async function maybeShoot(app: Awaited<ReturnType<typeof open>>, name: string) {
+  const path = `dist/nsh-screenshots/${name}.png`;
+  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+    return;
+  }
+  try {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+  }
+}
+
 test("charts show titles, checkboxes align with text, and settled answers keep spacing", async () => {
   const app = await open("./test/reply-look-entry.tsx", {
     platform: "macos",
-    width: 740,
-    height: 1400,
+    colorScheme: "light",
+    width: 760,
+    height: 860,
   });
   await app.waitFor("reply-table");
   await app.waitFor("reply-line-chart");
@@ -24,5 +39,5 @@ test("charts show titles, checkboxes align with text, and settled answers keep s
   await app.waitUntil(() => !app.shows("live-reply"));
   expect(app.layout("reply-frame")!.height).toBe(liveHeight);
 
-  await app.screenshot("dist/nsh-screenshots/reply-look-after.png").catch(() => undefined);
+  await maybeShoot(app, "reply-look-after");
 });
