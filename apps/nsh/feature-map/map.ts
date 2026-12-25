@@ -385,7 +385,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
-    use: "All 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), Copy for AI prompt, and docs link.", code: ["src/components/SettingsWindow.tsx", "src/components/RemoteAccessGuideSheet.tsx"],
+    use: "Top SegmentedControl switcher for 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), per-tab Copy for AI prompt, and docs link.", code: ["src/components/SettingsWindow.tsx", "src/components/RemoteAccessGuideSheet.tsx"],
   },
   settings("secrets", "密钥", "secret-row-sec-1", "Names of the secrets agents may use; values are never shown.", ["src/components/SettingsWindow.tsx"]),
   {
