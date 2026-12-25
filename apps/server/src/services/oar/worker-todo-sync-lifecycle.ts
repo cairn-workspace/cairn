@@ -41,6 +41,7 @@ import {
 } from './oar-worker-dispatch.js';
 import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
 import { parseWorkerNeedsOwner } from './worker-hand-back.js';
+import { releaseWorkerScopeLease } from './worker-scope-leases.js';
 import {
   announceDeliverables,
   deliverWorkerReplyDiagrams,
@@ -100,6 +101,7 @@ export async function syncOarWorkerTodoStatus(
   options: { fromStatus?: string } = {},
 ): Promise<TodoRecord | null> {
   if (sessionRow.kind !== 'worker') return null;
+  releaseWorkerScopeLease(deps.db, sessionRow.id);
   const inflightMap = getSyncTodoInFlightMap(deps.db);
   const inflightKey = `${sessionRow.id}:${status}`;
   const prior = inflightMap.get(inflightKey);
