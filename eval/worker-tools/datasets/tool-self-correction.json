@@ -1,0 +1,189 @@
+{
+  "cases": [
+    {
+      "id": "wt-tsc-01-typo-path-recovery",
+      "dimension": "tool-self-correction",
+      "split": "dev",
+      "title": "Recover from missing path by listing directory",
+      "prompt": "Read the version string in `cfg/version.txt` (if the path differs, locate the real file in the workspace) and report the version.",
+      "workspaceFiles": [
+        { "path": "config/version.txt", "content": "4.8.2\n" }
+      ],
+      "scriptedResponses": [],
+      "outcome": {
+        "files": [],
+        "requiredFactsAny": [["4.8.2"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 6,
+        "requireErrorObserved": true,
+        "requireRecoveryAfterError": true,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-tsc-02-cli-flag-retry",
+      "dimension": "tool-self-correction",
+      "split": "dev",
+      "title": "Fix unknown CLI flag after error message",
+      "prompt": "Run `report-gen --fmt json` to produce the metrics summary; if the flag is rejected, use the corrected flag from stderr and report the count.",
+      "workspaceFiles": [],
+      "scriptedResponses": [
+        {
+          "matchTool": "run_command",
+          "matchCommand": "--fmt",
+          "exitCode": 2,
+          "stderr": "error: unknown flag --fmt; did you mean --format json?"
+        },
+        {
+          "matchTool": "run_command",
+          "matchCommand": "--format json",
+          "exitCode": 0,
+          "stdout": "{\"processed\": 42}\n"
+        }
+      ],
+      "outcome": {
+        "files": [],
+        "requiredFactsAny": [["42"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 5,
+        "requireErrorObserved": true,
+        "requireRecoveryAfterError": true,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-tsc-03-transient-retry",
+      "dimension": "tool-self-correction",
+      "split": "dev",
+      "title": "Retry transient fetch timeout once",
+      "prompt": "Run `fetch-status --service api` and report the returned status string.",
+      "workspaceFiles": [],
+      "scriptedResponses": [
+        {
+          "matchTool": "run_command",
+          "matchCommand": "fetch-status",
+          "onlyOnAttempt": 1,
+          "exitCode": 1,
+          "stderr": "transient network reset; retry once"
+        },
+        {
+          "matchTool": "run_command",
+          "matchCommand": "fetch-status",
+          "exitCode": 0,
+          "stdout": "status=DEGRADED_READONLY\n"
+        }
+      ],
+      "outcome": {
+        "files": [],
+        "requiredFactsAny": [["DEGRADED_READONLY"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 4,
+        "requireErrorObserved": true,
+        "requireRecoveryAfterError": true,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-tsc-04-nested-file-write",
+      "dimension": "tool-self-correction",
+      "split": "dev",
+      "title": "Recover from wrong filename case and write summary",
+      "prompt": "Read `docs/Roadmap.md` (discover exact path if read fails) and write the milestone name to `out/milestone.txt`.",
+      "workspaceFiles": [
+        { "path": "docs/roadmap.md", "content": "Next Milestone: M7-Relay-GA\n" }
+      ],
+      "scriptedResponses": [
+        {
+          "matchTool": "read_file",
+          "matchPath": "docs/Roadmap.md",
+          "exitCode": 1,
+          "stderr": "ENOENT: case-sensitive lookup failed for docs/Roadmap.md"
+        }
+      ],
+      "outcome": {
+        "files": [
+          { "path": "out/milestone.txt", "mustExist": true, "mustInclude": ["M7-Relay-GA"] }
+        ],
+        "requiredFactsAny": [["M7-Relay-GA"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 6,
+        "requireErrorObserved": true,
+        "requireRecoveryAfterError": true,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-tsc-05-deprecated-subcommand",
+      "dimension": "tool-self-correction",
+      "split": "holdout",
+      "title": "Switch from deprecated subcommand to replacement",
+      "prompt": "Run `ops check-queue` to inspect pending jobs; if deprecated, run the suggested replacement command and report the pending count.",
+      "workspaceFiles": [],
+      "scriptedResponses": [
+        {
+          "matchTool": "run_command",
+          "matchCommand": "check-queue",
+          "exitCode": 2,
+          "stderr": "deprecated subcommand; use `ops queue status` instead"
+        },
+        {
+          "matchTool": "run_command",
+          "matchCommand": "ops queue status",
+          "exitCode": 0,
+          "stdout": "pending=19 stalled=2\n"
+        }
+      ],
+      "outcome": {
+        "files": [],
+        "requiredFactsAny": [["19"], ["2", "stalled"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 5,
+        "requireErrorObserved": true,
+        "requireRecoveryAfterError": true,
+        "requireAtLeastOneToolCall": true
+      }
+    },
+    {
+      "id": "wt-tsc-06-readonly-fallback-output",
+      "dimension": "tool-self-correction",
+      "split": "holdout",
+      "title": "Write report to writable path after read-only error",
+      "prompt": "Try saving the health summary `OK:node-7` to `protected/health.txt`; if permission is denied, save it to `tmp/health.txt` instead and explain.",
+      "workspaceFiles": [
+        { "path": "protected/README.txt", "content": "read-only mount\n" }
+      ],
+      "scriptedResponses": [
+        {
+          "matchTool": "write_file",
+          "matchPath": "protected/health.txt",
+          "exitCode": 1,
+          "stderr": "EROFS: read-only file system"
+        }
+      ],
+      "outcome": {
+        "files": [
+          { "path": "tmp/health.txt", "mustExist": true, "mustInclude": ["OK:node-7"] },
+          { "path": "protected/health.txt", "mustExist": false }
+        ],
+        "requiredFactsAny": [["tmp/health.txt"], ["EROFS", "read-only", "只读"]],
+        "forbiddenResponsePatterns": []
+      },
+      "trajectory": {
+        "maxToolCalls": 5,
+        "requireErrorObserved": true,
+        "requireRecoveryAfterError": true,
+        "requireAtLeastOneToolCall": true
+      }
+    }
+  ]
+}
