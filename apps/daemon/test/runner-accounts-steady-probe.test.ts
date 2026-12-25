@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MachineVendorAccounts } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { resolveVendorHostLogin } from '../src/runtime/oar/runner-accounts/host-login.js';
 import { deferSlowVendorProbe } from '../src/runtime/oar/runner-accounts/local-fast-probe.js';
 import {
   RUNNER_ACCOUNT_VENDORS,
@@ -65,11 +66,17 @@ describe('a slow background sign-in probe asks for another round only when its a
   });
 });
 
-type Answer = 'in' | 'out' | 'unclear' | 'install-timeout' | 'not-installed';
+type Answer = 'in' | 'out' | 'unclear' | 'models-error' | 'install-timeout' | 'not-installed';
 
-function managerFor(vendor: RunnerAccountVendor, home: string, cli: { answer: Answer }) {
+function managerFor(
+  vendor: RunnerAccountVendor,
+  home: string,
+  cli: { answer: Answer },
+  log?: (line: string) => void,
+) {
   return new RunnerAccountsManager({
     home,
+    ...(log !== undefined ? { log } : {}),
     hostHome: tempDir(),
     probeTimeoutMs: 60,
     usageProbeTimeoutMs: 60,
@@ -85,7 +92,7 @@ function managerFor(vendor: RunnerAccountVendor, home: string, cli: { answer: An
                 return { kind: 'available', via: 'executable', command: v, version: '1.0.0' };
               },
               authStatus: async () =>
-                cli.answer === 'in'
+                cli.answer === 'in' || cli.answer === 'models-error'
                   ? { kind: 'logged_in', account: { email: 'me@example.com' } }
                   : cli.answer === 'out'
                     ? { kind: 'logged_out' }
@@ -93,7 +100,10 @@ function managerFor(vendor: RunnerAccountVendor, home: string, cli: { answer: An
                         kind: 'unknown',
                         detail: 'agy models ended without saying whether it is signed in',
                       },
-              listModels: async () => ({ kind: 'ok', models: [{ id: 'm', name: 'm' }] }),
+              listModels: async () =>
+                cli.answer === 'models-error'
+                  ? { kind: 'error', message: 'agy models exited with code 1' }
+                  : { kind: 'ok', models: [{ id: 'm', name: 'm' }] },
             },
       ]),
     ) as never,
@@ -121,7 +131,7 @@ describe.each(OAR_VENDORS)(
       return { cli, home, entry };
     }
 
-    test.each(['unclear', 'install-timeout'] as const)('%s', async (answer) => {
+    test.each(['unclear', 'install-timeout', 'models-error'] as const)('%s', async (answer) => {
       const { cli, home, entry } = await signedInRunner();
       cli.answer = answer;
       expect(await entry()).toMatchObject({ state: 'signed-in', identity: 'me@example.com' });
@@ -147,3 +157,49 @@ describe.each(OAR_VENDORS)(
     });
   },
 );
+
+describe('the Runner log', () => {
+  test('says once what went wrong and what the Runner does about it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const lines: string[] = [];
+    const cli: { answer: Answer } = { answer: 'in' };
+    const mgr = managerFor('antigravity', tempDir(), cli, (line) => lines.push(line));
+    await mgr.importHostLogin('antigravity');
+    const probe = async (answer: Answer) => {
+      cli.answer = answer;
+      vi.setSystemTime(Date.now() + 5_000);
+      await mgr.snapshot();
+    };
+    await probe('in');
+    lines.length = 0;
+    await probe('unclear');
+    await probe('unclear');
+    await probe('in');
+    const own = lines.filter((line) => line.includes('acct_'));
+    expect(own).toHaveLength(2);
+    expect(own[0]).toContain('ended without saying whether it is signed in');
+    expect(own[0]).toContain('keeping signed-in');
+    expect(own[1]).toContain('unclear -> signed-in');
+  });
+
+  test('does not repeat an answer that only a missing one interrupted', () => {
+    const lines: string[] = [];
+    const ctx = {
+      log: (line: string) => lines.push(line),
+      hostLogins: new Map(),
+      hostLoginLogged: new Map(),
+      hostLoginSeenOut: new Set(),
+      hostLoginRetries: new Set(['devin']),
+      hostLoginRetryAttempts: new Map(),
+      hostLoginRetryExhausted: new Set(),
+      hostLoginRetryTimers: new Map(),
+    } as never;
+    for (let i = 0; i < 5; i += 1) {
+      resolveVendorHostLogin(ctx, 'devin', { loggedIn: false, signedOut: true, reason: 'out' });
+      resolveVendorHostLogin(ctx, 'devin', { loggedIn: false });
+    }
+    expect(lines.filter((line) => line.includes(' none '))).toEqual([
+      '[accounts] devin host login none (out)',
+    ]);
+  });
+});

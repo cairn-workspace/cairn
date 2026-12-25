@@ -61,6 +61,7 @@ function createContext(overrides: Partial<HostLoginContext> = {}) {
     hostLoginRetryExhausted: new Set(),
     hostLoginRetryTimers: new Map(),
     hostLoginSeenOut: new Set(),
+    hostLoginLogged: new Map(),
     hostMigrated: new Set(),
     listVendorAccounts: (vendor) =>
       ctx.vendors[vendor].order

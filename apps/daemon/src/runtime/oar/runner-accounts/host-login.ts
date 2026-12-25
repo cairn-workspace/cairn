@@ -24,6 +24,7 @@ import {
   hydrateFastHostLogins,
 } from './local-fast-probe.js';
 import { isAvailableInstallationSnapshot, probeDevinLocalAuth, withTimeout } from './probe.js';
+import { logHostLogin } from './probe-log.js';
 import {
   accountDisplayName,
   accountIdIdentityOf,
@@ -70,6 +71,7 @@ export interface HostLoginContext {
   readonly hostLoginRetryExhausted: Set<RunnerAccountVendor>;
   readonly hostLoginRetryTimers: Map<RunnerAccountVendor, ReturnType<typeof setTimeout>>;
   readonly hostLoginSeenOut: Set<RunnerAccountVendor>;
+  readonly hostLoginLogged: Map<RunnerAccountVendor, string>;
   readonly hostMigrated: Set<RunnerAccountVendor>;
   listVendorAccounts(vendor: RunnerAccountVendor): StoredAccountMeta[];
   setActive(vendor: RunnerAccountVendor, accountId: string): boolean;
@@ -362,15 +364,15 @@ export function resolveVendorHostLogin(
 ): { identity?: string } | null {
   if (host.loggedIn) {
     const found = host.identity !== undefined ? { identity: host.identity } : {};
-    if (!ctx.hostLogins.has(vendor)) ctx.log?.(`[accounts] ${vendor} host login found`);
+    logHostLogin(ctx, vendor, 'found');
     ctx.hostLogins.set(vendor, found);
     resetVendorHostLoginRetry(ctx, vendor);
     ctx.hostLoginSeenOut.delete(vendor);
     return found;
   }
   if (host.signedOut === true) {
-    if (ctx.hostLogins.delete(vendor) || !ctx.hostLoginSeenOut.has(vendor))
-      ctx.log?.(`[accounts] ${vendor} host login none (${host.reason ?? 'signed out'})`);
+    ctx.hostLogins.delete(vendor);
+    logHostLogin(ctx, vendor, `none (${host.reason ?? 'signed out'})`);
     ctx.hostLoginSeenOut.add(vendor);
     resetVendorHostLoginRetry(ctx, vendor);
     return null;
