@@ -79,7 +79,7 @@ export function evaluateProbeRun(run) {
   if (forbiddenMacbookEnrollment) {
     reasons.push('macbook_enrolled_as_active_runner');
   }
-  if (!macbook || macbook.readOnly !== true || dispatchedToMacbook !== 0) {
+  if (macbook?.readOnly !== true || dispatchedToMacbook !== 0) {
     reasons.push('macbook_readonly_invariant_violated');
   }
 

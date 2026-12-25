@@ -116,7 +116,7 @@ export function resolveWarmVncIdleTtlMs(deps: DesktopStreamDeps, env: NodeJS.Pro
   const raw = env.CAIRN_DESKTOP_WARM_TTL_MS;
   if (raw !== undefined && raw.trim() !== '') {
     const parsed = Number(raw);
-    if (Number.isFinite(parsed)) return parsed > 0 ? parsed : 0;
+    if (Number.isFinite(parsed)) return Math.max(parsed, 0);
   }
   return DEFAULT_WARM_VNC_IDLE_TTL_MS;
 }

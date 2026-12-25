@@ -1,6 +1,13 @@
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { chief, chiefMessage, chiefThread, coordinatorInput, project, todo } from '../src/db/schema.js';
+import {
+  chief,
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  project,
+  todo,
+} from '../src/db/schema.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import {
   ACTIVE_CHAT_QUIET_WINDOW_MS,
@@ -250,7 +257,9 @@ describe('presence-aware holding_updates smart batching', () => {
       .from(chiefMessage)
       .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'system')))
       .all()
-      .map((r) => JSON.parse(String(r.content)) as { kind?: string; todoId?: string; phase?: string })
+      .map(
+        (r) => JSON.parse(String(r.content)) as { kind?: string; todoId?: string; phase?: string },
+      )
       .filter((c) => c.kind === 'thread-report');
     expect(flushedReports).toEqual(
       expect.arrayContaining([
@@ -569,7 +578,13 @@ describe('presence-aware holding_updates smart batching', () => {
       doneCount: 1,
       reason: 'active_chat',
       presenceRule: 'rule3_user_message',
-      events: [expect.objectContaining({ todoId: 'todo-api-1', title: 'Verify changelog', status: 'completed' })],
+      events: [
+        expect.objectContaining({
+          todoId: 'todo-api-1',
+          title: 'Verify changelog',
+          status: 'completed',
+        }),
+      ],
     });
 
     const flushRes = await req(
@@ -590,9 +605,18 @@ describe('presence-aware holding_updates smart batching', () => {
     };
     const reports = afterJson.messages
       .filter((m) => m.role === 'system')
-      .map((m) => (typeof m.content === 'string' ? JSON.parse(m.content) : m.content) as { kind?: string; todoId?: string; phase?: string })
+      .map(
+        (m) =>
+          (typeof m.content === 'string' ? JSON.parse(m.content) : m.content) as {
+            kind?: string;
+            todoId?: string;
+            phase?: string;
+          },
+      )
       .filter((c) => c.kind === 'thread-report');
-    expect(reports).toContainEqual(expect.objectContaining({ todoId: 'todo-api-1', phase: 'done' }));
+    expect(reports).toContainEqual(
+      expect.objectContaining({ todoId: 'todo-api-1', phase: 'done' }),
+    );
   });
 
   test('direct user message bypasses held background wake (0ms delay) and flushed prompt carries 4-group summary', () => {
@@ -709,7 +733,9 @@ describe('presence-aware holding_updates smart batching', () => {
       .from(chiefMessage)
       .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'system')))
       .all()
-      .map((r) => JSON.parse(String(r.content)) as { kind?: string; todoId?: string; phase?: string })
+      .map(
+        (r) => JSON.parse(String(r.content)) as { kind?: string; todoId?: string; phase?: string },
+      )
       .filter((c) => c.kind === 'thread-report');
     expect(reports).toHaveLength(4);
     expect(reports).toEqual(

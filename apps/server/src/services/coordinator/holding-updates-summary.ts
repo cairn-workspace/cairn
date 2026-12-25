@@ -63,7 +63,13 @@ export function emitHeldBatchThreadReports(
   const todoIds = [...new Set(input.items.map((item) => item.todoId))];
   const todoRows = new Map<
     string,
-    { id: string; projectId: string | null; seqNum: number; latestBuildId: string | null; title: string }
+    {
+      id: string;
+      projectId: string | null;
+      seqNum: number;
+      latestBuildId: string | null;
+      title: string;
+    }
   >();
   for (const row of root
     .select({
@@ -92,9 +98,7 @@ export function emitHeldBatchThreadReports(
         if (parsed.kind !== 'thread-report' || typeof parsed.todoId !== 'string') continue;
         const buildKey = typeof parsed.buildId === 'string' ? parsed.buildId : '';
         seen.add(`${parsed.todoId}\0${String(parsed.phase ?? '')}\0${buildKey}`);
-      } catch {
-        continue;
-      }
+      } catch {}
     }
     const created = [];
     const baseTime = nowMs();

@@ -8,7 +8,6 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { HttpError } from '../src/lib/errors.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';

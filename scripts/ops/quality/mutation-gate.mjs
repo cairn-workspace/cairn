@@ -219,7 +219,7 @@ export function findTypeOnlyLineNumbers(lines) {
       !trimmed.startsWith('/*') &&
       !trimmed.startsWith('*')
     ) {
-      awaitingTypeRhs = /[=|&?:,(\[<]$/.test(code.trimEnd());
+      awaitingTypeRhs = /[=|&?:,([<]$/.test(code.trimEnd());
     }
   }
 

@@ -3,11 +3,7 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { team } from '../src/db/schema.js';
-import {
-  isTopModelMember,
-  readTopModels,
-  writeTopModels,
-} from '../src/services/providers/top-models.js';
+import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const OPUS: TopModel = {

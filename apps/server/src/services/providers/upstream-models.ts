@@ -127,12 +127,12 @@ async function fetchCatalog(
   return { ok: true, models };
 }
 
-const ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models';
-const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
-const ANTHROPIC_PAGE_LIMIT = 1000;
-const ANTHROPIC_MAX_PAGES = 5;
+const _ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models';
+const _ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
+const _ANTHROPIC_PAGE_LIMIT = 1000;
+const _ANTHROPIC_MAX_PAGES = 5;
 
-function parseAnthropicPage(
+function _parseAnthropicPage(
   raw: unknown,
 ): { models: { id: string; name: string }[]; nextAfter: string | null } | null {
   if (typeof raw !== 'object' || raw === null) return null;

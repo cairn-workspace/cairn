@@ -1,5 +1,4 @@
 import {
-  AGENT_FAVORITE_LIST_CORRUPT,
   devinSweVariant,
   devinWireModelAtEffort,
   modelSourceVendor,
