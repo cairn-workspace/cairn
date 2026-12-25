@@ -84,11 +84,7 @@ export function OwnBrowserSetupCard(props: {
     cleanup(() => clearInterval(timer));
   }
 
-  const detailText = () => {
-    const base = `${copy().stepBadge} · ${copy().detail}`;
-    const stuck = stuckReason();
-    return stuck ? `${base}\n${stuck}` : base;
-  };
+  const detailText = () => `${copy().stepBadge} · ${copy().detail}`;
 
   return (
     <If when={!collapsed()}>
@@ -99,6 +95,11 @@ export function OwnBrowserSetupCard(props: {
         title={copy().title}
         detail={detailText()}
       >
+        <If when={stuckReason() !== null}>
+          <Text testID={`${prefix()}-stuck`} class="w-full text-[12px] text-status-failed">
+            {stuckReason()}
+          </Text>
+        </If>
         <If when={copy().code !== null}>
           <View
             testID={`${prefix()}-code`}
