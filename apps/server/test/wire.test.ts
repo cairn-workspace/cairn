@@ -318,6 +318,9 @@ const INFERRED_ROUTES = [
   'GET /api/release/desktop',
   'POST /api/oar/sessions/{id}/approvals/{requestId}',
   'GET /api/diagnostics/errors',
+  'GET /api/teams/{id}/settings/agent-snapshot',
+  'GET /api/teams/{id}/settings/agent-tools',
+  'PATCH /api/teams/{id}/settings/agent-tools',
 ];
 
 const CORE_ROUTES = [
