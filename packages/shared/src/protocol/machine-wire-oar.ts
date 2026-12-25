@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { backgroundTaskSchema } from '../background-task.js';
 import { serviceTierSchema } from '../fast-mode.js';
+import { oarApprovalDecisionSchema } from '../oar-approvals.js';
 import { recordId } from '../records/common.js';
 import { inputOriginSchema } from '../records/input-record.js';
 import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
@@ -258,6 +259,11 @@ export const machineOarWorkerControlActionSchema = z.discriminatedUnion('action'
   z.object({ action: z.literal('contextBreakdown') }),
   z.object({ action: z.literal('setModel'), model: z.string().min(1) }),
   z.object({ action: z.literal('setEffort'), effort: z.string().min(1) }),
+  z.object({
+    action: z.literal('answer_approval'),
+    requestId: z.string().min(1),
+    decision: oarApprovalDecisionSchema,
+  }),
   z.object({
     action: z.literal('configure'),
     model: z.string().min(1).optional(),

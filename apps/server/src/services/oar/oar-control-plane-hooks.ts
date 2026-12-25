@@ -39,6 +39,7 @@ import { formatTopModelsPromptSection } from '../providers/top-models.js';
 import type { TeamStreamHub } from '../system/events.js';
 import { evaluatePresenceRouting, type PresenceRoutingDecision } from '../tasks/thread-presence.js';
 import { buildWorkerHelperInstructions } from './hierarchical-workers.js';
+import { buildForwardApprovalCardFields } from './oar-approval-fields.js';
 import {
   isReservedCardMarker,
   OAR_APPROVAL_REQUEST_PREFIX,
@@ -458,6 +459,7 @@ export interface OarApprovalStreamRecord {
   text?: string;
   type?: string;
   native?: unknown;
+  command?: string;
 }
 
 export function oarApprovalCardId(sessionId: string, requestId: string): string {
@@ -536,14 +538,13 @@ export function forwardOarApproval(
       };
     }
   }
+  const cardFields = buildForwardApprovalCardFields(deps.db, input.sessionId, input.record.command);
   const questions: AskUserQuestion[] = [
     {
       header: 'Sensitive approval',
       question: approvalPrompt(input.record),
-      options: [
-        { label: 'Approve', decision: 'allow-once' },
-        { label: 'Decline', decision: 'refuse' },
-      ],
+      ...(cardFields.command !== undefined ? { command: cardFields.command } : {}),
+      options: cardFields.options,
     },
   ];
   const open = openWorkerCard(deps.db, {
@@ -568,6 +569,7 @@ export function forwardOarApproval(
     status: 'pending',
     questions,
     answers: null,
+    ...(cardFields.todoId !== undefined ? { todoId: cardFields.todoId } : {}),
     askedFor: [
       `${OAR_APPROVAL_SESSION_PREFIX}${input.sessionId}`,
       `${OAR_APPROVAL_REQUEST_PREFIX}${input.record.requestId}`,

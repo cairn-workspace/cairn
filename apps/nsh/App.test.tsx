@@ -555,6 +555,7 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.press("model-option-gemini-helium");
   await app.waitFor("别处刚改过默认模型，已显示最新的，请再选一次");
   expect(app.texts().join(" ")).toContain("未选择");
+  await app.press("settings-nav-advanced-toggle");
   await app.press("settings-nav-git");
   expect(app.shows("git-refresh")).toBe(false);
   expect(app.shows("git-search")).toBe(false);
@@ -1534,6 +1535,7 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
   await app.press("source-opencode");
   await app.waitFor("DeepSeek V4.1 Flash");
 
+  await app.press("settings-nav-advanced-toggle");
   await app.press("settings-nav-im");
   await app.waitFor("Acme HQ");
   const imTexts = app.texts();
@@ -1816,9 +1818,16 @@ test("settings search replaces local-pairing label, filters sections without tou
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-global-search");
   expect(app.texts().join(" ")).not.toContain("本机配对");
+  expect(app.shows("settings-nav-advanced-toggle")).toBe(true);
+  expect(app.shows("settings-nav-secrets")).toBe(false);
   await app.type("settings-global-search", "ubuntu");
   expect(app.shows("settings-nav-machines")).toBe(true);
   expect(app.shows("settings-nav-secrets")).toBe(false);
   await app.press("settings-global-search-clear");
+  expect(app.shows("settings-nav-secrets")).toBe(false);
+  await app.type("settings-global-search", "secret");
+  expect(app.shows("settings-nav-secrets")).toBe(true);
+  await app.press("settings-global-search-clear");
+  await app.press("settings-nav-advanced-toggle");
   expect(app.shows("settings-nav-secrets")).toBe(true);
 });
