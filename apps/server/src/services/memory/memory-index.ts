@@ -4,6 +4,7 @@ import {
   buildBigramMatchQuery,
   clearCjkDualFts,
   deleteCjkDualFts,
+  extractSearchQueryTokens,
   searchCjkDualFts,
   tokenizeCjkBigrams,
   upsertCjkDualFts,
@@ -14,6 +15,7 @@ import {
   type MemoryScope,
   memoryDocKey,
 } from './memory-file-layout.js';
+import { isStaleMemoryLine } from './memory-stale-rules.js';
 
 export interface MemoryFtsReconcileResult {
   scanned: number;
@@ -35,6 +37,7 @@ export interface MemoryFtsHit {
   updatedAt: number;
   sha256: string;
   size: number;
+  superseded: boolean;
 }
 
 function sqliteOf(db: Db): BetterSqlite3.Database {
@@ -299,6 +302,22 @@ export function reconcileMemoryFts(
   return { scanned: files.length, synced, removed, rebuilt: false };
 }
 
+function isSupersededMemoryContent(content: string): boolean {
+  const bodyLines = content
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '' && !line.startsWith('#'));
+  if (bodyLines.length === 0) return false;
+  return bodyLines.every((line) => isStaleMemoryLine(line));
+}
+
+function queryTokenWeight(token: string): number {
+  if (/\d/.test(token)) return 2.0;
+  if (/^[a-z0-9_-]{4,}$/.test(token)) return 1.6;
+  if (/^[a-z0-9_-]+$/.test(token)) return 1.2;
+  return 0.5;
+}
+
 export function memoryFtsMatchQuery(query: string): string {
   return buildBigramMatchQuery(query);
 }
@@ -338,7 +357,7 @@ export function searchMemoryFts(
          AND f.teamId = ?
          ${scopeSql}`,
     )
-    .all(...params) as Array<Omit<MemoryFtsHit, 'score'>>;
+    .all(...params) as Array<Omit<MemoryFtsHit, 'score' | 'superseded'>>;
   const byDocKey = new Map(rows.map((row) => [row.docKey, row]));
   const dualHits = searchCjkDualFts(sqlite, input.query, 'memory_fts', input.teamId);
   const dualRankByKey = new Map(dualHits.map((hit) => [hit.docKey, hit.rank]));
@@ -358,7 +377,9 @@ export function searchMemoryFts(
            AND f.docKey IN (${placeholders})
            ${scopeSql}`,
       )
-      .all(input.teamId, ...chunk, ...scopeParams) as Array<Omit<MemoryFtsHit, 'score'>>;
+      .all(input.teamId, ...chunk, ...scopeParams) as Array<
+      Omit<MemoryFtsHit, 'score' | 'superseded'>
+    >;
     for (const extra of extraRows) {
       byDocKey.set(extra.docKey, {
         ...extra,
@@ -367,14 +388,33 @@ export function searchMemoryFts(
     }
   }
   const candidates = [...byDocKey.values()];
+  const queryTokens = extractSearchQueryTokens(input.query);
+  const totalQueryWeight = queryTokens.reduce((sum, token) => sum + queryTokenWeight(token), 0);
   const maxUpdatedAt = candidates.reduce((max, row) => Math.max(max, row.updatedAt), 0);
   const ranked = candidates
     .map((row) => {
+      const docTokens = new Set(tokenizeCjkBigrams(`${row.title}\n${row.content}`));
+      const matchedWeight = queryTokens.reduce(
+        (sum, token) => sum + (docTokens.has(token) ? queryTokenWeight(token) : 0),
+        0,
+      );
+      const coverageRatio = totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
+      const rankScale = Math.max(1, Math.abs(row.rank));
+      const coverageBoost = 1.6 * coverageRatio;
       const projectBoost =
         typeof input.projectId === 'string' && row.projectId === input.projectId ? 1.25 : 0;
       const ageDays = Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
-      const recencyBoost = Math.min(0.75, Math.abs(row.rank) * 0.5) * Math.exp(-ageDays / 30);
-      return { ...row, score: row.rank - projectBoost - recencyBoost };
+      const recencyBoost =
+        Math.min(1.5, Math.max(0.5, rankScale * 0.35)) *
+        Math.exp(-ageDays / 21) *
+        Math.max(0.25, coverageRatio);
+      const superseded = isSupersededMemoryContent(row.content);
+      const supersededPenalty = superseded ? 3.0 : 0;
+      return {
+        ...row,
+        superseded,
+        score: row.rank - projectBoost - coverageBoost - recencyBoost + supersededPenalty,
+      };
     })
     .sort(
       (a, b) =>
