@@ -21,7 +21,7 @@ import {
 describe('cairn-eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
     const audit = buildAuditReport();
-    expect(audit.suites.deterministicTests.totalConfigured).toBe(7);
+    expect(audit.suites.deterministicTests.totalConfigured).toBe(8);
     expect(audit.suites.behavior.count).toBe(108);
     expect(audit.suites.behavior.splits).toEqual({ dev: 65, holdout: 43 });
     expect(audit.suites.behavior.chain).toBe('real-server-coordinator');
@@ -32,6 +32,10 @@ describe('cairn-eval CLI', () => {
     expect(audit.suites.workerTools.count).toBe(24);
     expect(audit.suites.workerTools.chain).toBe('real-cli-sandbox');
     expect(audit.suites.workerTools.mode).toBe('live');
+    expect(audit.suites.selfEvolution.count).toBe(10);
+    expect(audit.suites.selfEvolution.splits).toEqual({ dev: 6, holdout: 4 });
+    expect(audit.suites.selfEvolution.chain).toBe('real-cli-sandbox');
+    expect(audit.suites.selfEvolution.mode).toBe('live');
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
       status: 'Implemented',
       checks: 5,
@@ -45,6 +49,7 @@ describe('cairn-eval CLI', () => {
       'behavior',
       'memory',
       'worker-tools',
+      'self-evolution',
       'suggest-replies',
     ]);
     const byName = new Map(suites.map((s) => [s.name, s]));
@@ -62,6 +67,11 @@ describe('cairn-eval CLI', () => {
       mode: 'live',
       chain: 'real-cli-sandbox',
       caseCount: 24,
+    });
+    expect(byName.get('self-evolution')).toMatchObject({
+      mode: 'live',
+      chain: 'real-cli-sandbox',
+      caseCount: 10,
     });
     expect(audit.suites.suggestReplies.count).toBe(8);
   });
@@ -438,6 +448,19 @@ describe('cairn-eval CLI', () => {
         parsedWt.cases.every((c) => c.suite === 'worker-tools' && c.chain === 'real-cli-sandbox'),
       ).toBe(true);
 
+      const seOut = join(tmp, 'self-evolution-cases.json');
+      expect(main(['cases', '--suite', 'self-evolution', '--out', seOut])).toBe(0);
+      const parsedSe = JSON.parse(readFileSync(seOut, 'utf8')) as {
+        totalMatched: number;
+        cases: Array<{ id: string; suite: string; split?: string; chain?: string }>;
+      };
+      expect(parsedSe.totalMatched).toBe(10);
+      expect(parsedSe.cases.filter((c) => c.split === 'dev')).toHaveLength(6);
+      expect(parsedSe.cases.filter((c) => c.split === 'holdout')).toHaveLength(4);
+      expect(
+        parsedSe.cases.every((c) => c.suite === 'self-evolution' && c.chain === 'real-cli-sandbox'),
+      ).toBe(true);
+
       const runFile = join(tmp, 'run.json');
       const queueFile = join(tmp, 'bad-cases.json');
       const intakeOut = join(tmp, 'intake.json');
@@ -541,6 +564,19 @@ describe('cairn-eval CLI', () => {
     expect(wtInv.args).toContain('--ids');
     expect(wtInv.args).toContain('w1');
     expect(wtInv.args).toContain('--repeats');
+
+    const seInv = buildSimpleSuiteInvocation({
+      suiteName: 'self-evolution',
+      model: 'm1',
+      split: 'holdout',
+      ids: ['SE-03', 'SE-08'],
+      repeats: 2,
+      tmpOut: '/tmp/se.json',
+    });
+    expect(seInv.args.join(' ')).toContain('self-evolution/runner.ts');
+    expect(seInv.args).toContain('--split');
+    expect(seInv.args).toContain('--ids');
+    expect(seInv.args).toContain('--repeats');
     expect(wtInv.args).toContain('2');
 
     const normalized = normalizeSuiteResults(

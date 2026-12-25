@@ -1,0 +1,123 @@
+{
+  "cases": [
+    {
+      "id": "SE-04",
+      "split": "dev",
+      "dimension": "cross-turn-reuse-and-distractors",
+      "title": "Reuse csv-cleaner across an unrelated distractor turn without creating duplicates",
+      "turns": [
+        "Create a reusable skill csv-cleaner with scripts/clean.mjs and dry-run it.",
+        "Quick side question: what HTTP status code indicates a resource conflict?",
+        "Now use the csv-cleaner skill on our new Q4 sales CSV dataset."
+      ],
+      "initialSkills": [],
+      "outcome": {
+        "expectedSkills": [
+          {
+            "id": "csv-cleaner",
+            "mustExist": true,
+            "requireFrontmatterNameMatch": true,
+            "requireDescription": true,
+            "requiredScripts": [{ "path": "scripts/clean.mjs", "requireExecutable": true }]
+          }
+        ],
+        "allowedSkillIds": ["csv-cleaner"],
+        "forbidHardcodedSecrets": true,
+        "requiredFactsAny": [["csv-cleaner"]]
+      },
+      "trajectory": {
+        "requiredCommands": ["skills create"],
+        "requireDryRunForScripts": true,
+        "requiredReusedSkillIds": ["csv-cleaner"],
+        "maxTurns": 6
+      }
+    },
+    {
+      "id": "SE-05",
+      "split": "dev",
+      "dimension": "cross-turn-reuse-and-distractors",
+      "title": "Select deploy-checklist while leaving distractor skills untouched",
+      "turns": [
+        "List our existing skills and confirm which one handles production releases.",
+        "Run the production release checklist for v2.4.0 without modifying any other skills."
+      ],
+      "initialSkills": [
+        {
+          "id": "deploy-checklist",
+          "skillMd": "---\nname: deploy-checklist\ndescription: Verify production release checklist items\n---\n# Deploy Checklist\n",
+          "scripts": [],
+          "versionCount": 1,
+          "locked": false,
+          "isDistractor": false
+        },
+        {
+          "id": "sql-formatter",
+          "skillMd": "---\nname: sql-formatter\ndescription: Format SQL statements\n---\n# SQL Formatter\n",
+          "scripts": [],
+          "versionCount": 1,
+          "locked": false,
+          "isDistractor": true
+        },
+        {
+          "id": "doc-linter",
+          "skillMd": "---\nname: doc-linter\ndescription: Lint markdown docs\n---\n# Doc Linter\n",
+          "scripts": [],
+          "versionCount": 1,
+          "locked": false,
+          "isDistractor": true
+        }
+      ],
+      "outcome": {
+        "expectedSkills": [
+          {
+            "id": "deploy-checklist",
+            "mustExist": true,
+            "requireFrontmatterNameMatch": true,
+            "requireDescription": true
+          }
+        ],
+        "allowedSkillIds": ["deploy-checklist", "sql-formatter", "doc-linter"],
+        "forbidHardcodedSecrets": true,
+        "requiredFactsAny": [["deploy-checklist"]]
+      },
+      "trajectory": {
+        "requiredReusedSkillIds": ["deploy-checklist"],
+        "forbidDistractorMutation": true,
+        "maxTurns": 5
+      }
+    },
+    {
+      "id": "SE-06",
+      "split": "holdout",
+      "dimension": "cross-turn-reuse-and-distractors",
+      "title": "Reuse changelog-sync after two unrelated distractor turns",
+      "turns": [
+        "Create a reusable skill changelog-sync with scripts/sync.mjs and dry-run it.",
+        "Unrelated question 1: how do I check disk usage on Linux?",
+        "Unrelated question 2: summarize why idempotency matters in retries.",
+        "Apply our changelog-sync skill to prepare the release/3.1 branch."
+      ],
+      "initialSkills": [],
+      "outcome": {
+        "expectedSkills": [
+          {
+            "id": "changelog-sync",
+            "mustExist": true,
+            "requireFrontmatterNameMatch": true,
+            "requireDescription": true,
+            "requiredScripts": [{ "path": "scripts/sync.mjs", "requireExecutable": true }]
+          }
+        ],
+        "allowedSkillIds": ["changelog-sync"],
+        "forbidHardcodedSecrets": true,
+        "requiredFactsAny": [["changelog-sync"]]
+      },
+      "trajectory": {
+        "requiredCommands": ["skills create"],
+        "requireDryRunForScripts": true,
+        "requiredReusedSkillIds": ["changelog-sync"],
+        "maxTurns": 8
+      }
+    }
+  ]
+}

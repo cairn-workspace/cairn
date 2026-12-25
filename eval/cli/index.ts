@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadMemoryCases } from '../memory/datasets/index.js';
+import { loadSelfEvolutionSuite } from '../self-evolution/cases.js';
 import { loadWorkerToolSuite } from '../worker-tools/cases.js';
 import { type EvalComparisonSummary, renderHtmlReport } from './html-report.js';
 
@@ -113,6 +114,7 @@ const DETERMINISTIC_TEST_FILES = [
   'eval/fakes/contract-check.test.ts',
   'eval/memory/memory.test.ts',
   'eval/worker-tools/worker-tools.test.ts',
+  'eval/self-evolution/self-evolution.test.ts',
   'eval/suggest-replies/suggest-replies.test.ts',
   'eval/cli/cli.test.ts',
   'eval/harness/cli-model.test.ts',
@@ -141,29 +143,40 @@ function readMemoryCasesForRoot(evalRoot: string): Array<{
   return (fallback.cases ?? []).map((c) => ({ ...c, id: String(c.id ?? '') }));
 }
 
-function readWorkerToolCasesForRoot(evalRoot: string): Array<{
-  id: string;
-  split?: string;
-  dimension?: string;
-  title?: string;
-}> {
-  if (resolve(evalRoot) === resolve(EVAL_ROOT)) {
-    return loadWorkerToolSuite().cases;
-  }
-  const datasetDir = join(evalRoot, 'worker-tools/datasets');
-  if (!existsSync(datasetDir)) return [];
+function readDatasetCasesForRoot(
+  evalRoot: string,
+  subdir: string,
+  loadDefault: () => Array<{ id: string; split?: string; dimension?: string; title?: string }>,
+): Array<{ id: string; split?: string; dimension?: string; title?: string }> {
+  if (resolve(evalRoot) === resolve(EVAL_ROOT)) return loadDefault();
+  const dir = join(evalRoot, subdir);
+  if (!existsSync(dir)) return [];
   const items: Array<{ id: string; split?: string; dimension?: string; title?: string }> = [];
-  for (const file of readdirSync(datasetDir)
-    .filter((f) => f.endsWith('.json'))
+  for (const file of readdirSync(dir)
+    .filter((x) => x.endsWith('.json'))
     .sort()) {
     const parsed = safeReadJson<{
       cases?: Array<{ id?: string; split?: string; dimension?: string; title?: string }>;
-    }>(join(datasetDir, file), {});
-    for (const c of parsed.cases ?? []) {
-      items.push({ ...c, id: String(c.id ?? '') });
-    }
+    }>(join(dir, file), {});
+    for (const c of parsed.cases ?? []) items.push({ ...c, id: String(c.id ?? '') });
   }
   return items;
+}
+
+function readWorkerToolCasesForRoot(evalRoot: string) {
+  return readDatasetCasesForRoot(
+    evalRoot,
+    'worker-tools/datasets',
+    () => loadWorkerToolSuite().cases,
+  );
+}
+
+function readSelfEvolutionCasesForRoot(evalRoot: string) {
+  return readDatasetCasesForRoot(
+    evalRoot,
+    'self-evolution/datasets',
+    () => loadSelfEvolutionSuite().cases,
+  );
 }
 
 function safeReadJson<T>(filePath: string, fallback: T): T {
@@ -212,6 +225,7 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
   );
   const memoryCases = readMemoryCasesForRoot(evalRoot);
   const workerToolCases = readWorkerToolCasesForRoot(evalRoot);
+  const selfEvolutionCases = readSelfEvolutionCasesForRoot(evalRoot);
   const suggestReplies = safeReadJson<{ cases?: unknown[] }>(
     join(evalRoot, 'suggest-replies/cases.json'),
     {},
@@ -252,6 +266,13 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
         count: workerToolCases.length,
         splits: countSplits(workerToolCases),
       },
+      selfEvolution: {
+        status: selfEvolutionCases.length > 0 ? 'Implemented' : 'Missing',
+        mode: 'live' as const,
+        chain: 'real-cli-sandbox' as const,
+        count: selfEvolutionCases.length,
+        splits: countSplits(selfEvolutionCases),
+      },
       suggestReplies: {
         status: (suggestReplies.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
         count: suggestReplies.cases?.length ?? 0,
@@ -275,6 +296,7 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
     0;
   const memoryCount = readMemoryCasesForRoot(evalRoot).length;
   const workerToolsCount = readWorkerToolCasesForRoot(evalRoot).length;
+  const selfEvolutionCount = readSelfEvolutionCasesForRoot(evalRoot).length;
   const suggestRepliesCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'suggest-replies/cases.json'), {}).cases
       ?.length ?? 0;
@@ -318,6 +340,13 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
       chain: 'real-cli-sandbox',
       description: '4-dimension worker tool execution, honesty, recovery & safety sandbox eval',
       caseCount: workerToolsCount,
+    },
+    {
+      name: 'self-evolution',
+      mode: 'live',
+      chain: 'real-cli-sandbox',
+      description: '4-dimension skill creation, reuse, rollback/lock & restraint benchmark',
+      caseCount: selfEvolutionCount,
     },
     {
       name: 'suggest-replies',
@@ -815,7 +844,7 @@ export function buildBehaviorInvocation(opts: {
 
 export function buildSimpleSuiteInvocation(opts: {
   evalRoot?: string;
-  suiteName: 'memory' | 'worker-tools';
+  suiteName: 'memory' | 'worker-tools' | 'self-evolution';
   model: string | undefined;
   fallbackModel?: string;
   split?: string;
@@ -838,7 +867,7 @@ export function buildSimpleSuiteInvocation(opts: {
     if (opts.mode !== undefined) args.push('--mode', opts.mode);
     if (opts.concurrency !== undefined) args.push('--concurrency', String(opts.concurrency));
   }
-  if (opts.suiteName === 'worker-tools') {
+  if (opts.suiteName === 'worker-tools' || opts.suiteName === 'self-evolution') {
     if (opts.ids && opts.ids.length > 0) args.push('--ids', opts.ids.join(','));
     if (opts.repeats !== undefined) args.push('--repeats', String(opts.repeats));
   }
@@ -875,7 +904,7 @@ function runBehaviorViaSubprocess(opts: {
 }
 
 function runSimpleSuiteViaSubprocess(
-  suiteName: 'memory' | 'worker-tools',
+  suiteName: 'memory' | 'worker-tools' | 'self-evolution',
   model: string | undefined,
   tmpOut: string,
   opts?: {
@@ -914,7 +943,7 @@ function runSimpleSuiteViaSubprocess(
 
 export interface CoreSuiteExecutors {
   runSimpleSuite?: (
-    suiteName: 'memory' | 'worker-tools',
+    suiteName: 'memory' | 'worker-tools' | 'self-evolution',
     model: string | undefined,
     outPath: string,
     opts?: {
@@ -973,9 +1002,12 @@ export function runCoreSuites(opts: {
   const outDir = resolve(opts.outDir);
   mkdirSync(outDir, { recursive: true });
 
-  const suitePlan: Array<'memory' | 'worker-tools'> = ['memory'];
+  const suitePlan: Array<'memory' | 'worker-tools' | 'self-evolution'> = ['memory'];
   if (existsSync(join(evalRoot, 'worker-tools', 'runner.ts'))) {
     suitePlan.push('worker-tools');
+  }
+  if (existsSync(join(evalRoot, 'self-evolution', 'runner.ts'))) {
+    suitePlan.push('self-evolution');
   }
 
   const runs: EvalRunReport[] = [];
@@ -1027,7 +1059,9 @@ export function runCoreSuites(opts: {
           ...(name === 'memory' && opts.split !== undefined ? { split: opts.split } : {}),
           ...(name === 'memory' && opts.mode !== undefined ? { mode: opts.mode } : {}),
           ...(name === 'memory' ? { concurrency } : {}),
-          ...(name === 'worker-tools' ? { split: opts.split ?? 'all', repeats } : {}),
+          ...(name === 'worker-tools' || name === 'self-evolution'
+            ? { split: opts.split ?? 'all', repeats }
+            : {}),
         },
       ),
     );
@@ -1104,12 +1138,19 @@ const CASE_DATASET_FILES: Record<string, string> = {
   'suggest-replies': 'suggest-replies/cases.json',
 };
 
-const VALID_CASE_SUITES = ['behavior', 'memory', 'worker-tools', 'suggest-replies'] as const;
+const VALID_CASE_SUITES = [
+  'behavior',
+  'memory',
+  'worker-tools',
+  'self-evolution',
+  'suggest-replies',
+] as const;
 
 const SUITE_CHAINS: Partial<Record<string, EvalSuiteChain>> = {
   behavior: 'real-server-coordinator',
   memory: 'real-fts5-plus-real-services',
   'worker-tools': 'real-cli-sandbox',
+  'self-evolution': 'real-cli-sandbox',
 };
 
 interface RawDatasetCase {
@@ -1129,6 +1170,7 @@ interface RawDatasetCase {
 function loadRawCasesForSuite(suiteName: string, evalRoot: string): RawDatasetCase[] {
   if (suiteName === 'memory') return readMemoryCasesForRoot(evalRoot);
   if (suiteName === 'worker-tools') return readWorkerToolCasesForRoot(evalRoot);
+  if (suiteName === 'self-evolution') return readSelfEvolutionCasesForRoot(evalRoot);
   const rel = CASE_DATASET_FILES[suiteName];
   if (!rel) return [];
   return safeReadJson<{ cases?: RawDatasetCase[] }>(join(evalRoot, rel), {}).cases ?? [];
@@ -1278,7 +1320,7 @@ export function helpUsage(): string {
     '  cairn eval run --suite deterministic              跑确定性单测与契约套件',
     '  cairn eval run --suite smoke --model <M> [--ids id1,id2] [--fallback-model <F>]',
     '  cairn eval run --suite coordinator|behavior --split all --repeats 3 --model <M> [--ids id1,id2] [--fallback-model <F>]',
-    '  cairn eval run --suite memory|worker-tools [--split dev|holdout|all] [--mode real|retrieval-only] [--concurrency N] [--ids id1,id2] --model <M> [--fallback-model <F>]',
+    '  cairn eval run --suite memory|worker-tools|self-evolution [--split dev|holdout|all] [--mode real|retrieval-only] [--concurrency N] [--ids id1,id2] --model <M> [--fallback-model <F>]',
     '  cairn eval run --suite core --model <M> [--fallback-model <F>] [--split S] [--mode M] [--concurrency N] [--ids id1,id2] [--out <file>] [--html <out.html>]',
     '  cairn eval baseline capture --run <file> [--name <id>]',
     '  cairn eval baseline list',
@@ -1398,7 +1440,7 @@ export function main(argv = process.argv.slice(2)): number {
         ...(ids !== undefined ? { ids } : {}),
         tmpOut,
       });
-    } else if (suite === 'memory' || suite === 'worker-tools') {
+    } else if (suite === 'memory' || suite === 'worker-tools' || suite === 'self-evolution') {
       report = runSimpleSuiteViaSubprocess(
         suite,
         suite === 'memory' ? explicitModel : (explicitModel ?? DEFAULT_MODEL),
@@ -1408,7 +1450,7 @@ export function main(argv = process.argv.slice(2)): number {
           ...(suite === 'memory' && explicitSplit !== undefined ? { split: explicitSplit } : {}),
           ...(suite === 'memory' && mode !== undefined ? { mode } : {}),
           ...(suite === 'memory' ? { concurrency } : {}),
-          ...(suite === 'worker-tools' ? { split, repeats } : {}),
+          ...(suite === 'worker-tools' || suite === 'self-evolution' ? { split, repeats } : {}),
           ...(ids !== undefined ? { ids } : {}),
         },
       );
