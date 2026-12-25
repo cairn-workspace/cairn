@@ -44,30 +44,34 @@ import { SearchField } from "../ui/search-field";
 import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
 import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
 import { ProviderChoices } from "./ProviderChoices";
-import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
+import { ATTACHMENT_CARD_SHADOW, ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
 
-function StepHero(props: { title: string; detail: string; children?: JSX.Element }) {
-  return (
-    <View class="items-center gap-5">
-      <View class="h-[72px] flex-row items-center justify-center gap-3">{props.children}</View>
-      <View class="items-center gap-1.5">
-        <Text class="text-[38px] font-semibold text-foreground">{props.title}</Text>
-        <Text class="text-[16.5px] text-muted-foreground text-center">{props.detail}</Text>
-      </View>
-    </View>
-  );
-}
+const MODEL_FAN_POSES = [
+  { rotate: "-6deg", translateY: 7, scale: 0.94, zIndex: 1 },
+  { rotate: "-2deg", translateY: 0, scale: 1.02, zIndex: 3 },
+  { rotate: "2deg", translateY: -1, scale: 1.02, zIndex: 2 },
+  { rotate: "6deg", translateY: 8, scale: 0.94, zIndex: 1 },
+] as const;
 
-function HeroTile(props: { children?: JSX.Element }) {
+const TOOL_CHAIN_OFFSETS = [-4, 4, -4, 4] as const;
+
+function StepHero(props: { title: string; detail: string; compact?: boolean; children?: JSX.Element }) {
   return (
-    <View
-      class="h-[72px] w-[72px] items-center justify-center rounded-[18px] border-[0.5px] border-hairline bg-card"
-      style={{ borderCurve: "continuous" }}
-    >
-      {props.children}
+    <View class={props.compact ? "items-center gap-3" : "items-center gap-4"}>
+      <View class={props.compact ? "h-[82px] flex-row items-center justify-center" : "h-[84px] flex-row items-center justify-center"}>
+        {props.children}
+      </View>
+      <View class={props.compact ? "items-center gap-1" : "items-center gap-1.5"}>
+        <Text class={props.compact ? "text-[32px] font-semibold text-foreground" : "text-[38px] font-semibold text-foreground"}>
+          {props.title}
+        </Text>
+        <Text class={props.compact ? "text-[15px] text-muted-foreground text-center" : "text-[16.5px] text-muted-foreground text-center"}>
+          {props.detail}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -77,15 +81,33 @@ const HERO_TOOLS = ["github", "slack", "notion", "linear"] as const;
 
 function ModelsStep() {
   return (
-    <AppScroll class="w-full max-h-full max-w-[720px]" contentClass="items-center gap-6 py-4 px-2">
-      <StepHero title="接入你的模型" detail="订阅账号、API Key 或本机 Ollama，任选一种。">
-        <Each of={HERO_MODELS} key={(id) => id}>
-          {(id) => (
-            <HeroTile>
-              <SourceMark provider={id()} size={40} />
-            </HeroTile>
-          )}
-        </Each>
+    <AppScroll class="w-full max-h-full max-w-[720px]" contentClass="items-center gap-3 py-1.5 px-2">
+      <StepHero compact title="接入你的模型" detail="订阅账号、API Key 或本机 Ollama，任选一种。">
+        <View class="flex-row items-center justify-center">
+          <Each of={HERO_MODELS} key={(id) => id}>
+            {(id, index) => {
+              const pose = () => MODEL_FAN_POSES[index()] ?? MODEL_FAN_POSES[0];
+              return (
+                <View
+                  class="h-[64px] w-[64px] items-center justify-center rounded-[16px] border-[0.5px] border-hairline bg-card"
+                  style={{
+                    borderCurve: "continuous",
+                    marginLeft: index() === 0 ? 0 : -6,
+                    zIndex: pose().zIndex,
+                    boxShadow: ATTACHMENT_CARD_SHADOW,
+                    transform: [
+                      { translateY: pose().translateY },
+                      { rotate: pose().rotate },
+                      { scale: pose().scale },
+                    ],
+                  }}
+                >
+                  <SourceMark provider={id()} size={36} />
+                </View>
+              );
+            }}
+          </Each>
+        </View>
       </StepHero>
       <View class="w-full">
         <ProviderChoices window="main" />
@@ -141,13 +163,25 @@ function ToolsStep() {
         title="接入常用工具"
         detail="连接后，Cairn 可以在这些应用里查找和操作。以后也能在设置里添加。"
       >
-        <Each of={HERO_TOOLS} key={(id) => id}>
-          {(id) => (
-            <HeroTile>
-              <BrandMark vendor={id()} size={40} />
-            </HeroTile>
-          )}
-        </Each>
+        <View class="relative flex-row items-center justify-center gap-4 px-3">
+          <View
+            class="absolute left-6 right-6 h-px bg-foreground/[0.14]"
+            style={{ pointerEvents: "none" }}
+          />
+          <Each of={HERO_TOOLS} key={(id) => id}>
+            {(id, index) => (
+              <View
+                class="h-[58px] w-[58px] items-center justify-center rounded-full border-[0.5px] border-hairline bg-card"
+                style={{
+                  boxShadow: "0 2px 10px #0f172a12",
+                  transform: [{ translateY: TOOL_CHAIN_OFFSETS[index()] ?? 0 }],
+                }}
+              >
+                <BrandMark vendor={id()} size={30} />
+              </View>
+            )}
+          </Each>
+        </View>
       </StepHero>
 
       <View class="w-full max-w-[480px]">
@@ -265,7 +299,14 @@ function PermissionsStep() {
   return (
     <AppScroll class="w-full max-h-full max-w-[720px]" contentClass="items-center gap-5 py-4 px-2">
       <StepHero title="允许 Cairn 操作本机" detail="点击、输入和读屏由 CuaDriver 执行，权限授予它即可，也可稍后开启。">
-        <SystemIcon name="privacy" size={76} fallback="shield" />
+        <View
+          class="h-[88px] w-[88px] items-center justify-center rounded-full border-[0.5px] border-hairline bg-foreground/[0.035]"
+          style={{ boxShadow: "0 6px 20px #0f172a0d" }}
+        >
+          <View class="h-[68px] w-[68px] items-center justify-center rounded-full bg-card border-[0.5px] border-hairline">
+            <SystemIcon name="privacy" size={48} fallback="shield" />
+          </View>
+        </View>
       </StepHero>
 
       <CuaDriverPermissionsCard

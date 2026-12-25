@@ -2,6 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { ACCOUNT_VENDORS, type AccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine } from "../api/types";
+import { canUseThisComputer } from "../api/this-computer";
 import { t } from "../i18n";
 import { canSignIn, sourceOfVendor } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
@@ -10,19 +11,24 @@ import {
   beginAccountLogin,
   bootstrapData,
   connectionState,
+  hostConfig,
   hostTrayState,
   importDetectedAccounts,
   importingAccounts,
   localHostBridgeActive,
   type LoginSheetWindow,
+  openSettings,
   selfMachineId,
   SERVER_HOST_ID,
+  toggleLocalRunner,
+  togglingLocalRunner,
+  useThisComputer,
 } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { LoadingLine } from "../ui/loading";
-import { SegmentedControl } from "../ui/primitives";
+import { MacButton, SegmentedControl } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
 import { addAccount, onlineAccountHosts, webOAuthHost } from "./AccountParts";
 
@@ -448,6 +454,28 @@ export function SubscriptionTabBody(props: {
       : t("addProvider.loginToMachine", { name: deviceName(host) });
   };
 
+  const emptyAction = () => {
+    if (localHostBridgeActive() && hostTrayState()?.runner !== "on") {
+      return {
+        label: t("addProvider.startLocalRunner"),
+        busy: togglingLocalRunner(),
+        onPress: () => void toggleLocalRunner(true),
+      };
+    }
+    if (canUseThisComputer() && !hostConfig()) {
+      return {
+        label: t("addProvider.startLocalService"),
+        busy: false,
+        onPress: () => void useThisComputer(),
+      };
+    }
+    return {
+      label: t("addProvider.openDevices"),
+      busy: false,
+      onPress: () => openSettings("machines"),
+    };
+  };
+
   return (
     <View class="flex-1 min-h-0">
       <If when={multiMachine() ? active() : null}>
@@ -459,59 +487,78 @@ export function SubscriptionTabBody(props: {
           />
         )}
       </If>
-      <AppScroll class="flex-1 min-h-0" fadeEdges={14} contentClass="gap-3 pr-1">
-        <If when={part().detected.length > 0 ? active() : null}>
-          {(host) => (
-            <DetectedAccountsSection
-              host={host()}
-              multiMachine={multiMachine()}
-              items={part().detected}
-              unchecked={props.state.unchecked()}
-              onToggle={props.state.toggleDetected}
-              onToggleAll={props.state.toggleAllDetected}
-            />
-          )}
-        </If>
-        <If when={part().ready.length > 0}>
-          <View class="gap-1.5">
-            <View class="flex-row items-center justify-between px-0.5">
-              <Text class="text-[11.5px] font-medium text-muted-foreground">
-                {part().detected.length > 0 ? t("addProvider.otherVendors") : t("addProvider.chooseVendor")}
-              </Text>
-              <If when={subHint()}>
-                {(text) => <Text class="text-[11px] text-muted-foreground">{text()}</Text>}
-              </If>
-            </View>
-            <View class="gap-1.5">
-              <Each of={readyRows()} key={(row) => row[0].vendor}>
-                {(row) => (
-                  <View class="flex-row gap-1.5">
-                    <ReadyVendorTile item={row()[0]} onPress={() => props.state.startVendorLogin(row()[0])} />
-                    <If when={row()[1]} else={<View class="flex-1" />}>
-                      {(second) => (
-                        <ReadyVendorTile item={second()} onPress={() => props.state.startVendorLogin(second())} />
-                      )}
-                    </If>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </View>
-        </If>
-        <If when={machinesState() === "loading"}>
-          <View class="py-4">
-            <LoadingLine testID="provider-machines-loading" label="正在检测本机设备与登录账号…" />
-          </View>
-        </If>
-        <If when={machinesState() === "empty"}>
-          <Text testID="provider-machines-empty" class="px-0.5 text-[11.5px] text-muted-foreground">
-            {part().ready.length > 0 ? t("addProvider.noOnlineWithWeb") : t("addProvider.noOnlineMachines")}
+      <If
+        when={machinesState() === "loading"}
+        else={
+          <AppScroll class="flex-1 min-h-0" fadeEdges={14} contentClass="gap-3 pr-1">
+            <If when={machinesState() === "empty"}>
+              <View
+                testID="provider-machines-empty"
+                class="flex-row items-center justify-between gap-3 rounded-[10px] border-[0.5px] border-hairline bg-background px-3 py-2.5"
+                style={{ borderCurve: "continuous" }}
+              >
+                <Text class="min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground">
+                  {part().ready.length > 0 ? t("addProvider.noOnlineWithWeb") : t("addProvider.noOnlineMachines")}
+                </Text>
+                <MacButton
+                  testID="provider-machines-empty-action"
+                  label={emptyAction().label}
+                  busy={emptyAction().busy}
+                  onPress={emptyAction().onPress}
+                />
+              </View>
+            </If>
+            <If when={part().detected.length > 0 ? active() : null}>
+              {(host) => (
+                <DetectedAccountsSection
+                  host={host()}
+                  multiMachine={multiMachine()}
+                  items={part().detected}
+                  unchecked={props.state.unchecked()}
+                  onToggle={props.state.toggleDetected}
+                  onToggleAll={props.state.toggleAllDetected}
+                />
+              )}
+            </If>
+            <If when={part().ready.length > 0}>
+              <View class="gap-1.5">
+                <View class="flex-row items-center justify-between px-0.5">
+                  <Text class="text-[11.5px] font-medium text-muted-foreground">
+                    {part().detected.length > 0 ? t("addProvider.otherVendors") : t("addProvider.chooseVendor")}
+                  </Text>
+                  <If when={subHint()}>
+                    {(text) => <Text class="text-[11px] text-muted-foreground">{text()}</Text>}
+                  </If>
+                </View>
+                <View class="gap-1.5">
+                  <Each of={readyRows()} key={(row) => row[0].vendor}>
+                    {(row) => (
+                      <View class="flex-row gap-1.5">
+                        <ReadyVendorTile item={row()[0]} onPress={() => props.state.startVendorLogin(row()[0])} />
+                        <If when={row()[1]} else={<View class="flex-1" />}>
+                          {(second) => (
+                            <ReadyVendorTile item={second()} onPress={() => props.state.startVendorLogin(second())} />
+                          )}
+                        </If>
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </View>
+            </If>
+            <If when={part().unavailable.length > 0}>
+              <UnavailableVendorsDisclosure vendors={part().unavailable} />
+            </If>
+          </AppScroll>
+        }
+      >
+        <View class="flex-1 items-center justify-center gap-2 py-12">
+          <LoadingLine testID="provider-machines-loading" label={t("addProvider.loadingMachines")} />
+          <Text testID="provider-machines-loading-hint" class="text-[11.5px] text-muted-foreground">
+            {t("addProvider.loadingMachinesHint")}
           </Text>
-        </If>
-        <If when={machinesState() !== "loading" && part().unavailable.length > 0}>
-          <UnavailableVendorsDisclosure vendors={part().unavailable} />
-        </If>
-      </AppScroll>
+        </View>
+      </If>
     </View>
   );
 }

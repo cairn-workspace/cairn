@@ -82,6 +82,7 @@ test("onboarding subscription tab separates loading, empty, and ready machine st
   });
 
   await app.waitFor("provider-machines-loading");
+  expect(app.shows("provider-machines-loading-hint")).toBe(true);
   expect(app.shows("provider-machines-empty")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("没有在线的设备可以登录账号");
   await maybeShoot(app, "01-machines-loading");
@@ -89,12 +90,33 @@ test("onboarding subscription tab separates loading, empty, and ready machine st
   await app.press("set-empty");
   await app.waitFor("provider-machines-empty");
   expect(app.shows("provider-machines-loading")).toBe(false);
+  expect(app.shows("provider-machines-empty-action")).toBe(true);
   expect(app.texts().join(" ")).toContain("没有在线的设备可以登录账号");
   await maybeShoot(app, "02-machines-empty");
+
+  await app.press("set-empty-web");
+  await app.waitFor("provider-vendor-web-badge-codex");
+  expect(app.shows("provider-machines-empty")).toBe(true);
+  expect(app.shows("provider-machines-empty-action")).toBe(true);
+  expect(app.texts().join(" ")).toContain("当前没有在线设备，可先使用网页登录");
+  await maybeShoot(app, "04-machines-empty-web");
 
   await app.press("set-ready");
   await app.waitUntil(() => app.shows("ian@cairn.example"));
   expect(app.shows("provider-machines-loading")).toBe(false);
   expect(app.shows("provider-machines-empty")).toBe(false);
+  const importBtn = app.layout("provider-import-selected");
+  expect(importBtn).not.toBeNull();
+  expect(importBtn!.y + importBtn!.height).toBeLessThanOrEqual(680);
   await maybeShoot(app, "03-machines-ready");
+
+  await app.press("onboard-next-btn");
+  await app.waitFor("onboarding-tools-step");
+  await app.wait(350);
+  await maybeShoot(app, "05-step-tools");
+
+  await app.press("onboard-next-btn");
+  await app.waitFor("text:允许 Cairn 操作本机");
+  await app.wait(350);
+  await maybeShoot(app, "06-step-permissions");
 });

@@ -8,11 +8,13 @@ import {
   hostTrayState,
   openOnboarding,
 } from "../src/store/app-store";
+import { serverAccounts } from "../src/store/app-store/state";
 
 openOnboarding();
 bootstrapData.set(null);
 connectionState.set("loading");
 hostTrayState.set(null);
+serverAccounts.set(null);
 
 const EMPTY_BOOTSTRAP: CairnBootstrap = {
   teamId: "t-demo",
@@ -64,6 +66,7 @@ function AsyncCollectionEntry() {
           testID="set-empty"
           onPress={() => {
             bootstrapData.set(EMPTY_BOOTSTRAP);
+            serverAccounts.set(null);
             connectionState.set("connected");
             hostTrayState.set({
               runner: "off",
@@ -79,9 +82,32 @@ function AsyncCollectionEntry() {
           <Text>empty</Text>
         </Button>
         <Button
+          testID="set-empty-web"
+          onPress={() => {
+            bootstrapData.set(EMPTY_BOOTSTRAP);
+            serverAccounts.set({
+              codex: { canSignIn: true, accounts: [] },
+              xai: { canSignIn: true, accounts: [] },
+            });
+            connectionState.set("connected");
+            hostTrayState.set({
+              runner: "off",
+              keepAwake: "off",
+              lidClosedAvailable: false,
+              activeHostId: "this-computer",
+              activeOrigin: null,
+              machineId: null,
+            });
+            mode.set("empty-web");
+          }}
+        >
+          <Text>empty-web</Text>
+        </Button>
+        <Button
           testID="set-ready"
           onPress={() => {
             bootstrapData.set(READY_BOOTSTRAP);
+            serverAccounts.set(null);
             connectionState.set("connected");
             hostTrayState.set({
               runner: "on",
