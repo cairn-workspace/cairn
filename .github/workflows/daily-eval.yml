@@ -1,0 +1,158 @@
+name: daily-eval
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  models: read
+  issues: write
+
+concurrency:
+  group: daily-eval-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CAIRN_HEAVY_GATE_BYPASS: '1'
+
+jobs:
+  memory-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run deterministic eval tests
+        run: pnpm --filter @cairn/eval exec vitest run memory/memory.test.ts cli/cli.test.ts
+      - name: Run live memory eval (15 cases)
+        id: run-eval
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/eval-out
+          if [ -z "${OPENCODE_API_KEY:-}" ] && [ -z "${OPENROUTER_API_KEY:-}" ] && [ -z "${GOOGLE_API_KEY:-}" ]; then
+            export CAIRN_EVAL_USE_GITHUB_MODELS=1
+          fi
+          pnpm --filter @cairn/eval cairn-eval run --suite memory --out /tmp/eval-out/memory-report.json
+          pnpm --filter @cairn/eval cairn-eval report --runs /tmp/eval-out/memory-report.json --html /tmp/eval-out/memory-report.html --title "Daily Memory Eval"
+      - name: Summarize results and check baseline regression
+        id: summary
+        if: always()
+        run: |
+          node --input-type=module <<'EOF'
+          import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+
+          const reportPath = '/tmp/eval-out/memory-report.json';
+          const baselinePath = 'eval/baselines/memory.json';
+          const summaryPath = '/tmp/eval-out/summary.md';
+          const stepSummary = process.env.GITHUB_STEP_SUMMARY;
+          const ghOutput = process.env.GITHUB_OUTPUT;
+
+          if (!existsSync(reportPath)) {
+            const msg = '## Daily Memory Eval\n\nReport file missing; live eval did not finish.\n';
+            if (stepSummary) appendFileSync(stepSummary, msg);
+            if (ghOutput) appendFileSync(ghOutput, 'regressed=false\n');
+            process.exit(0);
+          }
+
+          const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+          const counts = report.counts ?? { total: 0, pass: 0, fail: 0, infraError: 0, passRate: 0 };
+          const pct = (v) => `${(Number(v) * 100).toFixed(1)}%`;
+
+          const byDim = new Map();
+          for (const c of report.cases ?? []) {
+            const key = c.category ?? 'unspecified';
+            const prev = byDim.get(key) ?? { total: 0, pass: 0 };
+            prev.total += 1;
+            if (c.verdict === 'PASS') prev.pass += 1;
+            byDim.set(key, prev);
+          }
+
+          const lines = [
+            '## Daily Memory Eval',
+            '',
+            '| Metric | Value |',
+            '|---|---|',
+            `| Model | \`${report.model ?? 'unknown'}\` |`,
+            `| Commit | \`${String(report.gitSha ?? '').slice(0, 10)}\` |`,
+            `| Total | ${counts.total} |`,
+            `| Passed | ${counts.pass} |`,
+            `| Failed | ${counts.fail} |`,
+            `| Infra Errors | ${counts.infraError} |`,
+            `| Pass Rate | **${pct(counts.passRate)}** |`,
+            '',
+            '| Dimension | Passed | Total | Pass Rate |',
+            '|---|---|---|---|',
+          ];
+          for (const [dim, stats] of [...byDim.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+            lines.push(`| ${dim} | ${stats.pass} | ${stats.total} | ${pct(stats.total === 0 ? 0 : stats.pass / stats.total)} |`);
+          }
+
+          let regressed = false;
+          let deltaText = 'No baseline file at `eval/baselines/memory.json`; regression check skipped.';
+          if (existsSync(baselinePath)) {
+            const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+            const baseRate = Number(baseline.counts?.passRate ?? 0);
+            const currRate = Number(counts.passRate ?? 0);
+            const delta = currRate - baseRate;
+            regressed = delta < -0.05;
+            deltaText = `Baseline: ${pct(baseRate)} → Current: ${pct(currRate)} (delta: ${(delta * 100).toFixed(1)} pp, threshold: -5.0 pp)`;
+          }
+          lines.push('', `### Baseline Comparison`, '', deltaText, '');
+
+          const failures = (report.cases ?? []).filter((c) => c.verdict !== 'PASS');
+          if (failures.length > 0) {
+            lines.push('### Non-Passing Cases', '', '| Case | Dimension | Verdict | Reasons |', '|---|---|---|---|');
+            for (const c of failures) {
+              const reasons = (c.reasons ?? []).join('; ').replaceAll('|', '\\|');
+              lines.push(`| \`${c.id}\` | ${c.category ?? '-'} | ${c.verdict} | ${reasons} |`);
+            }
+            lines.push('');
+          }
+
+          const md = lines.join('\n');
+          writeFileSync(summaryPath, md);
+          if (stepSummary) appendFileSync(stepSummary, md);
+          if (ghOutput) {
+            appendFileSync(ghOutput, `regressed=${regressed}\n`);
+            appendFileSync(ghOutput, `pass_rate=${pct(counts.passRate)}\n`);
+          }
+          EOF
+      - name: Upload eval report artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-report-${{ github.run_id }}
+          path: /tmp/eval-out/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Open or comment on regression issue
+        if: steps.summary.outputs.regressed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ISSUE_NUMBER="$(gh issue list --repo "${{ github.repository }}" --state open --search '[eval-regression] in:title' --json number --jq '.[0].number // empty')"
+          BODY_FILE=/tmp/eval-out/issue-body.md
+          {
+            cat /tmp/eval-out/summary.md
+            printf '\nWorkflow run: %s\n' "$RUN_URL"
+          } > "$BODY_FILE"
+          if [ -n "$ISSUE_NUMBER" ]; then
+            gh issue comment "$ISSUE_NUMBER" --repo "${{ github.repository }}" --body-file "$BODY_FILE"
+          else
+            gh issue create --repo "${{ github.repository }}" --title "[eval-regression] daily memory eval dropped > 5%" --body-file "$BODY_FILE"
+          fi
