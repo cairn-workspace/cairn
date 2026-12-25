@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RETRY_FAILURE_CLASSES, RETRY_REASON_CODES } from '../task-failure.js';
+import { thinkingLevelSchema } from '../thinking-levels.js';
 import { CHIEF_THREAD_ID_PREFIX } from './chief.js';
 import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
@@ -7,6 +8,7 @@ import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { routeOverrideSchema } from './routing-rule.js';
 import { quotaWaitSchema } from './step.js';
 import {
+  helperPolicySchema,
   oarPreparingSchema,
   oarStructuredErrorSchema,
   taskMergeConflictSchema,
@@ -190,6 +192,10 @@ export const createTodoBodySchema = z
     spec: z.string(),
     output: todoOutputSchema.optional(),
     machineId: nonBlankText.optional(),
+    model: nonBlankText.max(200).optional(),
+    effort: thinkingLevelSchema.optional(),
+    harness: nonBlankText.max(100).optional(),
+    helperPolicy: helperPolicySchema.optional(),
     start: z.boolean().optional(),
   })
   .refine((body) => body.title.trim() !== '' || body.spec.trim() !== '', {
