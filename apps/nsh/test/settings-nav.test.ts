@@ -48,7 +48,7 @@ describe("settings-nav grouping", () => {
   });
 
   test("filters advanced items by label, group title, and keywords", () => {
-    const byKeyword = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "ssh", "Advanced");
+    const byKeyword = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "远程访问", "Advanced");
     expect(byKeyword.map((item) => item.id)).toContain("remote");
     const byGroup = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "advanced", "Advanced");
     expect(byGroup).toHaveLength(7);
