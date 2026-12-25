@@ -342,6 +342,7 @@ export {
   activateRightTab,
   addRightTab,
   openTaskTab,
+  openSideChatTab,
   closeTaskTabByTodoId,
   openNewTab,
   moveRightTab,
@@ -371,7 +372,10 @@ export {
 } from "./app-store/panels";
 export {
   btwCardFor,
+  openSideChat,
+  clearSideChat,
   dismissBtwCard,
+  askBtwForScope,
   askBtwForConversation,
   askBtwForTaskThread,
   taskRecapOf,
@@ -379,6 +383,7 @@ export {
   dismissTaskRecap,
   loadTaskThreadRecap,
   type BtwCardEntry,
+  type SideChatTurn,
 } from "./app-store/btw-and-recap";
 export {
   taskThreads,

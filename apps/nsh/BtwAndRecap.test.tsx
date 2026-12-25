@@ -149,10 +149,10 @@ const start = (extraNetwork: Record<string, Route> = {}) => {
           sleeping: false,
           sessionStatus: "active",
           phase: "building",
-          summary: "Migrate billing webhook retries: In progress. Next: monitor progress or send /btw.",
+          summary: "Migrate billing webhook retries: In progress. Next: monitor progress or send /side-chat.",
           goal: "Migrate billing webhook retries",
           state: "In progress",
-          nextStep: "Next: monitor progress or send /btw.",
+          nextStep: "Next: monitor progress or send /side-chat.",
           wordCount: 13,
           source: "oar_records",
           cached: false,
@@ -164,7 +164,7 @@ const start = (extraNetwork: Record<string, Route> = {}) => {
   });
 };
 
-test("TaskThreadTab renders DB-backed Recap banner on sleeping/idle-evicted thread, hides on active thread, and supports dismiss", async () => {
+test("TaskThreadTab renders subtle bottom Recap, unified + composer with zero bottom Claude/model pills, and hides Recap on active thread", async () => {
   const app = await start();
   await app.waitFor("started-task-t-sleep");
 
@@ -172,24 +172,37 @@ test("TaskThreadTab renders DB-backed Recap banner on sleeping/idle-evicted thre
   await app.waitFor("task-thread-tab-t-sleep");
   await app.waitFor("task-recap-banner-t-sleep");
   await app.waitFor("task-recap-summary");
-  expect(app.texts().join(" ")).toContain("Fixed returnTo preservation in routes/auth.ts");
+  await app.waitFor("task-thread-composer-bar");
+  await app.waitFor("task-thread-menu-btn");
+
+  const texts = app.texts().join(" ");
+  expect(texts).toContain("Fixed returnTo preservation in routes/auth.ts");
+  expect(texts.includes("Recap · Sleeping") || texts.includes("前情提要 · 已休眠")).toBe(true);
+  expect(texts).not.toContain("claude-sonnet-4-6");
+  expect(app.shows("task-account-trigger")).toBe(false);
+
+  const recapBox = app.layout("task-recap-banner-t-sleep")!;
+  const composerBox = app.layout("task-thread-composer-bar")!;
+  const menuBox = app.layout("task-thread-menu-btn")!;
+  expect(recapBox.y + recapBox.height).toBeLessThanOrEqual(composerBox.y + 4);
+  expect(menuBox.x - composerBox.x).toBeLessThan(24);
 
   await new Promise((r) => setTimeout(r, 350));
-  await maybeShoot(app, "after-recap-sleeping-thread");
+  await maybeShoot(app, "after-recap-and-unified-composer");
 
   await app.press("task-recap-dismiss");
   await app.waitUntil(() => !app.shows("task-recap-banner-t-sleep"));
 
-  // Actively running thread must NOT show a sleeping Recap banner.
   await app.press("started-task-t-active");
   await app.waitFor("task-thread-tab-t-active");
   await app.waitFor("Updating webhook retry handler and running test suite.");
   expect(app.shows("task-recap-banner-t-active")).toBe(false);
 });
 
-test("/btw in composer sends zero-tool side-question, shows dismissible ephemeral answer card, and never posts to main transcript", async () => {
+test("/side-chat in ConversationPane opens RightPanel side-chat tab, supports multi-turn Q&A with copy and clear, and never mutates main transcript", async () => {
   const normalMessages: unknown[] = [];
   const btwRequests: unknown[] = [];
+  let turnCount = 0;
   const app = await start({
     "POST *api/teams/*/chief/threads/*/messages": (req) => {
       normalMessages.push(req.body);
@@ -201,12 +214,28 @@ test("/btw in composer sends zero-tool side-question, shows dismissible ephemera
     },
     "POST *api/teams/*/chief/threads/*/btw": (req) => {
       btwRequests.push(req.body);
+      turnCount += 1;
+      if (turnCount === 1) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            question: "Which file owns OAuth callback parsing?",
+            answer: "The OAuth callback parser lives in `apps/server/src/routes/auth.ts` (read-only cache-safe check).",
+            mode: "native",
+            cacheSafe: true,
+            toolsDisabled: true,
+            persisted: false,
+            runtime: "claude",
+          },
+        };
+      }
       return {
         status: 200,
         body: {
           ok: true,
-          question: "Which file owns OAuth callback parsing?",
-          answer: "The OAuth callback parser lives in apps/server/src/routes/auth.ts (read-only cache-safe check).",
+          question: "Does it validate relative redirect paths?",
+          answer: "Yes — `sanitizeReturnTo` rejects absolute URLs and protocol-relative prefixes.",
           mode: "native",
           cacheSafe: true,
           toolsDisabled: true,
@@ -218,26 +247,35 @@ test("/btw in composer sends zero-tool side-question, shows dismissible ephemera
   });
 
   await app.waitFor("composer-input");
-  await app.type("composer-input", "/btw Which file owns OAuth callback parsing?");
+  await app.type("composer-input", "/side-chat Which file owns OAuth callback parsing?");
   await app.press("composer-send-btn");
 
-  await app.waitFor("btw-answer-card");
-  await app.waitFor("btw-answer");
-  expect(app.texts().join(" ")).toContain("apps/server/src/routes/auth.ts");
+  await app.waitFor("side-chat-tab");
+  await app.waitFor("right-pill-side-chat");
+  await app.waitFor("side-chat-composer-bar");
+  await app.waitUntil(() => app.texts().join(" ").includes("apps/server/src/routes/auth.ts"));
+  expect(app.shows("btw-answer-card")).toBe(false);
   expect(btwRequests).toHaveLength(1);
   expect(normalMessages).toHaveLength(0);
 
+  await app.type("side-chat-composer-input", "Does it validate relative redirect paths?");
+  await app.press("side-chat-send-btn");
+  await app.waitUntil(() => app.texts().join(" ").includes("sanitizeReturnTo"));
+  expect(app.texts().join(" ")).toContain("apps/server/src/routes/auth.ts");
+  expect(btwRequests).toHaveLength(2);
+  expect(normalMessages).toHaveLength(0);
+
   await new Promise((r) => setTimeout(r, 350));
-  await maybeShoot(app, "after-btw-ephemeral-card");
+  await maybeShoot(app, "after-side-chat-right-tab");
 
-  await app.press("btw-copy-btn");
-  await app.waitFor("btw-copy-btn-done");
+  await app.press("side-chat-copy-btn");
+  await app.waitFor("side-chat-copy-btn-done");
 
-  await app.press("btw-dismiss-btn");
-  await app.waitUntil(() => !app.shows("btw-answer-card"));
+  await app.press("side-chat-clear-btn");
+  await app.waitFor("side-chat-empty");
 });
 
-test("/btw inside TaskThreadTab hits session btw endpoint and never sends normal OAR input", async () => {
+test("/btw inside TaskThreadTab opens RightPanel side-chat tab scoped to that task and never sends normal OAR input", async () => {
   const oarInputs: unknown[] = [];
   const btwCalls: unknown[] = [];
   const app = await start({
@@ -247,12 +285,16 @@ test("/btw inside TaskThreadTab hits session btw endpoint and never sends normal
     },
     "POST *api/oar/sessions/oar-sleep/btw": (req) => {
       btwCalls.push(req.body);
+      const count = btwCalls.length;
       return {
         status: 200,
         body: {
           ok: true,
-          question: "Did login tests pass?",
-          answer: "Yes — all regression tests in auth.test.ts passed before the worker went idle.",
+          question: count === 1 ? "Did login tests pass?" : "Which file has the regression test?",
+          answer:
+            count === 1
+              ? "Yes — all regression tests in `auth.test.ts` passed before the worker went idle."
+              : "The regression test is in `apps/server/src/routes/auth.test.ts`.",
           mode: "isolated_read_only",
           cacheSafe: true,
           toolsDisabled: true,
@@ -271,12 +313,42 @@ test("/btw inside TaskThreadTab hits session btw endpoint and never sends normal
   await app.type("task-thread-composer-input", "/btw Did login tests pass?");
   await app.press("task-thread-send-btn");
 
-  await app.waitFor("btw-answer-card");
-  await app.waitFor("btw-answer");
-  expect(app.texts().join(" ")).toContain("auth.test.ts passed");
+  await app.waitFor("side-chat-tab");
+  await app.waitFor("right-pill-side-chat");
+  await app.waitUntil(() => app.texts().join(" ").includes("auth.test.ts"));
+  expect(app.shows("btw-answer-card")).toBe(false);
   expect(btwCalls).toHaveLength(1);
   expect(oarInputs).toHaveLength(0);
 
+  await app.type("side-chat-composer-input", "Which file has the regression test?");
+  await app.press("side-chat-send-btn");
+  await app.waitUntil(() => app.texts().join(" ").includes("apps/server/src/routes/auth.test.ts"));
+  expect(btwCalls).toHaveLength(2);
+  expect(oarInputs).toHaveLength(0);
+
   await new Promise((r) => setTimeout(r, 350));
-  await maybeShoot(app, "after-task-thread-recap-and-btw");
+  await maybeShoot(app, "after-task-thread-side-chat-tab");
+});
+
+test("RightPanel + NewTabMenu exposes Side Chat tab and bare /side-chat opens it cleanly", async () => {
+  const app = await start();
+  await app.waitFor("right-toggle-btn");
+
+  await app.press("right-toggle-btn");
+  await app.waitFor("right-newtab-btn");
+  await app.press("right-newtab-btn");
+  await app.waitFor("right-newtab-option-side-chat");
+  await app.press("right-newtab-option-side-chat");
+
+  await app.waitFor("side-chat-tab");
+  await app.waitFor("side-chat-empty");
+  expect(app.shows("right-pill-side-chat")).toBe(true);
+
+  await app.press("right-close-btn");
+  await app.waitUntil(() => !app.shows("side-chat-tab"));
+
+  await app.type("composer-input", "/side-chat");
+  await app.press("composer-send-btn");
+  await app.waitFor("side-chat-tab");
+  await app.waitFor("side-chat-empty");
 });

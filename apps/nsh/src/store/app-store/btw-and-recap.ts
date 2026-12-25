@@ -19,6 +19,18 @@ import {
   hostConfig,
 } from "./state";
 
+export interface SideChatTurn {
+  readonly id: number;
+  readonly question: string;
+  readonly loading: boolean;
+  readonly answer: string | null;
+  readonly error: string | null;
+  readonly mode: "native" | "isolated_read_only" | null;
+  readonly cacheSafe: boolean;
+  readonly toolsDisabled: boolean;
+  readonly createdAt: number;
+}
+
 export interface BtwCardEntry {
   readonly id: number;
   readonly scope: string;
@@ -29,6 +41,7 @@ export interface BtwCardEntry {
   readonly mode: "native" | "isolated_read_only" | null;
   readonly cacheSafe: boolean;
   readonly toolsDisabled: boolean;
+  readonly turns: readonly SideChatTurn[];
 }
 
 export const btwCards = signal<Record<string, BtwCardEntry | undefined>>({});
@@ -42,6 +55,36 @@ export function btwCardFor(scope: string): BtwCardEntry | null {
   return btwCards()[scope] ?? null;
 }
 
+function buildEntry(scope: string, turns: readonly SideChatTurn[]): BtwCardEntry {
+  const latest = turns[turns.length - 1];
+  return {
+    id: latest?.id ?? 0,
+    scope,
+    question: latest?.question ?? "",
+    loading: latest?.loading ?? false,
+    answer: latest?.answer ?? null,
+    error: latest?.error ?? null,
+    mode: latest?.mode ?? null,
+    cacheSafe: latest?.cacheSafe ?? true,
+    toolsDisabled: latest?.toolsDisabled ?? true,
+    turns,
+  };
+}
+
+export function openSideChat(scope: string): void {
+  btwCards.update((all) => {
+    if (all[scope]) return all;
+    return { ...all, [scope]: buildEntry(scope, []) };
+  });
+}
+
+export function clearSideChat(scope: string): void {
+  btwCards.update((all) => {
+    if (!(scope in all)) return all;
+    return { ...all, [scope]: buildEntry(scope, []) };
+  });
+}
+
 export function dismissBtwCard(scope: string): void {
   btwCards.update((all) => {
     if (!(scope in all)) return all;
@@ -51,8 +94,21 @@ export function dismissBtwCard(scope: string): void {
   });
 }
 
-function setBtwCard(scope: string, entry: BtwCardEntry): void {
-  btwCards.update((all) => ({ ...all, [scope]: entry }));
+function appendBtwTurn(scope: string, turn: SideChatTurn): void {
+  btwCards.update((all) => {
+    const existing = all[scope]?.turns ?? [];
+    return { ...all, [scope]: buildEntry(scope, [...existing, turn]) };
+  });
+}
+
+function updateBtwTurn(scope: string, turnId: number, patch: Partial<SideChatTurn>): void {
+  btwCards.update((all) => {
+    const current = all[scope];
+    if (!current) return all;
+    if (!current.turns.some((item) => item.id === turnId)) return all;
+    const nextTurns = current.turns.map((item) => (item.id === turnId ? { ...item, ...patch } : item));
+    return { ...all, [scope]: buildEntry(scope, nextTurns) };
+  });
 }
 
 async function runBtwRequest(
@@ -61,9 +117,8 @@ async function runBtwRequest(
   exec: () => Promise<BtwSideQuestionResult>,
 ): Promise<boolean> {
   const id = nextBtwSeq++;
-  setBtwCard(scope, {
+  appendBtwTurn(scope, {
     id,
-    scope,
     question,
     loading: true,
     answer: null,
@@ -71,16 +126,12 @@ async function runBtwRequest(
     mode: null,
     cacheSafe: true,
     toolsDisabled: true,
+    createdAt: Date.now(),
   });
   try {
     const res = await exec();
-    const cur = btwCards()[scope];
-    if (!cur || cur.id !== id) return true;
     if (res.ok && typeof res.answer === "string" && res.answer.trim() !== "") {
-      setBtwCard(scope, {
-        id,
-        scope,
-        question,
+      updateBtwTurn(scope, id, {
         loading: false,
         answer: res.answer.trim(),
         error: null,
@@ -90,10 +141,7 @@ async function runBtwRequest(
       });
       return true;
     }
-    setBtwCard(scope, {
-      id,
-      scope,
-      question,
+    updateBtwTurn(scope, id, {
       loading: false,
       answer: null,
       error: res.error || t("btw.failedFallback"),
@@ -103,20 +151,14 @@ async function runBtwRequest(
     });
     return true;
   } catch (err) {
-    const cur = btwCards()[scope];
-    if (cur && cur.id === id) {
-      setBtwCard(scope, {
-        id,
-        scope,
-        question,
-        loading: false,
-        answer: null,
-        error: errorText(err),
-        mode: "isolated_read_only",
-        cacheSafe: true,
-        toolsDisabled: true,
-      });
-    }
+    updateBtwTurn(scope, id, {
+      loading: false,
+      answer: null,
+      error: errorText(err),
+      mode: "isolated_read_only",
+      cacheSafe: true,
+      toolsDisabled: true,
+    });
     return true;
   }
 }
@@ -124,8 +166,8 @@ async function runBtwRequest(
 export async function askBtwForConversation(scope: string, question: string): Promise<boolean> {
   const trimmed = question.trim();
   if (!trimmed) {
-    showToast(t("btw.emptyQuestion"));
-    return false;
+    openSideChat(scope);
+    return true;
   }
   const host = hostConfig();
   if (!host) {
@@ -157,8 +199,8 @@ export async function askBtwForTaskThread(todoId: string, question: string): Pro
   const trimmed = question.trim();
   const scope = `todo:${todoId}`;
   if (!trimmed) {
-    showToast(t("btw.emptyQuestion"));
-    return false;
+    openSideChat(scope);
+    return true;
   }
   const host = hostConfig();
   if (!host) {
@@ -171,6 +213,13 @@ export async function askBtwForTaskThread(todoId: string, question: string): Pro
     return runBtwRequest(scope, trimmed, () => askOarBtw(host, sid, trimmed));
   }
   return runBtwRequest(scope, trimmed, () => askTodoBtw(host, todoId, trimmed));
+}
+
+export async function askBtwForScope(scope: string, question: string): Promise<boolean> {
+  if (scope.startsWith("todo:")) {
+    return askBtwForTaskThread(scope.slice("todo:".length), question);
+  }
+  return askBtwForConversation(scope, question);
 }
 
 export function taskRecapOf(todoId: string): TaskThreadRecapRecord | null {
@@ -202,7 +251,7 @@ export async function loadTaskThreadRecap(todoId: string): Promise<void> {
         taskRecaps.update((all) => ({ ...all, [todoId]: recap }));
       }
     } catch {
-      // Recap is strictly read-only enrichment; ignore transient/404 errors silently.
+      return;
     } finally {
       recapInFlight.delete(key);
     }

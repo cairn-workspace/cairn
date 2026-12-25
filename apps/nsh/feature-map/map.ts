@@ -73,7 +73,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/SharedComposerShell.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -135,7 +135,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/components/TaskThreadTab.tsx", "src/ui/task-menu.ts"],
+    code: ["src/components/TaskThreadTab.tsx", "src/components/TaskThreadBanners.tsx", "src/components/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-group" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
@@ -159,7 +159,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/QuestionPanel.tsx", "src/lib/pending-question.ts"],
   },
   {
-    id: "task-account", title: "任务使用的账号", after: "task", enter: [{ press: "task-account-trigger" }], shows: "task-account-popover",
+    id: "task-account", title: "任务使用的账号", after: "task", enter: [{ press: "task-thread-menu-btn" }, { choose: "打开任务详情" }, { press: "task-account-trigger" }], shows: "task-account-popover",
     use: "Moves a running task to another account of the same vendor on its computer.", code: ["src/components/TaskAccountControls.tsx", "src/lib/task-account.ts"],
   },
   {
@@ -240,6 +240,10 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "panel-memory", title: "右侧面板 → 记忆", enter: [{ key: "alt+shift+mod+m" }], shows: "memory-search",
     use: "What Cairn remembers for this project and for all. Pressing a row edits it.", code: ["src/components/Memories.tsx", "src/lib/memory-preview.ts"],
+  },
+  {
+    id: "panel-side-chat", title: "右侧面板 → 侧边对话", enter: [{ press: "right-toggle-btn" }, { press: "right-newtab-btn" }, { press: "right-newtab-option-side-chat" }], shows: "side-chat-tab",
+    use: "Read-only multi-turn side chat in a right-panel tab without mutating main conversation history. Triggered from + menu or /side-chat (/btw).", code: ["src/components/SideChatTab.tsx", "src/components/SharedComposerShell.tsx"],
   },
   {
     id: "memory-edit", title: "编辑记忆", after: "panel-memory", enter: [{ press: "memory-row-mem-3" }], shows: "memory-sheet",

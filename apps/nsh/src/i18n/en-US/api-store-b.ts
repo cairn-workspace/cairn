@@ -37,6 +37,7 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storePanels.tab.computers": "Devices",
   "storePanels.tab.terminal": "Terminal",
   "storePanels.tab.memory": "Memory",
+  "storePanels.tab.sideChat": "Side Chat",
   "storePanels.terminalN": "Terminal {n}",
   "storePanels.newTab": "New",
   "storePanels.artifactVersion": "{fileName} · v{seq}",

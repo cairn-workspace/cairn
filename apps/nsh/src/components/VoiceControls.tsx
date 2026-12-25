@@ -14,7 +14,7 @@ import { FILL } from "../ui/surface-tokens";
 const HOLD_THRESHOLD_MS = 300;
 const BAR_MAX_HEIGHT = 20;
 
-export function VoiceButton(props: { voice: VoiceInput }) {
+export function VoiceButton(props: { voice: VoiceInput; testID?: string }) {
   let pressDownAt = 0;
   let holdStarted = false;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -87,7 +87,7 @@ export function VoiceButton(props: { voice: VoiceInput }) {
       }
     >
       <Button
-        testID="composer-mic-btn"
+        testID={props.testID ?? "composer-mic-btn"}
         accessibilityLabel={t("voiceControls.label")}
         onPressDown={handleMouseDown}
         onPressUp={handleMouseUp}

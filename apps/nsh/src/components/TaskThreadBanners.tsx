@@ -19,7 +19,6 @@ import {
 } from "../store/app-store";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { Icon } from "../ui/icons";
-import { CARD_ROW } from "../ui/notice-card";
 import { FILL } from "../ui/surface-tokens";
 import { HelperTrace } from "./ConversationMenus";
 
@@ -61,31 +60,29 @@ export function ThreadRecapBanner(props: {
         return (
           <View
             testID={`task-recap-banner-${props.todoId}`}
-            style={CARD_ROW.shape}
-            class="w-full gap-1 px-3 py-2.5 bg-foreground/[0.045] border-[0.5px] border-foreground/[0.07]"
+            class="w-full max-w-[540px] gap-1 pt-1"
           >
-            <View class="flex-row items-center gap-1.5">
-              <Icon name="sparkles" size={12} tone="muted" />
-              <Text class="text-[12px] font-medium text-muted-foreground">
-                {tr("taskRecap.title")}
-              </Text>
+            <View class="flex-row items-center gap-1">
               <Text
                 testID="task-recap-badge"
-                class="flex-1 min-w-0 text-[11.5px] text-muted-foreground"
+                class="text-[11.5px] font-medium text-muted-foreground/75"
                 style={{ numberOfLines: 1 }}
               >
-                {`· ${badgeText()}`}
+                {`${tr("taskRecap.title")} · ${badgeText()}`}
               </Text>
               <Button
                 testID="task-recap-dismiss"
                 accessibilityLabel={tr("taskRecap.dismissLabel")}
                 onPress={() => dismissTaskRecap(props.todoId)}
-                class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+                class={`h-5 w-5 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
               >
                 <Icon name="close" size={12} tone="muted" />
               </Button>
             </View>
-            <Text testID="task-recap-summary" class="text-[13px] leading-[19px] text-foreground">
+            <Text
+              testID="task-recap-summary"
+              class="text-[12.5px] leading-[18.5px] text-muted-foreground/85"
+            >
               {item().summary}
             </Text>
           </View>

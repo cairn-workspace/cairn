@@ -11,7 +11,9 @@ import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { draftScopeForView } from "../../lib/composer-drafts";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
+import { askBtwForScope, openSideChat } from "./btw-and-recap";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
 
 export function activeRightTabObj(): RightPanelTab | null {
@@ -43,6 +45,7 @@ export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
   get computers() { return t("storePanels.tab.computers"); },
   get terminal() { return t("storePanels.tab.terminal"); },
   get memory() { return t("storePanels.tab.memory"); },
+  get "side-chat"() { return t("storePanels.tab.sideChat"); },
 };
 
 let rightTabSeq = 1;
@@ -129,6 +132,43 @@ export function openTaskTab(todo: Pick<CairnTodo, "id" | "title" | "projectId">,
 export function closeTaskTabByTodoId(todoId: string, opts?: { recordClosed?: boolean }) {
   const hit = rightTabs().find((t) => t.kind === "task-thread" && t.todoId === todoId);
   if (hit) closeRightTab(hit.id, opts);
+}
+
+export async function openSideChatTab(opts?: { initialPrompt?: string; scope?: string }): Promise<boolean> {
+  const scope = opts?.scope ?? draftScopeForView(activeView());
+  const tabs = rightTabs();
+  const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
+  const existing = tabs.find((t) => t.kind === "side-chat");
+  if (rightOpen()) animateLayout();
+  if (existing) {
+    batch(() => {
+      rightTabs.set(
+        tabs
+          .filter((t) => !chooser || t.id !== chooser.id)
+          .map((t) => (t.id === existing.id ? { ...t, sideChatScope: scope } : t)),
+      );
+      activeRightTabId.set(existing.id);
+      rightOpen.set(true);
+    });
+  } else {
+    const next: RightPanelTab = {
+      id: nextRightTabId("side-chat"),
+      kind: "side-chat",
+      title: RIGHT_TAB_LABELS["side-chat"],
+      sideChatScope: scope,
+    };
+    batch(() => {
+      rightTabs.set(chooser ? tabs.map((t) => (t.id === chooser.id ? next : t)) : [...tabs, next]);
+      activeRightTabId.set(next.id);
+      rightOpen.set(true);
+    });
+  }
+  openSideChat(scope);
+  const prompt = opts?.initialPrompt?.trim() ?? "";
+  if (prompt) {
+    return askBtwForScope(scope, prompt);
+  }
+  return true;
 }
 
 export function addRightTab(tab: RightTabId, machine?: { id: string; name: string }) {

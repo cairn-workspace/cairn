@@ -5,7 +5,7 @@ import type { ActiveView, CairnTodo } from "../api/types";
 import { threadLink } from "../lib/thread-link";
 import { stepThread } from "../lib/thread-steps";
 import { t } from "../i18n";
-import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, todosForProject, toggleTodoManualUnread } from "../store/app-store";
+import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, selectView, showToast, todosForProject, toggleTodoManualUnread } from "../store/app-store";
 
 export const renamingTask = signal<CairnTodo | null>(null);
 
@@ -58,10 +58,17 @@ export function openTask(todo: Pick<CairnTodo, "id" | "title" | "projectId">) {
   openTaskTab(todo);
 }
 
-export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">) {
+export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">, opts?: { inTaskTab?: boolean }) {
   openNativeMenu(
     [
-      { label: t("ui.taskMenu.openDetails"), symbol: "arrow.up.right.square", onSelect: () => openTask(todo) },
+      {
+        label: t("ui.taskMenu.openDetails"),
+        symbol: "arrow.up.right.square",
+        onSelect: () =>
+          opts?.inTaskTab
+            ? selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null })
+            : openTask(todo),
+      },
       { label: t("ui.taskMenu.renameEllipsis"), symbol: "pencil", onSelect: () => renamingTask.set(todo) },
       {
         label: isTodoManualUnread(todo.id) ? t("sidebarOptions.markRead") : t("sidebarOptions.markUnread"),

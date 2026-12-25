@@ -28,7 +28,7 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { animateLayout } from "../lib/animate-layout";
-import { parseBtwCommand } from "../lib/btw-command";
+import { parseSideChatCommand } from "../lib/btw-command";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
@@ -59,7 +59,7 @@ import {
   type WorkStep,
 } from "../lib/work-trace";
 import {
-  activeRun, activeTodos, activeView, appZoom, artifacts, askBtwForConversation, bootstrapData, traceLocale,
+  activeRun, activeTodos, activeView, appZoom, artifacts, bootstrapData, traceLocale,
   connectionState, conversationContext, coordinatorRecords, currentConversationId, currentOarSession, currentProject, currentTodo,
   earlierLoading, followTaskSteps, hasEarlierRecords, helperView, liveActivity, liveStreamText, liveStreamThinking,
   loadCurrentMessages,
@@ -74,6 +74,7 @@ import {
   oarReconnecting,
   oarRecords,
   openNativeMenu,
+  openSideChatTab,
   pendingAttachments,
   pendingInputs,
   quotedSnippet,
@@ -95,11 +96,9 @@ import {
   hostConfig,
   settledQuestions,
 } from "../store/app-store";
-import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
-import { dimmedBehind } from "../ui/app-focus";
 import { ContextRing } from "../ui/primitives";
 import { Arriving, REVEAL_MS, Reveal } from "../ui/reveal";
 import { NoticeCard } from "../ui/notice-card";
@@ -114,9 +113,7 @@ import {
   ModelPickerPopover,
   modelPickerOpen,
   SelectionCommentOverlay,
-  SendButton,
 } from "./ConversationComposer";
-import { BtwAnswerCard } from "./BtwAnswerCard";
 import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
 import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
@@ -153,7 +150,8 @@ import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
-import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
+import { SharedComposerShell } from "./SharedComposerShell";
+import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
@@ -216,10 +214,6 @@ export function ConversationPane() {
       }),
   });
   composerVoice = voice;
-  const voiceBar = signal(false);
-  effect(() => {
-    if (voice.active()) voiceBar.set(true);
-  });
   cleanup(voice.leave);
   effect(() => {
     void currentDraftScope();
@@ -575,9 +569,11 @@ export function ConversationPane() {
     if (!canSend() || sendingMessage() || keptFromSending()) return;
     const quote = quotedSnippet();
     const words = draft();
-    const btw = parseBtwCommand(words);
-    if (btw.isBtw) {
-      await sendAndEmpty(() => askBtwForConversation(currentDraftScope(), btw.question));
+    const sideChat = parseSideChatCommand(words);
+    if (sideChat.isSideChat) {
+      await sendAndEmpty(() =>
+        openSideChatTab({ initialPrompt: sideChat.question, scope: currentDraftScope() }),
+      );
       return;
     }
     const lastVoice = voice.consumeLastVoiceText();
@@ -1036,73 +1032,51 @@ export function ConversationPane() {
                 </Reveal>
               )}
             </If>
-            <BtwAnswerCard scope={currentDraftScope} />
-            <FloatingSurface
-              preset="composer"
+            <SharedComposerShell
               testID="composer-bar"
+              inputTestID="composer-input"
+              sendTestID="composer-send-btn"
+              stopTestID="composer-stop-btn"
+              micTestID="composer-mic-btn"
               surfaceRef={(r) => {
                 composerBarRef = r;
               }}
-              class="pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
-            >
-              <ComposerQuoteChip />
-              <If when={pendingAttachments().length > 0}>
-                <PendingAttachments files={pendingAttachments()} />
-              </If>
-              <ComposerEditor
-                testID="composer-input"
-                session={composer}
-                placeholder={composerPlaceholder()}
-                onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-                class={`mx-2 mt-1 ${dimmedBehind()}`}
-              />
-              <View class={dimmedBehind()}>
-                <UnderVoice voice={voice}>
-                  <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
-                  <View class="flex-1" />
-                  <If when={voice.available() && question()}>
-                    <VoiceButton voice={voice} />
+              session={composer}
+              placeholder={composerPlaceholder()}
+              onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+              voice={voice}
+              canSend={canSend()}
+              busy={sendingMessage()}
+              running={isRunningNow()}
+              hideSend={question() !== null}
+              stopLabel={t("convPane.stopRun")}
+              onSend={() => void sendDraft()}
+              onStop={() => void stopActiveRun()}
+              header={
+                <>
+                  <ComposerQuoteChip />
+                  <If when={pendingAttachments().length > 0}>
+                    <PendingAttachments files={pendingAttachments()} />
                   </If>
-                  <If when={question()}>
-                    {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
+                </>
+              }
+              leading={
+                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+              }
+              controls={
+                <If when={!question()}>
+                  <ModelPickerPopover />
+                  <If when={conversationContext()}>
+                    {(context) => <ContextRing context={context()} zoom={appZoom()} />}
                   </If>
-                  <If when={!question()}>
-                    <ModelPickerPopover />
-                    <If when={conversationContext()}>
-                      {(context) => <ContextRing context={context()} zoom={appZoom()} />}
-                    </If>
-                    <If when={voice.available()}>
-                      <VoiceButton voice={voice} />
-                    </If>
-                    <If when={isRunningNow() && !canSend()}>
-                      <Button
-                        testID="composer-stop-btn"
-                        accessibilityLabel={t("convPane.stopRun")}
-                        onPress={() => void stopActiveRun()}
-                        class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
-                      >
-                        <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
-                      </Button>
-                    </If>
-                    <If when={!isRunningNow() || canSend()}>
-                      <SendButton
-                        testID="composer-send-btn"
-                        enabled={canSend()}
-                        busy={sendingMessage()}
-                        onPress={() => void sendDraft()}
-                      />
-                    </If>
-                  </If>
-                </UnderVoice>
-                <If when={voiceBar()}>
-                  <VoiceControls
-                    voice={voice}
-                    onSend={() => voice.finishAndSend(() => void sendDraft())}
-                    onClosed={() => voiceBar.set(false)}
-                  />
                 </If>
-              </View>
-            </FloatingSurface>
+              }
+              trailing={
+                <If when={question()}>
+                  {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
+                </If>
+              }
+            />
           </View>
         </View>
       </If>
