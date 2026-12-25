@@ -2,7 +2,7 @@ import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
-import type { CairnArtifact, CairnMessage, CairnTodo } from "../api/types";
+import type { CairnMessage, CairnTodo } from "../api/types";
 import {
   extractRunnerOfflineNotice,
   formatMessageTime,
@@ -11,7 +11,7 @@ import {
   turnFailureText,
 } from "../lib/format";
 import { t } from "../i18n";
-import { readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
+import { onlyPage, readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
@@ -23,7 +23,6 @@ import { settledCard } from "../lib/pending-question";
 import {
   activeTodos,
   type ModelSwitchMark,
-  openArtifact,
   quotedSnippet,
   retryingTurn,
   retryLastTurn,
@@ -38,9 +37,9 @@ import type { FindBlock } from "../lib/conversation-find";
 import { withoutMarks } from "../../../../packages/shared/src/records/reply-mark";
 import { MarkerText } from "../ui/marker-text";
 import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
-import { DiagramBlock, drawingOf, LivePage, WidgetBlock } from "./LiveBlocks";
+import { DiagramBlock, drawingOf, WidgetBlock } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
-import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { AttachmentImage, PageCard, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
@@ -98,7 +97,7 @@ function ReplyText(props: {
 
 const REPLY_TEXT = `${READING} text-foreground/85`;
 
-export const livePageId = signal<string | null>(null);
+export const drawnPages = signal<ReadonlySet<string>>(new Set());
 
 function ReplyPartView(props: {
   part: ReplyPart;
@@ -107,17 +106,17 @@ function ReplyPartView(props: {
   streaming?: boolean;
   awaited?: boolean;
   onReach?: () => void;
-  livePageId?: string | null;
+  onlyPage: string | null;
+  drawnPages?: ReadonlySet<string>;
   reports?: ReadonlyMap<string, ThreadReportItem>;
   todos?: readonly CairnTodo[];
 }) {
-  const activePageId = () => (props.livePageId !== undefined ? props.livePageId : livePageId());
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
   const marked = () => props.part.kind === "text" && props.part.marked === true;
   const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope, props.streaming) : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
-  const file = () => (props.part.kind === "file" && props.part.attachmentId !== activePageId() ? props.part : null);
-  const page = () => (props.part.kind === "file" && props.part.attachmentId === activePageId() ? props.part : null);
+  const file = () => (props.part.kind === "file" && props.part.attachmentId !== props.onlyPage ? props.part : null);
+  const page = () => (props.part.kind === "file" && props.part.attachmentId === props.onlyPage ? props.part : null);
   const source = () => (props.part.kind === "diagram" ? props.part.source : null);
   const widget = () => (props.part.kind === "widget" ? props.part : null);
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
@@ -134,7 +133,7 @@ function ReplyPartView(props: {
       <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
-      <If when={page()}>{(value) => <LivePage part={value()} />}</If>
+      <If when={page()}>{(value) => <PageCard part={value()} drawn={props.streaming || (props.drawnPages ?? drawnPages()).has(value().attachmentId)} />}</If>
       <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
       <If when={widget()}>{(value) => <WidgetBlock widget={value()} streaming={props.streaming ?? false} />}</If>
       <If when={source() !== null && !drawing()}>
@@ -161,7 +160,7 @@ function ReplyBody(props: {
   streaming?: boolean;
   awaited?: boolean;
   onReach?: () => void;
-  livePageId?: string | null;
+  drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
 }) {
@@ -195,7 +194,8 @@ function ReplyBody(props: {
             streaming={props.streaming}
             awaited={props.awaited}
             onReach={props.onReach}
-            livePageId={props.livePageId}
+            onlyPage={onlyPage(reply().parts)}
+            drawnPages={props.drawnPages}
             reports={reportMap()}
             todos={props.todos}
           />
@@ -221,13 +221,13 @@ export function AssistantReply(props: {
   leadsOn?: boolean;
   awaited?: boolean;
   tokenUsage?: StepTokenUsage;
-  livePageId?: string | null;
+  drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
 }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={props.msgId} awaited={props.awaited} livePageId={props.livePageId} reports={props.reports} todos={props.todos} />
+      <ReplyBody text={props.text} msgId={props.msgId} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
       <If when={!props.leadsOn}>
         <MessageActions
           testID="copy-reply"
@@ -243,7 +243,7 @@ export function AssistantReply(props: {
   );
 }
 
-export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; livePageId?: string | null }) {
+export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; drawnPages?: ReadonlySet<string> }) {
   const it = () => props.item;
 
   return (
@@ -263,7 +263,7 @@ export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: Readonl
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} livePageId={props.livePageId} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
       </If>
 
       <If when={it().kind === "error"}>
@@ -292,37 +292,6 @@ export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: Readonl
         />
       </If>
     </View>
-  );
-}
-
-export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
-  return (
-    <If when={props.items.length > 0}>
-      <View class="w-full max-w-[540px] rounded-2xl border border-hairline bg-card/60 p-3 gap-2">
-        <Text class="text-[13px] font-semibold text-muted-foreground px-1">{t("convParts.webArtifacts")}</Text>
-        <Each of={props.items.slice(0, 4)} key={(a) => a.id}>
-          {(art) => (
-            <Button
-              testID={`output-card-${art().id}`}
-              onPress={() => void openArtifact(art())}
-              class="flex-row items-center gap-3 rounded-xl px-1.5 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-            >
-              <View class="h-10 w-10 rounded-xl bg-muted/80 items-center justify-center shrink-0">
-                <Icon name="code" size={16} tone="muted" />
-              </View>
-              <View class="flex-1 min-w-0">
-                <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                  {art().fileName}
-                </Text>
-                <Text class="font-mono text-[12px] text-muted-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
-                  {t("convParts.version", { seq: art().seq })}
-                </Text>
-              </View>
-            </Button>
-          )}
-        </Each>
-      </View>
-    </If>
   );
 }
 

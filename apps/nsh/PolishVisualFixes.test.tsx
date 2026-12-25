@@ -97,7 +97,7 @@ test("renders dark-mode web artifact, dark-mode thumbnail, and trimmed CLI versi
     },
   });
 
-  await app.waitFor("live-page-quarterly");
+  await app.waitFor("page-card-quarterly");
   await new Promise((r) => setTimeout(r, 700));
   await maybeShoot(app, "pr1-dark-mode-artifacts");
 

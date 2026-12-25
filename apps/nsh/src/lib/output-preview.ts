@@ -9,12 +9,6 @@ export function outputPreviewDocument(html: string): string {
   return designSrcdoc(withPreviewCsp(html));
 }
 
-export const LIVE_PAGE_HEIGHT = { initial: 320, min: 80, max: 560 };
-
-export function livePageHeight(content: number): number {
-  return Math.min(LIVE_PAGE_HEIGHT.max, Math.max(LIVE_PAGE_HEIGHT.min, content));
-}
-
 const PAGE_HEIGHT_TYPE = "cairn:page-height";
 
 export const PAGE_HEIGHT_BRIDGE = `(function(){

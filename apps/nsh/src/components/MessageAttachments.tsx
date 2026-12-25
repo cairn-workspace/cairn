@@ -572,6 +572,36 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
   );
 }
 
+const PAGE_CARD = { width: 320, picture: 180 };
+
+export function PageCard(props: { part: MessageFile; drawn: boolean }) {
+  const opening = signal(false);
+  const width = signal(PAGE_CARD.width);
+  const open = async () => {
+    if (opening()) return;
+    opening.set(true);
+    await openAttachment(props.part);
+    opening.set(false);
+  };
+  return (
+    <Button
+      testID={`page-card-${props.part.attachmentId}`}
+      accessibilityLabel={t("attachments.openNamed", { label: props.part.label })}
+      onPress={() => void open()}
+      onLayout={(e) => width.set(e.bounds.size.width)}
+      style={{ width: PAGE_CARD.width, borderRadius: 12, borderCurve: "continuous" }}
+      class={`max-w-full self-start ${FILE_TILE}`}
+    >
+      <View testID="page-card-picture" class="w-full border-b-[0.5px] border-hairline" style={{ height: PAGE_CARD.picture }}>
+        <If when={props.drawn} else={<View class="flex-1 items-center justify-center"><DocumentShape height={56} ext="html" /></View>}>
+          <PageThumbnail attachmentId={props.part.attachmentId} width={width()} />
+        </If>
+      </View>
+      <FileTile name={props.part.label} ext={props.part.ext} busy={opening()} detail={opening() ? t("attachments.opening") : fileTypeName(props.part.ext)} />
+    </Button>
+  );
+}
+
 const wordsOf = (body: string) => body || t("attachments.emptyMessage");
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(text).text).body);
