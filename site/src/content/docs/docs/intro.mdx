@@ -17,7 +17,7 @@ Cairn is for one person. You run your own copy; someone else who wants it runs t
 
 | Piece | What it is | Where it runs |
 |---|---|---|
-| **Server** | The web app you open in a browser, the Coordinator and the database. One per person. | Any machine you browse from, or an always-on host. See [where your data lives](/docs/install/#where-your-data-lives). |
+| **Server** | The control plane, the Coordinator, and the SQLite database. One per person. | Bundled inside the desktop app, or self-hosted on an always-on machine. See [where your data lives](/docs/install/#where-your-data-lives). |
 | **Runner** | The program that takes tasks and runs each one in its own copy of the repository. | Every machine where agents should work. The server's machine can be a Runner too. |
 | **Model source** | Your own subscription or API key, such as ChatGPT, Claude, or a key from a provider. Cairn sells no model use. | At the provider. You connect it under **Settings → Model**. |
 
@@ -26,7 +26,8 @@ You need all three before the Coordinator can answer. The desktop app brings the
 ## Getting started
 
 <CardGrid>
-  <LinkCard title="Install" description="Start the server and open the web app." href="/docs/install/" />
+  <LinkCard title="Install" description="Install the desktop app or start a standalone server." href="/docs/install/" />
+  <LinkCard title="How a task runs" description="Trace one local-repo task from conversation to merge." href="/docs/how-it-works/" />
   <LinkCard title="Connect a model" description="Add a subscription, an API key or a custom endpoint." href="/docs/models/" />
   <LinkCard title="Connect a Runner" description="Let agents work on one of your machines." href="/docs/runner/" />
   <LinkCard title="Your first task" description="Say what you want and follow it to a result." href="/docs/first-task/" />

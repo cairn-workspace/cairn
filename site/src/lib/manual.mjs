@@ -12,6 +12,7 @@ const sections = [
     title: ['How Cairn works', '工作原理'],
     links: [
       ['The three components', '三个组件如何配合', 'docs/intro'],
+      ['How a task runs', '一次任务如何运行', 'docs/how-it-works'],
       ['Connect a runner', '连接执行机', 'docs/runner'],
       ['Parallel tasks', '并行任务与工作区隔离', 'guides/run-parallel-claude-code-agents-mac', 'guides/mac-duo-claude-code-bingxing-worktree'],
     ],

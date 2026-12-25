@@ -1,0 +1,106 @@
+---
+title: 一次任务如何运行
+description: 用一个可复现的本地仓库任务，串起对话、Coordinator、任务队列、Runner 执行机、git worktree 隔离与确认合并的完整链路。
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+本页用一个可复现的本地仓库任务，把从发出一句话到确认合并的每一步讲清楚：各个组件跑在哪、模型与订阅在哪里生效、工作区如何隔离，以及你在哪里查看改动、继续提修改要求或拍板合并。
+
+## 开始前准备
+
+确认三个组成部分都已就绪：
+
+1. **服务端与客户端**：在 macOS 或 Windows 上运行 [Cairn 桌面应用](/zh-cn/docs/install/)（自带内置服务端和本地执行机），或将 Cairn 客户端连到你自托管的[独立服务端](/zh-cn/docs/install/#自己跑服务端)。
+2. **模型来源**：在 **设置 → 模型** 接入至少一个订阅或 API key，且 **全部测试** 通过（见[接入模型](/zh-cn/docs/models/)）。
+3. **在线执行机（Runner）**：在 **设置 → 执行机** 中至少有一台执行机处于在线状态（见[连接执行机](/zh-cn/docs/runner/)）。
+4. **一个测试用的本地 Git 仓库**（放在执行机所在电脑上）：
+
+```sh
+mkdir -p "$HOME/cairn-walkthrough"
+git -C "$HOME/cairn-walkthrough" init
+printf '# Walkthrough\n' > "$HOME/cairn-walkthrough/README.md"
+git -C "$HOME/cairn-walkthrough" add README.md
+git -C "$HOME/cairn-walkthrough" -c user.name='Cairn demo' -c user.email=demo@localhost commit -m 'Initial commit'
+```
+
+在侧栏新建项目，仓库选择 **本地文件夹** 并指向 `$HOME/cairn-walkthrough`（见[项目与仓库](/zh-cn/docs/projects/)）。
+
+## 一次任务的完整链路
+
+<Steps>
+
+1. **对话交给 Coordinator**
+
+   在项目对话里发送一句明确的需求：
+
+   ```text
+   把 README.md 的标题改成 "Cairn Walkthrough"，并补充一句话说明这个仓库的用途。不要推送也不要合并。
+   ```
+
+   **Coordinator** 运行在你的 Cairn **服务端** 上，使用你在 **设置 → 模型 → 路由与常用** 中选定的模型。它会读取项目上下文，判断需要改代码，于是创建一条关联到当前对话的任务。
+
+2. **任务进入队列（排队中 / Queued）**
+
+   服务端把任务持久化写入本地 SQLite 数据库（`server.db`）并放入任务队列。在被领取前，任务会显示 **排队中** 及具体原因。
+
+   - 如果发消息前执行机暂时离线（或合上了笔记本），任务会安全停留在 **排队中**（提示 **执行机离线**），等执行机恢复在线后自动继续，无需重发。
+
+3. **哪台 Runner 领取任务**
+
+   每台执行机通过纯出站 WebSocket 主动连接服务端，不需要在你的电脑上开放入站端口。任务由哪台执行机领取取决于项目的仓库类型：
+
+   - **本地文件夹项目**（本示例）：严格绑定到存放 `$HOME/cairn-walkthrough` 的那台执行机。
+   - **GitHub 仓库项目**：任意一台在线且装有所需编程运行环境的执行机都可以领取。
+
+4. **模型与订阅在哪里使用**
+
+   你的订阅凭据和 API key 全部用 `secretbox.key` 加密保存在你自己的服务端上，直接向你选择的服务商发起调用，Cairn 不加价也不经过 Cairn 云端中转：
+
+   - **Coordinator** 在服务端调用自身配置的模型，负责拆解任务、汇总进度与路由提问。
+   - **执行机（Runner）** 调用该任务选定的编程运行环境（如 Claude Code、Codex 或内置运行时），使用你在 Cairn 中配置好的对应订阅或密钥执行代码修改。
+
+5. **工作区如何隔离（git worktree）**
+
+   动手改文件之前，执行机会在自己的 `workspaces` 目录（独立执行机位于 `~/.cairn/workspaces`，桌面端位于应用数据目录内）为这条任务创建独立的 **git worktree** 和专属分支：
+
+   - 你原本的 `$HOME/cairn-walkthrough` 工作目录和 `main` 分支完全不受影响。
+   - 同一个仓库可以同时并发跑多条任务，彼此文件隔离、互不覆盖。
+
+6. **进度与结果回到对话**
+
+   agent 读文件、修改 `README.md` 和跑检查的每一步都会实时回传到服务端和客户端：
+
+   - 需要你补充信息或批准不可逆操作时，任务会暂停在 **等你回复**，并在对话中提醒你。
+   - 完成后，agent 在任务分支提交改动、将任务置为 **已完成**，Coordinator 会把结果摘要带回对话。
+
+7. **查看改动、继续修改或决定合并**
+
+   从对话里的任务卡片或右侧 **任务** 面板点开该任务：
+
+   - **看改动**：切到 **改动** 标签页，逐行查看 diff 与 commit 记录。
+   - **继续要求修改**：在 **回复此任务** 中继续提要求（例如 `"把那句话精简到 20 字以内"`），执行机会在同一个任务分支和 worktree 上接着改。
+   - **决定是否合并**：确认满意后点 **合并**（或在对话里让 Coordinator 合并）；GitHub 项目可点 **打开 Pull Request**；不需要则点 **归档**。在你明确确认前，Cairn 不会自动合并到目标分支。
+
+</Steps>
+
+## 某一步卡住时怎么查
+
+| 阶段 | 常见现象 | 检查方法 |
+|---|---|---|
+| Coordinator | 发消息后没有回复 | 打开 **设置 → 模型 → 服务商** 点 **全部测试**，并检查 **路由与常用** 里的 Coordinator 模型。 |
+| 任务队列 | 一直停在 **排队中** | 先看状态旁的原因提示；打开 **设置 → 执行机** 确认本地文件夹所在机器在线，详见[任务一直在排队排查](/zh-cn/guides/renwu-yizhi-queued-paicha/)。 |
+| 执行机运行 | 报错缺少工具或鉴权失败 | 独立执行机运行 `cairn-runner doctor`；订阅过期时到 **设置 → 模型** 重新连接，或在任务页切换模型继续。 |
+| 合并阶段 | 提示 **无法合并** | 查看任务页给出的冲突或钩子报错原因，修复或回复任务处理后点 **重试合并**。 |
+
+<Aside type="tip">
+想亲手验证离线排队与恢复？可以先在菜单栏图标里暂时关闭本机执行机，再发一条任务，观察它进入 **排队中（执行机离线）**；随后重新打开执行机，任务会自动被领取并跑完。
+</Aside>
+
+## 下一步
+
+- [第一个任务](/zh-cn/docs/first-task/)：几分钟跑通从建项目到合并的快速上手。
+- [跟进并交付任务](/zh-cn/docs/tasks/)：了解所有任务状态、途中纠偏与合并方式。
+- [接入模型](/zh-cn/docs/models/) 与 [项目与仓库](/zh-cn/docs/projects/)：配置模型订阅、API 端点与仓库规则。
+- [远程访问与通知](/zh-cn/docs/remote-access/) 与 [聊天应用](/zh-cn/docs/chat-apps/)：在手机或微信/Slack 里审批任务。
+- [密钥与环境变量](/zh-cn/docs/secrets/) 与 [常见问题](/zh-cn/docs/faq/)：了解数据隐私边界与常见排障方法。
