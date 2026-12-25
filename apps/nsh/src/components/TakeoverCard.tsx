@@ -1,4 +1,5 @@
 import { cleanup, signal, Text, untracked, View } from "nsh";
+import { t } from "../i18n";
 import {
   type TakeoverCardContent,
   takeoverComputer,
@@ -78,17 +79,17 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
   };
   const left = () => takeoverMinutesLeft(props.card.startedAt, now());
   const title = () =>
-    held() ? (browser() ? "你正在操作浏览器" : "你正在操作电脑") : "需要你登录";
+    held() ? (browser() ? t("takeoverCard.holdingBrowser") : t("takeoverCard.holdingComputer")) : t("takeoverCard.needsLogin");
   const detail = () =>
     held()
       ? browser()
-        ? "Coordinator 已暂停，不读取页面"
-        : "Coordinator 已暂停，不读取屏幕"
-      : props.card.reason || "请接管画面并完成登录";
+        ? t("takeoverCard.holdingBrowserDetail")
+        : t("takeoverCard.holdingComputerDetail")
+      : props.card.reason || t("takeoverCard.defaultReason");
   const statusText = () => {
-    if (!online()) return computer() === null ? "尚未连接电脑" : "电脑离线";
+    if (!online()) return computer() === null ? t("takeoverCard.noComputer") : t("takeoverCard.offline");
     const mins = left();
-    return mins !== null ? `还剩 ${mins} 分钟` : "";
+    return mins !== null ? t("takeoverCard.minutesLeft", { mins }) : "";
   };
   const receipt = () => takeoverReceipt(props.card);
 
@@ -112,7 +113,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
           <If when={receipt().retryable}>
             <MacButton
               testID="takeover-retry"
-              label="再来一次"
+              label={t("takeoverCard.retry")}
               busy={busy()}
               onPress={() => void openAndTakeOver()}
             />
@@ -143,7 +144,7 @@ export function TakeoverCard(props: { card: TakeoverCardContent }) {
             </Text>
             <SheetButton
               testID="takeover-open"
-              label={held() ? "查看画面" : "接管"}
+              label={held() ? t("takeoverCard.viewScreen") : t("takeoverCard.takeOver")}
               primary={!held()}
               busy={busy()}
               disabled={!online()}

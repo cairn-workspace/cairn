@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { t } from "../i18n";
 import { isBootstrapPending, resolveMachineCollectionState, type CollectionState } from "../lib/async-list-state";
 import { bootstrapData, connectionState, hostTrayState, localHostBridgeActive } from "../store/app-store";
 import { Icon } from "../ui/icons";
@@ -26,7 +27,7 @@ export function MachinesEmptyOrLoading(props: { state: CollectionState; onAdd: (
       <If when={props.state === "loading"}>
         <SettingsGroup>
           <View testID="machines-loading" class="px-3 py-2">
-            <SkeletonRows count={3} label="正在加载设备…" inGroup />
+            <SkeletonRows count={3} label={t("asyncCollection.loadingDevices")} inGroup />
           </View>
         </SettingsGroup>
       </If>
@@ -34,9 +35,9 @@ export function MachinesEmptyOrLoading(props: { state: CollectionState; onAdd: (
         <SettingsGroup>
           <View testID="machines-empty" class="py-8 items-center gap-2.5">
             <Icon name="monitor" size={20} tone="muted" />
-            <Text class="text-[13px] font-medium text-foreground">暂无设备</Text>
-            <Text class="text-[12px] text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
-            <MacButton testID="machines-empty-add-btn" label="添加设备…" variant="primary" onPress={props.onAdd} />
+            <Text class="text-[13px] font-medium text-foreground">{t("asyncCollection.noDevices")}</Text>
+            <Text class="text-[12px] text-muted-foreground">{t("asyncCollection.noDevicesHint")}</Text>
+            <MacButton testID="machines-empty-add-btn" label={t("asyncCollection.addDevice")} variant="primary" onPress={props.onAdd} />
           </View>
         </SettingsGroup>
       </If>
@@ -49,11 +50,11 @@ export function DevicesEmptyOrLoading(props: { state: CollectionState }) {
     <>
       <If when={props.state === "loading"}>
         <View testID="computers-loading" class="px-2 py-2">
-          <SkeletonRows count={2} label="正在加载设备…" />
+          <SkeletonRows count={2} label={t("asyncCollection.loadingDevices")} />
         </View>
       </If>
       <If when={props.state === "empty"}>
-        <EmptyState title="还没有连接电脑" detail="在设置的「设备」里添加一台。" />
+        <EmptyState title={t("asyncCollection.noComputers")} detail={t("asyncCollection.noComputersHint")} />
       </If>
     </>
   );
@@ -62,7 +63,7 @@ export function DevicesEmptyOrLoading(props: { state: CollectionState }) {
 export function ModelsLoadingRows() {
   return (
     <View testID="models-loading-sources" class="flex-1 justify-center px-6 py-8">
-      <SkeletonRows count={4} label="正在加载模型与账号…" />
+      <SkeletonRows count={4} label={t("asyncCollection.loadingModels")} />
     </View>
   );
 }

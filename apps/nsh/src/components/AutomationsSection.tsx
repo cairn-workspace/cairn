@@ -2,7 +2,8 @@ import { signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../api/types";
-import { AUTOMATION_TEMPLATES, type AutomationTemplate } from "../data/automation-templates";
+import { AUTOMATION_TEMPLATES, type AutomationGroup, type AutomationTemplate } from "../data/automation-templates";
+import { t, type I18nKey } from "../i18n";
 import {
   automationTitle,
   type Cadence,
@@ -41,7 +42,12 @@ import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "
 import { MacButton, PopUpButton, SegmentedControl, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
 import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetHeading, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
-import { phrase } from "../lib/phrase";
+
+const GROUP_LABEL_KEYS: Record<AutomationGroup, I18nKey> = {
+  code: "automations.group.code",
+  work: "automations.group.work",
+  local: "automations.group.local",
+};
 
 interface Draft {
   id?: string;
@@ -65,11 +71,11 @@ function newAutomation(template?: AutomationTemplate) {
 
 export function newAutomationMenu(): MenuItem[] {
   return [
-    { label: "手动创建", symbol: "pencil", onSelect: () => newAutomation() },
+    { label: t("automations.createManual"), symbol: "pencil", onSelect: () => newAutomation() },
     {
-      label: "用 AI 创建",
+      label: t("automations.createAi"),
       symbol: "sparkles",
-      onSelect: () => startCoordinatorDraft("帮我创建一个自动化："),
+      onSelect: () => startCoordinatorDraft(t("automations.aiDraftPrompt")),
     },
   ];
 }
@@ -98,11 +104,11 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
   const where = () => s().todo?.title ?? s().thread?.projectName ?? "Coordinator";
   const confirmDelete = async () => {
     const answer = await AlertDialog.show({
-      title: "删除这个自动化？",
+      title: t("automations.deleteTitle"),
       description: automationTitle(s().prompt) || where(),
       actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "删除", role: "destructive" },
+        { id: "cancel", label: t("automations.cancel"), role: "cancel" },
+        { id: "delete", label: t("automations.delete"), role: "destructive" },
       ],
     });
     if (answer.action === "delete") await removeAutomation(s().id);
@@ -136,32 +142,32 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
       <ToggleSwitch
         testID={`automation-toggle-${s().id}`}
         checked={s().enabled}
-        accessibilityLabel={`启用 ${automationTitle(s().prompt) || where()}`}
+        accessibilityLabel={t("automations.enableLabel", { name: automationTitle(s().prompt) || where() })}
         onChange={(on) => void toggleAutomation(s().id, on)}
       />
       <RowMenuButton
         testID={`automation-menu-${s().id}`}
-        accessibilityLabel="更多操作"
+        accessibilityLabel={t("automations.moreActions")}
         onPress={() =>
           openNativeMenu([
-            { label: "立即运行", symbol: "play", onSelect: () => void runAutomation(s().id) },
-            { label: "编辑", symbol: "pencil", disabled: !editable(), onSelect: () => editAutomation(s()) },
+            { label: t("automations.runNow"), symbol: "play", onSelect: () => void runAutomation(s().id) },
+            { label: t("automations.edit"), symbol: "pencil", disabled: !editable(), onSelect: () => editAutomation(s()) },
             ...(rawError()
               ? [
                   {
-                    label: "查看失败原因…",
+                    label: t("automations.viewError"),
                     symbol: "exclamationmark.triangle",
                     onSelect: () =>
                       void AlertDialog.show({
                         title: state().text.split("：")[0]!,
                         description: rawError()!,
-                        actions: [{ id: "ok", label: "好", role: "cancel" }],
+                        actions: [{ id: "ok", label: t("automations.ok"), role: "cancel" }],
                       }),
                   } as const,
                 ]
               : []),
             { type: "separator" },
-            { label: "删除", symbol: "trash", destructive: true, onSelect: () => void confirmDelete() },
+            { label: t("automations.delete"), symbol: "trash", destructive: true, onSelect: () => void confirmDelete() },
           ])
         }
       />
@@ -237,23 +243,23 @@ function AutomationSheet() {
       testID="automation-sheet"
       open={draft() !== null}
       icon={<SettingsIconBadge icon="clock" size={24} />}
-      title={current().id ? "编辑自动化" : "新建自动化"}
-      confirm={saving() ? "保存中…" : current().id ? "保存" : "创建"}
+      title={current().id ? t("automations.sheetTitleEdit") : t("automations.sheetTitleNew")}
+      confirm={saving() ? t("automations.confirmSaving") : current().id ? t("automations.confirmSave") : t("automations.confirmCreate")}
       busy={saving()}
       disabled={current().prompt.trim().length === 0 || upcoming() === null}
       footer={
         <If when={cadence().every === "once" || current().zone ? null : upcoming()}>
-          {(at) => <FooterFact testID="automation-next" icon="clock" label="下次运行" value={momentLabel(at())} />}
+          {(at) => <FooterFact testID="automation-next" icon="clock" label={t("automations.nextRun")} value={momentLabel(at())} />}
         </If>
       }
       onConfirm={() => void submit()}
       onClose={() => draft.set(null)}
     >
       <SheetCard>
-        <SheetRow label="在哪里运行">
+        <SheetRow label={t("automations.whereLabel")}>
           <PopUpButton
             testID="automation-project"
-            accessibilityLabel="在哪里运行"
+            accessibilityLabel={t("automations.whereLabel")}
             look="plain"
             icon={<Icon name={current().projectId === null ? "message" : "folder"} size={16} tone="fg" />}
             value={projectName()}
@@ -269,25 +275,25 @@ function AutomationSheet() {
           />
         </SheetRow>
       </SheetCard>
-      <SheetHeading label="要做什么" />
+      <SheetHeading label={t("automations.whatHeading")} />
       <Input
         testID="automation-prompt"
         multiline
         autoFocus
         value={current().prompt}
         onChange={(e) => patch({ prompt: e.value })}
-        placeholder="到时间后要做什么？"
+        placeholder={t("automations.whatPlaceholder")}
         style={{ borderCurve: "continuous" }}
         class={`min-h-[88px] max-h-[200px] ${SHEET_TEXTAREA}`}
       />
-      <SheetHeading label="什么时候">
+      <SheetHeading label={t("automations.whenHeading")}>
         <SegmentedControl
           testIDPrefix="automation-every"
           value={cadence().every}
           options={[
-            { id: "once", label: "一次" },
-            { id: "hours", label: "每隔几小时" },
-            { id: "time", label: "固定时间" },
+            { id: "once", label: t("automations.everyOnce") },
+            { id: "hours", label: t("automations.everyHours") },
+            { id: "time", label: t("automations.everyTime") },
           ]}
           onChange={chooseEvery}
         />
@@ -295,17 +301,17 @@ function AutomationSheet() {
       <SheetCard>
         <View class="h-[52px] flex-row items-center gap-3">
           <If when={cadence().every === "once"}>
-            <Text class="flex-1 text-[13px] text-foreground">日期和时间</Text>
+            <Text class="flex-1 text-[13px] text-foreground">{t("automations.dateTime")}</Text>
             <MomentField testID="automation-at" value={cadence().at ?? nextFullHour()} withDate onChange={(at) => patchCadence({ at })} />
           </If>
           <If when={cadence().every !== "once"}>
-            <Text class="text-[13px] text-foreground">星期</Text>
+            <Text class="text-[13px] text-foreground">{t("automations.weekdays")}</Text>
             <View class="flex-1 flex-row items-center gap-1">
               <Each of={[...WEEK_ORDER]} key={(d) => d}>
                 {(day) => (
                   <ToggleChip
                     testID={`automation-day-${day()}`}
-                    accessibilityLabel={`星期${DAY_LABELS[day()]}`}
+                    accessibilityLabel={t("automations.weekdayLabel", { day: DAY_LABELS[day()] })}
                     label={DAY_LABELS[day()]!}
                     selected={cadence().days.includes(day())}
                     onPress={() => toggleDay(day())}
@@ -314,19 +320,19 @@ function AutomationSheet() {
               </Each>
             </View>
             <If when={cadence().every === "hours"}>
-              <FieldNote text="每隔" />
+              <FieldNote text={t("automations.intervalPrefix")} />
               <NumberField
                 testID="automation-step"
-                accessibilityLabel="间隔几小时"
+                accessibilityLabel={t("automations.intervalLabel")}
                 icon="hourglass"
                 value={cadence().hours}
                 steps={HOUR_STEPS}
                 onChange={(hours) => patchCadence({ hours })}
               />
-              <FieldNote text="小时" />
+              <FieldNote text={t("automations.intervalSuffix")} />
             </If>
             <If when={cadence().every === "time"}>
-              <FieldNote text="时间" />
+              <FieldNote text={t("automations.timeLabel")} />
               <MomentField
                 testID="automation-time"
                 value={new Date(2026, 0, 5, cadence().hour, cadence().minute).getTime()}
@@ -337,7 +343,13 @@ function AutomationSheet() {
         </View>
       </SheetCard>
       <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
-        {upcoming() === null ? "选一个以后的时间" : phrase`${describeCadence(cadence())}${cadence().every !== "once" && current().zone ? `（${current().zone} 时间）` : ""}，在 ${projectName()} 运行`}
+        {upcoming() === null
+          ? t("automations.pickFuture")
+          : t("automations.summary", {
+              cadence: describeCadence(cadence()),
+              zone: cadence().every !== "once" && current().zone ? t("automations.summaryZone", { zone: current().zone ?? "" }) : "",
+              project: projectName(),
+            })}
       </Text>
     </FormSheet>
   );
@@ -349,25 +361,25 @@ export function AutomationsSection() {
   const templates = () => AUTOMATION_TEMPLATES.filter((t) => matches(`${t.title} ${t.prompt}`));
   const expanded = () => showAllTemplates() || settingsQuery().trim().length > 0;
   const groups = () =>
-    (["代码", "工作", "本机"] as const)
-      .map((group) => ({ group, items: templates().filter((t) => t.group === group) }))
+    (["code", "work", "local"] as const)
+      .map((group) => ({ group, items: templates().filter((item) => item.group === group) }))
       .filter((g) => g.items.length > 0);
   return (
     <View testID="settings-automations-section" class="gap-5">
       <If when={schedulesStatus() === "loading"}>
-        <SkeletonRows label="正在读取自动化" />
+        <SkeletonRows label={t("automations.loading")} />
       </If>
       <If when={schedulesStatus() === "error"}>
         <InlineError
           testID="automations-load-error"
-          message="读取失败"
+          message={t("automations.loadError")}
           detail={schedulesError()}
           onRetry={() => void loadSchedules()}
         />
       </If>
       <If when={mine().length > 0}>
         <View>
-          <SectionHeader title="我的自动化" />
+          <SectionHeader title={t("automations.mineHeading")} />
           <SettingsGroup>
             <Each of={mine()} key={(s) => s.id}>
               {(s) => <AutomationRow schedule={s()} />}
@@ -378,9 +390,9 @@ export function AutomationsSection() {
       <If when={!expanded()}>
         <View>
           <SectionHeader
-            title="推荐"
+            title={t("automations.recommended")}
             action={{
-              label: "查看全部",
+              label: t("automations.seeAll"),
               testID: "automation-see-all",
               onPress: () => showAllTemplates.set(true),
             }}
@@ -392,13 +404,13 @@ export function AutomationsSection() {
         <Each of={groups()} key={(g) => g.group}>
           {(g) => (
             <View>
-              <SectionHeader title={g().group} />
+              <SectionHeader title={t(GROUP_LABEL_KEYS[g().group])} />
               <TemplateGrid templates={g().items} />
             </View>
           )}
         </Each>
         <If when={groups().length === 0 && mine().length === 0}>
-          <Text class="py-10 text-center text-[13px] text-muted-foreground">没有匹配的自动化</Text>
+          <Text class="py-10 text-center text-[13px] text-muted-foreground">{t("automations.emptyMatch")}</Text>
         </If>
       </If>
       <AutomationSheet />

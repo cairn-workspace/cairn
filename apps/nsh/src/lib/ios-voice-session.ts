@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export type IosPermissionState = 'undetermined' | 'granted' | 'denied' | 'restricted';
 
 export type IosAudioInterruptionReason = 'phone_call' | 'siri' | 'alarm' | 'route_change';
@@ -50,7 +52,7 @@ export function evaluateIosVoiceReadiness(
     return {
       engine: 'blocked',
       action: 'open_settings',
-      message: '请先在系统设置中允许 Cairn 使用麦克风',
+      message: t('iosVoice.micDenied'),
     };
   }
 
@@ -66,7 +68,7 @@ export function evaluateIosVoiceReadiness(
     return {
       engine: 'blocked',
       action: 'open_settings',
-      message: '请先在系统设置中允许 Cairn 使用语音识别',
+      message: t('iosVoice.speechDenied'),
     };
   }
 

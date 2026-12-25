@@ -10,8 +10,8 @@ import {
   turnFailureOf,
   turnFailureText,
 } from "../lib/format";
+import { t } from "../i18n";
 import { readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
-import { phrase } from "../lib/phrase";
 import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
@@ -40,10 +40,10 @@ import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 
-const TEXTVIEW_MENU = [
-  { id: "copy", label: "复制" },
-  { id: "quote", label: "引用追问" },
-] as const;
+const textViewMenu = () => [
+  { id: "copy", label: t("convParts.copy") },
+  { id: "quote", label: t("convParts.quote") },
+];
 
 const findKeyOf = (msgId: string, part: string) => `${msgId}:${part}`;
 
@@ -70,7 +70,7 @@ function ReplyText(props: { text: string; msgId: string; findKey: string; stream
       options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
       links="open"
       selectable
-      contextMenu={[...TEXTVIEW_MENU]}
+      contextMenu={textViewMenu()}
       onContextMenuSelect={(e) => {
         if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
       }}
@@ -213,7 +213,7 @@ export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
   return (
     <If when={props.items.length > 0}>
       <View class="w-full max-w-[540px] rounded-2xl border border-hairline bg-card/60 p-3 gap-2">
-        <Text class="text-[13px] font-semibold text-muted-foreground px-1">网页成果</Text>
+        <Text class="text-[13px] font-semibold text-muted-foreground px-1">{t("convParts.webArtifacts")}</Text>
         <Each of={props.items.slice(0, 4)} key={(a) => a.id}>
           {(art) => (
             <Button
@@ -229,7 +229,7 @@ export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
                   {art().fileName}
                 </Text>
                 <Text class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  版本 {art().seq}
+                  {t("convParts.version", { seq: art().seq })}
                 </Text>
               </View>
             </Button>
@@ -244,7 +244,7 @@ export function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
   return (
     <EventDivider testID={`model-switch-${props.mark.id}`}>
       <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
-      <Text class="text-[14px] text-muted-foreground">已切换到 {props.mark.label}</Text>
+      <Text class="text-[14px] text-muted-foreground">{t("convParts.switchedTo", { label: props.mark.label })}</Text>
     </EventDivider>
   );
 }
@@ -264,11 +264,11 @@ export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; 
             </Text>
             <If when={props.latest}>
               <If when={v().swap}>
-                <DividerAction testID="turn-failure-swap" label="换模型" onPress={props.onSwapModel} />
+                <DividerAction testID="turn-failure-swap" label={t("convParts.swapModel")} onPress={props.onSwapModel} />
               </If>
               <DividerAction
                 testID="turn-failure-retry"
-                label={retryingTurn() ? "重试中…" : "重试"}
+                label={retryingTurn() ? t("convParts.retrying") : t("convParts.retry")}
                 disabled={retryingTurn()}
                 onPress={() => void retryLastTurn()}
               />
@@ -291,17 +291,17 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
     <View testID="chief-runner-offline" class="w-full gap-1">
       <EventDivider testID="chief-runner-offline-divider">
         <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {n().backAt !== null ? phrase`${n().machineName} 已恢复在线` : phrase`${n().machineName} 已离线`}
+          {n().backAt !== null ? t("convParts.runnerOnline", { name: n().machineName }) : t("convParts.runnerOffline", { name: n().machineName })}
         </Text>
         <If when={n().todos.length > 0}>
-          <Each of={n().todos} key={(t) => t.id}>
-            {(t) => (
+          <Each of={n().todos} key={(todo) => todo.id}>
+            {(todo) => (
               <DividerAction
-                testID={`${RUNNER_OFFLINE_NOTICE_PREFIX}todo-${t().id}`}
-                label={`${t().title}${t().state === "moved" ? "（已改派）" : ""}`}
+                testID={`${RUNNER_OFFLINE_NOTICE_PREFIX}todo-${todo().id}`}
+                label={`${todo().title}${todo().state === "moved" ? t("convParts.movedSuffix") : ""}`}
                 onPress={() => {
-                  const found = activeTodos().find((x) => x.id === t().id);
-                  openTask(found ?? { id: t().id, title: t().title, projectId: null });
+                  const found = activeTodos().find((x) => x.id === todo().id);
+                  openTask(found ?? { id: todo().id, title: todo().title, projectId: null });
                 }}
               />
             )}
@@ -310,10 +310,13 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
       </EventDivider>
       <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
         {n().backAt !== null
-          ? "已触发待恢复任务的续连检查。"
+          ? t("convParts.reconnectChecked")
           : n().lastSeenAt > 0
-            ? `最后在线 ${formatRelativeAge(n().lastSeenAt)} · ${n().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
-            : "尚未连接到服务器"}
+            ? t("convParts.lastSeenWaiting", {
+                age: formatRelativeAge(n().lastSeenAt),
+                count: n().todos.filter((t) => t.state === "waiting").length,
+              })
+            : t("convParts.notConnected")}
       </Text>
     </View>
   );

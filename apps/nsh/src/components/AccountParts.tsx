@@ -13,7 +13,6 @@ import {
   SERVER_HOST_ID,
   serverAccountHost,
 } from "../store/app-store";
-import { phrase } from "../lib/phrase";
 
 export const hostTitle = (host: CairnMachine) =>
   host.id === SERVER_HOST_ID ? t("addProvider.webLogin") : deviceName(host);
@@ -44,7 +43,7 @@ export function signInItems(vendor: string, window: LoginSheetWindow, onStart?: 
   const deviceItems = accountHosts()
     .filter((host) => host.capabilities?.accounts?.[vendor])
     .map((host) => ({
-      label: `${deviceName(host)}${host.online ? "" : "（离线）"}`,
+      label: `${deviceName(host)}${host.online ? "" : t("accountParts.hostOfflineSuffix")}`,
       disabled: !canSignIn(host, vendor),
       onSelect: () => {
         onStart?.();
@@ -73,11 +72,15 @@ export async function addAccount(host: CairnMachine, vendor: string, window: Log
   if (slot?.detected) return beginAccountLogin({ ...target, mode: "import" });
   if (!held || !accountVendorSignsInOncePerRunner(vendor)) return beginAccountLogin(target);
   const answer = await AlertDialog.show({
-    title: `替换 ${providerName(vendor)} 账号？`,
-    description: `${hostTitle(host)} 只能登录一个 ${providerName(vendor)} 账号，${accountTitle(held)} 会先退出。`,
+    title: t("accountParts.replaceTitle", { provider: providerName(vendor) }),
+    description: t("accountParts.replaceDescription", {
+      host: hostTitle(host),
+      provider: providerName(vendor),
+      held: accountTitle(held),
+    }),
     actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "replace", label: "替换", role: "destructive" },
+      { id: "cancel", label: t("accountParts.cancel"), role: "cancel" },
+      { id: "replace", label: t("accountParts.replace"), role: "destructive" },
     ],
   });
   if (answer.action === "replace") return beginAccountLogin({ ...target, mode: "replace" });
@@ -86,13 +89,13 @@ export async function addAccount(host: CairnMachine, vendor: string, window: Log
 export async function removeAccount(host: CairnMachine, vendor: string, account: MachineAccountEntry) {
   const name = accountTitle(account);
   const answer = await AlertDialog.show({
-    title: phrase`从 ${hostTitle(host)} 移除 ${name}？`,
+    title: t("accountParts.removeTitle", { host: hostTitle(host), name }),
     description: account.hostLogin
-      ? `${hostTitle(host)} 上的 ${providerName(vendor)} 也会退出登录，之后要重新登录才能用。`
-      : phrase`只从 ${hostTitle(host)} 移除，之后要重新登录才能用。`,
+      ? t("accountParts.removeDescriptionHostLogin", { host: hostTitle(host), provider: providerName(vendor) })
+      : t("accountParts.removeDescriptionLocal", { host: hostTitle(host) }),
     actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "remove", label: "移除", role: "destructive" },
+      { id: "cancel", label: t("accountParts.cancel"), role: "cancel" },
+      { id: "remove", label: t("accountParts.remove"), role: "destructive" },
     ],
   });
   if (answer.action === "remove") await dropMachineAccount(host.id, vendor, account.id, name);
@@ -112,7 +115,7 @@ export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
         />
       </View>
       <Text class="w-14 text-right text-[11px] text-foreground" style={{ numberOfLines: 1 }}>
-        剩 {props.line.left}%
+        {t("accountParts.quotaLeft", { left: props.line.left })}
       </Text>
       <Text class="w-9 text-right text-[11px] text-muted-foreground">{props.line.reset}</Text>
     </View>

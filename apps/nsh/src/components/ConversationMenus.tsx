@@ -2,6 +2,7 @@ import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text,
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import type { CairnTodo } from "../api/types";
+import { t } from "../i18n";
 import { taskOriginConversation } from "../lib/task-origin";
 import { taskStanding } from "../lib/task-standing";
 import type { TaskAccountState } from "../lib/task-account";
@@ -99,14 +100,14 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
 
   const actions = (): ComposerAction[] => {
     const list: ComposerAction[] = [
-      { id: "files", label: "文件", icon: "file", run: () => void pickAndUploadFiles() },
-      { id: "images", label: "图片", icon: "image", run: () => void pickAndUploadImages() },
-      { id: "computers", label: "远程桌面与浏览器", icon: "monitor", run: () => setRightTab("computers") },
+      { id: "files", label: t("convMenu.files"), icon: "file", run: () => void pickAndUploadFiles() },
+      { id: "images", label: t("convMenu.images"), icon: "image", run: () => void pickAndUploadImages() },
+      { id: "computers", label: t("convMenu.computers"), icon: "monitor", run: () => setRightTab("computers") },
       {
         id: "mcp",
-        label: "MCP 连接器",
+        label: t("convMenu.mcp"),
         icon: "plug",
-        hint: mcpCount() > 0 ? `${mcpCount()} 个已接入` : "去设置",
+        hint: mcpCount() > 0 ? t("convMenu.mcpCount", { count: mcpCount() }) : t("convMenu.mcpSetup"),
         run: () => openSettings("apps"),
       },
     ];
@@ -136,13 +137,13 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
       align="start"
       offset={10}
       trigger={({ measure, toggle, warmAnchor }) => (
-        <NativeTooltip text="添加" disabled={open()} testID="tooltip-composer-plus">
+        <NativeTooltip text={t("convMenu.addTooltip")} disabled={open()} testID="tooltip-composer-plus">
           <NativePressButton
             testID="composer-plus-btn"
             active={open()}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel={open() ? "关闭操作菜单" : "添加附件或上下文"}
+            accessibilityLabel={open() ? t("convMenu.closeActions") : t("convMenu.addAttachment")}
             class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
           >
             {measure}
@@ -157,7 +158,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
         <ArrowKeys onMove={move} />
         <View class="p-2">
           <If when={actions().length === 0}>
-            <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">没有匹配的操作</Text>
+            <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">{t("convMenu.noMatch")}</Text>
           </If>
           <Each of={actions()} key={(a) => a.id}>
             {(a, index) => (
@@ -189,7 +190,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
               if (chosen) run(chosen);
             }}
             submitBehavior="submit"
-            placeholder="搜索操作…"
+            placeholder={t("convMenu.searchPlaceholder")}
           />
         </View>
       </View>
@@ -213,14 +214,14 @@ export function WorkerHelpersMenu() {
               label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
               onSelect: () => void inspectHelper(h),
             })),
-            ...nativeAgents().map((path) => ({ label: "内置 · " + path.join(" / "), disabled: true })),
+            ...nativeAgents().map((path) => ({ label: t("convMenu.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
           ])
         }
       >
         <Text class="text-[12.5px] font-medium text-muted-foreground">
           {[
-            "助手 " + sessions().length,
-            ...(nativeAgents().length ? ["内置 " + nativeAgents().length] : []),
+            t("convMenu.assistantCount", { count: sessions().length }),
+            ...(nativeAgents().length ? [t("convMenu.builtinCount", { count: nativeAgents().length })] : []),
           ].join(" · ")}
         </Text>
       </Button>
@@ -250,10 +251,10 @@ export function HelperTrace(props?: {
           <Text class="text-[14px] text-status-error">{h()?.error}</Text>
         </If>
         <If when={h()?.loading}>
-          <SkeletonMessages label="正在读取助手会话" />
+          <SkeletonMessages label={t("convMenu.loadingSessions")} />
         </If>
         <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
-          <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
+          <Text class="text-[14px] text-muted-foreground">{t("convMenu.emptySessions")}</Text>
         </If>
         <Each
           of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
@@ -280,7 +281,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
         const todo = currentTodo();
         openNativeMenu([
           {
-            label: "刷新对话",
+            label: t("convMenu.refresh"),
             symbol: "arrow.clockwise",
             onSelect: () => {
               void loadCurrentMessages();
@@ -288,24 +289,24 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
           },
           v.kind !== "worker"
             ? {
-                label: "重试本轮",
+                label: t("convMenu.retryTurn"),
                 symbol: "arrow.triangle.2.circlepath",
                 onSelect: () => void retryActiveChief(),
               }
             : false,
           v.kind === "worker" && todo
             ? {
-                label: "归档任务",
+                label: t("convMenu.archiveTask"),
                 symbol: "archivebox",
                 onSelect: () => void runTodoAction(todo.id, "archive"),
               }
             : false,
-          v.kind === "worker" && todo ? { label: "重命名任务…", symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
-          { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink(v) },
-          { label: "复制整段对话", symbol: "doc.on.doc", onSelect: props.onCopyConversation },
+          v.kind === "worker" && todo ? { label: t("convMenu.renameTask"), symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
+          { label: t("convMenu.copyLink"), symbol: "link", onSelect: () => copyThreadLink(v) },
+          { label: t("convMenu.copyConversation"), symbol: "doc.on.doc", onSelect: props.onCopyConversation },
           convId || todo?.oarSessionId
             ? {
-                label: "复制会话 ID",
+                label: t("convMenu.copySessionId"),
                 symbol: "number",
                 onSelect: () => {
                   void Clipboard.writeText(todo?.oarSessionId ?? convId ?? "");
@@ -314,7 +315,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
             : false,
           project
             ? {
-                label: "打开所属项目",
+                label: t("convMenu.openProject"),
                 symbol: "folder",
                 onSelect: () => selectView({ kind: "project", projectId: project.id }),
               }
