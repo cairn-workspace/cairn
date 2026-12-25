@@ -18,6 +18,7 @@ import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChie
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
+import { type SendKey, sendKeyFromClientMessageId, ThreadLedger } from "../../lib/thread-ledger";
 import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { notePresenceActivity, resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
@@ -191,6 +192,7 @@ let loadingConversation: string | null = null;
 let loadingToken: symbol | null = null;
 
 const activeFetchBuffers = new Set<{ convId: string; items: CairnMessage[] }>();
+const threadLedger = new ThreadLedger();
 
 let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -203,19 +205,6 @@ function clearFollowRetry() {
     clearTimeout(followRetryTimer);
     followRetryTimer = null;
   }
-}
-
-function keepLoadedMessages(shown: CairnMessage[], latest: CairnMessage[]): CairnMessage[] {
-  if (latest.length < MESSAGE_PAGE) return latest;
-  const overlap = shown.findIndex((m) => m.id === latest[0]?.id);
-  return overlap > 0 ? [...shown.slice(0, overlap), ...latest] : latest;
-}
-
-function mergeArrivedMessages(server: CairnMessage[], arrived: readonly CairnMessage[]): CairnMessage[] {
-  if (arrived.length === 0) return server;
-  const seen = new Set(server.map((m) => m.id));
-  const extra = arrived.filter((m) => !seen.has(m.id));
-  return extra.length > 0 ? [...server, ...extra] : server;
 }
 
 function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncConversation?: boolean }) {
@@ -462,20 +451,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
           if (buf.convId === conversationId) buf.items.push(incoming);
         }
         const incomingText = extractMessageText(incoming.content);
-        messages.update((prev) => {
-          const withoutDup = prev.filter((m) => {
-            if (m.id === incoming.id) return false;
-            if (
-              incoming.role === "user" &&
-              m.id.startsWith("local-") &&
-              extractMessageText(m.content) === incomingText
-            ) {
-              return false;
-            }
-            return true;
-          });
-          return [...withoutDup, incoming];
-        });
+        messages.update((prev) => threadLedger.applyLiveMessage(incoming, prev));
         if (incoming.role === "assistant" && incomingText.trim().length > 0) {
           liveActivity.set("");
           liveStreamThinking.set(false);
@@ -856,6 +832,7 @@ export async function signOutHost() {
     settingsCache.set({});
     setWorkspaceData(null);
     shownConversation = null;
+    threadLedger.reset();
     loadingConversation = null;
     loadingToken = null;
     messages.set([]);
@@ -1043,6 +1020,7 @@ export async function loadCurrentMessages() {
     const todo = activeTodos().find((t) => t.id === v.todoId);
     if (todo?.oarSessionId) {
       shownConversation = null;
+      threadLedger.reset();
       messages.set([]);
       messagesLoading.set(false);
       await loadWorkerRecords(host, todo.oarSessionId);
@@ -1106,6 +1084,7 @@ export async function loadCurrentMessages() {
       return;
     }
     messagesLoading.set(!cached);
+    threadLedger.reset();
     messages.set(cached ?? []);
     if (cached) shownConversation = convId;
   }
@@ -1113,7 +1092,7 @@ export async function loadCurrentMessages() {
   try {
     const res = await fetchMessages(host, convId, MESSAGE_PAGE);
     if (!sameView(activeView(), v)) return;
-    messages.set(mergeArrivedMessages(keepLoadedMessages(messages(), res.messages), fetchBuf.items));
+    messages.set(threadLedger.reconcileLoaded(messages(), res.messages, fetchBuf.items, MESSAGE_PAGE));
     shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     holdingUpdates.set(res.holdingUpdates ?? null);
@@ -1325,8 +1304,14 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
     const teamId = bootstrapData()?.teamId;
     if (!teamId) return false;
     const clientMessageId = newClientMessageId();
-    const localId = `local-${clientMessageId}`;
-    messages.update((prev) => [...prev, { id: localId, role: "user", content, createdAt: Date.now() }]);
+    const localId: SendKey = sendKeyFromClientMessageId(clientMessageId);
+    messages.update((prev) =>
+      threadLedger.recordOptimistic(
+        clientMessageId,
+        { id: localId, clientMessageId, role: "user", content, createdAt: Date.now() },
+        prev,
+      ),
+    );
     let response: unknown;
     try {
       const message = {
@@ -1337,15 +1322,13 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
       };
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
-      messages.update((prev) => prev.filter((m) => m.id !== localId));
+      messages.update((prev) => threadLedger.failOptimistic(clientMessageId, prev));
       throw err;
     }
     const payload = response as { message?: CairnMessage; thread?: CairnChiefThread } | undefined;
     if (payload?.message?.id) {
       const saved = payload.message;
-      messages.update((prev) =>
-        prev.some((m) => m.id === saved.id) ? prev.filter((m) => m.id !== localId) : prev.map((m) => (m.id === localId ? saved : m)),
-      );
+      messages.update((prev) => threadLedger.confirmOptimistic(clientMessageId, saved, prev));
     }
     if (convId && payload?.thread?.pending) {
       const nextPending = payload.thread.pending;
@@ -1395,11 +1378,12 @@ export async function withdrawQueuedChiefMessage(messageId: string): Promise<voi
   const threadId = currentConversationId();
   if (!host || !teamId || !threadId) return;
   patchChiefThreadPending(threadId, (t) => ({ ...t, pending: (t.pending ?? []).filter((p) => p.messageId !== messageId) }));
-  messages.update((prev) => prev.filter((m) => m.id !== messageId));
+  messages.update((prev) => threadLedger.tombstone(messageId, prev));
   try {
     await withdrawChiefMessage(host, teamId, threadId, messageId);
     scheduleBootstrapRefresh();
   } catch (err) {
+    threadLedger.untombstone(messageId);
     showToast(t("storeOar.withdrawFailed", { message: errorText(err) }));
     await refreshBootstrapQuiet();
     await loadCurrentMessages();
