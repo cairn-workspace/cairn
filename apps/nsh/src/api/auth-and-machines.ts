@@ -11,6 +11,7 @@ import type {
   PtyTokenResponse,
 } from "./types";
 import { hostLabel, normalizeServerUrl, signInFailure, unreachable, type SignInWay } from "../lib/sign-in";
+import { t } from "../i18n";
 import { cairnFetch } from "./http";
 
 async function requestDevice(
@@ -20,7 +21,7 @@ async function requestDevice(
   body: unknown,
 ): Promise<HostConfig> {
   const url = normalizeServerUrl(serverUrl);
-  if (!url) throw new Error("请输入服务器地址");
+  if (!url) throw new Error(t("apiAuth.enterServerUrl"));
   const res = await fetch(`${url}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json", "x-cairn-browser-auth": "1" },
@@ -32,7 +33,7 @@ async function requestDevice(
     | { token?: string; deviceId?: string; environmentId?: string; code?: string }
     | null;
   if (!res.ok) throw new Error(signInFailure(way, res.status, data?.code ?? null, url));
-  if (!data?.token) throw new Error(`${hostLabel(url)} 不是 Cairn 服务器，请检查地址。`);
+  if (!data?.token) throw new Error(t("apiAuth.notCairnServer", { host: hostLabel(url) }));
   return {
     id: data.deviceId ?? url,
     name: url,
@@ -54,7 +55,7 @@ export function signInWithPassword(serverUrl: string, password: string, deviceNa
 
 export async function signInWithToken(serverUrl: string, token: string): Promise<HostConfig> {
   const url = normalizeServerUrl(serverUrl);
-  if (!url) throw new Error("请输入服务器地址");
+  if (!url) throw new Error(t("apiAuth.enterServerUrl"));
   const secret = token.trim();
   const res = await fetch(`${url}/api/bootstrap`, {
     headers: { Authorization: `Bearer ${secret}`, Accept: "application/json" },

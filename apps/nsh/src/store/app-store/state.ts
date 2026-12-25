@@ -1,4 +1,5 @@
 import { resolveTraceLocale } from "../../lib/trace-text";
+import { t } from "../../i18n";
 import type { SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import type { HostContent } from "../../api/auth-and-machines";
@@ -121,7 +122,7 @@ export const rightExpanded = signal(false);
 
 export const rightWidth = signal(336);
 
-export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: "任务" }]);
+export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: t("storePanels.tab.tasks") }]);
 
 export const activeRightTabId = signal<string>("tab-tasks");
 

@@ -61,6 +61,7 @@ export {
   resolveLocalizedReleaseNotes,
 } from "./changelog-releases";
 import { nonEmptyNotes, RELEASE_CANARY_URL, RELEASE_PREVIEW_URL } from "./changelog-releases";
+import { t } from "../i18n";
 
 export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Preview" {
   return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Preview";
@@ -74,7 +75,7 @@ export type ReleaseNoteKind = "highlights" | "new" | "improved" | "fixed" | "oth
 
 export interface ReleaseNoteItem {
   topic?: string;
-  separator?: ":" | "：";
+  separator?: ":" | "\uff1a";
   text: string;
   pr?: string;
 }
@@ -91,10 +92,10 @@ export interface ReleaseNoteMeta {
 }
 
 const SECTION_META: { re: RegExp; kind: ReleaseNoteKind; zh: string; en: string }[] = [
-  { re: /^###\s+(?:highlights\b|亮点)/i, kind: "highlights", zh: "亮点", en: "Highlights" },
-  { re: /^###\s+(?:new\b|added\b|新增)/i, kind: "new", zh: "新增", en: "New" },
-  { re: /^###\s+(?:improvements?\b|improved\b|changed\b|优化|改进)/i, kind: "improved", zh: "优化", en: "Improvements" },
-  { re: /^###\s+(?:fix(?:es|ed)?\b|修复)/i, kind: "fixed", zh: "修复", en: "Fixes" },
+  { re: /^###\s+(?:highlights\b|\u4eae\u70b9)/i, kind: "highlights", zh: "\u4eae\u70b9", en: "Highlights" },
+  { re: /^###\s+(?:new\b|added\b|\u65b0\u589e)/i, kind: "new", zh: "\u65b0\u589e", en: "New" },
+  { re: /^###\s+(?:improvements?\b|improved\b|changed\b|\u4f18\u5316|\u6539\u8fdb)/i, kind: "improved", zh: "\u4f18\u5316", en: "Improvements" },
+  { re: /^###\s+(?:fix(?:es|ed)?\b|\u4fee\u590d)/i, kind: "fixed", zh: "\u4fee\u590d", en: "Fixes" },
 ];
 
 const EMPTY_SUMMARY_RE = /\b0\s+user-facing\s+update\(s\)/i;
@@ -104,20 +105,20 @@ function splitPrTag(raw: string): ReleaseNoteItem {
   const prMatch = cleaned.match(/\s*\((#\d+)\)\s*$/);
   const pr = prMatch?.[1];
   const body = prMatch ? cleaned.slice(0, prMatch.index).trim() : cleaned;
-  const boldTopic = body.match(/^\*\*([^*]+?)([:：])\*\*\s+([\s\S]+)$/);
+  const boldTopic = body.match(/^\*\*([^*]+?)([:\uff1a])\*\*\s+([\s\S]+)$/);
   if (boldTopic) {
     return {
       topic: boldTopic[1]!.trim(),
-      separator: boldTopic[2] as ":" | "：",
+      separator: boldTopic[2] as ":" | "\uff1a",
       text: boldTopic[3]!.trim(),
       ...(pr ? { pr } : {}),
     };
   }
-  const plainTopic = body.match(/^([A-Za-z][A-Za-z0-9 .+\-/]{1,24}|[\u4e00-\u9fa5A-Za-z0-9]{2,12})([:：])\s+([\s\S]+)$/);
+  const plainTopic = body.match(/^([A-Za-z][A-Za-z0-9 .+\-/]{1,24}|[\u4e00-\u9fa5A-Za-z0-9]{2,12})([:\uff1a])\s+([\s\S]+)$/);
   if (plainTopic && !/^https?$/i.test(plainTopic[1]!)) {
     return {
       topic: plainTopic[1]!.trim(),
-      separator: plainTopic[2] as ":" | "：",
+      separator: plainTopic[2] as ":" | "\uff1a",
       text: plainTopic[3]!.trim(),
       ...(pr ? { pr } : {}),
     };
@@ -153,7 +154,7 @@ export function parseReleaseMeta(notes: string | null | undefined): ReleaseNoteM
 function stripNoiseBlocks(markdown: string): string {
   return markdown
     .replace(/<details[\s\S]*?<\/details>/gi, "")
-    .replace(/^\s*#+\s*(?:install|first launch|安装|首次启动)[\s\S]*$/gim, "")
+    .replace(/^\s*#+\s*(?:install|first launch|\u5b89\u88c5|\u9996\u6b21\u542f\u52a8)[\s\S]*$/gim, "")
     .replace(/^\s*Full history:.*$/gim, "")
     .trim();
 }
@@ -162,7 +163,7 @@ function pickLanguageBlock(markdown: string, isZh: boolean): string {
   const blocks = new Map<string, string[]>();
   let lang: "zh" | "en" | null = null;
   for (const line of markdown.split(/\r?\n/)) {
-    if (/^##\s*中文说明\s*$/.test(line.trim())) {
+    if (/^##\s*\u4e2d\u6587\u8bf4\u660e\s*$/.test(line.trim())) {
       lang = "zh";
       blocks.set("zh", []);
       continue;
@@ -217,9 +218,9 @@ export function parseStructuredReleaseNotes(
     if (/^[-*•]\s+/.test(line) || !line.startsWith("<")) {
       const item = splitPrTag(line);
       if (!item.text) continue;
-      if (/^(?:例行维护构建|maintenance rebuild)/i.test(item.text)) continue;
+      if (/^(?:\u4f8b\u884c\u7ef4\u62a4\u6784\u5efa|maintenance rebuild)/i.test(item.text)) continue;
       if (!current) {
-        current = { kind: "other", label: isZh ? "更新内容" : "Changes", items: [] };
+        current = { kind: "other", label: isZh ? "\u66f4\u65b0\u5185\u5bb9" : "Changes", items: [] };
         sections.push(current);
       }
       current.items.push(item);
@@ -247,19 +248,19 @@ export function appUpdateTooltip(state: AppUpdateState): string {
   const pct = formatUpdatePercent(state.progress);
   switch (state.phase) {
     case "downloading":
-      if (version && pct) return `正在下载 ${version} · ${pct}`;
-      if (version) return `正在下载 ${version}…`;
-      return pct ? `正在下载更新 · ${pct}` : "正在下载更新…";
+      if (version && pct) return t("appUpdate.downloadingVersionPct", { version, pct });
+      if (version) return t("appUpdate.downloadingVersion", { version });
+      return pct ? t("appUpdate.downloadingPct", { pct }) : t("appUpdate.downloading");
     case "ready":
-      return version ? `重启并更新到 ${version}` : "重启并更新";
+      return version ? t("appUpdate.restartVersion", { version }) : t("appUpdate.restart");
     case "installing":
-      return version ? `正在重启并更新到 ${version}…` : "正在重启并更新…";
+      return version ? t("appUpdate.restartingVersion", { version }) : t("appUpdate.restarting");
     case "failed":
-      return state.error ? `更新失败：${state.error}（点击重试）` : "更新失败，点击重试";
+      return state.error ? t("appUpdate.failedRetryWithError", { error: state.error }) : t("appUpdate.failedRetry");
     case "checking":
-      return "正在检查更新…";
+      return t("appUpdate.checking");
     case "idle":
-      return "检查更新";
+      return t("appUpdate.check");
   }
 }
 
@@ -269,8 +270,8 @@ export function appUpdateSettingsSummary(state: AppUpdateState): AppUpdateSettin
   switch (state.phase) {
     case "checking":
       return {
-        detail: "正在检查新版本…",
-        actionLabel: "检查中…",
+        detail: t("appUpdate.checkingNew"),
+        actionLabel: t("appUpdate.checkingBtn"),
         tone: "muted",
         busy: true,
         primary: false,
@@ -281,12 +282,12 @@ export function appUpdateSettingsSummary(state: AppUpdateState): AppUpdateSettin
       return {
         detail: version
           ? pct
-            ? `正在下载新版本 ${version}（${pct}）`
-            : `正在下载新版本 ${version}…`
+            ? t("appUpdate.downloadingNewVersionPct", { version, pct })
+            : t("appUpdate.downloadingNewVersion", { version })
           : pct
-            ? `正在下载新版本（${pct}）`
-            : "正在下载新版本…",
-        actionLabel: pct ? `下载中 ${pct}` : "下载中…",
+            ? t("appUpdate.downloadingNewPct", { pct })
+            : t("appUpdate.downloadingNew"),
+        actionLabel: pct ? t("appUpdate.downloadingBtnPct", { pct }) : t("appUpdate.downloadingBtn"),
         tone: "accent",
         busy: true,
         primary: false,
@@ -295,8 +296,8 @@ export function appUpdateSettingsSummary(state: AppUpdateState): AppUpdateSettin
       };
     case "ready":
       return {
-        detail: version ? `新版本 ${version} 已就绪，重启后立即生效` : "新版本已就绪，重启后立即生效",
-        actionLabel: "重启并更新",
+        detail: version ? t("appUpdate.readyVersion", { version }) : t("appUpdate.ready"),
+        actionLabel: t("appUpdate.restart"),
         tone: "accent",
         busy: false,
         primary: true,
@@ -305,8 +306,8 @@ export function appUpdateSettingsSummary(state: AppUpdateState): AppUpdateSettin
       };
     case "installing":
       return {
-        detail: version ? `正在重启并更新到 ${version}…` : "正在重启并更新…",
-        actionLabel: "重启中…",
+        detail: version ? t("appUpdate.restartingVersion", { version }) : t("appUpdate.restarting"),
+        actionLabel: t("appUpdate.restartingBtn"),
         tone: "accent",
         busy: true,
         primary: true,
@@ -315,8 +316,8 @@ export function appUpdateSettingsSummary(state: AppUpdateState): AppUpdateSettin
       };
     case "failed":
       return {
-        detail: state.error ? `更新失败：${state.error}` : "更新失败",
-        actionLabel: "重试",
+        detail: state.error ? t("appUpdate.failedWithError", { error: state.error }) : t("appUpdate.failed"),
+        actionLabel: t("appUpdate.retry"),
         tone: "error",
         busy: false,
         primary: false,
@@ -326,7 +327,7 @@ export function appUpdateSettingsSummary(state: AppUpdateState): AppUpdateSettin
     case "idle":
       return {
         detail: null,
-        actionLabel: "检查更新…",
+        actionLabel: t("appUpdate.checkEllipsis"),
         tone: "muted",
         busy: false,
         primary: false,

@@ -1,4 +1,6 @@
 import { zhCNAccounts } from "./zh-CN/accounts";
+import { zhCNApiStoreA } from "./zh-CN/api-store-a";
+import { zhCNApiStoreB } from "./zh-CN/api-store-b";
 import { zhCNApps } from "./zh-CN/apps";
 import { zhCNConversation } from "./zh-CN/conversation";
 import { zhCNCore } from "./zh-CN/core";
@@ -38,6 +40,8 @@ export const zhCN = {
   ...zhCNLibDevicesMcp,
   ...zhCNLibWorkspace,
   ...zhCNLibSearchVoice,
+  ...zhCNApiStoreA,
+  ...zhCNApiStoreB,
   "addProvider.loadingMachines": "正在检测本机设备与登录账号…",
   "addProvider.loadingMachinesHint": "本机引擎启动后会自动显示已登录账号",
   "addProvider.startLocalRunner": "启动本机 Runner",

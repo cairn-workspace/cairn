@@ -1,4 +1,6 @@
 import { enUSAccounts } from "./en-US/accounts";
+import { enUSApiStoreA } from "./en-US/api-store-a";
+import { enUSApiStoreB } from "./en-US/api-store-b";
 import { enUSApps } from "./en-US/apps";
 import { enUSConversation } from "./en-US/conversation";
 import { enUSCore } from "./en-US/core";
@@ -39,6 +41,8 @@ export const enUS: Record<I18nKey, string> = {
   ...enUSLibDevicesMcp,
   ...enUSLibWorkspace,
   ...enUSLibSearchVoice,
+  ...enUSApiStoreA,
+  ...enUSApiStoreB,
   "addProvider.loadingMachines": "Checking this device and signed-in accounts…",
   "addProvider.loadingMachinesHint": "Signed-in accounts appear automatically once the local engine starts",
   "addProvider.startLocalRunner": "Start Local Runner",

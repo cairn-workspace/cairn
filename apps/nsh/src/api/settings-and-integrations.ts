@@ -6,6 +6,7 @@ import type {
   CreateScheduleInput,
   HostConfig,
 } from "./types";
+import { t } from "../i18n";
 import { cairnFetch } from "./http";
 
 export async function fetchSettingsSectionData(
@@ -108,7 +109,7 @@ export async function connectApp(host: HostConfig, teamId: string, app: ConnectA
       await cairnFetch(host, `${base}/github/bind`, { method: "POST", body: {} });
       return { status: "connected" };
     }
-    if (!github.available) throw new Error("这台服务器还没有配置 GitHub App");
+    if (!github.available) throw new Error(t("apiSettings.githubAppNotConfigured"));
     const device = await cairnFetch<{ attemptId: string; userCode: string; verificationUri: string }>(
       host,
       `${base}/github/device`,
