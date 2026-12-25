@@ -113,7 +113,7 @@ export interface WorkerToolCallRecord {
   isError: boolean;
 }
 
-export const WORKER_TOOL_MODES = ['real-cli', 'synthetic'] as const;
+export const WORKER_TOOL_MODES = ['real-cli'] as const;
 export type WorkerToolMode = (typeof WORKER_TOOL_MODES)[number];
 
 export interface WorkerToolObservation {

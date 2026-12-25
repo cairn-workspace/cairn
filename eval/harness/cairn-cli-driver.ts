@@ -47,6 +47,7 @@ export interface CairnCliDriver {
     options?: {
       workspace?: string;
       title?: string;
+      machine?: string;
       noWait?: boolean;
       json?: boolean;
       quiet?: boolean;
@@ -237,6 +238,7 @@ export async function startCairnCliDriver(
       const args = ['run'];
       if (opts.workspace !== undefined) args.push('--workspace', opts.workspace);
       if (opts.title !== undefined) args.push('--title', opts.title);
+      if (opts.machine !== undefined) args.push('--machine', opts.machine);
       if (opts.harness !== undefined) args.push('--harness', opts.harness);
       if (opts.outputSchema !== undefined) args.push('--output-schema', opts.outputSchema);
       if (opts.timeoutMs !== undefined) args.push('--timeout', String(opts.timeoutMs));
