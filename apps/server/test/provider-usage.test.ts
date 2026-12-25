@@ -5,6 +5,7 @@ import {
   PROVIDER_USAGE_CACHE_TTL_MS,
   PROVIDER_USAGE_ERROR_TTL_MS,
   parseDeepSeekBalance,
+  parseMiniMaxUsage,
   parseMoonshotBalance,
   parseOpenCodeGoUsage,
   parseOpenRouterKey,
@@ -107,8 +108,122 @@ test.each([
   expect(parseMoonshotBalance(body).balances).toEqual([]);
 });
 
+test('MiniMax remains_percent maps general 5-hour and weekly windows', () => {
+  const intervalEnd = Date.UTC(2026, 10, 29, 9);
+  const weeklyEnd = Date.UTC(2026, 11, 6, 4);
+  expect(
+    parseMiniMaxUsage(
+      {
+        base_resp: { status_code: 0, status_msg: 'success' },
+        model_remains: [
+          { model_name: 'other', current_interval_used_percent: '99%' },
+          {
+            model_name: 'general',
+            current_interval_status: 1,
+            current_interval_used_percent: '8%',
+            current_interval_total_percent: '100%',
+            end_time: intervalEnd,
+            remains_time: 4 * 3_600_000,
+            current_weekly_status: 1,
+            current_weekly_used_percent: 50,
+            current_weekly_total_percent: '200%',
+            weekly_end_time: weeklyEnd,
+            weekly_remains_time: 5 * 86_400_000,
+          },
+        ],
+      },
+      NOW,
+    ),
+  ).toEqual({
+    balances: [],
+    windows: [
+      { name: 'five_hour', utilization: 0.08, resetsAt: intervalEnd, observedAt: NOW },
+      { name: 'seven_day', utilization: 0.25, resetsAt: weeklyEnd, observedAt: NOW },
+    ],
+  });
+});
+
+test('MiniMax handles exhausted, unlimited, and not-started windows', () => {
+  const intervalEnd = Date.UTC(2026, 10, 29, 9);
+  const weeklyEnd = Date.UTC(2026, 11, 6, 4);
+  expect(
+    parseMiniMaxUsage(
+      {
+        base_resp: { status_code: 0 },
+        model_remains: [
+          {
+            model_name: 'general',
+            current_interval_status: 2,
+            current_interval_used_percent: '10%',
+            current_interval_total_percent: '100%',
+            end_time: intervalEnd,
+            remains_time: 1000,
+            current_weekly_status: 3,
+            current_weekly_used_percent: '0%',
+            weekly_end_time: weeklyEnd,
+            weekly_remains_time: 7 * 86_400_000,
+          },
+        ],
+      },
+      NOW,
+    ),
+  ).toEqual({
+    balances: [],
+    windows: [{ name: 'five_hour', utilization: 1, resetsAt: intervalEnd, observedAt: NOW }],
+  });
+
+  expect(
+    parseMiniMaxUsage(
+      {
+        model_remains: [
+          {
+            model_name: 'general',
+            current_interval_status: 1,
+            current_interval_used_percent: '0%',
+            current_interval_total_percent: '100%',
+            end_time: intervalEnd,
+            remains_time: 5 * 3_600_000 - 10_000,
+          },
+        ],
+      },
+      NOW,
+    ),
+  ).toEqual({
+    balances: [],
+    windows: [{ name: 'five_hour', utilization: 0, resetsAt: null, observedAt: NOW }],
+  });
+});
+
+test.each([
+  [
+    {
+      base_resp: { status_code: 1004 },
+      model_remains: [{ model_name: 'general', current_interval_used_percent: '10%' }],
+    },
+  ],
+  [
+    {
+      base_resp: { status_code: 1016 },
+      model_remains: [{ model_name: 'general', current_interval_used_percent: '10%' }],
+    },
+  ],
+  [{ model_remains: [] }],
+  [{ model_remains: [{ model_name: 'other' }] }],
+  [null],
+])('MiniMax ignores refused or malformed bodies (%#)', (body) => {
+  expect(parseMiniMaxUsage(body, NOW)).toEqual({ windows: [], balances: [] });
+});
+
 test('only providers with a first-party usage endpoint are probed', () => {
-  for (const id of ['opencode-go', 'openrouter', 'deepseek', 'moonshotai', 'moonshotai-cn']) {
+  for (const id of [
+    'opencode-go',
+    'openrouter',
+    'deepseek',
+    'moonshotai',
+    'moonshotai-cn',
+    'minimax',
+    'minimax-cn',
+  ]) {
     expect(hasProviderUsageEndpoint(id)).toBe(true);
   }
   for (const id of ['opencode', 'kimi-coding', 'qwen-token-plan', 'xiaomi-token-plan-ams']) {
@@ -148,6 +263,54 @@ test('readProviderUsage probes each supported endpoint with bearer auth and pars
       expectedUrl: 'https://api.moonshot.ai/v1/users/me/balance',
       body: { data: { available_balance: 19 } },
       expected: { windows: [], balances: [{ currency: 'USD', total: 19 }] },
+    },
+    {
+      providerId: 'minimax',
+      baseUrl: 'https://api.minimax.io/anthropic',
+      expectedUrl: 'https://api.minimax.io/backend/account/token_plan/remains_percent',
+      body: {
+        base_resp: { status_code: 0 },
+        model_remains: [
+          {
+            model_name: 'general',
+            current_interval_status: 1,
+            current_interval_used_percent: '20%',
+            current_interval_total_percent: '100%',
+            end_time: NOW + 3_600_000,
+            remains_time: 3_600_000,
+          },
+        ],
+      },
+      expected: {
+        windows: [
+          { name: 'five_hour', utilization: 0.2, resetsAt: NOW + 3_600_000, observedAt: NOW },
+        ],
+        balances: [],
+      },
+    },
+    {
+      providerId: 'minimax-cn',
+      baseUrl: 'https://api.minimaxi.com/anthropic',
+      expectedUrl: 'https://api.minimaxi.com/backend/account/token_plan/remains_percent',
+      body: {
+        base_resp: { status_code: 0 },
+        model_remains: [
+          {
+            model_name: 'general',
+            current_weekly_status: 1,
+            current_weekly_used_percent: '40%',
+            current_weekly_total_percent: '100%',
+            weekly_end_time: NOW + 86_400_000,
+            weekly_remains_time: 86_400_000,
+          },
+        ],
+      },
+      expected: {
+        windows: [
+          { name: 'seven_day', utilization: 0.4, resetsAt: NOW + 86_400_000, observedAt: NOW },
+        ],
+        balances: [],
+      },
     },
     {
       providerId: 'moonshotai-cn',
