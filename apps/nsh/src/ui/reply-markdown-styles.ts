@@ -1,0 +1,46 @@
+import type { TextViewStyles } from "nsh/base";
+
+export const REPLY_BLOCK_RADIUS = 14;
+export const REPLY_BLOCK_BORDER_WIDTH = 0.5;
+
+export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewStyles): TextViewStyles {
+  return {
+    codeBlock: {
+      borderRadius: REPLY_BLOCK_RADIUS,
+      borderWidth: REPLY_BLOCK_BORDER_WIDTH,
+      borderColor,
+    },
+    alert: {
+      borderRadius: REPLY_BLOCK_RADIUS,
+      borderWidth: REPLY_BLOCK_BORDER_WIDTH,
+    },
+    table: {
+      borderRadius: REPLY_BLOCK_RADIUS,
+      borderWidth: REPLY_BLOCK_BORDER_WIDTH,
+      borderColor,
+      overflow: "hidden",
+    },
+    tableGrid: {
+      borderTopWidth: 0,
+      borderLeftWidth: 0,
+    },
+    tableHead: {
+      borderBottomWidth: 1,
+      borderColor,
+    },
+    tableRow: {
+      borderBottomWidth: REPLY_BLOCK_BORDER_WIDTH,
+      borderColor,
+    },
+    tableCell: {
+      borderRightWidth: 0,
+      borderBottomWidth: REPLY_BLOCK_BORDER_WIDTH,
+      borderColor,
+    },
+    tableHeaderCell: {
+      borderRightWidth: 0,
+      fontWeight: "600",
+    },
+    ...extra,
+  };
+}

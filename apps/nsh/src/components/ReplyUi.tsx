@@ -1,4 +1,4 @@
-import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
+import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View, token } from "nsh";
 import { t } from "../i18n";
 import { Button, Checkbox, Input, TextView } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
@@ -10,6 +10,7 @@ import { FIELD_FOCUS } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
+import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
 import { FILL, HOVER_FADE } from "../ui/surface-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
@@ -38,7 +39,7 @@ const TONE_FILLS: Record<string, string> = {
 const toneOf = (view: UiView) => ({ green: "good", success: "good", yellow: "warning", red: "bad", error: "bad" })[view.words("tone")] ?? view.words("tone");
 
 function Words(props: { text: string; class?: string; style?: TextStyle }) {
-  return <TextView markdown={props.text} links="open" selectable class={`${WORDS} text-foreground ${props.class ?? ""}`} style={props.style} />;
+  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} class={`${WORDS} text-foreground ${props.class ?? ""}`} style={props.style} />;
 }
 
 function Items(props: { items: UiItem[]; inRow?: boolean }) {
@@ -118,6 +119,7 @@ const PlainText: Part = (props) => {
       markdown={props.view.text()}
       links="open"
       selectable
+      styles={buildReplyMarkdownStyles(token("border"))}
       class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${WORDS} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
     />
   );
@@ -383,12 +385,15 @@ const CheckRow: Part = (props) => {
   const cell = owned(() => props.view, "checked", Boolean);
   const label = () => props.view.words("label") || props.view.text();
   return (
-    <Checkbox testID={`reply-check-${label()}`} accessibilityLabel={label()} checked={cell.value()} onChange={() => cell.change(!cell.value())} class="w-full flex-row items-start gap-2.5 p-0">
-      <View class={`mt-[2px] h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] ${cell.value() ? "bg-primary" : `border border-foreground/25 ${FILL.idle}`}`}>
-        <If when={cell.value()}>
-          <Icon name="check" size={12} tone="primary-fg" />
-        </If>
-      </View>
+    <Checkbox
+      testID={`reply-check-${label()}`}
+      accessibilityLabel={label()}
+      checked={cell.value()}
+      onChange={() => cell.change(!cell.value())}
+      class="w-full flex-row items-start gap-2 p-0"
+      indicatorClass={`mt-[3.5px] h-4 w-4 shrink-0 items-center justify-center rounded-[4px] ${cell.value() ? "bg-primary" : `border border-foreground/25 ${FILL.idle}`}`}
+      indicator={cell.value() ? <Icon name="check" size={12} tone="primary-fg" /> : undefined}
+    >
       <Text class={`min-w-0 flex-1 ${WORDS} ${cell.value() ? "text-muted-foreground" : "text-foreground"}`} style={{ textDecorationLine: cell.value() ? "line-through" : "none" }}>{label()}</Text>
     </Checkbox>
   );
@@ -442,13 +447,13 @@ const TablePart: Part = (props) => {
     </View>
   );
   return (
-    <View testID="reply-table" class="w-full">
-      <View class="flex-row gap-3 border-b border-foreground/[0.18]">
+    <View testID="reply-table" class="w-full overflow-hidden rounded-[14px] border-[0.5px] border-foreground/[0.12]">
+      <View class="flex-row gap-3 border-b border-foreground/[0.18] px-3.5">
         <Each of={table().columns} key="index">{(column, index) => <Cell text={column().label} index={index()} head />}</Each>
       </View>
       <Each of={table().rows} key="index">
-        {(row) => (
-          <View class={`flex-row gap-3 border-b ${LINE}`}>
+        {(row, rowIndex) => (
+          <View class={`flex-row gap-3 px-3.5 ${rowIndex() < table().rows.length - 1 ? `border-b-[0.5px] ${LINE}` : ""}`}>
             <Each of={row()} key="index">{(cell, index) => <Cell text={cell()} index={index()} />}</Each>
           </View>
         )}
