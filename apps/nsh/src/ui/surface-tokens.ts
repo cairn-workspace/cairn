@@ -1,5 +1,6 @@
 import type { ToastTone } from "../lib/toast";
-import { platform, type ViewStyle } from "nsh";
+import { colorScheme, platform, type ViewStyle } from "nsh";
+import type { Backdrop } from "nsh/desktop";
 
 const isMac = platform.os === "macos";
 
@@ -33,7 +34,6 @@ export const ELEVATION = {
 export type SurfacePreset =
   | "popover"
   | "palette"
-  | "toast"
   | "notice"
   | "pill"
   | "tooltip"
@@ -55,7 +55,6 @@ export const FLOATING_SHADOW = [
   "0 12px 40px -12px #0000001a",
   "0 24px 64px -24px #00000033",
 ].join(", ");
-const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 export const REMOVE_SHADOW = "0 0 0 0.5px #0000001a, 0 1px 3px #0000001f";
 export const VIEWER_CONTROL: { style: ViewStyle; class: string; plain: string } = isMac
@@ -102,70 +101,52 @@ export const MOBILE_BEZEL_COLORS = {
 } as const;
 export type NoticeTone = ToastTone;
 
-export const NOTICE_INK: Record<NoticeTone, { glow: string; dot: string; darkDot: string }> = {
-  ok: { glow: "#615e57", dot: "#3f3f3c", darkDot: "#d6d3cd" },
-  info: { glow: "#3b6ea5", dot: "#355d8a", darkDot: "#8fb4dc" },
-  warn: { glow: "#b45309", dot: "#92400e", darkDot: "#f0a35e" },
-  error: { glow: "#b91c1c", dot: "#991b1b", darkDot: "#f28b8b" },
+const NOTICE_INK: Record<NoticeTone, { light: string; dark: string }> = {
+  ok: { light: "#006046", dark: "#34d399" },
+  info: { light: "#355d8a", dark: "#8fb4dc" },
+  warn: { light: "#92400e", dark: "#f0a35e" },
+  error: { light: "#991b1b", dark: "#f28b8b" },
 };
 
-const ellipse = (color: string, alpha: string): ViewStyle => ({
-  position: "absolute",
-  backgroundImage: `radial-gradient(ellipse closest-side, ${color}${alpha}, ${color}00)`,
-});
+export const noticeInk = (tone: NoticeTone): string => NOTICE_INK[tone][colorScheme() === "dark" ? "dark" : "light"];
 
-export function noticeGlow(tone: NoticeTone): ViewStyle[] {
-  const { glow } = NOTICE_INK[tone];
-  return [
-    { ...ellipse(glow, "56"), left: "5%", width: "90%", top: "-40%", height: "60%" },
-    { ...ellipse(glow, "56"), left: "-50%", width: "200%", top: "-105%", height: "180%" },
-  ];
-}
+const hasWindowMaterial = isMac || platform.os === "windows";
+export const WINDOW_BACKDROP: Backdrop = hasWindowMaterial ? "sidebar" : "none";
+export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sidebar";
 
-const HALO_PX = 40;
+const BEHIND_GLASS = "blur(24px) saturate(1.8)";
+const GLASS_EDGE = "0 0 0 0.5px #00000026, 0 3px 12px -3px #0000001f";
+const GLASS: ViewStyle = isMac
+  ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
+  : {};
 
-export function noticeHalo(tone: NoticeTone, dotBox: number): ViewStyle {
-  const at = (dotBox - HALO_PX) / 2;
-  return { ...ellipse(NOTICE_INK[tone].glow, "4d"), left: at, top: at, width: HALO_PX, height: HALO_PX };
-}
-
-const GLASS: ViewStyle = { glassEffect: "regular interactive", borderCurve: "continuous" };
+export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
+  system: isMac,
+  edge: GLASS_EDGE,
+  frosted: {
+    backdropFilter: BEHIND_GLASS,
+    boxShadow: "inset 0 0.75px 0 #ffffff52, inset 0 -0.5px 0 #ffffff29, inset 0 0 0 0.5px #ffffff17",
+  },
+  lens: {
+    light: { tint: "#fafafa80", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.85 },
+    dark: { tint: "#30303675", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.42 },
+  },
+};
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
-  popover: isMac
-    ? { ...GLASS, borderRadius: 20 }
-    : { borderRadius: 20 },
-  palette: isMac
-    ? { ...GLASS, borderRadius: 20, boxShadow: FLOATING_SHADOW }
-    : { borderRadius: 20, boxShadow: FLOATING_SHADOW },
-  toast: isMac ? { ...GLASS, borderRadius: 15 } : { borderRadius: 15 },
-  notice: isMac ? { ...GLASS, borderRadius: 13 } : { borderRadius: 13 },
-  pill: isMac ? { ...GLASS, borderRadius: 999 } : { borderRadius: 999 },
-  tooltip: isMac
-    ? { ...GLASS, borderRadius: 14 }
-    : { borderRadius: 14 },
-  menu: isMac
-    ? { ...GLASS, borderRadius: 14 }
-    : { borderRadius: 14 },
-  bar: isMac ? { ...GLASS, borderRadius: 999 } : { borderRadius: 999 },
-  composer: isMac
-    ? { ...GLASS, borderRadius: 18, boxShadow: COMPOSER_SHADOW }
-    : { borderRadius: 18 },
-  question: isMac
-    ? { ...GLASS, borderRadius: 20 }
-    : { borderRadius: 22 },
-  sheet: isMac
-    ? { ...GLASS, borderRadius: 22 }
-    : { borderRadius: 22 },
-  card: isMac
-    ? { borderRadius: 16, borderCurve: "continuous" }
-    : { borderRadius: 16 },
-  control: isMac
-    ? { borderRadius: 9, borderCurve: "continuous" }
-    : { borderRadius: 9 },
-  capsule: isMac
-    ? { glassEffect: "regular interactive", borderRadius: 999 }
-    : { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
+  popover: { ...GLASS, borderRadius: 20 },
+  palette: { ...GLASS, borderRadius: 20, boxShadow: FLOATING_SHADOW },
+  notice: { ...GLASS, borderRadius: 13 },
+  pill: { ...GLASS, borderRadius: 999 },
+  tooltip: { ...GLASS, borderRadius: 14 },
+  menu: { ...GLASS, borderRadius: 14 },
+  bar: { ...GLASS, borderRadius: 999 },
+  composer: { ...GLASS, borderRadius: 18, boxShadow: COMPOSER_SHADOW },
+  question: { ...GLASS, borderRadius: 20 },
+  sheet: { ...GLASS, borderRadius: 22 },
+  card: { borderRadius: 16, borderCurve: "continuous" },
+  control: { borderRadius: 9, borderCurve: "continuous" },
+  capsule: { ...GLASS, borderRadius: 999 },
   track: { borderRadius: 999 },
   thumb: isMac
     ? { glassEffect: "clear interactive", borderRadius: 999 }
@@ -181,28 +162,23 @@ export function isGlassPreset(preset: SurfacePreset): boolean {
 export function surfaceShellClass(preset: SurfacePreset): string {
   switch (preset) {
     case "tooltip":
-      return isMac ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "popover":
     case "palette":
     case "menu":
     case "sheet":
-      return isMac ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+      return isMac ? "" : "overflow-hidden";
     case "notice":
     case "pill":
-      return isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95";
-    case "toast":
-      return isMac ? "" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "composer":
     case "question":
-      return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
+    case "capsule":
+      return "";
     case "bar":
-      return `${ELEVATION.floating} ${isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95"}`;
+      return ELEVATION.floating;
     case "card":
       return "border-[0.5px] border-hairline bg-card overflow-hidden";
     case "control":
       return "border-[0.5px] border-hairline bg-background";
-    case "capsule":
-      return isMac ? "" : "bg-toolbar border-[0.5px] border-toolbar-ring";
     case "thumb":
       return isMac ? "" : "bg-toolbar-tab";
     case "track":

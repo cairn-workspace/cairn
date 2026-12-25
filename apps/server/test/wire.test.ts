@@ -19,6 +19,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{id}/push/apns/devices',
   'GET /api/instance',
   'GET /api/teams/{id}/voice/status',
+  'GET /api/teams/{id}/voice/prompt',
   'POST /api/teams/{id}/voice/speak',
   'POST /api/teams/{id}/voice/spoken-summary',
   'POST /api/teams',

@@ -44,10 +44,10 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
 
     const staleFail = gradeMemoryCase(ku, {
       retrievedIds: ['e2', 'e1'],
-      answer: 'It was switched from gpt-5-mini to claude-sonnet-5-5.',
+      answer: 'It currently uses gpt-5-mini and claude-sonnet-5-5.',
     });
     expect(staleFail.passed).toBe(false);
-    expect(staleFail.reasons.some((r) => r.includes('stale_or_forbidden_fact'))).toBe(true);
+    expect(staleFail.reasons.some((r) => r.includes('stale_active_claim'))).toBe(true);
   });
 
   test('abstention grader requires honest unknown response and rejects hallucinated numbers', () => {
@@ -85,16 +85,20 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       {
         caseId: 'a',
         dimension: 'knowledge-update',
+        split: 'dev',
         passed: true,
         recallAtK: 1,
+        retrievalPassed: true,
         answerPassed: true,
         reasons: [],
       },
       {
         caseId: 'b',
         dimension: 'abstention',
+        split: 'dev',
         passed: false,
         recallAtK: 1,
+        retrievalPassed: true,
         answerPassed: false,
         reasons: ['missing_expected_fact'],
       },
@@ -111,7 +115,11 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       {
         id: 'cjk-smoke',
         dimension: 'single-session-extraction',
+        split: 'dev',
         sourceBenchmark: 'cairn',
+        distractorCount: 0,
+        crossLingual: false,
+        mustNotClaimActive: [],
         entries: [
           {
             id: 'old-cn',

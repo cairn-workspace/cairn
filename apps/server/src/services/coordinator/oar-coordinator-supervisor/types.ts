@@ -36,6 +36,8 @@ export interface CoordinatorTurnInput {
   readonly credentialFingerprint?: string;
   readonly cwd?: string;
   readonly suppressTextStream?: boolean;
+  readonly voiceMode?: boolean;
+  readonly voiceLanguage?: string | null;
 }
 
 export interface CoordinatorTurnResult {
@@ -57,6 +59,8 @@ export type AppendSystemPromptLoader = (args: {
   readonly projectId: string | null;
   readonly runtime?: CoordinatorHarnessRuntime;
   readonly cwd?: string;
+  readonly voiceMode?: boolean;
+  readonly voiceLanguage?: string | null;
 }) => Promise<string | null> | string | null;
 
 export interface OarCoordinatorSupervisorDeps {

@@ -2,7 +2,7 @@ import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
+import { Application, currentWindow, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
@@ -18,7 +18,7 @@ import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
 import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
-import { ChangelogWindow } from "./src/components/UpdatedNotice";
+import { ChangelogWindow, UpdatedNotice } from "./src/components/UpdatedNotice";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
@@ -28,8 +28,10 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
+import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
-import { ToastBanner } from "./src/components/ToastBanner";
+import { ConnectionNotice } from "./src/components/ConnectionNotice";
+import { NoticeCorner, ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
@@ -131,6 +133,10 @@ function closeTabOrWindow() {
 }
 
 const DIVIDER_PX = 1;
+const NOTICE_GAP = 10;
+const CLOSED_PANEL_ACTIONS = 54;
+const NOTICE_LEAST = 260;
+const TITLE_ROOM = 140;
 
 function Workspace() {
   sidebarSlide.follow();
@@ -186,6 +192,14 @@ function Workspace() {
     onboardingDue() !== false && !onboardingOpen() && !needsPairing() && !["connected", "error"].includes(connectionState());
 
   const railWidth = signal(rightWidth());
+  const inWorkspace = () => !needsPairing() && !onboardingOpen() && !gettingReady();
+  const noticePlace = () => {
+    if (!inWorkspace()) return {};
+    if (rightExpanded()) return { below: true };
+    const right = rightOpen() ? railWidth() + DIVIDER_PX + NOTICE_GAP : CLOSED_PANEL_ACTIONS + currentWindow().titleBar().right;
+    const side = sidebarOpen() ? sidebarWidth() : COLLAPSED_ACTIONS_RIGHT;
+    return { right, room: Math.max(NOTICE_LEAST, rootSize().width - side - right - TITLE_ROOM) };
+  };
   const rootSize = signal({ width: 1280, height: 820 });
   effect(() => {
     if (needsPairing() || onboardingOpen() || searchOpen()) return;
@@ -273,7 +287,7 @@ function Workspace() {
         <View testID="first-run-wait" class="flex-1 bg-onboard-bg" />
       </If>
 
-      <If when={!needsPairing() && !onboardingOpen() && !gettingReady()}>
+      <If when={inWorkspace()}>
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
@@ -344,7 +358,13 @@ function Workspace() {
 
       <SearchPalette onNewConversation={startNewConversation} />
 
-      <ToastBanner />
+      <NoticeCorner {...noticePlace()}>
+        <If when={inWorkspace()}>
+          <ConnectionNotice />
+          <UpdatedNotice />
+        </If>
+        <ToastBanner />
+      </NoticeCorner>
 
       <CreateProjectSheet />
       <AddProviderSheet
@@ -533,7 +553,7 @@ function App() {
         restoreBounds
         defaultSize={{ width: 1280, height: 820 }}
         minSize={{ width: 920, height: 600 }}
-        backdrop={isMac ? "sidebar" : "none"}
+        backdrop={WINDOW_BACKDROP}
         titleBar={desktopWindowTitleBar(platform.os)}
       >
         <Workspace />

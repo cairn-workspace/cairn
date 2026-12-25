@@ -131,7 +131,7 @@ test("automations section displays repo YAML badge, syncs from repo, shows run l
   );
 
   await app.waitFor("toast-banner").catch(() => undefined);
-  if (app.shows("toast-banner")) await app.press("toast-banner >> nth=0");
+  if (app.shows("toast-close")) await app.press("toast-close >> nth=0");
   await app.waitUntil(() => !app.shows("toast-banner")).catch(() => undefined);
   await app.press("automations-tab-ledger");
   await app.waitFor("automations-ledger-panel");

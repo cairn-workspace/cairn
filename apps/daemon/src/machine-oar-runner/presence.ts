@@ -472,7 +472,11 @@ export function createPresenceController(options: {
               sessionId: action.sessionId,
               runEpoch: action.runEpoch,
             });
-          } catch {}
+          } catch (err) {
+            options.logger.machine(
+              `worker abort failed (${action.sessionId}): ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
         }
       }
     } catch (error) {

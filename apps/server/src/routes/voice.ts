@@ -1,5 +1,7 @@
 import {
+  buildVoiceModeSystemPromptOverlay,
   extractSpokenSummary,
+  VOICE_MODE_PROMPT,
   voiceSpokenSummaryRequestSchema,
   voiceSynthesisRequestSchema,
 } from '@cairn/shared';
@@ -7,6 +9,7 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { AppContext } from '../context.js';
 import { HttpError } from '../lib/errors.js';
+import type { SystemTtsEngine, SystemTtsSynthesizer } from '../services/voice/system-tts.js';
 import {
   getVoiceStatus,
   type LocalTtsSynthesizer,
@@ -16,11 +19,22 @@ import {
 export type VoiceRouteContext = Pick<AppContext, 'db' | 'team' | 'machineHub' | 'secretBox'> & {
   readonly ttsFetch?: typeof fetch;
   readonly localTtsSynthesize?: LocalTtsSynthesizer;
+  readonly systemTtsEngine?: SystemTtsEngine | null;
+  readonly systemTtsSynthesize?: SystemTtsSynthesizer | null;
   readonly env?: Readonly<Record<string, string | undefined>>;
 };
 
 export function createVoiceRoutes(ctx: VoiceRouteContext) {
   return new Hono()
+    .get('/api/teams/:id/voice/prompt', (c) => {
+      const teamId = c.req.param('id');
+      if (teamId !== ctx.team.id) throw new HttpError(404, 'team not found');
+      const preferredLanguage = c.req.query('lang') ?? null;
+      const prompt =
+        buildVoiceModeSystemPromptOverlay({ active: true, preferredLanguage }) ?? VOICE_MODE_PROMPT;
+      c.header('cache-control', 'no-store');
+      return c.json({ prompt, additiveOnly: true });
+    })
     .get('/api/teams/:id/voice/status', (c) => {
       const teamId = c.req.param('id');
       if (teamId !== ctx.team.id) throw new HttpError(404, 'team not found');
@@ -30,6 +44,10 @@ export function createVoiceRoutes(ctx: VoiceRouteContext) {
         machineHub: ctx.machineHub,
         secretBox: ctx.secretBox,
         ...(ctx.env !== undefined ? { env: ctx.env } : {}),
+        ...(ctx.systemTtsEngine !== undefined ? { systemTtsEngine: ctx.systemTtsEngine } : {}),
+        ...(ctx.systemTtsSynthesize !== undefined
+          ? { systemSynthesize: ctx.systemTtsSynthesize }
+          : {}),
       });
       c.header('cache-control', 'no-store');
       return c.json(status);
@@ -74,6 +92,12 @@ export function createVoiceRoutes(ctx: VoiceRouteContext) {
               ...(ctx.ttsFetch !== undefined ? { fetchFn: ctx.ttsFetch } : {}),
               ...(ctx.localTtsSynthesize !== undefined
                 ? { localSynthesize: ctx.localTtsSynthesize }
+                : {}),
+              ...(ctx.systemTtsEngine !== undefined
+                ? { systemTtsEngine: ctx.systemTtsEngine }
+                : {}),
+              ...(ctx.systemTtsSynthesize !== undefined
+                ? { systemSynthesize: ctx.systemTtsSynthesize }
                 : {}),
             },
             parsed.data,

@@ -241,4 +241,20 @@ describe('three-layer fast host discovery', () => {
     expect(authStatus).not.toHaveBeenCalled();
     expect(accountUsage).not.toHaveBeenCalled();
   });
+
+  test('createCachedAccountProber omits accounts when snapshot exceeds grace and cache is empty', async () => {
+    const { createCachedAccountProber } = await import('../src/machine-oar-runner/capabilities.js');
+    let resolveSnap: (v: Record<string, never>) => void = () => {};
+    const prober = createCachedAccountProber({
+      snapshot: () =>
+        new Promise((resolve) => {
+          resolveSnap = resolve;
+        }),
+      cachedSnapshot: () => ({}),
+      withGrace: async () => undefined,
+    });
+    const result = await prober.probe();
+    expect(result).toBeUndefined();
+    resolveSnap({});
+  });
 });

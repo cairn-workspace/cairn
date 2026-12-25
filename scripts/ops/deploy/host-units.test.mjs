@@ -48,7 +48,8 @@ test('the templates cover the units that run from deploy-build', () => {
   for (const name of names) {
     assert.ok(referencedTreePaths(readFileSync(join(TEMPLATE_DIR, name), 'utf8')).length > 0, name);
   }
-  assert.ok(names.includes('cairn-self-deploy.service'));
+  assert.equal(names.includes('cairn-self-deploy.service'), false);
+  assert.ok(names.includes('cairn-placement-alarm.service'));
 });
 
 function git(cwd, ...args) {
@@ -334,5 +335,20 @@ test('staleUnits detects legacy unmarked eval units and their timers without tou
     ]);
   } finally {
     releaseTestTempDir(home);
+  }
+});
+
+test('retired server-host auto-deploy watcher, units, and CI artifact workflow are absent', () => {
+  for (const rel of [
+    '.github/workflows/server-artifact.yml',
+    'infra/systemd/deploy-build/cairn-self-deploy.service',
+    'infra/systemd/deploy-build/cairn-self-deploy.timer',
+    'scripts/ops/deploy/deploy-watch.sh',
+    'scripts/ops/deploy/deploy-self.sh',
+    'scripts/ops/deploy/bootstrap-deploy.sh',
+    'scripts/ops/deploy/fetch-server-artifact.mjs',
+    'scripts/ops/deploy/stage-server-artifact.mjs',
+  ]) {
+    assert.equal(existsSync(join(REPO_ROOT, rel)), false, `${rel} should be removed`);
   }
 });

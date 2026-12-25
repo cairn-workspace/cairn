@@ -189,7 +189,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "toast", title: "操作结果提示", after: "task", enter: [{ key: "mod+k" }, { type: "复制链接", into: "label:搜索内容" }, { key: "enter" }], shows: "toast-banner",
-    use: "One line about what was just done, for a few seconds. `showToast` raises it from anywhere.", code: ["src/components/ToastBanner.tsx", "src/lib/toast.ts"],
+    use: "One line about what was just done, for a few seconds, top right. `showToast` raises it from anywhere; every notice in that corner is a `NoticePill`.", code: ["src/components/ToastBanner.tsx", "src/ui/notice-pill.tsx", "src/lib/toast.ts"],
   },
   {
     id: "updated", title: "已更新到新版本", given: "just-updated", enter: [], shows: "updated-notice",
@@ -385,7 +385,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
-    use: "All 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), Copy for AI prompt, and docs link.", code: ["src/components/SettingsWindow.tsx", "src/components/RemoteAccessGuideSheet.tsx"],
+    use: "Top SegmentedControl switcher for 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), per-tab Copy for AI prompt, and docs link.", code: ["src/components/SettingsWindow.tsx", "src/components/RemoteAccessGuideSheet.tsx"],
   },
   settings("secrets", "密钥", "secret-row-sec-1", "Names of the secrets agents may use; values are never shown.", ["src/components/SettingsWindow.tsx"]),
   {

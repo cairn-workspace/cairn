@@ -1,20 +1,8 @@
 # Production checks
 
-Production is read-only. The owner's `cairn-server` runs on the Linux host behind the `tw-dev` ssh alias (native Node under the `cairn-server.service` systemd user unit, auto-deployed by `cairn-self-deploy.timer`) and is a real user's environment: verification there is limited to the deployed SHA and `GET` requests, so it never creates projects, tasks, sessions or devices in his app or makes it disconnect. `scripts/ops/verify/agent-passage.mjs` refuses every other `--target prod` command before it connects.
+The hosted server auto-deployment on `tw-dev` (`cairn-self-deploy.timer` / `deploy-watch.sh` / `deploy-self.sh`) is retired; the owner runs Cairn in Docker instead. Do not wait for automatic host deployments after merging to `main`.
 
-The deploy scripts fix their paths and settings in `scripts/ops/deploy/deploy-self.sh` and `deploy-watch.sh`; the only keys they still need from `~/.config/cairn/deploy.env` are `CAIRN_GITHUB_TOKEN`, `CAIRN_DEPLOY_TOKEN_FILE` and `CAIRN_DEPLOY_BUILD_CHECKOUT`. The last one stays while tw-dev's `cairn-self-deploy.service` still runs `ExecStart=/bin/bash ${CAIRN_DEPLOY_BUILD_CHECKOUT}/scripts/ops/deploy-watch.sh`; rerunning `install-self-deploy.sh` writes a fixed `ExecStart` and frees it. When production trails main by more than 2h, the watcher opens one `deploy lag: <host> is behind main` issue, comments on it once per new main head, and closes it once production catches up.
-
-For an emergency local deploy, first load the deploy environment with `set -a; . ~/.config/cairn/deploy.env; set +a`, then run `scripts/ops/deploy/deploy-self.sh --local <40-hex sha> [--now]` on the server host. The SHA must be on the local repository's `main` branch (`CAIRN_DEPLOY_LOCAL_REPO`, default `$HOME/Code/AgentProjects/cairn`); local mode builds locally without GitHub CI evidence or a prebuilt release artifact, then writes a watcher hold that prevents `origin/main` auto-deploys until that SHA reaches `origin/main`.
-
-Run these from an up-to-date worktree (`git fetch origin main && git worktree add --detach <dir> origin/main`), never from a long-lived checkout: `agent-passage.mjs` exits 2 without a verdict when `scripts/ops` is behind `origin/main`.
-
-```sh
-node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <landed-sha> --wait-deploy
-node scripts/ops/verify/agent-passage.mjs api --target prod GET /api/user/me
-node scripts/ops/verify/agent-passage.mjs api --target prod GET /api/teams/<teamId>/skill-learning?limit=20
-```
-
-The second `GET` lists the team's recent idle skill reviews, newest first,.
+Run verification commands from an up-to-date worktree (`git fetch origin main && git worktree add --detach <dir> origin/main`), never from a long-lived checkout: `agent-passage.mjs` exits 2 without a verdict when `scripts/ops` is behind `origin/main`.
 
 Commands that write run on an isolated stack in a worktree at the landed SHA:
 
@@ -67,10 +55,6 @@ Keep verification output in the gitignored evidence directory or under `~/Pictur
 node scripts/ops/verify/gate2-real-run.mjs --out /tmp/gate2-logs
 node scripts/ops/verify/gate2-real-run.mjs --audit-only --home /tmp/cairn-isolated-home
 ```
-
-## Single-trunk deploy and wait-retry front proxy
-
-Production serves both API and UI from `cairn-proxy.service` (`:8787`, wait-retry front proxy) forwarding to `cairn-server.service` (`127.0.0.1:8786`) so restarts queue in-flight requests instead of returning connection errors. Deployments follow green `origin/main` via `scripts/ops/deploy/deploy-watch.sh`; the retired `:5174` latest-UI follower is no longer part of production.
 
 ## Related
 
