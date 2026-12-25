@@ -45,6 +45,7 @@ import {
   toggleAutomation,
 } from "../store/app-store";
 import { AutomationLedgerPanel, WebhookEditorBlock } from "./AutomationLedgerPanel";
+import { ClippedText } from "../ui/clipped-text";
 import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -151,9 +152,7 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
         <SettingsIconBadge icon="clock" size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5">
-            <Text class="text-[13px] text-foreground shrink" style={{ numberOfLines: 1 }}>
-              {automationTitle(s().prompt) || where()}
-            </Text>
+            <ClippedText class="text-[13px] text-foreground" text={automationTitle(s().prompt) || where()} />
             <If when={repoYaml()}>
               <View testID={`automation-yaml-badge-${s().id}`} class="rounded-full bg-foreground/[0.08] px-1.5 py-0.5">
                 <Text class="text-[10px] font-medium text-muted-foreground">{t("automations.yamlBadge")}</Text>
@@ -227,12 +226,8 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
               <Icon name={t().icon} size={16} tone="brand-linear" />
             </View>
             <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                {t().title}
-              </Text>
-              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {describeCadence(t().cadence)}
-              </Text>
+              <ClippedText class="text-[13px] font-medium text-foreground" text={t().title} />
+              <ClippedText class="text-[12px] text-muted-foreground" text={describeCadence(t().cadence)} />
             </View>
             <View class="opacity-0 group-hover:opacity-100">
               <Icon name="plus" size={16} tone="muted" />

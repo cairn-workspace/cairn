@@ -47,7 +47,7 @@ const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secre
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
   enter: ADVANCED_SETTINGS_SECTIONS.has(section)
-    ? [{ press: "settings-nav-advanced-toggle" }, { press: `settings-nav-${section}` }]
+    ? [{ press: "settings-nav-advanced" }, { press: `settings-nav-${section}` }]
     : [{ press: `settings-nav-${section}` }],
   shows, also, use, code,
 });
@@ -366,6 +366,7 @@ export const FEATURES: readonly Feature[] = [
     id: "search-engine", title: "设置搜索引擎", after: "settings-web-search", window: "settings", enter: [{ press: "web-search-config-tavily" }], shows: "web-search-sheet",
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/components/WebSearchSection.tsx"],
   },
+  settings("advanced", "高级", "advanced-section", "Lists the advanced pages; `settings-nav-<page>` opens one, `settings-title-advanced` or Back returns.", ["src/components/AdvancedSection.tsx", "src/lib/settings-nav.ts"]),
   settings("tracing", "追踪", "tracing-section", "Where conversations and tasks are traced (Langfuse or any OTLP address), the switch, the last delivery and what is sent.", ["src/components/TracingSection.tsx", "src/lib/tracing.ts", "src/store/tracing.ts"]),
   {
     id: "tracing-connection", title: "连接追踪服务", after: "settings-tracing", window: "settings", enter: [{ press: "tracing-connect" }], shows: "tracing-sheet",

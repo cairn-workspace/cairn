@@ -112,7 +112,7 @@ async function startAutomationsApp() {
   await app.waitFor("sidebar-usage-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
   await app.waitFor("settings-nav-automations");
   await app.press("settings-nav-automations");
   await app.waitFor("settings-automations-section");

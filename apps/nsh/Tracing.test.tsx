@@ -25,7 +25,7 @@ async function start(network: Network, platform: "macos" | "windows" = "macos") 
   await app.waitFor("new-project-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
   await app.press("settings-nav-tracing");
   return app;
 }

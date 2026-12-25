@@ -12,6 +12,7 @@ import {
   settingsQuery,
 } from "../store/app-store";
 import { archivedProjects, loadArchivedProjects, restoreProject } from "../store/project-settings";
+import { ClippedText } from "../ui/clipped-text";
 import { Icon, projectIconName } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsPressRow, SettingsRow } from "../ui/primitives";
@@ -95,23 +96,17 @@ export function ProjectsSection() {
                 >
                   <ProjectTile project={p()} />
                   <View class="flex-1 min-w-0 gap-0.5">
-                    <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                      {p().name}
-                    </Text>
+                    <ClippedText class="text-[13px] font-medium text-foreground" text={p().name} />
                     <If when={projectSubtitle(p())}>
                       {(subtitle) => (
-                        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {subtitle()}
-                        </Text>
+                        <ClippedText class="text-[12px] text-muted-foreground" text={subtitle()} />
                       )}
                     </If>
                   </View>
                   <If when={hasRepo(p())}>
                     <View class="shrink-0 flex-row items-center gap-1.5">
                       <Icon name="git-branch" size={12} tone="muted" />
-                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {formatBaseBranchTriggerLabel(p().baseBranch)}
-                      </Text>
+                      <ClippedText class="text-[12px] text-muted-foreground" text={formatBaseBranchTriggerLabel(p().baseBranch)} />
                     </View>
                   </If>
                   <Icon name="chevron-right" size={16} tone="muted" />
@@ -146,9 +141,7 @@ export function ProjectsSection() {
                   tone="fg"
                   color={projectColorValue(project().color, dark())}
                 />
-                <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                  {project().name}
-                </Text>
+                <ClippedText class="text-[14px] font-semibold text-foreground" text={project().name} />
               </View>
             </View>
 

@@ -60,7 +60,7 @@ test("SettingsWindow renders InlineError with retry on section fetch failure", a
 
   await app.waitFor("sidebar-empty-projects");
   await app.keyboard.press("mod+,");
-  await app.press("settings-nav-advanced-toggle");
+  await app.press("settings-nav-advanced");
   await app.press("settings-nav-secrets");
   await app.waitFor("secrets-load-error");
   await app.waitFor("secrets-load-error-retry");

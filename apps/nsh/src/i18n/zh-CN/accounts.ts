@@ -55,7 +55,6 @@ export const zhCNAccounts = {
   "models.renameLabel": "账号名称",
   "models.renameHint": "重命名后原邮箱会显示在名称右侧",
   "models.renamePlaceholder": "输入名称",
-  "models.hostLoginBadge": "原有登录",
   "models.quotaUnsupported": "不支持额度查询",
   "models.inUse": "使用中",
   "models.use": "使用",

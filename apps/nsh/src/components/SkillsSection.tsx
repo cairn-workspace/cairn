@@ -1,3 +1,4 @@
+import { ClippedText } from "../ui/clipped-text";
 import { LITERAL_TEXT } from "../ui/literal-text";
 import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
@@ -54,9 +55,7 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
       class="flex-row items-start gap-3 border-b-[0.5px] border-hairline py-2.5 last:border-b-0"
     >
       <View class={`min-w-0 flex-1 gap-0.5 ${off() ? "opacity-60" : ""}`}>
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {off() ? t("skills.disabledSuffix", { name: name() }) : name()}
-        </Text>
+        <ClippedText class="text-[13px] font-medium text-foreground" text={off() ? t("skills.disabledSuffix", { name: name() }) : name()} />
         <If when={description().length > 0}>
           <Text class="text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: open() ? 0 : 2 }}>
             {description()}

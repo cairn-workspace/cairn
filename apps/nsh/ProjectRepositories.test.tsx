@@ -60,7 +60,7 @@ const sent = (app: App, method: string) =>
 async function settings(app: App, page: string) {
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
-  if (!app.shows(`settings-nav-${page}`)) await app.press("settings-nav-advanced-toggle");
+  if (!app.shows(`settings-nav-${page}`)) await app.press("settings-nav-advanced");
   await app.press(`settings-nav-${page}`);
 }
 
