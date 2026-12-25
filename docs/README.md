@@ -18,6 +18,7 @@ This tree is intentionally small. It documents the current system for users and 
 ## Maintainers
 
 - `ops/landing.md` — how code safely enters `main`
+- `ops/verification-3-layer.md` — 3-layer verification loop (TLA+, red-first gates, CLI-only backend & native `apps/nsh` acceptance)
 - `ops/production-checks.md` — production verification after landing
 - `ops/database-backup.md` — backup and restore
 - `ops/desktop-signing.md` — desktop signing key recovery
@@ -51,6 +52,7 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `architecture/13-failure-modes-and-fmea.md` — 14-row FMEA matrix, containment loop, runbooks, and TLA+ guardrails
 - `architecture/14-domain-events-and-state-catalog.md` — `Todo.phase`, `OarSessionStatus` semantic groups, secondary enums, and SSE event catalog
 - `architecture/15-contributor-engineering-guide.md` — local setup, test taxonomy, CI gate/ratchet catalog, landing, and post-deploy checks
+- `architecture/16-agent-settings-control-plane.md` — `CAIRN_API_OPS` `agentPolicy` SSOT, 4 permission groups, 3-tier risk isolation, and Prompt-Cache-safe runtime context
 
 ### Architecture Decision Records (`adr/`)
 
