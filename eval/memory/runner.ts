@@ -21,12 +21,22 @@ const DEFAULT_CLI_MODEL = 'opencode-go/iceman-contributor-free';
 const DEFAULT_GITHUB_MODELS_ENDPOINT = 'https://models.github.ai/inference/chat/completions';
 const DEFAULT_GITHUB_MODELS_MODEL = 'openai/gpt-4o-mini';
 const DEFAULT_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
-const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-4o-mini';
+const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
 const DEFAULT_GOOGLE_ENDPOINT =
   'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const DEFAULT_GOOGLE_MODEL = 'gemini-2.5-flash';
 const DEFAULT_OPENCODE_ENDPOINT = 'https://opencode.ai/zen/v1/chat/completions';
 const DEFAULT_OPENCODE_MODEL = 'deepseek-v4.1-flash-free';
+const OPENROUTER_HEADERS: Record<string, string> = {
+  'HTTP-Referer': 'https://cairne.org',
+  'X-Title': 'Cairn Eval',
+};
+const GITHUB_MODELS_HEADERS: Record<string, string> = {
+  Accept: 'application/vnd.github+json',
+  'X-GitHub-Api-Version': '2022-11-28',
+};
+const FAILOVER_HTTP_STATUSES = new Set([401, 402, 403, 404, 429]);
+const ERROR_PREVIEW_MAX_CHARS = 200;
 const EVAL_TEAM_ID = 'eval-memory-team';
 
 export interface EvalHttpTarget {
@@ -34,6 +44,27 @@ export interface EvalHttpTarget {
   apiKey: string;
   model: string;
   provider: 'custom' | 'github-models' | 'opencode' | 'openrouter' | 'google';
+  headers?: Record<string, string>;
+}
+
+class EvalHttpError extends Error {
+  readonly retryable: boolean;
+
+  constructor(message: string, retryable: boolean) {
+    super(message);
+    this.name = 'EvalHttpError';
+    this.retryable = retryable;
+  }
+}
+
+let preferredProvider: EvalHttpTarget['provider'] | null = null;
+
+function sanitizePreview(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, ERROR_PREVIEW_MAX_CHARS);
+}
+
+function isFailoverStatus(status: number): boolean {
+  return FAILOVER_HTTP_STATUSES.has(status) || (status >= 500 && status <= 599);
 }
 
 function normalizeChatCompletionsUrl(rawBase: string): string {
@@ -42,58 +73,68 @@ function normalizeChatCompletionsUrl(rawBase: string): string {
   return `${trimmed}/chat/completions`;
 }
 
-export function resolveEvalHttpTarget(
+export function resolveEvalHttpTargets(
   explicitModel?: string,
   env: NodeJS.ProcessEnv = process.env,
-): EvalHttpTarget | null {
+): EvalHttpTarget[] {
   const modelOverride = explicitModel?.trim() || env.CAIRN_EVAL_MODEL?.trim() || undefined;
+  const targets: EvalHttpTarget[] = [];
   const customBase = env.CAIRN_EVAL_API_BASE?.trim();
   const customKey = env.CAIRN_EVAL_API_KEY?.trim();
   if (customBase && customKey) {
-    return {
+    targets.push({
       endpoint: normalizeChatCompletionsUrl(customBase),
       apiKey: customKey,
       model: modelOverride ?? DEFAULT_GITHUB_MODELS_MODEL,
       provider: 'custom',
-    };
-  }
-  const opencodeKey = env.OPENCODE_API_KEY?.trim();
-  if (opencodeKey) {
-    return {
-      endpoint: DEFAULT_OPENCODE_ENDPOINT,
-      apiKey: opencodeKey,
-      model: modelOverride ?? DEFAULT_OPENCODE_MODEL,
-      provider: 'opencode',
-    };
+    });
   }
   const openrouterKey = env.OPENROUTER_API_KEY?.trim();
   if (openrouterKey) {
-    return {
+    targets.push({
       endpoint: DEFAULT_OPENROUTER_ENDPOINT,
       apiKey: openrouterKey,
       model: modelOverride ?? DEFAULT_OPENROUTER_MODEL,
       provider: 'openrouter',
-    };
+      headers: { ...OPENROUTER_HEADERS },
+    });
   }
   const googleKey = env.GOOGLE_API_KEY?.trim();
   if (googleKey) {
-    return {
+    targets.push({
       endpoint: DEFAULT_GOOGLE_ENDPOINT,
       apiKey: googleKey,
       model: modelOverride ?? DEFAULT_GOOGLE_MODEL,
       provider: 'google',
-    };
+    });
+  }
+  const opencodeKey = env.OPENCODE_API_KEY?.trim();
+  if (opencodeKey) {
+    targets.push({
+      endpoint: DEFAULT_OPENCODE_ENDPOINT,
+      apiKey: opencodeKey,
+      model: modelOverride ?? DEFAULT_OPENCODE_MODEL,
+      provider: 'opencode',
+    });
   }
   const githubToken = env.GITHUB_TOKEN?.trim();
-  if (env.CAIRN_EVAL_USE_GITHUB_MODELS === '1' && githubToken) {
-    return {
+  if (githubToken) {
+    targets.push({
       endpoint: DEFAULT_GITHUB_MODELS_ENDPOINT,
       apiKey: githubToken,
       model: modelOverride ?? DEFAULT_GITHUB_MODELS_MODEL,
       provider: 'github-models',
-    };
+      headers: { ...GITHUB_MODELS_HEADERS },
+    });
   }
-  return null;
+  return targets;
+}
+
+export function resolveEvalHttpTarget(
+  explicitModel?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): EvalHttpTarget | null {
+  return resolveEvalHttpTargets(explicitModel, env)[0] ?? null;
 }
 
 function safeMemoryDocName(id: string, index: number): string {
@@ -178,6 +219,7 @@ export async function askOpenAiCompatible(
     headers: {
       Authorization: `Bearer ${target.apiKey}`,
       'Content-Type': 'application/json',
+      ...(target.headers ?? {}),
     },
     body: JSON.stringify({
       model: target.model,
@@ -186,46 +228,111 @@ export async function askOpenAiCompatible(
     }),
     signal: AbortSignal.timeout(120_000),
   });
+  const rawText = await response.text().catch(() => '');
   if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new Error(
-      `eval HTTP provider ${target.provider} failed (${response.status}): ${body.slice(0, 400)}`,
+    throw new EvalHttpError(
+      `eval HTTP provider ${target.provider} failed (${response.status}): ${sanitizePreview(rawText)}`,
+      isFailoverStatus(response.status),
     );
   }
-  const payload = (await response.json()) as ChatCompletionPayload;
-  const rawContent = payload.choices?.[0]?.message?.content;
-  if (typeof rawContent === 'string') return rawContent.trim();
-  if (Array.isArray(rawContent)) {
-    return rawContent
+  let payload: ChatCompletionPayload;
+  try {
+    payload = JSON.parse(rawText) as ChatCompletionPayload;
+  } catch {
+    throw new EvalHttpError(
+      `eval HTTP provider ${target.provider} returned non-JSON (${response.status}): ${sanitizePreview(rawText)}`,
+      true,
+    );
+  }
+  const rawContent = payload?.choices?.[0]?.message?.content;
+  let text = '';
+  if (typeof rawContent === 'string') {
+    text = rawContent.trim();
+  } else if (Array.isArray(rawContent)) {
+    text = rawContent
       .map((part) => (typeof part.text === 'string' ? part.text : ''))
       .join('')
       .trim();
   }
-  throw new Error(`eval HTTP provider ${target.provider} returned empty completion`);
+  if (text.length === 0) {
+    throw new EvalHttpError(
+      `eval HTTP provider ${target.provider} returned empty completion (${response.status})`,
+      true,
+    );
+  }
+  return text;
+}
+
+export interface AskHttpFallbackOptions {
+  fetchImpl?: typeof fetch;
+  preferredProvider?: EvalHttpTarget['provider'] | null;
+  onWarn?: (message: string) => void;
+}
+
+function orderTargetsByPreference(
+  targets: readonly EvalHttpTarget[],
+  preferred: EvalHttpTarget['provider'] | null,
+): EvalHttpTarget[] {
+  if (preferred === null) return [...targets];
+  const idx = targets.findIndex((t) => t.provider === preferred);
+  if (idx <= 0) return [...targets];
+  const chosen = targets[idx];
+  if (!chosen) return [...targets];
+  return [chosen, ...targets.slice(0, idx), ...targets.slice(idx + 1)];
+}
+
+export async function askHttpTargetsWithFallback(
+  targets: readonly EvalHttpTarget[],
+  prompt: string,
+  options: AskHttpFallbackOptions = {},
+): Promise<{ model: string; provider: EvalHttpTarget['provider']; answer: string }> {
+  const ordered = orderTargetsByPreference(targets, options.preferredProvider ?? null);
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const onWarn = options.onWarn ?? ((message: string) => process.stderr.write(`${message}\n`));
+  const failures: string[] = [];
+  for (let i = 0; i < ordered.length; i += 1) {
+    const target = ordered[i];
+    if (!target) continue;
+    try {
+      const answer = await askOpenAiCompatible(target, prompt, fetchImpl);
+      return { model: target.model, provider: target.provider, answer };
+    } catch (error) {
+      if (error instanceof EvalHttpError && !error.retryable) throw error;
+      const reason = sanitizePreview(error instanceof Error ? error.message : String(error));
+      failures.push(`${target.provider}: ${reason}`);
+      if (i < ordered.length - 1) {
+        onWarn(
+          `[eval/memory] provider ${target.provider} failed (${reason}), trying next provider`,
+        );
+      }
+    }
+  }
+  throw new Error(`all eval HTTP providers failed: ${failures.join(' | ')}`);
 }
 
 async function askModel(
   explicitModel: string | undefined,
   prompt: string,
-): Promise<{ model: string; answer: string }> {
-  const httpTarget = resolveEvalHttpTarget(explicitModel);
-  if (httpTarget !== null) {
-    return {
-      model: httpTarget.model,
-      answer: await askOpenAiCompatible(httpTarget, prompt),
-    };
+): Promise<{ model: string; provider: string; answer: string }> {
+  const httpTargets = resolveEvalHttpTargets(explicitModel);
+  if (httpTargets.length > 0) {
+    const result = await askHttpTargetsWithFallback(httpTargets, prompt, {
+      preferredProvider,
+    });
+    preferredProvider = result.provider;
+    return result;
   }
   const model = explicitModel ?? process.env.CAIRN_EVAL_MODEL ?? DEFAULT_CLI_MODEL;
   if (isClaudeModelSpec(model)) {
     const res = await runClaudePrompt({ modelSpec: model, prompt, timeoutMs: 120_000 });
-    return { model, answer: res.text.trim() };
+    return { model, provider: 'claude-cli', answer: res.text.trim() };
   }
   const { stdout } = await execFileAsync(
     process.env.OPENCODE_BIN ?? 'opencode',
     ['run', '-m', model, prompt],
     { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
   );
-  return { model, answer: stdout.trim() };
+  return { model, provider: 'opencode-cli', answer: stdout.trim() };
 }
 
 async function main(): Promise<void> {
@@ -246,6 +353,8 @@ async function main(): Promise<void> {
   const httpTarget = resolveEvalHttpTarget(explicitModel);
   let resolvedModel =
     httpTarget?.model ?? explicitModel ?? process.env.CAIRN_EVAL_MODEL ?? DEFAULT_CLI_MODEL;
+  let resolvedProvider =
+    httpTarget?.provider ?? (isClaudeModelSpec(resolvedModel) ? 'claude-cli' : 'opencode-cli');
   const grades = [];
   for (const testCase of selected) {
     const retrieved = retrieveTopMemories(testCase, 5);
@@ -262,6 +371,7 @@ async function main(): Promise<void> {
     ].join('\n');
     const res = await askModel(explicitModel, prompt);
     resolvedModel = res.model;
+    resolvedProvider = res.provider;
     grades.push(
       gradeMemoryCase(testCase, {
         retrievedIds: retrieved.map((r) => r.id),
@@ -271,8 +381,7 @@ async function main(): Promise<void> {
   }
   const summary = {
     model: resolvedModel,
-    provider:
-      httpTarget?.provider ?? (isClaudeModelSpec(resolvedModel) ? 'claude-cli' : 'opencode-cli'),
+    provider: resolvedProvider,
     ...summarizeMemorySuite(grades),
   };
   if (outPath !== null) {
