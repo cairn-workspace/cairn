@@ -231,7 +231,7 @@
     },
     {
       "id": "self-host-relay",
-      "name": "自部署中继"
+      "name": "远程接入方式"
     },
     {
       "id": "settings",
