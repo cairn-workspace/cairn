@@ -53,6 +53,7 @@ import {
   type RedeemLimitResetInput,
   redeemRunnerAccountLimitReset,
 } from './runner-accounts/limit-reset.js';
+import { defaultHostProbeHooks } from './runner-accounts/local-fast-probe.js';
 import {
   deduplicateVendorAccountEntries,
   findSignedInTwin,
@@ -734,6 +735,7 @@ export class RunnerAccountsManager {
       log: this.log,
       runtimes: this.runtimes,
       probeOpencodeAuth: this.probeOpencodeAuth,
+      ...defaultHostProbeHooks(this.runtimes),
       vendors: this.vendors,
       hostLogins: this.hostLogins,
       hostLoginRetries: this.hostLoginRetries,
