@@ -101,8 +101,7 @@ test("Coordinator composer sends arrival interrupt on Enter and arrival queue on
   });
 
   await app.waitFor("composer-input");
-  await app.waitFor("composer-arrival-hint");
-  expect(app.texts()).toContain("↵ 插队 · ⌘↵ 排队");
+  expect(app.texts()).not.toContain("↵ 插队 · ⌘↵ 排队");
   await app.type("composer-input", "先停一下改用方案二");
   await app.keyboard.press("enter");
   await app.waitUntil(() => sent.length === 1);
@@ -198,8 +197,7 @@ test("Task composer sends arrival steer on Enter, arrival queue on Cmd+Enter, an
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("task-thread-composer-input");
-  await app.waitFor("composer-arrival-hint");
-  expect(app.texts()).toContain("↵ 本步后切入 · ⌘↵ 排队");
+  expect(app.texts()).not.toContain("↵ 本步后切入 · ⌘↵ 排队");
 
   await app.type("task-thread-composer-input", "顺便抽个 helper");
   await app.keyboard.press("enter");
