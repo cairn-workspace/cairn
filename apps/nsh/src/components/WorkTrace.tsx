@@ -372,6 +372,10 @@ export function WorkTraceDisclosure(props: {
   durationMs?: number;
   dedupImageNames?: ReadonlySet<string>;
   testID?: string;
+  triggerTestID?: string;
+  label?: string;
+  header?: JSX.Element;
+  collapsible?: boolean;
   state?: TraceItem["state"];
 }) {
   const outer = signal(false);
@@ -397,20 +401,21 @@ export function WorkTraceDisclosure(props: {
     return blocks;
   };
   const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
-  const title = () => turnTitle(props.state === "failed", props.durationMs, traceLocale());
+  const title = () => props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale());
 
-  const pinned = () => active() || props.state === "stopped" || (props.state !== "failed" && onlyRow());
+  const pinned = () => !props.collapsible && (active() || props.state === "stopped" || (props.state !== "failed" && onlyRow()));
   return (
-    <If when={active() || sections().length > 0}>
+    <If when={active() || sections().length > 0 || Boolean(props.header)}>
       <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
         <TraceDisclosure
-          testID="trace-turn"
+          testID={props.triggerTestID ?? "trace-turn"}
           level="turn"
           open={pinned() || outer()}
           hideTrigger={pinned()}
           toggle={() => outer.update((v) => !v)}
           content={
-            <View class="gap-4">
+            <View class={props.collapsible ? "gap-2" : "gap-4"}>
+              <If when={props.header}>{props.header}</If>
               <Each of={sections()} key={(x) => x.key}>
                 {(section) => (
                   <Appear fresh={live()}>
@@ -421,7 +426,14 @@ export function WorkTraceDisclosure(props: {
                     <If when={section().steps.length === 1 ? section().steps[0] : null}>
                       {(only) => <StepRow step={only()} active={active()} />}
                     </If>
-                    <If when={section().steps.length > 1}>
+                    <If when={section().steps.length > 1 && props.collapsible}>
+                      <View>
+                        <Each of={section().steps} key={(s) => s.key}>
+                          {(s) => <StepRow step={s()} active={active()} />}
+                        </Each>
+                      </View>
+                    </If>
+                    <If when={section().steps.length > 1 && !props.collapsible}>
                       <TraceGroupWithImages
                         steps={section().steps}
                         active={active()}

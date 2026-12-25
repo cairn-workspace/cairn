@@ -1,20 +1,18 @@
-import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
-import type { CairnTodo, HoldingUpdatesState } from "../api/types";
+import { Text, View } from "nsh";
+import type { HoldingUpdatesState } from "../api/types";
 import { t } from "../i18n";
+import type { WorkStep } from "../lib/work-trace";
 import {
   activeView,
-  appZoom,
   bootstrapData,
   currentConversationId,
   flushingHoldingUpdates,
   flushThreadHoldingUpdates,
   holdingUpdates,
+  loadCurrentMessages,
 } from "../store/app-store";
-import { Icon } from "../ui/icons";
-import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
-import { StateSign } from "../ui/state-sign";
-import { FILL } from "../ui/surface-tokens";
+import { MacButton } from "../ui/primitives";
+import { WorkTraceDisclosure } from "./WorkTrace";
 
 export function activeThreadHoldingUpdates(): HoldingUpdatesState | null {
   if (activeView().kind === "worker") return null;
@@ -26,166 +24,77 @@ export function activeThreadHoldingUpdates(): HoldingUpdatesState | null {
   return current && current.heldCount > 0 ? current : null;
 }
 
-function reasonCopy(reason: HoldingUpdatesState["reason"]): string {
+function quietRuleLine(reason: HoldingUpdatesState["reason"]): string {
   if (reason === "away") return t("holdingUpdates.reason.away");
   if (reason === "concurrent_workers") return t("holdingUpdates.reason.concurrent_workers");
   return t("holdingUpdates.reason.active_chat");
 }
 
-function pillLabel(count: number): string {
-  return count === 1 ? t("holdingUpdates.pillOne") : t("holdingUpdates.pill", { count });
+function traceLabel(count: number): string {
+  return count === 1
+    ? t("holdingUpdates.traceLabelOne")
+    : t("holdingUpdates.traceLabel", { count });
 }
 
-function SummaryMetricRow(props: {
-  testID: string;
-  label: string;
-  count: number;
-  state: "check-circle" | "x-circle" | "turning" | "help";
-  tone: "muted" | "error" | "waiting";
-}) {
-  return (
-    <View testID={props.testID} class="h-7 flex-row items-center justify-between px-1">
-      <View class="flex-row items-center gap-2">
-        <StateSign state={props.state} tone={props.tone} />
-        <Text class="text-[13px] text-foreground">{props.label}</Text>
-      </View>
-      <Text class="text-[12.5px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-        {String(props.count)}
-      </Text>
-    </View>
-  );
+function eventTitle(event: NonNullable<HoldingUpdatesState["events"]>[number]): string {
+  if (event.status === "failed") return event.title;
+  const status =
+    event.status === "stopped"
+      ? t("holdingUpdates.status.stopped")
+      : t("holdingUpdates.status.done");
+  return `${event.title} · ${status}`;
 }
 
-export function HoldingUpdatesPill() {
-  const open = signal(false);
-  const state = () => activeThreadHoldingUpdates();
-
-  return (
-    <If when={state()}>
-      {(held) => (
-        <NativePopover
-          testID="holding-updates-popover"
-          zoom={appZoom()}
-          open={open()}
-          onOpenChange={(next) => open.set(next)}
-          width={268}
-          estimatedHeight={224}
-          placement="bottom"
-          align="end"
-          offset={6}
-          trigger={({ measure, toggle, warmAnchor }) => (
-            <NativePressButton
-              testID="holding-updates-pill"
-              active={open()}
-              onHover={warmAnchor}
-              onPressDown={toggle}
-              accessibilityLabel={pillLabel(held().heldCount)}
-              class={`h-7 flex-row items-center gap-1.5 rounded-full border-[0.5px] border-foreground/[0.08] bg-foreground/[0.04] px-2.5 ${FILL.idle}`}
-            >
-              {measure}
-              <Icon name="clock" size={12} tone="muted" />
-              <Text testID="holding-updates-pill-label" class="text-[12px] font-medium text-muted-foreground">
-                {pillLabel(held().heldCount)}
-              </Text>
-            </NativePressButton>
-          )}
-        >
-          <View class="gap-2.5 p-3">
-            <View class="gap-0.5">
-              <Text class="text-[13.5px] font-medium text-foreground">{t("holdingUpdates.title")}</Text>
-              <Text testID="holding-updates-reason" class="text-[12px] text-muted-foreground">
-                {reasonCopy(held().reason)}
-              </Text>
-            </View>
-            <View class="h-px bg-foreground/[0.08]" />
-            <View class="gap-0.5">
-              <SummaryMetricRow
-                testID="holding-metric-done"
-                label={t("holdingUpdates.group.done")}
-                count={held().doneCount}
-                state="check-circle"
-                tone="muted"
-              />
-              <SummaryMetricRow
-                testID="holding-metric-failed"
-                label={t("holdingUpdates.group.failed")}
-                count={held().failedCount}
-                state="x-circle"
-                tone="error"
-              />
-              <SummaryMetricRow
-                testID="holding-metric-working"
-                label={t("holdingUpdates.group.stillWorking")}
-                count={held().stillWorkingCount}
-                state="turning"
-                tone="muted"
-              />
-              <SummaryMetricRow
-                testID="holding-metric-needs-you"
-                label={t("holdingUpdates.group.needsYou")}
-                count={held().needsYouCount}
-                state="help"
-                tone="waiting"
-              />
-            </View>
-            <View class="flex-row justify-end pt-0.5">
-              <MacButton
-                testID="holding-updates-popover-flush"
-                label={flushingHoldingUpdates() ? t("holdingUpdates.flushing") : t("holdingUpdates.flushNow")}
-                disabled={flushingHoldingUpdates()}
-                onPress={() => {
-                  open.set(false);
-                  void flushThreadHoldingUpdates();
-                }}
-              />
-            </View>
-          </View>
-        </NativePopover>
-      )}
-    </If>
-  );
+export function buildHoldingTraceSteps(state: HoldingUpdatesState): WorkStep[] {
+  const steps: WorkStep[] = [];
+  for (const event of state.events ?? []) {
+    steps.push({
+      key: `holding-wake-${event.todoId}`,
+      kind: "tool",
+      title: t("holdingUpdates.traceWakeTitle"),
+      description: eventTitle(event),
+      input: `worker_wake · todo:${event.todoId}`,
+      detail: event.detail?.trim() || event.status,
+      status: event.status === "failed" ? "failed" : "completed",
+      startedAt: event.receivedAt,
+      icon: "git-branch",
+    });
+  }
+  return steps;
 }
 
-export function TaskGroupHoldingStrip(props: { tasks: CairnTodo[] }) {
-  const held = () => {
-    const state = activeThreadHoldingUpdates();
-    if (!state) return null;
-    const ids = new Set(state.todoIds);
-    const touchesGroup = props.tasks.some((item) => ids.has(item.id));
-    return touchesGroup ? state : null;
-  };
-  const summaryText = (state: HoldingUpdatesState) =>
-    state.stillWorkingCount > 0
-      ? t("holdingUpdates.stripSummary", { held: state.heldCount, working: state.stillWorkingCount })
-      : t("holdingUpdates.stripSummaryOnly", { held: state.heldCount });
-
+export function HoldingWorkTrace() {
+  const held = () => activeThreadHoldingUpdates();
   return (
     <If when={held()}>
       {(state) => (
-        <View
-          testID="task-group-holding-bar"
-          class="flex-row items-center justify-between gap-2 rounded-[10px] border-[0.5px] border-foreground/[0.06] bg-foreground/[0.035] px-3 py-1.5"
-        >
-          <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <Icon name="clock" size={12} tone="muted" />
-            <Text
-              testID="task-group-holding-text"
-              class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-              style={{ numberOfLines: 1 }}
-            >
-              {summaryText(state())}
-            </Text>
-          </View>
-          <Button
-            testID="task-group-holding-flush"
-            disabled={flushingHoldingUpdates()}
-            onPress={() => void flushThreadHoldingUpdates()}
-            class={`shrink-0 rounded-md px-2 py-0.5 active:bg-foreground/[0.14] ${FILL.idle}`}
-          >
-            <Text class="text-[12px] font-medium text-foreground">
-              {flushingHoldingUpdates() ? t("holdingUpdates.flushing") : t("holdingUpdates.flushNow")}
-            </Text>
-          </Button>
+        <View class="pt-4">
+          <WorkTraceDisclosure
+            testID="holding-work-trace"
+            triggerTestID="holding-work-trace-toggle"
+            label={traceLabel(state().heldCount)}
+            steps={buildHoldingTraceSteps(state())}
+            collapsible
+            header={
+              <View testID="holding-work-trace-meta" class="flex-row items-center gap-2.5 pb-0.5">
+                <Text testID="holding-work-trace-rule" class="text-[13px] text-muted-foreground">
+                  {quietRuleLine(state().reason)}
+                </Text>
+                <MacButton
+                  testID="holding-work-trace-flush"
+                  label={flushingHoldingUpdates() ? t("holdingUpdates.flushing") : t("holdingUpdates.flushNow")}
+                  disabled={flushingHoldingUpdates()}
+                  class="px-2.5"
+                  labelClass="text-[12px] font-medium"
+                  onPress={() => {
+                    void flushThreadHoldingUpdates().then((flushed) => {
+                      if (flushed) void loadCurrentMessages();
+                    });
+                  }}
+                />
+              </View>
+            }
+          />
         </View>
       )}
     </If>

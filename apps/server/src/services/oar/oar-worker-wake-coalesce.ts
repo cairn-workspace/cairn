@@ -415,11 +415,16 @@ export function enqueueCoalescedWorkerWake(
   const heldItem = {
     todoId: entry.todoId,
     status: entry.status,
+    receivedAt: eventNow,
     ...(todoTitle !== undefined ? { title: todoTitle } : {}),
     ...(summaryDetail !== undefined ? { detail: summaryDetail } : {}),
   };
   const wakeMachine = () => {
     deps.machineHub?.wake(threadRow.teamId);
+  };
+  const hubs = {
+    ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+    ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
   };
 
   if (presenceStatus === 'away') {
@@ -433,7 +438,7 @@ export function enqueueCoalescedWorkerWake(
         item: heldItem,
         delayMs: null,
         now: eventNow,
-        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        ...hubs,
         wakeMachine,
       });
     });
@@ -451,7 +456,7 @@ export function enqueueCoalescedWorkerWake(
         item: heldItem,
         delayMs: quietRemainingMs,
         now: eventNow,
-        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        ...hubs,
         wakeMachine,
       });
     });
@@ -473,7 +478,7 @@ export function enqueueCoalescedWorkerWake(
         item: heldItem,
         delayMs: coalesceMs,
         now: eventNow,
-        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        ...hubs,
         wakeMachine,
       });
     });
@@ -500,7 +505,7 @@ export function enqueueCoalescedWorkerWake(
         item: heldItem,
         delayMs: null,
         now: eventNow,
-        ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+        ...hubs,
         wakeMachine,
       });
       if (flushHeldUpdatesNow(deps, threadId, 'concurrent_batch')) return;

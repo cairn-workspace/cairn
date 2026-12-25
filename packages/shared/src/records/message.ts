@@ -256,7 +256,7 @@ export const THREAD_REPORT_LINE_MAX = 200;
 export const threadReportContentSchema = z.object({
   kind: z.literal('thread-report'),
   todoId: recordId,
-  phase: z.enum(['done', 'failed', 'review', 'needs-you']),
+  phase: z.enum(['done', 'failed', 'review', 'needs-you', 'working']),
   seqNum: z.number().int().positive(),
   title: z.string(),
   buildId: recordId.optional(),

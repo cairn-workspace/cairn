@@ -1,14 +1,22 @@
-import { ACTIVE_WORKER_SLOT_STATUSES, type HoldingUpdatesReason } from '@cairn/shared';
-import { inArray } from 'drizzle-orm';
+import {
+  ACTIVE_WORKER_SLOT_STATUSES,
+  type HoldingUpdatesReason,
+  type ThreadReportContent,
+} from '@cairn/shared';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
-import { chief, session, todo } from '../../db/schema.js';
+import { chief, chiefMessage, session, todo } from '../../db/schema.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { ConversationStreamHub } from '../system/events.js';
+import { upsertChiefMessage } from './coordinator-store.js';
 
 export interface HeldWakeItem {
   readonly todoId: string;
   readonly status: 'completed' | 'failed' | 'stopped';
   readonly title?: string;
   readonly detail?: string;
+  readonly receivedAt?: number;
 }
 
 export type HoldingFlushReason =
@@ -21,37 +29,112 @@ export interface BatchSummaryItem {
   readonly detail?: string;
 }
 
-const SUMMARY_GROUPS: ReadonlyArray<{
-  readonly key: BatchSummaryItem['group'];
-  readonly heading: string;
-}> = [
-  { key: 'done', heading: 'Done' },
-  { key: 'failed', heading: 'Failed' },
-  { key: 'still_working', heading: 'Still working' },
-  { key: 'needs_you', heading: 'Needs you' },
-];
-
 export function formatHeldUpdatesSummary(input: {
   readonly reason: HoldingUpdatesReason | HoldingFlushReason;
   readonly items: readonly BatchSummaryItem[];
 }): string {
-  const lines: string[] = [
-    `[holding_updates:summary reason=${input.reason} total=${input.items.length}]`,
-    'Deliver ONE concise, structured catch-up update covering these 4 sections (use the exact [Title](todo:<id>) links):',
-  ];
-  for (const section of SUMMARY_GROUPS) {
-    const matches = input.items.filter((item) => item.group === section.key);
-    lines.push('', `## ${section.heading}`);
-    if (matches.length === 0) {
-      lines.push('- (none)');
-    } else {
-      for (const item of matches) {
-        const suffix = item.detail && item.detail.trim() !== '' ? ` — ${item.detail.trim()}` : '';
-        lines.push(`- [${item.title}](todo:${item.todoId})${suffix}`);
-      }
+  const done = input.items.filter((i) => i.group === 'done').length;
+  const failed = input.items.filter((i) => i.group === 'failed').length;
+  const working = input.items.filter((i) => i.group === 'still_working').length;
+  const needsYou = input.items.filter((i) => i.group === 'needs_you').length;
+  const refs = input.items.map((item) => `[${item.title}](todo:${item.todoId})`).join(', ');
+  const refClause = refs ? ` (${refs})` : '';
+  return `[holding_updates:summary reason=${input.reason} total=${input.items.length} done=${done} failed=${failed} still_working=${working} needs_you=${needsYou}] Deliver one concise 1-sentence catch-up update for the reported task cards${refClause} without repeating markdown section headings.`;
+}
+
+function reportPhaseOfGroup(group: BatchSummaryItem['group']): ThreadReportContent['phase'] {
+  if (group === 'failed') return 'failed';
+  if (group === 'needs_you') return 'needs-you';
+  if (group === 'still_working') return 'working';
+  return 'done';
+}
+
+export function emitHeldBatchThreadReports(
+  db: Db,
+  input: {
+    readonly threadId: string;
+    readonly stepId: string;
+    readonly items: readonly BatchSummaryItem[];
+    readonly convHub?: ConversationStreamHub;
+  },
+): void {
+  if (input.items.length === 0) return;
+  const root = databaseIdentity(db);
+  const todoIds = [...new Set(input.items.map((item) => item.todoId))];
+  const todoRows = new Map<
+    string,
+    {
+      id: string;
+      projectId: string | null;
+      seqNum: number;
+      latestBuildId: string | null;
+      title: string;
     }
+  >();
+  for (const row of root
+    .select({
+      id: todo.id,
+      projectId: todo.projectId,
+      seqNum: todo.seqNum,
+      latestBuildId: todo.latestBuildId,
+      title: todo.title,
+    })
+    .from(todo)
+    .where(inArray(todo.id, todoIds))
+    .all()) {
+    todoRows.set(row.id, row);
   }
-  return lines.join('\n');
+  const storedMessages = root.transaction((tx) => {
+    const existingRows = tx
+      .select({ content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, input.threadId), eq(chiefMessage.role, 'system')))
+      .all();
+    const seen = new Set<string>();
+    for (const row of existingRows) {
+      if (typeof row.content !== 'string') continue;
+      try {
+        const parsed = JSON.parse(row.content) as Record<string, unknown>;
+        if (parsed.kind !== 'thread-report' || typeof parsed.todoId !== 'string') continue;
+        const buildKey = typeof parsed.buildId === 'string' ? parsed.buildId : '';
+        seen.add(`${parsed.todoId}\0${String(parsed.phase ?? '')}\0${buildKey}`);
+      } catch {}
+    }
+    const created = [];
+    const baseTime = nowMs();
+    for (const [index, item] of input.items.entries()) {
+      const todoRow = todoRows.get(item.todoId);
+      const phase = reportPhaseOfGroup(item.group);
+      const buildId = todoRow?.latestBuildId ?? null;
+      const dedupeKey = `${item.todoId}\0${phase}\0${buildId ?? ''}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      const line = item.detail?.trim().slice(0, 200);
+      const content: ThreadReportContent = {
+        kind: 'thread-report',
+        todoId: item.todoId,
+        ...(buildId !== null ? { buildId } : {}),
+        phase,
+        seqNum: todoRow && todoRow.seqNum > 0 ? todoRow.seqNum : index + 1,
+        title: todoRow?.title ?? item.title,
+        wakeStepId: input.stepId,
+        ...(line ? { line } : {}),
+      };
+      const stored = upsertChiefMessage(tx, {
+        id: newRecordId(),
+        threadId: input.threadId,
+        role: 'system',
+        content: JSON.stringify(content),
+        projectId: todoRow?.projectId ?? null,
+        createdAt: baseTime + index,
+      });
+      created.push(stored);
+    }
+    return created;
+  });
+  for (const stored of storedMessages) {
+    input.convHub?.publishMessage(stored.threadId, stored);
+  }
 }
 
 export function classifyBatchItemsFromDb(

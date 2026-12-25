@@ -207,6 +207,17 @@ test("words said between two started tasks do not split them into two groups", (
   expect([...placeStartedTasks(messages, todos, new Set(["between"])).before].map(([id, t]) => [id, t.length])).toEqual([["end", 2]]);
 });
 
+test("thread-report messages after started tasks do not swallow the TaskGroup", () => {
+  const todos = [todo("t1", "甲"), todo("t2", "乙")] as CairnTodo[];
+  const messages = [
+    made("d1", { id: "t1" }, 1),
+    made("d2", { id: "t2" }, 2),
+    say("rep-1", "system", { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "甲", line: "ok" }, 3),
+    say("sum", "assistant", "Summary", 4),
+  ] as CairnMessage[];
+  expect([...placeStartedTasks(messages, todos, new Set()).before].map(([id, t]) => [id, t.map((x) => x.id)])).toEqual([["sum", ["t1", "t2"]]]);
+});
+
 test("every task phase has a label in Chinese", () => {
   for (const phase of PHASE_VALUES) expect([phase, /^[\u4e00-\u9fff]+$/.test(phaseLabel(phase))]).toEqual([phase, true]);
 });

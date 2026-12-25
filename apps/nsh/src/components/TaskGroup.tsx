@@ -12,7 +12,6 @@ import { CARD_ROW } from "../ui/notice-card";
 import { type SignState, StateSign } from "../ui/state-sign";
 import { FILL } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
-import { TaskGroupHoldingStrip } from "./HoldingUpdatesIndicator";
 
 const ROW_WIDTH = 361;
 const ONE_LINE = { numberOfLines: 1 } as const;
@@ -113,7 +112,6 @@ export function TaskGroup(props: { tasks: CairnTodo[] }) {
       <Each of={props.tasks} key={(t) => t.id}>
         {(t) => <TaskRow todo={t()} />}
       </Each>
-      <TaskGroupHoldingStrip tasks={props.tasks} />
     </View>
   );
 }
