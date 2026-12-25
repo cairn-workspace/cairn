@@ -150,6 +150,8 @@ jobs:
         run: node --test scripts/gates/nsh-reactive-svg-gate.test.mjs
       - name: Native client typography gate
         run: node --test scripts/gates/nsh-typography-gate.test.mjs
+      - name: API route single-source ratchet gate
+        run: node --test scripts/gates/api-route-ssot-ratchet.test.mjs
       - name: Native client desktop picture decoder
         run: node --test scripts/testing/nsh-desktop-screen.test.mjs
       - name: Native client visual evidence gate
