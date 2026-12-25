@@ -18,6 +18,7 @@ import {
   runDoubaoPrompt,
 } from '../harness/cli-model.js';
 import { gradeMemoryCase, summarizeMemorySuite } from './grader.js';
+import { expandCaseEntriesWithDistractors } from './haystack.js';
 import { type MemoryEntrySeed, type MemoryEvalCase, memoryEvalSuiteSchema } from './schema.js';
 
 const execFileAsync = promisify(execFile);
@@ -156,7 +157,7 @@ export function retrieveTopMemories(
   const sqlite = (db as unknown as { $client: BetterSqlite3.Database }).$client;
   try {
     const scope = { teamId: EVAL_TEAM_ID };
-    const sortedEntries = [...testCase.entries].sort((a, b) => {
+    const sortedEntries = expandCaseEntriesWithDistractors(testCase).sort((a, b) => {
       const ta = Date.parse(a.timestamp);
       const tb = Date.parse(b.timestamp);
       if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
@@ -357,17 +358,22 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   let explicitModel: string | undefined;
   let dimension: string | null = null;
+  let split: string | null = null;
   let outPath: string | null = null;
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--model' && args[i + 1]) explicitModel = args[++i];
     else if (args[i] === '--dimension' && args[i + 1]) dimension = args[++i] ?? null;
+    else if (args[i] === '--split' && args[i + 1]) split = args[++i] ?? null;
     else if (args[i] === '--out' && args[i + 1]) outPath = args[++i] ?? null;
   }
   const suite = memoryEvalSuiteSchema.parse(
     JSON.parse(readFileSync(join(HERE, 'cases.json'), 'utf8')),
   );
-  const selected =
-    dimension === null ? suite.cases : suite.cases.filter((c) => c.dimension === dimension);
+  const selected = suite.cases.filter(
+    (c) =>
+      (dimension === null || c.dimension === dimension) &&
+      (split === null || split === 'all' || c.split === split),
+  );
   const candidateModel = explicitModel ?? process.env.CAIRN_EVAL_MODEL ?? DEFAULT_CLI_MODEL;
   const httpTarget =
     isDoubaoModelSpec(candidateModel) || isClaudeModelSpec(candidateModel)
