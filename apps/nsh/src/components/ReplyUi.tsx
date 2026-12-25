@@ -1,4 +1,4 @@
-import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
+import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View, token } from "nsh";
 import { t } from "../i18n";
 import { Button, Checkbox, Input, TextView } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
