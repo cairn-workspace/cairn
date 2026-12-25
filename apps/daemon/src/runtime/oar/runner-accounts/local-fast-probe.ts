@@ -1,0 +1,242 @@
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import {
+  antigravityLocalCredentialPaths,
+  type CodebuddyInitializeAccount,
+  probeAntigravityLocalEmail,
+  probeClaudeLocalAuth,
+  probeCodebuddyLocalAuth,
+  probeCodexLocalAuth,
+  queryCodebuddyInitializeAccount,
+} from '@cairn/oar-runtime';
+import type { MachineVendorAccounts } from '@cairn/shared';
+import {
+  computeCredentialFingerprint,
+  type HostDiscoveryCacheEntry,
+  readFreshCachedHostLogin,
+} from './host-discovery-cache.js';
+import { devinCredentialsPathForEnv, probeDevinLocalAuth } from './probe.js';
+import { baseVendorProbeEnv } from './storage.js';
+import {
+  defaultRunnerAccountRuntime,
+  RUNNER_ACCOUNT_VENDORS,
+  type RunnerAccountRuntime,
+  type RunnerAccountVendor,
+} from './types.js';
+
+export interface LocalFastVendorProbe {
+  readonly loggedIn: boolean;
+  readonly identity?: string;
+  readonly plan?: string;
+  readonly fingerprintPaths: readonly string[];
+}
+
+function existingPaths(paths: readonly string[]): string[] {
+  return paths.filter((p) => existsSync(p));
+}
+
+export function localCredentialPathsForVendor(
+  vendor: RunnerAccountVendor,
+  probeEnv: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): readonly string[] {
+  const home = probeEnv.HOME?.trim() || probeEnv.USERPROFILE?.trim() || homedir();
+  switch (vendor) {
+    case 'codex':
+      return probeCodexLocalAuth(probeEnv, platform).fingerprintPaths;
+    case 'claude':
+      return probeClaudeLocalAuth(probeEnv).fingerprintPaths;
+    case 'codebuddy':
+      return probeCodebuddyLocalAuth(probeEnv).fingerprintPaths;
+    case 'devin':
+      try {
+        return existingPaths([devinCredentialsPathForEnv(probeEnv)]);
+      } catch {
+        return [];
+      }
+    case 'antigravity':
+      return antigravityLocalCredentialPaths(probeEnv);
+    case 'opencode':
+      return existingPaths([
+        join(
+          probeEnv.XDG_DATA_HOME?.trim() || join(home, '.local', 'share'),
+          'opencode',
+          'auth.json',
+        ),
+      ]);
+    default:
+      return [];
+  }
+}
+
+export function probeLocalHostLoginFast(
+  vendor: RunnerAccountVendor,
+  probeEnv: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform = process.platform,
+): LocalFastVendorProbe | null {
+  if (vendor === 'codex') {
+    const res = probeCodexLocalAuth(probeEnv, platform);
+    if (!res.loggedIn) return null;
+    return {
+      loggedIn: true,
+      ...(res.email !== undefined ? { identity: res.email } : {}),
+      ...(res.plan !== undefined ? { plan: res.plan } : {}),
+      fingerprintPaths: res.fingerprintPaths,
+    };
+  }
+  if (vendor === 'claude') {
+    const res = probeClaudeLocalAuth(probeEnv);
+    if (!res.loggedIn) return null;
+    return {
+      loggedIn: true,
+      ...(res.email !== undefined || res.displayName !== undefined
+        ? { identity: res.email ?? res.displayName }
+        : {}),
+      fingerprintPaths: res.fingerprintPaths,
+    };
+  }
+  if (vendor === 'codebuddy') {
+    const res = probeCodebuddyLocalAuth(probeEnv);
+    if (!res.loggedIn) return null;
+    return {
+      loggedIn: true,
+      fingerprintPaths: res.fingerprintPaths,
+    };
+  }
+  if (vendor === 'devin') {
+    try {
+      const auth = probeDevinLocalAuth(probeEnv);
+      if (auth.kind !== 'logged_in') return null;
+      return {
+        loggedIn: true,
+        fingerprintPaths: existingPaths([devinCredentialsPathForEnv(probeEnv)]),
+      };
+    } catch {
+      return null;
+    }
+  }
+  if (vendor === 'antigravity') {
+    const paths = localCredentialPathsForVendor('antigravity', probeEnv, platform);
+    if (paths.length === 0) return null;
+    const email = probeAntigravityLocalEmail(probeEnv, { platform });
+    if (email === undefined) return null;
+    return {
+      loggedIn: true,
+      identity: email,
+      fingerprintPaths: paths,
+    };
+  }
+  return null;
+}
+
+export function probeCodebuddyAccountWithTimeout(
+  command: string,
+  env: Record<string, string>,
+  timeoutMs: number,
+): Promise<CodebuddyInitializeAccount | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+  return queryCodebuddyInitializeAccount(command, env, timeoutMs, controller.signal)
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
+}
+
+export function defaultHostProbeHooks(
+  runtimes: Pick<Record<RunnerAccountVendor, RunnerAccountRuntime>, 'codebuddy' | 'doubao'>,
+): {
+  probeCodebuddyAccount?: typeof probeCodebuddyAccountWithTimeout;
+  deferSlowDoubao?: boolean;
+} {
+  return {
+    ...(runtimes.codebuddy === defaultRunnerAccountRuntime('codebuddy')
+      ? { probeCodebuddyAccount: probeCodebuddyAccountWithTimeout }
+      : {}),
+    ...(runtimes.doubao !== defaultRunnerAccountRuntime('doubao')
+      ? { deferSlowDoubao: false }
+      : {}),
+  };
+}
+
+export function hydrateFastHostLogins(params: {
+  readonly platform: NodeJS.Platform;
+  readonly diskCache: Partial<Record<RunnerAccountVendor, HostDiscoveryCacheEntry>>;
+  readonly hostLogins: Map<RunnerAccountVendor, { identity?: string }>;
+  readonly getVendorOrderLength: (vendor: RunnerAccountVendor) => number;
+  readonly getActiveAccountId: (vendor: RunnerAccountVendor) => string | null;
+  readonly canSignIn: (vendor: RunnerAccountVendor) => boolean;
+  readonly persistConfirmed: (
+    vendor: RunnerAccountVendor,
+    identity: string | undefined,
+    plan?: string,
+    fingerprintPaths?: readonly string[],
+  ) => void;
+  readonly onVendorSnapshot?: (vendor: RunnerAccountVendor, data: MachineVendorAccounts) => void;
+}): void {
+  for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    if (params.getVendorOrderLength(vendor) > 0) continue;
+    const probeEnv = baseVendorProbeEnv(vendor, process.env, params.platform);
+    const localPaths = localCredentialPathsForVendor(vendor, probeEnv, params.platform);
+    const fp = computeCredentialFingerprint(localPaths);
+    const cached = readFreshCachedHostLogin(params.diskCache, vendor, fp);
+    if (cached !== undefined && !params.hostLogins.has(vendor)) {
+      params.hostLogins.set(
+        vendor,
+        cached.identity !== undefined ? { identity: cached.identity } : {},
+      );
+      params.onVendorSnapshot?.(vendor, {
+        activeAccountId: params.getActiveAccountId(vendor),
+        accounts: [],
+        canSignIn: params.canSignIn(vendor),
+        detected: cached.identity !== undefined ? { identity: cached.identity } : {},
+      });
+    }
+    const fast = probeLocalHostLoginFast(vendor, probeEnv, params.platform);
+    if (fast?.loggedIn) {
+      const prev = params.hostLogins.get(vendor);
+      const identity = fast.identity ?? prev?.identity;
+      params.hostLogins.set(vendor, identity !== undefined ? { identity } : {});
+      params.persistConfirmed(vendor, identity, fast.plan, fast.fingerprintPaths);
+      params.onVendorSnapshot?.(vendor, {
+        activeAccountId: params.getActiveAccountId(vendor),
+        accounts: [],
+        canSignIn: params.canSignIn(vendor),
+        detected: identity !== undefined ? { identity } : {},
+      });
+    }
+  }
+}
+
+export function deferSlowVendorProbe(params: {
+  readonly vendor: RunnerAccountVendor;
+  readonly known: { identity?: string } | null;
+  readonly activeAccountId: string | null;
+  readonly canSignIn: boolean;
+  readonly detect: () => Promise<{ identity?: string } | null>;
+  readonly persist: (identity: string | undefined) => void;
+  readonly onVendorSnapshot?: (vendor: RunnerAccountVendor, data: MachineVendorAccounts) => void;
+  readonly notifyChange: () => void;
+}): MachineVendorAccounts {
+  void params.detect().then((detectedBg) => {
+    if (detectedBg === null) return;
+    params.persist(detectedBg.identity);
+    params.onVendorSnapshot?.(params.vendor, {
+      activeAccountId: params.activeAccountId,
+      accounts: [],
+      canSignIn: params.canSignIn,
+      detected: detectedBg.identity !== undefined ? { identity: detectedBg.identity } : {},
+    });
+    params.notifyChange();
+  });
+  const vendorData: MachineVendorAccounts = {
+    activeAccountId: params.activeAccountId,
+    accounts: [],
+    canSignIn: params.canSignIn,
+    ...(params.known !== null
+      ? { detected: params.known.identity !== undefined ? { identity: params.known.identity } : {} }
+      : {}),
+  };
+  params.onVendorSnapshot?.(params.vendor, vendorData);
+  return vendorData;
+}

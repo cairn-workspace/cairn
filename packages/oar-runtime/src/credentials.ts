@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -325,4 +325,241 @@ export async function probeAntigravityLocalPlan(
       finish(undefined);
     }
   });
+}
+
+export interface LocalFastAuthResult {
+  readonly loggedIn: boolean;
+  readonly email?: string;
+  readonly displayName?: string;
+  readonly accountId?: string;
+  readonly plan?: string;
+  readonly fingerprintPaths: readonly string[];
+}
+
+function nonEmptyText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+function envHomeDir(env: Readonly<Record<string, string | undefined>>): string {
+  return nonEmptyText(env.HOME) ?? nonEmptyText(env.USERPROFILE) ?? homedir();
+}
+
+function decodeJwtPayloadRecord(token: unknown): Record<string, unknown> | null {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function stripTomlCommentLine(line: string): string {
+  let quote: string | null = null;
+  let escaped = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (escaped) {
+      escaped = false;
+    } else if (quote === '"' && ch === '\\') {
+      escaped = true;
+    } else if (quote === ch) {
+      quote = null;
+    } else if (quote === null && (ch === '"' || ch === "'")) {
+      quote = ch;
+    } else if (quote === null && ch === '#') {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+function codexConfigAllowsFileStore(text: string): boolean {
+  let inTable = false;
+  for (const rawLine of text.split(/\r?\n/u)) {
+    const line = stripTomlCommentLine(rawLine).trim();
+    if (line.startsWith('[')) inTable = true;
+    if (
+      /\bcli_auth_credentials_store\b/u.test(line) &&
+      (inTable || !/^cli_auth_credentials_store\s*=\s*(?:"file"|'file')$/u.test(line))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function codexSystemConfigPaths(
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform,
+): string[] {
+  if (platform === 'win32') {
+    const programData = nonEmptyText(env.ProgramData);
+    return programData
+      ? [
+          win32.join(programData, 'OpenAI', 'Codex', 'config.toml'),
+          win32.join(programData, 'OpenAI', 'Codex', 'managed_config.toml'),
+        ]
+      : [];
+  }
+  return ['/etc/codex/config.toml', '/etc/codex/managed_config.toml'];
+}
+
+export function probeCodexLocalAuth(
+  probeEnv: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform = process.platform,
+): LocalFastAuthResult {
+  const pathJoin = platform === 'win32' ? win32.join : join;
+  const home = envHomeDir(probeEnv);
+  const codexHome = nonEmptyText(probeEnv.CODEX_HOME) ?? pathJoin(home, '.codex');
+  const authPath = pathJoin(codexHome, 'auth.json');
+  const configPath = pathJoin(codexHome, 'config.toml');
+  const configFiles = [configPath, ...codexSystemConfigPaths(probeEnv, platform)];
+  const fingerprintPaths = [authPath, configPath].filter((p) => existsSync(p));
+  for (const cfg of configFiles) {
+    if (!existsSync(cfg)) continue;
+    try {
+      const text = readFileSync(cfg, 'utf8');
+      if (!codexConfigAllowsFileStore(text)) {
+        return { loggedIn: false, fingerprintPaths };
+      }
+    } catch {
+      return { loggedIn: false, fingerprintPaths };
+    }
+  }
+  if (!existsSync(authPath)) return { loggedIn: false, fingerprintPaths };
+  try {
+    const root = JSON.parse(readFileSync(authPath, 'utf8')) as Record<string, unknown>;
+    if (!root || typeof root !== 'object' || Array.isArray(root)) {
+      return { loggedIn: false, fingerprintPaths };
+    }
+    if (root.auth_mode !== undefined && root.auth_mode !== 'chatgpt') {
+      return { loggedIn: false, fingerprintPaths };
+    }
+    const tokens =
+      root.tokens && typeof root.tokens === 'object' && !Array.isArray(root.tokens)
+        ? (root.tokens as Record<string, unknown>)
+        : null;
+    if (tokens === null) return { loggedIn: false, fingerprintPaths };
+    const accountId = nonEmptyText(tokens.account_id);
+    const payload = decodeJwtPayloadRecord(tokens.id_token);
+    const authClaim =
+      payload?.['https://api.openai.com/auth'] &&
+      typeof payload['https://api.openai.com/auth'] === 'object' &&
+      !Array.isArray(payload['https://api.openai.com/auth'])
+        ? (payload['https://api.openai.com/auth'] as Record<string, unknown>)
+        : null;
+    const claimAccountId = nonEmptyText(authClaim?.chatgpt_account_id);
+    if (accountId && claimAccountId && claimAccountId !== accountId) {
+      return { loggedIn: false, fingerprintPaths };
+    }
+    const email = validEmailString(payload?.email);
+    const plan = nonEmptyText(authClaim?.chatgpt_plan_type);
+    const hasAccess = nonEmptyText(tokens.access_token) !== undefined;
+    if (!accountId && !email && !hasAccess) {
+      return { loggedIn: false, fingerprintPaths };
+    }
+    return {
+      loggedIn: true,
+      ...(email !== undefined ? { email } : {}),
+      ...(accountId !== undefined ? { accountId } : {}),
+      ...(plan !== undefined ? { plan } : {}),
+      fingerprintPaths,
+    };
+  } catch {
+    return { loggedIn: false, fingerprintPaths };
+  }
+}
+
+export function probeClaudeLocalAuth(
+  probeEnv: Readonly<Record<string, string | undefined>>,
+): LocalFastAuthResult {
+  const home = envHomeDir(probeEnv);
+  const configDir = nonEmptyText(probeEnv.CLAUDE_CONFIG_DIR) ?? join(home, '.claude');
+  const credentialsPath = join(configDir, '.credentials.json');
+  const statePaths = [join(configDir, '.claude.json'), join(home, '.claude.json')];
+  const fingerprintPaths = [credentialsPath, ...statePaths].filter((p) => existsSync(p));
+  const hasCredentials = existsSync(credentialsPath);
+  let email: string | undefined;
+  let displayName: string | undefined;
+  for (const statePath of statePaths) {
+    if (!existsSync(statePath)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(statePath, 'utf8')) as Record<string, unknown>;
+      const oauth =
+        parsed?.oauthAccount &&
+        typeof parsed.oauthAccount === 'object' &&
+        !Array.isArray(parsed.oauthAccount)
+          ? (parsed.oauthAccount as Record<string, unknown>)
+          : null;
+      email ??= validEmailString(oauth?.emailAddress);
+      displayName ??= nonEmptyText(oauth?.displayName);
+      if (email !== undefined) break;
+    } catch {}
+  }
+  if (!hasCredentials && email === undefined) {
+    return { loggedIn: false, fingerprintPaths };
+  }
+  return {
+    loggedIn: true,
+    ...(email !== undefined ? { email } : {}),
+    ...(displayName !== undefined ? { displayName } : {}),
+    fingerprintPaths,
+  };
+}
+
+export function probeCodebuddyLocalAuth(
+  probeEnv: Readonly<Record<string, string | undefined>>,
+): LocalFastAuthResult {
+  const home = envHomeDir(probeEnv);
+  const storageDir = join(home, '.codebuddy', 'local_storage');
+  if (!existsSync(storageDir)) return { loggedIn: false, fingerprintPaths: [] };
+  const fingerprintPaths: string[] = [];
+  try {
+    const entries = readdirSync(storageDir)
+      .filter((name) => name.startsWith('entry_') && name.endsWith('.info'))
+      .slice(0, 24);
+    for (const name of entries) {
+      const filePath = join(storageDir, name);
+      try {
+        const st = statSync(filePath);
+        if (!st.isFile() || st.size > 512 * 1024) continue;
+        fingerprintPaths.push(filePath);
+        const text = readFileSync(filePath, 'utf8');
+        if (!text.includes('"userId"')) continue;
+        const parsed = JSON.parse(text) as unknown;
+        const rows = Array.isArray(parsed) ? parsed : [parsed];
+        for (const row of rows) {
+          if (!row || typeof row !== 'object') continue;
+          const userId = nonEmptyText((row as Record<string, unknown>).userId);
+          if (userId !== undefined) {
+            return {
+              loggedIn: true,
+              accountId: userId,
+              fingerprintPaths: [filePath],
+            };
+          }
+        }
+      } catch {}
+    }
+  } catch {
+    return { loggedIn: false, fingerprintPaths };
+  }
+  return { loggedIn: false, fingerprintPaths };
+}
+
+export function antigravityLocalCredentialPaths(
+  probeEnv: Readonly<Record<string, string | undefined>>,
+): string[] {
+  const home = envHomeDir(probeEnv);
+  return [
+    join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token-unified'),
+    join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'),
+  ].filter((filePath) => existsSync(filePath));
 }
