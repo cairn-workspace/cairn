@@ -188,6 +188,106 @@ describe('cairn-eval CLI', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test('renderHtmlReport renders Swiss editorial light/dark theme, inline SVG bars, expandable details, and strict XSS escaping without external CDNs', () => {
+    const run: EvalRunReport = {
+      schema: 'cairn-eval-run/1',
+      generatedAt: '2026-12-25T07:21:53.959Z',
+      gitSha: 'abcdef1234567890',
+      suite: 'behavior',
+      mode: 'live',
+      model: 'deepseek/v3.2',
+      counts: { total: 3, pass: 1, fail: 1, infraError: 1, inconclusive: 0, passRate: 0.5 },
+      splits: {
+        dev: { total: 2, pass: 1, fail: 1, infraError: 0, inconclusive: 0, passRate: 0.5 },
+        holdout: { total: 1, pass: 0, fail: 0, infraError: 1, inconclusive: 0, passRate: 0 },
+      },
+      cases: [
+        {
+          id: 'case-pass-1',
+          split: 'dev',
+          category: 'clarify',
+          verdict: 'PASS',
+          reasons: [],
+          tokens: 420,
+          wallMs: 1250,
+        },
+        {
+          id: 'case-xss-<img src=x onerror=alert(1)>',
+          split: 'dev',
+          category: 'reflect',
+          verdict: 'FAIL',
+          reasons: ['missed_tool:<script>alert("xss")</script>', 'bad_reply:"quoted" & <raw>'],
+          tokens: 980,
+          wallMs: 2450,
+          trajectory: {
+            toolCalls: [
+              {
+                name: 'steer_task',
+                arguments: { todoId: 't1' },
+                result: '<svg onload=alert(2)>err',
+                isError: true,
+              },
+            ],
+            createdTodos: [{ id: 'td1', project: 'cairn', title: 'Fix bug', phase: 'queued' }],
+            replyTexts: ['<script>bad()</script>reply'],
+            askQuestions: [],
+            plainQuestions: [],
+            ownerInterruptions: 1,
+          },
+        },
+        {
+          id: 'case-infra-1',
+          split: 'holdout',
+          category: 'self-debug',
+          verdict: 'INFRA_ERROR',
+          reasons: ['upstream_timeout'],
+          wallMs: 30000,
+        },
+      ],
+    };
+
+    const html = renderHtmlReport({
+      title: 'Swiss Baseline <script>evil()</script>',
+      runs: [run],
+    });
+
+    expect(html).toContain('#fafafa');
+    expect(html).toContain('#0c0d10');
+    expect(html).toContain('#1d4ed8');
+    expect(html).toContain('#60a5fa');
+    expect(html).toContain('prefers-color-scheme: dark');
+    expect(html).toContain('id="themeToggle"');
+    expect(html).toContain('tabular-nums');
+
+    expect(html).not.toContain('https://cdn.');
+    expect(html).not.toContain('https://fonts.');
+    expect(html).not.toMatch(/<(?:link|script)[^>]+(?:href|src)\s*=\s*["']https?:\/\//i);
+
+    expect(html).toMatch(/<svg\b[^>]*class="pass-bar"[^>]*>[\s\S]*?<rect\b/);
+
+    expect(html).toContain('data-filter="ALL"');
+    expect(html).toContain('data-filter="FAIL"');
+    expect(html).toContain('data-filter="PASS"');
+    expect(html).toContain('data-filter="INFRA_ERROR"');
+    expect(html).toContain('id="q"');
+
+    expect(html).toContain('<details');
+    expect(html).toContain('<summary');
+    expect(html).toContain('980');
+    expect(html).toContain('2450ms');
+    expect(html).toContain('steer_task');
+    expect(html).toContain('Fix bug');
+
+    expect(html).not.toContain('<script>alert("xss")</script>');
+    expect(html).not.toContain('<img src=x onerror=alert(1)>');
+    expect(html).not.toContain('<svg onload=alert(2)>');
+    expect(html).not.toContain('<script>evil()</script>');
+    expect(html).not.toContain('<script>bad()</script>');
+    expect(html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).toContain('&lt;svg onload=alert(2)&gt;');
+  });
   test('normalizeBehaviorReport aggregates multi-repeat trials (pass^k, flaky) and retains toolCall results & replies', () => {
     const report = normalizeBehaviorReport(
       {
