@@ -98,14 +98,14 @@ export const voiceTtsStreamEventSchema = z.discriminatedUnion('type', [
     sentence: z.string(),
     mimeType: z.string().min(1),
     audioBase64: z.string(),
-    backend: z.enum(['cloud', 'local']),
+    backend: z.enum(['cloud', 'local', 'system']),
     provider: z.string().min(1),
     machineId: z.string().min(1).optional(),
   }),
   z.object({
     type: z.literal('done'),
     totalChunks: z.number().int().nonnegative(),
-    backend: z.enum(['cloud', 'local']),
+    backend: z.enum(['cloud', 'local', 'system']),
     provider: z.string().min(1),
     fallbackUsed: z.boolean(),
     machineId: z.string().min(1).optional(),
@@ -148,5 +148,17 @@ export const voiceStatusResponseSchema = z.object({
       idleUnloadMs: z.number().int().positive(),
     }),
   ),
+  systemTts: z
+    .object({
+      available: z.boolean(),
+      engine: z.string().min(1).nullable(),
+    })
+    .optional(),
+  activeVoice: z
+    .object({
+      backend: z.enum(['cloud', 'local', 'system', 'none']),
+      provider: z.string().min(1).nullable(),
+    })
+    .optional(),
 });
 export type VoiceStatusResponse = z.infer<typeof voiceStatusResponseSchema>;
