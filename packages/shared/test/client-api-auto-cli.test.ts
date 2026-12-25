@@ -72,9 +72,17 @@ describe('single-source client-api and auto-derived CLI', () => {
     expect(helpAction.out.join('')).toContain('--msg <string> (required)');
 
     const missing = makeIo();
+    const fetchShouldNotRun = vi.fn(() => {
+      throw new Error('fetch must not run when required flags are missing');
+    });
     expect(
-      await runTaskCliCommand(['demo', 'echo', '--item', 'abc'], missing.io, { ops: customOps }),
+      await runTaskCliCommand(
+        ['demo', 'echo', '--item', 'abc'],
+        { ...missing.io, fetchImpl: fetchShouldNotRun },
+        { ops: customOps },
+      ),
     ).toBe(2);
+    expect(fetchShouldNotRun).not.toHaveBeenCalled();
     expect(missing.err.join('')).toContain('--msg');
 
     const calls: Array<{ method: string; url: string; body?: unknown }> = [];

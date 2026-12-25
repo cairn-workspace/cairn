@@ -208,6 +208,17 @@ export async function executeAutoOpsSubcommand(
   }
 
   for (const [key, spec] of Object.entries(op.params)) {
+    if (spec.required && !spec.autoTeamId && (input[key] === undefined || input[key] === '')) {
+      const flag = flagNameFor(key, spec);
+      throw new TaskCliError(
+        `Missing required option ${flag} for ${domain} ${action}.\n${formatOpHelp(io.command, op)}`,
+        TASK_CLI_EXIT.usage,
+        'MISSING_REQUIRED_OPTION',
+      );
+    }
+  }
+
+  for (const [key, spec] of Object.entries(op.params)) {
     if (spec.autoTeamId && (input[key] === undefined || input[key] === '')) {
       input[key] = await resolveTeam(client);
     }
