@@ -1,6 +1,11 @@
-import type { MachineCapabilities, RunnerAutoUpdateReport } from '@cairn/shared';
+import type {
+  DesiredHarnessVersions,
+  MachineCapabilities,
+  RunnerAutoUpdateReport,
+} from '@cairn/shared';
 import type { DaemonConfig } from '../config.js';
 import type { DesktopController } from '../desktop/desktop-stream.js';
+import type { LanDirectServer } from '../desktop/lan-direct-server.js';
 import type { DaemonLogger } from '../log.js';
 import type { MachineToolService } from '../machine-tools/service.js';
 import type { StdioMcpChecker } from '../mcp-checks.js';
@@ -120,6 +125,26 @@ export interface SyncHealthSummary {
 export interface PendingSyncHealth extends SyncHealthSummary {
   syncedAt: number;
   brokenSymlinks: string[];
+}
+
+export interface PresenceController {
+  readonly sendPresence: (connectionId: string) => Promise<void>;
+  readonly triggerPresenceIfConnected: () => void;
+  readonly flushPresence: () => Promise<void>;
+  readonly stopPresenceTimer: () => void;
+  readonly abortInFlightPresence: () => void;
+  readonly handleHello: (connectionId: string) => void;
+  readonly handleDisconnected: () => void;
+  readonly handleShutdown: () => void;
+  readonly handleRuntimeReconcile: (desired?: DesiredHarnessVersions) => void;
+  readonly handleCleanBrokenSymlinks: () => Promise<void>;
+  readonly recordRuntimeInstallProgress: (runtime: string, raw: unknown) => void;
+  readonly getActiveConnectionId: () => string | undefined;
+  readonly clearActiveConnectionId: () => string | undefined;
+  readonly isServerShutdown: () => boolean;
+  readonly setDispatcher: (dispatcher: DispatcherRef) => void;
+  readonly getLanDirectServer: () => LanDirectServer | undefined;
+  readonly closeLanDirect: () => Promise<void>;
 }
 
 export function messageOf(error: unknown): string {

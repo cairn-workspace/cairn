@@ -408,11 +408,11 @@ export function createRunnerStreamHandlers(options: {
         ...(event.accountId !== undefined ? { accountId: event.accountId } : {}),
         ...(event.mode !== undefined ? { mode: event.mode } : {}),
         onEvent: async (ev) => {
-          await options.client.reportAccountLoginEvent(ev, options.signal);
           if (ev.state === 'completed') {
             if (event.vendor === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
-            options.presence.triggerPresenceIfConnected();
+            await options.presence.flushPresence();
           }
+          await options.client.reportAccountLoginEvent(ev, options.signal);
         },
       });
     },

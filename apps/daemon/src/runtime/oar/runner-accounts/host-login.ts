@@ -20,6 +20,7 @@ import {
   type CodebuddyAccountProbeResult,
   createHostDiscoveryCacheWriter,
   deferSlowVendorProbe,
+  emitPostImportVendorSnapshot,
   hydrateFastHostLogins,
 } from './local-fast-probe.js';
 import { isAvailableInstallationSnapshot, probeDevinLocalAuth, withTimeout } from './probe.js';
@@ -422,7 +423,9 @@ export async function importVendorHostLogin(
           isHostLogin(vendor, host.identity, meta)),
     );
   if (holder !== undefined) {
+    ctx.hostLogins.delete(vendor);
     if (holder.system !== true) ctx.adoptAccountAsSystemLogin(vendor, holder.id);
+    emitPostImportVendorSnapshot(ctx, vendor, holder.id);
     return holder.id;
   }
   const accountId = `acct_${randomBytes(6).toString('hex')}`;
@@ -437,8 +440,10 @@ export async function importVendorHostLogin(
     order: [...cur.order, accountId],
     accounts: { ...cur.accounts, [accountId]: meta },
   };
+  ctx.hostLogins.delete(vendor);
   ctx.resetAccountProbeCache(vendor, accountId);
   ctx.saveState();
+  emitPostImportVendorSnapshot(ctx, vendor, accountId);
   ctx.notifyChange();
   return accountId;
 }
@@ -557,13 +562,20 @@ export async function buildAccountsSnapshot(
           activeAccountId = healthy.id;
         }
       }
+      const heldNow =
+        ctx.listVendorAccounts(vendor).some((m) => m.system === true) ||
+        (accountVendorSignsInOncePerRunner(vendor) && ctx.vendors[vendor].order.length > 0);
+      const effectiveDetected = heldNow ? null : detected;
       const vendorData: MachineVendorAccounts = {
         activeAccountId,
         accounts: [...entries],
         canSignIn: typeof runtime.login === 'function',
-        ...(detected !== null
+        ...(effectiveDetected !== null
           ? {
-              detected: detected.identity !== undefined ? { identity: detected.identity } : {},
+              detected:
+                effectiveDetected.identity !== undefined
+                  ? { identity: effectiveDetected.identity }
+                  : {},
             }
           : {}),
       };
