@@ -39,6 +39,7 @@ import {
 } from './memory-files.js';
 import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
 import { recallTerms } from './memory-recall.js';
+import { isFullySupersededMemoryDoc } from './memory-stale-rules.js';
 import {
   buildOversizedTopicGuidance,
   MEMORY_TOPIC_MAX_BYTES,
@@ -309,8 +310,8 @@ export function executeMemorySearchTool(
         projectId: hit.projectId,
         scope: hit.scope,
         updatedAt: hit.updatedAt,
-        updatedDate: hit.updatedAt > 0 ? new Date(hit.updatedAt).toISOString().slice(0, 10) : null,
-        superseded: hit.superseded === true,
+        updatedDate: new Date(hit.updatedAt).toISOString().slice(0, 10),
+        superseded: isFullySupersededMemoryDoc(hit.content),
         size: hit.size,
         rank: hit.rank,
         score: hit.score,
@@ -325,15 +326,12 @@ export function executeMemorySearchTool(
       total,
       ...(results.length === 0
         ? {
-            hint: 'No matches found. Retry with shorter keywords, synonyms, or alternate-language terms (English/Chinese), or break multi-hop questions into separate entity queries.',
+            hint: 'No lexical matches found. Retry with 2-4 concise entity/keyword terms (include both English and Chinese keywords if cross-lingual) or call memory_search with action="list" to inspect topic titles.',
           }
-        : {}),
-      ...(results.length > 1 || results.some((r) => r.superseded)
-        ? {
+        : {
             guidance:
-              'Multiple hits returned. Prefer non-superseded entries with the latest updatedDate when facts conflict; if a result references another entity or dependency, run a follow-up search for that entity.',
-          }
-        : {}),
+              'Ordered by relevance and recency. Answer concisely with only the current active value from the newest relevant record (updatedDate); omit superseded older values (or explicitly mark them superseded/retired) and do not include unrelated facts or fields not asked for.',
+          }),
     };
   }
   if (input.action === 'list') {

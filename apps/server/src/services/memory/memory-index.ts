@@ -4,9 +4,11 @@ import {
   buildBigramMatchQuery,
   clearCjkDualFts,
   deleteCjkDualFts,
+  extractQueryEntityTokens,
   extractSearchQueryTokens,
   searchCjkDualFts,
-  tokenizeCjkBigrams,
+  stemEnglishWord,
+  tokenizeSearchIndexTerms,
   upsertCjkDualFts,
 } from './cjk-fts5.js';
 import {
@@ -15,7 +17,53 @@ import {
   type MemoryScope,
   memoryDocKey,
 } from './memory-file-layout.js';
-import { isStaleMemoryLine } from './memory-stale-rules.js';
+import { isFullySupersededMemoryDoc, isNonAuthoritativeMemoryDoc } from './memory-stale-rules.js';
+
+const DIGIT_TOKEN_RE = /\d/;
+const LONG_ASCII_TOKEN_RE = /^[a-z0-9_-]{5,}$/;
+const LEXICAL_SCALE = 1.4;
+const COVERAGE_BOOST_WEIGHT = 1.1;
+const TITLE_COVERAGE_BOOST_WEIGHT = 0.35;
+const SUPERSEDED_DOC_PENALTY = 2.5;
+const NON_AUTHORITATIVE_DOC_PENALTY = 1.4;
+const PROJECT_BOOST_SCORE = 1.25;
+// Keep strictly below PROJECT_BOOST_SCORE (1.25) so scoped project docs always outrank team docs.
+const MAX_RECENCY_BOOST_SCORE = 1.0;
+
+const GENERIC_QUERY_WORDS = new Set([
+  'current',
+  'currently',
+  'latest',
+  'last',
+  'first',
+  'most',
+  'recently',
+  'now',
+  'located',
+  'owner',
+  'city',
+  'event',
+  'happened',
+  'many',
+  'days',
+  'much',
+  'time',
+  'date',
+  'used',
+  'uses',
+  'exact',
+  'only',
+  'must',
+  'run',
+  'runs',
+]);
+
+function queryTokenWeight(token: string, entityTokens: ReadonlySet<string>): number {
+  if (DIGIT_TOKEN_RE.test(token) || entityTokens.has(token)) return 3.0;
+  if (GENERIC_QUERY_WORDS.has(token)) return 0.4;
+  if (LONG_ASCII_TOKEN_RE.test(token)) return 1.5;
+  return 1.0;
+}
 
 export interface MemoryFtsReconcileResult {
   scanned: number;
@@ -89,7 +137,7 @@ function ensureMemoryFts(db: Db): void {
 }
 
 function memoryFtsTerms(text: string): string {
-  return tokenizeCjkBigrams(text).join(' ');
+  return tokenizeSearchIndexTerms(text).join(' ');
 }
 
 export function syncMemoryFile(db: Db, file: MemoryDiskFile): void {
@@ -302,22 +350,6 @@ export function reconcileMemoryFts(
   return { scanned: files.length, synced, removed, rebuilt: false };
 }
 
-function isSupersededMemoryContent(content: string): boolean {
-  const bodyLines = content
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '' && !line.startsWith('#'));
-  if (bodyLines.length === 0) return false;
-  return bodyLines.every((line) => isStaleMemoryLine(line));
-}
-
-function queryTokenWeight(token: string): number {
-  if (/\d/.test(token)) return 2.0;
-  if (/^[a-z0-9_-]{4,}$/.test(token)) return 1.6;
-  if (/^[a-z0-9_-]+$/.test(token)) return 1.2;
-  return 0.5;
-}
-
 export function memoryFtsMatchQuery(query: string): string {
   return buildBigramMatchQuery(query);
 }
@@ -389,37 +421,82 @@ export function searchMemoryFts(
   }
   const candidates = [...byDocKey.values()];
   const queryTokens = extractSearchQueryTokens(input.query);
-  const totalQueryWeight = queryTokens.reduce((sum, token) => sum + queryTokenWeight(token), 0);
+  const entityTokens = extractQueryEntityTokens(input.query);
+  const queryTokenWeights = queryTokens.map((tok) => ({
+    tok,
+    stem: stemEnglishWord(tok),
+    w: queryTokenWeight(tok, entityTokens),
+  }));
+  const totalQueryWeight = queryTokenWeights.reduce((sum, entry) => sum + entry.w, 0);
   const maxUpdatedAt = candidates.reduce((max, row) => Math.max(max, row.updatedAt), 0);
-  const ranked = candidates
+  const maxAbsRank = candidates.reduce((max, row) => Math.max(max, Math.abs(row.rank)), 1);
+  const scored = candidates
     .map((row) => {
-      const docTokens = new Set(tokenizeCjkBigrams(`${row.title}\n${row.content}`));
-      const matchedWeight = queryTokens.reduce(
-        (sum, token) => sum + (docTokens.has(token) ? queryTokenWeight(token) : 0),
-        0,
-      );
-      const coverageRatio = totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
-      const rankScale = Math.max(1, Math.abs(row.rank));
-      const coverageBoost = 1.6 * coverageRatio;
       const projectBoost =
-        typeof input.projectId === 'string' && row.projectId === input.projectId ? 1.25 : 0;
+        typeof input.projectId === 'string' && row.projectId === input.projectId
+          ? PROJECT_BOOST_SCORE
+          : 0;
+      const docTokens = new Set(tokenizeSearchIndexTerms(`${row.title}\n${row.content}`));
+      const titleTokens = new Set(tokenizeSearchIndexTerms(row.title));
+      let matchedWeight = 0;
+      let matchedTitleWeight = 0;
+      for (const { tok, stem, w } of queryTokenWeights) {
+        if (docTokens.has(tok) || docTokens.has(stem)) matchedWeight += w;
+        if (titleTokens.has(tok) || titleTokens.has(stem)) matchedTitleWeight += w;
+      }
+      const coverage = totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
+      const titleCoverage = totalQueryWeight > 0 ? matchedTitleWeight / totalQueryWeight : 0;
+      const normRank = (row.rank / maxAbsRank) * LEXICAL_SCALE;
+      const coverageBoost = coverage * COVERAGE_BOOST_WEIGHT;
+      const titleBoost = titleCoverage * TITLE_COVERAGE_BOOST_WEIGHT;
+      const superseded = isFullySupersededMemoryDoc(row.content);
+      const supersededPenalty = superseded ? SUPERSEDED_DOC_PENALTY : 0;
+      const nonAuth = !superseded && isNonAuthoritativeMemoryDoc(row.content, input.query);
+      const nonAuthPenalty = nonAuth ? NON_AUTHORITATIVE_DOC_PENALTY : 0;
       const ageDays = Math.max(0, (maxUpdatedAt - row.updatedAt) / 86_400_000);
       const recencyBoost =
-        Math.min(1.5, Math.max(0.5, rankScale * 0.35)) *
-        Math.exp(-ageDays / 21) *
-        Math.max(0.25, coverageRatio);
-      const superseded = isSupersededMemoryContent(row.content);
-      const supersededPenalty = superseded ? 3.0 : 0;
+        (coverage > 0 ? MAX_RECENCY_BOOST_SCORE : 0.45) * Math.exp(-ageDays / 30);
       return {
-        ...row,
+        row: {
+          ...row,
+          superseded,
+          score:
+            normRank -
+            projectBoost -
+            coverageBoost -
+            titleBoost -
+            recencyBoost +
+            supersededPenalty +
+            nonAuthPenalty,
+        },
+        coverage,
         superseded,
-        score: row.rank - projectBoost - coverageBoost - recencyBoost + supersededPenalty,
+        nonAuth,
       };
     })
     .sort(
       (a, b) =>
-        a.score - b.score || b.updatedAt - a.updatedAt || a.relPath.localeCompare(b.relPath),
+        a.row.score - b.row.score ||
+        b.row.updatedAt - a.row.updatedAt ||
+        a.row.relPath.localeCompare(b.row.relPath),
     );
+  const first = scored[0];
+  const shouldPruneTail =
+    scored.length > 1 &&
+    queryTokens.length >= 2 &&
+    first !== undefined &&
+    !first.superseded &&
+    !first.nonAuth &&
+    first.coverage >= 0.4;
+  const pruned = shouldPruneTail
+    ? scored.filter(
+        (entry) =>
+          entry.coverage >= first.coverage * 0.5 ||
+          (entry.superseded && entry.coverage >= 0.5) ||
+          entry.row.score <= first.row.score * 0.55,
+      )
+    : scored;
+  const ranked: MemoryFtsHit[] = pruned.map((entry) => entry.row);
   const rawOffset = input.offset ?? 0;
   const rawLimit = input.limit ?? 20;
   const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
