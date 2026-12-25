@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 import { type AutomationActivityResponse, formatTriggerSyncSummary, type TriggerSyncResult } from "../../lib/automation-ledger";
 import { showToast } from "../../lib/toast";
 import { loadSchedules } from "./settings";
-import { hostConfig } from "./state";
+import { errorText, hostConfig } from "./state";
 
 export interface WebhookTestReceipt {
   url: string;
