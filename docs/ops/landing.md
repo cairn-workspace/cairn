@@ -10,6 +10,8 @@ Every change reaches `main` through GitHub's native merge queue. The `green-main
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`) makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
 
+Put the `coordinator-hold` label on a pull request that waits for an answer (owner review, a real-model test) and say in its body what it waits for. The merge queue refuses it while the label is on (`scripts/gates/hold-label-gate.mjs`); only its author takes the label off.
+
 ## Closing issues
 
 - **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body; `land.mjs` copies commit messages into the pull request body so GitHub closes the issue on merge to `main`.
