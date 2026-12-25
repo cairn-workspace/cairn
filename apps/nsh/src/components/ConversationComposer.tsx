@@ -39,7 +39,7 @@ import { type ComposerEditorSession, createComposerEditor } from "../ui/composer
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon, SendArrow } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
-import { ModelPickerControl } from "./ModelPickerControl";
+import { ModelPickerControl, type PickerNotice } from "./ModelPickerControl";
 
 export const modelPickerOpen = signal(false);
 
@@ -125,9 +125,10 @@ export function createManagedComposer(onSubmit: () => void, onQueue?: () => void
   return { composer, draftManager, currentDraftScope, sendAndEmpty };
 }
 
-export function ModelPickerPopover() {
+export function ModelPickerPopover(props: { notice: () => PickerNotice | null }) {
   return (
     <ModelPickerControl
+      notice={props.notice()}
       open={modelPickerOpen()}
       onOpenChange={(open) => modelPickerOpen.set(open)}
       selectedProvider={selectedModelChoice()?.provider}

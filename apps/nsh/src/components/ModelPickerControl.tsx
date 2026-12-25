@@ -151,7 +151,14 @@ export interface PickedModelOption {
   thinkingDefault?: string;
 }
 
+export interface PickerNotice {
+  text: string;
+  label: string;
+  onPress: () => void;
+}
+
 export function ModelPickerControl(props: {
+  notice?: PickerNotice | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   selectedProvider?: string | null;
@@ -269,7 +276,7 @@ export function ModelPickerControl(props: {
     const shown = Math.max(MODEL_PICKER.minRows, Math.min(MODEL_PICKER.maxRows, rows));
     return shown * OPTION_ROW.heightPx + 16;
   };
-  const bannerHeight = () => (unavailableFallback() ? 40 : 0);
+  const bannerHeight = () => (unavailableFallback() ? 40 : 0) + (props.notice ? 40 : 0);
 
   const rightTitle = () => {
     if (query().trim().length > 0) return t("modelPicker.searchResults");
@@ -364,6 +371,23 @@ export function ModelPickerControl(props: {
           )}
         >
           <View class="w-full">
+            <If when={props.notice}>
+              {(notice) => (
+                <View testID="model-picker-notice" class="h-10 border-b-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2">
+                  <Text class="min-w-0 flex-1 text-[12px] text-status-waiting" style={{ numberOfLines: 1 }}>
+                    {notice().text}
+                  </Text>
+                  <MacButton
+                    testID="model-picker-sign-in"
+                    label={notice().label}
+                    onPress={() => {
+                      props.onOpenChange(false);
+                      notice().onPress();
+                    }}
+                  />
+                </View>
+              )}
+            </If>
             <If when={unavailableFallback()}>
               {(fb) => (
                 <View class="h-10 border-b-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2">

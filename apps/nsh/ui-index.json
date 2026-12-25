@@ -334,6 +334,14 @@
       "name": "执行电脑离线"
     },
     {
+      "id": "task-limit-line",
+      "name": "任务等额度恢复"
+    },
+    {
+      "id": "task-limit-models",
+      "name": "任务等额度时换模型"
+    },
+    {
       "id": "task-steps",
       "name": "任务的每一步"
     },
