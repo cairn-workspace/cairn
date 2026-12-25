@@ -6,7 +6,6 @@ import {
 } from "../../api/settings-and-integrations";
 import { t } from "../../i18n";
 import { type AutomationActivityResponse, formatTriggerSyncSummary, type TriggerSyncResult } from "../../lib/automation-ledger";
-import { errorText } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import { loadSchedules } from "./settings";
 import { hostConfig } from "./state";
