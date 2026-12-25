@@ -1,5 +1,7 @@
 import {
   ACTIVE_WORKER_SLOT_STATUSES,
+  MARK_CLOSE,
+  MARK_OPEN,
   type HoldingUpdatesReason,
   type ThreadReportContent,
 } from '@cairn/shared';
@@ -29,17 +31,30 @@ export interface BatchSummaryItem {
   readonly detail?: string;
 }
 
+const GROUP_PRIORITY: Record<BatchSummaryItem['group'], number> = {
+  needs_you: 0,
+  failed: 1,
+  done: 2,
+  still_working: 3,
+};
+
 export function formatHeldUpdatesSummary(input: {
   readonly reason: HoldingUpdatesReason | HoldingFlushReason;
   readonly items: readonly BatchSummaryItem[];
 }): string {
-  const done = input.items.filter((i) => i.group === 'done').length;
-  const failed = input.items.filter((i) => i.group === 'failed').length;
-  const working = input.items.filter((i) => i.group === 'still_working').length;
-  const needsYou = input.items.filter((i) => i.group === 'needs_you').length;
-  const refs = input.items.map((item) => `[${item.title}](todo:${item.todoId})`).join(', ');
+  const ordered = [...input.items].sort((a, b) => GROUP_PRIORITY[a.group] - GROUP_PRIORITY[b.group]);
+  const done = ordered.filter((i) => i.group === 'done').length;
+  const failed = ordered.filter((i) => i.group === 'failed').length;
+  const working = ordered.filter((i) => i.group === 'still_working').length;
+  const needsYou = ordered.filter((i) => i.group === 'needs_you').length;
+  const refs = ordered.map((item) => `[${item.title}](todo:${item.todoId})`).join(', ');
   const refClause = refs ? ` (${refs})` : '';
-  return `[holding_updates:summary reason=${input.reason} total=${input.items.length} done=${done} failed=${failed} still_working=${working} needs_you=${needsYou}] Deliver one concise 1-sentence catch-up update for the reported task cards${refClause} without repeating markdown section headings.`;
+  const markClause =
+    needsYou > 0 ? ` Wrap the sentence needing the owner decision in ${MARK_OPEN}...${MARK_CLOSE}.` : '';
+  if (ordered.length >= 4) {
+    return `[holding_updates:summary reason=${input.reason} total=${ordered.length} done=${done} failed=${failed} still_working=${working} needs_you=${needsYou}] Deliver compact heading-free status lines in priority order (Needs you, Failed, Done, Still working in the owner's language, omitting empty groups), embedding every task via its [title](todo:id) link${refClause} with no markdown ## section headings.${markClause}`;
+  }
+  return `[holding_updates:summary reason=${input.reason} total=${ordered.length} done=${done} failed=${failed} still_working=${working} needs_you=${needsYou}] Deliver 1–2 concise natural sentences embedding every task via its [title](todo:id) link${refClause} with no markdown section headings.${markClause}`;
 }
 
 function reportPhaseOfGroup(group: BatchSummaryItem['group']): ThreadReportContent['phase'] {

@@ -21,7 +21,8 @@ export interface ThreadReportItem {
 }
 
 export interface PlacedReports {
-  before: Map<string, ThreadReportItem[]>;
+  forReply: Map<string, ThreadReportItem[]>;
+  standaloneBefore: Map<string, ThreadReportItem[]>;
   trailing: ThreadReportItem[];
   ids: Set<string>;
 }
@@ -64,8 +65,16 @@ function dedupeReports(items: ThreadReportItem[]): ThreadReportItem[] {
   return order.map((todoId) => byTodo.get(todoId)!);
 }
 
-export function placeReportedTasks(messages: CairnMessage[]): PlacedReports {
-  const before = new Map<string, ThreadReportItem[]>();
+function defaultIsAssistantReply(msg: CairnMessage): boolean {
+  return msg.role === "assistant" && typeof msg.content === "string" && msg.content.trim().length > 0;
+}
+
+export function placeReportedTasks(
+  messages: CairnMessage[],
+  isAssistantReply: (msg: CairnMessage) => boolean = defaultIsAssistantReply,
+): PlacedReports {
+  const forReply = new Map<string, ThreadReportItem[]>();
+  const standaloneBefore = new Map<string, ThreadReportItem[]>();
   const ids = new Set<string>();
   let waiting: ThreadReportItem[] = [];
   for (const msg of messages) {
@@ -76,10 +85,15 @@ export function placeReportedTasks(messages: CairnMessage[]): PlacedReports {
       continue;
     }
     if (waiting.length > 0) {
-      before.set(msg.id, dedupeReports(waiting));
+      const batch = dedupeReports(waiting);
+      if (isAssistantReply(msg)) {
+        forReply.set(msg.id, batch);
+      } else {
+        standaloneBefore.set(msg.id, batch);
+      }
       waiting = [];
     }
   }
-  return { before, trailing: dedupeReports(waiting), ids };
+  return { forReply, standaloneBefore, trailing: dedupeReports(waiting), ids };
 }
 

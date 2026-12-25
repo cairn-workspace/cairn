@@ -1,5 +1,6 @@
 import type { CairnMessage, CairnTodo, OarStreamRecord } from "../api/types";
 import { type I18nKey, t } from "../i18n";
+import { mentionToken } from "./mentions";
 
 export const SCENE_BEATS_MS = {
   ask: 700,
@@ -100,11 +101,18 @@ export function sceneAnswer(): string {
   const data = t("scene.answer.days").split("|").map((day, at) => ({ day, [t("scene.answer.phone")]: PHONE[at], [t("scene.answer.desktop")]: DESKTOP[at] }));
   const stops = t("scene.answer.stops").split("|");
   const stop = (at: number) => `<Stat label=${JSON.stringify(stops[at])} value=${JSON.stringify(stops[at + 1])} detail=${JSON.stringify(stops[at + 2])} />`;
+  const chip = (id: string, title: I18nKey) => mentionToken({ kind: "todo", id, label: t(title) });
   return [
-    t("scene.answer.lead"),
+    t("scene.answer.lead", {
+      signups: chip("signups", "scene.task.signups"),
+      trip: chip("trip", "scene.task.trip"),
+    }),
     `<LineChart title=${words("scene.answer.chart")} x="day" y={[${words("scene.answer.phone")}, ${words("scene.answer.desktop")}]} data={${JSON.stringify(data)}} />`,
     `<Card title=${words("scene.answer.trip")}><Row justify="between">${stop(0)}${stop(3)}${stop(6)}</Row></Card>`,
-    t("scene.answer.rest"),
+    t("scene.answer.rest", {
+      feedback: chip("feedback", "scene.task.feedback"),
+      weekly: chip("weekly", "scene.task.weekly"),
+    }),
   ].join("\n\n");
 }
 

@@ -1,4 +1,6 @@
+import type { CairnTodo } from "../api/types";
 import type { Mention } from "../lib/mentions";
+import type { ThreadReportItem } from "../lib/reported-tasks";
 import { activeProjects, activeTodos, bootstrapData, connectedApps } from "../store/app-store";
 import { AppMark, Icon, type IconSize, MachineMark, ModelMark, ProjectMark } from "./icons";
 import { TaskSign } from "./state-sign";
@@ -14,11 +16,13 @@ function modelOf(id: string) {
 
 export const machineOf = (id: string) => bootstrapData()?.machines.find((machine) => machine.id === id);
 export const todoOf = (id: string) => activeTodos().find((todo) => todo.id === id);
+export const resolveTodo = (id: string, todos?: readonly CairnTodo[]) =>
+  todos?.find((todo) => todo.id === id) ?? todoOf(id) ?? bootstrapData()?.todos.find((todo) => todo.id === id);
 export const skillOf = (id: string) => bootstrapData()?.skills?.find((skill) => skill.id === id);
 export const appOf = (slug: string) => connectedApps().find((app) => app.slug === slug);
 export const projectOf = (id: string) => activeProjects().find((project) => project.id === id);
 
-export function MentionIcon(props: { mention: Mention; size: IconSize }) {
+export function MentionIcon(props: { mention: Mention; size: IconSize; report?: ThreadReportItem; todos?: readonly CairnTodo[] }) {
   const is = (kind: Mention["kind"]) => props.mention.kind === kind;
   return (
     <>
@@ -32,7 +36,7 @@ export function MentionIcon(props: { mention: Mention; size: IconSize }) {
         <ProjectMark project={projectOf(props.mention.id) ?? { name: props.mention.label }} size={props.size} />
       </If>
       <If when={is("todo")}>
-        <TaskSign todo={todoOf(props.mention.id)} />
+        <TaskSign todo={resolveTodo(props.mention.id, props.todos)} phase={props.report?.phase} />
       </If>
       <If when={is("app")}>
         <AppMark slug={props.mention.id} name={props.mention.label} size={props.size} />

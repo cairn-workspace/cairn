@@ -1,7 +1,7 @@
 import { batch, cleanup, computed, createMotion, Easing, effect, type JSX, reduceMotion, signal, View } from "nsh";
 import type { CairnMessage } from "../api/types";
 import { t } from "../i18n";
-import { extractMessageText } from "../lib/format";
+import { extractMessageText, isSubstantiveAssistantReply } from "../lib/format";
 import { placeReportedTasks } from "../lib/reported-tasks";
 import { SCENE_BEATS_MS, SCENE_MOMENTS_MS, sceneAnswer, sceneMessages, sceneRecords, sceneRunning, sceneSteps, sceneTodos } from "../lib/scene-script";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -99,7 +99,9 @@ function SceneTalk(props: { play: ScenePlay; room: number }) {
   });
   const work = computed(() => placeCoordinatorWork(messages(), records(), running()));
   const started = computed(() => placeStartedTasks(messages(), todos(), work().folded));
-  const reports = computed(() => placeReportedTasks(messages()));
+  const reports = computed(() =>
+    placeReportedTasks(messages(), (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content)))),
+  );
   const rows = () => messages().filter((m) => !work().folded.has(m.id) && !started().calls.has(m.id) && !reports().ids.has(m.id));
   const words = (m: CairnMessage) => extractMessageText(visibleReply(m.content));
 
@@ -111,9 +113,17 @@ function SceneTalk(props: { play: ScenePlay; room: number }) {
             <View class="gap-4">
               <If when={work().before.get(m().id)}>{(placed) => <CoordinatorWork work={placed()} />}</If>
               <If when={started().before.get(m().id)}>{(tasks) => <TaskGroup tasks={tasks()} />}</If>
-              <If when={reports().before.get(m().id)}>{(back) => <Arrives><ReportedTaskGroup reports={back()} todos={todos()} /></Arrives>}</If>
+              <If when={reports().standaloneBefore.get(m().id)}>{(back) => <Arrives><ReportedTaskGroup reports={back()} todos={todos()} /></Arrives>}</If>
               <If when={m().role === "user"}><Arrives class="items-end"><UserBubble text={extractMessageText(m().content)} /></Arrives></If>
-              <If when={m().role === "assistant"}><AssistantReply text={words(m())} msgId={m().id} leadsOn /></If>
+              <If when={m().role === "assistant"}>
+                <AssistantReply
+                  text={words(m())}
+                  msgId={m().id}
+                  leadsOn
+                  reports={reports().forReply.get(m().id)}
+                  todos={todos()}
+                />
+              </If>
             </View>
           )}
         </Each>

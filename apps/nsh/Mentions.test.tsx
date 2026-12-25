@@ -228,3 +228,57 @@ for (const [id, section] of [
     await app.waitFor(section);
   });
 }
+
+test("assistant markdown replies render inline mention chips inside mark tags, attach report snapshot hover, fall back for archived tasks, and TaskGroup rows hover", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", color: "rose", githubRepo: "acme/cairn", group: "项目", baseBranch: "main" }],
+          todos: [
+            { id: "t1", title: "修复登录超时", projectId: "p1", seqNum: 1, phase: "done", execution: { runtime: "claude", provider: "gw", modelId: "deep-model", machineId: "m1" } },
+          ],
+          machines: [{ id: "m1", name: "studio-mini", hostname: "studio-mini", online: true, capabilities: { osPlatform: "darwin", arch: "arm64" } }],
+          providers: { providers: [{ id: "gw", providerId: "gw", label: "Gateway", models: [{ id: "deep-model", name: "Deep" }] }] },
+          chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+          coordinatorChief: { threadId: "coord-1", chief: {} },
+        },
+      },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "u1", role: "user", content: "跑两个任务", createdAt: 1000 },
+            { id: "d1", role: "assistant", content: { kind: "toolcall", call: { id: "d1", name: "dispatch_task", arguments: { title: "修复登录超时" }, result: { id: "t1" }, startedAt: 1100, endedAt: 1200 } }, createdAt: 1200 },
+            { id: "rep-1", role: "system", content: { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "修复登录超时", line: "48 项登录测试全绿" }, createdAt: 2000 },
+            { id: "rep-2", role: "system", content: { kind: "thread-report", todoId: "t-old", phase: "needs-you", seqNum: 2, title: "旧归档任务", line: "等你确认归档快照" }, createdAt: 2100 },
+            { id: "sum-1", role: "assistant", content: "[修复登录超时](todo:t1) 已完成，<mark>[旧归档任务](todo:t-old) 需要你确认。</mark>", createdAt: 2200 },
+          ],
+        },
+      },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+  await app.waitFor("open-mention-t1");
+  expect(app.shows("reported-task-group")).toBe(false);
+  expect(app.shows("open-mention-t-old")).toBe(true);
+
+  await app.hover("open-mention-t1");
+  await app.waitFor("hover-todo");
+  await app.waitUntil(() => app.texts().includes("48 项登录测试全绿"));
+
+  await app.hover("open-mention-t-old");
+  await app.waitFor("hover-todo");
+  await app.waitUntil(() => app.texts().includes("等你确认归档快照"));
+  expect(app.texts()).toContain("已归档或删除");
+
+  await app.hover("started-task-t1");
+  await app.waitFor("hover-todo");
+  await app.waitUntil(() => app.texts().includes("studio-mini"));
+});

@@ -25,6 +25,7 @@ import {
   extractQuotaExhaustedNotice,
   extractRunnerOfflineNotice,
   isPureSystemNoise,
+  isSubstantiveAssistantReply,
   phaseTone,
   quotaExhaustedHeadline,
 } from "../lib/format";
@@ -399,7 +400,10 @@ export function ConversationPane() {
     placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
   const reportedTasks = computed(() =>
-    placeReportedTasks(messages().filter((m) => !isPureSystemNoise(m))),
+    placeReportedTasks(
+      messages().filter((m) => !isPureSystemNoise(m)),
+      (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content))),
+    ),
   );
   const leadsOn = (id: string) => {
     const shown = visibleMessages();
@@ -799,7 +803,7 @@ export function ConversationPane() {
                     <If when={startedTasks().before.get(msg().id)}>
                       {(tasks) => <TaskGroup tasks={tasks()} />}
                     </If>
-                    <If when={reportedTasks().before.get(msg().id)}>
+                    <If when={reportedTasks().standaloneBefore.get(msg().id)}>
                       {(reports) => (
                         <View class={startedTasks().before.has(msg().id) ? "pt-4" : ""}>
                           <ReportedTaskGroup reports={reports()} />
@@ -890,7 +894,15 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} awaited={msg().id === awaitedReply()} tokenUsage={msg().tokenUsage ?? undefined} />
+                          <AssistantReply
+                            text={text()}
+                            msgId={msg().id}
+                            at={msg().createdAt}
+                            leadsOn={leadsOn(msg().id)}
+                            awaited={msg().id === awaitedReply()}
+                            tokenUsage={msg().tokenUsage ?? undefined}
+                            reports={reportedTasks().forReply.get(msg().id)}
+                          />
                         </View>
                       </If>
                       </View>

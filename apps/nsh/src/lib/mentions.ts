@@ -1,4 +1,4 @@
-export { type Mention, type MentionKind, mentionPieces, mentionsAsText, mentionToken } from "../../../../packages/shared/src/mentions";
+export { type Mention, type MentionKind, mentionPieces, mentionsAsText, mentionToken, parseMentionLink } from "../../../../packages/shared/src/mentions";
 
 export interface Suggestion {
   id: string;
