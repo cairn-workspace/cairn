@@ -429,9 +429,10 @@ export async function handleDispatchTask(
       deps.convHub?.publishMessage(deps.threadId, storedCall);
     }
   }
-  const resolvedMachineName = sanitizeDisplayMachineName(
-    machineNameOf(dispatched.machineId ?? machineId),
-  );
+  const resolvedMachineName =
+    explicitMachineId === undefined
+      ? null
+      : sanitizeDisplayMachineName(machineNameOf(dispatched.machineId ?? machineId));
   const plain = describeDispatchOutcome({
     status: dispatched.status,
     machineName: resolvedMachineName,

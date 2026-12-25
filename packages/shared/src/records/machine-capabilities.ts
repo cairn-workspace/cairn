@@ -4,6 +4,7 @@ import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { quotaRenewedSinceHold } from '../quota-renewal.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
+import { osDistributionSchema, osVersionSchema, parseReportedOsIdentity } from './machine-os.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
 import { harnessCapabilityMatrixSchema } from './stream.js';
@@ -516,12 +517,8 @@ export type MachineTtsCapability = z.infer<typeof machineTtsCapabilitySchema>;
 
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
-  osDistribution: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(/^[a-z0-9._-]+$/)
-    .optional(),
+  osDistribution: osDistributionSchema.optional(),
+  osVersion: osVersionSchema.optional(),
   arch: machineArchSchema.optional(),
   computerName: z
     .string()
@@ -591,9 +588,6 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     .safeParse({ mcpServers: rec.mcpServers, skills: rec.skills });
   if (!base.success) return undefined;
   const osPlatform = machineOsPlatformSchema.safeParse(rec.osPlatform);
-  const osDistribution = machineCapabilitiesSchema.shape.osDistribution.safeParse(
-    rec.osDistribution,
-  );
   const arch = machineArchSchema.safeParse(rec.arch);
   const hardware = machineHardwareSchema.safeParse(rec.hardware);
   const executor = machineExecutorSchema.safeParse(rec.executor);
@@ -634,9 +628,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
-    ...(osDistribution.success && osDistribution.data !== undefined
-      ? { osDistribution: osDistribution.data }
-      : {}),
+    ...parseReportedOsIdentity(rec),
     ...(arch.success ? { arch: arch.data } : {}),
     ...(computerName.success && computerName.data !== undefined
       ? { computerName: computerName.data }
@@ -828,6 +820,9 @@ export function mergeReportedCapabilities(
   }
   if (next.osDistribution === undefined && previous?.osDistribution !== undefined) {
     next = { ...next, osDistribution: previous.osDistribution };
+  }
+  if (next.osVersion === undefined && previous?.osVersion !== undefined) {
+    next = { ...next, osVersion: previous.osVersion };
   }
   if (next.hardware === undefined && previous?.hardware !== undefined) {
     next = { ...next, hardware: previous.hardware };

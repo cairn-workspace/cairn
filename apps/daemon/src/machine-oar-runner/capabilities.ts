@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { cpus, hostname, loadavg, totalmem } from 'node:os';
+import { cpus, hostname, loadavg, release, totalmem } from 'node:os';
 import {
   archOf,
   type MachineCapabilities,
@@ -137,10 +137,43 @@ export function probeOsDistribution(
   }
 }
 
+const ROLLING_RELEASE_DISTRIBUTIONS: ReadonlySet<string> = new Set([
+  'arch',
+  'archlinux',
+  'manjaro',
+  'gentoo',
+  'opensuse-tumbleweed',
+]);
+const OS_VERSION_ID_PATTERN = /^VERSION_ID=["']?([A-Za-z0-9._-]+)["']?\s*$/m;
+const WINDOWS_11_FIRST_BUILD = 22_000;
+
+export function probeOsVersion(
+  platform: string = process.platform,
+  readRelease: () => string = () => readFileSync('/etc/os-release', 'utf8'),
+  readKernelRelease: () => string = release,
+): string | undefined {
+  try {
+    if (platform === 'win32') {
+      const [major, , build] = readKernelRelease().split('.').map(Number);
+      if (major !== 10 || build === undefined || !Number.isFinite(build)) return undefined;
+      return build >= WINDOWS_11_FIRST_BUILD ? '11' : '10';
+    }
+    if (platform !== 'linux') return undefined;
+    const text = readRelease();
+    if (ROLLING_RELEASE_DISTRIBUTIONS.has(parseOsRelease(text).id)) return undefined;
+    const raw = OS_VERSION_ID_PATTERN.exec(text)?.[1];
+    if (raw === undefined) return undefined;
+    return raw.split('.').slice(0, 2).join('.');
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildOarRunnerPresenceCapabilities(
   input: {
     readonly computerName?: string | undefined;
     readonly osDistribution?: string | undefined;
+    readonly osVersion?: string | undefined;
     readonly disk: MachineWorkspaceDisk;
     readonly cleanup?: MachineCapabilities['cleanup'];
     readonly runtimes: OarPresenceCapabilities;
@@ -167,6 +200,7 @@ export function buildOarRunnerPresenceCapabilities(
     mcpServers: [],
     osPlatform,
     ...(input.osDistribution !== undefined ? { osDistribution: input.osDistribution } : {}),
+    ...(input.osVersion !== undefined ? { osVersion: input.osVersion } : {}),
     arch: archOf(env.arch ?? process.arch),
     hostname: env.host ?? hostname(),
     ...(input.computerName !== undefined ? { computerName: input.computerName } : {}),
