@@ -65,10 +65,9 @@ import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./Conversation
 import { UserBubble } from "./MessageAttachments";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
-import { TaskAccountLimitNotice } from "./TaskAccountControls";
+import { TaskLimitNotice } from "./TaskLimitNotice";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
-  TaskQuotaResumeNotice,
   TaskThreadHandoffBanner,
   TaskThreadHelperTrace,
   ThreadRecapBanner,
@@ -402,8 +401,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 </If>
                 <OutputsSummaryCard items={thread().artifacts} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
-                <TaskQuotaResumeNotice todo={todo} />
-                <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+                <TaskLimitNotice todo={todo} state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
               </If>
 
               <If when={showBeforeLog()}>
