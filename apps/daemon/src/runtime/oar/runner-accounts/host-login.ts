@@ -32,8 +32,6 @@ import {
   type StoredVendorState,
 } from './types.js';
 
-const HOST_LOGIN_DISCOVERY_TIMEOUT_MS = 8_000;
-
 export interface HostLoginContext {
   readonly home: string;
   readonly disableHostProbes: boolean;
@@ -182,7 +180,7 @@ export async function probeVendorHostLogin(
   const authBudgetMs =
     account !== undefined && typeof runtime.accountUsage === 'function'
       ? ctx.usageProbeTimeoutMs
-      : Math.min(ctx.probeTimeoutMs, HOST_LOGIN_DISCOVERY_TIMEOUT_MS);
+      : ctx.probeTimeoutMs;
   const authRaw: unknown =
     availableInst !== null && typeof authStatusFn === 'function'
       ? await withTimeout(
