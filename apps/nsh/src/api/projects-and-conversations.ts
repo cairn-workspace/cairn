@@ -73,6 +73,15 @@ export function postClientPresence(
   return nshApiClient(host).chief.presence<{ ok: boolean; accepted?: boolean }>(teamId, body);
 }
 
+export function reportNotificationDeliveryFailed(
+  host: HostConfig,
+  teamId: string,
+  entityId: string,
+  deliveryId: string,
+): Promise<{ ok: boolean }> {
+  return nshApiClient(host).chief.notificationDeliveryFailed<{ ok: boolean }>(teamId, entityId, deliveryId);
+}
+
 export function retryFailedTurns(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
   return nshApiClient(host).chief.retry(teamId, threadId);
 }

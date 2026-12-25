@@ -9,19 +9,19 @@ import type { QuestionAnswer, SettledQuestion } from "../../lib/pending-question
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
-import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
+import { deliverNativeNotification, extractNotificationDelivery, type NotificationDeliveryLike, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
 import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
 import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
-import { notePresenceActivity, resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
+import { currentPresenceClientId, notePresenceActivity, resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
@@ -391,11 +391,15 @@ export async function handleDeepLink(rawUrl: string, onFocus?: () => void): Prom
   return true;
 }
 
-function showNotification(record: NotificationRecordLike | undefined) {
-  const banner = notificationBanner(record);
-  if (!isAvailable || !banner || !backgroundNotifications()) return;
-  if (isWatching(notificationTarget(banner.id)!)) return;
-  void Notifications.show(banner).catch(() => refreshNotificationPermission());
+function showNotification(record: NotificationRecordLike | undefined, delivery: NotificationDeliveryLike | null = null) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  void deliverNativeNotification({
+    record, delivery, clientId: currentPresenceClientId(), isAvailable, backgroundEnabled: backgroundNotifications(), isWatching,
+    show: (banner) => Notifications.show(banner),
+    onShowError: () => { void refreshNotificationPermission(); },
+    reportDeliveryFailed: host && teamId ? (entityId, deliveryId) => reportNotificationDeliveryFailed(host, teamId, entityId, deliveryId) : undefined,
+  });
 }
 
 function bindNativeNotifications() {
@@ -496,7 +500,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       }
     },
     onNotification: (ev) => {
-      showNotification(ev.notification as NotificationRecordLike | undefined);
+      showNotification(ev.notification as NotificationRecordLike | undefined, extractNotificationDelivery(ev));
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {

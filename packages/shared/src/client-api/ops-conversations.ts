@@ -421,6 +421,35 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
     buildBody: (input) => input.body,
   },
   {
+    id: 'chief.notification-delivery-failed',
+    domain: 'chief',
+    action: 'notification-delivery-failed',
+    method: 'POST',
+    routeTemplate: '/api/teams/:id/notifications/:entityId/delivery-failed',
+    summary:
+      'Report desktop notification delivery failure so the server can fall back to away push.',
+    uiOnly: true,
+    agentPolicy: { group: 'switch-runtime', risk: 'low' },
+    params: {
+      teamId: { in: 'path', type: 'string', required: true, description: 'Team ID' },
+      entityId: {
+        in: 'path',
+        type: 'string',
+        required: true,
+        description: 'Notification entity ID',
+      },
+      deliveryId: {
+        in: 'body',
+        type: 'string',
+        required: true,
+        description: 'Delivery attempt ID',
+      },
+    },
+    buildPath: (input) =>
+      `/api/teams/${enc(input.teamId, 'teamId')}/notifications/${enc(input.entityId, 'entityId')}/delivery-failed`,
+    buildBody: (input) => ({ deliveryId: input.deliveryId }),
+  },
+  {
     id: 'chief.answer-secret',
     domain: 'chief',
     action: 'answer-secret',
