@@ -157,6 +157,11 @@ export async function requestTaskApi<T>(
   throw new TaskCliError(message, TASK_CLI_EXIT.failed, `HTTP_${status}`);
 }
 
+export function taskApiTransport(opts: TaskCliClientOptions) {
+  return <T = unknown>(method: TaskHttpMethod, path: string, body?: unknown): Promise<T> =>
+    requestTaskApi<T>(opts, method, path, body);
+}
+
 export async function streamTaskSse(
   opts: TaskCliClientOptions,
   path: string,
