@@ -155,6 +155,7 @@ function reportStarted(started: RunnerStart): void {
     process.exitCode = 1;
     return;
   }
+  if (started.kind === 'deferred-swap') return void process.stdout.write(`${started.message}\n`);
   if (started.kind === 'detached') {
     process.stdout.write(`Started in background (pid ${started.pid})\n`);
     if (started.serviceFailure !== null) {
@@ -192,19 +193,16 @@ function reportStarted(started: RunnerStart): void {
 }
 
 function reportStopped(result: Awaited<ReturnType<typeof stopRunner>>): void {
+  if (result.deferred && result.message) return void process.stdout.write(`${result.message}\n`);
   const { service, noun } = result;
-  if (service?.kind === 'removed' && !service.own) {
-    process.stdout.write(
+  if (service?.kind === 'removed' && !service.own)
+    return void process.stdout.write(
       `Stopped and disabled your ${noun} ${service.unit}; ${BRAND.runnerCommandName} left its file in place.\n`,
     );
-    return;
-  }
-  if (service?.kind === 'removed') {
-    process.stdout.write(
+  if (service?.kind === 'removed')
+    return void process.stdout.write(
       `Stopped. It stays off, also after a reboot, until you run \`${BRAND.runnerCommandName} start\`.\n`,
     );
-    return;
-  }
   if (service?.kind === 'unavailable') {
     process.stderr.write(
       service.removedFile

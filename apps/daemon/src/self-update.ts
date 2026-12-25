@@ -17,6 +17,7 @@ import {
   readSlotVerifiedMarker,
   smokeTestSlot,
 } from './self-update/archive.js';
+import { clearDeferredSwapRequest, readDeferredSwapRequest } from './self-update/escape-guard.js';
 import {
   classifyRunnerInstall,
   pruneOldVersionSlots,
@@ -52,8 +53,21 @@ export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
 export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
 export {
+  CAIRN_RUNNER_PID_ENV,
+  collectAncestorPids,
+  type DeferredSwapRequest,
+  defaultParentPidLookup,
+  deferredSwapMarkerPath,
+  detectSelfUpgradeEscape,
+  type EscapeCheckOptions,
+  type ProcessParentLookup,
+  type RunnerEscapeCheck,
+  writeDeferredSwapRequest,
+} from './self-update/escape-guard.js';
+export {
   type CreateRunnerSelfUpdaterOptions,
   classifyRunnerInstall,
+  clearDeferredSwapRequest,
   clearHealthyRecord,
   clearSettledFailures,
   idleRunnerAutoUpdateReport,
@@ -62,6 +76,7 @@ export {
   RUNNER_PROBATION_SUSTAINED_MS,
   type RunnerSelfUpdater,
   type RunnerUpdateNotifyOptions,
+  readDeferredSwapRequest,
   readHealthyRecord,
   readRunnerReleaseVersion,
   readSelfUpdateState,
@@ -93,6 +108,7 @@ export function createRunnerSelfUpdater(opts: CreateRunnerSelfUpdaterOptions): R
   let stopped = false;
   let keepTerminals = false;
   let lastReportedActiveTasks: number | null = null;
+  let deferredSwapPausedClaims = false;
   const backoffUntil = new Map<string, number>();
 
   const attemptId = opts.attemptId ?? env.CAIRN_SELF_UPDATE_ATTEMPT ?? null;
@@ -272,7 +288,33 @@ export function createRunnerSelfUpdater(opts: CreateRunnerSelfUpdaterOptions): R
   }
 
   async function tickDrain(): Promise<void> {
-    if (stopped || stagedVersion === null || state !== 'waiting-idle') return;
+    if (stopped) return;
+    if (stagedVersion === null || state !== 'waiting-idle') {
+      const deferred = readDeferredSwapRequest(opts.cairnHome);
+      if (deferred === null) return;
+      if (!opts.isIdle()) {
+        if (!deferredSwapPausedClaims) {
+          deferredSwapPausedClaims = true;
+          opts.pauseClaims();
+          opts.onStateChange?.();
+        }
+        return;
+      }
+      clearDeferredSwapRequest(opts.cairnHome);
+      deferredSwapPausedClaims = false;
+      if (deferred.targetVersion !== null && isValidSemverVersion(deferred.targetVersion)) {
+        updateSelfUpdateState(opts.cairnHome, (current) => ({
+          ...current,
+          pending: deferred.targetVersion,
+        }));
+      }
+      state = 'swapping';
+      opts.log?.(
+        `runner deferred self-update swap executing after idle drain (pid ${deferred.matchedRunnerPid})`,
+      );
+      opts.exitForSwap(SELF_UPDATE_EXIT_CODE);
+      return;
+    }
     const elapsed = drainStartedAt === null ? 0 : now() - drainStartedAt;
     if (!opts.isIdle()) {
       if (elapsed < drainCapMs) {

@@ -19,6 +19,13 @@ import {
   systemdManager,
   writeServiceEnv,
 } from './runner-service.js';
+import {
+  CAIRN_RUNNER_PID_ENV,
+  deferredSwapMarkerPath,
+  detectSelfUpgradeEscape,
+  type EscapeCheckOptions,
+  writeDeferredSwapRequest,
+} from './self-update/escape-guard.js';
 import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
 
 const INITIAL_BACKOFF_MS = 1_000;
@@ -82,7 +89,14 @@ export type RunnerStart =
       user: string;
     }
   | { kind: 'failed'; noun: string; logsHint: string; unit: string; detail: string }
-  | { kind: 'detached'; pid: number; serviceFailure: string | null };
+  | { kind: 'detached'; pid: number; serviceFailure: string | null }
+  | {
+      kind: 'deferred-swap';
+      matchedRunnerPid: number;
+      via: 'env' | 'ancestor';
+      markerPath: string;
+      message: string;
+    };
 
 const ARGV_TOKEN_PATTERN = /^cairn_[A-Za-z0-9_-]{8,}$/;
 
@@ -109,12 +123,14 @@ export function serviceManagerFor(platform: NodeJS.Platform): ServiceManager | n
 }
 
 export async function startRunner(
-  opts: SupervisorOpts & {
-    restart: boolean;
-    rewrite?: boolean;
-    apiKey?: string;
-    host?: ServiceHost;
-  },
+  opts: SupervisorOpts &
+    EscapeCheckOptions & {
+      restart: boolean;
+      rewrite?: boolean;
+      apiKey?: string;
+      host?: ServiceHost;
+      targetVersion?: string | null;
+    },
 ): Promise<RunnerStart> {
   assertNoTokenInArgv(opts.runnerArgv);
   const paths = statePaths(opts.home);
@@ -126,6 +142,34 @@ export async function startRunner(
   const daemon = loadDaemonJson(paths);
   const runningPid = daemon && isAlive(daemon.pid) ? daemon.pid : null;
   const manager = serviceManagerFor(host.platform);
+  if (opts.restart) {
+    const servicePid = manager !== null ? manager.pid(host, opts.home) : null;
+    const escapeCheck = detectSelfUpgradeEscape({
+      targetPids: [runningPid, servicePid, runnerLockHeldByOther(opts.home)],
+      callerPid: opts.callerPid,
+      env: opts.env ?? host.env,
+      readParentPid: opts.readParentPid,
+    });
+    if (escapeCheck.insideRunner) {
+      const markerPath = deferredSwapMarkerPath(opts.home);
+      const message = `Refusing immediate in-place restart from inside managed Runner (pid ${escapeCheck.matchedPid}, detected via ${escapeCheck.via}); swap deferred until active turn drains to idle.`;
+      writeDeferredSwapRequest(opts.home, {
+        requestedAt: Date.now(),
+        reason: message,
+        targetVersion: opts.targetVersion ?? null,
+        callerPid: opts.callerPid ?? process.pid,
+        matchedRunnerPid: escapeCheck.matchedPid,
+        via: escapeCheck.via,
+      });
+      return {
+        kind: 'deferred-swap',
+        matchedRunnerPid: escapeCheck.matchedPid,
+        via: escapeCheck.via,
+        markerPath,
+        message,
+      };
+    }
+  }
   let serviceFailure: string | null = null;
   if (manager !== null) {
     const legacyPid =
@@ -172,8 +216,49 @@ export async function startRunner(
 export async function stopRunner(
   home: string,
   host: ServiceHost = realServiceHost(),
-): Promise<{ stopped: boolean; noun: string; service: ServiceRemoval | null }> {
+  escapeOpts?: EscapeCheckOptions,
+): Promise<{
+  stopped: boolean;
+  noun: string;
+  service: ServiceRemoval | null;
+  deferred?: boolean;
+  matchedRunnerPid?: number;
+  via?: 'env' | 'ancestor';
+  markerPath?: string;
+  message?: string;
+}> {
   const manager = serviceManagerFor(host.platform);
+  const daemon = loadDaemonJson(statePaths(home));
+  const runningPid = daemon && isAlive(daemon.pid) ? daemon.pid : null;
+  const servicePid = manager !== null ? manager.pid(host, home) : null;
+  const escapeCheck = detectSelfUpgradeEscape({
+    targetPids: [runningPid, servicePid, runnerLockHeldByOther(home)],
+    callerPid: escapeOpts?.callerPid,
+    env: escapeOpts?.env ?? host.env,
+    readParentPid: escapeOpts?.readParentPid,
+  });
+  if (escapeCheck.insideRunner) {
+    const markerPath = deferredSwapMarkerPath(home);
+    const message = `Refusing immediate stop from inside managed Runner (pid ${escapeCheck.matchedPid}, detected via ${escapeCheck.via}); swap deferred until active turn drains to idle.`;
+    writeDeferredSwapRequest(home, {
+      requestedAt: Date.now(),
+      reason: message,
+      targetVersion: null,
+      callerPid: escapeOpts?.callerPid ?? process.pid,
+      matchedRunnerPid: escapeCheck.matchedPid,
+      via: escapeCheck.via,
+    });
+    return {
+      stopped: false,
+      deferred: true,
+      matchedRunnerPid: escapeCheck.matchedPid,
+      via: escapeCheck.via,
+      markerPath,
+      message,
+      noun: manager?.noun ?? 'service',
+      service: null,
+    };
+  }
   const service = manager === null ? null : manager.remove(host, home);
   const legacyStopped = await stopSupervisor(home);
   removeServiceEnv(home);
@@ -228,7 +313,7 @@ export async function runSupervisor(opts: SupervisorOpts): Promise<void> {
       const exitCode = await new Promise<number | null>((resolve) => {
         const child = spawn(nodeExecPath(), nodeCliArgv(cliPath, opts.runnerArgv), {
           stdio: 'inherit',
-          env: process.env,
+          env: { ...process.env, [CAIRN_RUNNER_PID_ENV]: String(process.pid) },
         });
         runner = child;
         child.on('exit', (code) => {
