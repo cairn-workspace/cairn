@@ -10,6 +10,7 @@ import {
   RELEASE_CANARY_URL,
   RELEASE_PREVIEW_URL,
   RELEASE_STABLE_URL,
+  RELEASES_API_URL,
   releasePageUrlForChannel,
   resolveReleaseChannelLabel,
   resolveReleasePageUrl,
@@ -333,7 +334,7 @@ test("fetchAllChannelReleases falls back to local updatedMeta or latest.json whe
 
   const manifestFetcher = async (input: string | URL) => {
     const url = String(input);
-    if (url.includes("api.github.com")) return new Response("error", { status: 500 });
+    if (url === RELEASES_API_URL) return new Response("error", { status: 500 });
     return new Response(JSON.stringify({ version: "0.1.9401", notes: "### New\n- manifest fallback" }), { status: 200 });
   };
   const manifestRes = await fetchAllChannelReleases(manifestFetcher as unknown as typeof fetch, {

@@ -254,15 +254,20 @@ export function ChangelogWindow() {
     const open = changelogOpen();
     untracked(() => {
       if (open && !wasOpen) {
-        selectedChannel.set(defaultChannel());
-        void loadReleases(false);
+        queueMicrotask(() => {
+          selectedChannel.set(defaultChannel());
+          void loadReleases(false);
+        });
       }
       wasOpen = open;
     });
   });
 
   const activeEntries = () => releases()[selectedChannel()];
-  const currentVersion = () => getAppVersionInfo().version;
+  const currentVersion = () => {
+    const v = getAppVersionInfo().version;
+    return typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
+  };
 
   return (
     <Window
@@ -294,7 +299,7 @@ export function ChangelogWindow() {
             />
           </View>
 
-          <AppScroll testID="changelog-window-scroll" fadeEdges class="min-h-0 flex-1" contentClass="px-6 py-5 gap-6">
+          <AppScroll testID="changelog-window-scroll" fadeEdges class="min-h-0 flex-1" contentClass="px-6 pt-5 pb-10 gap-6">
             <If when={loading() && activeEntries().length === 0}>
               <View testID="changelog-window-loading" class="items-center justify-center gap-2 py-16">
                 <Spinner size={18} />
@@ -375,7 +380,9 @@ export function ChangelogWindow() {
               <If when={usedFallback()}>
                 <Text class="text-[12px] text-muted-foreground">已回退到本地缓存</Text>
               </If>
-              <Text class="text-[12px] text-muted-foreground">{`当前版本 ${currentVersion()}`}</Text>
+              <If when={currentVersion()}>
+                {(version) => <Text class="text-[12px] text-muted-foreground">{`当前版本 ${version()}`}</Text>}
+              </If>
             </View>
           </View>
         </View>
