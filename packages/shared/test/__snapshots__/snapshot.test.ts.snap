@@ -10191,6 +10191,84 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               },
               "type": "object",
             },
+            "prSubscription": {
+              "additionalProperties": false,
+              "properties": {
+                "allowedAuthors": {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "debounceMs": {
+                  "default": 15000,
+                  "maximum": 300000,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "events": {
+                  "items": {
+                    "enum": [
+                      "merged",
+                      "comment",
+                      "review",
+                      "check_failed",
+                    ],
+                    "type": "string",
+                  },
+                  "maxItems": 4,
+                  "minItems": 1,
+                  "type": "array",
+                },
+                "headSha": {
+                  "maxLength": 64,
+                  "minLength": 7,
+                  "type": "string",
+                },
+                "maxWakes": {
+                  "default": 5,
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer",
+                },
+                "prNumber": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "repo": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "selfAuthors": {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 20,
+                  "type": "array",
+                },
+                "wakeCount": {
+                  "default": 0,
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "prNumber",
+                "events",
+                "maxWakes",
+                "wakeCount",
+                "debounceMs",
+              ],
+              "type": "object",
+            },
             "rules": {
               "additionalProperties": false,
               "properties": {
@@ -10247,7 +10325,10 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               "enum": [
                 "todo.build.completed",
                 "github.issue",
+                "github.issue_comment",
                 "github.pull_request",
+                "github.pull_request_review",
+                "github.pull_request_review_comment",
                 "github.check_run",
                 "github.workflow_run",
                 "slack.mention",
@@ -10426,6 +10507,84 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               },
               "type": "object",
             },
+            "prSubscription": {
+              "additionalProperties": false,
+              "properties": {
+                "allowedAuthors": {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "debounceMs": {
+                  "default": 15000,
+                  "maximum": 300000,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "events": {
+                  "items": {
+                    "enum": [
+                      "merged",
+                      "comment",
+                      "review",
+                      "check_failed",
+                    ],
+                    "type": "string",
+                  },
+                  "maxItems": 4,
+                  "minItems": 1,
+                  "type": "array",
+                },
+                "headSha": {
+                  "maxLength": 64,
+                  "minLength": 7,
+                  "type": "string",
+                },
+                "maxWakes": {
+                  "default": 5,
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer",
+                },
+                "prNumber": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "repo": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "selfAuthors": {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 20,
+                  "type": "array",
+                },
+                "wakeCount": {
+                  "default": 0,
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "prNumber",
+                "events",
+                "maxWakes",
+                "wakeCount",
+                "debounceMs",
+              ],
+              "type": "object",
+            },
             "rules": {
               "additionalProperties": false,
               "properties": {
@@ -10482,7 +10641,10 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               "enum": [
                 "todo.build.completed",
                 "github.issue",
+                "github.issue_comment",
                 "github.pull_request",
+                "github.pull_request_review",
+                "github.pull_request_review_comment",
                 "github.check_run",
                 "github.workflow_run",
                 "slack.mention",
@@ -26765,6 +26927,84 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
               },
               "type": "object",
             },
+            "prSubscription": {
+              "additionalProperties": false,
+              "properties": {
+                "allowedAuthors": {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "debounceMs": {
+                  "default": 15000,
+                  "maximum": 300000,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "events": {
+                  "items": {
+                    "enum": [
+                      "merged",
+                      "comment",
+                      "review",
+                      "check_failed",
+                    ],
+                    "type": "string",
+                  },
+                  "maxItems": 4,
+                  "minItems": 1,
+                  "type": "array",
+                },
+                "headSha": {
+                  "maxLength": 64,
+                  "minLength": 7,
+                  "type": "string",
+                },
+                "maxWakes": {
+                  "default": 5,
+                  "maximum": 50,
+                  "minimum": 1,
+                  "type": "integer",
+                },
+                "prNumber": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer",
+                },
+                "repo": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "selfAuthors": {
+                  "items": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 20,
+                  "type": "array",
+                },
+                "wakeCount": {
+                  "default": 0,
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "prNumber",
+                "events",
+                "maxWakes",
+                "wakeCount",
+                "debounceMs",
+              ],
+              "type": "object",
+            },
             "rules": {
               "additionalProperties": false,
               "properties": {
@@ -26821,7 +27061,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
               "enum": [
                 "todo.build.completed",
                 "github.issue",
+                "github.issue_comment",
                 "github.pull_request",
+                "github.pull_request_review",
+                "github.pull_request_review_comment",
                 "github.check_run",
                 "github.workflow_run",
                 "slack.mention",
