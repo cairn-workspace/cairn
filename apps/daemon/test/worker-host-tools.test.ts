@@ -79,7 +79,7 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, get_secret, send_later, and subscribe_pr', () => {
+  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, get_secret, send_later, subscribe_pr, watch_url, and unwatch_url', () => {
     const { config, paths } = fixture();
     const tools = createOarHostTools(config, paths, workerFor(paths));
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -92,6 +92,8 @@ describe('worker HostTools', () => {
       'get_secret',
       'send_later',
       'subscribe_pr',
+      'watch_url',
+      'unwatch_url',
     ]);
     const askUser = toolOf(tools, 'ask_user');
     expect(askUser.description).toContain('prototype');
@@ -124,6 +126,34 @@ describe('worker HostTools', () => {
       prNumber: 42,
       repo: 'acme/cairn',
       note: 'Resume after merge',
+    });
+  });
+
+  test('watch_url and unwatch_url post to session-bound machine routes', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    const tools = createOarHostTools(config, paths, workerFor(paths));
+
+    await toolOf(tools, 'watch_url').invoke({
+      note: 'Wait for webhook callback',
+      timeoutSeconds: 300,
+      filter: { all: [{ path: 'status', equals: 'ready' }] },
+    });
+    await toolOf(tools, 'unwatch_url').invoke({ watchId: 'sched-123' });
+
+    expect(calls[0]?.path).toBe('/api/machine/oar/watch-url');
+    expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      note: 'Wait for webhook callback',
+      timeoutSeconds: 300,
+      filter: { all: [{ path: 'status', equals: 'ready' }] },
+    });
+    expect(calls[1]?.path).toBe('/api/machine/oar/unwatch-url');
+    expect(calls[1]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      watchId: 'sched-123',
     });
   });
 

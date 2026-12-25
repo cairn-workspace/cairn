@@ -24,6 +24,40 @@ export type ScheduleWebhookResult =
   | { result: 'unknown'; deliveryId: null };
 
 const DELIVERY_HISTORY_LIMIT = 50;
+const MAX_WEBHOOK_PAYLOAD_BYTES = 8_192;
+const WEBHOOK_PAYLOAD_TRUNCATED_SUFFIX = '\n...[truncated]';
+
+function truncateUtf8Bytes(value: string, maxBytes: number): string {
+  const buf = Buffer.from(value, 'utf8');
+  if (buf.byteLength <= maxBytes) return value;
+  const suffixBytes = Buffer.byteLength(WEBHOOK_PAYLOAD_TRUNCATED_SUFFIX, 'utf8');
+  const budget = Math.max(0, maxBytes - suffixBytes);
+  let end = budget;
+  while (end > 0 && end < buf.length && ((buf[end] ?? 0) & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return `${buf.subarray(0, end).toString('utf8')}${WEBHOOK_PAYLOAD_TRUNCATED_SUFFIX}`;
+}
+
+export function formatWebhookPayload(payload: unknown): string | null {
+  if (payload === undefined || payload === null) return null;
+  let serialized: string;
+  if (typeof payload === 'string') {
+    serialized = payload;
+  } else if (typeof payload === 'object') {
+    try {
+      const json = JSON.stringify(payload);
+      if (json === undefined) return null;
+      serialized = json;
+    } catch {
+      serialized = String(payload);
+    }
+  } else {
+    serialized = String(payload);
+  }
+  if (serialized === '') return null;
+  return truncateUtf8Bytes(serialized, MAX_WEBHOOK_PAYLOAD_BYTES);
+}
 
 function objectValue(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -133,6 +167,7 @@ export function fireScheduleWebhook(
         .set({
           webhookDeliveries: [...freshDeliveries, deliveryId].slice(-DELIVERY_HISTORY_LIMIT),
           webhookLastUsedAt: now,
+          lastWebhookPayload: formatWebhookPayload(input.payload),
           nextRunAt: now,
           retryNotBefore: null,
           lastTriggerKey: triggerKey,

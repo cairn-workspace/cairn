@@ -1,12 +1,21 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import { TOOL_NAMES } from '@cairn/shared';
+import { automationFilterSchema, TOOL_NAMES } from '@cairn/shared';
 import {
   COORDINATOR_SEND_LATER_PREFIX,
+  cancelWatchUrl,
+  createWatchUrl,
   scheduleSendLater,
   subscribeToPrMerge,
+  WATCH_URL_MAX_TIMEOUT_SECONDS,
+  WATCH_URL_MIN_TIMEOUT_SECONDS,
 } from '../schedules/wake-tools.js';
 import { TeamStreamHub } from '../system/events.js';
-import { type CoordinatorMcpDeps, num, str } from './oar-coordinator-mcp-validation.js';
+import {
+  type CoordinatorMcpDeps,
+  num,
+  resolveCoordinatorUser,
+  str,
+} from './oar-coordinator-mcp-validation.js';
 
 export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToolDefinition[] {
   const scheduleDeps = () => ({ db: deps.db, hub: deps.hub ?? new TeamStreamHub() });
@@ -95,6 +104,86 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
           ...(note !== undefined ? { note } : {}),
           ...targetFor(args),
         });
+      },
+    },
+    {
+      name: TOOL_NAMES.watchUrl,
+      alwaysLoad: false,
+      description:
+        'Create a one-shot webhook inbox URL backed by Cairn webhook schedules. Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this Coordinator thread (or targetThreadId/todoId) wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          note: {
+            type: 'string',
+            description: 'Optional follow-up note delivered when the webhook fires or times out.',
+          },
+          timeoutSeconds: {
+            type: 'number',
+            minimum: WATCH_URL_MIN_TIMEOUT_SECONDS,
+            maximum: WATCH_URL_MAX_TIMEOUT_SECONDS,
+            description:
+              'Optional timeout in seconds (60..604800). If no callback arrives, wakes with a timeout notice.',
+          },
+          filter: {
+            type: 'object',
+            description: 'Optional Cairn automation filter ({ all?: [...], any?: [...] }).',
+          },
+          targetThreadId: { type: 'string' },
+          todoId: { type: 'string' },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const note = str(args, 'note');
+        const timeoutSeconds = num(args, 'timeoutSeconds');
+        const filter =
+          args.filter !== undefined ? automationFilterSchema.parse(args.filter) : undefined;
+        return createWatchUrl(scheduleDeps(), {
+          teamId: deps.teamId,
+          createdBy: `coordinator:${deps.threadId ?? deps.sessionId}`,
+          ...(note !== undefined ? { note } : {}),
+          ...(timeoutSeconds !== undefined ? { timeoutSeconds } : {}),
+          ...(filter !== undefined ? { filter } : {}),
+          ...targetFor(args),
+        });
+      },
+    },
+    {
+      name: TOOL_NAMES.unwatchUrl,
+      alwaysLoad: false,
+      description:
+        'Cancel an active watch_url webhook inbox by watchId so future POSTs are rejected with 401 and never wake.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          watchId: {
+            type: 'string',
+            minLength: 1,
+            description: 'The id returned by watch_url.',
+          },
+          targetThreadId: { type: 'string' },
+          todoId: { type: 'string' },
+        },
+        required: ['watchId'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const watchId = str(args, 'watchId') ?? '';
+        const todoId = str(args, 'todoId');
+        const targetThreadId = str(args, 'targetThreadId');
+        return cancelWatchUrl(
+          { ...scheduleDeps(), user: resolveCoordinatorUser(deps) },
+          {
+            teamId: deps.teamId,
+            watchId,
+            ...(todoId !== undefined ? { todoId } : {}),
+            ...(todoId === undefined && targetThreadId !== undefined
+              ? { chiefThreadId: targetThreadId }
+              : {}),
+          },
+        );
       },
     },
   ];
