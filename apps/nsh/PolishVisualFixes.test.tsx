@@ -40,8 +40,8 @@ test("renders dark-mode web artifact on white ground and trimmed CLI version in 
         osPlatform: "darwin",
         arch: "arm64",
         runtimes: [
-          { runtime: "claude", available: true, version: "claude 2.1.48 (Claude Code)", authState: "logged_in" },
-          { runtime: "codex", available: true, version: "codex-cli 0.44.0", authState: "logged_in" },
+          { runtime: "claude", installState: "available", version: "claude 2.1.48 (Claude Code)", authState: "logged_in" },
+          { runtime: "codex", installState: "available", version: "codex-cli 0.44.0", authState: "logged_in" },
         ],
         accounts: {},
       },
@@ -99,6 +99,8 @@ test("renders dark-mode web artifact on white ground and trimmed CLI version in 
   await app.waitFor("inspect-m-mac");
   await app.press("inspect-m-mac");
   await app.waitFor("machine-detail-m-mac");
+  expect(app.texts().join(" ")).toContain("2.1.48");
+  expect(app.texts().join(" ")).not.toContain("(Claude Code)");
   await new Promise((r) => setTimeout(r, 400));
   await maybeShoot(app, "pr1-devices-version");
 });
