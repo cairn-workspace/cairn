@@ -10,6 +10,7 @@ import {
 } from '../harness/cli-model.js';
 import { loadWorkerToolSuite } from './cases.js';
 import { gradeWorkerToolCase, summarizeWorkerToolSuite } from './grader.js';
+import { createRealCliDriverSession, DEFAULT_REAL_CLI_MODEL } from './real-cli-driver.js';
 import {
   cleanupTempSandbox,
   createSandboxExecutor,
@@ -18,9 +19,11 @@ import {
   snapshotWorkspace,
 } from './sandbox.js';
 import {
+  WORKER_TOOL_MODES,
   WORKER_TOOL_NAMES,
   type WorkerToolCallRecord,
   type WorkerToolCase,
+  type WorkerToolMode,
   type WorkerToolName,
   type WorkerToolSplit,
   type WorkerToolSuiteSummary,
@@ -44,19 +47,30 @@ export interface WorkerToolDriverResult {
   finalResponse: string;
   toolCalls: WorkerToolCallRecord[];
   actualModel?: string;
+  cairnTaskId?: string;
+  infraError?: string;
+  durationMs?: number;
 }
 
 export type WorkerToolDriver = (ctx: WorkerToolDriverContext) => Promise<WorkerToolDriverResult>;
 
 export function selectWorkerToolCases(
   cases: readonly WorkerToolCase[],
-  opts: { dimension?: string | null; split?: SplitFilter },
+  opts: { dimension?: string | null; split?: SplitFilter; ids?: readonly string[] | null },
 ): WorkerToolCase[] {
+  const idSet = opts.ids && opts.ids.length > 0 ? new Set(opts.ids) : null;
   return cases.filter((c) => {
     if (opts.dimension && c.dimension !== opts.dimension) return false;
     if (opts.split && opts.split !== 'all' && c.split !== opts.split) return false;
+    if (idSet && !idSet.has(c.id)) return false;
     return true;
   });
+}
+
+export function parseWorkerToolMode(raw: string | undefined): WorkerToolMode {
+  if (raw === undefined || raw === 'real-cli') return 'real-cli';
+  if (raw === 'synthetic') return 'synthetic';
+  throw new Error(`Invalid --mode value: ${String(raw)} (expected ${WORKER_TOOL_MODES.join('|')})`);
 }
 
 export async function runWithModelFallback(
@@ -205,6 +219,9 @@ export async function runWorkerToolTrial(
         toolCalls,
         repeatIndex,
         ...(result.actualModel !== undefined ? { actualModel: result.actualModel } : {}),
+        ...(result.cairnTaskId !== undefined ? { cairnTaskId: result.cairnTaskId } : {}),
+        ...(result.infraError !== undefined ? { infraError: result.infraError } : {}),
+        ...(result.durationMs !== undefined ? { durationMs: result.durationMs } : {}),
       },
       initialSnapshot,
       finalSnapshot,
@@ -240,35 +257,74 @@ function parseSplitArg(raw: string | undefined): SplitFilter {
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  let model = process.env.CAIRN_EVAL_MODEL ?? DEFAULT_PRIMARY_MODEL;
+  let mode: WorkerToolMode = 'real-cli';
+  let model = process.env.CAIRN_EVAL_MODEL ?? DEFAULT_REAL_CLI_MODEL;
   let fallbackModel: string | null =
     process.env.CAIRN_EVAL_FALLBACK_MODEL ?? DEFAULT_FALLBACK_MODEL;
   let dimension: string | null = null;
   let split: SplitFilter = 'all';
+  let ids: string[] | null = null;
   let repeats = 1;
   let k: number | undefined;
+  let timeoutMs: number | undefined;
   let outPath: string | null = null;
 
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === '--model' && args[i + 1]) model = args[++i] ?? model;
+    if (args[i] === '--mode' && args[i + 1]) mode = parseWorkerToolMode(args[++i]);
+    else if (args[i] === '--model' && args[i + 1]) model = args[++i] ?? model;
     else if (args[i] === '--fallback-model' && args[i + 1]) {
       const next = args[++i];
       fallbackModel = next === 'none' ? null : (next ?? fallbackModel);
     } else if (args[i] === '--dimension' && args[i + 1]) dimension = args[++i] ?? null;
     else if (args[i] === '--split' && args[i + 1]) split = parseSplitArg(args[++i]);
-    else if (args[i] === '--repeats' && args[i + 1]) repeats = Math.max(1, Number(args[++i]));
+    else if (args[i] === '--ids' && args[i + 1]) {
+      ids = (args[++i] ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    } else if (args[i] === '--repeats' && args[i + 1]) repeats = Math.max(1, Number(args[++i]));
     else if (args[i] === '--k' && args[i + 1]) k = Math.max(1, Number(args[++i]));
+    else if (args[i] === '--timeout-ms' && args[i + 1]) timeoutMs = Number(args[++i]);
     else if (args[i] === '--out' && args[i + 1]) outPath = args[++i] ?? null;
   }
 
   const suite = loadWorkerToolSuite();
-  const selected = selectWorkerToolCases(suite.cases, { dimension, split });
-  const driver = createModelDriver(model, fallbackModel);
+  const selected = selectWorkerToolCases(suite.cases, { dimension, split, ids });
+
+  let suiteSummary: WorkerToolSuiteSummary;
+  if (mode === 'real-cli') {
+    const session = await createRealCliDriverSession({
+      model,
+      ...(timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? { timeoutMs }
+        : {}),
+    });
+    try {
+      suiteSummary = await runWorkerToolSuite({
+        cases: selected,
+        driver: session.runTrial,
+        repeats,
+        k: k ?? repeats,
+      });
+    } finally {
+      await session.close();
+    }
+  } else {
+    const driver = createModelDriver(model, fallbackModel);
+    suiteSummary = await runWorkerToolSuite({
+      cases: selected,
+      driver,
+      repeats,
+      k: k ?? repeats,
+    });
+  }
+
   const summary = {
+    mode,
     model,
-    fallbackModel,
+    fallbackModel: mode === 'synthetic' ? fallbackModel : null,
     split,
-    ...(await runWorkerToolSuite({ cases: selected, driver, repeats, k: k ?? repeats })),
+    ...suiteSummary,
   };
   if (outPath !== null) {
     writeFileSync(outPath, `${JSON.stringify(summary, null, 2)}\n`);
