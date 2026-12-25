@@ -25,8 +25,6 @@ function shotPath(name: string): string | null {
 test("iOS phone shell mounts drawer, single-row composer, and settings stack without desktop chrome", async () => {
   const app = await open("./App.tsx", {
     platform: "ios",
-    width: 390,
-    height: 844,
     storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1" },
     network: {
       "GET *api/bootstrap": { status: 200, body: PHONE_BOOTSTRAP },
