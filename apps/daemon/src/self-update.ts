@@ -53,7 +53,7 @@ export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
 export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
 export {
-  type CAIRN_RUNNER_PID_ENV,
+  CAIRN_RUNNER_PID_ENV,
   type CreateRunnerSelfUpdaterOptions,
   classifyRunnerInstall,
   clearDeferredSwapRequest,
