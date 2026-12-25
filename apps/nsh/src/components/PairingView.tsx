@@ -1,5 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button, TitleBar } from "nsh/base";
+import { t } from "../i18n";
 import {
   connectAndBootstrap,
   connectionError,
@@ -30,9 +31,9 @@ function Welcome(props: { onServer: () => void }) {
   return (
     <View testID="welcome" class="w-full max-w-[480px] items-center">
       <CairnMark size={84} tone="fg" />
-      <Text class="pt-7 text-[42px] font-medium tracking-tight leading-[50px] text-foreground">欢迎使用 Cairn</Text>
+      <Text class="pt-7 text-[42px] font-medium tracking-tight leading-[50px] text-foreground">{t("pairing.welcome")}</Text>
       <Text class="pt-3 text-center text-[17px] leading-[26px] text-muted-foreground">
-        {"对话、任务和文件保存在本机，\n之后可随时迁移到服务器。"}
+        {t("pairing.subtitle")}
       </Text>
       <View class="w-[280px] gap-3 pt-10">
         <MacButton
@@ -40,12 +41,12 @@ function Welcome(props: { onServer: () => void }) {
           variant="primary"
           class={START_BUTTON}
           labelClass="text-[16px] font-medium"
-          label="开始使用"
-          accessibilityLabel="在本机开始使用"
+          label={t("pairing.startLocal")}
+          accessibilityLabel={t("pairing.startLocalLabel")}
           busy={pairingBusy()}
           onPress={() => void useThisComputer()}
         />
-        <TextButton testID="pairing-use-server-btn" label="连接到已有的服务器" onPress={props.onServer} />
+        <TextButton testID="pairing-use-server-btn" label={t("pairing.useServer")} onPress={props.onServer} />
       </View>
       <View class="min-h-[40px] pt-2">
         <If when={Boolean(connectionError())}>
@@ -77,20 +78,20 @@ export function PairingView() {
           <View class="w-full max-w-[340px]" style={{ height: FORM_HEIGHT }}>
             <View class="items-center gap-3 pb-3">
               <CairnMark size={36} tone="fg" />
-              <Text class="text-[28px] font-medium tracking-tight leading-[35px] text-foreground">连接服务器</Text>
+              <Text class="text-[28px] font-medium tracking-tight leading-[35px] text-foreground">{t("pairing.connectServer")}</Text>
             </View>
-            <SignInForm url={lastServer} label="连接" buttonClass={BIG_BUTTON} onSubmit={signInTo} />
+            <SignInForm url={lastServer} label={t("pairing.connect")} buttonClass={BIG_BUTTON} onSubmit={signInTo} />
             <View class="gap-2 pt-2">
               <If when={savedLogin()}>
                 <MacButton
                   testID="pairing-saved-btn"
                   class={BIG_BUTTON}
-                  label="使用本机已保存的登录"
+                  label={t("pairing.useSavedLogin")}
                   onPress={() => void connectAndBootstrap()}
                 />
               </If>
               <If when={canUseThisComputer()}>
-                <TextButton testID="pairing-back-btn" label="返回" onPress={() => show(false)} />
+                <TextButton testID="pairing-back-btn" label={t("pairing.back")} onPress={() => show(false)} />
               </If>
             </View>
           </View>

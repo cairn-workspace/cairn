@@ -1,6 +1,7 @@
 import { createMotion, Easing, effect, platform, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Window } from "nsh/desktop";
+import { t } from "../i18n";
 import {
   type ChannelReleasesMap,
   fetchAllChannelReleases,
@@ -85,7 +86,7 @@ export function ReleaseNotesBody(props: {
         else={
           <View class="py-4">
             <Text class="text-[13px] leading-[20px] text-muted-foreground">
-              {props.emptyText ?? "本次更新未附带详细说明，点击左下角 GitHub 图标查看完整提交记录。"}
+              {props.emptyText ?? t("updatedNotice.emptyText")}
             </Text>
           </View>
         }
@@ -138,12 +139,12 @@ function UpdatedNoticePill(props: { version: string; onOpen: () => void; onClose
       <FloatingSurface preset="pill" testID="updated-notice" class="h-7 flex-row items-center gap-1 pl-1.5 pr-1">
         <CheckSeal size={14} color={token("update-seal")} />
         <Text class="min-w-0 flex-1 pl-0.5 text-[12px] font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
-          {`已更新到 ${props.version}`}
+          {t("updatedNotice.updatedTo", { version: props.version })}
         </Text>
-        <MacButton testID="updated-notice-open" label="更新内容" class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={props.onOpen} />
+        <MacButton testID="updated-notice-open" label={t("updatedNotice.whatsNew")} class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={props.onOpen} />
         <Button
           testID="updated-notice-close"
-          accessibilityLabel="关闭"
+          accessibilityLabel={t("updatedNotice.close")}
           onPress={props.onClose}
           class="h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-foreground/[0.055] hover:opacity-70"
         >
@@ -182,14 +183,14 @@ export function UpdatedNotice() {
           <AppSheet
             testID="changelog-sheet"
             open={sheetOpen()}
-            label={meta().headline ?? `已更新到 ${version()}`}
+            label={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
             width={540}
             onClose={dismissAll}
           >
             <View class="gap-4">
               <AppScroll testID="changelog-scroll" style={{ maxHeight: 420 }} class="pr-1">
                 <ReleaseNotesBody
-                  title={meta().headline ?? `已更新到 ${version()}`}
+                  title={meta().headline ?? t("updatedNotice.updatedTo", { version: version() })}
                   version={version()}
                   channel={channel()}
                   date={meta().date}
@@ -201,14 +202,14 @@ export function UpdatedNotice() {
               <View class="border-t-[0.5px] border-hairline">
                 <SheetFooter
                   testID="changelog-sheet"
-                  confirm="知道了"
+                  confirm={t("updatedNotice.gotIt")}
                   onConfirm={dismissAll}
                   leading={
                     <GithubLinkButton
                       testID="changelog-open-github"
                       tooltipTestID="tooltip-changelog-github"
                       url={releaseUrl()}
-                      label="在 GitHub 查看完整发布记录"
+                      label={t("updatedNotice.viewGithub")}
                     />
                   }
                 />
@@ -277,7 +278,7 @@ export function ChangelogWindow() {
         if (!e.open) closeChangelogWindow();
       }}
       onClosePress={closeChangelogWindow}
-      title="更新日志"
+      title={t("updatedNotice.changelogTitle")}
       defaultSize={{ width: 620, height: 680 }}
       minSize={{ width: 460, height: 400 }}
       backdrop={platform.os === "macos" ? "sidebar" : "none"}
@@ -286,7 +287,7 @@ export function ChangelogWindow() {
       <TooltipZoom.Provider value={() => 1}>
         <View testID="changelog-window" class="flex-1 bg-background">
           <TopBar class="flex-row items-center justify-center px-20">
-            <Text class="text-[13px] font-semibold text-foreground">更新日志</Text>
+            <Text class="text-[13px] font-semibold text-foreground">{t("updatedNotice.changelogTitle")}</Text>
           </TopBar>
 
           <View class="border-b-[0.5px] border-hairline px-5 pb-3 pt-1">
@@ -303,7 +304,7 @@ export function ChangelogWindow() {
             <If when={loading() && activeEntries().length === 0}>
               <View testID="changelog-window-loading" class="items-center justify-center gap-2 py-16">
                 <Spinner size={18} />
-                <Text class="text-[13px] text-muted-foreground">正在加载更新日志…</Text>
+                <Text class="text-[13px] text-muted-foreground">{t("updatedNotice.loading")}</Text>
               </View>
             </If>
 
@@ -336,11 +337,11 @@ export function ChangelogWindow() {
                 when={selectedChannel() === "stable"}
                 else={
                   <View testID="changelog-window-empty" class="items-center justify-center gap-3 py-16">
-                    <Text class="text-[14px] font-medium text-foreground">暂无可显示的更新记录</Text>
+                    <Text class="text-[14px] font-medium text-foreground">{t("updatedNotice.emptyTitle")}</Text>
                     <Text class="text-center text-[13px] leading-[20px] text-muted-foreground">
-                      无法获取该渠道的发布说明，请检查网络或点击下方按钮在 GitHub 查看。
+                      {t("updatedNotice.emptyDetail")}
                     </Text>
-                    <MacButton testID="changelog-window-retry" label="重新加载" onPress={() => void loadReleases(true)} />
+                    <MacButton testID="changelog-window-retry" label={t("updatedNotice.reload")} onPress={() => void loadReleases(true)} />
                   </View>
                 }
               >
@@ -348,19 +349,19 @@ export function ChangelogWindow() {
                   <View class="h-10 w-10 items-center justify-center rounded-full bg-foreground/[0.06]">
                     <Icon name="layers" size={18} tone="muted" />
                   </View>
-                  <Text class="text-[15px] font-semibold text-foreground">正式版尚未发布</Text>
+                  <Text class="text-[15px] font-semibold text-foreground">{t("updatedNotice.stableEmptyTitle")}</Text>
                   <Text class="max-w-[340px] text-center text-[13px] leading-[20px] text-muted-foreground">
-                    正式版尚未发布，当前更新请查看预览版或金丝雀版。
+                    {t("updatedNotice.stableEmptyDetail")}
                   </Text>
                   <View class="flex-row items-center gap-2 pt-1">
                     <MacButton
                       testID="changelog-goto-preview"
-                      label="查看预览版"
+                      label={t("updatedNotice.viewPreview")}
                       onPress={() => selectedChannel.set("preview")}
                     />
                     <MacButton
                       testID="changelog-goto-canary"
-                      label="查看金丝雀版"
+                      label={t("updatedNotice.viewCanary")}
                       onPress={() => selectedChannel.set("canary")}
                     />
                   </View>
@@ -374,14 +375,14 @@ export function ChangelogWindow() {
               testID="changelog-window-github"
               tooltipTestID="tooltip-changelog-window-github"
               url={releasePageUrlForChannel(selectedChannel())}
-              label="在 GitHub 查看完整发布记录"
+              label={t("updatedNotice.viewGithub")}
             />
             <View class="flex-row items-center gap-3">
               <If when={usedFallback()}>
-                <Text class="text-[12px] text-muted-foreground">已回退到本地缓存</Text>
+                <Text class="text-[12px] text-muted-foreground">{t("updatedNotice.fallbackCache")}</Text>
               </If>
               <If when={currentVersion()}>
-                {(version) => <Text class="text-[12px] text-muted-foreground">{`当前版本 ${version()}`}</Text>}
+                {(version) => <Text class="text-[12px] text-muted-foreground">{t("updatedNotice.currentVersion", { version: version() })}</Text>}
               </If>
             </View>
           </View>

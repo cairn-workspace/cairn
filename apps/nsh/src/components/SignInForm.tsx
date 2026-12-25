@@ -1,5 +1,6 @@
 import { type InputRef, type JSX, platform, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t, type I18nKey } from "../i18n";
 import { connectionError, pairingBusy, type SignIn } from "../store/app-store";
 import type { SignInWay } from "../lib/sign-in";
 import { SHEET_INPUT } from "../ui/fields";
@@ -11,17 +12,25 @@ const DEFAULT_DEVICE_NAME = platform.os === "macos" ? "Cairn macOS" : platform.o
 
 interface WayCopy {
   id: SignInWay;
-  label: string;
-  lead: string;
-  secret: string;
-  placeholder: string;
+  labelKey: I18nKey;
+  leadKey: I18nKey;
+  secretKey: I18nKey;
+  placeholderKey: I18nKey;
 }
 
-const WAYS: readonly WayCopy[] = [
-  { id: "password", label: "密码", lead: "用服务器的登录密码连接。", secret: "密码", placeholder: "服务器的登录密码" },
-  { id: "code", label: "配对码", lead: "在服务器上运行 cairn pair，会得到一次性的配对码。", secret: "配对码", placeholder: "一次性配对码" },
-  { id: "token", label: "设备令牌", lead: "用已经配对过的设备令牌连接。", secret: "设备令牌", placeholder: "粘贴设备令牌" },
+const WAY_DEFS: readonly WayCopy[] = [
+  { id: "password", labelKey: "signIn.password.label", leadKey: "signIn.password.lead", secretKey: "signIn.password.label", placeholderKey: "signIn.password.placeholder" },
+  { id: "code", labelKey: "signIn.code.label", leadKey: "signIn.code.lead", secretKey: "signIn.code.label", placeholderKey: "signIn.code.placeholder" },
+  { id: "token", labelKey: "signIn.token.label", leadKey: "signIn.token.lead", secretKey: "signIn.token.label", placeholderKey: "signIn.token.placeholder" },
 ];
+
+const signInWays = () => WAY_DEFS.map((w) => ({
+  id: w.id,
+  label: t(w.labelKey),
+  lead: t(w.leadKey),
+  secret: t(w.secretKey),
+  placeholder: t(w.placeholderKey),
+}));
 
 function Field(props: { label: string; children?: JSX.Element }) {
   return (
@@ -40,7 +49,7 @@ export function SignInForm(props: {
   onCancel?: () => void;
 }) {
   const wayId = signal<SignInWay>("password");
-  const way = () => WAYS.find((w) => w.id === wayId())!;
+  const way = () => signInWays().find((w) => w.id === wayId())!;
   const server = signal(props.url ?? "");
   const returning = server().length > 0;
   const secrets = signal<Record<SignInWay, string>>({ password: "", code: "", token: "" });
@@ -66,7 +75,7 @@ export function SignInForm(props: {
     <SegmentedControl
       testIDPrefix="pairing-mode"
       value={wayId()}
-      options={WAYS}
+      options={signInWays()}
       onChange={(id) => {
         connectionError.set(null);
         wayId.set(id as SignInWay);
@@ -129,11 +138,11 @@ export function SignInForm(props: {
     <View>
       <If when={props.onCancel}>
         <SheetCard>
-          <SheetRow label="服务器地址">{serverInput()}</SheetRow>
-          <SheetRow label="登录方式" hint={way().lead}>{ways()}</SheetRow>
+          <SheetRow label={t("signIn.serverUrl")}>{serverInput()}</SheetRow>
+          <SheetRow label={t("signIn.method")} hint={way().lead}>{ways()}</SheetRow>
           <SheetRow label={way().secret}>{secretInput()}</SheetRow>
           <If when={wayId() !== "token"}>
-            <SheetRow label="这台设备的名称">{deviceInput()}</SheetRow>
+            <SheetRow label={t("signIn.deviceName")}>{deviceInput()}</SheetRow>
           </If>
         </SheetCard>
         <SheetFooter
@@ -152,9 +161,9 @@ export function SignInForm(props: {
           <Text class="text-center text-[13px] text-muted-foreground">{way().lead}</Text>
         </View>
         <View class="gap-3 pt-5">
-          <Field label="服务器地址">{serverInput()}</Field>
+          <Field label={t("signIn.serverUrl")}>{serverInput()}</Field>
           <If when={wayId() !== "token"}>
-            <Field label="这台设备的名称">{deviceInput()}</Field>
+            <Field label={t("signIn.deviceName")}>{deviceInput()}</Field>
           </If>
           <Field label={way().secret}>{secretInput()}</Field>
         </View>

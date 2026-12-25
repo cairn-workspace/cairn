@@ -1,6 +1,7 @@
 import { computed, type JSX, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { displays } from "nsh/desktop";
+import { t } from "../i18n";
 import { keepAwakeEnabled, toggleKeepAwake } from "../lib/keep-awake";
 import { buildTrayStatus, type TrayStatusTone } from "../lib/tray-status";
 import {
@@ -141,9 +142,9 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
   const runnerAccepting = () => Boolean(self()?.online && self()?.acceptsAutoDispatch !== false);
   const runnerSubtitle = () => {
     const m = self();
-    if (!m) return "未连接";
-    if (!m.online) return m.starting ? "启动中" : "离线";
-    return m.acceptsAutoDispatch === false ? "已暂停" : "接单中";
+    if (!m) return t("tray.disconnected");
+    if (!m.online) return m.starting ? t("tray.starting") : t("tray.offline");
+    return m.acceptsAutoDispatch === false ? t("tray.paused") : t("tray.accepting");
   };
 
   const localRunnerTone = (): TrayStatusTone => {
@@ -159,12 +160,12 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
   const machinesMeta = () => {
     const total = status().machines.length;
     const online = status().onlineMachineCount;
-    if (total > 0) return online === total ? `${online} 台在线` : `${online}/${total} 在线`;
+    if (total > 0) return online === total ? t("tray.onlineCount", { online }) : t("tray.onlineRatio", { online, total });
     if (localRunnerManaged()) {
       const r = hostTrayState()?.runner;
-      return r === "on" || r === "served" ? "1 台在线" : "0 台在线";
+      return r === "on" || r === "served" ? t("tray.oneOnline") : t("tray.zeroOnline");
     }
-    return "0 台";
+    return t("tray.zeroCount");
   };
 
   return (
@@ -195,16 +196,16 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
           <AppScroll fadeEdges style={{ maxHeight: 520 }}>
             <TraySection
               testID="tray-section-machines"
-              label="执行机"
+              label={t("tray.runners")}
               meta={machinesMeta()}
-              empty={status().machines.length === 0 && !localRunnerManaged() ? "还没有连接执行机" : undefined}
+              empty={status().machines.length === 0 && !localRunnerManaged() ? t("tray.noRunners") : undefined}
             >
               <If when={localRunnerManaged() && !hasSelfMachine()}>
                 <TrayRow
                   testID="tray-local-runner-row"
                   mark={<SfSymbol name="desktopcomputer" size={14} fallback="monitor" />}
-                  title="本机执行机"
-                  detail={togglingLocalRunner() ? "正在切换…" : "点击开启或关闭"}
+                  title={t("tray.localRunner")}
+                  detail={togglingLocalRunner() ? t("tray.toggling") : t("tray.toggleHint")}
                   own
                   tone={localRunnerTone()}
                   status={runnerStateLabel(hostTrayState()?.runner)}
@@ -217,7 +218,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                     testID={m().isSelf && localRunnerManaged() ? "tray-local-runner-row" : `tray-machine-${m().id}`}
                     mark={<MachineMark machine={m().machine} size={16} />}
                     title={m().name}
-                    detail={m().isSelf && localRunnerManaged() ? (togglingLocalRunner() ? "正在切换…" : "点击开启或关闭") : undefined}
+                    detail={m().isSelf && localRunnerManaged() ? (togglingLocalRunner() ? t("tray.toggling") : t("tray.toggleHint")) : undefined}
                     own={m().isSelf}
                     tone={m().isSelf && localRunnerManaged() ? localRunnerTone() : m().tone}
                     status={m().isSelf && localRunnerManaged() ? runnerStateLabel(hostTrayState()?.runner) : m().statusText}
@@ -228,8 +229,8 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
             </TraySection>
             <TraySection
               testID="tray-section-accounts"
-              label="订阅账号"
-              meta={status().accounts.length === 0 ? "还没有登录账号" : `${status().accounts.length}`}
+              label={t("tray.accounts")}
+              meta={status().accounts.length === 0 ? t("tray.noAccounts") : `${status().accounts.length}`}
               last={status().providers.length === 0}
               empty={undefined}
             >
@@ -248,7 +249,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               </Each>
             </TraySection>
             <If when={status().providers.length > 0}>
-              <TraySection testID="tray-section-providers" label="API 服务商" meta={`${status().providers.length}`} last>
+              <TraySection testID="tray-section-providers" label={t("tray.providers")} meta={`${status().providers.length}`} last>
                 <Each of={status().providers} key={(p) => p.key}>
                   {(p) => (
                     <TrayRow
@@ -271,7 +272,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
         <View testID="tray-bottom-bar" class="h-[54px] flex-row items-center gap-2.5">
           <Button
             testID="tray-runner-btn"
-            accessibilityLabel="切换本机接单状态"
+            accessibilityLabel={t("tray.toggleDispatch")}
             disabled={!self() || !runnerOnline() || togglingMachineDispatch()}
             onPress={() => {
               const target = self();
@@ -310,7 +311,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
 
           <Button
             testID="tray-awake-btn"
-            accessibilityLabel={keepAwakeEnabled() ? "关闭防休眠" : "开启防休眠"}
+            accessibilityLabel={keepAwakeEnabled() ? t("tray.disableAwake") : t("tray.enableAwake")}
             onPress={toggleKeepAwake}
             class="h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[0.5px] border-foreground/[0.09] bg-foreground/[0.045] hover:bg-foreground/[0.085]"
           >
@@ -331,7 +332,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
 
           <Button
             testID="tray-settings-btn"
-            accessibilityLabel="打开设置"
+            accessibilityLabel={t("tray.openSettings")}
             onPress={() => {
               closeTrayPopover();
               openSettings();

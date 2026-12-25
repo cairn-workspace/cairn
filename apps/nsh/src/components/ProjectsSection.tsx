@@ -1,5 +1,6 @@
 import { colorScheme, effect, Text, untracked, View } from "nsh";
 import type { CairnProject } from "../api/types";
+import { t } from "../i18n";
 import { isBootstrapPending } from "../lib/async-list-state";
 import { formatBaseBranchTriggerLabel } from "../lib/project-branches";
 import { projectColorValue } from "../lib/project-colors";
@@ -25,8 +26,8 @@ const hasRepo = (p: CairnProject) => Boolean(p.githubRepo || p.localPath || p.re
 function projectSubtitle(project: CairnProject): string | undefined {
   if (project.githubRepo) return project.githubRepo;
   if (project.localPath) return project.localPath;
-  if (project.repoKind === "github") return "GitHub 仓库";
-  if (project.repoKind === "local") return "本地文件夹";
+  if (project.repoKind === "github") return t("projectsSection.kindGithub");
+  if (project.repoKind === "local") return t("projectsSection.kindLocal");
   return undefined;
 }
 
@@ -70,15 +71,15 @@ export function ProjectsSection() {
         <If when={filtered().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
           <SettingsGroup>
             <View testID="projects-loading" class="px-3 py-2">
-              <SkeletonRows count={3} label="正在加载项目…" inGroup />
+              <SkeletonRows count={3} label={t("projectsSection.loading")} inGroup />
             </View>
           </SettingsGroup>
         </If>
         <If when={filtered().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
           <SettingsGroup>
             <EmptyState
-              title={projects().length === 0 ? "暂无项目" : "没有匹配的项目"}
-              detail={projects().length === 0 ? "点右上角 + 新建项目" : "试试其他关键词"}
+              title={projects().length === 0 ? t("projectsSection.emptyTitle") : t("projectsSection.emptyMatchTitle")}
+              detail={projects().length === 0 ? t("projectsSection.emptyDetail") : t("projectsSection.emptyMatchDetail")}
             />
           </SettingsGroup>
         </If>
@@ -121,11 +122,11 @@ export function ProjectsSection() {
         </If>
 
         <If when={archived().length > 0}>
-          <SettingsGroup title="已归档">
+          <SettingsGroup title={t("projectsSection.archivedGroup")}>
             <Each of={archived()} key={(p) => p.id}>
               {(p) => (
                 <SettingsRow iconBadge={<ProjectTile project={p()} />} label={p().name} description={projectSubtitle(p())}>
-                  <MacButton testID={`project-restore-${p().id}`} label="恢复" onPress={() => void restoreProject(p())} />
+                  <MacButton testID={`project-restore-${p().id}`} label={t("projectsSection.restore")} onPress={() => void restoreProject(p())} />
                 </SettingsRow>
               )}
             </Each>
@@ -137,7 +138,7 @@ export function ProjectsSection() {
         {(project) => (
           <View testID={`project-settings-detail-${project().id}`} class="gap-4">
             <View class="flex-row items-center gap-2.5">
-              <BackButton testID="project-settings-back" label="项目" onPress={() => settingsProjectId.set("")} />
+              <BackButton testID="project-settings-back" label={t("projectsSection.backLabel")} onPress={() => settingsProjectId.set("")} />
               <View class="flex-1 min-w-0 flex-row items-center gap-2">
                 <Icon
                   name={projectIconName(project().icon, project().name)}

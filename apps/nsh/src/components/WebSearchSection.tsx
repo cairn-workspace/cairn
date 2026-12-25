@@ -2,6 +2,7 @@ import { cleanup, colorScheme, openUrl, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { WEB_SEARCH_PROVIDER_META } from "../../../../packages/shared/src/web-search";
 import type { WebProvider, WebSearchProviderStatus } from "../api/web-search";
+import { t, type I18nKey } from "../i18n";
 import { showToast } from "../lib/toast";
 import { chosenRoute, routeChoices, routeLine, searchOrder } from "../lib/web-search";
 import { checkSearchEngine, loadWebSearch, saveWebSearch, webSearch, webSearchError } from "../store/web-search";
@@ -14,16 +15,16 @@ import { CONTROL_FILL, MacButton, PopUpButton, SettingsGroup, SettingsRow, Statu
 import { SEARCH_ENGINE_MARKS } from "../ui/search-engine-marks";
 import { FormSheet, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 
-const DETAILS: Record<WebProvider, string> = {
-  tavily: "给 Agent 用的搜索，返回摘要和正文",
-  brave: "独立索引，网页和新闻",
-  exa: "按意思找，适合查技术资料",
-  perplexity: "实时网页结果",
-  serper: "Google 的搜索结果",
-  firecrawl: "搜索并带回网页正文",
-  bocha: "中文网页",
-  jina: "搜索并带回网页正文",
-  searxng: "自己部署的搜索服务，不需要密钥",
+const DETAIL_KEYS: Record<WebProvider, I18nKey> = {
+  tavily: "webSearch.desc.tavily",
+  brave: "webSearch.desc.brave",
+  exa: "webSearch.desc.exa",
+  perplexity: "webSearch.desc.perplexity",
+  serper: "webSearch.desc.serper",
+  firecrawl: "webSearch.desc.firecrawl",
+  bocha: "webSearch.desc.bocha",
+  jina: "webSearch.desc.jina",
+  searxng: "webSearch.desc.searxng",
 };
 
 const editing = signal<WebSearchProviderStatus | null>(null);
@@ -54,7 +55,7 @@ export function KeyPageButton(props: { engine: WebProvider }) {
           onPress={() => void openUrl(page())}
           class={`h-[30px] shrink-0 flex-row items-center gap-1.5 rounded-full pl-3.5 pr-3 ${CONTROL_FILL}`}
         >
-          <Text class="text-[13px] text-foreground">{`去 ${label} 复制`}</Text>
+          <Text class="text-[13px] text-foreground">{t("webSearch.copyAt", { label })}</Text>
           <Icon name="external-link" size={12} tone="muted" />
         </Button>
       )}
@@ -63,8 +64,8 @@ export function KeyPageButton(props: { engine: WebProvider }) {
 }
 
 function engineStanding(engine: WebSearchProviderStatus): { label: string; on: boolean } {
-  if (!engine.configured) return { label: "未配置", on: false };
-  return engine.enabled ? { label: "已配置", on: true } : { label: "已停用", on: false };
+  if (!engine.configured) return { label: t("webSearch.status.unconfigured"), on: false };
+  return engine.enabled ? { label: t("webSearch.status.configured"), on: true } : { label: t("webSearch.status.disabled"), on: false };
 }
 
 function EngineSheet(props: { engine: WebSearchProviderStatus }) {
@@ -96,14 +97,14 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
     close();
     showToast(done, { tone: "ok" });
   };
-  const save = () => store({ engines: { [engine.provider]: { enabled: engine.configured ? enabled() : true, ...typed() } } }, `已保存 ${engine.label}`);
+  const save = () => store({ engines: { [engine.provider]: { enabled: engine.configured ? enabled() : true, ...typed() } } }, t("webSearch.saved", { label: engine.label }));
   const remove = async () => {
     const answer = await AlertDialog.show({
-      title: `移除 ${engine.label}？`,
-      description: engine.hasApiKey ? "保存的密钥会从服务器删除，要再用时需要重新填写。" : "保存的地址会从服务器删除，要再用时需要重新填写。",
+      title: t("webSearch.removeTitle", { label: engine.label }),
+      description: engine.hasApiKey ? t("webSearch.removeKeyDesc") : t("webSearch.removeUrlDesc"),
       actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "remove", label: "移除", role: "destructive" },
+        { id: "cancel", label: t("webSearch.cancel"), role: "cancel" },
+        { id: "remove", label: t("webSearch.remove"), role: "destructive" },
       ],
     });
     if (answer.action !== "remove") return;
@@ -112,7 +113,7 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
         ...(webSearch()?.primaryProvider === engine.provider ? { primaryProvider: null } : {}),
         engines: { [engine.provider]: { clearApiKey: true, ...(engine.requiresBaseUrl ? { baseUrl: null } : {}) } },
       },
-      `已移除 ${engine.label}`,
+      t("webSearch.removed", { label: engine.label }),
     );
   };
   return (
@@ -123,20 +124,20 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
       closeOnBackdropPress
       icon={<EngineIconBadge id={engine.provider} />}
       title={engine.label}
-      confirm="保存"
+      confirm={t("webSearch.save")}
       busy={busy()}
       disabled={!complete() || !changed()}
       onConfirm={() => void save()}
       onClose={close}
-      footer={engine.configured || engine.hasApiKey ? <SheetButton testID="web-search-remove" label="移除…" disabled={busy()} onPress={() => void remove()} /> : <KeyPageButton engine={engine.provider} />}
+      footer={engine.configured || engine.hasApiKey ? <SheetButton testID="web-search-remove" label={t("webSearch.removeEllipsis")} disabled={busy()} onPress={() => void remove()} /> : <KeyPageButton engine={engine.provider} />}
     >
       <View class="gap-3">
         <SheetCard>
           <If when={engine.requiresBaseUrl}>
-            <SheetRow label="服务地址">
+            <SheetRow label={t("webSearch.serverUrl")}>
               <Input
                 testID="web-search-endpoint-input"
-                accessibilityLabel="服务地址"
+                accessibilityLabel={t("webSearch.serverUrl")}
                 autoFocus
                 value={address()}
                 onChange={(e) => address.set(e.value)}
@@ -147,32 +148,32 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
             </SheetRow>
           </If>
           <SheetRow
-            label={engine.requiresApiKey ? "密钥" : "访问令牌"}
-            hint={engine.hasApiKey ? (engine.requiresApiKey ? "密钥已保存" : "访问令牌已保存") : engine.requiresApiKey ? "加密保存在服务器上" : "可以不填"}
+            label={engine.requiresApiKey ? t("webSearch.apiKey") : t("webSearch.token")}
+            hint={engine.hasApiKey ? (engine.requiresApiKey ? t("webSearch.apiKeySaved") : t("webSearch.tokenSaved")) : engine.requiresApiKey ? t("webSearch.encryptedHint") : t("webSearch.optionalHint")}
           >
             <Input
               testID="web-search-key-input"
-              accessibilityLabel={engine.requiresApiKey ? "密钥" : "访问令牌"}
+              accessibilityLabel={engine.requiresApiKey ? t("webSearch.apiKey") : t("webSearch.token")}
               autoFocus={!engine.requiresBaseUrl}
               masked
               value={key()}
               onChange={(e) => key.set(e.value)}
-              placeholder={engine.hasApiKey ? "填入新的即可替换" : ""}
+              placeholder={engine.hasApiKey ? t("webSearch.replacePlaceholder") : ""}
               class={SHEET_INPUT}
               style={{ width: 260 }}
             />
           </SheetRow>
           <If when={engine.configured}>
-            <SheetRow label="参与搜索" hint="关掉后保留设置，搜索时跳过它">
-              <ToggleSwitch testID="web-search-enabled" accessibilityLabel="参与搜索" checked={enabled()} onChange={(next) => enabled.set(next)} />
+            <SheetRow label={t("webSearch.enabledLabel")} hint={t("webSearch.enabledHint")}>
+              <ToggleSwitch testID="web-search-enabled" accessibilityLabel={t("webSearch.enabledLabel")} checked={enabled()} onChange={(next) => enabled.set(next)} />
             </SheetRow>
           </If>
-          <SheetRow label="连接" hint="用现在填的内容搜一次">
+          <SheetRow label={t("webSearch.connectionLabel")} hint={t("webSearch.connectionHint")}>
             <ConnectionTest testID="web-search-test" subject={`${typedKey()} ${typedAddress()}`} disabled={!complete()} run={() => checkSearchEngine(engine, typed())} />
           </SheetRow>
         </SheetCard>
         <If when={failure().length > 0}>
-          <InlineError testID="web-search-save-error" message="没有保存" detail={failure()} />
+          <InlineError testID="web-search-save-error" message={t("webSearch.saveError")} detail={failure()} />
         </If>
       </View>
     </FormSheet>
@@ -183,27 +184,27 @@ export function WebSearchSection() {
   cleanup(() => editing.set(null));
   const choose = async (provider: WebProvider | null) => {
     const problem = await saveWebSearch({ primaryProvider: provider });
-    if (problem) showToast(`搜索顺序没有保存：${problem}`, { tone: "error" });
+    if (problem) showToast(t("webSearch.orderError", { error: problem }), { tone: "error" });
   };
   return (
     <View testID="web-search-section" class="gap-4">
       <If when={!webSearch() && webSearchError().length > 0}>
-        <InlineError testID="web-search-load-error" message="没有读到联网搜索的设置" detail={webSearchError()} onRetry={() => void loadWebSearch()} />
+        <InlineError testID="web-search-load-error" message={t("webSearch.loadError")} detail={webSearchError()} onRetry={() => void loadWebSearch()} />
       </If>
       <If when={!webSearch() && webSearchError().length === 0}>
-        <SettingsGroup title="搜索引擎">
-          <SkeletonRows inGroup count={6} label="正在读取联网搜索的设置" />
+        <SettingsGroup title={t("webSearch.enginesGroup")}>
+          <SkeletonRows inGroup count={6} label={t("webSearch.loading")} />
         </SettingsGroup>
       </If>
       <If when={webSearch()}>
         {(config) => (
           <>
-            <SettingsGroup title="默认搜索">
-              <SettingsRow label="首选引擎" description={routeLine(config())}>
+            <SettingsGroup title={t("webSearch.defaultGroup")}>
+              <SettingsRow label={t("webSearch.preferredLabel")} description={routeLine(config())}>
                 <PopUpButton
                   testID="web-search-routing"
-                  accessibilityLabel="首选引擎"
-                  value={searchOrder(config()).length > 0 ? chosenRoute(config()).label : "未配置"}
+                  accessibilityLabel={t("webSearch.preferredLabel")}
+                  value={searchOrder(config()).length > 0 ? chosenRoute(config()).label : t("webSearch.status.unconfigured")}
                   disabled={searchOrder(config()).length === 0}
                   items={() =>
                     routeChoices(config()).map((choice) => ({
@@ -215,10 +216,10 @@ export function WebSearchSection() {
                 />
               </SettingsRow>
             </SettingsGroup>
-            <SettingsGroup title="搜索引擎">
+            <SettingsGroup title={t("webSearch.enginesGroup")}>
               <Each of={config().providers} key={(engine) => engine.provider}>
                 {(engine) => (
-                  <SettingsRow label={engine().label} description={DETAILS[engine().provider]} iconBadge={<EngineIconBadge id={engine().provider} />}>
+                  <SettingsRow label={engine().label} description={t(DETAIL_KEYS[engine().provider])} iconBadge={<EngineIconBadge id={engine().provider} />}>
                     <View class="flex-row items-center gap-2.5">
                       <View class="flex-row items-center gap-1.5">
                         <StatusDot tone={engineStanding(engine()).on ? "running" : "neutral"} size={6} />
@@ -226,8 +227,8 @@ export function WebSearchSection() {
                       </View>
                       <MacButton
                         testID={`web-search-config-${engine().provider}`}
-                        label={engine().configured ? "管理…" : "配置…"}
-                        accessibilityLabel={`${engine().configured ? "管理" : "配置"} ${engine().label}`}
+                        label={engine().configured ? t("webSearch.manage") : t("webSearch.configure")}
+                        accessibilityLabel={`${engine().configured ? t("webSearch.manageAction") : t("webSearch.configureAction")} ${engine().label}`}
                         onPress={() => editing.set(engine())}
                       />
                     </View>

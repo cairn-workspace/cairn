@@ -1,6 +1,7 @@
 import { Clipboard, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import type { GitSettings, MachineWorktree } from "../api/types";
+import { t } from "../i18n";
 import { deviceName, formatBytes, formatRelativeAge } from "../lib/format";
 import { matchesGitQuery } from "../lib/git-settings";
 import { branchPrefixProblem, finishedWorktrees, splitBranch, whyKept, worktreeKey } from "../lib/worktrees";
@@ -33,11 +34,11 @@ function BranchPrefixRow(props: { settings: GitSettings }) {
     if (!saved) draft.set(initial());
   };
   return (
-    <SettingsRow label="分支前缀" problem={problem()} description={`新任务的分支叫 ${draft().trim() || "cairn"}/task-…，已有的分支不变。`}>
+    <SettingsRow label={t("worktrees.prefixLabel")} problem={problem()} description={t("worktrees.prefixDesc", { prefix: draft().trim() || "cairn" })}>
       <FieldFrame width={200} class="pr-3">
         <Input
           testID="git-branch-prefix"
-          accessibilityLabel="分支前缀"
+          accessibilityLabel={t("worktrees.prefixLabel")}
           placeholder="cairn"
           value={draft()}
           onChange={(e) => draft.set(e.value)}
@@ -55,20 +56,20 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
     if (props.settings) untracked(() => void loadWorktrees());
   });
   return (
-    <SettingsGroup title="工作树">
+    <SettingsGroup title={t("worktrees.groupTitle")}>
       <BranchPrefixRow settings={props.settings} />
       <If when={props.settings.autoArchiveMerged !== undefined}>
-        <SettingsRow label="合并后自动归档" description="PR 合并后，归档没有未提交改动的工作树。">
+        <SettingsRow label={t("worktrees.autoArchiveLabel")} description={t("worktrees.autoArchiveDesc")}>
           <ToggleSwitch
             testID="git-auto-archive"
-            accessibilityLabel="合并后自动归档"
+            accessibilityLabel={t("worktrees.autoArchiveLabel")}
             checked={Boolean(props.settings.autoArchiveMerged)}
             onChange={(autoArchiveMerged) => void saveGitSettings({ autoArchiveMerged })}
           />
         </SettingsRow>
       </If>
       <SettingsPressRow testID="git-worktrees-open" last onPress={() => worktreesOpen.set(true)}>
-        <Text class="flex-1 text-[13px] text-foreground">全部工作树</Text>
+        <Text class="flex-1 text-[13px] text-foreground">{t("worktrees.allTitle")}</Text>
         <Text class="text-[13px] text-muted-foreground">{worktrees() ? String(worktrees()!.length) : ""}</Text>
         <Icon name="chevron-right" size={16} tone="muted" />
       </SettingsPressRow>
@@ -79,13 +80,13 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
 async function confirmRemove(trees: readonly MachineWorktree[]) {
   const one = trees.length === 1 ? trees[0]! : null;
   const answer = await AlertDialog.show({
-    title: one ? `移除工作树「${splitBranch(one.branch).name}」？` : `移除 ${trees.length} 个用完的工作树？`,
+    title: one ? t("worktrees.removeOneTitle", { name: splitBranch(one.branch).name }) : t("worktrees.removeManyTitle", { count: trees.length }),
     description: one?.onlyHere
-      ? "有未推送的改动，移除后无法恢复。"
-      : `从电脑上删掉${one ? "这份" : "这些"}代码，腾出磁盘空间。改动已经推送，任务和对话都保留。`,
+      ? t("worktrees.removeOnlyHereDesc")
+      : t("worktrees.removeCleanDesc", { pronoun: one ? t("worktrees.removeOnePronoun") : t("worktrees.removeManyPronoun") }),
     actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "remove", label: "移除", role: "destructive" },
+      { id: "cancel", label: t("worktrees.cancel"), role: "cancel" },
+      { id: "remove", label: t("worktrees.remove"), role: "destructive" },
     ],
   });
   if (answer.action === "remove") await removeWorktrees(trees);
@@ -97,8 +98,8 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
   const removing = () => removingWorktrees().has(worktreeKey(props.tree));
   const facts = () =>
     [
-      kept() ?? (props.tree.lastUsedAt ? `${formatRelativeAge(props.tree.lastUsedAt)}用过` : ""),
-      props.tree.onlyHere && "有没推送的改动",
+      kept() ?? (props.tree.lastUsedAt ? t("worktrees.lastUsed", { age: formatRelativeAge(props.tree.lastUsedAt) }) : ""),
+      props.tree.onlyHere && t("worktrees.unpushedChanges"),
       taskOf(props.tree)?.title,
     ]
       .filter(Boolean)
@@ -107,17 +108,17 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
     const task = taskOf(props.tree);
     openNativeMenu([
       task && {
-        label: "打开任务",
+        label: t("worktrees.openTask"),
         symbol: "bubble.left" as const,
         onSelect: () => {
           openTask(task);
           settingsOpen.set(false);
         },
       },
-      { label: "复制分支名", symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(props.tree.branch) },
+      { label: t("worktrees.copyBranch"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(props.tree.branch) },
       { type: "separator" },
       {
-        label: kept() ? `移除（${kept()}）` : "移除…",
+        label: kept() ? t("worktrees.removeKept", { reason: kept() ?? "" }) : t("worktrees.removeEllipsis"),
         symbol: "trash",
         destructive: true,
         disabled: Boolean(kept()),
@@ -148,7 +149,7 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
         </View>
       </If>
       <If when={!removing()}>
-        <RowMenuButton testID={`worktree-menu-${props.tree.id}`} accessibilityLabel={`${props.tree.branch} 的操作`} onPress={menu} />
+        <RowMenuButton testID={`worktree-menu-${props.tree.id}`} accessibilityLabel={t("worktrees.actionsFor", { branch: props.tree.branch })} onPress={menu} />
       </If>
     </View>
   );
@@ -169,7 +170,7 @@ export function AllWorktrees() {
   const groups = () => {
     const byProject = new Map<string, MachineWorktree[]>();
     for (const tree of shown()) {
-      const name = projectOf(tree)?.name ?? "其他";
+      const name = projectOf(tree)?.name ?? t("worktrees.otherGroup");
       byProject.set(name, [...(byProject.get(name) ?? []), tree]);
     }
     return [...byProject].map(([name, trees]) => ({
@@ -182,11 +183,11 @@ export function AllWorktrees() {
     <View testID="git-worktrees" class="gap-4">
       <View class="flex-row items-center gap-2.5">
         <BackButton testID="git-worktrees-back" label="Git" onPress={closeWorktrees} />
-        <Text class="flex-1 text-[14px] font-semibold text-foreground">全部工作树</Text>
+        <Text class="flex-1 text-[14px] font-semibold text-foreground">{t("worktrees.allTitle")}</Text>
         <If when={finished().length > 0}>
           <MacButton
             testID="git-worktrees-clean"
-            label={`移除 ${finished().length} 个用完的…`}
+            label={t("worktrees.removeFinished", { count: finished().length })}
             busy={busy()}
             onPress={() => {
               busy.set(true);
@@ -197,19 +198,19 @@ export function AllWorktrees() {
       </View>
       <If when={!worktrees() && !worktreesError()}>
         <SettingsGroup>
-          <SkeletonRows inGroup count={4} label="正在读取各台电脑上的工作树" />
+          <SkeletonRows inGroup count={4} label={t("worktrees.loading")} />
         </SettingsGroup>
       </If>
       <If when={worktreesError()}>
         <SettingsGroup>
-          <EmptyState title="工作树没有加载出来" detail={worktreesError()} action={{ label: "重试", onPress: () => void loadWorktrees() }} />
+          <EmptyState title={t("worktrees.loadError")} detail={worktreesError()} action={{ label: t("worktrees.retry"), onPress: () => void loadWorktrees() }} />
         </SettingsGroup>
       </If>
       <If when={worktrees() && !worktreesError() && shown().length === 0}>
         <SettingsGroup>
           <EmptyState
-            title={worktrees()!.length > 0 ? "没有匹配的工作树" : "还没有工作树"}
-            detail={worktrees()!.length > 0 ? undefined : "任务开工时会在电脑上建一份代码，出现在这里。"}
+            title={worktrees()!.length > 0 ? t("worktrees.emptyMatchTitle") : t("worktrees.emptyTitle")}
+            detail={worktrees()!.length > 0 ? undefined : t("worktrees.emptyDetail")}
           />
         </SettingsGroup>
       </If>

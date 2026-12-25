@@ -1,6 +1,7 @@
 import { colorScheme, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { PROJECT_ICONS, type ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
+import { t } from "../i18n";
 import { PROJECT_COLOR_LABELS, PROJECT_COLOR_NAMES, type ProjectColorName, projectColorValue } from "../lib/project-colors";
 import { appZoom } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
@@ -74,7 +75,7 @@ export function ProjectIconPicker(props: {
       trigger={({ measure, toggle }) => (
         <Button
           testID="project-icon-btn"
-          accessibilityLabel="选择图标和颜色"
+          accessibilityLabel={t("projectIcon.triggerLabel")}
           onPress={toggle}
           class={`relative h-6 flex-row items-center gap-1 rounded-[6px] px-1.5 ${FILL.idle}`}
         >
@@ -85,13 +86,13 @@ export function ProjectIconPicker(props: {
       )}
     >
       <View testID="project-icon-picker" class="flex-1 gap-3 p-4">
-        <SearchField testID="project-icon-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索图标（英文名）" />
+        <SearchField testID="project-icon-search" value={query()} onChange={(v) => query.set(v)} placeholder={t("projectIcon.searchPlaceholder")} />
         <View class="flex-row items-center justify-between">
           <Each of={[null, ...PROJECT_COLOR_NAMES]} key={(c) => c ?? "auto"}>
             {(color) => (
               <Button
                 testID={`project-color-${color() ?? "auto"}`}
-                accessibilityLabel={color() ? PROJECT_COLOR_LABELS[color()!] : "默认"}
+                accessibilityLabel={color() ? PROJECT_COLOR_LABELS[color()!] : t("projectIcon.defaultColor")}
                 selected={props.color === color()}
                 onPress={() => props.onColor(color())}
                 class={`h-6 w-6 items-center justify-center rounded-full border-[1.5px] ${
@@ -108,13 +109,13 @@ export function ProjectIconPicker(props: {
         </View>
         <AppScroll fadeEdges class="flex-1" contentClass="gap-2 pb-1">
           <If when={query().trim().length === 0}>
-            <Text class="text-[12px] text-muted-foreground">推荐</Text>
+            <Text class="text-[12px] text-muted-foreground">{t("projectIcon.recommended")}</Text>
             <IconGrid icons={SUGGESTED} selected={props.icon} tint={tint()} onPick={props.onIcon} />
-            <Text class="pt-1 text-[12px] text-muted-foreground">全部图标</Text>
+            <Text class="pt-1 text-[12px] text-muted-foreground">{t("projectIcon.allIcons")}</Text>
           </If>
           <IconGrid icons={matches()} selected={props.icon} tint={tint()} onPick={props.onIcon} />
           <If when={matches().length === 0}>
-            <Text class="py-6 text-center text-[12px] text-muted-foreground">没有匹配的图标</Text>
+            <Text class="py-6 text-center text-[12px] text-muted-foreground">{t("projectIcon.emptyMatch")}</Text>
           </If>
         </AppScroll>
       </View>

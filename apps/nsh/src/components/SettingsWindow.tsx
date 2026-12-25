@@ -1,6 +1,7 @@
 import { type ScrollRef, platform, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
+import { t, type I18nKey } from "../i18n";
 import type { HostContent } from "../api/auth-and-machines";
 import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { openCairnDocs } from "../lib/docs-links";
@@ -141,38 +142,37 @@ import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
 import { WebSearchSection } from "./WebSearchSection";
 import { FILL } from "../ui/surface-tokens";
-import { phrase } from "../lib/phrase";
 
 type NavItem = { id: SettingsSectionId; label: string; icon: BadgeGlyph };
 
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
-    title: "常规",
+    get title() { return t("settings.group.general"); },
     items: [
-      { id: "general", label: "通用", icon: "settings" },
-      { id: "projects", label: "项目", icon: "folder" },
-      { id: "usage", label: "用量", icon: "bar-chart" },
+      { id: "general", get label() { return t("settings.nav.general"); }, icon: "settings" },
+      { id: "projects", get label() { return t("settings.nav.projects"); }, icon: "folder" },
+      { id: "usage", get label() { return t("settings.nav.usage"); }, icon: "bar-chart" },
     ],
   },
   {
-    title: "AI 与执行",
+    get title() { return t("settings.group.ai"); },
     items: [
-      { id: "models", label: "模型与账号", icon: "models" },
-      { id: "machines", label: "设备", icon: "monitor" },
-      { id: "voice", label: "语音输入", icon: "microphone" },
-      { id: "automations", label: "自动化", icon: "clock" },
-      { id: "skills", label: "技能", icon: "layers" },
+      { id: "models", get label() { return t("settings.nav.models"); }, icon: "models" },
+      { id: "machines", get label() { return t("settings.nav.machines"); }, icon: "monitor" },
+      { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone" },
+      { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock" },
+      { id: "skills", get label() { return t("settings.nav.skills"); }, icon: "layers" },
     ],
   },
   {
-    title: "集成与安全",
+    get title() { return t("settings.group.integrations"); },
     items: [
       { id: "git", label: "Git", icon: "git-branch" },
-      { id: "apps", label: "应用", icon: "plug" },
-      { id: "web-search", label: "联网搜索", icon: "search" },
-      { id: "im", label: "聊天应用", icon: "message" },
-      { id: "remote", label: "远程访问", icon: "globe" },
-      { id: "secrets", label: "密钥", icon: "key" },
+      { id: "apps", get label() { return t("settings.nav.apps"); }, icon: "plug" },
+      { id: "web-search", get label() { return t("settings.nav.webSearch"); }, icon: "search" },
+      { id: "im", get label() { return t("settings.nav.im"); }, icon: "message" },
+      { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe" },
+      { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key" },
     ],
   },
 ];
@@ -233,9 +233,9 @@ function ThemeCards() {
     <View class="flex-row items-start gap-2.5 py-1">
       <Each
         of={[
-          { id: "light" as const, label: "浅色" },
-          { id: "dark" as const, label: "深色" },
-          { id: "system" as const, label: "跟随系统" },
+          { id: "light" as const, get label() { return t("settings.theme.light"); } },
+          { id: "dark" as const, get label() { return t("settings.theme.dark"); } },
+          { id: "system" as const, get label() { return t("settings.theme.system"); } },
         ]}
         key={(o) => o.id}
       >
@@ -274,9 +274,9 @@ function ThemeCards() {
 function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void; onCancel: () => void }) {
   const found = () =>
     [
-      [props.content.projects, "个项目"],
-      [props.content.tasks, "个任务"],
-      [props.content.messages, "条消息"],
+      [props.content.projects, t("settings.occupied.projects")],
+      [props.content.tasks, t("settings.occupied.tasks")],
+      [props.content.messages, t("settings.occupied.messages")],
     ]
       .filter(([n]) => Number(n) > 0)
       .map(([n, unit]) => `${n} ${unit}`)
@@ -288,21 +288,21 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
   return (
     <View testID="occupied-server">
       <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
-        {`服务器上${found() ? `有 ${found()}` : "已有设置或技能"}，尚未改动。选择保留哪一份。`}
+        {found() ? t("settings.occupied.summaryFound", { found: found() }) : t("settings.occupied.summaryGeneric")}
       </Text>
       <SheetCard>
         <SheetChoice
           testID="occupied-replace"
-          label="本机内容"
-          hint="服务器原有内容先备份，再替换"
+          label={t("settings.occupied.localLabel")}
+          hint={t("settings.occupied.localHint")}
           selected={keep() === "here"}
           disabled={pairingBusy()}
           onPress={() => keep.set("here")}
         />
         <SheetChoice
           testID="occupied-use"
-          label="服务器内容"
-          hint="本机内容保留，不合并"
+          label={t("settings.occupied.serverLabel")}
+          hint={t("settings.occupied.serverHint")}
           selected={keep() === "server"}
           disabled={pairingBusy()}
           onPress={() => keep.set("server")}
@@ -313,8 +313,8 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
       </If>
       <SheetFooter
         testID="occupied"
-        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label="更换服务器" onPress={leaveOccupiedServer} />}
-        confirm={keep() === "here" ? "备份并替换" : "使用服务器内容"}
+        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label={t("settings.occupied.switchServer")} onPress={leaveOccupiedServer} />}
+        confirm={keep() === "here" ? t("settings.occupied.confirmBackup") : t("settings.occupied.confirmServer")}
         busy={pairingBusy()}
         onConfirm={() => void finish()}
         onCancel={props.onCancel}
@@ -386,16 +386,16 @@ function GeneralSection() {
   };
   const awakeSummary = () => {
     const mode = keepAwakeMode();
-    if (mode === "off") return "按系统设置休眠";
-    if (keepAwakeActive()) return "已生效";
-    return "执行机运行后生效";
+    if (mode === "off") return t("settings.awake.off");
+    if (keepAwakeActive()) return t("settings.awake.active");
+    return t("settings.awake.pending");
   };
   const unlockSummary = () => {
     const st = unlockStatus();
-    if (!st) return "正在读取钥匙串…";
-    if (!st.supported) return "仅支持 macOS";
-    if (st.enabled) return `已保存到钥匙串${st.username ? `（${st.username}）` : ""}`;
-    return "未保存";
+    if (!st) return t("settings.unlock.loading");
+    if (!st.supported) return t("settings.unlock.unsupported");
+    if (st.enabled) return t("settings.unlock.saved", { user: st.username ? t("settings.unlock.savedUser", { user: st.username }) : "" });
+    return t("settings.unlock.unsaved");
   };
   const localRunnerChecked = () => {
     const state = hostTrayState()?.runner;
@@ -408,31 +408,31 @@ function GeneralSection() {
       <FormSheet
         testID="macos-unlock-sheet"
         open={unlockSheetOpen()}
-        title="保存 macOS 解锁凭据"
+        title={t("settings.unlock.title")}
         width={400}
-        confirm="保存到钥匙串"
+        confirm={t("settings.unlock.confirm")}
         busy={unlockBusy()}
         disabled={unlockPasswordInput().length === 0}
         onConfirm={() => void submitUnlock()}
         onClose={closeUnlockSheet}
       >
         <View class="gap-3">
-          <SheetRow label="用户名">
+          <SheetRow label={t("settings.unlock.username")}>
             <Input
               testID="macos-unlock-user-input"
               value={unlockUserInput()}
               onChange={(e) => unlockUserInput.set(e.value)}
-              placeholder={unlockStatus()?.defaultUsername ?? "macOS 用户名"}
+              placeholder={unlockStatus()?.defaultUsername ?? t("settings.unlock.usernamePlaceholder")}
               class={SHEET_INPUT}
             />
           </SheetRow>
-          <SheetRow label="登录密码" hint="只存入本机钥匙串">
+          <SheetRow label={t("settings.unlock.password")} hint={t("settings.unlock.passwordHint")}>
             <Input
               testID="macos-unlock-password-input"
               value={unlockPasswordInput()}
               masked
               onChange={(e) => unlockPasswordInput.set(e.value)}
-              placeholder="登录密码"
+              placeholder={t("settings.unlock.password")}
               submitBehavior="submit"
               onSubmit={() => void submitUnlock()}
               class={SHEET_INPUT}
@@ -443,7 +443,7 @@ function GeneralSection() {
       <FormSheet
         testID="server-sheet"
         open={serverSheet() !== null}
-        title={occupiedServer() ? "服务器上已有内容" : moving() ? "迁移到服务器" : "切换服务器"}
+        title={occupiedServer() ? t("settings.server.occupiedTitle") : moving() ? t("settings.server.moveTitle") : t("settings.server.switchTitle")}
         icon={<Icon name="server" size={20} tone="fg" />}
         ownFooter
         onClose={closeServerSheet}
@@ -454,13 +454,13 @@ function GeneralSection() {
         <If when={!occupiedServer()}>
         <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
           {moving()
-            ? "项目、对话和任务迁移到服务器，任务仍在本机执行，本机内容保留。"
-            : "登录后立即切换。"}
+            ? t("settings.server.moveDesc")
+            : t("settings.server.switchDesc")}
         </Text>
-        <SignInForm label={moving() ? "迁移" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />
+        <SignInForm label={moving() ? t("settings.server.moveConfirm") : t("settings.server.connectConfirm")} onSubmit={submitServer} onCancel={closeServerSheet} />
         </If>
       </FormSheet>
-      <SettingsGroup title="账号与连接">
+      <SettingsGroup title={t("settings.account.group")}>
         <View class="py-3 flex-row items-center gap-3.5">
           <AccountFace name={name()} picture={user()?.avatarUrl} size={40} />
           <View class="flex-1 min-w-0 gap-0.5">
@@ -473,36 +473,36 @@ function GeneralSection() {
               </If>
               <If when={!here()}>
                 <Text class="text-[11px] text-muted-foreground">
-                  {hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
+                  {hostConfig()?.source === "local-config" ? t("settings.account.localPaired") : t("settings.account.connected")}
                 </Text>
               </If>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {accountDetail() ?? (here() ? "连接 GitHub 后显示 GitHub 账号" : (hostConfig()?.url ?? "未连接服务器"))}
+              {accountDetail() ?? (here() ? t("settings.account.githubHint") : (hostConfig()?.url ?? t("settings.account.disconnected")))}
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
             <If when={!here()}>
-              <MacButton testID="switch-server-btn" label="切换服务器…" onPress={() => openServerSheet(false)} />
+              <MacButton testID="switch-server-btn" label={t("settings.account.switchBtn")} onPress={() => openServerSheet(false)} />
             </If>
             <MacButton
               testID="sign-out-host-btn"
              
-              label="退出"
+              label={t("settings.account.signOut")}
               onPress={() => void signOutHost()}
             />
           </View>
         </View>
         <If when={here()}>
-          <SettingsRow label="数据位置：本机" description="关机或合盖后任务会停止；迁移到服务器后可持续运行、多端使用">
-            <MacButton testID="move-to-server-btn" label="迁移到服务器…" onPress={() => openServerSheet(true)} />
+          <SettingsRow label={t("settings.account.dataLocal")} description={t("settings.account.dataLocalDesc")}>
+            <MacButton testID="move-to-server-btn" label={t("settings.account.moveBtn")} onPress={() => openServerSheet(true)} />
           </SettingsRow>
         </If>
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
-          <SettingsRow label="本机执行任务" description="Cairn 运行时接收服务器派发的任务">
+          <SettingsRow label={t("settings.account.runHere")} description={t("settings.account.runHereDesc")}>
             <ToggleSwitch
               testID="runs-tasks-here"
-              accessibilityLabel="本机执行任务"
+              accessibilityLabel={t("settings.account.runHere")}
               checked={Boolean(hostConfig()?.runsTasksHere)}
               disabled={changingRunner()}
               onChange={(on) => void setRunner(on)}
@@ -512,7 +512,7 @@ function GeneralSection() {
       </SettingsGroup>
 
       <If when={savedHosts().length > 1}>
-        <SettingsGroup title="已保存的服务器">
+        <SettingsGroup title={t("settings.account.savedServers")}>
           <View testID="saved-hosts-list">
             <Each of={savedHosts()} key={(h) => h.id}>
               {(entry) => {
@@ -528,24 +528,24 @@ function GeneralSection() {
                         {entry().name}
                       </Text>
                       <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {entry().source === "this-computer" ? "数据保存在本机" : entry().url}
+                        {entry().source === "this-computer" ? t("settings.account.savedLocal") : entry().url}
                       </Text>
                     </View>
                     <If when={current()}>
-                      <Text class="text-[12px] text-muted-foreground">当前</Text>
+                      <Text class="text-[12px] text-muted-foreground">{t("settings.account.current")}</Text>
                     </If>
                     <If when={!current()}>
                       <View class="flex-row items-center gap-2 shrink-0">
                         <MacButton
                           testID={`switch-saved-host-${entry().id}`}
-                          label="切换"
+                          label={t("settings.account.switch")}
                           busy={switchingHostId() === entry().id}
                           disabled={switchingHostId() !== null && switchingHostId() !== entry().id}
                           onPress={() => void switchToSavedHost(entry().id)}
                         />
                         <MacButton
                           testID={`remove-saved-host-${entry().id}`}
-                          label="移除"
+                          label={t("settings.account.remove")}
                           disabled={switchingHostId() !== null}
                           onPress={() => void removeSavedHost(entry().id)}
                         />
@@ -560,12 +560,12 @@ function GeneralSection() {
       </If>
 
       <If when={localHostBridgeActive() || platform.os === "macos"}>
-        <SettingsGroup title="本机控制">
+        <SettingsGroup title={t("settings.local.group")}>
           <View testID="local-host-controls">
-            <SettingsRow label="防休眠" description={awakeSummary()}>
+            <SettingsRow label={t("settings.local.awakeLabel")} description={awakeSummary()}>
               <PopUpButton
                 testID="awake-mode-picker"
-                accessibilityLabel="防休眠模式"
+                accessibilityLabel={t("settings.local.awakeA11y")}
                 value={awakeModeLabel(keepAwakeMode())}
                 items={() => {
                   const modes: LocalAwakeMode[] = ["off", "when_runner_active", "always"];
@@ -583,18 +583,18 @@ function GeneralSection() {
               </View>
             </If>
             <If when={canUseThisComputer() && platform.os === "macos"}>
-              <SettingsRow label="自动解锁凭据" description={unlockSummary()}>
+              <SettingsRow label={t("settings.local.unlockLabel")} description={unlockSummary()}>
                 <View class="flex-row items-center gap-2 shrink-0">
                   <MacButton
                     testID="macos-unlock-save-btn"
-                    label={unlockStatus()?.enabled ? "更新…" : "保存…"}
+                    label={unlockStatus()?.enabled ? t("settings.local.update") : t("settings.local.save")}
                     disabled={unlockBusy()}
                     onPress={openUnlockSheet}
                   />
                   <If when={Boolean(unlockStatus()?.enabled)}>
                     <MacButton
                       testID="macos-unlock-clear-btn"
-                      label="清除"
+                      label={t("settings.local.clear")}
                       busy={unlockBusy()}
                       onPress={() => void clearUnlockCredentials()}
                     />
@@ -609,12 +609,12 @@ function GeneralSection() {
             </If>
             <If when={localRunnerManaged()}>
               <SettingsRow
-                label="本机执行机"
-                description={`当前状态：${runnerStateLabel(hostTrayState()?.runner)}`}
+                label={t("settings.local.runnerLabel")}
+                description={t("settings.local.runnerDesc", { state: runnerStateLabel(hostTrayState()?.runner) })}
               >
                 <ToggleSwitch
                   testID="local-runner-toggle"
-                  accessibilityLabel="开关本机执行机"
+                  accessibilityLabel={t("settings.local.runnerA11y")}
                   checked={localRunnerChecked()}
                   disabled={togglingLocalRunner()}
                   onChange={(on) => void toggleLocalRunner(on)}
@@ -630,11 +630,11 @@ function GeneralSection() {
         </SettingsGroup>
       </If>
 
-      <SettingsGroup title="外观">
-        <SettingsRow label="主题">
+      <SettingsGroup title={t("settings.appearance.group")}>
+        <SettingsRow label={t("settings.appearance.theme")}>
           <ThemeCards />
         </SettingsRow>
-        <SettingsRow label="配色" description="发送按钮、标记和气泡的强调色">
+        <SettingsRow label={t("settings.appearance.scheme")} description={t("settings.appearance.schemeDesc")}>
           <View class="flex-row items-center gap-2.5">
             <Each of={COLOR_SCHEMES} key={(c) => c.id}>
               {(c) => (
@@ -658,7 +658,7 @@ function GeneralSection() {
             </Each>
           </View>
         </SettingsRow>
-        <SettingsRow label="界面缩放" description={shortcutText("⌘+ / ⌘− / ⌘0")}>
+        <SettingsRow label={t("settings.appearance.zoom")} description={shortcutText("⌘+ / ⌘− / ⌘0")}>
           <View class="flex-row items-center gap-1.5">
             <MacButton label="−" onPress={() => stepZoom(-1)} />
             <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
@@ -667,34 +667,34 @@ function GeneralSection() {
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title="通知">
-        <SettingsRow label="后台通知" description="后台对话完成或等待确认时通知">
+      <SettingsGroup title={t("settings.notify.group")}>
+        <SettingsRow label={t("settings.notify.bgLabel")} description={t("settings.notify.bgDesc")}>
           <ToggleSwitch
             testID="background-notifications"
-            accessibilityLabel="后台通知"
+            accessibilityLabel={t("settings.notify.bgLabel")}
             checked={backgroundNotifications()}
             onChange={(on) => void setBackgroundNotifications(on)}
           />
         </SettingsRow>
         <If when={backgroundNotifications() && notificationPermission() === "denied"}>
-          <SettingsRow label="系统设置里关闭了 Cairn 的通知">
-            <MacButton label="打开系统设置" onPress={() => void openNotificationSettings()} />
+          <SettingsRow label={t("settings.notify.disabledTitle")}>
+            <MacButton label={t("settings.notify.openSettings")} onPress={() => void openNotificationSettings()} />
           </SettingsRow>
         </If>
       </SettingsGroup>
 
-      <SettingsGroup title="应用">
+      <SettingsGroup title={t("settings.app.group")}>
         <GeneralUpdateRow />
         <If when={isDevelopmentBuild()}>
-          <SettingsRow label="引导流程" description="模型、工具与权限设置">
-            <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
+          <SettingsRow label={t("settings.app.onboarding")} description={t("settings.app.onboardingDesc")}>
+            <MacButton testID="reopen-onboarding-btn" label={t("settings.app.reopen")} onPress={() => openOnboarding()} />
           </SettingsRow>
         </If>
-        <SettingsRow label="使用文档" description="官网完整手册与故障排查">
-          <MacButton testID="open-docs-btn" label="打开…" onPress={() => void openCairnDocs(traceLocale())} />
+        <SettingsRow label={t("settings.app.docs")} description={t("settings.app.docsDesc")}>
+          <MacButton testID="open-docs-btn" label={t("settings.app.open")} onPress={() => void openCairnDocs(traceLocale())} />
         </SettingsRow>
-        <SettingsRow label="键盘快捷键" description={shortcutText("⌘/")}>
-          <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
+        <SettingsRow label={t("settings.app.shortcuts")} description={shortcutText("⌘/")}>
+          <MacButton testID="open-shortcuts-btn" label={t("settings.app.view")} onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
     </View>
@@ -708,18 +708,18 @@ function GeneralUpdateRow() {
   const summary = () => appUpdateSettingsSummary(state());
   const progressWidth = (): `${number}%` => `${Math.round(Math.max(0, Math.min(1, appUpdateProgress() ?? 0)) * 100)}%`;
   const triggerLabel = () => {
-    if (phase() === "ready") return state().version ? `新版本 ${state().version}` : "有新版本";
-    if (phase() === "installing") return "更新中…";
-    if (phase() === "failed") return "更新失败";
+    if (phase() === "ready") return state().version ? t("settings.update.availableVer", { version: state().version ?? "" }) : t("settings.update.available");
+    if (phase() === "installing") return t("settings.update.installing");
+    if (phase() === "failed") return t("settings.update.failed");
     return summary().actionLabel;
   };
-  const statusText = () => summary().detail ?? "已是最新版本，将在后台自动检查";
+  const statusText = () => summary().detail ?? t("settings.update.descLatest");
   const singleAction = () => {
     const info = summary();
     if (phase() === "downloading") {
-      return { label: "取消下载", primary: false, busy: false, onPress: () => cancelAppUpdate() };
+      return { label: t("settings.update.cancelDownload"), primary: false, busy: false, onPress: () => cancelAppUpdate() };
     }
-    const label = phase() === "idle" ? "检查更新" : info.actionLabel;
+    const label = phase() === "idle" ? t("settings.update.check") : info.actionLabel;
     const onPress =
       phase() === "ready"
         ? () => void relaunchIntoUpdate()
@@ -728,10 +728,10 @@ function GeneralUpdateRow() {
           : () => {};
     return { label, primary: info.primary, busy: info.busy, onPress };
   };
-  const currentVersion = () => getAppVersionInfo().version ?? "开发版本";
+  const currentVersion = () => getAppVersionInfo().version ?? t("settings.update.devVersion");
 
   return (
-    <SettingsRow label="当前版本">
+    <SettingsRow label={t("settings.update.currentVersion")}>
       <View class="flex-row items-center gap-2">
         <Text testID="settings-current-version" class="text-[13px] text-muted-foreground">
           {`${currentVersion()} · ${appReleaseChannel()}`}
@@ -808,7 +808,7 @@ async function confirmThen(title: string, description: string, action: string, r
     title,
     description,
     actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
+      { id: "cancel", label: t("settings.cancel"), role: "cancel" },
       { id: "confirm", label: action, role: "destructive" },
     ],
   });
@@ -816,11 +816,11 @@ async function confirmThen(title: string, description: string, action: string, r
 }
 
 const IM_STATUS_LABELS: Record<string, string> = {
-  ready: "已连接",
-  connecting: "正在连接",
-  degraded: "连接不稳定",
-  expired: "登录已过期",
-  error: "连接出错",
+  get ready() { return t("settings.im.ready"); },
+  get connecting() { return t("settings.im.connecting"); },
+  get degraded() { return t("settings.im.degraded"); },
+  get expired() { return t("settings.im.expired"); },
+  get error() { return t("settings.im.error"); },
 };
 const imStatusLabel = (status: string) => IM_STATUS_LABELS[status] ?? status;
 
@@ -850,20 +850,20 @@ function ImSection() {
       <If when={Boolean(entry()?.error)}>
         <InlineError
           testID="im-load-error"
-          message="读取失败"
+          message={t("settings.im.loadError")}
           detail={entry()?.error ?? ""}
           onRetry={() => void loadSettingsSection("im", { force: true })}
         />
       </If>
 
       <If when={requests().length > 0}>
-        <SettingsGroup title="待批准的联系人">
+        <SettingsGroup title={t("settings.im.pendingGroup")}>
           <Each of={requests()} key={(r) => r.id}>
             {(r) => (
-              <SettingsRow label={r().name} description={`来自${r().platform === "wechat" ? "微信" : "Slack"}`}>
+              <SettingsRow label={r().name} description={t("settings.im.from", { platform: r().platform === "wechat" ? t("settings.im.wechat") : "Slack" })}>
                 <View class="flex-row gap-2">
-                  <MacButton label="拒绝" onPress={() => void answerImRequest(r().id, "reject")} />
-                  <MacButton testID={`im-approve-${r().id}`} label="允许" onPress={() => void answerImRequest(r().id, "approve")} />
+                  <MacButton label={t("settings.im.reject")} onPress={() => void answerImRequest(r().id, "reject")} />
+                  <MacButton testID={`im-approve-${r().id}`} label={t("settings.im.approve")} onPress={() => void answerImRequest(r().id, "approve")} />
                 </View>
               </SettingsRow>
             )}
@@ -871,9 +871,9 @@ function ImSection() {
         </SettingsGroup>
       </If>
 
-      <SettingsGroup title="聊天通道">
+      <SettingsGroup title={t("settings.im.channelsGroup")}>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows inGroup label="正在读取聊天应用" count={2} />
+          <SkeletonRows inGroup label={t("settings.im.loading")} count={2} />
         </If>
         <Each of={entry()?.data ? channels() : []} key={(ch) => ch.key}>
           {(ch) => {
@@ -897,7 +897,7 @@ function ImSection() {
                   <MacButton
                     testID={`im-connect-${ch().key}`}
                    
-                    label="连接"
+                    label={t("settings.im.connect")}
                     onPress={() => (ch().key === "wechat" ? void openWechatLogin() : slackFormOpen.set(true))}
                   />
                 </If>
@@ -918,7 +918,7 @@ function ImSection() {
                     trigger={({ measure, toggle }) => (
                       <View class="relative">
                         {measure}
-                        <MacButton label="管理" onPress={toggle} />
+                        <MacButton label={t("settings.im.manage")} onPress={toggle} />
                       </View>
                     )}
                   >
@@ -937,15 +937,15 @@ function ImSection() {
                               <Text class="text-[11px] text-muted-foreground">{imStatusLabel(c().status)}</Text>
                             </View>
                             <If when={c().status !== "ready"}>
-                              <MacButton label="重新连接" onPress={() => void retryIm(c().id)} />
+                              <MacButton label={t("settings.im.reconnect")} onPress={() => void retryIm(c().id)} />
                             </If>
                             <MacButton
                               testID={`im-remove-${c().id}`}
                              
-                              label="断开"
+                              label={t("settings.im.disconnect")}
                               onPress={() => {
                                 managedKey.set("");
-                                void confirmThen(phrase`断开 ${c().label}？`, "断开后不再收发这个账号的消息。", "断开", () => removeIm(c().id));
+                                void confirmThen(t("settings.im.disconnectTitle", { label: c().label }), t("settings.im.disconnectDesc"), t("settings.im.disconnect"), () => removeIm(c().id));
                               }}
                             />
                           </View>
@@ -953,7 +953,7 @@ function ImSection() {
                       </Each>
                       <MacButton
                        
-                        label="添加账号"
+                        label={t("settings.im.addAccount")}
                         onPress={() => {
                           managedKey.set("");
                           if (ch().key === "wechat") void openWechatLogin();
@@ -991,7 +991,7 @@ function RemoteSection() {
         }
       }
     }
-    if (list.length === 0 && hostConfig()?.url) list.push({ label: "当前服务器", url: hostConfig()!.url });
+    if (list.length === 0 && hostConfig()?.url) list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
     return list;
   };
 
@@ -1015,34 +1015,34 @@ function RemoteSection() {
       <If when={Boolean(entry()?.error)}>
         <InlineError
           testID="remote-load-error"
-          message="读取失败"
+          message={t("settings.im.loadError")}
           detail={entry()?.error ?? ""}
           onRetry={() => void loadSettingsSection("remote", { force: true })}
         />
       </If>
 
-      <SettingsGroup title="访问地址">
+      <SettingsGroup title={t("settings.remote.routesGroup")}>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows inGroup label="正在读取地址" count={1} icon={false} />
+          <SkeletonRows inGroup label={t("settings.remote.loadingRoutes")} count={1} icon={false} />
         </If>
         <If when={Boolean(entry()?.data) && routes().length === 0}>
-          <SettingsRow label="暂未检测到远程地址" description="连接局域网或开启 Tailscale 后自动显示" />
+          <SettingsRow label={t("settings.remote.noRoutes")} description={t("settings.remote.noRoutesDesc")} />
         </If>
         <Each of={entry()?.data ? routes() : []} key={(r) => `${r.label}:${r.url}`}>
           {(r) => (
             <SettingsRow label={r().url} description={r().label}>
-              <CopyButton testID={`copy-route-${r().label}`} text={() => r().url} label="复制地址" copiedLabel="已复制地址" />
+              <CopyButton testID={`copy-route-${r().label}`} text={() => r().url} label={t("settings.remote.copyUrl")} copiedLabel={t("settings.remote.copiedUrl")} />
             </SettingsRow>
           )}
         </Each>
       </SettingsGroup>
 
-      <SettingsGroup title={entry()?.data ? `已配对设备 · ${presented().devices.length}` : "已配对设备"}>
+      <SettingsGroup title={entry()?.data ? t("settings.remote.pairedGroupCount", { count: presented().devices.length }) : t("settings.remote.pairedGroup")}>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows inGroup label="正在读取设备" count={2} />
+          <SkeletonRows inGroup label={t("settings.remote.loadingDevices")} count={2} />
         </If>
         <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
-          <SettingsRow label="暂无其他设备" description="点右上角 + 添加" />
+          <SettingsRow label={t("settings.remote.noDevices")} description={t("settings.remote.noDevicesDesc")} />
         </If>
         <Each of={presented().devices} key={(d) => d.name}>
           {(d) => (
@@ -1053,27 +1053,27 @@ function RemoteSection() {
                   {d().name}
                 </Text>
                 <Text class="text-[12px] text-muted-foreground">
-                  {d().lastSeenAt ? `最近连接 ${formatRelativeAge(d().lastSeenAt)}` : "从未连接"}
+                  {d().lastSeenAt ? t("settings.remote.lastSeen", { age: formatRelativeAge(d().lastSeenAt) }) : t("settings.remote.neverSeen")}
                 </Text>
               </View>
               <Text class="text-[12px] text-muted-foreground">
-                {d().current ? "当前设备" : d().activeRecently ? "近期活跃" : "闲置"}
+                {d().current ? t("settings.remote.currentDevice") : d().activeRecently ? t("settings.remote.activeRecently") : t("settings.remote.idle")}
               </Text>
               <If when={!d().current}>
                 <RowMenuButton
                   testID={`device-menu-${d().ids[0]}`}
-                  accessibilityLabel={`${d().name} 的更多操作`}
+                  accessibilityLabel={t("settings.remote.moreActions", { name: d().name })}
                   onPress={() =>
                     openNativeMenu([
                       {
-                        label: "移除设备…",
+                        label: t("settings.remote.removeDevice"),
                         onSelect: () =>
                           void confirmThen(
-                            phrase`移除 ${d().name}？`,
+                            t("settings.remote.removeDeviceTitle", { name: d().name }),
                             d().pairings > 1
-                              ? `它有 ${d().pairings} 次配对，会一起移除，之后要重新配对才能连接。`
-                              : "这台设备要重新配对才能再连接。",
-                            "移除",
+                              ? t("settings.remote.removeDeviceMulti", { count: d().pairings })
+                              : t("settings.remote.removeDeviceSingle"),
+                            t("settings.remote.remove"),
                             () => removeDevice(d().ids),
                           ),
                       },
@@ -1094,7 +1094,7 @@ function RemoteSection() {
           >
             <FoldChevron open={showWebSessions()} />
             <Text class="text-[12px] text-muted-foreground">
-              其他网页会话 · {presented().webSessions.length}
+              {t("settings.remote.otherWebSessions", { count: presented().webSessions.length })}
             </Text>
           </Button>
           <If when={showWebSessions()}>
@@ -1103,10 +1103,10 @@ function RemoteSection() {
                 {(d) => (
                   <SettingsRow
                     label={d().name}
-                    description={d().lastSeenAt ? `最近连接 ${formatRelativeAge(d().lastSeenAt)}` : "从未连接"}
+                    description={d().lastSeenAt ? t("settings.remote.lastSeen", { age: formatRelativeAge(d().lastSeenAt) }) : t("settings.remote.neverSeen")}
                   >
                     <Text class="text-[12px] text-muted-foreground">
-                      {d().activeRecently ? "近期活跃" : "闲置"}
+                      {d().activeRecently ? t("settings.remote.activeRecently") : t("settings.remote.idle")}
                     </Text>
                   </SettingsRow>
                 )}
@@ -1143,26 +1143,26 @@ function SecretsSection() {
     <View class="gap-4">
       <SettingsGroup>
         <View class="h-8 border-b-[0.5px] border-hairline flex-row items-center gap-3">
-          <Text class="flex-1 text-[11px] font-medium text-muted-foreground">名称</Text>
-          <Text class="w-24 text-[11px] font-medium text-muted-foreground">使用方式</Text>
-          <Text class="w-24 text-right text-[11px] font-medium text-muted-foreground">类型</Text>
+          <Text class="flex-1 text-[11px] font-medium text-muted-foreground">{t("settings.secrets.colName")}</Text>
+          <Text class="w-24 text-[11px] font-medium text-muted-foreground">{t("settings.secrets.colDelivery")}</Text>
+          <Text class="w-24 text-right text-[11px] font-medium text-muted-foreground">{t("settings.secrets.colType")}</Text>
           <View class="w-5" />
         </View>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows inGroup label="正在读取密钥" icon={false} />
+          <SkeletonRows inGroup label={t("settings.secrets.loading")} icon={false} />
         </If>
         <If when={Boolean(entry()?.error)}>
           <InlineError
             testID="secrets-load-error"
-            message={`读取失败：${entry()?.error}`}
+            message={t("settings.secrets.loadError", { error: entry()?.error ?? "" })}
             onRetry={() => void loadSettingsSection("secrets", { force: true })}
           />
         </If>
         <If when={Boolean(entry()?.data) && rows().length === 0}>
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />
-            <Text class="text-[13px] text-foreground">暂无密钥</Text>
-            <Text class="text-[12px] text-muted-foreground">仅保存于服务器加密存储，客户端不回显明文</Text>
+            <Text class="text-[13px] text-foreground">{t("settings.secrets.emptyTitle")}</Text>
+            <Text class="text-[12px] text-muted-foreground">{t("settings.secrets.emptyDesc")}</Text>
           </View>
         </If>
         <Each of={rows()} key={(r) => r.id}>
@@ -1216,16 +1216,16 @@ function SecretsSection() {
                     <MacButton
                       testID="secret-delete"
                      
-                      label="删除…"
+                      label={t("settings.secrets.delete")}
                       onPress={() => {
                         inspectedId.set("");
-                        void confirmThen(phrase`删除 ${r().name}？`, "用到它的任务会读不到这个值。", "删除", () => removeSecret(r().id));
+                        void confirmThen(t("settings.secrets.deleteTitle", { name: r().name }), t("settings.secrets.deleteDesc"), t("settings.secrets.deleteConfirm"), () => removeSecret(r().id));
                       }}
                     />
                     <MacButton
                       testID="secret-change"
                      
-                      label="更换值…"
+                      label={t("settings.secrets.replaceValue")}
                       onPress={() => {
                         inspectedId.set("");
                         secretBeingChanged.set({ id: r().id, name: r().name });
@@ -1242,20 +1242,24 @@ function SecretsSection() {
   );
 }
 
-const SEARCH_HINT: Partial<Record<SettingsSectionId, string>> = {
-  git: "搜索分支或任务",
-  apps: "搜索应用",
-  automations: "搜索自动化",
-  skills: "搜索技能",
-  models: "搜索模型或服务商",
-  secrets: "搜索密钥名称",
+const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
+  git: "settings.search.git",
+  apps: "settings.search.apps",
+  automations: "settings.search.automations",
+  skills: "settings.search.skills",
+  models: "settings.search.models",
+  secrets: "settings.search.secrets",
 };
 
 const createProjectInSettings = signal(false);
 
 function PageActions(props: { section: SettingsSectionId }) {
   const plainGitPage = () => props.section === "git" && !worktreesOpen();
-  const hint = () => (plainGitPage() ? undefined : SEARCH_HINT[props.section]);
+  const hint = () => {
+    if (plainGitPage()) return undefined;
+    const key = SEARCH_HINT[props.section];
+    return key ? t(key) : undefined;
+  };
   return (
     <View class="flex-row items-center gap-1.5">
       <If when={hint()}>
@@ -1269,7 +1273,7 @@ function PageActions(props: { section: SettingsSectionId }) {
         )}
       </If>
       <If when={props.section === "projects"}>
-        <GlassCircleButton testID="projects-new" icon="plus" accessibilityLabel="新建项目" onPress={() => createProjectInSettings.set(true)} />
+        <GlassCircleButton testID="projects-new" icon="plus" accessibilityLabel={t("settings.action.newProject")} onPress={() => createProjectInSettings.set(true)} />
       </If>
       <If when={props.section === "apps"}>
         <AppsPageActions />
@@ -1281,16 +1285,16 @@ function PageActions(props: { section: SettingsSectionId }) {
         <GitPageActions />
       </If>
       <If when={props.section === "automations"}>
-        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" menu={newAutomationMenu} />
+        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel={t("settings.action.newAutomation")} menu={newAutomationMenu} />
       </If>
       <If when={props.section === "secrets"}>
-        <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel="新增密钥" onPress={() => secretFormOpen.set(true)} />
+        <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel={t("settings.action.newSecret")} onPress={() => secretFormOpen.set(true)} />
       </If>
       <If when={props.section === "remote"}>
-        <GlassCircleButton testID="pairing-new" icon="plus" accessibilityLabel="添加设备" onPress={() => void createPairingCode()} />
+        <GlassCircleButton testID="pairing-new" icon="plus" accessibilityLabel={t("settings.action.addDevice")} onPress={() => void createPairingCode()} />
       </If>
       <If when={props.section === "skills"}>
-        <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel="导入技能" onPress={() => importSkillOpen.set(true)} />
+        <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel={t("settings.action.importSkill")} onPress={() => importSkillOpen.set(true)} />
       </If>
     </View>
   );
@@ -1302,26 +1306,26 @@ export function SettingsWindow() {
   const histIdx = signal(0);
 
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
-  const currentTitle = () => ALL_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? "设置";
+  const currentTitle = () => ALL_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? t("settings.fallbackTitle");
   const sidebarSearch = signal("");
   const filteredNavGroups = () => {
     const q = sidebarSearch().trim().toLowerCase();
     if (!q) return NAV_GROUPS;
     const keywords: Partial<Record<SettingsSectionId, string>> = {
-      general: "通用 外观 主题 配色 缩放 通知 快捷键 文档 手册 更新 引导 general theme shortcuts docs help",
-      projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
-      usage: "用量 token 费用 统计 分享图 usage cost",
-      models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
-      machines: "设备 执行机 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
-      voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
-      automations: "自动化 定时 cron automations",
-      skills: "技能 skills",
-      git: "git 分支 工作树 worktree pr 自动修复 branch",
-      apps: "应用 mcp 连接器 工具 connector composio github apps",
-      "web-search": "联网搜索 搜索 搜索引擎 search tavily exa web search",
-      im: "聊天应用 微信 slack wechat im",
-      remote: "远程访问 配对 设备 tailscale remote",
-      secrets: "密钥 secret env secrets",
+      general: t("settings.keywords.general"),
+      projects: t("settings.keywords.projects"),
+      usage: t("settings.keywords.usage"),
+      models: t("settings.keywords.models"),
+      machines: t("settings.keywords.machines"),
+      voice: t("settings.keywords.voice"),
+      automations: t("settings.keywords.automations"),
+      skills: t("settings.keywords.skills"),
+      git: t("settings.keywords.git"),
+      apps: t("settings.keywords.apps"),
+      "web-search": t("settings.keywords.webSearch"),
+      im: t("settings.keywords.im"),
+      remote: t("settings.keywords.remote"),
+      secrets: t("settings.keywords.secrets"),
     };
     return NAV_GROUPS.map((g) => ({
       ...g,
@@ -1379,7 +1383,7 @@ export function SettingsWindow() {
       open={settingsOpen()}
       onOpenChange={(e) => settingsOpen.set(e.open)}
       onClosePress={() => settingsOpen.set(false)}
-      title="Cairn 设置"
+      title={t("settings.windowTitle")}
       defaultSize={{ width: 960, height: 720 }}
       minSize={{ width: 680, height: 460 }}
       backdrop={platform.os === "macos" ? "sidebar" : "none"}
@@ -1402,7 +1406,7 @@ export function SettingsWindow() {
               <SearchField
                 testID="settings-global-search"
                 value={sidebarSearch()}
-                placeholder="搜索设置…"
+                placeholder={t("settings.searchPlaceholder")}
                 onChange={(v) => sidebarSearch.set(v)}
               />
 
