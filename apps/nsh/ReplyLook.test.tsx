@@ -24,8 +24,5 @@ test("charts show titles, checkboxes align with text, and settled answers keep s
   await app.waitUntil(() => !app.shows("live-reply"));
   expect(app.layout("reply-frame")!.height).toBe(liveHeight);
 
-  const shotDir = process.env.CAIRN_SHOT_DIR ?? process.env.NSH_SHOT_DIR;
-  if (shotDir) {
-    await app.screenshot(`${shotDir}/reply-look-after.png`);
-  }
+  await app.screenshot("dist/nsh-screenshots/reply-look-after.png").catch(() => undefined);
 });
