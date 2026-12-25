@@ -177,7 +177,7 @@ const openDemo = () =>
     },
   });
 
-test("concurrent running tasks stay calm without spinning rings or parallel shimmer", async () => {
+test("concurrent running tasks preserve shimmer sweep and spinning rings with monospace metadata", async () => {
   const app = await openDemo();
   await app.waitFor("started-task-t6");
   await app.waitFor("text:\u200e运行命令 pnpm test auth");
@@ -188,7 +188,11 @@ test("concurrent running tasks stay calm without spinning rings or parallel shim
     const stateStyle = app.viewStyle(`task-state-${id}`);
     expect(stateStyle).toBeDefined();
   }
-  await maybeShoot(app, "after-01-concurrent-tasks-and-panel");
+  await maybeShoot(app, "after-01-concurrent-shimmer");
+  for (let i = 0; i < 18; i += 1) {
+    await app.wait(90);
+    await maybeShoot(app, `shimmer-f-${String(i).padStart(2, "0")}`);
+  }
 
   await app.keyboard.press("alt+shift+mod+c");
   await app.waitFor("computers-machines-section");
