@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const DEFAULT_CLAUDE_BIN = join(homedir(), '.local', 'bin', 'claude');
+const DEFAULT_DOUBAO_BIN = join(homedir(), '.local', 'bin', 'doubao');
 
 export interface CliModelUsage {
   prompt: number;
@@ -139,4 +140,133 @@ export async function runClaudePrompt(opts: {
     );
   }
   return parseClaudeJsonOutput(stdout);
+}
+
+export function isDoubaoModelSpec(modelSpec: string): boolean {
+  return modelSpec.startsWith('doubao/') && modelSpec.length > 'doubao/'.length;
+}
+
+export function resolveDoubaoBin(): string {
+  if (process.env.OAR_DOUBAO_BIN) return process.env.OAR_DOUBAO_BIN;
+  if (process.env.DOUBAO_BIN) return process.env.DOUBAO_BIN;
+  if (existsSync(DEFAULT_DOUBAO_BIN)) return DEFAULT_DOUBAO_BIN;
+  return 'doubao';
+}
+
+interface DoubaoJsonPayload {
+  type?: string;
+  is_error?: boolean;
+  result?: unknown;
+  error?: unknown;
+}
+
+function extractDoubaoResultText(result: unknown): string | null {
+  if (typeof result === 'string') return result;
+  if (
+    result !== null &&
+    typeof result === 'object' &&
+    'content' in result &&
+    typeof (result as { content?: unknown }).content === 'string'
+  ) {
+    return (result as { content: string }).content;
+  }
+  return null;
+}
+
+export function parseDoubaoJsonOutput(stdout: string): {
+  text: string;
+  usage: CliModelUsage;
+} {
+  const lines = stdout
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let parsed: DoubaoJsonPayload | null = null;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (line === undefined || !line.startsWith('{')) continue;
+    try {
+      const candidate = JSON.parse(line) as DoubaoJsonPayload;
+      if (candidate !== null && typeof candidate === 'object' && candidate.type === 'result') {
+        parsed = candidate;
+        break;
+      }
+    } catch {}
+  }
+  if (parsed === null) {
+    throw new Error(`doubao returned invalid JSON output: ${stdout.slice(-300)}`);
+  }
+  if (parsed.is_error === true) {
+    const detail = extractDoubaoResultText(parsed.result) ?? parsed.error ?? 'unknown error';
+    throw new Error(`doubao returned error: ${String(detail).slice(0, 300)}`);
+  }
+  return {
+    text: extractDoubaoResultText(parsed.result) ?? '',
+    usage: { prompt: 0, completion: 0, cached: 0 },
+  };
+}
+
+export async function runDoubaoPrompt(opts: {
+  modelSpec: string;
+  prompt: string;
+  systemPrompt?: string;
+  cwd?: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}): Promise<{ text: string; usage: CliModelUsage }> {
+  const doubaoModel = opts.modelSpec.slice('doubao/'.length);
+  const cwd = opts.cwd ?? '/tmp';
+  const fullPrompt = opts.systemPrompt ? `${opts.systemPrompt}\n\n${opts.prompt}` : opts.prompt;
+  const args = ['-C', cwd, '--model', doubaoModel, '--output-format', 'json', '-p', '-'];
+  const env = { ...process.env, DOUBAO_CLI_NO_UPDATE_CHECK: '1' };
+
+  const timeoutMs = opts.timeoutMs ?? 150_000;
+  const { stdout, stderr, code } = await new Promise<{
+    stdout: string;
+    stderr: string;
+    code: number | null;
+  }>((resolvePromise, reject) => {
+    const child = spawn(resolveDoubaoBin(), args, {
+      cwd,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => {
+      out += d.toString();
+    });
+    child.stderr.on('data', (d) => {
+      err += d.toString();
+    });
+    child.stdin.on('error', () => {});
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(new Error(`doubao timed out after ${timeoutMs}ms; stderr=${err.slice(-300)}`));
+    }, timeoutMs);
+    const onAbort = () => child.kill('SIGTERM');
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('error', (spawnErr) => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+      reject(spawnErr);
+    });
+    child.on('close', (c) => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+      resolvePromise({ stdout: out, stderr: err, code: c });
+    });
+    if (opts.signal?.aborted) {
+      child.kill('SIGTERM');
+      return;
+    }
+    child.stdin.end(fullPrompt);
+  });
+
+  if (code !== 0) {
+    throw new Error(
+      `doubao failed (${code}) for ${opts.modelSpec}: ${stdout.slice(-400)} ${stderr.slice(-400)}`,
+    );
+  }
+  return parseDoubaoJsonOutput(stdout);
 }

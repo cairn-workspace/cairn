@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { isClaudeModelSpec, parseClaudeJsonOutput } from './cli-model.js';
+import {
+  isClaudeModelSpec,
+  isDoubaoModelSpec,
+  parseClaudeJsonOutput,
+  parseDoubaoJsonOutput,
+  resolveDoubaoBin,
+} from './cli-model.js';
 
 describe('cli-model helper', () => {
   test('isClaudeModelSpec recognizes claude/<model> specs only', () => {
@@ -49,5 +55,86 @@ describe('cli-model helper', () => {
       parseClaudeJsonOutput(JSON.stringify({ is_error: true, result: 'upstream rejected' })),
     ).toThrow(/claude returned error: upstream rejected/);
     expect(() => parseClaudeJsonOutput('not json at all')).toThrow(/invalid JSON output/);
+  });
+
+  test('isDoubaoModelSpec recognizes doubao/<model> specs only', () => {
+    expect(isDoubaoModelSpec('doubao/person-deepseek-v4-1-flash-261017')).toBe(true);
+    expect(isDoubaoModelSpec('doubao/doubao-seed-2')).toBe(true);
+    expect(isDoubaoModelSpec('doubao/')).toBe(false);
+    expect(isDoubaoModelSpec('claude/haiku')).toBe(false);
+    expect(isDoubaoModelSpec('opencode/deepseek-v4.1-flash-free')).toBe(false);
+  });
+
+  test('resolveDoubaoBin respects OAR_DOUBAO_BIN then DOUBAO_BIN', () => {
+    const prevOar = process.env.OAR_DOUBAO_BIN;
+    const prevBin = process.env.DOUBAO_BIN;
+    try {
+      process.env.OAR_DOUBAO_BIN = '/custom/oar-doubao';
+      process.env.DOUBAO_BIN = '/custom/doubao';
+      expect(resolveDoubaoBin()).toBe('/custom/oar-doubao');
+      delete process.env.OAR_DOUBAO_BIN;
+      expect(resolveDoubaoBin()).toBe('/custom/doubao');
+    } finally {
+      if (prevOar === undefined) delete process.env.OAR_DOUBAO_BIN;
+      else process.env.OAR_DOUBAO_BIN = prevOar;
+      if (prevBin === undefined) delete process.env.DOUBAO_BIN;
+      else process.env.DOUBAO_BIN = prevBin;
+    }
+  });
+
+  test('parseDoubaoJsonOutput extracts result amidst [cli-chat] noise lines', () => {
+    const out = [
+      '[cli-chat] {"level":"info","eventName":"cli_task_started","meta":{"request_id":"r1"}}',
+      '[cli-chat] {"level":"info","eventName":"im_stream_closed","meta":{"has_error":false}}',
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        session_id: '38461950271334914',
+        result: { type: 'text', content: '{"ok":true}' },
+        tool_calls: [],
+      }),
+      '[cli-chat] {"level":"info","eventName":"cli_task_finished","meta":{"code":"ok"}}',
+    ].join('\n');
+    expect(parseDoubaoJsonOutput(out)).toEqual({
+      text: '{"ok":true}',
+      usage: { prompt: 0, completion: 0, cached: 0 },
+    });
+  });
+
+  test('parseDoubaoJsonOutput handles direct string result shape', () => {
+    const out = JSON.stringify({
+      type: 'result',
+      is_error: false,
+      result: 'plain string reply',
+    });
+    expect(parseDoubaoJsonOutput(out)).toEqual({
+      text: 'plain string reply',
+      usage: { prompt: 0, completion: 0, cached: 0 },
+    });
+  });
+
+  test('parseDoubaoJsonOutput throws on is_error, missing result, or empty output', () => {
+    expect(() =>
+      parseDoubaoJsonOutput(
+        JSON.stringify({ type: 'result', is_error: true, result: 'rate limit hit' }),
+      ),
+    ).toThrow(/doubao returned error: rate limit hit/);
+    expect(() =>
+      parseDoubaoJsonOutput(
+        JSON.stringify({
+          type: 'result',
+          is_error: true,
+          result: { type: 'text', content: 'sandbox denied' },
+        }),
+      ),
+    ).toThrow(/doubao returned error: sandbox denied/);
+    expect(() =>
+      parseDoubaoJsonOutput(JSON.stringify({ type: 'result', is_error: true, error: 'boom' })),
+    ).toThrow(/doubao returned error: boom/);
+    expect(() => parseDoubaoJsonOutput('{"level":"info","eventName":"only_log"}')).toThrow(
+      /invalid JSON output/,
+    );
+    expect(() => parseDoubaoJsonOutput('')).toThrow(/invalid JSON output/);
   });
 });

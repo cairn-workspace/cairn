@@ -3,7 +3,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';
+import {
+  isClaudeModelSpec,
+  isDoubaoModelSpec,
+  runClaudePrompt,
+  runDoubaoPrompt,
+} from '../harness/cli-model.js';
 import { gradeProactivityCase, summarizeProactivitySuite } from './grader.js';
 import { type ProactivityDecision, proactivitySuiteSchema } from './schema.js';
 
@@ -32,6 +37,10 @@ export function parseProactivityResponse(raw: string): {
 }
 
 async function askModel(model: string, prompt: string): Promise<string> {
+  if (isDoubaoModelSpec(model)) {
+    const res = await runDoubaoPrompt({ modelSpec: model, prompt, timeoutMs: 120_000 });
+    return res.text.trim();
+  }
   if (isClaudeModelSpec(model)) {
     const res = await runClaudePrompt({ modelSpec: model, prompt, timeoutMs: 120_000 });
     return res.text.trim();
