@@ -16,9 +16,9 @@ import {
   appZoom,
   activeView,
   bootstrapData,
-  connectAndBootstrap,
   connectionState,
   currentMachine,
+  openChangelogWindow,
   openNativeMenu,
   openOnboarding,
   isDevelopmentBuild,
@@ -556,7 +556,7 @@ function AccountMenu() {
           { label: "设置…", symbol: "gearshape", shortcut: "mod+,", onSelect: () => openSettings("account") },
           { label: "使用文档", symbol: "book", onSelect: () => void openCairnDocs(traceLocale()) },
           ...(isDevelopmentBuild() ? [{ label: "引导流程", symbol: "sparkles", onSelect: () => openOnboarding() }] : []),
-          { label: "刷新数据", symbol: "arrow.clockwise", onSelect: () => void connectAndBootstrap() },
+          { label: "更新日志", symbol: "doc.text", onSelect: () => openChangelogWindow() },
         ])
       }
       class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"

@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import {
   createAppUpdateController,
+  fetchAllChannelReleases,
   formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
   parseReleaseMeta,
@@ -8,6 +9,8 @@ import {
   parseStructuredReleaseNotes,
   RELEASE_CANARY_URL,
   RELEASE_PREVIEW_URL,
+  RELEASE_STABLE_URL,
+  releasePageUrlForChannel,
   resolveReleaseChannelLabel,
   resolveReleasePageUrl,
   type AppUpdateApi,
@@ -255,4 +258,89 @@ test("parseStructuredReleaseNotes parses topic prefixes, Improvements/Fixes, and
   ]);
   expect(formatReleaseNoteItemMarkdown(sections[0]!.items[0]!)).toBe("**Chat:** Type `/side` to open a side chat");
   expect(formatReleaseNoteItemMarkdown(sections[1]!.items[0]!)).toBe("**Updater:** Show download progress in toast #6572");
+});
+
+test("fetchAllChannelReleases classifies preview, canary, and stable releases and ignores drafts/artifacts", async () => {
+  const fetcher = async () =>
+    new Response(
+      JSON.stringify([
+        {
+          tag_name: "nsh-preview",
+          name: "Cairn Native preview (0.1.9410)",
+          prerelease: true,
+          draft: false,
+          published_at: "2026-12-22T18:18:30Z",
+          body: "# Cairn Preview 0.1.9410\n\n### New\n- preview feature (#10)",
+          html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview",
+        },
+        {
+          tag_name: "nsh-canary",
+          name: "Cairn Native canary (0.1.9414)",
+          prerelease: true,
+          draft: false,
+          published_at: "2026-12-23T12:46:41Z",
+          body: "# Cairn Canary 0.1.9414\n\n### Fixed\n- canary fix (#11)",
+          html_url: "https://github.com/cairn-workspace/cairn/releases/tag/nsh-canary",
+        },
+        {
+          tag_name: "v1.0.0",
+          name: "Cairn 1.0.0",
+          prerelease: false,
+          draft: false,
+          published_at: "2026-12-25T00:00:00Z",
+          body: "### Highlights\n- first stable release",
+          html_url: "https://github.com/cairn-workspace/cairn/releases/tag/v1.0.0",
+        },
+        {
+          tag_name: "v1.1.0",
+          name: "Draft",
+          prerelease: false,
+          draft: true,
+          body: "draft",
+        },
+        {
+          tag_name: "runner-artifacts",
+          name: "Runner prebuilt artifacts",
+          prerelease: true,
+          draft: false,
+          body: "artifact",
+        },
+      ]),
+      { status: 200 },
+    );
+
+  const res = await fetchAllChannelReleases(fetcher as typeof fetch);
+  expect(res.usedFallback).toBe(false);
+  expect(res.releases.preview.map((r) => r.version)).toEqual(["0.1.9410"]);
+  expect(res.releases.canary.map((r) => r.version)).toEqual(["0.1.9414"]);
+  expect(res.releases.stable.map((r) => r.version)).toEqual(["1.0.0"]);
+  expect(releasePageUrlForChannel("preview")).toBe(RELEASE_PREVIEW_URL);
+  expect(releasePageUrlForChannel("canary")).toBe(RELEASE_CANARY_URL);
+  expect(releasePageUrlForChannel("stable")).toBe(RELEASE_STABLE_URL);
+});
+
+test("fetchAllChannelReleases falls back to local updatedMeta or latest.json when GitHub API fails", async () => {
+  const failingLocal = async () => new Response("rate limited", { status: 403 });
+  const localRes = await fetchAllChannelReleases(failingLocal as typeof fetch, {
+    channel: "preview",
+    version: "0.1.9400",
+    notes: "### Fixed\n- offline note",
+  });
+  expect(localRes.usedFallback).toBe(true);
+  expect(localRes.releases.preview[0]?.version).toBe("0.1.9400");
+  expect(localRes.releases.preview[0]?.notes).toContain("offline note");
+  expect(localRes.releases.stable).toEqual([]);
+
+  const manifestFetcher = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("api.github.com")) return new Response("error", { status: 500 });
+    return new Response(JSON.stringify({ version: "0.1.9401", notes: "### New\n- manifest fallback" }), { status: 200 });
+  };
+  const manifestRes = await fetchAllChannelReleases(manifestFetcher as typeof fetch, {
+    channel: "canary",
+    manifestUrls: ["https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json"],
+  });
+  expect(manifestRes.usedFallback).toBe(true);
+  expect(manifestRes.releases.canary[0]?.version).toBe("0.1.9401");
+  expect(manifestRes.releases.canary[0]?.notes).toContain("manifest fallback");
 });

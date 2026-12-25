@@ -2,7 +2,7 @@ import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
-import { isAvailable } from "nsh/desktop";
+import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, parseStructuredReleaseNotes, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
@@ -181,6 +181,20 @@ export interface UpdatedReleaseMeta {
 
 export const updatedTo = signal<string | null>(null);
 export const updatedMeta = signal<UpdatedReleaseMeta | null>(null);
+export const changelogOpen = signal(false);
+
+export function openChangelogWindow() {
+  changelogOpen.set(true);
+  const win = Window.get("changelog");
+  if (win) {
+    win.restore();
+    win.focus();
+  }
+}
+
+export function closeChangelogWindow() {
+  changelogOpen.set(false);
+}
 
 const configuredUpdaterConfig = (): UpdaterConfigLike | null => {
   const raw = (nshConfig as { updater?: UpdaterConfigLike }).updater;
@@ -192,7 +206,7 @@ const configuredUpdaterUrl = () => {
   return typeof raw === "string" ? raw : null;
 };
 
-const configuredUpdaterManifestUrls = (): string[] =>
+export const configuredUpdaterManifestUrls = (): string[] =>
   resolveOrderedUpdaterSources(configuredUpdaterConfig()).map((source) => source.url);
 
 export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
