@@ -16,21 +16,11 @@ import { HttpError } from '../../lib/errors.js';
 import { messageFileReferences } from '../conversations/message-file-references.js';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '../memory/cjk-fts5.js';
 import { extractText } from './helpers.js';
+import { basenameOf, collectToolFilePaths, normalizeFilePath } from './thread-search-files.js';
 import { buildThreadSnippet, findWorkerThreads, readWorkerThread } from './worker-thread-search.js';
 
 const MAX_HIT_FILES = 20;
 const MAX_MESSAGE_CHARS = 8_000;
-const FILE_KEYS: readonly string[] = [
-  'path',
-  'file',
-  'filePath',
-  'file_path',
-  'targetFile',
-  'target_file',
-  'relPath',
-];
-const FILE_ARRAY_KEYS: readonly string[] = ['paths', 'files', 'filePaths'];
-
 interface MetaRow {
   threadId: string;
   teamId: string;
@@ -47,52 +37,6 @@ interface FtsRow {
   content: string;
   projectId: string | null;
   score: number;
-}
-
-function normalizeFilePath(raw: string): string | null {
-  let cleaned = raw.trim().replaceAll('\\', '/');
-  while (cleaned.startsWith('./')) cleaned = cleaned.slice(2);
-  if (
-    cleaned === '' ||
-    cleaned.length > 300 ||
-    cleaned.includes('://') ||
-    cleaned.startsWith('/') ||
-    cleaned.includes('..') ||
-    /\s/.test(cleaned)
-  ) {
-    return null;
-  }
-  if (!cleaned.includes('/') && !cleaned.includes('.')) return null;
-  return cleaned;
-}
-
-function basenameOf(filePath: string): string {
-  const idx = filePath.lastIndexOf('/');
-  return idx >= 0 ? filePath.slice(idx + 1) : filePath;
-}
-
-function collectToolFilePaths(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 4 || value === null || value === undefined) return;
-  if (Array.isArray(value)) {
-    for (const item of value) collectToolFilePaths(item, out, depth + 1);
-    return;
-  }
-  if (typeof value !== 'object') return;
-  for (const [key, entry] of Object.entries(value)) {
-    if (FILE_KEYS.includes(key) && typeof entry === 'string') {
-      const norm = normalizeFilePath(entry);
-      if (norm !== null) out.add(norm);
-    } else if (FILE_ARRAY_KEYS.includes(key) && Array.isArray(entry)) {
-      for (const item of entry) {
-        if (typeof item === 'string') {
-          const norm = normalizeFilePath(item);
-          if (norm !== null) out.add(norm);
-        }
-      }
-    } else if (typeof entry === 'object' && entry !== null) {
-      collectToolFilePaths(entry, out, depth + 1);
-    }
-  }
 }
 
 const TEXT_FILE_PATH_RE =
@@ -524,7 +468,16 @@ export function findThread(
   });
 
   const scope = input.scope ?? 'all';
-  const workerHits = scope !== 'chief' && rawFile === '' && input.streamsDir !== undefined ? findWorkerThreads(db, { teamId: input.teamId, effectiveProjectId, query, limit, streamsDir: input.streamsDir }) : [];
+  const workerHits =
+    scope !== 'chief' && rawFile === '' && input.streamsDir !== undefined
+      ? findWorkerThreads(db, {
+          teamId: input.teamId,
+          effectiveProjectId,
+          query,
+          limit,
+          streamsDir: input.streamsDir,
+        })
+      : [];
   const hits: FindThreadHit[] = [...(scope === 'worker' ? [] : chiefHits), ...workerHits]
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
     .slice(0, limit);
@@ -566,7 +519,17 @@ export function readThread(
     .get();
 
   if (thread === undefined) {
-    const worker = input.streamsDir !== undefined ? readWorkerThread(db, { teamId: input.teamId, scopedProjectId: input.scopedProjectId, sessionId: threadId, offset: input.offset, limit: input.limit, streamsDir: input.streamsDir }) : null;
+    const worker =
+      input.streamsDir !== undefined
+        ? readWorkerThread(db, {
+            teamId: input.teamId,
+            scopedProjectId: input.scopedProjectId,
+            sessionId: threadId,
+            offset: input.offset,
+            limit: input.limit,
+            streamsDir: input.streamsDir,
+          })
+        : null;
     if (worker !== null) return worker;
     throw new HttpError(404, 'Thread not found');
   }

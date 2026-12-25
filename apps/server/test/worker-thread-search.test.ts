@@ -36,9 +36,15 @@ describe('worker-thread scoped search', () => {
     try {
       const streamsDir = makeStreamsDir();
       const now = Date.now();
-      const chiefRow = ensureChief({ db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user }, s.team.id);
+      const chiefRow = ensureChief(
+        { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub, user: s.user },
+        s.team.id,
+      );
       const projectId = 'proj-worker-search-1';
-      s.db.insert(project).values({ id: projectId, teamId: s.team.id, name: 'Worker Search Project' }).run();
+      s.db
+        .insert(project)
+        .values({ id: projectId, teamId: s.team.id, name: 'Worker Search Project' })
+        .run();
 
       s.db
         .insert(chiefThread)
