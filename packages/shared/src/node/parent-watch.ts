@@ -43,7 +43,14 @@ export function processStartTime(pid: number): string | null {
       const start = status.slice(close + 2).split(' ')[19];
       return start !== undefined && /^\d+$/.test(start) ? start : null;
     }
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn('[parent-watch] failed to read parent start time', {
+        pid,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   return null;
 }
 

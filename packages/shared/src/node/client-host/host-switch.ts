@@ -96,11 +96,16 @@ function writeAtomicPrivateFile(filePath: string, content: string): void {
     if (fd !== null) {
       try {
         closeSync(fd);
-      } catch {}
+      } catch (closeErr) {
+        console.warn('[host-switch] failed to close temp fd', String(closeErr));
+      }
     }
     try {
       unlinkSync(tmpPath);
-    } catch {}
+    } catch (unlinkErr) {
+      if ((unlinkErr as NodeJS.ErrnoException)?.code !== 'ENOENT')
+        console.warn('[host-switch] failed to unlink temp file', String(unlinkErr));
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(redactDeviceTokens(`Failed to write ${filePath}: ${msg}`));
   }
