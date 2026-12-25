@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { basename, resolve } from 'node:path';
+import { conversationStreamPath, createCairnApiClient } from '../../client-api/index.js';
 import { THINKING_LEVELS } from '../../thinking-levels.js';
 import { executeApiSubcommand } from './api-command.js';
 import {
@@ -10,7 +11,7 @@ import {
   taskCliUsage,
 } from './args.js';
 import { executeChatSubcommand } from './chat-commands.js';
-import { requestTaskApi, streamTaskSse, type TaskCliClientOptions } from './client.js';
+import { streamTaskSse, type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { executeInspectSubcommand } from './inspect-commands.js';
 import { executeLifecycleSubcommand } from './lifecycle-commands.js';
@@ -80,9 +81,10 @@ async function resolveWorkspaceId(
     );
   }
 
+  const api = createCairnApiClient(taskApiTransport(client));
   const cwdFlag = flagStr(flags, '--cwd');
   const resolvedDir = resolve(cwdFlag ?? cwd);
-  const projects = await requestTaskApi<ProjectSummary[]>(client, 'GET', '/api/projects');
+  const projects = await api.projects.ls<ProjectSummary[]>();
 
   if (newWorkspace === undefined) {
     const byPath = projects.find(
@@ -92,7 +94,7 @@ async function resolveWorkspaceId(
     if (cwdFlag === undefined && projects[0] !== undefined) return projects[0].id;
   }
 
-  const created = await requestTaskApi<ProjectSummary>(client, 'POST', '/api/projects', {
+  const created = await api.projects.create<ProjectSummary>({
     kind: 'local',
     localPath: resolvedDir,
     name: basename(resolvedDir) || 'workspace',
@@ -112,12 +114,9 @@ async function waitForTask(
   },
   io: TaskCliIo,
 ): Promise<number> {
+  const api = createCairnApiClient(taskApiTransport(client));
   const deadline = Date.now() + options.timeoutMs;
-  let todo = await requestTaskApi<TodoSummary>(
-    client,
-    'GET',
-    `/api/todos/${encodeURIComponent(taskId)}`,
-  );
+  let todo = await api.todos.get<TodoSummary>(taskId);
 
   while (!TERMINAL_PHASES.has(todo.phase)) {
     if (Date.now() >= deadline) {
@@ -129,21 +128,13 @@ async function waitForTask(
       );
     }
     await new Promise((r) => setTimeout(r, options.pollMs));
-    todo = await requestTaskApi<TodoSummary>(
-      client,
-      'GET',
-      `/api/todos/${encodeURIComponent(taskId)}`,
-    );
+    todo = await api.todos.get<TodoSummary>(taskId);
   }
 
   let output = '';
   const convId = conversationIdOf(todo);
   if (convId !== null) {
-    const page = await requestTaskApi<MessagesResponse>(
-      client,
-      'GET',
-      `/api/conversations/${encodeURIComponent(convId)}/messages?limit=50`,
-    );
+    const page = await api.conversations.messages<MessagesResponse>(convId, 50);
     output = lastAssistantOutput(page.messages);
   }
 
@@ -200,11 +191,8 @@ async function streamTaskLogs(
   },
   io: TaskCliIo,
 ): Promise<number> {
-  const todo = await requestTaskApi<TodoSummary>(
-    client,
-    'GET',
-    `/api/todos/${encodeURIComponent(taskId)}`,
-  );
+  const api = createCairnApiClient(taskApiTransport(client));
+  const todo = await api.todos.get<TodoSummary>(taskId);
   const convId = conversationIdOf(todo);
   if (convId === null) {
     throw new TaskCliError(
@@ -214,11 +202,7 @@ async function streamTaskLogs(
     );
   }
   const limit = options.tail ?? 100;
-  const page = await requestTaskApi<MessagesResponse>(
-    client,
-    'GET',
-    `/api/conversations/${encodeURIComponent(convId)}/messages?limit=${limit}`,
-  );
+  const page = await api.conversations.messages<MessagesResponse>(convId, limit);
   const initial = options.tail !== undefined ? page.messages.slice(-options.tail) : page.messages;
   for (const msg of initial) {
     io.writeOut(options.json ? `${JSON.stringify(msg)}\n` : `${formatMessageLine(msg)}\n`);
@@ -230,32 +214,28 @@ async function streamTaskLogs(
       ? `Attached to task ${taskId} (${convId})...\n`
       : `Following logs for task ${taskId}...\n`,
   );
-  await streamTaskSse(
-    client,
-    `/api/conversations/${encodeURIComponent(convId)}/stream`,
-    (payload) => {
-      if (payload !== null && typeof payload === 'object') {
-        const record = payload as Record<string, unknown>;
-        if (record.type === 'ping') return true;
-        if (options.json) {
-          io.writeOut(`${JSON.stringify(record)}\n`);
-        } else {
-          const typeLabel = typeof record.type === 'string' ? record.type : 'event';
-          const text =
-            typeof record.content === 'string'
-              ? record.content
-              : typeof record.message === 'object' && record.message !== null
-                ? formatMessageLine(record.message as MessageSummary)
-                : JSON.stringify(record);
-          io.writeOut(`[${typeLabel}] ${text}\n`);
-        }
-        if (record.type === 'done' || record.type === 'closed' || record.type === 'failed') {
-          return false;
-        }
+  await streamTaskSse(client, conversationStreamPath(convId), (payload) => {
+    if (payload !== null && typeof payload === 'object') {
+      const record = payload as Record<string, unknown>;
+      if (record.type === 'ping') return true;
+      if (options.json) {
+        io.writeOut(`${JSON.stringify(record)}\n`);
+      } else {
+        const typeLabel = typeof record.type === 'string' ? record.type : 'event';
+        const text =
+          typeof record.content === 'string'
+            ? record.content
+            : typeof record.message === 'object' && record.message !== null
+              ? formatMessageLine(record.message as MessageSummary)
+              : JSON.stringify(record);
+        io.writeOut(`[${typeLabel}] ${text}\n`);
       }
-      return true;
-    },
-  );
+      if (record.type === 'done' || record.type === 'closed' || record.type === 'failed') {
+        return false;
+      }
+    }
+    return true;
+  });
   return TASK_CLI_EXIT.done;
 }
 
@@ -270,6 +250,7 @@ export async function executeTaskSubcommand(
     target,
     ...(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {}),
   };
+  const api = createCairnApiClient(taskApiTransport(client));
   const json = flagBool(flags, '--json');
   const quiet = flagBool(flags, '-q', '--quiet');
   const cwd = io.cwd ?? process.cwd();
@@ -349,12 +330,7 @@ export async function executeTaskSubcommand(
       if (effort !== undefined) createBody.effort = effort;
       if (harness !== undefined) createBody.harness = harness;
       if (helperPolicy !== undefined) createBody.helperPolicy = helperPolicy;
-      const todo = await requestTaskApi<TodoSummary>(
-        client,
-        'POST',
-        `/api/projects/${encodeURIComponent(projectId)}/todos`,
-        createBody,
-      );
+      const todo = await api.todos.create<TodoSummary>(projectId, createBody);
       if (flagBool(flags, '--no-wait')) {
         if (quiet) io.writeOut(`${todo.id}\n`);
         else if (json) io.writeOut(`${JSON.stringify({ ok: true, taskId: todo.id, todo })}\n`);
@@ -376,16 +352,12 @@ export async function executeTaskSubcommand(
       );
     }
     case 'ls': {
-      const params = new URLSearchParams();
-      if (flagBool(flags, '--all')) params.set('archived', '1');
+      const archived = flagBool(flags, '--all');
       const section = flagStr(flags, '--section');
-      if (section !== undefined) params.set('section', section);
-      const query = params.toString();
-      const tasks = await requestTaskApi<TodoSummary[]>(
-        client,
-        'GET',
-        query ? `/api/todos?${query}` : '/api/todos',
-      );
+      const tasks = await api.todos.ls<TodoSummary[]>({
+        ...(archived ? { archived: true } : {}),
+        ...(section !== undefined ? { section } : {}),
+      });
       if (json) io.writeOut(`${JSON.stringify({ tasks })}\n`);
       else if (tasks.length === 0) io.writeOut('No tasks found.\n');
       else io.writeOut(`${tasks.map((t) => `${t.id}\t${t.phase}\t${t.title}`).join('\n')}\n`);
@@ -450,22 +422,19 @@ export async function executeTaskSubcommand(
           'MISSING_MESSAGE',
         );
       }
-      const result = await requestTaskApi<{
+      const result = await api.todos.send<{
         todoId: string;
         conversationId: string;
         delivered: unknown;
-      }>(client, 'POST', `/api/todos/${encodeURIComponent(taskId)}/messages`, {
-        content,
-        clientMessageId: `cli-${randomUUID()}`,
-      });
+      }>(taskId, content, `cli-${randomUUID()}`);
       if (json) io.writeOut(`${JSON.stringify({ ok: true, ...result })}\n`);
       else io.writeOut(`Sent follow-up to ${result.todoId} (${result.conversationId})\n`);
       return TASK_CLI_EXIT.done;
     }
     case 'status': {
       const [instanceRes, tasks] = await Promise.all([
-        requestTaskApi<Record<string, unknown>>(client, 'GET', '/api/instance'),
-        requestTaskApi<TodoSummary[]>(client, 'GET', '/api/todos'),
+        api.instance.get<Record<string, unknown>>(),
+        api.todos.ls<TodoSummary[]>(),
       ]);
       const activeCount = tasks.filter((t) => !TERMINAL_PHASES.has(t.phase)).length;
       const summary = {
@@ -492,13 +461,13 @@ export async function executeTaskSubcommand(
     case 'open': {
       const rawDir = positional[0] ?? '.';
       const resolvedDir = resolve(cwd, rawDir);
-      const projects = await requestTaskApi<ProjectSummary[]>(client, 'GET', '/api/projects');
+      const projects = await api.projects.ls<ProjectSummary[]>();
       let proj = projects.find(
         (item) => item.localPath != null && resolve(item.localPath) === resolvedDir,
       );
       let created = false;
       if (proj === undefined) {
-        proj = await requestTaskApi<ProjectSummary>(client, 'POST', '/api/projects', {
+        proj = await api.projects.create<ProjectSummary>({
           kind: 'local',
           localPath: resolvedDir,
           name: flagStr(flags, '--name') ?? (basename(resolvedDir) || 'workspace'),

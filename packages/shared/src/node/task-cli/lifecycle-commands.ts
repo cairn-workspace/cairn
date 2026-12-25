@@ -1,4 +1,5 @@
-import { requestTaskApi, type TaskCliClientOptions } from './client.js';
+import { createCairnApiClient } from '../../client-api/index.js';
+import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import {
   conversationIdOf,
@@ -24,14 +25,11 @@ export async function executeLifecycleSubcommand(
   io: TaskCliIo,
 ): Promise<number> {
   const taskId = requireTaskId(positional, io.command);
+  const api = createCairnApiClient(taskApiTransport(client));
 
   switch (subcommand) {
     case 'stop': {
-      const todo = await requestTaskApi<TodoSummary>(
-        client,
-        'GET',
-        `/api/todos/${encodeURIComponent(taskId)}`,
-      );
+      const todo = await api.todos.get<TodoSummary>(taskId);
       const sessionId = conversationIdOf(todo);
       if (sessionId === null) {
         throw new TaskCliError(
@@ -40,11 +38,7 @@ export async function executeLifecycleSubcommand(
           'NO_ACTIVE_SESSION',
         );
       }
-      const res = await requestTaskApi<StopSessionResult>(
-        client,
-        'POST',
-        `/api/oar/sessions/${encodeURIComponent(sessionId)}/stop`,
-      );
+      const res = await api.oar.stop<StopSessionResult>(sessionId);
       if (json) {
         io.writeOut(`${JSON.stringify({ ok: true, taskId, sessionId, ...res })}\n`);
       } else {
@@ -55,11 +49,7 @@ export async function executeLifecycleSubcommand(
       return TASK_CLI_EXIT.done;
     }
     case 'cancel': {
-      const todo = await requestTaskApi<TodoSummary>(
-        client,
-        'GET',
-        `/api/todos/${encodeURIComponent(taskId)}`,
-      );
+      const todo = await api.todos.get<TodoSummary>(taskId);
       if (todo.phase === 'closed') {
         if (json) {
           io.writeOut(
@@ -70,12 +60,7 @@ export async function executeLifecycleSubcommand(
         }
         return TASK_CLI_EXIT.done;
       }
-      const updated = await requestTaskApi<TodoSummary>(
-        client,
-        'PATCH',
-        `/api/todos/${encodeURIComponent(taskId)}`,
-        { phase: 'closed' },
-      );
+      const updated = await api.todos.patch<TodoSummary>(taskId, { phase: 'closed' });
       if (json) {
         io.writeOut(
           `${JSON.stringify({ ok: true, taskId, phase: updated.phase, todo: updated })}\n`,
@@ -86,11 +71,7 @@ export async function executeLifecycleSubcommand(
       return TASK_CLI_EXIT.done;
     }
     case 'retry': {
-      const result = await requestTaskApi<unknown>(
-        client,
-        'POST',
-        `/api/todos/${encodeURIComponent(taskId)}/orchestrate`,
-      );
+      const result = await api.todos.orchestrate<unknown>(taskId);
       if (json) {
         io.writeOut(`${JSON.stringify({ ok: true, taskId, result })}\n`);
       } else {
@@ -99,11 +80,7 @@ export async function executeLifecycleSubcommand(
       return TASK_CLI_EXIT.done;
     }
     case 'archive': {
-      const updated = await requestTaskApi<TodoSummary>(
-        client,
-        'POST',
-        `/api/todos/${encodeURIComponent(taskId)}/archive`,
-      );
+      const updated = await api.todos.archive<TodoSummary>(taskId);
       if (json) {
         io.writeOut(
           `${JSON.stringify({

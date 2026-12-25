@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { createCairnApiClient } from '../../client-api/index.js';
 import { flagBool, flagStr, parsePositiveInt } from './args.js';
-import { requestTaskApi, type TaskCliClientOptions } from './client.js';
+import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import {
   extractCardMetadata,
@@ -75,11 +76,8 @@ export async function findCoordinatorThreadId(
   target: { readonly threadId?: string; readonly projectId?: string },
 ): Promise<string | null> {
   if (target.threadId !== undefined) return target.threadId;
-  const threads = await requestTaskApi<ChiefThreadSummary[]>(
-    client,
-    'GET',
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads`,
-  );
+  const api = createCairnApiClient(taskApiTransport(client));
+  const threads = await api.chief.threads<ChiefThreadSummary[]>(teamId);
   if (target.projectId !== undefined) {
     const projectThreads = threads
       .filter((thread) => thread.projectId === target.projectId)
@@ -165,12 +163,9 @@ async function waitForCoordinatorTurn(
   timeoutMs: number,
   pollMs: number,
 ): Promise<ChiefThreadView> {
+  const api = createCairnApiClient(taskApiTransport(client));
   const deadline = Date.now() + timeoutMs;
-  let view = await requestTaskApi<ChiefThreadView>(
-    client,
-    'GET',
-    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}`,
-  );
+  let view = await api.chief.thread<ChiefThreadView>(teamId, threadId);
   while (view.activeRun != null) {
     if (Date.now() >= deadline) {
       throw new TaskCliError(
@@ -181,11 +176,7 @@ async function waitForCoordinatorTurn(
       );
     }
     await new Promise((r) => setTimeout(r, pollMs));
-    view = await requestTaskApi<ChiefThreadView>(
-      client,
-      'GET',
-      `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}`,
-    );
+    view = await api.chief.thread<ChiefThreadView>(teamId, threadId);
   }
   return view;
 }
@@ -199,6 +190,7 @@ export async function executeChatSubcommand(
   io: TaskCliIo,
 ): Promise<number> {
   const target = readTargetThreadOrProject(flags);
+  const api = createCairnApiClient(taskApiTransport(client));
 
   switch (subcommand) {
     case 'chat': {
@@ -228,42 +220,22 @@ export async function executeChatSubcommand(
       const clientMessageId = `cli-${randomUUID()}`;
       let res: ChiefSendResponse;
       if (target.projectId !== undefined) {
-        const channel = await requestTaskApi<ChiefThreadSummary>(
-          client,
-          'POST',
-          `/api/teams/${encodeURIComponent(teamId)}/chief/channels/${encodeURIComponent(target.projectId)}`,
-          {},
-        );
-        res = await requestTaskApi<ChiefSendResponse>(
-          client,
-          'POST',
-          `/api/conversations/${encodeURIComponent(channel.id)}/messages`,
-          {
-            content,
-            clientMessageId,
-            projectId: target.projectId,
-          },
-        );
+        const channel = await api.chief.channel<ChiefThreadSummary>(teamId, target.projectId);
+        res = await api.conversations.send<ChiefSendResponse>(channel.id, {
+          content,
+          clientMessageId,
+          projectId: target.projectId,
+        });
       } else if (target.threadId !== undefined) {
-        res = await requestTaskApi<ChiefSendResponse>(
-          client,
-          'POST',
-          `/api/conversations/${encodeURIComponent(target.threadId)}/messages`,
-          {
-            content,
-            clientMessageId,
-          },
-        );
+        res = await api.conversations.send<ChiefSendResponse>(target.threadId, {
+          content,
+          clientMessageId,
+        });
       } else {
-        res = await requestTaskApi<ChiefSendResponse>(
-          client,
-          'POST',
-          `/api/teams/${encodeURIComponent(teamId)}/chief/threads`,
-          {
-            content,
-            clientMessageId,
-          },
-        );
+        res = await api.chief.start<ChiefSendResponse>(teamId, {
+          content,
+          clientMessageId,
+        });
       }
       const threadId = res.thread?.id ?? target.threadId ?? null;
       if (!waitFlag || noWaitFlag) {
@@ -298,11 +270,7 @@ export async function executeChatSubcommand(
         timeoutMs,
         pollMs,
       );
-      const page = await requestTaskApi<MessagesResponse>(
-        client,
-        'GET',
-        `/api/conversations/${encodeURIComponent(threadId)}/messages?limit=100`,
-      );
+      const page = await api.conversations.messages<MessagesResponse>(threadId, 100);
       const { assistantMessages, output, pendingQuestions } = collectTurnOutputs(
         page.messages,
         threadId,
@@ -346,11 +314,7 @@ export async function executeChatSubcommand(
         }
         return TASK_CLI_EXIT.done;
       }
-      const page = await requestTaskApi<MessagesResponse>(
-        client,
-        'GET',
-        `/api/conversations/${encodeURIComponent(threadId)}/messages?limit=${limit}`,
-      );
+      const page = await api.conversations.messages<MessagesResponse>(threadId, limit);
       if (json) {
         io.writeOut(`${JSON.stringify({ ok: true, threadId, messages: page.messages })}\n`);
       } else if (page.messages.length === 0) {
@@ -370,12 +334,7 @@ export async function executeChatSubcommand(
       }
       const teamId = await resolveDefaultTeamId(client);
       const threadId = await requireCoordinatorThreadId(client, teamId, target);
-      const res = await requestTaskApi<ChiefStopResponse>(
-        client,
-        'POST',
-        `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/stop`,
-        {},
-      );
+      const res = await api.chief.stop<ChiefStopResponse>(teamId, threadId);
       if (json) {
         io.writeOut(`${JSON.stringify({ ok: true, threadId, ...res })}\n`);
       } else {
@@ -394,12 +353,7 @@ export async function executeChatSubcommand(
       }
       const teamId = await resolveDefaultTeamId(client);
       const threadId = await requireCoordinatorThreadId(client, teamId, target);
-      const res = await requestTaskApi<ChiefSteerResponse>(
-        client,
-        'POST',
-        `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/steer`,
-        {},
-      );
+      const res = await api.chief.steer<ChiefSteerResponse>(teamId, threadId, messageId);
       if (json) {
         io.writeOut(`${JSON.stringify({ ok: true, threadId, messageId, ...res })}\n`);
       } else {

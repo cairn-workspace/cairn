@@ -1,4 +1,6 @@
-import { requestTaskApi, type TaskCliClientOptions } from './client.js';
+import { createCairnApiClient } from '../../client-api/index.js';
+import { executeAutoOpsSubcommand } from './auto-ops-command.js';
+import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT } from './errors.js';
 import {
   conversationIdOf,
@@ -44,21 +46,21 @@ const DEFAULT_TASK_OUTPUT_LIMIT = 200;
 export async function executeInspectSubcommand(
   subcommand: InspectSubcommand,
   positional: readonly string[],
-  _flags: ReadonlyMap<string, string | true>,
+  flags: ReadonlyMap<string, string | true>,
   json: boolean,
   client: TaskCliClientOptions,
   io: TaskCliIo,
 ): Promise<number> {
+  const api = createCairnApiClient(taskApiTransport(client));
   switch (subcommand) {
     case 'artifacts': {
+      if (positional[0] === 'ls') {
+        return executeAutoOpsSubcommand('artifacts', positional, flags, client, io);
+      }
       const taskId = requireTaskId(positional, io.command);
       const [artifactList, design] = await Promise.all([
-        requestTaskApi<ArtifactsResponse>(client, 'GET', '/api/artifacts'),
-        requestTaskApi<DesignResponse>(
-          client,
-          'GET',
-          `/api/todos/${encodeURIComponent(taskId)}/design`,
-        ),
+        api.artifacts.ls<ArtifactsResponse>(),
+        api.todos.design<DesignResponse>(taskId),
       ]);
       const entries = artifactList.entries.filter(
         (entry) => entry.source?.type === 'task' && entry.source?.todoId === taskId,
@@ -82,19 +84,14 @@ export async function executeInspectSubcommand(
     }
     case 'helpers': {
       const taskId = requireTaskId(positional, io.command);
-      const todo = await requestTaskApi<TodoSummary>(
-        client,
-        'GET',
-        `/api/todos/${encodeURIComponent(taskId)}`,
-      );
+      const todo = await api.todos.get<TodoSummary>(taskId);
       const parentSessionId = conversationIdOf(todo);
       let helpers: HelperSession[] = [];
       if (parentSessionId !== null) {
-        const res = await requestTaskApi<SessionsResponse>(
-          client,
-          'GET',
-          `/api/oar/sessions?kind=helper&limit=${DEFAULT_TASK_OUTPUT_LIMIT}`,
-        );
+        const res = await api.oar.sessions<SessionsResponse>({
+          kind: 'helper',
+          limit: DEFAULT_TASK_OUTPUT_LIMIT,
+        });
         helpers = res.sessions.filter((sess) => sess.parentSessionId === parentSessionId);
       }
       if (json) {
@@ -111,18 +108,14 @@ export async function executeInspectSubcommand(
     }
     case 'pr': {
       const taskId = requireTaskId(positional, io.command);
-      const todo = await requestTaskApi<TodoSummary>(
-        client,
-        'GET',
-        `/api/todos/${encodeURIComponent(taskId)}`,
-      );
+      const todo = await api.todos.get<TodoSummary>(taskId);
       let ship = todo.ship ?? null;
       const sessionId = conversationIdOf(todo);
       if (ship === null && sessionId !== null) {
         try {
-          const sessRes = await requestTaskApi<{
+          const sessRes = await api.oar.session<{
             session?: { ship?: TodoSummary['ship'] };
-          }>(client, 'GET', `/api/oar/sessions/${encodeURIComponent(sessionId)}`);
+          }>(sessionId);
           ship = sessRes.session?.ship ?? null;
         } catch {
           // Ignore when sessionId is a legacy build id rather than an OAR session.

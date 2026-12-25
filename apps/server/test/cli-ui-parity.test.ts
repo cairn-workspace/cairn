@@ -519,6 +519,36 @@ describe('cairn CLI ↔ apps/nsh UI 1-to-1 HTTP route parity on live scratch ser
         'GET /api/instance',
         `GET /api/teams/${teamId}/chief/threads/${mainThreadId}/compactions/${compactionId}`,
       ]);
+
+      // 11. Auto-derived CLI commands from CAIRN_API_OPS (zero hand-coded CLI wrappers)
+      const chiefHelp = await driver.exec(['chief', '--help']);
+      expect(chiefHelp.code).toBe(0);
+      expect(chiefHelp.stdout).toContain('flush-holding');
+      expect(chiefHelp.stdout).toContain('btw');
+
+      resetCaptured();
+      const autoRecap = await driver.exec(['todos', 'recap', '--id', taskId, '--json']);
+      expect(autoRecap.code, autoRecap.stderr).toBe(0);
+      expect(routesOf()).toEqual([`GET /api/todos/${taskId}/recap`]);
+
+      resetCaptured();
+      const autoFlush = await driver.exec([
+        'chief',
+        'flush-holding',
+        '--thread',
+        mainThreadId,
+        '--json',
+      ]);
+      expect(autoFlush.code, autoFlush.stderr).toBe(0);
+      expect(routesOf()).toEqual([
+        'GET /api/instance',
+        `POST /api/teams/${teamId}/chief/threads/${mainThreadId}/holding-updates/flush`,
+      ]);
+
+      resetCaptured();
+      const autoMems = await driver.exec(['memories', 'ls', '--json']);
+      expect(autoMems.code, autoMems.stderr).toBe(0);
+      expect(routesOf()).toEqual(['GET /api/instance', `GET /api/teams/${teamId}/memories`]);
     } finally {
       unsubMachine();
     }
