@@ -259,6 +259,11 @@ export const machineOarWorkerControlActionSchema = z.discriminatedUnion('action'
   z.object({ action: z.literal('setModel'), model: z.string().min(1) }),
   z.object({ action: z.literal('setEffort'), effort: z.string().min(1) }),
   z.object({
+    action: z.literal('configure'),
+    model: z.string().min(1).optional(),
+    effort: z.string().min(1).nullable().optional(),
+  }),
+  z.object({
     action: z.literal('sideQuestion'),
     question: z.string().min(1),
     model: z.string().min(1).optional(),

@@ -37,6 +37,7 @@ import {
   probeOsDistribution,
   probeOsVersion,
 } from './capabilities.js';
+import { RuntimeInstallProgressTracker } from './install-progress.js';
 import {
   type CachedAccountProber,
   type DispatcherRef,
@@ -60,6 +61,7 @@ export interface PresenceController {
   readonly handleShutdown: () => void;
   readonly handleRuntimeReconcile: (desired?: DesiredHarnessVersions) => void;
   readonly handleCleanBrokenSymlinks: () => Promise<void>;
+  readonly recordRuntimeInstallProgress: (runtime: string, raw: unknown) => void;
   readonly getActiveConnectionId: () => string | undefined;
   readonly clearActiveConnectionId: () => string | undefined;
   readonly isServerShutdown: () => boolean;
@@ -181,6 +183,11 @@ export function createPresenceController(options: {
     return await lanDirectInit;
   };
 
+  const installProgress = new RuntimeInstallProgressTracker({
+    onChange: () => triggerPresenceIfConnected(),
+  });
+  const recordRuntimeInstallProgress = (runtime: string, raw: unknown): void =>
+    installProgress.recordRaw(runtime, raw);
   const triggerHarnessReconcile = (desired: DesiredHarnessVersions | undefined): void => {
     if (desired === undefined || Object.keys(desired).length === 0) return;
     lastDesiredHarnessVersions = desired;
@@ -189,7 +196,10 @@ export function createPresenceController(options: {
     void reconcileDesiredHarnesses(desired, {
       resolveBinaryPath: (runtime) => resolveManagedHarnessBinaryPath(options.paths.home, runtime),
       installRuntime: async (runtime) => {
-        const outcome = await installManagedRuntime(runtime);
+        const outcome = await installManagedRuntime(runtime, {
+          installOptions: { onProgress: (p) => recordRuntimeInstallProgress(runtime, p) },
+        });
+        installProgress.recordOutcome(runtime, outcome.ok, outcome.error);
         return { ok: outcome.ok, ...(outcome.error !== undefined ? { error: outcome.error } : {}) };
       },
       log: (msg) => options.logger.machine(msg),
@@ -297,12 +307,14 @@ export function createPresenceController(options: {
         return;
       }
       const held = dispatcherRef?.heldSessions?.() ?? [];
-      const enrichedRuntimes: OarPresenceCapabilities =
+      const baseRuntimes =
         runtimes.runtimes !== undefined
-          ? {
-              ...runtimes,
-              runtimes: applyVerifiedHarnessMetadata(runtimes.runtimes, verifiedHarnesses),
-            }
+          ? applyVerifiedHarnessMetadata(runtimes.runtimes, verifiedHarnesses)
+          : undefined;
+      const mergedRuntimes = installProgress.mergeIntoRuntimes(baseRuntimes);
+      const enrichedRuntimes: OarPresenceCapabilities =
+        mergedRuntimes.length > 0 || runtimes.runtimes !== undefined
+          ? { ...runtimes, runtimes: mergedRuntimes }
           : runtimes;
       const presence = await options.client.presence(
         {
@@ -567,6 +579,7 @@ export function createPresenceController(options: {
     handleShutdown,
     handleRuntimeReconcile,
     handleCleanBrokenSymlinks,
+    recordRuntimeInstallProgress,
     getActiveConnectionId: () => activeConnectionId,
     clearActiveConnectionId: () => {
       const prev = serverShutdown ? undefined : activeConnectionId;

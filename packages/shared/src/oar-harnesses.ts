@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isAcpProviderId } from './acp-wire.js';
 import { modelOptionDetailSchema } from './fast-mode.js';
+import { oarRuntimeInstallProgressSchema } from './oar-install-progress.js';
 import { ACCOUNT_VENDORS, type AccountVendor, isAccountVendor } from './records/runner-accounts.js';
 import { type HarnessRuntime, harnessRuntimeSchema } from './records/stream.js';
 import { thinkingLevelSchema } from './thinking-levels.js';
@@ -391,6 +392,7 @@ export const oarRuntimeInventoryEntrySchema = z.object({
   models: z.array(oarRuntimeModelSchema).max(500).optional(),
   reason: z.string().min(1).max(400).optional(),
   probedAt: z.number().int().nonnegative(),
+  progress: oarRuntimeInstallProgressSchema.nullable().optional(),
 });
 export type OarRuntimeInventoryEntry = z.infer<typeof oarRuntimeInventoryEntrySchema>;
 

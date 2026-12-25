@@ -16,11 +16,15 @@ export const conversationModelOutSchema = z.object({
 });
 export type ConversationModelOut = z.infer<typeof conversationModelOutSchema>;
 
+export const conversationModelAppliedSchema = z.enum(['now', 'next_turn']);
+export type ConversationModelApplied = z.infer<typeof conversationModelAppliedSchema>;
+
 export const conversationModelSchema = z.object({
   choice: topModelSchema.nullable(),
   next: modelRefSchema.nullable(),
   projectDefault: modelRefSchema.nullable(),
   fromNextTurn: z.boolean(),
   out: conversationModelOutSchema.nullable(),
+  applied: conversationModelAppliedSchema.optional(),
 });
 export type ConversationModel = z.infer<typeof conversationModelSchema>;

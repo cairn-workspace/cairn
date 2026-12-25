@@ -899,8 +899,7 @@
       "reason": "No Cairn screen or decision needs it yet, listed in #6810"
     },
     "session-method:configure": {
-      "status": "exempt",
-      "reason": "Not yet wired in Cairn session lifecycle; tracked for incremental adoption alongside #6810"
+      "status": "used"
     },
     "session-option:approvals": {
       "status": "exempt",

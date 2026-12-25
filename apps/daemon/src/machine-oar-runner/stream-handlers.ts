@@ -440,11 +440,30 @@ export function createRunnerStreamHandlers(options: {
     onRuntimeUpdate: async (event) => {
       const target = normalizeManagedUpdateRuntime(event.runtime);
       try {
-        const outcome = await installManagedRuntime(target);
+        const outcome = await installManagedRuntime(target, {
+          installOptions: {
+            onProgress: (progress) =>
+              options.presence.recordRuntimeInstallProgress(target, progress),
+          },
+        });
+        options.presence.recordRuntimeInstallProgress(target, {
+          stageIndex: 0,
+          totalStages: 1,
+          step: 'install',
+          phase: outcome.ok ? 'completed' : 'failed',
+          ...(outcome.error ? { message: outcome.error } : {}),
+        });
         options.logger.machine(
           `managed runtime ${target} ${outcome.action} (ok=${outcome.ok}${outcome.after.version ? ` v${outcome.after.version}` : ''}${outcome.error ? ` err=${outcome.error}` : ''})`,
         );
       } catch (err) {
+        options.presence.recordRuntimeInstallProgress(target, {
+          stageIndex: 0,
+          totalStages: 1,
+          step: 'install',
+          phase: 'failed',
+          message: messageOf(err),
+        });
         options.logger.machine(
           `managed runtime ${target} install/update failed: ${messageOf(err)}`,
         );
