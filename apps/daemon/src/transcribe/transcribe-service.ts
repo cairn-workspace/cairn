@@ -93,13 +93,6 @@ export function createUnavailableTranscribeEngine(): TranscribeEngine {
   };
 }
 
-function sendFrame(socket: TranscribeSocketLike, frame: TranscribeRunnerFrame): void {
-  if (socket.readyState !== 1) return;
-  try {
-    socket.send(JSON.stringify(frame));
-  } catch {}
-}
-
 function toPcmBuffer(raw: unknown): Buffer | null {
   if (typeof raw === 'string') return null;
   if (Buffer.isBuffer(raw)) return raw;
@@ -118,6 +111,22 @@ export function createLocalTranscribeService(options?: {
   const engine = options?.engine ?? createUnavailableTranscribeEngine();
   const idleUnloadMs = options?.idleUnloadMs ?? TRANSCRIBE_DEFAULT_IDLE_UNLOAD_MS;
   const log = options?.log;
+  const warn = (line: string): void => {
+    if (log !== undefined) {
+      log(line);
+    } else {
+      console.warn(line);
+    }
+  };
+  const sendFrame = (socket: TranscribeSocketLike, frame: TranscribeRunnerFrame): void => {
+    if (socket.readyState !== 1) return;
+    try {
+      socket.send(JSON.stringify(frame));
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      warn(`[transcribe] failed to send frame (${frame.type}): ${detail}`);
+    }
+  };
 
   let loaded = false;
   let loadedModel: string | undefined;
@@ -234,7 +243,10 @@ export function createLocalTranscribeService(options?: {
         if (cancelSession) {
           try {
             session?.cancel();
-          } catch {}
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            warn(`[transcribe] failed to cancel session on release: ${detail}`);
+          }
         }
         if (activeSession === session) activeSession = null;
         session = null;
@@ -353,7 +365,10 @@ export function createLocalTranscribeService(options?: {
       clearIdleTimer();
       try {
         activeSession?.cancel();
-      } catch {}
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        warn(`[transcribe] failed to cancel active session on dispose: ${detail}`);
+      }
       activeSession = null;
       busy = false;
       if (loaded) {
