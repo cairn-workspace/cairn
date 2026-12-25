@@ -115,13 +115,13 @@ function ConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
           </View>
           <View class="shrink-0 flex-row items-center gap-1.5">
             <Text
-              class="text-[12.5px] text-muted-foreground"
+              class="font-mono text-[12px] text-muted-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {formatCompactTokens(props.item.totalTokens)}
             </Text>
             <Text
-              class="w-[34px] text-right text-[12.5px] font-semibold text-foreground"
+              class="w-[34px] text-right font-mono text-[12px] font-semibold text-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {props.item.sharePercent}%
@@ -157,13 +157,13 @@ function PlainConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
         </View>
         <View class="shrink-0 flex-row items-center gap-1.5">
           <Text
-            class="text-[12.5px] text-muted-foreground"
+            class="font-mono text-[12px] text-muted-foreground"
             style={{ fontVariant: ["tabular-nums"] }}
           >
             {formatCompactTokens(props.item.totalTokens)}
           </Text>
           <Text
-            class="w-[34px] text-right text-[12.5px] font-semibold text-foreground"
+            class="w-[34px] text-right font-mono text-[12px] font-semibold text-foreground"
             style={{ fontVariant: ["tabular-nums"] }}
           >
             {props.item.sharePercent}%
@@ -218,7 +218,7 @@ function ExhaustedAccountStrip(props: {
                   <View class="h-[5px] rounded-full bg-status-waiting" style={{ width: `${left() ?? 0}%` }} />
                 </View>
                 <Text class="text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                  {left() === null ? "余量未知" : `剩 ${left()}%`}
+                  {left() === null ? "余量未知" : <>剩 <Text class="font-mono">{left()}%</Text></>}
                 </Text>
               </View>
             </View>
