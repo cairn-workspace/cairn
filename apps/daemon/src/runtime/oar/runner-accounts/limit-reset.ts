@@ -12,8 +12,6 @@ import {
   type RunnerAccountVendor,
 } from './types.js';
 
-const VALID_RESET_STATUSES = new Set<string>(ACCOUNT_LIMIT_RESET_STATUSES);
-
 interface LimitResetDedupeState {
   readonly redeemedKeys: Set<string>;
   readonly inFlight: Map<string, Promise<void>>;
@@ -75,7 +73,8 @@ export function parseProbedLimitResets(raw: unknown): MachineAccountLimitResets 
         };
         if (typeof row.id !== 'string' || row.id.trim() === '') return null;
         const status: AccountLimitResetStatus =
-          typeof row.status === 'string' && VALID_RESET_STATUSES.has(row.status)
+          typeof row.status === 'string' &&
+          (ACCOUNT_LIMIT_RESET_STATUSES as readonly string[]).includes(row.status)
             ? (row.status as AccountLimitResetStatus)
             : 'unknown';
         const title =
