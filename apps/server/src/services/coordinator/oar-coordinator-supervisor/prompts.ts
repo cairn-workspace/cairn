@@ -1,6 +1,7 @@
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  buildVoiceModeSystemPromptOverlay,
   QUICK_REPLIES_MAX,
   QUICK_REPLY_MAX_CHARS,
   REPLIES_TAIL_CLOSE,
@@ -363,9 +364,13 @@ export function defaultAppendSystemPromptLoader(
   skillsDir?: string,
 ): AppendSystemPromptLoader {
   const promptCache = new Map<string, { readonly fingerprint: string; readonly prompt: string }>();
-  return ({ teamId, projectId }) => {
+  return ({ teamId, projectId, voiceMode, voiceLanguage }) => {
     assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT);
-    const cacheKey = `${teamId}\0${projectId ?? ''}`;
+    const voiceOverlay = buildVoiceModeSystemPromptOverlay({
+      active: voiceMode === true,
+      preferredLanguage: voiceLanguage,
+    });
+    const cacheKey = `${teamId}\0${projectId ?? ''}\0${voiceOverlay !== null ? (voiceLanguage ?? 'voice') : ''}`;
     const teamMemFp = memoryFileStatFingerprint(dataDir, { teamId, projectId: null });
     const projMemFp =
       projectId !== null ? memoryFileStatFingerprint(dataDir, { teamId, projectId }) : 'none';
@@ -439,6 +444,9 @@ export function defaultAppendSystemPromptLoader(
     }
     sections.push(REPLY_UI_VS_HTML_PROMPT);
     sections.push(SUGGESTED_REPLIES_PROMPT);
+    if (voiceOverlay !== null) {
+      sections.push(voiceOverlay);
+    }
     const prompt = sections.join('\n\n');
     promptCache.set(cacheKey, { fingerprint, prompt });
     return prompt;
