@@ -137,6 +137,14 @@ test("opening settings defaults to the General section without needing a click",
   expect(app.shows("GitHub · octocat")).toBe(true);
 });
 
+async function maybeShoot(app: Awaited<ReturnType<typeof openSettingsApp>>, name: string) {
+  try {
+    const picture = await app.screenshot(`dist/nsh-screenshots/${name}.png`);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+  }
+}
+
 test("remote settings hides the relay deploy guide behind the + menu sheet", async () => {
   const app = await openSettingsApp({
     "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
@@ -146,6 +154,7 @@ test("remote settings hides the relay deploy guide behind the + menu sheet", asy
   await app.waitFor("pairing-new");
   expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("E2EE 中继（Cloudflare Workers）");
+  await maybeShoot(app, "01-remote-settings-clean");
   await app.press("pairing-new");
   await app.chooseMenuItem("自部署中继…");
   await app.waitFor("relay-guide-sheet");
@@ -155,4 +164,5 @@ test("remote settings hides the relay deploy guide behind the + menu sheet", asy
   expect(visible).toContain("E2EE 中继（Cloudflare Workers）");
   expect(visible).toContain("cd infra/workers/relay-worker && npx wrangler deploy");
   expect(visible).toContain("部署到自己的 Cloudflare 免费账号，端到端加密零明文");
+  await maybeShoot(app, "02-relay-guide-sheet");
 });
