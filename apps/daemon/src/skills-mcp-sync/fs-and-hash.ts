@@ -223,10 +223,24 @@ export function probeSymlinkSupport(homeDir: string, symlinkFn: SymlinkFn): bool
   } finally {
     try {
       unlinkSync(linkFile);
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[skills-mcp-sync] failed to unlink probe symlink', {
+          linkFile,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
     try {
       unlinkSync(targetFile);
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[skills-mcp-sync] failed to unlink probe target', {
+          targetFile,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 }
 
@@ -322,7 +336,14 @@ export function fingerprintSkillRoot(rootDir: string, entries: string[]): void {
       let target = '';
       try {
         target = readlinkSync(childPath);
-      } catch {}
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.warn('[skills-mcp-sync] failed to read symlink target', {
+            childPath,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       entries.push(`sym:${childPath}->${target}:${Math.floor(lst.mtimeMs)}`);
     }
     const walk = (dirPath: string): void => {
@@ -351,7 +372,14 @@ export function fingerprintSkillRoot(rootDir: string, entries: string[]): void {
     };
     try {
       if (statSync(childPath).isDirectory()) walk(childPath);
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[skills-mcp-sync] failed to stat skill child', {
+          childPath,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
 }
 
