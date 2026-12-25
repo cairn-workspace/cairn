@@ -1103,11 +1103,6 @@ export function ConversationPane() {
               canSend={canSend()}
               busy={sendingMessage()}
               running={isRunningNow()}
-              arrivalHint={
-                !narrow() && !question() && isRunningNow()
-                  ? t(activeView().kind === "worker" ? "composer.arrivalHint.worker" : "composer.arrivalHint.coordinator")
-                  : undefined
-              }
               hideSend={question() !== null}
               stopLabel={t("convPane.stopRun")}
               onSend={() => void sendDraft()}

@@ -528,7 +528,6 @@ export function TaskThreadTab(props: { todoId: string }) {
                   canSend={canSend()}
                   busy={thread().sending}
                   running={running()}
-                  arrivalHint={!taskQuestion() && running() ? tr("composer.arrivalHint.worker") : undefined}
                   hideSend={taskQuestion() !== null}
                   stopLabel={tr("taskThread.stopLabel")}
                   onSend={() => void sendDraft()}
