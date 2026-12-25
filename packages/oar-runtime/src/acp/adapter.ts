@@ -157,6 +157,7 @@ function connectAcpAgent(args: {
       onRequest: acpClientRequestHandler({
         agentId: args.agent.id,
         policy: args.policy,
+        cwd: args.cwd,
         runtimeSessionId,
         onRecord: args.onRecord,
       }),

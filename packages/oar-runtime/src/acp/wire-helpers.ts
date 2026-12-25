@@ -7,6 +7,7 @@ import {
   isAcpHistoryOnlySessionError,
 } from '@cairn/shared';
 import { UnsupportedOptionError } from '../runtimes.js';
+import { evaluateWorkerActionSafety } from '../worker-safety.js';
 import type { AcpAgentConfig, ResolvedAcpAgentConfig } from './config.js';
 import { ACP_RPC_ERROR_CODE, type AcpIncomingRequest, AcpRequestRejectError } from './process.js';
 import {
@@ -18,6 +19,7 @@ import {
   mapAcpQuestion,
   mapAcpUnsupportedClientMethod,
   selectAcpPermissionOption,
+  selectAcpRejectOption,
 } from './translate.js';
 
 export class AcpOpenError extends Error {
@@ -153,6 +155,7 @@ export function serializeAcpMcpServers(
 export function acpClientRequestHandler(args: {
   readonly agentId: string;
   readonly policy: AcpPermissionPolicy;
+  readonly cwd?: string;
   readonly runtimeSessionId: () => string | undefined;
   readonly onRecord: (part: AcpStreamRecordPart) => void;
 }): (request: AcpIncomingRequest) => Promise<unknown> | unknown {
@@ -160,10 +163,20 @@ export function acpClientRequestHandler(args: {
     const { method, params } = request;
     const runtimeSessionId = args.runtimeSessionId() ?? 'unopened';
     if (method === ACP_METHOD.requestPermission) {
-      const choice = selectAcpPermissionOption(
-        acpPermissionRequestView(params).options,
-        args.policy,
-      );
+      const view = acpPermissionRequestView(params);
+      const root = isLooseRecord(params) ? params : {};
+      const toolCall = isLooseRecord(root.toolCall) ? root.toolCall : {};
+      const verdict = evaluateWorkerActionSafety({
+        toolTitle: view.toolTitle,
+        toolKind: view.toolKind,
+        rawInput: toolCall.rawInput,
+        workspaceCwd: args.cwd ?? null,
+      });
+      const shouldBlock =
+        !verdict.allowed && (args.policy === 'allow_once' || args.policy === 'allow_always');
+      const choice = shouldBlock
+        ? selectAcpRejectOption(view.options)
+        : selectAcpPermissionOption(view.options, args.policy);
       args.onRecord(
         mapAcpPermissionAnswer({
           params,
@@ -171,6 +184,13 @@ export function acpClientRequestHandler(args: {
           policy: args.policy,
           agentId: args.agentId,
           runtimeSessionId,
+          ...(shouldBlock
+            ? {
+                safetyBlocked: true,
+                safetyRisk: verdict.risk,
+                safetyReason: verdict.reason,
+              }
+            : {}),
         }),
       );
       if (choice === undefined) return { outcome: { outcome: 'cancelled' } };
