@@ -128,6 +128,9 @@ test("automations section displays repo YAML badge, syncs from repo, shows run l
     app.requests().some((r) => r.method === "POST" && r.url.includes("/api/projects/p1/triggers/sync")),
   );
 
+  await app.waitFor("toast-banner").catch(() => undefined);
+  if (app.shows("toast-banner")) await app.press("toast-banner");
+  await app.waitUntil(() => !app.shows("toast-banner")).catch(() => undefined);
   await app.press("automations-tab-ledger");
   await app.waitFor("automations-ledger-panel");
   await app.waitFor("ledger-row-run-1");
