@@ -140,7 +140,6 @@ test("renders Remembered row with inline Undo in Chinese light mode and deletes 
   expect(app.texts()).toContain("已撤销");
   expect(app.shows("work-remembered-undo")).toBe(false);
   await captureShot(app, "02-remembered-light-after-undo");
-  await app.close();
 });
 
 test("renders Remembered row with inline Undo in English dark mode", async () => {
@@ -160,5 +159,4 @@ test("renders Remembered row with inline Undo in English dark mode", async () =>
   expect(app.texts()).toContain("Undone");
   expect(app.shows("work-remembered-undo")).toBe(false);
   await captureShot(app, "04-remembered-dark-en-after-undo");
-  await app.close();
 });
