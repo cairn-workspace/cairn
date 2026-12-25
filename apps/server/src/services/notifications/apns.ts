@@ -1,7 +1,7 @@
 import { sign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { connect as connectHttp2 } from 'node:http2';
-import type { PushMessage } from './push.js';
+import type { PushMessage } from './push-types.js';
 
 export type ApnsEnvironment = 'production' | 'sandbox';
 
