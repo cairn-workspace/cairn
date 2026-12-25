@@ -91,7 +91,7 @@ export function taskStanding(todo: CairnTodo): string {
   return todo.hasChanges && todo.phase !== "waiting_merge" ? t("standing.withChanges", { phase: phaseLabel(todo.phase) }) : phaseLabel(todo.phase);
 }
 
-const isSaidByHeading = (section: string | undefined, standing: string) =>
+const isSaidByHeading = (section: string | null | undefined, standing: string) =>
   (section === "working" && standing === t("format.phase.running")) ||
   (section === "failed" && standing === t("format.phase.failed")) ||
   (section === "resolved" && standing === t("format.phase.done"));
