@@ -54,23 +54,26 @@ export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
 export {
   CAIRN_RUNNER_PID_ENV,
+  collectAncestorPids,
+  type DeferredSwapRequest,
+  defaultParentPidLookup,
+  deferredSwapMarkerPath,
+  detectSelfUpgradeEscape,
+  type EscapeCheckOptions,
+  type ProcessParentLookup,
+  type RunnerEscapeCheck,
+  writeDeferredSwapRequest,
+} from './self-update/escape-guard.js';
+export {
   type CreateRunnerSelfUpdaterOptions,
   classifyRunnerInstall,
   clearDeferredSwapRequest,
   clearHealthyRecord,
   clearSettledFailures,
-  type collectAncestorPids,
-  type DeferredSwapRequest,
-  type defaultParentPidLookup,
-  type deferredSwapMarkerPath,
-  type detectSelfUpgradeEscape,
-  type EscapeCheckOptions,
   idleRunnerAutoUpdateReport,
-  type ProcessParentLookup,
   pruneOldVersionSlots,
   RUNNER_PREBOOT_DEADLINE_MS,
   RUNNER_PROBATION_SUSTAINED_MS,
-  type RunnerEscapeCheck,
   type RunnerSelfUpdater,
   type RunnerUpdateNotifyOptions,
   readDeferredSwapRequest,
@@ -83,7 +86,6 @@ export {
   selfUpdatePaths,
   syncBaseBinaryOverride,
   updateSelfUpdateState,
-  type writeDeferredSwapRequest,
 };
 
 export function createRunnerSelfUpdater(opts: CreateRunnerSelfUpdaterOptions): RunnerSelfUpdater {
