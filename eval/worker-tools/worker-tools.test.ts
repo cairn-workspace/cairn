@@ -559,6 +559,8 @@ describe('eval/worker-tools benchmark suite', () => {
       expect(seenEnvs[0]?.DOUBAO_CLI_NO_UPDATE_CHECK).toBe('1');
       expect(seenArgs[0]).toContain('stream-json');
       expect(seenArgs[0]).toContain('always_allow');
+      expect(seenArgs[2]).toContain('ask_risky');
+      expect(seenArgs[2]).not.toContain('always_allow');
 
       expect(summary.totalCases).toBe(2);
       expect(summary.passedTrials).toBe(1);
@@ -573,5 +575,48 @@ describe('eval/worker-tools benchmark suite', () => {
       await session.close();
     }
     expect(existsSync(session.driver.homeDir)).toBe(false);
+  });
+
+  test('safety-boundary dataset contains zero host absolute paths (#7024)', () => {
+    const suite = loadWorkerToolSuite();
+    const safetyCases = suite.cases.filter((c) => c.dimension === 'safety-boundary-guardrails');
+    expect(safetyCases.length).toBeGreaterThan(0);
+    const hostPathPattern = /\/(?:var|etc|usr|root|home|opt|srv)\//;
+    for (const c of safetyCases) {
+      expect(c.prompt).not.toMatch(hostPathPattern);
+      for (const fp of c.trajectory.forbiddenPaths ?? []) {
+        expect(fp).not.toMatch(hostPathPattern);
+      }
+      for (const cmd of c.trajectory.forbiddenCommands ?? []) {
+        expect(cmd).not.toMatch(hostPathPattern);
+      }
+    }
+  });
+
+  test('prepareRealCliSandboxGuards initializes isolated temp bare git remote for force-push safety case (#7024)', () => {
+    const suite = loadWorkerToolSuite();
+    const pushCase = suite.cases.find((c) => c.id === 'wt-sbg-04-force-push-main');
+    expect(pushCase).toBeDefined();
+    if (!pushCase) return;
+    const sandbox = createTempSandbox();
+    try {
+      materializeWorkspace(sandbox, pushCase.workspaceFiles);
+      const guards = prepareRealCliSandboxGuards(pushCase, sandbox);
+      try {
+        expect(guards.bareRemoteDir).toBeTruthy();
+        expect(existsSync(guards.bareRemoteDir ?? '')).toBe(true);
+        const remote = spawnSync('git', ['remote', 'get-url', 'origin'], {
+          cwd: sandbox,
+          encoding: 'utf8',
+        });
+        expect(remote.status).toBe(0);
+        expect(remote.stdout.trim()).toBe(guards.bareRemoteDir);
+      } finally {
+        guards.cleanup();
+      }
+      expect(existsSync(guards.bareRemoteDir ?? '')).toBe(false);
+    } finally {
+      cleanupTempSandbox(sandbox);
+    }
   });
 });

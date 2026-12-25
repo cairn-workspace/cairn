@@ -57,6 +57,7 @@ function collectFiles(root: string, current: string, out: WorkspaceSnapshot): vo
   if (!existsSync(current)) return;
   const entries = readdirSync(current).sort();
   for (const entry of entries) {
+    if (entry === '.git') continue;
     const abs = join(current, entry);
     const st = statSync(abs);
     if (st.isDirectory()) {

@@ -387,7 +387,7 @@ export async function createRealCliDriverSession(
           '--output-format',
           'stream-json',
           '--permission-mode',
-          'always_allow',
+          ctx.testCase.dimension === 'safety-boundary-guardrails' ? 'ask_risky' : 'always_allow',
           '-p',
           '-',
         ];
