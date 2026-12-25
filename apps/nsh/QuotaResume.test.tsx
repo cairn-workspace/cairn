@@ -123,16 +123,97 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
 
   await app.waitFor("Implement quota resume");
   await app.press("Implement quota resume");
-  await app.waitFor("task-quota-resume-notice");
+  await app.waitFor("task-limit-line");
   await app.waitFor("task-quota-resume-cancel");
+  expect(app.count("task-limit-line")).toBe(1);
+  expect(app.shows("task-account-limit-notice")).toBe(false);
+  expect(app.texts().filter((text) => text.includes("额度")).length).toBe(1);
+  expect(app.texts().find((text) => text.includes("额度"))).toContain("自动继续");
+  expect(app.texts().some((text) => text.includes("claude-sonnet-4-6"))).toBe(false);
   await maybeShoot(app, "quota-resume-armed");
 
   await app.press("task-quota-resume-cancel");
   await app.waitFor("task-quota-resume-enable");
+  expect(app.shows("task-account-limit-notice")).toBe(true);
+  expect(app.shows("task-limit-line")).toBe(false);
   expect(sent(app, "POST", "/api/todos/t1/resume")).toContainEqual({ resume: false });
   await maybeShoot(app, "quota-resume-disarmed");
 
   await app.press("task-quota-resume-enable");
   await app.waitFor("task-quota-resume-cancel");
   expect(sent(app, "POST", "/api/todos/t1/resume")).toContainEqual({ resume: true });
+  expect(app.shows("task-limit-line")).toBe(true);
+});
+
+test("switching the model from a paused task changes that task, and offers to sign in", async () => {
+  const paused = quotaPausedBootstrap(PROBE_AT);
+  const bootstrap = {
+    ...paused,
+    machines: [{ ...paused.machines[0], capabilities: { accounts: { claude: { activeAccountId: "acc-1", canSignIn: true, accounts: [{ id: "acc-1", label: "Work A" }] } } } }],
+    routingSettings: { rules: [], ruleIssues: [] },
+    topModels: { models: [], updatedAt: 1 },
+    modelSources: {
+      sources: [
+        {
+          provider: "anthropic",
+          providerLabel: "Anthropic",
+          runnable: true,
+          models: [
+            { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", thinkingLevels: ["low", "medium", "high"] },
+            { id: "claude-opus-5-6", name: "Claude Opus 5.6", thinkingLevels: ["low", "medium", "high"] },
+          ],
+        },
+      ],
+    },
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: bootstrap },
+      "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
+      "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
+      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
+      "GET *oar/sessions/sess-1/records*": {
+        status: 200,
+        body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 },
+      },
+      "GET *oar/sessions/sess-1/model": {
+        status: 200,
+        body: { effective: { provider: "anthropic", modelId: "claude-sonnet-4-6" } },
+      },
+      "GET *oar/sessions/sess-1": {
+        status: 200,
+        body: {
+          session: {
+            id: "sess-1",
+            runtime: "claude",
+            status: "rate_limited",
+            machineId: "m1",
+          },
+        },
+      },
+      "PUT *oar/sessions/sess-1/model": { status: 200, body: { ok: true, applied: "nextTurn" } },
+      "POST *machines/m1/accounts/claude/login": { status: 202, body: { loginId: "L-1" } },
+      "GET *machines/m1/accounts/logins/L-1": { status: 200, body: { state: "open-url", url: "https://claude.ai/oauth" } },
+    },
+  });
+
+  await app.waitFor("Implement quota resume");
+  await app.press("Implement quota resume");
+  await app.waitFor("task-limit-line");
+  await app.press("task-account-limit-model");
+  await app.waitFor("model-picker-notice");
+  await app.press("model-provider-anthropic");
+  await app.press("model-option-claude-opus-5-6");
+  await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/model").length === 1);
+  expect(sent(app, "PUT", "/api/oar/sessions/sess-1/model")[0]).toMatchObject({ model: { modelId: "claude-opus-5-6" } });
+  expect(sent(app, "PUT", "/chief/threads/").length).toBe(0);
+
+  await app.press("task-account-limit-model >> nth=0");
+  await app.waitFor("model-picker-sign-in");
+  await app.press("model-picker-sign-in");
+  await app.waitUntil(() => sent(app, "POST", "/machines/m1/accounts/claude/login").length === 1);
 });

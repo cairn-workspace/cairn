@@ -60,15 +60,13 @@ import { EmptyState } from "../ui/search-field";
 import { Reveal } from "../ui/reveal";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
-import { modelPickerOpen } from "./ConversationComposer";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
-import { TaskAccountLimitNotice } from "./TaskAccountControls";
+import { TaskLimitNotice } from "./TaskLimitNotice";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
-  TaskQuotaResumeNotice,
   TaskThreadHandoffBanner,
   TaskThreadHelperTrace,
   ThreadRecapBanner,
@@ -402,8 +400,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 </If>
                 <OutputsSummaryCard items={thread().artifacts} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
-                <TaskQuotaResumeNotice todo={todo} />
-                <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+                <TaskLimitNotice todo={todo} state={taskAccount} />
               </If>
 
               <If when={showBeforeLog()}>
