@@ -342,6 +342,34 @@ describe('container image definition', () => {
     expect(dockerignore).toMatch(/^!infra\/app-token-mint$/m);
   });
 
+  test('build stage uses a unique workdir that cannot collide with bundle paths', () => {
+    const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
+    const buildStage = dockerfile.split(/^FROM\s+/m)[1] ?? '';
+    const workdirMatch = /^WORKDIR\s+(\S+)/m.exec(buildStage);
+    expect(workdirMatch).not.toBeNull();
+    const buildWorkdir = workdirMatch![1];
+    expect(['/src', '/app', '/build', '/work', '/tmp']).not.toContain(buildWorkdir);
+    expect(buildWorkdir).toMatch(/^\/[a-z0-9._-]+$/);
+    expect(dockerfile).toContain(`COPY --from=build ${buildWorkdir}/apps/server/dist ./dist`);
+    expect(dockerfile).toContain(`COPY --from=build ${buildWorkdir}/apps/server/drizzle ./drizzle`);
+  });
+
+  test('CI workflow builds and starts the Docker image when image inputs change', () => {
+    const workflow = readFileSync(
+      join(repoRoot, '.github', 'workflows', 'docker-image.yml'),
+      'utf8',
+    );
+    expect(workflow).toMatch(/pull_request:/);
+    expect(workflow).toMatch(/infra\/docker\/\*\*/);
+    expect(workflow).toMatch(/apps\/server\/\*\*/);
+    expect(workflow).toMatch(/packages\/shared\/\*\*/);
+    expect(workflow).toMatch(/packages\/oar-runtime\/\*\*/);
+    expect(workflow).toMatch(/pnpm-lock\.yaml/);
+    expect(workflow).toMatch(/docker build\b.*infra\/docker\/Dockerfile/);
+    expect(workflow).toMatch(/docker run\b/);
+    expect(workflow).toMatch(/\/api\/user\/me/);
+  });
+
   test('image never bakes a token and never ships the daemon', () => {
     const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).not.toMatch(/CAIRN_TOKEN\s*=/);

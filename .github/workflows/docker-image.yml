@@ -1,0 +1,88 @@
+name: docker-image
+
+on:
+  pull_request:
+    paths:
+      - infra/docker/**
+      - infra/app-token-mint/**
+      - .dockerignore
+      - apps/server/**
+      - packages/shared/**
+      - packages/oar-runtime/**
+      - scripts/release/esbuild-bundle-guard.mjs
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/docker-image.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/docker/**
+      - infra/app-token-mint/**
+      - .dockerignore
+      - apps/server/**
+      - packages/shared/**
+      - packages/oar-runtime/**
+      - scripts/release/esbuild-bundle-guard.mjs
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/docker-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-image-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docker-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Build Docker image
+        run: docker build -f infra/docker/Dockerfile -t cairn-ci-smoke .
+
+      - name: Start container and verify HTTP startup
+        run: |
+          set -eu
+          docker run -d --name cairn-ci-smoke \
+            -e CAIRN_TOKEN=ci-smoke-token \
+            -p 127.0.0.1:18787:8787 \
+            cairn-ci-smoke
+
+          ready=0
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18787/api/user/me || true)
+            if [ "$code" = "401" ]; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Container did not become ready with HTTP 401 on /api/user/me" >&2
+            exit 1
+          fi
+
+          auth_code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H 'Authorization: Bearer ci-smoke-token' \
+            http://127.0.0.1:18787/api/user/me)
+          if [ "$auth_code" != "200" ]; then
+            echo "Expected HTTP 200 with CAIRN_TOKEN on /api/user/me, got $auth_code" >&2
+            exit 1
+          fi
+
+          docker exec cairn-ci-smoke cairn token | grep -qx 'ci-smoke-token'
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker logs cairn-ci-smoke || true
+
+      - name: Stop and remove smoke container
+        if: always()
+        run: docker rm -f cairn-ci-smoke || true
