@@ -41,7 +41,7 @@ function CardBadge(props: { card: SecretCardContent; saved?: boolean }) {
           <Icon name="check" size={12} tone="primary-fg" />
         </View>
       </If>
-    </InlineActionCard>
+    </View>
   );
 }
 
@@ -232,6 +232,6 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
           </View>
         </View>
       </If>
-    </View>
+    </InlineActionCard>
   );
 }
