@@ -1,4 +1,5 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { setLocale } from "./src/i18n";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
@@ -40,7 +41,8 @@ async function maybeShoot(target: { screenshot: (path?: string | null) => Promis
       !msg.includes("real platform") &&
       !msg.includes("headless") &&
       !msg.includes("draws nothing") &&
-      !msg.includes("unsupported")
+      !msg.includes("unsupported") &&
+      !msg.includes("No such file or directory")
     ) {
       throw err;
     }
@@ -80,8 +82,9 @@ const COORD_MESSAGES = [
 
 type Route = StubResponse | ((req: StubRequest) => StubResponse);
 
-const start = (extraNetwork: Record<string, Route> = {}) =>
-  open("./App.tsx", {
+const start = (extraNetwork: Record<string, Route> = {}) => {
+  setLocale("en-US");
+  return open("./App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
@@ -159,8 +162,9 @@ const start = (extraNetwork: Record<string, Route> = {}) =>
       ...extraNetwork,
     },
   });
+};
 
-test("TaskThreadTab renders DB-backed Recap banner on sleeping/idle-evicted thread and supports dismiss", async () => {
+test("TaskThreadTab renders DB-backed Recap banner on sleeping/idle-evicted thread, hides on active thread, and supports dismiss", async () => {
   const app = await start();
   await app.waitFor("started-task-t-sleep");
 
@@ -170,10 +174,17 @@ test("TaskThreadTab renders DB-backed Recap banner on sleeping/idle-evicted thre
   await app.waitFor("task-recap-summary");
   expect(app.texts().join(" ")).toContain("Fixed returnTo preservation in routes/auth.ts");
 
+  await new Promise((r) => setTimeout(r, 350));
   await maybeShoot(app, "after-recap-sleeping-thread");
 
   await app.press("task-recap-dismiss");
   await app.waitUntil(() => !app.shows("task-recap-banner-t-sleep"));
+
+  // Actively running thread must NOT show a sleeping Recap banner.
+  await app.press("started-task-t-active");
+  await app.waitFor("task-thread-tab-t-active");
+  await app.waitFor("Updating webhook retry handler and running test suite.");
+  expect(app.shows("task-recap-banner-t-active")).toBe(false);
 });
 
 test("/btw in composer sends zero-tool side-question, shows dismissible ephemeral answer card, and never posts to main transcript", async () => {
@@ -216,7 +227,11 @@ test("/btw in composer sends zero-tool side-question, shows dismissible ephemera
   expect(btwRequests).toHaveLength(1);
   expect(normalMessages).toHaveLength(0);
 
+  await new Promise((r) => setTimeout(r, 350));
   await maybeShoot(app, "after-btw-ephemeral-card");
+
+  await app.press("btw-copy-btn");
+  await app.waitFor("btw-copy-btn-done");
 
   await app.press("btw-dismiss-btn");
   await app.waitUntil(() => !app.shows("btw-answer-card"));
@@ -262,5 +277,6 @@ test("/btw inside TaskThreadTab hits session btw endpoint and never sends normal
   expect(btwCalls).toHaveLength(1);
   expect(oarInputs).toHaveLength(0);
 
+  await new Promise((r) => setTimeout(r, 350));
   await maybeShoot(app, "after-task-thread-recap-and-btw");
 });
