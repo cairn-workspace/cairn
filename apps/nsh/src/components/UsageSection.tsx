@@ -150,7 +150,7 @@ function UsageHeatmap(props: { grid: UsageGrid; onHover: (date: string | null) =
                       numberOfLines: 1,
                     }}
                   >
-                    {t("usage.monthLabel", { month: m() })}
+                    {t("usage.monthLabel", { month: m() ?? 0 })}
                   </Text>
                 </If>
               )}
