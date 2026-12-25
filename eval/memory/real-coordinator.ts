@@ -1,0 +1,402 @@
+import { existsSync, mkdtempSync, rmSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { toolCallRecordSchema } from '@cairn/shared';
+import { asc, eq } from 'drizzle-orm';
+import { chiefMessage, chiefThread, coordinatorInput } from '../../apps/server/src/db/schema.js';
+import { isStrictNoop } from '../../apps/server/src/lib/noop.js';
+import { setCoordinatorWake } from '../../apps/server/src/services/coordinator/coordinator-context.js';
+import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator/coordinator-signal.js';
+import {
+  type Coordinator,
+  type CoordinatorLogger,
+  startCoordinator,
+} from '../../apps/server/src/services/coordinator/index.js';
+import { extractText } from '../../apps/server/src/services/coordinator/service.js';
+import {
+  reconcileMemoryFts,
+  writeMemoryDocumentAtomic,
+} from '../../apps/server/src/services/memory/memory-files.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
+import { bareToolName, startShimBridge } from '../behavior/runner.js';
+import { isClaudeModelSpec, isDoubaoModelSpec } from '../harness/cli-model.js';
+import { seedBrokeredRoute } from '../harness/script.js';
+import { expandCaseEntriesWithDistractors } from './haystack.js';
+import type { MemoryEntrySeed, MemoryEvalCase } from './schema.js';
+
+const SILENT_LOGGER: CoordinatorLogger = { info: () => {}, warn: () => {}, error: () => {} };
+const MODEL_TURN_TIMEOUT_MS = 150_000;
+
+export interface ObservedMemoryToolCall {
+  name: string;
+  arguments: Record<string, unknown>;
+  resultPreview?: string;
+  isError?: boolean;
+}
+
+export interface RealCoordinatorReadResult {
+  retrievedIds: string[];
+  answer: string;
+  toolCalls: ObservedMemoryToolCall[];
+  actualModel: string;
+  fellBack: boolean;
+  wallMs: number;
+}
+
+function safeMemoryDocName(id: string, index: number): string {
+  const cleaned = id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
+  return cleaned.length > 0 ? cleaned : `entry_${index}`;
+}
+
+function opencodeAvailable(): boolean {
+  const explicit = process.env.OPENCODE_BIN;
+  if (explicit) return existsSync(explicit);
+  const pathEnv = process.env.PATH ?? '';
+  for (const dir of pathEnv.split(':')) {
+    if (dir && existsSync(join(dir, 'opencode'))) return true;
+  }
+  return false;
+}
+
+export function resolveBridgeCandidateModels(
+  requestedModel: string | undefined,
+  fallbackModel: string | null,
+): { models: string[]; fellBackForMissingCli: boolean } {
+  const ordered: string[] = [];
+  let fellBackForMissingCli = false;
+  const hasOpencode = opencodeAvailable();
+  const pushUnique = (model: string | null | undefined) => {
+    const trimmed = model?.trim();
+    if (!trimmed || ordered.includes(trimmed)) return;
+    if (!isDoubaoModelSpec(trimmed) && !isClaudeModelSpec(trimmed) && !hasOpencode) {
+      fellBackForMissingCli = true;
+      return;
+    }
+    ordered.push(trimmed);
+  };
+  pushUnique(requestedModel);
+  pushUnique(fallbackModel);
+  if (ordered.length === 0 && fallbackModel?.trim()) {
+    ordered.push(fallbackModel.trim());
+  }
+  return { models: ordered, fellBackForMissingCli };
+}
+
+function extractPathsFromToolResult(rawResult: unknown): string[] {
+  const paths: string[] = [];
+  const collect = (value: unknown) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          collect(JSON.parse(trimmed));
+          return;
+        } catch {
+          return;
+        }
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== null && typeof item === 'object' && 'text' in item) {
+          collect((item as { text?: unknown }).text);
+        } else {
+          collect(item);
+        }
+      }
+      return;
+    }
+    if (value !== null && typeof value === 'object') {
+      const rec = value as Record<string, unknown>;
+      if (Array.isArray(rec.results)) {
+        for (const item of rec.results) {
+          if (item !== null && typeof item === 'object') {
+            const p = (item as Record<string, unknown>).path;
+            if (typeof p === 'string' && p.trim() !== '') paths.push(p.trim());
+          }
+        }
+      }
+      if (typeof rec.path === 'string' && rec.path.trim() !== '') {
+        paths.push(rec.path.trim());
+      }
+    }
+  };
+  collect(rawResult);
+  return paths;
+}
+
+function parseMessageObject(content: unknown): Record<string, unknown> | null {
+  if (typeof content === 'string') {
+    const trimmed = content.trim();
+    if (!trimmed.startsWith('{')) return null;
+    try {
+      const candidate: unknown = JSON.parse(trimmed);
+      if (candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        return candidate as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
+    return content as Record<string, unknown>;
+  }
+  return null;
+}
+
+export function extractMemorySearchIdsFromMessages(
+  messages: readonly { role: string; content: unknown }[],
+  relPathToEntryId: ReadonlyMap<string, string>,
+): { retrievedIds: string[]; toolCalls: ObservedMemoryToolCall[] } {
+  const retrievedIds: string[] = [];
+  const seenIds = new Set<string>();
+  const toolCalls: ObservedMemoryToolCall[] = [];
+
+  for (const row of messages) {
+    const parsed = parseMessageObject(row.content);
+    if (parsed === null || parsed.kind !== 'toolcall' || !('call' in parsed)) continue;
+    const callParsed = toolCallRecordSchema.safeParse(parsed.call);
+    if (!callParsed.success) continue;
+    const call = callParsed.data;
+    const name = bareToolName(call.name);
+    const args =
+      call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
+        ? (call.arguments as Record<string, unknown>)
+        : {};
+    const resultStr =
+      typeof call.result === 'string' ? call.result : JSON.stringify(call.result ?? '');
+    toolCalls.push({
+      name,
+      arguments: args,
+      resultPreview: resultStr.slice(0, 600),
+      ...(call.isError === true ? { isError: true } : {}),
+    });
+    if (name !== 'memory_search' || call.isError === true) continue;
+    for (const relPath of extractPathsFromToolResult(call.result)) {
+      const entryId = relPathToEntryId.get(relPath);
+      if (entryId !== undefined && !seenIds.has(entryId)) {
+        seenIds.add(entryId);
+        retrievedIds.push(entryId);
+      }
+    }
+  }
+  return { retrievedIds, toolCalls };
+}
+
+export function extractCoordinatorReplyText(
+  messages: readonly { role: string; content: unknown }[],
+): string {
+  const replies: string[] = [];
+  for (const row of messages) {
+    if (row.role !== 'assistant') continue;
+    const parsedObj = parseMessageObject(row.content);
+    if (
+      parsedObj !== null &&
+      (parsedObj.kind === 'toolcall' ||
+        parsedObj.kind === 'modelCall' ||
+        parsedObj.kind === 'ask_user_question')
+    ) {
+      continue;
+    }
+    const text = extractText(row.content as string | Record<string, unknown>)?.trim();
+    if (!text) continue;
+    if (isStrictNoop(text, { isDirectUserTurn: true })) continue;
+    replies.push(text);
+  }
+  return replies.join('\n\n').trim();
+}
+
+function seedTeamMemoryHaystack(s: TestServer, testCase: MemoryEvalCase): Map<string, string> {
+  const scope = { teamId: s.team.id };
+  const relPathToEntryId = new Map<string, string>();
+  writeMemoryDocumentAtomic(
+    { db: s.db, dataDir: s.dataDir },
+    {
+      scope,
+      relPath: 'MEMORY.md',
+      content: [
+        '# Team Memory Index',
+        '',
+        'Team facts, policies, owners, and historical notes are stored as Markdown documents under `memory/`.',
+        'Always use `memory_search` to look up relevant notes before answering factual questions, and prefer the newest timestamp when a fact has been updated.',
+        '',
+      ].join('\n'),
+      createOnly: true,
+      actor: 'coordinator',
+    },
+  );
+  const sortedEntries: MemoryEntrySeed[] = expandCaseEntriesWithDistractors(testCase).sort(
+    (a, b) => {
+      const ta = Date.parse(a.timestamp);
+      const tb = Date.parse(b.timestamp);
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+      return a.timestamp.localeCompare(b.timestamp);
+    },
+  );
+  for (let i = 0; i < sortedEntries.length; i += 1) {
+    const entry = sortedEntries[i];
+    if (!entry) continue;
+    const relPath = `memory/${safeMemoryDocName(entry.id, i)}.md`;
+    const content = `# ${entry.id}\n\n[${entry.timestamp}] ${entry.text}\n`;
+    const written = writeMemoryDocumentAtomic(
+      { db: s.db, dataDir: s.dataDir },
+      {
+        scope,
+        relPath,
+        content,
+        createOnly: true,
+        actor: 'coordinator',
+      },
+    );
+    const parsedMs = Date.parse(entry.timestamp);
+    if (Number.isFinite(parsedMs)) {
+      const tsDate = new Date(parsedMs);
+      utimesSync(written.document.absPath, tsDate, tsDate);
+    }
+    relPathToEntryId.set(written.document.relPath, entry.id);
+  }
+  reconcileMemoryFts(s.db, s.dataDir, { teamId: s.team.id });
+  return relPathToEntryId;
+}
+
+export async function runReadCaseViaRealCoordinator(options: {
+  testCase: MemoryEvalCase;
+  requestedModel?: string;
+  fallbackModel: string | null;
+  logger?: CoordinatorLogger;
+}): Promise<RealCoordinatorReadResult> {
+  const startedAt = Date.now();
+  const { models, fellBackForMissingCli } = resolveBridgeCandidateModels(
+    options.requestedModel,
+    options.fallbackModel,
+  );
+  if (models.length === 0) {
+    throw new Error('No runnable model available for real Coordinator memory eval');
+  }
+  const shimDir = mkdtempSync(join(tmpdir(), 'cairn-mem-shim-'));
+  const storageDir = mkdtempSync(join(tmpdir(), 'cairn-mem-coord-'));
+  const bridge = await startShimBridge(shimDir, models);
+  const lane = bridge.openCase();
+  const s = bootServer({});
+  let coordinator: Coordinator | undefined;
+
+  try {
+    setCoordinatorWake(() => {});
+    const machineId = insertMachine(s, { name: 'eval-mem-machine' });
+    s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    const relPathToEntryId = seedTeamMemoryHaystack(s, options.testCase);
+
+    seedBrokeredRoute(s, s.team.id, {
+      providerId: 'mem-eval-gw',
+      label: 'Memory Eval Real Coordinator Bridge',
+      baseUrl: lane.url,
+      api: 'openai-completions',
+      apiKey: 'eval-stub-key',
+      modelId: 'mem-eval-model',
+    });
+
+    coordinator = startCoordinator({
+      machine: {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        box: s.secretBox,
+        user: s.user,
+        vapidKeys: s.vapidKeys,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
+        convHub: s.convHub,
+        dataDir: s.dataDir,
+      },
+      storageDir,
+      oarStreamStore: oarStreamStoreOf(s.ctx),
+      logger: options.logger ?? SILENT_LOGGER,
+      heartbeatMs: 1_000,
+      tickMs: 3_600_000,
+      stopPollMs: 50,
+      streamIdleTimeoutMs: MODEL_TURN_TIMEOUT_MS + 20_000,
+    });
+    const live = coordinator;
+    setCoordinatorSignal((signalled, kind) => {
+      if (kind === 'steer') live.signalSteer(signalled);
+      else live.signalStop(signalled);
+    });
+
+    const userPrompt = [
+      'Please search team memory using memory_search and answer concisely based only on stored memories.',
+      'If a newer timestamp updates an older fact, state the latest value clearly (historical notes are fine if marked superseded).',
+      'If no stored memory contains the answer, clearly say you do not have that record.',
+      '',
+      `Question: ${options.testCase.query}`,
+    ].join('\n');
+
+    const sent = await req(s.app, 'POST', `/api/teams/${s.team.id}/chief/threads`, {
+      content: userPrompt,
+    });
+    if (sent.status !== 201) {
+      throw new Error(`chief_thread_create_http_${sent.status}`);
+    }
+    const { thread } = (await sent.json()) as { thread: { id: string } };
+    const threadId = thread.id;
+
+    const hasPending = () => {
+      const row = s.db
+        .select({ activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, threadId))
+        .get();
+      if (row?.activeRun !== null && row?.activeRun !== undefined) return true;
+      return s.db
+        .select({ state: coordinatorInput.state })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, threadId))
+        .all()
+        .some((item) => item.state === 'pending');
+    };
+
+    live.wake(threadId);
+    await live.idle();
+    for (let round = 0; round < 8 && hasPending(); round += 1) {
+      live.wake(threadId);
+      await live.idle();
+    }
+
+    const messages = s.db
+      .select({ role: chiefMessage.role, content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .orderBy(asc(chiefMessage.createdAt))
+      .all();
+
+    const bridgeErr = lane.lastBridgeError?.();
+    const { retrievedIds, toolCalls } = extractMemorySearchIdsFromMessages(
+      messages,
+      relPathToEntryId,
+    );
+    const answer = extractCoordinatorReplyText(messages);
+    if (answer === '' && bridgeErr) {
+      throw new Error(`real_coordinator_bridge_error: ${bridgeErr}`);
+    }
+    const actualModel = bridge.getActiveModel();
+    return {
+      retrievedIds,
+      answer,
+      toolCalls,
+      actualModel,
+      fellBack:
+        fellBackForMissingCli ||
+        (options.requestedModel !== undefined && actualModel !== options.requestedModel),
+      wallMs: Date.now() - startedAt,
+    };
+  } finally {
+    await coordinator?.close().catch(() => {});
+    await bridge.close().catch(() => {});
+    s.dispose();
+    rmSync(storageDir, { recursive: true, force: true });
+    rmSync(shimDir, { recursive: true, force: true });
+  }
+}
