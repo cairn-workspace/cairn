@@ -40,7 +40,7 @@ export function PhoneMenu() {
                     onPress={() => choose(line())}
                     class={`min-h-[48px] flex-row items-center gap-3 rounded-[12px] px-3 active:bg-foreground/[0.08] ${line().disabled ? "opacity-40" : ""}`}
                   >
-                    <Text class={`min-w-0 flex-1 text-[14.5px] ${line().destructive ? "text-status-error" : "text-foreground"}`}>{line().label}</Text>
+                    <Text class={`min-w-0 flex-1 text-[14px] ${line().destructive ? "text-status-error" : "text-foreground"}`}>{line().label}</Text>
                     <If when={line().checked}>
                       <Icon name="check" size={16} tone="fg" />
                     </If>

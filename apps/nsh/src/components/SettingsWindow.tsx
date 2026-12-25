@@ -676,9 +676,7 @@ function GeneralSection() {
             <Text testID="phone-app-version" class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "dev"}</Text>
           </SettingsRow>
         </If>
-        <If when={!isPhone}>
-          <GeneralUpdateRow />
-        </If>
+        <If when={!isPhone}><GeneralUpdateRow /></If>
         <If when={isDevelopmentBuild()}>
           <SettingsRow label={t("settings.app.onboarding")} description={t("settings.app.onboardingDesc")}>
             <MacButton testID="reopen-onboarding-btn" label={t("settings.app.reopen")} onPress={() => openOnboarding()} />

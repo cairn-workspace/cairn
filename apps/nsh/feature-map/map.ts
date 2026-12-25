@@ -75,7 +75,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/SharedComposerShell.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/HoldingUpdatesIndicator.tsx", "src/components/SharedComposerShell.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -140,7 +140,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Type, ↩ next match, ⇧↩ previous, Esc closes.", code: ["src/components/ConversationFind.tsx"],
   },
   {
-    id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
+    id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
     code: ["src/components/TaskThreadTab.tsx", "src/components/TaskThreadBanners.tsx", "src/components/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },

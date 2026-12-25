@@ -4,7 +4,8 @@ import { colorScheme, platform, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
-const hasGlass = platform.os === "macos" || platform.os === "ios";
+const isMac = platform.os === "macos";
+const hasGlass = isMac || platform.os === "ios";
 
 export const OPTION_ROW = {
   heightPx: isPhone ? 44 : 36,

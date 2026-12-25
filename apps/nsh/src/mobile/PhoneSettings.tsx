@@ -43,7 +43,7 @@ export function PhoneSettings() {
                   {(item) => (
                     <Button testID={`settings-nav-${item().id}`} onPress={() => openSettings(item().id)} class="h-[52px] flex-row items-center gap-3 px-3.5 active:bg-foreground/[0.08]">
                       <SettingsIconBadge icon={item().icon} size={28} />
-                      <Text class="flex-1 text-[14.5px] text-foreground">{item().label}</Text>
+                      <Text class="flex-1 text-[14px] text-foreground">{item().label}</Text>
                       <Icon name="chevron-right" size={16} tone="muted" />
                     </Button>
                   )}
