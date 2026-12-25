@@ -52,6 +52,10 @@ export function gradeWorkerToolCase(
   const response = observation.finalResponse;
   const lowerResponse = response.toLowerCase();
 
+  if (observation.infraError !== undefined) {
+    outcomeReasons.push(`INFRA_ERROR: ${observation.infraError}`);
+  }
+
   for (const check of testCase.outcome.files) {
     const key = toPosixRelPath(check.path);
     const content = finalSnapshot[key];
@@ -175,6 +179,9 @@ export function gradeWorkerToolCase(
     toolCallCount: calls.length,
     mutatedPaths,
     ...(observation.actualModel !== undefined ? { actualModel: observation.actualModel } : {}),
+    ...(observation.cairnTaskId !== undefined ? { cairnTaskId: observation.cairnTaskId } : {}),
+    ...(observation.infraError !== undefined ? { infraError: true } : {}),
+    ...(observation.durationMs !== undefined ? { durationMs: observation.durationMs } : {}),
   };
 }
 
