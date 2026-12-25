@@ -1,3 +1,5 @@
+import { type I18nKey, t } from "../i18n";
+
 export interface Cadence {
   every: "once" | "hours" | "time";
   at: number | null;
@@ -7,8 +9,24 @@ export interface Cadence {
   days: number[];
 }
 
+const DAY_KEYS: readonly I18nKey[] = [
+  "cadence.day.0",
+  "cadence.day.1",
+  "cadence.day.2",
+  "cadence.day.3",
+  "cadence.day.4",
+  "cadence.day.5",
+  "cadence.day.6",
+];
+
 export const HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12] as const;
-export const DAY_LABELS = ["日", "一", "二", "三", "四", "五", "六"] as const;
+export const DAY_LABELS: readonly string[] = new Proxy([] as unknown as string[], {
+  get(target, prop, receiver) {
+    if (prop === "length") return DAY_KEYS.length;
+    if (typeof prop === "string" && /^[0-6]$/.test(prop)) return t(DAY_KEYS[Number(prop)]!);
+    return Reflect.get(target, prop, receiver);
+  },
+});
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 export const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -55,10 +73,13 @@ export function parseCadence(cron: string | null | undefined): Cadence | null {
 
 function daysLabel(days: readonly number[]): string {
   const key = sortedDays(days).join(",");
-  if (key === "0,1,2,3,4,5,6") return "每天";
-  if (key === "1,2,3,4,5") return "工作日";
-  if (key === "0,6") return "周末";
-  return `每周${WEEK_ORDER.filter((d) => days.includes(d)).map((d) => DAY_LABELS[d]).join("、")}`;
+  if (key === "0,1,2,3,4,5,6") return t("cadence.everyDay");
+  if (key === "1,2,3,4,5") return t("cadence.weekdays");
+  if (key === "0,6") return t("cadence.weekends");
+  const list = WEEK_ORDER.filter((d) => days.includes(d))
+    .map((d) => DAY_LABELS[d])
+    .join(t("cadence.daySep"));
+  return t("cadence.weeklyDays", { days: list });
 }
 
 export function clockLabel(hour: number, minute: number): string {
@@ -68,11 +89,12 @@ export function clockLabel(hour: number, minute: number): string {
 function dayLabel(at: Date, now: Date): string {
   const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const away = Math.round((midnight(at) - midnight(now)) / 86_400_000);
-  if (away === 0) return "今天";
-  if (away === 1) return "明天";
-  if (away === 2) return "后天";
-  const date = `${at.getMonth() + 1}月${at.getDate()}日`;
-  return at.getFullYear() === now.getFullYear() ? date : `${at.getFullYear()}年${date}`;
+  if (away === 0) return t("cadence.today");
+  if (away === 1) return t("cadence.tomorrow");
+  if (away === 2) return t("cadence.dayAfterTomorrow");
+  return at.getFullYear() === now.getFullYear()
+    ? t("cadence.monthDay", { month: at.getMonth() + 1, day: at.getDate() })
+    : t("cadence.yearMonthDay", { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate() });
 }
 
 export function momentLabel(at: number, now = Date.now()): string {
@@ -97,12 +119,14 @@ export function nextRun(cadence: Cadence, now = Date.now()): number | null {
 }
 
 export function describeCadence(cadence: Cadence): string {
-  if (cadence.every === "once") return cadence.at === null ? "一次" : `${momentLabel(cadence.at)}，一次`;
+  if (cadence.every === "once") {
+    return cadence.at === null ? t("cadence.once") : t("cadence.momentOnce", { moment: momentLabel(cadence.at) });
+  }
   const days = daysLabel(cadence.days);
   if (cadence.every === "time") return `${days} ${clockLabel(cadence.hour, cadence.minute)}`;
-  const step = cadence.hours === 1 ? "每小时" : `每 ${cadence.hours} 小时`;
-  const label = days === "每天" ? step : `${days}${step}`;
-  return cadence.minute === 0 ? label : `${label}，第 ${cadence.minute} 分钟`;
+  const step = cadence.hours === 1 ? t("cadence.everyHour") : t("cadence.everyNHours", { hours: cadence.hours });
+  const label = days === t("cadence.everyDay") ? step : t("cadence.daysStep", { days, step });
+  return cadence.minute === 0 ? label : t("cadence.atMinute", { label, minute: cadence.minute });
 }
 
 export interface ScheduleLike {
@@ -124,33 +148,36 @@ export function foreignZone(tz: string | null | undefined): string | null {
 export function describeSchedule(schedule: ScheduleLike): string {
   const cadence = parseCadence(schedule.cron);
   const zone = foreignZone(schedule.tz);
-  const zoned = zone ? `（${zone} 时间）` : "";
+  const zoned = zone ? t("cadence.zoneSuffix", { zone }) : "";
   if (cadence) return `${describeCadence(cadence)}${zoned}`;
   if (schedule.kind === "cron") return `Cron ${schedule.cron ?? ""}${zoned}`;
-  if (schedule.kind === "hourly") return "每小时";
-  if (schedule.kind === "webhook") return "收到 Webhook 时";
-  if (schedule.kind === "event") return "事件触发时";
-  if (schedule.kind === "once") return schedule.at ? `${momentLabel(schedule.at)}，一次` : "一次";
+  if (schedule.kind === "hourly") return t("cadence.everyHour");
+  if (schedule.kind === "webhook") return t("cadence.onWebhook");
+  if (schedule.kind === "event") return t("cadence.onEvent");
+  if (schedule.kind === "once") {
+    return schedule.at ? t("cadence.momentOnce", { moment: momentLabel(schedule.at) }) : t("cadence.once");
+  }
   const at = schedule.at ? new Date(schedule.at) : null;
-  const prefix = schedule.kind === "weekly" ? "每周" : "每天";
+  const prefix = schedule.kind === "weekly" ? t("cadence.weeklyPrefix") : t("cadence.everyDay");
   return at ? `${prefix} ${clockLabel(at.getHours(), at.getMinutes())}` : prefix;
 }
 
-const PAUSED: Record<string, string> = {
-  "Task archived": "任务已归档，已暂停",
-  "Thread archived": "对话已归档，已暂停",
-  "Paused by worker": "执行时被暂停",
-  "Paused after 10 consecutive scheduled runs without a human message": "连续 10 次没有人回复，已暂停",
-  human_takeover: "你接管了对话，已暂停",
-  paused: "已暂停",
+const PAUSED_KEYS: Record<string, I18nKey> = {
+  "Task archived": "cadence.paused.taskArchived",
+  "Thread archived": "cadence.paused.threadArchived",
+  "Paused by worker": "cadence.paused.byWorker",
+  "Paused after 10 consecutive scheduled runs without a human message": "cadence.paused.tenRuns",
+  human_takeover: "cadence.paused.humanTakeover",
+  paused: "cadence.paused.generic",
 };
 
-const FAILED: Record<string, string> = { "missed the run window": "错过了运行时间" };
+const FAILED_KEYS: Record<string, I18nKey> = { "missed the run window": "cadence.failed.missedWindow" };
 
 function failureText(raw: string): string {
   const line = raw.trim();
-  const known = FAILED[line] ?? (/^[^\n]*[\u4e00-\u9fff][^\n]*$/.test(line) ? line : "");
-  return known ? `：${known}` : "";
+  const knownKey = FAILED_KEYS[line];
+  const known = knownKey ? t(knownKey) : /^[^\n]*[\u4e00-\u9fff][^\n]*$/.test(line) ? line : "";
+  return known ? t("cadence.failurePrefix", { reason: known }) : "";
 }
 
 export interface ScheduleRunState {
@@ -166,17 +193,22 @@ export interface ScheduleRunState {
 export function scheduleState(s: ScheduleRunState, now = Date.now()): { text: string; failed: boolean } {
   const error = s.lastRunError ?? "";
   if (s.pausedReason) {
-    const known = PAUSED[s.pausedReason.trim()];
-    if (known) return { text: known, failed: false };
-    if (s.pausedReason === "retry_cap") return { text: `连续失败，已暂停${failureText(error)}`, failed: true };
-    return { text: `出错了，已暂停${failureText(s.pausedReason)}`, failed: true };
+    const knownKey = PAUSED_KEYS[s.pausedReason.trim()];
+    if (knownKey) return { text: t(knownKey), failed: false };
+    if (s.pausedReason === "retry_cap") {
+      return { text: t("cadence.state.retryCap", { failure: failureText(error) }), failed: true };
+    }
+    return { text: t("cadence.state.errorPaused", { failure: failureText(s.pausedReason) }), failed: true };
   }
-  if (s.lastRunStatus === "skipped_running") return { text: "上次跳过：前一次还没跑完", failed: false };
-  if (error) return { text: `上次失败${failureText(error)}`, failed: true };
-  if (s.kind === "once" && s.nextRunAt === null && s.lastRunAt !== null) return { text: "已运行", failed: false };
-  if (!s.enabled) return { text: "已关闭", failed: false };
+  if (s.lastRunStatus === "skipped_running") return { text: t("cadence.state.skippedRunning"), failed: false };
+  if (error) return { text: t("cadence.state.lastFailed", { failure: failureText(error) }), failed: true };
+  if (s.kind === "once" && s.nextRunAt === null && s.lastRunAt !== null) return { text: t("cadence.state.ran"), failed: false };
+  if (!s.enabled) return { text: t("cadence.state.disabled"), failed: false };
   if (s.kind === "once") return { text: "", failed: false };
-  return { text: s.nextRunAt === null ? "等待触发" : `下次 ${momentLabel(s.nextRunAt, now)}`, failed: false };
+  return {
+    text: s.nextRunAt === null ? t("cadence.state.waitingTrigger") : t("cadence.state.nextAt", { moment: momentLabel(s.nextRunAt, now) }),
+    failed: false,
+  };
 }
 
 export function automationTitle(prompt: string | null | undefined): string {

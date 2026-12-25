@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export interface ThreadLine {
   from: "owner" | "agent";
   text: string;
@@ -6,7 +8,7 @@ export interface ThreadLine {
 export function threadTranscript(lines: readonly ThreadLine[], agent: string): string {
   return lines
     .filter((line) => line.text.trim())
-    .map((line) => `**${line.from === "owner" ? "我" : agent}**\n\n${line.text.trim()}`)
+    .map((line) => `**${line.from === "owner" ? t("threadSteps.owner") : agent}**\n\n${line.text.trim()}`)
     .join("\n\n---\n\n");
 }
 

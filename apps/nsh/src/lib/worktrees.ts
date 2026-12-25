@@ -1,15 +1,16 @@
 import { branchPrefixProblem as sharedBranchPrefixProblem } from "../../../../packages/shared/src/git-settings";
 import type { CairnMachine, MachineWorktree } from "../api/types";
+import { t } from "../i18n";
 
 export const worktreeKey = (tree: MachineWorktree) => `${tree.machineId}/${tree.id}`;
 
 export function branchPrefixProblem(raw: string): string | null {
   const problem = sharedBranchPrefixProblem(raw);
   if (problem === null) return null;
-  if (problem === "Branch prefix cannot be empty") return "前缀不能为空";
-  if (problem === "Branch prefix is too long") return "前缀太长（最多 128 个字符）";
-  if (problem.startsWith("Branch prefix may only contain")) return "只能用英文字母、数字和 . _ - /";
-  return "Git 不接受这个前缀";
+  if (problem === "Branch prefix cannot be empty") return t("worktrees.err.empty");
+  if (problem === "Branch prefix is too long") return t("worktrees.err.tooLong");
+  if (problem.startsWith("Branch prefix may only contain")) return t("worktrees.err.invalidChars");
+  return t("worktrees.err.generic");
 }
 
 export function splitBranch(branch: string): { lead: string; name: string } {
@@ -18,8 +19,8 @@ export function splitBranch(branch: string): { lead: string; name: string } {
 }
 
 export function whyKept(tree: MachineWorktree, machine: CairnMachine | undefined): string | null {
-  if (tree.running) return "任务正在用";
-  if (!machine?.online) return "电脑离线";
+  if (tree.running) return t("worktrees.kept.running");
+  if (!machine?.online) return t("worktrees.kept.offline");
   return null;
 }
 

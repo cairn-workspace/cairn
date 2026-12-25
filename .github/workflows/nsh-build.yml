@@ -504,6 +504,7 @@ jobs:
             --channel "$NSH_CHANNEL"
           KEY_FILE="$RUNNER_TEMP/nsh-update.secret"
           NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
+          NOTES_ZH_FILE="$RUNNER_TEMP/nsh-release-notes.zh-CN.md"
           trap 'rm -f "$KEY_FILE"' EXIT
           printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
           chmod 600 "$KEY_FILE"
@@ -515,7 +516,8 @@ jobs:
             --version "$BUILD_VERSION" \
             --sha "$BUILD_SHA" \
             --repo "${{ github.repository }}" \
-            --out "$NOTES_FILE"
+            --out "$NOTES_FILE" \
+            --out-zh "$NOTES_ZH_FILE"
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "3"
           for archive in "$PREVIOUS_DIR"/*; do
@@ -539,6 +541,11 @@ jobs:
             --notes "$NOTES_FILE" \
             --base-url "${MIRROR_BASE_URL}/${RELEASE_TAG}" \
             --out dist/nsh-manifest-r2
+          node scripts/ops/release/generate-release-notes.mjs \
+            --patch-manifest dist/nsh-manifest/latest.json \
+            --patch-manifest dist/nsh-manifest-r2/latest.json \
+            --notes-zh-file "$NOTES_ZH_FILE" \
+            --key "$KEY_FILE"
           test -s dist/nsh-manifest-r2/latest.json
           test -s dist/nsh-manifest-r2/latest.json.sig
 

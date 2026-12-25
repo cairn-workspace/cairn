@@ -12,7 +12,8 @@ export type RunnerAccountChangeEvent = Extract<
       | 'machine.account.set_active'
       | 'machine.account.patch'
       | 'machine.account.order'
-      | 'machine.account.delete';
+      | 'machine.account.delete'
+      | 'machine.account.redeem_limit_reset';
   }
 >;
 

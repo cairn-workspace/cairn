@@ -1,4 +1,5 @@
 import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
+import { t } from "../i18n";
 import { Button, Command } from "nsh/base";
 import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
 import { projectColorValue } from "../lib/project-colors";
@@ -199,10 +200,10 @@ function SearchPanel(props: { onNewConversation: () => void }) {
         ? rightTabs().map((tab, i) => ({
             id: tab.id,
             label: tab.kind === "task-thread" && tab.todoId ? (activeTodos().find((t) => t.id === tab.todoId)?.title ?? tab.title) : tab.title,
-            group: "右侧标签页",
+            group: t("searchPalette.rightTabs"),
             detail: String(i + 1),
             icon: tab.kind === "task-thread" ? "message" : "layers",
-            keywords: [`标签页 ${i + 1}`],
+            keywords: [t("searchPalette.tabKeyword", { index: i + 1 })],
             target: { kind: "tab", tabId: tab.id },
           }))
         : buildSearchItems({
@@ -231,9 +232,9 @@ function SearchPanel(props: { onNewConversation: () => void }) {
         close();
         if (chosen) openTarget(chosen.target, props.onNewConversation);
       }}
-      placeholder={tabsOnly() ? "搜索右侧标签页…" : "搜索任务、项目或操作…"}
-      accessibilityLabel="搜索结果"
-      searchAccessibilityLabel="搜索内容"
+      placeholder={tabsOnly() ? t("searchPalette.placeholderTabs") : t("searchPalette.placeholderAll")}
+      accessibilityLabel={t("searchPalette.resultsLabel")}
+      searchAccessibilityLabel={t("searchPalette.inputLabel")}
       separator={!query().trim()}
       separatorClass={OPTION_ROW.divider}
       searchBarClass="flex-row flex-wrap items-center"
@@ -254,7 +255,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           trailing={<SearchTrailing item={itemOf(entry.id)} shortcutLabel={entry.shortcutLabel} />}
         />
       )}
-      empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的结果</Text>}
+      empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">{t("searchPalette.empty")}</Text>}
       searchSuffix={
         <If when={!tabsOnly()}>
           <View testID="search-palette-scopes" class="basis-full flex-row items-center px-2 pt-2">
@@ -280,7 +281,7 @@ export function SearchPalette(props: { onNewConversation: () => void }) {
       <Overlay style={{ top: 0, left: 0, right: 0, bottom: 0 }}>
         <Button
           testID="search-palette-backdrop"
-          accessibilityLabel="关闭搜索"
+          accessibilityLabel={t("searchPalette.close")}
           onPressDown={close}
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
         />

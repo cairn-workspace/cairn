@@ -925,3 +925,20 @@ describe('antigravity report', () => {
     expect(report.models?.[0]?.thinkingUnknown).toBe(true);
   });
 });
+
+describe('Runner OS version', () => {
+  it('preserves a clean osVersion, drops malformed ones, and keeps the last one when a report omits it', () => {
+    const base = { mcpServers: [], skills: [], osPlatform: 'linux' as const };
+    for (const osVersion of ['24.04', '12', '11', '3.20']) {
+      const report = { ...base, osVersion };
+      expect(parseReportedCapabilities(report)).toEqual(report);
+      expect(machineCapabilitiesSchema.parse(report)).toEqual(report);
+    }
+    for (const osVersion of [undefined, null, 42, '', '24.04 LTS', '../x', 'a'.repeat(33)]) {
+      expect(parseReportedCapabilities({ ...base, osVersion })).toEqual(base);
+    }
+    expect(mergeReportedCapabilities({ ...base, osVersion: '24.04' }, { ...base }).osVersion).toBe(
+      '24.04',
+    );
+  });
+});

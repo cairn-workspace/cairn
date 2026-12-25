@@ -4,7 +4,7 @@ import { changeSpeechModel } from "../api/http";
 import type { SpeechModelState } from "../api/types";
 import { t } from "../i18n";
 import { deviceName, formatBytes } from "../lib/format";
-import { speechMachines, speechModelInUse, SYSTEM_ENGINE_LABEL } from "../lib/voice-input";
+import { speechMachines, speechModelInUse, systemEngineLabel } from "../lib/voice-input";
 import {
   updateVoicePrefs,
   VOICE_LANGUAGE_LABELS,
@@ -198,7 +198,7 @@ export function VoiceSection() {
         </Each>
         <EngineRow
           id="system"
-          label={SYSTEM_ENGINE_LABEL}
+          label={systemEngineLabel()}
           description={t("voiceSection.systemDesc")}
           inUse={inUse() === null}
           usable

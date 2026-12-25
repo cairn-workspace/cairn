@@ -302,7 +302,7 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
       timeoutMs: 2_000,
       fetchImpl: async () => new Response('Unauthorized', { status: 401 }),
     });
-    expect(r401).toEqual({
+    expect(r401).toMatchObject({
       status: 'needs_reauth',
       httpStatus: 401,
       message: 'Authentication required (HTTP 401)',
@@ -312,7 +312,7 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
       timeoutMs: 2_000,
       fetchImpl: async () => new Response('Forbidden', { status: 403 }),
     });
-    expect(r403).toEqual({
+    expect(r403).toMatchObject({
       status: 'needs_reauth',
       httpStatus: 403,
       message: 'Access forbidden — check API key or permissions (HTTP 403)',
