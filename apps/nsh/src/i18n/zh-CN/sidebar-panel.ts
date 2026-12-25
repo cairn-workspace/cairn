@@ -112,7 +112,7 @@ export const zhCNSidebarPanel = {
   "taskAccount.signInNew": "登录账号",
   "taskAccount.swapModel": "换模型",
 
-  "taskLimit.quota": "{label} 额度已用完",
+  "taskLimit.quota": "{label} 额度用完",
   "taskLimit.capacity": "{label} 已限流",
   "taskLimit.resumesAt": "{limit}，{time} 自动继续",
   "taskLimit.resumes": "{limit}，恢复后自动继续",
@@ -120,6 +120,7 @@ export const zhCNSidebarPanel = {
   "taskLimit.paused": "{limit}，任务已暂停",
   "taskLimit.switching": "{limit}，正在换账号…",
   "quotaResume.cancelButton": "不自动继续",
+  "quotaResume.cancelLine": "取消",
   "quotaResume.enableButton": "自动继续",
   "quotaResume.failed": "更新自动继续失败：{message}",
 

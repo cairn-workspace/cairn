@@ -122,6 +122,7 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskLimit.paused": "{limit}; task paused",
   "taskLimit.switching": "{limit}; switching account…",
   "quotaResume.cancelButton": "Don't resume",
+  "quotaResume.cancelLine": "Cancel",
   "quotaResume.enableButton": "Auto-resume",
   "quotaResume.failed": "Could not update auto-resume: {message}",
 

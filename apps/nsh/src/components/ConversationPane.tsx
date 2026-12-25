@@ -140,7 +140,7 @@ import { CodeCard } from "./CodeCard";
 import { handKeyToCard, SecretCard } from "./SecretCard";
 import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
-import { TaskLimitNotice } from "./TaskLimitNotice";
+import { limitSignIn, TaskLimitNotice } from "./TaskLimitNotice";
 import { preparingLabel } from "../lib/task-standing";
 import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
@@ -711,7 +711,7 @@ export function ConversationPane() {
               <OutputsSummaryCard items={artifacts()} />
               <View class="w-full gap-1.5">
                 <MachineHandoffBanner />
-                <TaskLimitNotice todo={currentTodo} state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+                <TaskLimitNotice todo={currentTodo} state={taskAccount} />
               </View>
             </If>
             <HelperTrace />
@@ -1092,7 +1092,7 @@ export function ConversationPane() {
               }
               controls={
                 <If when={!question()}>
-                  <ModelPickerPopover />
+                  <ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} />
                   <If when={conversationContext()}>
                     {(context) => <ContextRing context={context()} zoom={appZoom()} />}
                   </If>

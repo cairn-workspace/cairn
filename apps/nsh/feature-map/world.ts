@@ -461,6 +461,15 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
   "task-account-at-its-limit": {
     network: { "GET *api/oar/sessions/oar-t-merge": ok({ session: { id: "oar-t-merge", runtime: "claude", status: "rate_limited", machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } } }) },
   },
+  "task-waits-for-quota": {
+    network: {
+      ...changed({
+        todos: TODOS.map((one) => (one.id === "t-merge" ? { ...one, section: "working", phase: "building", quotaWait: { kind: "quota", providerId: "claude", modelId: "claude-sonnet-5-5", probeAt: NOW + HOUR, userResumeAt: NOW + HOUR } } : one)),
+        machines: MACHINES.map((one) => (one.id === "m1" ? { ...one, capabilities: { ...one.capabilities, accounts: { ...ACCOUNTS, claude: { ...ACCOUNTS.claude, accounts: ACCOUNTS.claude.accounts.slice(0, 1) } } } } : one)),
+      }),
+      "GET *api/oar/sessions/oar-t-merge": ok({ session: { id: "oar-t-merge", runtime: "claude", status: "rate_limited", machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } } }),
+    },
+  },
   "every-account-at-its-limit": {
     network: {
       "GET *api/conversations/coord-1/messages*": ok({
