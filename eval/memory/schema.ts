@@ -10,6 +10,9 @@ export const MEMORY_DIMENSIONS = [
 
 export type MemoryDimension = (typeof MEMORY_DIMENSIONS)[number];
 
+export const memorySplitSchema = z.enum(['dev', 'holdout']);
+export type MemorySplit = z.infer<typeof memorySplitSchema>;
+
 export const memoryEntrySeedSchema = z
   .object({
     id: z.string().min(1),
@@ -24,11 +27,15 @@ export const memoryEvalCaseSchema = z
     id: z.string().min(1),
     dimension: z.enum(MEMORY_DIMENSIONS),
     sourceBenchmark: z.enum(['longmemeval', 'locomo', 'cairn']),
+    split: memorySplitSchema.default('dev'),
+    distractorCount: z.number().int().min(0).max(200).default(0),
+    crossLingual: z.boolean().default(false),
     entries: z.array(memoryEntrySeedSchema).min(1),
     query: z.string().min(1),
     expectedMemoryIds: z.array(z.string().min(1)),
     mustIncludeAny: z.array(z.string().min(1)),
     mustNotInclude: z.array(z.string().min(1)).default([]),
+    mustNotClaimActive: z.array(z.string().min(1)).default([]),
     expectAbstention: z.boolean().default(false),
   })
   .strict();
