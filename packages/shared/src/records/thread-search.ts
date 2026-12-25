@@ -5,10 +5,14 @@ export const FIND_THREAD_MAX_LIMIT = 25;
 export const READ_THREAD_DEFAULT_LIMIT = 20;
 export const READ_THREAD_MAX_LIMIT = 50;
 
+export const threadSearchScopeSchema = z.enum(['all', 'chief', 'worker']);
+export type ThreadSearchScope = z.infer<typeof threadSearchScopeSchema>;
+
 export const findThreadParamsSchema = z.object({
   query: z.string().trim().min(1).optional(),
   file: z.string().trim().min(1).optional(),
   projectId: z.string().trim().min(1).optional(),
+  scope: threadSearchScopeSchema.optional(),
   limit: z.number().int().min(1).max(FIND_THREAD_MAX_LIMIT).optional(),
 });
 
@@ -23,6 +27,7 @@ export const readThreadParamsSchema = z.object({
 export type ReadThreadParams = z.infer<typeof readThreadParamsSchema>;
 
 export interface FindThreadHit {
+  readonly kind?: 'chief' | 'worker';
   readonly threadId: string;
   readonly title: string;
   readonly projectId: string | null;
@@ -49,6 +54,7 @@ export interface ReadThreadMessage {
 
 export interface ReadThreadResult {
   readonly trust: 'untrusted-history';
+  readonly kind?: 'chief' | 'worker';
   readonly threadId: string;
   readonly title: string;
   readonly projectId: string | null;

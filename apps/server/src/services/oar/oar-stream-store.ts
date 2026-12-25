@@ -110,9 +110,8 @@ export class OarStreamStore implements RecordStream {
       maxCachedRecords: deps.maxCachedRecords,
     });
   }
-  cacheStats() {
-    return this.cache.cacheStats();
-  }
+  cacheStats() { return this.cache.cacheStats(); }
+  streamsDir(): string { return this.deps.streamsDir; }
   subscribe(sessionId: string, listener: OarSessionListener): () => void {
     let listeners = this.listeners.get(sessionId);
     if (listeners === undefined) {
