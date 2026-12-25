@@ -1,0 +1,41 @@
+name: docker-image
+
+on:
+  pull_request:
+    paths:
+      - 'infra/docker/**'
+      - '.dockerignore'
+      - 'apps/server/*.mjs'
+      - 'apps/server/package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/docker-image.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -f infra/docker/Dockerfile -t cairn:ci .
+      - name: Start it, sign in, and find the data again after a restart
+        run: |
+          export CAIRN_TOKEN="$(openssl rand -hex 24)"
+          docker run -d --name cairn -e CAIRN_TOKEN -p 127.0.0.1:8787:8787 -v cairn-ci:/data cairn:ci
+          user() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -H "Authorization: Bearer $CAIRN_TOKEN" http://127.0.0.1:8787/api/user/me | jq -er .id; }
+          first="$(user)"
+          docker restart cairn
+          test "$(user)" = "$first"
+      - name: Say what the container said
+        if: failure()
+        run: docker logs cairn
