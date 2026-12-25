@@ -11,6 +11,12 @@ import { stripTrailingSlashes } from '../../text.js';
 import { nodeExecPath } from '../node-exec-path.js';
 import { pidAlive } from '../parent-watch.js';
 import { runnerLockHeldByOther } from '../runner-lock.js';
+import {
+  killProcessGroupOnHost,
+  runSidecarBestEffort,
+  signalProcessAndChild,
+  warnSidecar,
+} from './sidecar-utils.js';
 
 export type SidecarPlatform = 'darwin' | 'win32' | 'linux';
 
@@ -315,20 +321,13 @@ export function spawnNodeProcess(options: {
   const terminate = (graceMs = DEFAULT_SHUTDOWN_GRACE_MS): Promise<void> => {
     if (terminating !== null) return terminating;
     terminating = (async () => {
-      try {
-        child.closeStdin?.();
-      } catch {}
+      runSidecarBestEffort('failed to close child stdin', () => child.closeStdin?.(), { pid });
 
       if (isExited() && !options.processAdapter.isPidAlive(pid)) {
         return;
       }
 
-      try {
-        options.processAdapter.killProcessGroup(pid, 'SIGTERM');
-      } catch {}
-      try {
-        child.kill('SIGTERM');
-      } catch {}
+      signalProcessAndChild('SIGTERM', pid, options.processAdapter.killProcessGroup, child.kill);
 
       const deadline = options.clock.now() + Math.max(0, graceMs);
       while (options.clock.now() < deadline) {
@@ -339,12 +338,7 @@ export function spawnNodeProcess(options: {
       }
 
       if (!isExited() || options.processAdapter.isPidAlive(pid)) {
-        try {
-          options.processAdapter.killProcessGroup(pid, 'SIGKILL');
-        } catch {}
-        try {
-          child.kill('SIGKILL');
-        } catch {}
+        signalProcessAndChild('SIGKILL', pid, options.processAdapter.killProcessGroup, child.kill);
         await child.waitForExit?.(250);
       }
     })();
@@ -385,7 +379,9 @@ export async function waitForServerHealth(
       if (response.ok) {
         return { ok: true, attempts: attempt };
       }
-    } catch {}
+    } catch (err) {
+      warnSidecar('health check attempt failed', err, { attempt });
+    }
 
     if (attempt < maxAttempts) {
       await options.clock.sleep(intervalMs);
@@ -411,7 +407,9 @@ export async function probeRemoteHost(
     if (versionResponse.ok || versionResponse.status === 401) {
       return { ok: true };
     }
-  } catch {}
+  } catch (err) {
+    warnSidecar('version probe failed', err, { origin: normalizedOrigin });
+  }
 
   try {
     const rootResponse = await options.http.fetch(normalizedOrigin, { method: 'GET', timeoutMs });
@@ -474,7 +472,9 @@ export async function ensureLocalRunnerEnrolled(
         if (meResponse.ok) {
           return reuse();
         }
-      } catch {}
+      } catch (err) {
+        warnSidecar('machine me probe failed', err);
+      }
     }
     if (
       isRecord(parsed) &&
@@ -503,7 +503,9 @@ export async function ensureLocalRunnerEnrolled(
         ) {
           return reuse();
         }
-      } catch {}
+      } catch (err) {
+        warnSidecar('machine credential probe failed', err);
+      }
     }
   }
 
@@ -618,15 +620,7 @@ export function createNodeSidecarAdapters(): SidecarAdapters {
       };
     },
     killProcessGroup(pid, signal) {
-      if (process.platform !== 'win32') {
-        try {
-          process.kill(-pid, signal);
-          return;
-        } catch {}
-      }
-      try {
-        process.kill(pid, signal);
-      } catch {}
+      killProcessGroupOnHost(pid, signal);
     },
     isPidAlive(pid) {
       return pidAlive(pid);
@@ -1057,14 +1051,18 @@ export function createSidecarLifecycleManager(
         knownPids.delete(pid);
         continue;
       }
-      try {
-        adapters.process.killProcessGroup(pid, 'SIGTERM');
-      } catch {}
+      runSidecarBestEffort(
+        'failed to SIGTERM orphan',
+        () => adapters.process.killProcessGroup(pid, 'SIGTERM'),
+        { pid },
+      );
       await adapters.clock.sleep(Math.min(TERMINATE_POLL_STEP_MS, shutdownGraceMs));
       if (adapters.process.isPidAlive(pid)) {
-        try {
-          adapters.process.killProcessGroup(pid, 'SIGKILL');
-        } catch {}
+        runSidecarBestEffort(
+          'failed to SIGKILL orphan',
+          () => adapters.process.killProcessGroup(pid, 'SIGKILL'),
+          { pid },
+        );
       }
       knownPids.delete(pid);
       reaped.push(pid);
