@@ -1,5 +1,6 @@
+import type { MarkerRun } from "../ui/marker-text";
 import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untracked, View } from "nsh";
-import { Button, Input, TextView, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
+import { Button, Input, TextView, type TextViewDocument, type TextViewInline, type TextViewProps, type TextViewRef } from "nsh/base";
 import { t } from "../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
@@ -15,6 +16,7 @@ const index = signal(0);
 const blocksOf = signal<() => FindBlock[]>(() => []);
 const searched = signal(false);
 const matchStyles = () => ({
+  highlight: { backgroundColor: token("marker") },
   searchMatch: { backgroundColor: token("search-match") },
   currentSearchMatch: { backgroundColor: token("search-match-current") },
 });
@@ -69,6 +71,38 @@ export const REPLY_MARKDOWN = { preserveLineBreaks: true } as const;
 
 export function markdownText(markdown: string): string {
   return TextView.plainText(TextView.parse(markdown, REPLY_MARKDOWN));
+}
+
+export const foundIn = (key: string): boolean => hits().some((hit) => hit.key === key);
+
+export function markerRuns(markdown: string): MarkerRun[] | null {
+  const { blocks } = TextView.parse(markdown, REPLY_MARKDOWN);
+  const only = blocks[0];
+  if (blocks.length !== 1 || only?.type !== "paragraph") return null;
+  const runs: MarkerRun[] = [];
+  const read = (content: TextViewInline[], look: Omit<MarkerRun, "text">): boolean =>
+    content.every((inline) => {
+      switch (inline.type) {
+        case "text":
+          runs.push({ ...look, text: inline.text });
+          return true;
+        case "break":
+          runs.push({ ...look, text: "\n" });
+          return true;
+        case "code":
+          runs.push({ ...look, code: true, text: inline.code });
+          return true;
+        case "strong":
+          return read(inline.content, { ...look, bold: true });
+        case "emphasis":
+          return read(inline.content, { ...look, italic: true });
+        case "highlight":
+          return read(inline.content, { ...look, marked: true });
+        default:
+          return false;
+      }
+    });
+  return read(only.content, { marked: false }) && runs.some((run) => run.marked) ? runs : null;
 }
 
 function documentOf(text: string): TextViewDocument {

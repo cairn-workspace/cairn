@@ -129,12 +129,12 @@ export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; le
   },
   lens: {
     light: { tint: "#fafafa80", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.85 },
-    dark: { tint: "#30303675", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.42 },
+    dark: { tint: "#32323375", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.42 },
   },
 };
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
-  popover: { ...GLASS, borderRadius: 20 },
+  popover: { ...GLASS, borderRadius: 20, ...(isMac ? {} : { boxShadow: FLOATING_SHADOW }) },
   palette: { ...GLASS, borderRadius: 20, boxShadow: FLOATING_SHADOW },
   notice: { ...GLASS, borderRadius: 13 },
   pill: { ...GLASS, borderRadius: 999 },

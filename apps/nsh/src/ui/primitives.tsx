@@ -7,10 +7,10 @@ import type { CairnContextUsage } from "../api/types";
 import { t } from "../i18n";
 import { formatCompactTokens } from "../lib/format";
 import {
-  NativePopover,
   NativePressButton,
   type PopoverTrigger,
 } from "./floating-primitives";
+import { NativePopover } from "./anchored-popover";
 import { FIELD_SHELL } from "./fields";
 import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
@@ -659,4 +659,3 @@ export function NativeMenuButton(props: {
     </View>
   );
 }
-
