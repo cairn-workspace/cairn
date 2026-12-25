@@ -132,6 +132,23 @@ export function runTracePath(id: string): string {
   return `/app/runs/${encodeURIComponent(id)}`;
 }
 
+export const runVerificationCheckSchema = z.object({
+  command: z.string(),
+  exitCode: z.number().int().nullable(),
+  status: z.enum(['passed', 'failed', 'unknown']),
+  at: at.optional(),
+});
+export type RunVerificationCheck = z.infer<typeof runVerificationCheckSchema>;
+
+export const runVerificationSummarySchema = z.object({
+  checks: z.array(runVerificationCheckSchema),
+  passedCount: z.number().int().nonnegative(),
+  failedCount: z.number().int().nonnegative(),
+  unknownCount: z.number().int().nonnegative(),
+  truncated: z.boolean().optional(),
+});
+export type RunVerificationSummary = z.infer<typeof runVerificationSummarySchema>;
+
 export const runTraceSchema = z.object({
   kind: z.enum(['coordinator', 'task']),
   id: z.string(),
@@ -150,6 +167,7 @@ export const runTraceSchema = z.object({
   failure: z.object({ text: z.string(), itemId: z.string().nullable() }).nullable(),
   promptMeta: runPromptMetaSchema.optional(),
   linkedRuns: z.array(linkedRunSchema).optional(),
+  verification: runVerificationSummarySchema.optional(),
   items: z.array(runTraceItemSchema),
 });
 
