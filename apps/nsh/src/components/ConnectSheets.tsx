@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { fieldWidth } from "../lib/phone";
 import { Image, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
@@ -23,7 +25,7 @@ import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 
-const FIELD = { width: 280 };
+const FIELD = { width: fieldWidth(280) };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 type Delivery = "plaintext" | "http";
@@ -86,7 +88,7 @@ function SecretSheet() {
       <SheetCard>
         <SheetRow label={t("connect.secretNameLabel")} hint={t("connect.secretNameHint")}>
           <Input
-            testID="secret-name"
+            {...LITERAL_TEXT} testID="secret-name"
             autoFocus
             value={name()}
             onChange={(e) => name.set(e.value.toUpperCase().replace(/[\s-]/g, "_"))}
@@ -96,7 +98,7 @@ function SecretSheet() {
           />
         </SheetRow>
         <SheetRow label={t("connect.secretValueLabel")} hint={t("connect.secretValueHint")}>
-          <Input testID="secret-value" masked value={value()} onChange={(e) => value.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+          <Input {...LITERAL_TEXT} testID="secret-value" masked value={value()} onChange={(e) => value.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
       </SheetCard>
       <SheetCard>
@@ -119,7 +121,7 @@ function SecretSheet() {
         <If when={delivery() === "http"}>
           <SheetRow label={t("connect.websiteLabel")}>
             <Input
-              testID="secret-origin"
+              {...LITERAL_TEXT} testID="secret-origin"
               value={origin()}
               onChange={(e) => origin.set(e.value)}
               placeholder="https://api.example.com"
@@ -128,10 +130,10 @@ function SecretSheet() {
             />
           </SheetRow>
           <SheetRow label={t("connect.headerLabel")}>
-            <Input testID="secret-header" value={header()} onChange={(e) => header.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+            <Input {...LITERAL_TEXT} testID="secret-header" value={header()} onChange={(e) => header.set(e.value)} class={SHEET_INPUT} style={FIELD} />
           </SheetRow>
           <SheetRow label={t("connect.formatLabel")} hint={t("connect.formatHint")}>
-            <Input testID="secret-template" value={template()} onChange={(e) => template.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+            <Input {...LITERAL_TEXT} testID="secret-template" value={template()} onChange={(e) => template.set(e.value)} class={SHEET_INPUT} style={FIELD} />
           </SheetRow>
         </If>
       </SheetCard>
@@ -182,7 +184,7 @@ function SecretValueSheet() {
       <SheetCard>
         <SheetRow label={t("connect.newValueLabel")}>
           <Input
-            testID="secret-new-value"
+            {...LITERAL_TEXT} testID="secret-new-value"
             autoFocus
             masked
             value={value()}
@@ -258,10 +260,10 @@ function SlackSheet() {
     >
       <SheetCard>
         <SheetRow label="App Token" hint={t("connect.slackAppTokenHint")}>
-          <Input testID="slack-app-token" autoFocus masked value={appToken()} onChange={(e) => appToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+          <Input {...LITERAL_TEXT} testID="slack-app-token" autoFocus masked value={appToken()} onChange={(e) => appToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
         <SheetRow label="Bot Token" hint={t("connect.slackBotTokenHint")}>
-          <Input testID="slack-bot-token" masked value={botToken()} onChange={(e) => botToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+          <Input {...LITERAL_TEXT} testID="slack-bot-token" masked value={botToken()} onChange={(e) => botToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
       </SheetCard>
     </FormSheet>

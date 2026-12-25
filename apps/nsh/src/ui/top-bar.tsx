@@ -1,16 +1,51 @@
 export { desktopWindowTitleBar } from "./window-title-bar";
-import { type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
+import { context, type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
+import { GlassFill } from "./glass-fill";
 import { Icon } from "./icons";
-import { FILL } from "./surface-tokens";
+import { barHeight, barTop, footRoom, isPhone } from "../lib/phone";
+import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 import { AppScroll } from "./app-scroll";
-import { bottomScrim, footEdge, SCRIM, SCRIM_INACTIVE, TOP_BAR_HEIGHT, topMask, topScrim } from "./scroll-edge";
+import { bottomScrim, type Edge, footEdge, MASK, SCRIM, SCRIM_INACTIVE, topMask, topScrim } from "./scroll-edge";
+
+const PHONE_BUTTON_PX = 44;
+const PHONE_SCRIM = { middle: 0.78, through: 0.03 };
+const PHONE_SCRIM_SPILL_PX = 20;
+const PHONE_SCRIM_RAMP_PX = 24;
+const rampUp = () => (isPhone ? edge(SCRIM).height / PHONE_SCRIM_RAMP_PX : 1);
+const edge = (of: Edge): Edge => (isPhone ? { ...PHONE_SCRIM, height: barHeight() + PHONE_SCRIM_SPILL_PX } : of);
 
 export function TopBar(props: { class?: string; children?: JSX.Element }) {
+  if (isPhone) return <PhoneBar>{props.children}</PhoneBar>;
   return (
     <TitleBar class={`h-[52px] w-full ${props.class ?? ""}`} style={{ zIndex: 1 }}>
       {props.children}
     </TitleBar>
+  );
+}
+
+export const PhoneBack = context<{ label: string; go: () => void } | null>(null);
+
+function PhoneBar(props: { children?: JSX.Element }) {
+  const back = PhoneBack();
+  return (
+    <View testID="phone-bar" class="w-full flex-row items-center px-3" style={{ paddingTop: barTop(), height: barHeight(), zIndex: 1 }}>
+      <If when={back}>
+        {(to) => (
+          <Button
+            testID="phone-back"
+            accessibilityLabel={to().label}
+            onPress={() => to().go()}
+            style={{ ...SURFACE_PRESETS.capsule, width: PHONE_BUTTON_PX, height: PHONE_BUTTON_PX }}
+            class={`group shrink-0 items-center justify-center ${surfaceShellClass("capsule")}`}
+          >
+            <GlassFill corner={999} pressable />
+            <Icon name="back" size={18} tone="fg" />
+          </Button>
+        )}
+      </If>
+      <View class="min-w-0 flex-1 flex-row items-center">{props.children}</View>
+    </View>
   );
 }
 
@@ -19,6 +54,7 @@ export function TopBarScroll(props: {
   surface: "background" | "panel" | "translucent";
   ref?: ScrollProps["ref"];
   foot?: number;
+  solidFoot?: boolean;
   style?: ViewStyle;
   contentClass?: string;
   contentStyle?: ViewStyle;
@@ -26,25 +62,28 @@ export function TopBarScroll(props: {
   children?: JSX.Element;
 }) {
   const scrolled = signal(0);
-  const below = signal(0);
+  const below = signal(props.solidFoot && props.foot ? footEdge(props.foot).height : 0);
   const surface = () => (props.surface === "translucent" ? null : props.surface);
   return (
-    <View class="min-h-0 flex-1" style={{ marginTop: -TOP_BAR_HEIGHT }}>
+    <View class="min-h-0 flex-1" style={{ marginTop: -barHeight() }}>
       <AppScroll
         testID={props.testID}
         ref={props.ref}
         onScroll={(e) => {
-          scrolled.set(Math.max(0, Math.min(SCRIM.height, e.offset.y)));
+          scrolled.set(Math.max(0, Math.min(edge(SCRIM).height, e.offset.y * rampUp())));
           if (props.foot) below.set(Math.max(0, Math.min(footEdge(props.foot).height, e.contentSize.height - e.size.height - e.offset.y)));
           props.onScroll?.(e);
         }}
         class="flex-1"
-        style={{ ...(surface() ? {} : { maskImage: topMask(scrolled()) }), ...props.style }}
-        scrollbarInset={{ top: TOP_BAR_HEIGHT }}
+        style={{ ...(surface() ? {} : { maskImage: topMask(scrolled(), edge(MASK)) }), ...props.style }}
+        scrollbarInset={{ top: barHeight() }}
         contentClass="min-h-full"
       >
-        <View class="w-full shrink-0" style={{ height: TOP_BAR_HEIGHT }} />
+        <View class="w-full shrink-0" style={{ height: barHeight() }} />
         <View class={props.contentClass} style={props.contentStyle}>{props.children}</View>
+        <If when={!props.foot && footRoom() > 0}>
+          <View class="w-full shrink-0" style={{ height: footRoom() }} />
+        </If>
       </AppScroll>
       <If when={surface()}>
         {(name) => (
@@ -52,9 +91,9 @@ export function TopBarScroll(props: {
             testID={props.testID ? `${props.testID}-edge` : undefined}
             class="absolute inset-x-0 top-0"
             style={{
-              height: SCRIM.height,
+              height: edge(SCRIM).height,
               pointerEvents: "none",
-              backgroundImage: topScrim(token(name()), scrolled(), lifecycle() === "active" ? SCRIM : SCRIM_INACTIVE),
+              backgroundImage: topScrim(token(name()), scrolled(), lifecycle() === "active" ? edge(SCRIM) : edge(SCRIM_INACTIVE)),
             }}
           />
         )}
@@ -67,7 +106,7 @@ export function TopBarScroll(props: {
             style={{
               height: footEdge(props.foot ?? 0).height,
               pointerEvents: "none",
-              backgroundImage: bottomScrim(token(name()), below(), props.foot ?? 0),
+              backgroundImage: bottomScrim(token(name()), below(), props.foot ?? 0, props.solidFoot),
             }}
           />
         )}

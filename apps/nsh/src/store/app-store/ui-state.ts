@@ -1,3 +1,5 @@
+import { AppSettings } from "nsh/mobile";
+import { isPhone } from "../../lib/phone";
 import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
@@ -129,7 +131,8 @@ export async function setBackgroundNotifications(on: boolean) {
 }
 
 export async function openNotificationSettings() {
-  await openMacPermissionPane("notifications");
+  if (isPhone) await AppSettings.open().catch(() => showToast(t("phone.openSettingsFailed")));
+  else await openMacPermissionPane("notifications");
 }
 
 const ZOOM_KEY = STORAGE_KEYS.ZOOM;

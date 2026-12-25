@@ -35,6 +35,7 @@ const said = (step) =>
 const needsStandIns = (id) =>
   pathTo(id).some(
     (stop) =>
+      stop.on === 'phone' ||
       stop.start === 'signed-out' ||
       (stop.given && SITUATIONS[stop.given].modules) ||
       stop.enter.some((step) => 'switchOn' in step),
@@ -58,7 +59,13 @@ const way = (id) => pathTo(id).flatMap((stop) => stop.enter.map(said));
 
 function show(id) {
   const feature = pathTo(id).at(-1);
-  const start = pathTo(id)[0].start === 'signed-out' ? 'signed out' : 'signed in, main window';
+  const [first] = pathTo(id);
+  const start =
+    first.on === 'phone'
+      ? 'signed in, on a phone'
+      : first.start === 'signed-out'
+        ? 'signed out'
+        : 'signed in, main window';
   const given = pathTo(id)
     .map((stop) => stop.given)
     .find(Boolean);

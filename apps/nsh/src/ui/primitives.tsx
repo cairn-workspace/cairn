@@ -1,11 +1,13 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
 import { Canvas, type CanvasRenderingContext2D, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
-import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
+import { type MenuItem } from "nsh/desktop";
 import { Button } from "nsh/base";
 import type { CairnContextUsage } from "../api/types";
 import { t } from "../i18n";
 import { formatCompactTokens } from "../lib/format";
+import { isPhone } from "../lib/phone";
+import { popupMenu } from "../lib/popup-menu";
 import {
   NativePressButton,
   type PopoverTrigger,
@@ -33,7 +35,7 @@ export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export const CONTROL_FILL = `${HOVER_FADE} bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]`;
-const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
+const CONTROL_SHAPE = `${isPhone ? "h-[34px]" : "h-[26px]"} flex-row items-center justify-center ${isPhone ? "rounded-[10px]" : "rounded-[7px]"}`;
 
 type MenuItems = readonly (MenuItem | null | undefined | false)[];
 
@@ -614,16 +616,20 @@ export async function popupMenuAt(
   items: readonly (MenuItem | null | undefined | false)[],
   options: { zoom: number; above?: boolean },
 ) {
+  if (isPhone) {
+    popupMenu(items);
+    return;
+  }
   const box = await view?.measure();
   if (!box) {
-    void Menu.popup(items);
+    popupMenu(items);
     return;
   }
   const z = options.zoom;
   const y = options.above
     ? Math.max(0, box.pagePosition.y * z - estimatedMenuHeight(items) - 6)
     : (box.pagePosition.y + box.bounds.size.height) * z + 4;
-  void Menu.popup(items, { x: box.pagePosition.x * z, y });
+  popupMenu(items, { x: box.pagePosition.x * z, y });
 }
 
 export function NativeMenuButton(props: {

@@ -1,8 +1,10 @@
 import { type Bounds, cleanup, computed, context, effect, type JSX, keymap, platform, type Signal, signal, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
+import { isPhone } from "../lib/phone";
 import { computeAnchoredOrigin, FloatingSurface, OnGlass, POPOVER_VIEWPORT_MARGIN, type PopoverProps, PopoverWindow } from "./floating-primitives";
 import { InPopupWindow } from "./glass-fill";
+import { PhoneSheet } from "./phone-sheet";
 
 interface Shown {
   anchor: () => Bounds | undefined;
@@ -104,6 +106,23 @@ function AnchoredPopover(props: PopoverProps) {
   return <>{props.trigger({ measure, toggle: () => props.onOpenChange(!props.open), warmAnchor, open: props.open })}</>;
 }
 
+function PhonePopover(props: PopoverProps) {
+  return (
+    <>
+      {props.trigger({
+        measure: <></>,
+        toggle: () => props.onOpenChange(!props.open),
+        warmAnchor: () => {},
+        open: props.open,
+      })}
+      <PhoneSheet testID={props.testID} open={props.open} onClose={() => props.onOpenChange(false)}>
+        <View style={props.fixedHeight ? { height: props.fixedHeight } : undefined}>{props.children}</View>
+      </PhoneSheet>
+    </>
+  );
+}
+
 export function NativePopover(props: PopoverProps) {
+  if (isPhone) return <PhonePopover {...props} />;
   return popoverInWindow() ? <AnchoredPopover {...props} /> : <PopoverWindow {...props} />;
 }

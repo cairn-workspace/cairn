@@ -1,3 +1,4 @@
+import { isPhone } from "../lib/phone";
 import { linkedSignal, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
@@ -30,7 +31,7 @@ export function ProjectNameRow(props: { project: CairnProject }) {
   return (
     <SettingsGroup>
       <SettingsRow label={t("projectDetails.nameIcon")}>
-        <FieldFrame width={280} class="pr-1">
+        <FieldFrame width={isPhone ? 210 : 280} class="pr-1">
           <Input
             testID="project-rename"
             accessibilityLabel={t("projectDetails.nameLabel")}

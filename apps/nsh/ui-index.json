@@ -194,6 +194,26 @@
       "name": "右侧面板 → 终端"
     },
     {
+      "id": "phone-conversation",
+      "name": "手机 → 对话"
+    },
+    {
+      "id": "phone-home",
+      "name": "手机 → 首页"
+    },
+    {
+      "id": "phone-menu",
+      "name": "手机 → 菜单"
+    },
+    {
+      "id": "phone-settings",
+      "name": "手机 → 设置"
+    },
+    {
+      "id": "phone-settings-page",
+      "name": "手机 → 设置的一页"
+    },
+    {
       "id": "picture",
       "name": "查看图片"
     },
@@ -452,6 +472,9 @@
     "src/ui/liquid-glass.ts": [
       "LIQUID_GLASS"
     ],
+    "src/ui/literal-text.ts": [
+      "LITERAL_TEXT"
+    ],
     "src/ui/loading.tsx": [
       "LoadingLine",
       "ShimmerText",
@@ -497,6 +520,9 @@
     ],
     "src/ui/panel-slide.ts": [
       "PANEL_SLIDE_MS"
+    ],
+    "src/ui/phone-sheet.tsx": [
+      "PhoneSheet"
     ],
     "src/ui/primitives.tsx": [
       "BranchLineRow",
@@ -612,6 +638,7 @@
     "src/ui/top-bar.tsx": [
       "BackButton",
       "MenuActionRow",
+      "PhoneBack",
       "TopBar",
       "TopBarScroll"
     ],

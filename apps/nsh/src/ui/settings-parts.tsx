@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "./literal-text";
+import { isPhone } from "../lib/phone";
 import { cleanup, type InputRef, type JSX, keymap, openUrl, reduceMotion, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { animateLayout } from "../lib/animate-layout";
@@ -75,7 +77,7 @@ export function HeaderSearch(props: {
           ref={(ref) => {
             input = ref ?? undefined;
           }}
-          testID={`${props.testID}-input`}
+          {...LITERAL_TEXT} testID={`${props.testID}-input`}
           autoFocus
           value={props.value}
           placeholder={props.placeholder}
@@ -171,13 +173,14 @@ export function SheetButton(props: {
   onPress: () => void;
 }) {
   const live = () => props.primary && (!props.disabled || props.busy);
+  const chip = () => (isPhone && !props.busy ? undefined : props.keys);
   return (
     <Button
       testID={props.testID}
       disabled={props.disabled || props.busy}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`h-[30px] flex-row items-center gap-2 rounded-full ${props.keys ? "pl-3.5 pr-[5px]" : "px-3.5"} ${
+      class={`${isPhone ? "h-[42px]" : "h-[30px]"} flex-row items-center gap-2 rounded-full ${chip() ? "pl-3.5 pr-[5px]" : "px-3.5"} ${
         live()
           ? `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`
           : props.disabled
@@ -188,10 +191,10 @@ export function SheetButton(props: {
       <Text class={`text-[13px] font-medium ${live() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground"}`}>
         {props.label}
       </Text>
-      <If when={props.keys}>
-        {(keys) => (
+      <If when={chip()}>
+        {(shown) => (
           <If when={!props.busy} else={<View class="h-5 w-5 items-center justify-center"><Spinner size={12} tone="primary-foreground" /></View>}>
-            <KeyCaps keys={keys()} tone={live() ? "primary-fg" : "muted"} />
+            <KeyCaps keys={shown()} tone={live() ? "primary-fg" : "muted"} />
           </If>
         )}
       </If>
@@ -333,8 +336,8 @@ export function FormSheet(props: {
 
 export function SheetRow(props: { label: string; hint?: string; children?: JSX.Element }) {
   return (
-    <View class="min-h-[52px] flex-row items-center gap-4 border-b-[0.5px] border-hairline py-2 last:border-b-0">
-      <View class="min-w-0 flex-1 gap-0.5">
+    <View class={`min-h-[52px] flex-row items-center border-b-[0.5px] border-hairline py-2 last:border-b-0 ${isPhone ? "flex-wrap gap-x-4 gap-y-2" : "gap-4"}`}>
+      <View class={`flex-1 gap-0.5 ${isPhone ? "min-w-[128px]" : "min-w-0"}`}>
         <Text class="text-[13px] text-foreground">{props.label}</Text>
         <If when={props.hint}>
           <Text class="text-[12px] text-muted-foreground">{props.hint}</Text>

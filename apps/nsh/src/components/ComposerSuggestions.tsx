@@ -1,3 +1,4 @@
+import { isPhone } from "../lib/phone";
 import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked, View } from "nsh";
 import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
 import { t } from "../i18n";
@@ -87,7 +88,7 @@ const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: ()
     { name: "model", detail: t("composerSuggest.cmd.model.detail"), icon: "box", words: [t("composerSuggest.cmd.model.word"), "effort"], run: () => pickModel() },
     { name: "find", detail: t("composerSuggest.cmd.find.detail"), icon: "search", words: [t("composerSuggest.cmd.find.word"), "search"], run: openFind },
     { name: "open", detail: t("composerSuggest.cmd.open.detail"), icon: "folder", words: [t("composerSuggest.cmd.open.word"), "go"], run: () => searchOpen.set("all") },
-    { name: "terminal", detail: t("composerSuggest.cmd.terminal.detail"), icon: "terminal", words: [t("composerSuggest.cmd.terminal.word"), "shell"], run: () => setRightTab("terminal") },
+    ...(isPhone ? [] : [{ name: "terminal", detail: t("composerSuggest.cmd.terminal.detail"), icon: "terminal", words: [t("composerSuggest.cmd.terminal.word"), "shell"], run: () => setRightTab("terminal") }]),
     { name: "memory", detail: t("composerSuggest.cmd.memory.detail"), icon: "layers", words: [t("composerSuggest.cmd.memory.word")], run: () => setRightTab("memory") },
     { name: "usage", detail: t("composerSuggest.cmd.usage.detail"), icon: "bar-chart", words: [t("composerSuggest.cmd.usage.word"), "quota"], run: () => openSettings("usage") },
     { name: "rename", detail: t("composerSuggest.cmd.rename.detail"), icon: "compose", words: [t("composerSuggest.cmd.rename.word"), "title"], blocked: state.inTask ? undefined : t("composerSuggest.cmd.rename.blocked"), run: renameCurrentTask },

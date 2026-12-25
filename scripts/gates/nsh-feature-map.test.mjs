@@ -21,6 +21,7 @@ export function unlisted(names, features) {
     features.flatMap((feature) => [
       feature.shows,
       ...(feature.also ?? []),
+      ...(feature.optional ?? []),
       ...(feature.whileDragging ?? []),
     ]),
   );
@@ -28,10 +29,14 @@ export function unlisted(names, features) {
 }
 
 const files = readdirSync(COMPONENTS).filter((name) => name.endsWith('.tsx'));
+const phonePages = readdirSync(join(APP, 'src/mobile')).filter((name) => name.endsWith('.tsx'));
 
 test('every component of the native client is reachable through the feature map', () => {
   const mapped = new Set(FEATURES.flatMap((feature) => feature.code));
-  const missing = files.map((name) => `src/components/${name}`).filter((path) => !mapped.has(path));
+  const missing = [
+    ...files.map((name) => `src/components/${name}`),
+    ...phonePages.map((name) => `src/mobile/${name}`),
+  ].filter((path) => !mapped.has(path));
   assert.deepEqual(missing, [], HOW);
 });
 
@@ -48,7 +53,7 @@ test('every settings page is in the feature map', () => {
     (m) => m[1],
   );
   const window = readFileSync(join(COMPONENTS, 'SettingsWindow.tsx'), 'utf8');
-  const shown = sections.filter((id) => window.includes(`activeId() === "${id}"`));
+  const shown = sections.filter((id) => window.includes(`props.section === "${id}"`));
   assert.ok(shown.length > 10);
   const ids = new Set(FEATURES.map((feature) => feature.id));
   assert.deepEqual(

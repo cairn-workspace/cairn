@@ -1,4 +1,6 @@
-import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
+import { phoneNav } from "../mobile/phone-nav";
+import { barTop, isPhone } from "../lib/phone";
+import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, View, windowSize } from "nsh";
 import { t } from "../i18n";
 import { Button, Command } from "nsh/base";
 import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
@@ -50,6 +52,7 @@ import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
 const PANEL_WIDTH = 500;
+const panelWidth = () => (isPhone ? Math.min(PANEL_WIDTH, windowSize().width - 24) : PANEL_WIDTH);
 const LIST_MAX_HEIGHT = 304;
 const LIST_METRICS: ListMetrics = {
   row: OPTION_ROW.heightPx,
@@ -213,6 +216,8 @@ function SearchPanel(props: { onNewConversation: () => void }) {
             searching: query().trim().length > 0,
             inTask: Boolean(activeTaskTodo()),
             includeDevActions: isDevelopmentBuild(),
+            onPhone: isPhone,
+            inConversation: phoneNav.routes().at(-1)?.name === "conversation",
           });
 
   const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);
@@ -285,8 +290,8 @@ export function SearchPalette(props: { onNewConversation: () => void }) {
           onPressDown={close}
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
         />
-        <View class="flex-1 items-center" style={{ paddingTop: TOP_PX, pointerEvents: "box-none" }}>
-          <FloatingSurface preset="palette" testID="search-palette-overlay" width={PANEL_WIDTH}>
+        <View class="flex-1 items-center" style={{ paddingTop: isPhone ? barTop() + 8 : TOP_PX, pointerEvents: "box-none" }}>
+          <FloatingSurface preset="palette" class={isPhone ? "bg-popover" : ""} testID="search-palette-overlay" width={panelWidth()}>
             <SearchPanel onNewConversation={props.onNewConversation} />
           </FloatingSurface>
         </View>

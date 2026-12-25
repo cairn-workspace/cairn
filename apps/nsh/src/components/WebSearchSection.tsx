@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { fieldWidth } from "../lib/phone";
 import { cleanup, colorScheme, openUrl, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { WEB_SEARCH_PROVIDER_META } from "../../../../packages/shared/src/web-search";
@@ -136,14 +138,14 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
           <If when={engine.requiresBaseUrl}>
             <SheetRow label={t("webSearch.serverUrl")}>
               <Input
-                testID="web-search-endpoint-input"
+                {...LITERAL_TEXT} testID="web-search-endpoint-input"
                 accessibilityLabel={t("webSearch.serverUrl")}
                 autoFocus
                 value={address()}
                 onChange={(e) => address.set(e.value)}
                 placeholder="https://search.example.com"
                 class={SHEET_INPUT}
-                style={{ width: 260 }}
+                style={{ width: fieldWidth(260) }}
               />
             </SheetRow>
           </If>
@@ -152,7 +154,7 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
             hint={engine.hasApiKey ? (engine.requiresApiKey ? t("webSearch.apiKeySaved") : t("webSearch.tokenSaved")) : engine.requiresApiKey ? t("webSearch.encryptedHint") : t("webSearch.optionalHint")}
           >
             <Input
-              testID="web-search-key-input"
+              {...LITERAL_TEXT} testID="web-search-key-input"
               accessibilityLabel={engine.requiresApiKey ? t("webSearch.apiKey") : t("webSearch.token")}
               autoFocus={!engine.requiresBaseUrl}
               masked
@@ -160,7 +162,7 @@ function EngineSheet(props: { engine: WebSearchProviderStatus }) {
               onChange={(e) => key.set(e.value)}
               placeholder={engine.hasApiKey ? t("webSearch.replacePlaceholder") : ""}
               class={SHEET_INPUT}
-              style={{ width: 260 }}
+              style={{ width: fieldWidth(260) }}
             />
           </SheetRow>
           <If when={engine.configured}>

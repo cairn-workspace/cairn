@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   createPhoneNav,
   shouldHideInnerSettingsBackLink,
-} from '../../apps/nsh/src/mobile/phone-nav.ts';
+} from '../../apps/nsh/src/mobile/phone-nav-controller.ts';
 
 test('opens machine, project, and automation as second-level pages under their settings section', () => {
   const nav = createPhoneNav({ kind: 'settings_root', title: '设置' });

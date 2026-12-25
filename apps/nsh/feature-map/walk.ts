@@ -21,8 +21,9 @@ export async function visit(feature: Feature, { colorScheme, platform = "macos",
   const given = path.map((stop) => stop.given).find(Boolean);
   const situation = given ? SITUATIONS[given] : {};
   const app = await open("../App.tsx", {
-    platform,
-    ...(platform === "windows" ? { width: 1000, height: 660 } : { width: 1280, height: 820 }),
+    ...(path[0]!.on === "phone"
+      ? { platform: "ios" as const, width: 393, height: 852 }
+      : { platform, ...(platform === "windows" ? { width: 1000, height: 660 } : { width: 1280, height: 820 }) }),
     ...(start === "signed-out"
       ? {
           storage: {},
@@ -36,7 +37,7 @@ export async function visit(feature: Feature, { colorScheme, platform = "macos",
         }),
     colorScheme,
   });
-  await app.waitFor(start === "signed-out" ? "pairing-view" : "nav-coordinator");
+  await app.waitFor(path[0]!.on === "phone" ? "phone-home" : start === "signed-out" ? "pairing-view" : "nav-coordinator");
   for (const stop of path) {
     for (const step of stop.enter) await take(app, step);
     await app.waitFor(stop.shows);

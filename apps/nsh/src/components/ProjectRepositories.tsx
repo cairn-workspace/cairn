@@ -1,3 +1,5 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
+import { fieldWidth } from "../lib/phone";
 import { signal, Text, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import type { CairnProject, ProjectRepository } from "../api/types";
@@ -171,9 +173,9 @@ function AddRepositorySheet(props: {
           </SheetRow>
         </If>
         <SheetRow label={kind() === "github" ? t("projectRepos.repoLabel") : t("projectGit.folderLabel")} hint={hint()}>
-          <View style={{ width: 280 }} class="flex-row items-center gap-1.5">
+          <View style={{ width: fieldWidth(280) }} class="flex-row items-center gap-1.5">
             <Input
-              testID="add-repo-target"
+              {...LITERAL_TEXT} testID="add-repo-target"
               autoFocus
               value={target()}
               onChange={(e) => target.set(e.value)}
@@ -188,13 +190,13 @@ function AddRepositorySheet(props: {
         </SheetRow>
         <SheetRow label={t("projectGit.baseBranchLabel")} hint={t("projectRepos.optional")}>
           <Input
-            testID="add-repo-branch"
+            {...LITERAL_TEXT} testID="add-repo-branch"
             value={branch()}
             onChange={(e) => branch.set(e.value)}
             onSubmit={() => void submit()}
             placeholder={t("projectRepos.branchPlaceholder")}
             class={SHEET_INPUT}
-            style={{ width: 280 }}
+            style={{ width: fieldWidth(280) }}
           />
         </SheetRow>
       </SheetCard>

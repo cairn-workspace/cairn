@@ -1,6 +1,6 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
-import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
+import { cleanup, effect, fontScale, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, currentWindow, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
@@ -109,6 +109,10 @@ import {
   pageHeights,
   pickAndUploadFiles,
 } from "./src/store/app-store";
+
+import { PhoneMenu } from "./src/mobile/PhoneMenu";
+import { PhoneShell } from "./src/mobile/PhoneShell";
+import { isPhone, usePhoneTextSize } from "./src/lib/phone";
 
 const isMac = platform.os === "macos";
 
@@ -289,7 +293,11 @@ function Workspace() {
         <View testID="first-run-wait" class="flex-1 bg-onboard-bg" />
       </If>
 
-      <If when={inWorkspace()}>
+      <If when={isPhone && inWorkspace()}>
+        <PhoneShell />
+      </If>
+
+      <If when={!isPhone && inWorkspace()}>
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
@@ -383,7 +391,12 @@ function Workspace() {
       <MachineEnrollmentSheet />
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
 
-      <SettingsWindow />
+      <If when={!isPhone}>
+        <SettingsWindow />
+      </If>
+      <If when={isPhone}>
+        <PhoneMenu />
+      </If>
       <ChangelogWindow />
       </PopoverRoot>
     </View>
@@ -441,6 +454,7 @@ function syncTray() {
 }
 
 function App() {
+  usePhoneTextSize(untracked(fontScale));
   if (isAvailable && isMac) {
     Menu.setApplicationMenu([
       {

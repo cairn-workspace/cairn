@@ -1,3 +1,4 @@
+import { isPhone } from "../lib/phone";
 import { effect, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
@@ -122,7 +123,7 @@ function EffortRail(props: {
 
 const MODEL_PICKER = {
   width: 520,
-  providerWidth: 190,
+  providerWidth: isPhone ? 148 : 190,
   minRows: 7,
   maxRows: 10,
   footerHeight: 80,
@@ -420,7 +421,7 @@ export function ModelPickerControl(props: {
           <SearchField
             bare
             testID="model-picker-search"
-            autoFocus
+            autoFocus={!isPhone}
             value={query()}
             onChange={(v) => query.set(v)}
             placeholder={t("modelPicker.searchPlaceholder")}

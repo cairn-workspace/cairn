@@ -31,8 +31,10 @@ export interface Feature {
   shows: string;
   window?: "settings";
   start?: "signed-out";
+  on?: "phone";
   given?: Situation;
   also?: readonly string[];
+  optional?: readonly string[];
   whileDragging?: readonly string[];
   use: string;
   code: readonly string[];
@@ -73,7 +75,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/SharedComposerShell.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/HoldingUpdatesIndicator.tsx", "src/components/SharedComposerShell.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -138,7 +140,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Type, ↩ next match, ⇧↩ previous, Esc closes.", code: ["src/components/ConversationFind.tsx"],
   },
   {
-    id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
+    id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
     code: ["src/components/TaskThreadTab.tsx", "src/components/TaskThreadBanners.tsx", "src/components/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
@@ -404,6 +406,31 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "new-secret", title: "新建密钥", after: "settings-secrets", window: "settings", enter: [{ press: "secret-new" }], shows: "secret-sheet",
     use: "Name, value and how agents receive it.", code: ["src/components/ConnectSheets.tsx"],
+  },
+  {
+    id: "phone-home", title: "手机 → 首页", on: "phone", enter: [], shows: "phone-home", also: ["phone-ask", "phone-search", "project-new", "open-settings-btn"],
+    use: "Everything the desktop sidebar lists, as the first page. The box at the foot opens the Coordinator with the keyboard up.",
+    code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/phone-nav.ts"],
+  },
+  {
+    id: "phone-conversation", title: "手机 → 对话", on: "phone", after: "phone-home", enter: [{ press: "nav-coordinator" }], shows: "conversation-scroll", also: ["phone-back", "phone-panels"],
+    use: "Swipe from the left edge or `phone-back` returns. `phone-panels` lists the pages the desktop keeps in its right panel.",
+    code: ["src/mobile/PhoneShell.tsx", "src/components/ConversationMenus.tsx"],
+  },
+  {
+    id: "phone-menu", title: "手机 → 菜单", on: "phone", after: "phone-conversation", enter: [{ press: "phone-panels" }], shows: "phone-menu",
+    use: "Every native menu of the desktop is this sheet on a phone. A press outside closes it.",
+    code: ["src/mobile/PhoneMenu.tsx", "src/lib/popup-menu.ts", "src/ui/phone-sheet.tsx"],
+  },
+  {
+    id: "phone-settings", title: "手机 → 设置", on: "phone", after: "phone-home", enter: [{ press: "open-settings-btn" }], shows: "phone-settings",
+    use: "One row per settings page, `settings-nav-<id>`.",
+    code: ["src/mobile/PhoneSettings.tsx"],
+  },
+  {
+    id: "phone-settings-page", title: "手机 → 设置的一页", on: "phone", after: "phone-settings", enter: [{ press: "settings-nav-general" }], shows: "settings-page",
+    use: "The same page as on the desktop; `phone-back` returns to the list.",
+    code: ["src/mobile/PhoneSettings.tsx", "src/components/SettingsWindow.tsx"],
   },
 ];
 

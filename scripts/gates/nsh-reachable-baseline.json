@@ -8,7 +8,7 @@
   "apps/nsh/src/mobile/phone-drawer.ts",
   "apps/nsh/src/mobile/phone-form-sheet.ts",
   "apps/nsh/src/mobile/phone-nav-bar.ts",
-  "apps/nsh/src/mobile/phone-nav.ts",
+  "apps/nsh/src/mobile/phone-nav-controller.ts",
   "apps/nsh/src/mobile/phone-onboarding.ts",
   "apps/nsh/src/mobile/phone-room.ts",
   "apps/nsh/src/mobile/phone-scale.ts",

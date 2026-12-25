@@ -1,3 +1,4 @@
+import { fieldWidth, isPhone } from "../lib/phone";
 import { cleanup, computed, effect, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
@@ -259,7 +260,7 @@ function RenameAccountSheet() {
             onSubmit={() => void submit()}
             placeholder={target()?.initial ?? t("models.renamePlaceholder")}
             class={SHEET_INPUT}
-            style={{ width: 220 }}
+            style={{ width: fieldWidth(220) }}
           />
         </SheetRow>
       </SheetCard>
@@ -719,8 +720,8 @@ export function ModelsSection() {
         <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
         <View
           testID="models-split-card"
-          class="flex-row overflow-hidden rounded-[16px] bg-card"
-          style={{ height: 460, borderCurve: "continuous" }}
+          class={`${isPhone ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
+          style={{ height: isPhone ? 640 : 460, borderCurve: "continuous" }}
         >
           <If when={sources().length === 0 && bootstrapPending()}><ModelsLoadingRows /></If>
           <If when={sources().length === 0 && !bootstrapPending()}>
@@ -756,7 +757,7 @@ export function ModelsSection() {
             </View>
           </If>
           <If when={sources().length > 0}>
-            <View class="w-[188px] shrink-0 border-r border-foreground/[0.10] p-2 gap-2">
+            <View class={`${isPhone ? "h-[260px] border-b-[0.5px]" : "w-[188px] border-r-[0.5px]"} shrink-0 border-hairline p-2 gap-2`}>
               <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
                 <Each of={shown()} key={(s) => s.key}>
                   {(s) => (

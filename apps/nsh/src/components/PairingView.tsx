@@ -11,6 +11,7 @@ import {
 } from "../store/app-store";
 import { loadLocalHostConfig } from "../api/http";
 import { canUseThisComputer } from "../api/this-computer";
+import { barTop, isPhone } from "../lib/phone";
 import { CairnMark } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 import { TYPE } from "../ui/typography-tokens";
@@ -70,8 +71,10 @@ export function PairingView() {
 
   return (
     <View testID="pairing-view" class="flex-1 bg-background">
-      <TitleBar class="h-[48px] w-full" />
-      <View class="flex-1 items-center justify-center px-6 pb-12">
+      <If when={!isPhone}>
+        <TitleBar class="h-[48px] w-full" />
+      </If>
+      <View class={`flex-1 items-center px-6 ${isPhone ? "" : "justify-center pb-12"}`} style={{ paddingTop: barTop() }}>
         <If when={!onServerPage()}>
           <Welcome onServer={() => show(true)} />
         </If>

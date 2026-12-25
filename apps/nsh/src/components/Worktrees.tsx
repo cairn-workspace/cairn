@@ -1,3 +1,4 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
 import { Clipboard, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import type { GitSettings, MachineWorktree } from "../api/types";
@@ -38,7 +39,7 @@ function BranchPrefixRow(props: { settings: GitSettings }) {
     <SettingsRow label={t("worktrees.prefixLabel")} problem={problem()} description={t("worktrees.prefixDesc", { prefix: draft().trim() || "cairn" })}>
       <FieldFrame width={200} class="pr-3">
         <Input
-          testID="git-branch-prefix"
+          {...LITERAL_TEXT} testID="git-branch-prefix"
           accessibilityLabel={t("worktrees.prefixLabel")}
           placeholder="cairn"
           value={draft()}

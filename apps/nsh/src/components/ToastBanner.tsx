@@ -3,7 +3,6 @@ import { currentWindow } from "nsh/desktop";
 import { dismissToast, pauseToastDismiss, resumeToastDismiss, type ToastItem, toastMessage, toastState, toastTone } from "../lib/toast";
 import { NoticePill } from "../ui/notice-pill";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
-
 const ENTER_MS = 300;
 const EXIT_MS = 160;
 const ENTER_X = 18;

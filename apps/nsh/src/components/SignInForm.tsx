@@ -1,3 +1,4 @@
+import { LITERAL_TEXT } from "../ui/literal-text";
 import { type InputRef, type JSX, platform, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t, type I18nKey } from "../i18n";
@@ -8,7 +9,7 @@ import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SheetCard, SheetFooter, SheetRow } from "../ui/settings-parts";
 
 const ROW_INPUT_WIDTH = 260;
-const DEFAULT_DEVICE_NAME = platform.os === "macos" ? "Cairn macOS" : platform.os === "windows" ? "Cairn Windows" : "Cairn";
+const DEFAULT_DEVICE_NAME = platform.os === "macos" ? "Cairn macOS" : platform.os === "windows" ? "Cairn Windows" : platform.os === "ios" ? "Cairn iOS" : "Cairn";
 
 interface WayCopy {
   id: SignInWay;
@@ -85,7 +86,7 @@ export function SignInForm(props: {
   );
   const serverInput = () => (
     <Input
-      testID="pairing-url-input"
+      {...LITERAL_TEXT} testID="pairing-url-input"
       autoFocus={!returning}
       ref={(r: InputRef) => {
         serverField = r;
@@ -113,7 +114,7 @@ export function SignInForm(props: {
   );
   const secretInput = () => (
     <Input
-      testID={`pairing-${wayId()}-input`}
+      {...LITERAL_TEXT} testID={`pairing-${wayId()}-input`}
       autoFocus={returning}
       ref={(r: InputRef) => {
         secretField = r;

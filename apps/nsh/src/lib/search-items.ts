@@ -42,6 +42,7 @@ export interface SearchAction {
   shortcut?: string;
   keywords: string[];
   devOnly?: boolean;
+  desktopOnly?: boolean;
 }
 
 type ActionSection = "reply" | "edit" | "task" | "create" | "window" | "go" | "app";
@@ -74,24 +75,24 @@ export const CONVERSATION_ACTIONS: readonly (SearchAction & { taskOnly?: boolean
 export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "new", section: "create", get label() { return t("search.act.new"); }, icon: "compose", shortcut: "mod+n", keywords: ["new", "chat"] },
   { id: "new-project", section: "create", get label() { return t("search.act.newProject"); }, icon: "folder", keywords: ["new", "project"] },
-  { id: "new-tab", section: "create", get label() { return t("search.act.newTab"); }, icon: "plus", shortcut: "mod+t", keywords: ["tab", "new"] },
-  { id: "restore-tab", section: "create", get label() { return t("search.act.restoreTab"); }, icon: "refresh", shortcut: "mod+shift+t", keywords: ["tab", "reopen"] },
-  { id: "toggle-sidebar", section: "window", get label() { return t("search.act.toggleSidebar"); }, icon: "sidebar-left", shortcut: "mod+\\", keywords: ["sidebar"] },
-  { id: "toggle-panel", section: "window", get label() { return t("search.act.togglePanel"); }, icon: "panel-right", shortcut: "mod+.", keywords: ["panel", "right"] },
-  { id: "previous-task", section: "window", get label() { return t("search.act.previousTask"); }, icon: "chevron-up", shortcut: "mod+alt+up", keywords: ["previous", "task"] },
-  { id: "next-task", section: "window", get label() { return t("search.act.nextTask"); }, icon: "chevron-down", shortcut: "mod+alt+down", keywords: ["next", "task"] },
-  { id: "back", section: "window", get label() { return t("search.act.back"); }, icon: "back", shortcut: "mod+[", keywords: ["back"] },
-  { id: "forward", section: "window", get label() { return t("search.act.forward"); }, icon: "forward", shortcut: "mod+]", keywords: ["forward"] },
+  { id: "new-tab", section: "create", get label() { return t("search.act.newTab"); }, icon: "plus", shortcut: "mod+t", keywords: ["tab", "new"], desktopOnly: true },
+  { id: "restore-tab", section: "create", get label() { return t("search.act.restoreTab"); }, icon: "refresh", shortcut: "mod+shift+t", keywords: ["tab", "reopen"], desktopOnly: true },
+  { id: "toggle-sidebar", section: "window", get label() { return t("search.act.toggleSidebar"); }, icon: "sidebar-left", shortcut: "mod+\\", keywords: ["sidebar"], desktopOnly: true },
+  { id: "toggle-panel", section: "window", get label() { return t("search.act.togglePanel"); }, icon: "panel-right", shortcut: "mod+.", keywords: ["panel", "right"], desktopOnly: true },
+  { id: "previous-task", section: "window", get label() { return t("search.act.previousTask"); }, icon: "chevron-up", shortcut: "mod+alt+up", keywords: ["previous", "task"], desktopOnly: true },
+  { id: "next-task", section: "window", get label() { return t("search.act.nextTask"); }, icon: "chevron-down", shortcut: "mod+alt+down", keywords: ["next", "task"], desktopOnly: true },
+  { id: "back", section: "window", get label() { return t("search.act.back"); }, icon: "back", shortcut: "mod+[", keywords: ["back"], desktopOnly: true },
+  { id: "forward", section: "window", get label() { return t("search.act.forward"); }, icon: "forward", shortcut: "mod+]", keywords: ["forward"], desktopOnly: true },
   { id: "tasks", section: "go", get label() { return t("search.act.tasks"); }, icon: "list-checks", shortcut: "mod+alt+shift+t", keywords: ["tasks"] },
   { id: "outputs", section: "go", get label() { return t("search.act.outputs"); }, icon: "file-text", shortcut: "mod+alt+shift+o", keywords: ["outputs", "files"] },
-  { id: "terminal", section: "go", get label() { return t("search.act.terminal"); }, icon: "terminal", shortcut: "ctrl+shift+`", keywords: ["terminal", "shell"] },
+  { id: "terminal", section: "go", get label() { return t("search.act.terminal"); }, icon: "terminal", shortcut: "ctrl+shift+`", keywords: ["terminal", "shell"], desktopOnly: true },
   { id: "computers", section: "go", get label() { return t("search.act.computers"); }, icon: "monitor", shortcut: "mod+alt+shift+c", keywords: ["computer", "browser", "desktop"] },
   { id: "memory", section: "go", get label() { return t("search.act.memory"); }, icon: "layers", shortcut: "mod+alt+shift+m", keywords: ["memory"] },
   { id: "usage", section: "app", get label() { return t("search.act.usage"); }, icon: "bar-chart", keywords: ["usage", "quota"] },
   { id: "settings", section: "app", get label() { return t("search.act.settings"); }, icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
   { id: "git-settings", section: "app", get label() { return t("search.act.gitSettings"); }, icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
   { id: "docs", section: "app", get label() { return t("search.act.docs"); }, icon: "book-open", keywords: ["docs", "documentation", "manual", "guide", "help", "\u6587\u6863", "\u624b\u518c"] },
-  { id: "shortcuts", section: "app", get label() { return t("search.act.shortcuts"); }, icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"] },
+  { id: "shortcuts", section: "app", get label() { return t("search.act.shortcuts"); }, icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"], desktopOnly: true },
   { id: "onboarding", section: "app", get label() { return t("search.act.onboarding"); }, icon: "sparkles", keywords: ["onboarding", "guide"], devOnly: true },
 ];
 
@@ -119,6 +120,8 @@ export function buildSearchItems(input: {
   searching: boolean;
   inTask: boolean;
   includeDevActions?: boolean;
+  onPhone?: boolean;
+  inConversation?: boolean;
 }): SearchItem[] {
   const projectMap = new Map(input.projects.map((p) => [p.id, p]));
   const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
@@ -190,8 +193,8 @@ export function buildSearchItems(input: {
     keywords: a.keywords,
     target: { kind: "action", actionId: a.id },
   });
-  const here = CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map(action);
-  const general = SEARCH_ACTIONS.filter((a) => input.includeDevActions || !a.devOnly).map(action);
+  const here = input.onPhone && !input.inConversation ? [] : CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map(action);
+  const general = SEARCH_ACTIONS.filter((a) => (input.includeDevActions || !a.devOnly) && !(input.onPhone && a.desktopOnly)).map(action);
 
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;

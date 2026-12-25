@@ -1,14 +1,16 @@
+import { isPhone } from "../lib/phone";
 import type { ToastTone } from "../lib/toast";
 import { colorScheme, platform, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
 const isMac = platform.os === "macos";
+const hasGlass = isMac || platform.os === "ios";
 
 export const OPTION_ROW = {
-  heightPx: 36,
+  heightPx: isPhone ? 44 : 36,
   iconPx: 16,
-  shape: "h-9 flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2",
+  shape: `${isPhone ? "h-11" : "h-9"} flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2`,
   label: "text-[14px] font-normal text-foreground",
   detail: "text-[13px] text-muted-foreground",
   heading: "text-[12px] text-muted-foreground",
@@ -58,7 +60,7 @@ export const FLOATING_SHADOW = [
 ].join(", ");
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 export const REMOVE_SHADOW = "0 0 0 0.5px #0000001a, 0 1px 3px #0000001f";
-export const VIEWER_CONTROL: { style: ViewStyle; class: string; plain: string } = isMac
+export const VIEWER_CONTROL: { style: ViewStyle; class: string; plain: string } = hasGlass
   ? { style: { glassEffect: "clear interactive", borderRadius: 999 }, class: "hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "" }
   : { style: { borderRadius: 999 }, class: "bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "bg-white/[0.12]" };
 export const SLIDER_THUMB: ViewStyle = { backgroundColor: "#ffffff", borderRadius: 999, boxShadow: "0 0 0 0.5px #0000001f, 0 1px 3px #00000033" };
@@ -111,18 +113,18 @@ const NOTICE_INK: Record<NoticeTone, { light: string; dark: string }> = {
 
 export const noticeInk = (tone: NoticeTone): string => NOTICE_INK[tone][colorScheme() === "dark" ? "dark" : "light"];
 
-const hasWindowMaterial = isMac || platform.os === "windows";
+const hasWindowMaterial = platform.os === "macos" || platform.os === "windows";
 export const WINDOW_BACKDROP: Backdrop = hasWindowMaterial ? "sidebar" : "none";
 export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sidebar";
 
 const BEHIND_GLASS = "blur(24px) saturate(1.8)";
 const GLASS_EDGE = "0 0 0 0.5px #00000026, 0 3px 12px -3px #0000001f";
-const GLASS: ViewStyle = isMac
+const GLASS: ViewStyle = hasGlass
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
 export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
-  system: isMac,
+  system: hasGlass,
   edge: GLASS_EDGE,
   frosted: {
     backdropFilter: BEHIND_GLASS,
@@ -149,7 +151,7 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   control: { borderRadius: 9, borderCurve: "continuous" },
   capsule: { ...GLASS, borderRadius: 999 },
   track: { borderRadius: 999 },
-  thumb: isMac
+  thumb: hasGlass
     ? { glassEffect: "clear interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
@@ -167,7 +169,7 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "palette":
     case "menu":
     case "sheet":
-      return isMac ? "" : "overflow-hidden";
+      return hasGlass ? "" : "overflow-hidden";
     case "notice":
     case "pill":
     case "composer":
@@ -181,7 +183,7 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "control":
       return "border-[0.5px] border-hairline bg-background";
     case "thumb":
-      return isMac ? "" : "bg-toolbar-tab";
+      return hasGlass ? "" : "bg-toolbar-tab";
     case "track":
       return "bg-toolbar-track";
   }

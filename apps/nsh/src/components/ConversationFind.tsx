@@ -8,7 +8,7 @@ import { FloatingSurface } from "../ui/floating-primitives";
 import { GlassFill } from "../ui/glass-fill";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
-import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
+import { barHeight } from "../lib/phone";
 
 const open = signal(false);
 const query = signal("");
@@ -191,7 +191,7 @@ function FindBar(props: { onClose: () => void }) {
     <View
       testID="find-bar"
       role="search"
-      style={{ ...SURFACE_PRESETS.capsule, position: "absolute", top: TOP_BAR_HEIGHT + BAR_GAP_PX, height: BAR_PX, right: 12, zIndex: 2 }}
+      style={{ ...SURFACE_PRESETS.capsule, position: "absolute", top: barHeight() + BAR_GAP_PX, height: BAR_PX, right: 12, zIndex: 2 }}
       class={`w-[280px] flex-row items-center gap-2 pl-3.5 pr-1.5 ${surfaceShellClass("capsule")}`}
     >
       <GlassFill corner={999} />

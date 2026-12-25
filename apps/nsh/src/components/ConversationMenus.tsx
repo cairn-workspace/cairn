@@ -1,7 +1,8 @@
+import { isPhone } from "../lib/phone";
 import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
-import type { CairnTodo } from "../api/types";
+import type { CairnTodo, RightTabId } from "../api/types";
 import { t } from "../i18n";
 import { taskOriginConversation } from "../lib/task-origin";
 import { taskStanding } from "../lib/task-standing";
@@ -9,6 +10,7 @@ import type { TaskAccountState } from "../lib/task-account";
 import { childrenOf, groupOarRecords } from "../lib/work-trace";
 import {
   activeView,
+  RIGHT_TAB_LABELS,
   appZoom,
   bootstrapData,
   closeHelper,
@@ -45,7 +47,7 @@ import { signOf } from "./TaskGroup";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { rightSlide, sidebarSlide } from "../ui/panel-slide";
 import { GlassFill } from "../ui/glass-fill";
-import { glassCapsuleStyle, NativePopover, NativePressButton } from "../ui/primitives";
+import { GlassCircleButton, glassCapsuleStyle, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
@@ -63,6 +65,7 @@ interface ComposerAction {
 }
 
 const RIGHT_TOGGLE_ROOM = 42;
+const PHONE_PANELS: readonly RightTabId[] = ["tasks", "outputs", "browser", "computers", "memory"];
 const TITLE_GAP = 8;
 const collapsedTitleRoom = () => COLLAPSED_ACTIONS_RIGHT - currentWindow().titleBar().left - TITLE_GAP;
 
@@ -183,7 +186,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
           <SearchField
             bare
             testID="composer-plus-search"
-            autoFocus
+            autoFocus={!isPhone}
             value={query()}
             onChange={(v) => query.set(v)}
             onSubmit={() => {
@@ -351,6 +354,28 @@ function TaskStateButton(props: { todo: CairnTodo }) {
 }
 
 export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState; onCopyConversation: () => void }) {
+  if (isPhone) {
+    return (
+      <TopBar>
+        <View class="min-w-0 flex-1 flex-row items-center px-1">
+          <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
+        </View>
+        <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
+          <TaskAccountPopover state={props.taskAccount} />
+        </If>
+        <If when={activeView().kind === "worker" && currentTodo()}>
+          <WorkerHelpersMenu />
+        </If>
+        <GlassCircleButton
+          testID="phone-panels"
+          icon="ellipsis-vertical"
+          accessibilityLabel={t("phone.panelsLabel")}
+          size={44}
+          menu={() => PHONE_PANELS.map((id) => ({ label: RIGHT_TAB_LABELS[id], onSelect: () => setRightTab(id) }))}
+        />
+      </TopBar>
+    );
+  }
   return (
     <TopBar>
       <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
