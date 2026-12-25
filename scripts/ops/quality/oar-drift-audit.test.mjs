@@ -97,6 +97,39 @@ describe('s248 oar-drift-audit compiler-grade coverage & plant-and-catch', () =>
     }
   });
 
+  it('catches a reported model field that Cairn never reads, and an exemption for one it does', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oar-reported-fields-'));
+    try {
+      const srcDir = join(dir, 'packages', 'oar-runtime', 'src');
+      mkdirSync(srcDir, { recursive: true });
+      const source = join(srcDir, 'models.ts');
+      const audit = (body, status) => {
+        writeFileSync(source, body);
+        const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+        manifest.entries['reported:ModelEntry.defaultEffort'] =
+          status === 'used' ? { status } : { status, reason: 'Synthetic fixture exemption' };
+        const manifestPath = join(dir, 'manifest.json');
+        writeFileSync(manifestPath, JSON.stringify(manifest));
+        return auditOarCoverage({ rootDir: dir, manifestPath });
+      };
+      const flagged = (items) =>
+        items.some((item) => item.key === 'reported:ModelEntry.defaultEffort');
+      const drops = 'export const level = (model) => ({ levels: model.effortLevels });';
+      const writes = 'export const level = (model) => ({ defaultEffort: model.id });';
+      const reads = 'export const level = (model) => ({ preset: model.defaultEffort });';
+      const unpacks = 'export const level = ({ defaultEffort }) => defaultEffort;';
+
+      assert.equal(flagged(audit(drops, 'used').zeroCalls), true);
+      assert.equal(flagged(audit(writes, 'used').zeroCalls), true);
+      assert.equal(flagged(audit(reads, 'used').zeroCalls), false);
+      assert.equal(flagged(audit(unpacks, 'used').zeroCalls), false);
+      assert.equal(flagged(audit(drops, 'exempt').readThoughExempt), false);
+      assert.equal(flagged(audit(reads, 'exempt').readThoughExempt), true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('plans a single deduplicated living GitHub issue (create -> edit -> close -> noop)', () => {
     const cleanReport = auditOarCoverage({ rootDir: ROOT, manifestPath: MANIFEST });
     assert.deepEqual(planDriftIssueAction(cleanReport, []), { action: 'noop' });
