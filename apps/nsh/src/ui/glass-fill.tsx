@@ -32,7 +32,7 @@ export function GlassFill(props: { corner: number; pressable?: boolean }) {
           </If>
         }
       >
-        <View class="absolute inset-0 bg-popover/95" style={[box(), { boxShadow: GLASS_PANE.rim }]} />
+        <View class="absolute inset-0 bg-popover border border-glass-border" style={box()} />
       </If>
       <If when={props.pressable}>
         <View class="absolute inset-0 group-hover:bg-foreground/[0.055] group-active:bg-foreground/[0.14]" style={box()} />

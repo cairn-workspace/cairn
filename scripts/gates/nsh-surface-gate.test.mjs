@@ -98,7 +98,7 @@ test('a glass shell draws the shared glass pane, which macOS leaves to the syste
 
 test('a popup window brings its own ground, since the system may draw nothing behind it', () => {
   const pane = readFileSync(join(APP, 'src/ui/glass-fill.tsx'), 'utf8');
-  assert.match(pane, /when=\{popup\}[\s\S]*?bg-popover\/95/);
+  assert.match(pane, /when=\{popup\}[\s\S]*?bg-popover border /);
   for (const path of sources(APP)) {
     assert.doesNotMatch(readFileSync(path, 'utf8'), /material: "blur"/, relative(APP, path));
   }

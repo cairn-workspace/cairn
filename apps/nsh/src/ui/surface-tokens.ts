@@ -116,16 +116,17 @@ export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sideba
 
 const BEHIND_GLASS = "blur(24px) saturate(1.8)";
 const GLASS_EDGE = "0 0 0 0.5px #00000026, 0 3px 12px -3px #0000001f";
-const GLASS_RIM = "inset 0 0.75px 0 #ffffff52, inset 0 -0.5px 0 #ffffff29, inset 0 0 0 0.5px #ffffff17";
 const GLASS: ViewStyle = isMac
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
-export const GLASS_PANE: { system: boolean; edge: string; rim: string; frosted: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
+export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
   system: isMac,
   edge: GLASS_EDGE,
-  rim: GLASS_RIM,
-  frosted: { backdropFilter: BEHIND_GLASS, boxShadow: GLASS_RIM },
+  frosted: {
+    backdropFilter: BEHIND_GLASS,
+    boxShadow: "inset 0 0.75px 0 #ffffff52, inset 0 -0.5px 0 #ffffff29, inset 0 0 0 0.5px #ffffff17",
+  },
   lens: {
     light: { tint: "#fafafa80", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.85 },
     dark: { tint: "#30303675", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.42 },
