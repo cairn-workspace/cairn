@@ -8,11 +8,7 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import {
-  ASK_USER_TOOL_INPUT_SCHEMA,
-  REQUEST_SECRET_TOOL_DEF,
-  TOOL_NAMES,
-} from '@cairn/shared';
+import { TOOL_NAMES } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
