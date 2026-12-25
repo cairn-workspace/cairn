@@ -125,6 +125,28 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
       delete: <T = unknown>(teamId: string, memoryId: string) =>
         call<T>('memories.delete', { teamId, memoryId }),
     },
+    skills: {
+      ls: <T = unknown>(teamId?: string) => call<T>('skills.ls', { teamId }),
+      get: <T = unknown>(teamId: string, skillId: string) =>
+        call<T>('skills.get', { teamId, skillId }),
+      file: <T = unknown>(teamId: string, skillId: string, fileName?: string) =>
+        call<T>('skills.file', { teamId, skillId, ...(fileName ? { fileName } : {}) }),
+      create: <T = unknown>(body: unknown, teamId?: string) =>
+        call<T>('skills.create', { teamId, body }),
+      update: <T = unknown>(teamId: string, skillId: string, body: unknown) =>
+        call<T>('skills.update', { teamId, skillId, body }),
+      delete: <T = unknown>(teamId: string, skillId: string) =>
+        call<T>('skills.delete', { teamId, skillId }),
+      lock: <T = unknown>(teamId: string, skillId: string, locked: boolean) =>
+        call<T>('skills.lock', { teamId, skillId, locked }),
+      archived: <T = unknown>(teamId: string) => call<T>('skills.archived', { teamId }),
+      restore: <T = unknown>(teamId: string, skillId: string) =>
+        call<T>('skills.restore', { teamId, skillId }),
+      versions: <T = unknown>(teamId: string, skillId: string) =>
+        call<T>('skills.versions', { teamId, skillId }),
+      rollback: <T = unknown>(teamId: string, skillId: string, versionId?: string) =>
+        call<T>('skills.rollback', { teamId, skillId, ...(versionId ? { versionId } : {}) }),
+    },
     drafts: {
       get: <T = unknown>(teamId: string, scope: string) => call<T>('drafts.get', { teamId, scope }),
       save: <T = unknown>(teamId: string, scope: string, content: string) =>

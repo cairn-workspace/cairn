@@ -1,7 +1,10 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   type Stats,
   statSync,
@@ -197,6 +200,149 @@ function insertSkillAudit(
 }
 
 export const SKILL_ARCHIVE_DIR = '.archive';
+export const SKILL_HISTORY_DIR = '.history';
+export const MAX_SKILL_HISTORY_VERSIONS = 10;
+
+export interface SkillVersionSummary {
+  versionId: string;
+  createdAt: number;
+  files: string[];
+}
+
+export interface RollbackSkillResult {
+  id: string;
+  restoredVersionId: string;
+  backupVersionId: string;
+  name: string;
+  description: string;
+}
+
+const SAFE_VERSION_ID_RE = /^[A-Za-z0-9._-]+$/;
+
+function assertSafeHistoryId(value: string, label: string): void {
+  if (!value || value === '.' || value === '..' || !SAFE_VERSION_ID_RE.test(value)) {
+    throw new HttpError(400, `invalid ${label}: ${JSON.stringify(value)}`);
+  }
+}
+
+function copySkillFiles(srcDir: string, dstDir: string): number {
+  const files = listSkillFiles(srcDir);
+  mkdirSync(dstDir, { recursive: true });
+  let totalBytes = 0;
+  for (const rel of files) {
+    assertSafeRelPath(rel);
+    const src = join(srcDir, rel);
+    const dst = join(dstDir, rel);
+    const buf = readFileSync(src);
+    totalBytes += buf.byteLength;
+    mkdirSync(dirname(dst), { recursive: true });
+    writeFileSync(dst, buf);
+    if (process.platform !== 'win32') {
+      try {
+        const exec = (statSync(src).mode & 0o111) !== 0;
+        chmodSync(dst, exec ? 0o755 : 0o644);
+      } catch {}
+    }
+  }
+  return totalBytes;
+}
+
+function pruneOldSnapshots(historyRoot: string): void {
+  if (!existsSync(historyRoot)) return;
+  const entries = readdirSync(historyRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort((a, b) => b.localeCompare(a));
+  for (const old of entries.slice(MAX_SKILL_HISTORY_VERSIONS)) {
+    rmSync(join(historyRoot, old), { recursive: true, force: true });
+  }
+}
+
+function snapshotSkillVersion(skillsDir: string, skillId: string, sourceDir: string): string {
+  assertSafeHistoryId(skillId, 'skillId');
+  const historyRoot = join(skillsDir, SKILL_HISTORY_DIR, skillId);
+  const versionId = `${Date.now()}-${newRecordId().slice(0, 8)}`;
+  const destDir = join(historyRoot, versionId);
+  copySkillFiles(sourceDir, destDir);
+  pruneOldSnapshots(historyRoot);
+  return versionId;
+}
+
+export function listLocalSkillVersions(skillsDir: string, skillId: string): SkillVersionSummary[] {
+  if (!SAFE_VERSION_ID_RE.test(skillId) || skillId === '.' || skillId === '..') return [];
+  const historyRoot = join(skillsDir, SKILL_HISTORY_DIR, skillId);
+  if (!existsSync(historyRoot)) return [];
+  return readdirSync(historyRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && SAFE_VERSION_ID_RE.test(entry.name))
+    .map((entry) => {
+      const dir = join(historyRoot, entry.name);
+      const tsPart = Number(entry.name.split('-', 1)[0]);
+      const createdAt = Number.isFinite(tsPart) && tsPart > 0 ? tsPart : statSync(dir).mtimeMs;
+      return {
+        versionId: entry.name,
+        createdAt,
+        files: listSkillFiles(dir),
+      };
+    })
+    .sort((a, b) => b.createdAt - a.createdAt || b.versionId.localeCompare(a.versionId));
+}
+
+export function rollbackLocalSkill(
+  opts: {
+    db: Db;
+    skillsDir: string;
+    teamId: string;
+    actor: SkillAuditActor;
+  },
+  skillId: string,
+  versionId?: string,
+): RollbackSkillResult {
+  const resolved = resolveLocalSkill(opts.skillsDir, skillId);
+  if (!resolved) throw new NotFoundError(`skill ${skillId}`);
+  if (opts.actor.type === 'agent') {
+    assertAgentMayChangeSkill(opts.db, resolved.skill.id);
+  }
+  if (lstatSync(resolved.dir).isSymbolicLink()) {
+    throw new HttpError(409, `skill ${skillId} is a symlink; rollback it at its source`);
+  }
+  assertCairnWritable(resolved.dir);
+  assertSkillWriteWithinUserSkillsRoot(opts.skillsDir, resolved.dir);
+
+  const versions = listLocalSkillVersions(opts.skillsDir, resolved.skill.id);
+  const targetVersionId = versionId ?? versions[0]?.versionId;
+  if (!targetVersionId) {
+    throw new NotFoundError(`no saved versions for skill ${skillId}`);
+  }
+  assertSafeHistoryId(targetVersionId, 'versionId');
+  const snapshotDir = join(opts.skillsDir, SKILL_HISTORY_DIR, resolved.skill.id, targetVersionId);
+  if (!existsSync(snapshotDir) || !existsSync(join(snapshotDir, SKILL_ENTRY_FILE))) {
+    throw new NotFoundError(`version ${targetVersionId} for skill ${skillId}`);
+  }
+
+  const backupVersionId = snapshotSkillVersion(opts.skillsDir, resolved.skill.id, resolved.dir);
+  let bytes = 0;
+  try {
+    for (const entry of readdirSync(resolved.dir)) {
+      rmSync(join(resolved.dir, entry), { recursive: true, force: true });
+    }
+    bytes = copySkillFiles(snapshotDir, resolved.dir);
+  } finally {
+    invalidateSkillScanCache(opts.skillsDir);
+    invalidateSkillHashCache(resolved.dir);
+  }
+  const entryText = readFileSync(join(resolved.dir, SKILL_ENTRY_FILE), 'utf8');
+  const fm = parseSkillFrontmatter(entryText);
+  const name = fm.name ?? resolved.skill.id;
+  const description = fm.description ?? '';
+  insertSkillAudit(opts.db, { skillId: name, actor: opts.actor, action: 'update', bytes });
+  return {
+    id: name,
+    restoredVersionId: targetVersionId,
+    backupVersionId,
+    name,
+    description,
+  };
+}
 
 function archivedSkillDirs(db: Db, skillsDir: string): Map<string, string> {
   return new Map(
@@ -417,6 +563,7 @@ export function updateLocalSkill(
     description = resolved.skill.description ?? body.description;
   }
   try {
+    snapshotSkillVersion(opts.skillsDir, resolved.skill.id, resolved.dir);
     for (const file of body.files) writeSkillFile(resolved.dir, file);
   } finally {
     invalidateSkillScanCache(opts.skillsDir);

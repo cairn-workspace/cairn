@@ -246,6 +246,7 @@ function scanSkillsRootInternal(
     }
   >();
   for (const name of entryNames) {
+    if (name === '.archive' || name === '.history') continue;
     const entryFull = join(resolvedDir, name);
     let lst: BigIntStats;
     try {
