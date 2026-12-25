@@ -52,7 +52,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const repeated = () => outcome()?.kind === "already-there";
   const line = () => {
     const result = outcome();
-    if (result) return OUTCOME[result.kind];
+    if (result) return t(OUTCOME[result.kind]);
     if (failed()) return t("accountLogin.failed", { error: status()?.error ?? "" });
     const key = WAITING[state()];
     return checking() ? t("accountLogin.checking") : key ? t(key) : "";
