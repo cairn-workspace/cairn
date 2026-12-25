@@ -17,7 +17,6 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { machineRuntimeAvailable } from '../machines/runtime-availability.js';
 import {
   activeServerPiProviderFor,
   expiredServerAccountFor,
@@ -70,6 +69,23 @@ export function coordinatorHarnessForVendor(
   return { runtime, provider: rule.provider };
 }
 
+function runtimeReportedNotInstalled(
+  host: MachineRow,
+  capabilities: MachineCapabilities | null,
+  normalized: ReturnType<typeof normalizeManagedUpdateRuntime>,
+): boolean {
+  const inventory = capabilities?.runtimes?.find((entry) => entry.runtime === normalized);
+  if (inventory !== undefined) return inventory.installState === 'not_found';
+  if (normalized === 'claude') return host.claudeCodeReport?.installed === false;
+  if (normalized === 'devin') return capabilities?.devin?.installed === false;
+  if (normalized === 'antigravity') return capabilities?.antigravity?.installed === false;
+  if (normalized === 'doubao') {
+    const agent = capabilities?.acp?.agents.find((entry) => entry.id === DOUBAO_ACP_AGENT_ID);
+    return agent !== undefined && agent.status !== 'available';
+  }
+  return false;
+}
+
 function hostBlock(
   host: MachineRow,
   capabilities: MachineCapabilities | null,
@@ -78,26 +94,12 @@ function hostBlock(
   const at = { machineId: host.id, machineName: host.name, vendor };
   const runtime = managedUpdateRuntimeSchema.safeParse(vendor).data;
   const normalized = runtime === undefined ? undefined : normalizeManagedUpdateRuntime(runtime);
-  const inventory =
-    normalized === undefined
-      ? undefined
-      : capabilities?.runtimes?.find((entry) => entry.runtime === normalized);
-  if (runtime !== undefined && inventory?.installState === 'not_found') {
+  if (
+    runtime !== undefined &&
+    normalized !== undefined &&
+    runtimeReportedNotInstalled(host, capabilities, normalized)
+  ) {
     return { reason: 'not_installed', ...at, runtime };
-  }
-  if (runtime !== undefined && normalized !== undefined && inventory === undefined) {
-    const available =
-      normalized === 'doubao'
-        ? capabilities?.acp?.agents.some(
-            (agent) => agent.id === DOUBAO_ACP_AGENT_ID && agent.status === 'available',
-          ) === true
-        : machineRuntimeAvailable(
-            { capabilities, claudeCodeReport: host.claudeCodeReport },
-            normalized,
-          );
-    if (!available) {
-      return { reason: 'not_installed', ...at, runtime };
-    }
   }
   const slot = capabilities?.accounts?.[vendor];
   if (slot === undefined || slot.accounts.some((account) => !accountNeedsSignIn(account))) {
