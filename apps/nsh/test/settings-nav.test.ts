@@ -9,7 +9,7 @@ import {
 } from "../src/lib/settings-nav";
 
 describe("settings-nav grouping", () => {
-  test("splits 14 settings pages into 7 primary and 7 advanced sections", () => {
+  test("splits 15 settings pages into 7 primary and 8 advanced sections", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.id)).toEqual([
       "general",
       "projects",
@@ -26,9 +26,10 @@ describe("settings-nav grouping", () => {
       "secrets",
       "voice",
       "automations",
+      "tracing",
       "git",
     ]);
-    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(14);
+    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(15);
   });
 
   test("identifies advanced sections accurately", () => {
@@ -51,6 +52,6 @@ describe("settings-nav grouping", () => {
     const byKeyword = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "远程访问", "Advanced");
     expect(byKeyword.map((item) => item.id)).toContain("remote");
     const byGroup = filterSettingsNavItems(ADVANCED_NAV_ITEMS, "advanced", "Advanced");
-    expect(byGroup).toHaveLength(7);
+    expect(byGroup).toHaveLength(8);
   });
 });

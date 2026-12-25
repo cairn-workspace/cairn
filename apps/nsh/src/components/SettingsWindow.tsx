@@ -76,11 +76,7 @@ import {
   unlockBusy,
   unlockError,
   unlockStatus,
-  loadDailyUsage,
-  loadSchedules,
-  loadServerAccounts,
   loadSettingsSection,
-  refreshBootstrapQuiet,
   notificationPermission,
   openNotificationSettings,
   setBackgroundNotifications,
@@ -137,6 +133,7 @@ import {
   shouldShowAdvancedSettings,
   type SettingsNavItem,
 } from "../lib/settings-nav";
+import { loadDataForSection } from "../store/settings-section-data";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, HeaderSearch, RowMenuButton, SheetRow, ToggleSwitch, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../ui/settings-parts";
 import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../ui/top-bar";
@@ -154,32 +151,12 @@ import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
-import { loadWebSearch } from "../store/web-search";
 import { PopoverRoot } from "../ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
+import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
-
-
-
-
-export function loadDataForSection(id: SettingsSectionId) {
-  if (id === "usage" || id === "account") {
-    void loadDailyUsage();
-  } else if (id === "automations") {
-    void loadSchedules();
-  } else if (id === "models") {
-    void loadServerAccounts();
-    void refreshBootstrapQuiet();
-  } else if (id === "git") {
-    void refreshBootstrapQuiet();
-  } else if (id === "web-search") {
-    void loadWebSearch();
-  } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
-    void loadSettingsSection(id);
-  }
-}
 
 function ThemePicture(props: { look: keyof typeof THEME_PREVIEW_LOOKS; half?: boolean }) {
   const look = () => THEME_PREVIEW_LOOKS[props.look];
@@ -1350,6 +1327,9 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
       </If>
       <If when={props.section === "web-search"}>
         <WebSearchSection />
+      </If>
+      <If when={props.section === "tracing"}>
+        <TracingSection />
       </If>
       <If when={props.section === "secrets"}>
         <SecretsSection />

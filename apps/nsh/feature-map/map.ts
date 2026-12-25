@@ -40,7 +40,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -338,6 +338,11 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "search-engine", title: "设置搜索引擎", after: "settings-web-search", window: "settings", enter: [{ press: "web-search-config-tavily" }], shows: "web-search-sheet",
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/components/WebSearchSection.tsx"],
+  },
+  settings("tracing", "追踪", "tracing-section", "Where conversations and tasks are traced (Langfuse or any OTLP address), the switch, the last delivery and what is sent.", ["src/components/TracingSection.tsx", "src/lib/tracing.ts", "src/store/tracing.ts"]),
+  {
+    id: "tracing-connection", title: "连接追踪服务", after: "settings-tracing", window: "settings", enter: [{ press: "tracing-connect" }], shows: "tracing-sheet",
+    use: "Service, address and keys, a connection test, and removal.", code: ["src/components/TracingSection.tsx"],
   },
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
   settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/components/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/data/automation-templates.ts"]),

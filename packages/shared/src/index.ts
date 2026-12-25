@@ -115,6 +115,7 @@ export * from './timeouts.js';
 export * from './tool-args-repair.js';
 export * from './tool-call.js';
 export * from './tool-result.js';
+export * from './tracing-settings.js';
 export * from './turn-context.js';
 export * from './turn-error-copy.js';
 export * from './voice-mode-prompt.js';
