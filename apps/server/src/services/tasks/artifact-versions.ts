@@ -204,8 +204,7 @@ function requireWritableScope(db: Db, current: VersionRow): void {
 }
 
 type UserVersionRequest =
-  | { content: string; sessionVersionId?: string | undefined }
-  | { restoredFromVersionId: string };
+  { content: string; sessionVersionId?: string | undefined } | { restoredFromVersionId: string };
 
 function requirePanelEditable(
   db: Db,

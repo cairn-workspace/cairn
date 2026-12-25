@@ -11,9 +11,7 @@ export type EffectRow = typeof externalEffect.$inferSelect;
 export type EffectScopeKind = EffectRow['scopeKind'];
 export type EffectPolicy = 'probe' | 'replay-safe' | 'unsafe';
 export type EffectProbeVerdict =
-  | { verdict: 'delivered'; receipt?: unknown }
-  | { verdict: 'unsent' }
-  | { verdict: 'unknown' };
+  { verdict: 'delivered'; receipt?: unknown } | { verdict: 'unsent' } | { verdict: 'unknown' };
 
 export interface EffectKindDef {
   policy: EffectPolicy;

@@ -2,6 +2,7 @@ import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
 import { SKILL_ARCHIVE_AFTER_DAYS } from "../../../../packages/shared/src/records/skill";
+import { isBootstrapPending } from "../lib/async-list-state";
 import { groupSkillsBySource } from "../lib/settings-presenters";
 import {
   addSkill,
@@ -10,6 +11,7 @@ import {
   bringBackSkill,
   browseProjectFolder,
   loadArchivedSkills,
+  connectionState,
   openGlobalInstructions,
   openNativeMenu,
   readSkill,
@@ -18,6 +20,7 @@ import {
   toggleSkill,
 } from "../store/app-store";
 import { confirmed } from "../ui/confirm";
+import { SkeletonRows } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
@@ -166,7 +169,12 @@ export function SkillsSection() {
           </SettingsRow>
         </SettingsGroup>
       </If>
-      <If when={shown().length === 0 && archived().length === 0}>
+      <If when={shown().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+        <View testID="skills-loading" class="px-2 py-2">
+          <SkeletonRows count={3} label="正在加载技能…" />
+        </View>
+      </If>
+      <If when={shown().length === 0 && archived().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
         <Text class="py-10 text-center text-body text-muted-foreground">
           {settingsQuery().trim() ? "没有匹配的技能" : "还没有安装技能"}
         </Text>

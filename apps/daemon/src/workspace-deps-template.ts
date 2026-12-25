@@ -5,11 +5,7 @@ import { join } from 'node:path';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 
 export type DepHydrationStrategy =
-  | 'apfs-clone'
-  | 'linux-reflink'
-  | 'windows-refs-clone'
-  | 'pnpm-hardlink'
-  | 'skipped';
+  'apfs-clone' | 'linux-reflink' | 'windows-refs-clone' | 'pnpm-hardlink' | 'skipped';
 
 export interface DepExecResult {
   readonly ok: boolean;

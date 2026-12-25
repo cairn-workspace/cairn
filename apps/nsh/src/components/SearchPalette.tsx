@@ -49,7 +49,7 @@ import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "../ui/tas
 import { openFind } from "./ConversationFind";
 import { openModelPicker, toggleVoiceInput } from "./ComposerDesk";
 import { copyConversation, copyLatestReply } from "./ConversationPane";
-import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
+import { OptionContent, OptionDetail, OptionHeading, SegmentedControl } from "../ui/option-row";
 import { KeyCaps } from "../ui/key-cap";
 import { StatusDot, Tag } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
@@ -303,17 +303,15 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       empty={<Text class="py-8 text-center text-body text-muted-foreground">{nothing()}</Text>}
       searchSuffix={
         <If when={!tabsOnly()}>
-          <View testID="search-palette-scopes" class="basis-full flex-row items-center gap-0.5 px-2 pt-2">
-            <Each of={SEARCH_SCOPES} key={(s) => s.id}>
-              {(s) => (
-                <SegmentButton
-                  testID={`search-scope-${s().id}`}
-                  label={s().label}
-                  selected={scope() === s().id}
-                  onPressDown={() => scope.set(s().id)}
-                />
-              )}
-            </Each>
+          <View testID="search-palette-scopes" class="basis-full flex-row items-center px-2 pt-2">
+            <SegmentedControl
+              value={scope()}
+              options={SEARCH_SCOPES}
+              testIDPrefix="search-scope"
+              size="sm"
+              shape="pill"
+              onChange={(id) => scope.set(id as SearchScope)}
+            />
           </View>
         </If>
       }

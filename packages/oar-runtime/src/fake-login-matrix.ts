@@ -1,12 +1,7 @@
 import type { OarManagedHarnessRuntime } from '@cairn/shared';
 
 export type FakeOAuthVendorKey =
-  | 'chatgpt'
-  | 'claude'
-  | 'copilot'
-  | 'xai'
-  | 'antigravity'
-  | 'generic';
+  'chatgpt' | 'claude' | 'copilot' | 'xai' | 'antigravity' | 'generic';
 
 export interface RuntimeFakeLoginEntry {
   readonly wireProtocol: 'openai' | 'anthropic' | 'gemini';

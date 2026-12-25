@@ -4,13 +4,7 @@ import { HttpError } from '../../lib/errors.js';
 export const MCP_PASTE_PROBE_TIMEOUT_MS = 8_000;
 
 export type PasteSourceFormat =
-  | 'url'
-  | 'cursor-deeplink'
-  | 'cli'
-  | 'curl'
-  | 'direct-command'
-  | 'json'
-  | 'json-fragment';
+  'url' | 'cursor-deeplink' | 'cli' | 'curl' | 'direct-command' | 'json' | 'json-fragment';
 
 export interface ParsedMcpServer {
   kind: 'http' | 'stdio';

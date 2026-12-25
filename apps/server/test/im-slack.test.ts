@@ -51,10 +51,7 @@ const BOT_TOKEN = 'xoxb-123456789012-abcdefghijkl';
 const PARK = Symbol('park');
 
 type SlackReply =
-  | Record<string, unknown>
-  | Uint8Array
-  | typeof PARK
-  | { __http: number; retryAfter?: number };
+  Record<string, unknown> | Uint8Array | typeof PARK | { __http: number; retryAfter?: number };
 
 interface RecordedCall {
   method: string;

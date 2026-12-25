@@ -512,6 +512,394 @@
     "observe-fn:userQuestionOf": {
       "status": "exempt",
       "reason": "Cairn web/daemon projects RawEvents via packages/oar-runtime/src/stream-mapper.ts and server SQLite stream records; browser observe reducer not needed directly"
+    },
+    "runtime-member:accountUsage": {
+      "status": "used"
+    },
+    "runtime-member:authStatus": {
+      "status": "used"
+    },
+    "runtime-member:brand": {
+      "status": "exempt",
+      "reason": "Cairn draws runtime marks from its bundled icon set in apps/nsh/src/ui/harness-icons.ts"
+    },
+    "runtime-member:checkUpdate": {
+      "status": "used"
+    },
+    "runtime-member:credentials": {
+      "status": "used"
+    },
+    "runtime-member:execution": {
+      "status": "exempt",
+      "reason": "Cairn runs every runtime as a process and chooses it when the registry builds the runtime"
+    },
+    "runtime-member:id": {
+      "status": "used"
+    },
+    "runtime-member:inspectLimitResets": {
+      "status": "exempt",
+      "reason": "Gap: to be adopted, listed in #6810"
+    },
+    "runtime-member:install": {
+      "status": "used"
+    },
+    "runtime-member:installation": {
+      "status": "used"
+    },
+    "runtime-member:installLines": {
+      "status": "exempt",
+      "reason": "Cairn installs through installPlan() and install()"
+    },
+    "runtime-member:installPlan": {
+      "status": "used"
+    },
+    "runtime-member:listModels": {
+      "status": "used"
+    },
+    "runtime-member:login": {
+      "status": "used"
+    },
+    "runtime-member:logout": {
+      "status": "used"
+    },
+    "runtime-member:manualCompaction": {
+      "status": "used"
+    },
+    "runtime-member:mcpToolsListChanged": {
+      "status": "used"
+    },
+    "runtime-member:minVersion": {
+      "status": "exempt",
+      "reason": "installation() already answers version_unsupported with the required version"
+    },
+    "runtime-member:placement": {
+      "status": "used"
+    },
+    "runtime-member:providers": {
+      "status": "used"
+    },
+    "runtime-member:redeemLimitReset": {
+      "status": "exempt",
+      "reason": "Gap: to be adopted, listed in #6810"
+    },
+    "runtime-member:refusedSessionOptions": {
+      "status": "used"
+    },
+    "runtime-member:resumedSessionOptions": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "runtime-member:session": {
+      "status": "used"
+    },
+    "runtime-member:sessionCapabilities": {
+      "status": "used"
+    },
+    "runtime-member:sideQuestion": {
+      "status": "used"
+    },
+    "runtime-member:upgrade": {
+      "status": "used"
+    },
+    "runtime-member:verifiedPlatforms": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "runtime-member:withPlacement": {
+      "status": "exempt",
+      "reason": "Placement is given when a session opens, not on the runtime"
+    },
+    "runtime-member:commands": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "runtime-member:mcpServers": {
+      "status": "used"
+    },
+    "runtime-member:skills": {
+      "status": "used"
+    },
+    "runtime-member:tools": {
+      "status": "used"
+    },
+    "reported:ModelEntry.id": {
+      "status": "used"
+    },
+    "reported:ModelEntry.resolvedId": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:ModelEntry.displayName": {
+      "status": "used"
+    },
+    "reported:ModelEntry.effortLevels": {
+      "status": "used"
+    },
+    "reported:ModelEntry.effortDetails": {
+      "status": "exempt",
+      "reason": "Gap: to be adopted, listed in #6810"
+    },
+    "reported:ModelEntry.defaultEffort": {
+      "status": "exempt",
+      "reason": "Gap: #6799 carries it to the model picker"
+    },
+    "reported:ModelEntry.effortUnavailableReason": {
+      "status": "used"
+    },
+    "reported:ModelEntry.serviceTiers": {
+      "status": "used"
+    },
+    "reported:ModelEntry.serviceTierDetails": {
+      "status": "exempt",
+      "reason": "Gap: to be adopted, listed in #6810"
+    },
+    "reported:ModelEntry.defaultServiceTier": {
+      "status": "exempt",
+      "reason": "Gap: to be adopted, listed in #6810"
+    },
+    "reported:ModelEntry.disabled": {
+      "status": "used"
+    },
+    "reported:ModelEntry.default": {
+      "status": "used"
+    },
+    "reported:ModelEntry.provider": {
+      "status": "used"
+    },
+    "reported:SkillEntry.name": {
+      "status": "used"
+    },
+    "reported:SkillEntry.description": {
+      "status": "used"
+    },
+    "reported:SkillEntry.path": {
+      "status": "used"
+    },
+    "reported:SkillEntry.source": {
+      "status": "used"
+    },
+    "reported:SkillEntry.scope": {
+      "status": "used"
+    },
+    "reported:SkillEntry.plugin": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SkillEntry.enabled": {
+      "status": "used"
+    },
+    "reported:SkillEntry.disableModelInvocation": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SkillEntry.userInvocable": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:CommandEntry.name": {
+      "status": "used"
+    },
+    "reported:CommandEntry.description": {
+      "status": "used"
+    },
+    "reported:CommandEntry.source": {
+      "status": "used"
+    },
+    "reported:CommandEntry.argumentHint": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:CommandEntry.aliases": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:McpServerEntry.id": {
+      "status": "used"
+    },
+    "reported:McpServerEntry.name": {
+      "status": "used"
+    },
+    "reported:McpServerEntry.status": {
+      "status": "used"
+    },
+    "reported:McpServerEntry.authStatus": {
+      "status": "used"
+    },
+    "reported:McpServerEntry.enabled": {
+      "status": "used"
+    },
+    "reported:McpServerEntry.source": {
+      "status": "used"
+    },
+    "reported:McpServerEntry.toolCount": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:McpServerEntry.error": {
+      "status": "used"
+    },
+    "reported:ToolEntry.name": {
+      "status": "used"
+    },
+    "reported:ToolEntry.description": {
+      "status": "used"
+    },
+    "reported:ToolEntry.mcpServerId": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:ToolEntry.source": {
+      "status": "used"
+    },
+    "reported:ToolEntry.enabled": {
+      "status": "used"
+    },
+    "reported:ToolEntry.active": {
+      "status": "used"
+    },
+    "reported:ToolEntry.loaded": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:ToolEntry.inputSchema": {
+      "status": "used"
+    },
+    "reported:AccountUsageWindow.label": {
+      "status": "used"
+    },
+    "reported:AccountUsageWindow.usedRatio": {
+      "status": "used"
+    },
+    "reported:AccountUsageWindow.resetsAt": {
+      "status": "used"
+    },
+    "reported:AccountUsageWindow.id": {
+      "status": "used"
+    },
+    "reported:AccountUsageWindow.durationMs": {
+      "status": "used"
+    },
+    "reported:AccountUsageWindow.scope": {
+      "status": "used"
+    },
+    "reported:AccountLimitReset.id": {
+      "status": "used"
+    },
+    "reported:AccountLimitReset.status": {
+      "status": "used"
+    },
+    "reported:AccountLimitReset.grantedAt": {
+      "status": "used"
+    },
+    "reported:AccountLimitReset.expiresAt": {
+      "status": "used"
+    },
+    "reported:AccountLimitReset.title": {
+      "status": "used"
+    },
+    "reported:AccountLimitReset.description": {
+      "status": "used"
+    },
+    "reported:AccountLimitResets.available": {
+      "status": "used"
+    },
+    "reported:AccountLimitResets.resets": {
+      "status": "used"
+    },
+    "reported:LoginAccount.credential": {
+      "status": "used"
+    },
+    "reported:LoginAccount.metering": {
+      "status": "used"
+    },
+    "reported:LoginAccount.email": {
+      "status": "used"
+    },
+    "reported:LoginAccount.accountId": {
+      "status": "used"
+    },
+    "reported:LoginAccount.plan": {
+      "status": "used"
+    },
+    "reported:LoginAccount.method": {
+      "status": "used"
+    },
+    "reported:LoginAccount.expiresAt": {
+      "status": "used"
+    },
+    "reported:LoginAccount.trainingOptIn": {
+      "status": "exempt",
+      "reason": "A privacy setting of the vendor account that Cairn neither shows nor changes"
+    },
+    "reported:FailedTurn.kind": {
+      "status": "used"
+    },
+    "reported:FailedTurn.failure": {
+      "status": "used"
+    },
+    "reported:FailedTurn.reason": {
+      "status": "used"
+    },
+    "reported:FailedTurn.status": {
+      "status": "used"
+    },
+    "reported:FailedTurn.credential": {
+      "status": "used"
+    },
+    "reported:FailedTurn.resetsAt": {
+      "status": "used"
+    },
+    "reported:FailedTurn.rateLimitType": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.sideQuestion": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.steer": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.images": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.refusedSessionOptions": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.manualCompaction": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.compactionEvents": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SessionCapabilityDeclaration.contextUsage": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SessionCapabilityDeclaration.mcpTransports": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.mcpStartup": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SessionCapabilityDeclaration.taskEventTypes": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SessionCapabilityDeclaration.subagentResults": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SessionCapabilityDeclaration.stopTask": {
+      "status": "used"
+    },
+    "reported:SessionCapabilityDeclaration.fileChanges": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "reported:SessionCapabilityDeclaration.nativeSessionFile": {
+      "status": "exempt",
+      "reason": "No Cairn screen or decision needs it yet, listed in #6810"
     }
   }
 }

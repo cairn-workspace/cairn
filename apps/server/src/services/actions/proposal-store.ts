@@ -32,12 +32,7 @@ import { localeOfTeam } from '../system/user-locale.js';
 export type Decision = ApprovalDecision;
 
 export type ProposalStatus =
-  | 'pending'
-  | 'refused'
-  | 'executed'
-  | 'failed'
-  | 'expired'
-  | 'superseded';
+  'pending' | 'refused' | 'executed' | 'failed' | 'expired' | 'superseded';
 export type ProposalRow = typeof actionProposal.$inferSelect;
 
 export interface ProposeInput {

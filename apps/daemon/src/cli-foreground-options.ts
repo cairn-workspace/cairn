@@ -5,11 +5,14 @@ import {
   createOarHarnessRegistry,
   defaultRuntimeProbeTimeoutMs,
   probeAllManagedRuntimes,
+  probeManagedRuntime,
 } from '@cairn/oar-runtime';
 import { createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import {
   CLIENT_ERROR_CODES,
   MACHINE_API_ROUTES,
+  MANAGED_INSTALL_RUNTIME_IDS,
+  type ManagedInstallRuntime,
   machineOarWorkerCredentialResponseSchema,
   type RunnerAutoUpdateReport,
 } from '@cairn/shared';
@@ -44,6 +47,7 @@ import {
   waitForHelperSlotOnServer,
 } from './runtime/oar/helper-upload.js';
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
+import { createProviderCatalogCache } from './runtime/oar/provider-catalog-cache.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
 import {
   createRunnerSelfUpdater,
@@ -149,6 +153,25 @@ export function foregroundRunnerOptions(
     log: (line) => input.logger.machine(line),
     ...(input.probeCapabilities !== undefined ? { disableHostProbes: true } : {}),
   });
+  const runtimeBinaries = new Map<string, string>();
+  const catalogCache = createProviderCatalogCache({
+    filePath: join(input.paths.home, 'provider-catalog-cache.json'),
+    log: (line) => input.logger.machine(line),
+  });
+  const envForManagedRuntime = (runtimeId: string) =>
+    isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined;
+  const recordInstallation = (
+    runtime: ManagedInstallRuntime,
+    snapshot: { readonly kind: string; readonly command?: string } | undefined,
+  ): void => {
+    if (snapshot?.kind === 'available' && typeof snapshot.command === 'string') {
+      runtimeBinaries.set(runtime, snapshot.command);
+    } else {
+      runtimeBinaries.delete(runtime);
+    }
+  };
+  const isManagedRuntime = (runtimeId: string): runtimeId is ManagedInstallRuntime =>
+    (MANAGED_INSTALL_RUNTIME_IDS as readonly string[]).includes(runtimeId);
   return {
     config: input.config,
     paths: input.paths,
@@ -187,6 +210,8 @@ export function foregroundRunnerOptions(
       createOarPresenceCapabilitiesCollector({
         signal: input.signal,
         acp: acpRuntime,
+        catalogCache,
+        resolveRuntimeBinary: (runtimeId) => runtimeBinaries.get(runtimeId),
         envForRuntime: (runtimeId) => {
           const vendor = runtimeId === 'claude-code' ? 'claude' : runtimeId;
           return isRunnerAccountVendor(vendor) ? accounts.resolveProbeEnv(vendor) : undefined;
@@ -195,9 +220,19 @@ export function foregroundRunnerOptions(
           probeAllManagedRuntimes({
             timeoutMs: defaultRuntimeProbeTimeoutMs(),
             includeModels: true,
-            envForRuntime: (runtimeId) =>
-              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
+            envForRuntime: envForManagedRuntime,
+            onInstallation: recordInstallation,
           }),
+        probeOneRuntime: async (runtimeId) =>
+          isManagedRuntime(runtimeId)
+            ? await probeManagedRuntime(runtimeId, {
+                timeoutMs: defaultRuntimeProbeTimeoutMs(),
+                includeModels: true,
+                forceRefresh: true,
+                envForRuntime: envForManagedRuntime,
+                onInstallation: recordInstallation,
+              })
+            : undefined,
         onRuntimesUpdate: () => {
           onDesktopChangeImpl();
         },

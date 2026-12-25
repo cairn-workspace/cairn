@@ -603,8 +603,7 @@ export const OAR_RUNNER_ONLY_ACCOUNT_VENDORS = [
 export type OarHarnessAccountVendor = Extract<AccountVendor, OarManagedHarnessRuntime>;
 
 export type OarRunnerAccountVendor =
-  | OarHarnessAccountVendor
-  | (typeof OAR_RUNNER_ONLY_ACCOUNT_VENDORS)[number];
+  OarHarnessAccountVendor | (typeof OAR_RUNNER_ONLY_ACCOUNT_VENDORS)[number];
 
 export function isRunnerOnlyAccountVendor(vendor: AccountVendor): boolean {
   return (OAR_RUNNER_ONLY_ACCOUNT_VENDORS as readonly string[]).includes(vendor);

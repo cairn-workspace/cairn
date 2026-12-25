@@ -93,8 +93,7 @@ export type TriggerCodeDefinition = z.infer<typeof triggerCodeFileSchema> & {
 };
 
 export type ParseTriggerYamlResult =
-  | { ok: true; trigger: TriggerCodeDefinition }
-  | { ok: false; error: string };
+  { ok: true; trigger: TriggerCodeDefinition } | { ok: false; error: string };
 
 export function parseTriggerYamlFile(rawYaml: string, fileName: string): ParseTriggerYamlResult {
   const normalizedName = fileName.trim();

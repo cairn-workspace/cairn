@@ -19,10 +19,7 @@ import type { ShadowCompactionSlot, ShadowIncrementalTurn } from '../shadow-comp
 import type { createTtftMetricsTracker } from '../ttft-metrics.js';
 
 export type CoordinatorTurnKind =
-  | 'user'
-  | 'worker_completion'
-  | 'ask_user_followup'
-  | 'automation_wake';
+  'user' | 'worker_completion' | 'ask_user_followup' | 'automation_wake';
 
 export interface CoordinatorTurnInput {
   readonly teamId: string;

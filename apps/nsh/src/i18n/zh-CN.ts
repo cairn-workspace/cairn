@@ -112,6 +112,14 @@ export const zhCN = {
   "takeover.hint.controlling": "Cairn 已暂停。点画面外或「Cairn」交还",
   "takeover.overlayLabel": "点画面接管",
   "takeover.backdropLabel": "点画面外交还控制权",
+  "collections.loadingDevices": "正在加载设备…",
+  "collections.noDevices": "暂无设备",
+  "collections.noDevicesDetail": "在目标设备上安装并运行 CLI，配对后将显示在这里。",
+  "collections.addDevice": "添加设备…",
+  "collections.noComputers": "还没有连接电脑",
+  "collections.noComputersDetail": "在设置的「设备」里添加一台。",
+  "collections.loadingModels": "正在加载模型与账号…",
+  "collections.detecting": "正在检测本机设备与登录账号…",
 } as const;
 
 export type I18nKey = keyof typeof zhCN;

@@ -93,6 +93,10 @@ jobs:
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,6 +165,18 @@ jobs:
         run: node --test scripts/gates/nsh-feature-map.test.mjs scripts/testing/verify-cairn-nsh.test.mjs
       - name: Native client desktop picture decoder
         run: node --test scripts/testing/nsh-desktop-screen.test.mjs
+      - name: Native client visual evidence gate
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        env:
+          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/gates/nsh-visual-evidence-gate.mjs
+      - name: Native client visual evidence gate tests
+        run: node --test scripts/gates/nsh-visual-evidence-gate.test.mjs
       - name: OAR zero-stale scan (strict)
         run: pnpm check:oar-zero-stale
       - name: OAR boundary gate
@@ -242,7 +258,7 @@ jobs:
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/gates/retired-words-gate.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/gates/retired-words-gate.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 

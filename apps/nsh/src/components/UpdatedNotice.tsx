@@ -42,9 +42,9 @@ const SECTION_ICON: Record<ReleaseNoteKind, string> = {
 };
 
 const CHANNEL_OPTIONS: readonly { id: ReleaseChannelId; label: string }[] = [
-  { id: "preview", label: "预览版 Preview" },
-  { id: "canary", label: "金丝雀版 Canary" },
-  { id: "stable", label: "正式版 Stable" },
+  { id: "preview", label: "Preview" },
+  { id: "canary", label: "Canary" },
+  { id: "stable", label: "Stable" },
 ];
 
 const CHANNEL_DISPLAY: Record<ReleaseChannelId, string> = {

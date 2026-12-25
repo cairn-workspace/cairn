@@ -96,6 +96,7 @@ export type StateReason =
   | 'network'
   | 'cli-crash'
   | 'no-cli'
+  | 'unsupported'
   | 'suspended';
 
 export interface StartRunnerLoginOptions {

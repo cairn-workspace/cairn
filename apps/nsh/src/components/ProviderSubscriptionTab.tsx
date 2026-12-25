@@ -5,10 +5,15 @@ import type { CairnMachine } from "../api/types";
 import { t } from "../i18n";
 import { canSignIn, sourceOfVendor } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
+import { resolveMachineCollectionState } from "../lib/async-list-state";
 import {
   beginAccountLogin,
+  bootstrapData,
+  connectionState,
+  hostTrayState,
   importDetectedAccounts,
   importingAccounts,
+  localHostBridgeActive,
   type LoginSheetWindow,
   selfMachineId,
   SERVER_HOST_ID,
@@ -16,6 +21,7 @@ import {
 import { AppScroll } from "../ui/app-scroll";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
+import { LoadingLine } from "../ui/loading";
 import { SegmentedControl } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
 import { addAccount, onlineAccountHosts, webOAuthHost } from "./AccountParts";
@@ -279,6 +285,14 @@ export function createSubscriptionState(props: {
   const unchecked = signal<Record<string, true>>({});
 
   const onlineMachines = () => onlineAccountHosts();
+  const machinesState = () =>
+    resolveMachineCollectionState({
+      connectionState: connectionState(),
+      hasBootstrap: bootstrapData() !== null,
+      localBridgeActive: localHostBridgeActive(),
+      localRunnerState: hostTrayState()?.runner ?? null,
+      count: onlineMachines().length,
+    });
   const activeMachine = () => {
     const list = onlineMachines();
     const picked = pickedMachineId();
@@ -358,6 +372,9 @@ export function createSubscriptionState(props: {
 
   const footer = (): SubscriptionFooterState => {
     const machines = onlineMachines();
+    if (machinesState() === "loading") {
+      return { hint: "", primary: null };
+    }
     const host = activeMachine();
     const detected = partitioned().detected;
     const selected = selectedDetected();
@@ -403,6 +420,7 @@ export function createSubscriptionState(props: {
     pickedMachineId,
     unchecked,
     onlineMachines,
+    machinesState,
     activeMachine,
     partitioned,
     selectedDetected,
@@ -417,6 +435,7 @@ export function SubscriptionTabBody(props: {
   state: ReturnType<typeof createSubscriptionState>;
 }) {
   const machines = () => props.state.onlineMachines();
+  const machinesState = () => props.state.machinesState();
   const active = () => props.state.activeMachine();
   const multiMachine = () => machines().length >= 2;
   const part = () => props.state.partitioned();
@@ -479,12 +498,17 @@ export function SubscriptionTabBody(props: {
             </View>
           </View>
         </If>
-        <If when={machines().length === 0}>
-          <Text class="px-0.5 text-note text-muted-foreground">
+        <If when={machinesState() === "loading"}>
+          <View class="py-4">
+            <LoadingLine testID="provider-machines-loading" label={t("collections.detecting")} />
+          </View>
+        </If>
+        <If when={machinesState() === "empty"}>
+          <Text testID="provider-machines-empty" class="px-0.5 text-note text-muted-foreground">
             {part().ready.length > 0 ? t("addProvider.noOnlineWithWeb") : t("addProvider.noOnlineMachines")}
           </Text>
         </If>
-        <If when={part().unavailable.length > 0}>
+        <If when={machinesState() !== "loading" && part().unavailable.length > 0}>
           <UnavailableVendorsDisclosure vendors={part().unavailable} />
         </If>
       </AppScroll>

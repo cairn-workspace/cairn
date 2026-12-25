@@ -229,10 +229,7 @@ function isPrivateOrLocalMcpHost(hostname: string): boolean {
 }
 
 export type McpConnectorUrlIssue =
-  | 'invalid_url'
-  | 'unsupported_protocol'
-  | 'http_public_host'
-  | 'credentials_or_fragment';
+  'invalid_url' | 'unsupported_protocol' | 'http_public_host' | 'credentials_or_fragment';
 
 export function validateMcpConnectorUrl(
   value: string,

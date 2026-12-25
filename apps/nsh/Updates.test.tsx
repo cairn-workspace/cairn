@@ -374,6 +374,9 @@ test("AccountMenu replaces refresh with Changelog and opens the scrollable multi
   await app.waitFor("changelog-window");
   await app.waitFor("changelog-window-scroll");
   await app.waitUntil(() => app.texts().join(" ").includes("预览版独立更新日志窗口"), { timeout: 5000 });
+  expect(app.texts()).toContain("Preview");
+  expect(app.texts()).toContain("Canary");
+  expect(app.texts()).toContain("Stable");
   expect(app.texts().join(" ")).toContain("0.1.9410");
   expect(app.texts().join(" ")).toContain("2026-12-22");
 

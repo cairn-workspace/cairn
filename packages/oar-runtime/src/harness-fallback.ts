@@ -9,8 +9,7 @@ import type { AvailableInstallation, Runtime } from './runtimes.js';
 export type { ManualCompaction, SessionCapabilityDeclaration };
 
 export type ContextCompactionPlan =
-  | { readonly route: 'native' }
-  | { readonly route: 'handoff'; readonly reason: string };
+  { readonly route: 'native' } | { readonly route: 'handoff'; readonly reason: string };
 
 export function planContextCompaction(
   manualCompaction: ManualCompaction | undefined,

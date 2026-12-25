@@ -45,8 +45,7 @@ import { directThreadMessagesSinceLastTurn, extractText, getChiefThread } from '
 import { turnForcesOutboundApproval } from './report-turn.js';
 
 type ChiefStepTrigger =
-  | { trigger: 'user' }
-  | { trigger: ChiefWakeKind | 'wake'; provenance: string };
+  { trigger: 'user' } | { trigger: ChiefWakeKind | 'wake'; provenance: string };
 
 export function wakeProvenance(wakeId: string): string {
   return `wake:${wakeId}`;

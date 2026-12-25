@@ -17,7 +17,7 @@ import {
   formatSecretKind,
   type ImChannelRow,
 } from "../lib/settings-presenters";
-import { formatUpdatePercent } from "../lib/app-update";
+import { appUpdateSettingsSummary } from "../lib/app-update";
 import {
   appReleaseChannel,
   appUpdatePhase,
@@ -706,55 +706,28 @@ function GeneralUpdateRow() {
   const open = signal(false);
   const state = () => appUpdateSnapshot();
   const phase = () => appUpdatePhase();
-  const pct = () => formatUpdatePercent(appUpdateProgress());
+  const summary = () => appUpdateSettingsSummary(state());
   const progressWidth = (): `${number}%` => `${Math.round(Math.max(0, Math.min(1, appUpdateProgress() ?? 0)) * 100)}%`;
   const triggerLabel = () => {
-    switch (phase()) {
-      case "checking":
-        return "检查中…";
-      case "downloading":
-        return pct() ? `下载中 ${pct()}` : "下载中…";
-      case "ready":
-        return state().version ? `新版本 ${state().version}` : "有新版本";
-      case "installing":
-        return "更新中…";
-      case "failed":
-        return "更新失败";
-      case "idle":
-        return "检查更新…";
-    }
+    if (phase() === "ready") return state().version ? `新版本 ${state().version}` : "有新版本";
+    if (phase() === "installing") return "更新中…";
+    if (phase() === "failed") return "更新失败";
+    return summary().actionLabel;
   };
-  const statusText = () => {
-    switch (phase()) {
-      case "checking":
-        return "正在检查新版本…";
-      case "downloading":
-        return pct() ? `正在下载新版本（${pct()}）` : "正在下载新版本…";
-      case "ready":
-        return "已下载完成，重启后即可使用新版本";
-      case "installing":
-        return "正在重启并更新 Cairn…";
-      case "failed":
-        return state().error ? `更新失败：${state().error}` : "检查或下载失败";
-      case "idle":
-        return "已是最新版本，将在后台自动检查";
-    }
-  };
+  const statusText = () => summary().detail ?? "已是最新版本，将在后台自动检查";
   const singleAction = () => {
-    switch (phase()) {
-      case "checking":
-        return { label: "检查中…", primary: false, busy: true, onPress: () => {} };
-      case "downloading":
-        return { label: "取消下载", primary: false, busy: false, onPress: () => cancelAppUpdate() };
-      case "ready":
-        return { label: "重启并更新", primary: true, busy: false, onPress: () => void relaunchIntoUpdate() };
-      case "installing":
-        return { label: "正在重启…", primary: true, busy: true, onPress: () => {} };
-      case "failed":
-        return { label: "重试", primary: false, busy: false, onPress: () => void checkAppUpdate(true) };
-      case "idle":
-        return { label: "检查更新", primary: false, busy: false, onPress: () => void checkAppUpdate(true) };
+    const info = summary();
+    if (phase() === "downloading") {
+      return { label: "取消下载", primary: false, busy: false, onPress: () => cancelAppUpdate() };
     }
+    const label = phase() === "idle" ? "检查更新" : info.actionLabel;
+    const onPress =
+      phase() === "ready"
+        ? () => void relaunchIntoUpdate()
+        : phase() === "failed" || phase() === "idle"
+          ? () => void checkAppUpdate(true)
+          : () => {};
+    return { label, primary: info.primary, busy: info.busy, onPress };
   };
   const currentVersion = () => getAppVersionInfo().version ?? "开发版本";
 

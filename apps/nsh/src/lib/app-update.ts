@@ -553,3 +553,10 @@ export async function fetchReleaseNotesForVersion(
   }
   return null;
 }
+
+export {
+  parseRequiredMinVersion,
+  isVersionBelowMinimum,
+  resolveOnboardingUpdateMode,
+  type OnboardingUpdateMode,
+} from "./onboarding-update-policy";

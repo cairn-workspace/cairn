@@ -114,4 +114,12 @@ export const enUS: Record<I18nKey, string> = {
   "takeover.hint.controlling": "Cairn paused. Click outside or Cairn to hand back",
   "takeover.overlayLabel": "Click screen to take over",
   "takeover.backdropLabel": "Click outside to hand control back",
+  "collections.loadingDevices": "Loading devices…",
+  "collections.noDevices": "No devices",
+  "collections.noDevicesDetail": "Install and run the CLI on a device. It appears here once paired.",
+  "collections.addDevice": "Add device…",
+  "collections.noComputers": "No computer connected yet",
+  "collections.noComputersDetail": "Add one under Devices in Settings.",
+  "collections.loadingModels": "Loading models and accounts…",
+  "collections.detecting": "Looking for devices and signed-in accounts…",
 };

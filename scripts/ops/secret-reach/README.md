@@ -74,13 +74,20 @@ The broker reads `/home/ian/.cairn/cairnwright.private-key.pem` in its own proce
 Send one newline-terminated JSON request per connection (maximum 4096 bytes):
 
 ```json
-{"operation":"token","repository":"xiechimon/cairn","permissions":{"contents":"write","pull_requests":"write","issues":"write"}}
+{
+  "operation": "token",
+  "repository": "xiechimon/cairn",
+  "permissions": { "contents": "write", "pull_requests": "write", "issues": "write" }
+}
 ```
 
 No other keys, repository or permission set is accepted. The broker verifies the installation account is `xiechimon` and sends exactly this POST body to `/app/installations/INSTALLATION_ID/access_tokens`:
 
 ```json
-{"repositories":["cairn"],"permissions":{"contents":"write","pull_requests":"write","issues":"write"}}
+{
+  "repositories": ["cairn"],
+  "permissions": { "contents": "write", "pull_requests": "write", "issues": "write" }
+}
 ```
 
 Responses contain `token` and `expires_at`, or only `{"error":"request refused"}`. The broker rejects upstream permission sets wider or narrower than the fixed contract; GitHub's implicit `metadata:read` is allowed. It never logs requests, JWTs, tokens, API response bodies or key contents. Concurrent requests share one mint, and repeated requests reuse its token until five minutes before expiry. New mint attempts, including failed attempts, are limited to one per 60 seconds; requests inside that interval without a reusable token are refused. Clients must keep tokens in memory, avoid command-line arguments/tracing, and renew before expiry. These permissions do not include administration, actions, secrets or workflows. The residual `contents:write` access still allows ordinary repository writes and some merge operations: branch protection and the existing merge gate must enforce merge policy, and the App must not be a bypass actor. This broker is not a merge authorization service.
@@ -145,7 +152,7 @@ The repository's `.claude/settings.json` deliberately carries no `sandbox` block
 
 Inside the sandbox a batch session cannot push or use `gh` (its credentials are denied and the proxy port is unreachable); PR creation, `push` and `land` are the outer launcher script's job, outside the sandbox. It can still run tests, with two caveats:
 
-- The sandbox profile writes `TMPDIR=/tmp/claude` and allows writes only under the launch cwd, `/tmp/claude`, `~/.cache`, the package caches and `~/.cairn/plans`. The shared heavy-slot directory (`getconf DARWIN_USER_TEMP_DIR` on macOS) is *not* writable, so the launcher must point `CAIRN_HEAVY_SLOTS_DIR` at a writable dir — `~/.cache/cairn-heavy-slots` is already covered by `allowWrite`. `scripts/testing/heavy-slots.mjs` keeps its liveness probe socket inside that directory, so no further path needs opening.
+- The sandbox profile writes `TMPDIR=/tmp/claude` and allows writes only under the launch cwd, `/tmp/claude`, `~/.cache`, the package caches and `~/.cairn/plans`. The shared heavy-slot directory (`getconf DARWIN_USER_TEMP_DIR` on macOS) is _not_ writable, so the launcher must point `CAIRN_HEAVY_SLOTS_DIR` at a writable dir — `~/.cache/cairn-heavy-slots` is already covered by `allowWrite`. `scripts/testing/heavy-slots.mjs` keeps its liveness probe socket inside that directory, so no further path needs opening.
 - A private slot directory is a private lease: the batch session's heavy work no longer counts against the shared lane slots. That directory's capacity still comes from the machine's cores (`max(1, floor(cores/4))`), so a 4-core runner keeps the bypass at one heavy job.
 
 Lane sessions (daemon `claude-code` runtime) are out of scope here; their isolation is tracked separately.

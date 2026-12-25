@@ -19,10 +19,7 @@ const STARTS_WITH_LABEL =
   /^(?:STALE_MEMORY_EVIDENCE|STALE_MEMORY_ACTUAL|STALE_MEMORY_TOPIC|STALE_MEMORY_HINT)\s*[:：]/;
 
 type StaleMemoryLabel =
-  | 'STALE_MEMORY_HINT'
-  | 'STALE_MEMORY_TOPIC'
-  | 'STALE_MEMORY_ACTUAL'
-  | 'STALE_MEMORY_EVIDENCE';
+  'STALE_MEMORY_HINT' | 'STALE_MEMORY_TOPIC' | 'STALE_MEMORY_ACTUAL' | 'STALE_MEMORY_EVIDENCE';
 
 function staleMemoryFields(line: string): LabeledField<StaleMemoryLabel>[] | null {
   return parseLabeledFields<StaleMemoryLabel>(line, STARTS_WITH_LABEL, LABEL_AT);

@@ -1,0 +1,69 @@
+import { Text, View } from "nsh";
+import { t } from "../i18n";
+import { isBootstrapPending, resolveMachineCollectionState, type CollectionState } from "../lib/async-list-state";
+import { bootstrapData, connectionState, hostTrayState, localHostBridgeActive } from "../store/app-store";
+import { Icon } from "../ui/icons";
+import { SkeletonRows } from "../ui/loading";
+import { MacButton, SettingsGroup } from "../ui/primitives";
+import { EmptyState } from "../ui/search-field";
+
+export function bootstrapPending(): boolean {
+  return isBootstrapPending(connectionState(), bootstrapData() !== null);
+}
+
+export function machineCollectionState(count: number): CollectionState {
+  return resolveMachineCollectionState({
+    connectionState: connectionState(),
+    hasBootstrap: bootstrapData() !== null,
+    localBridgeActive: localHostBridgeActive(),
+    localRunnerState: hostTrayState()?.runner ?? null,
+    count,
+  });
+}
+
+export function MachinesEmptyOrLoading(props: { state: CollectionState; onAdd: () => void }) {
+  return (
+    <>
+      <If when={props.state === "loading"}>
+        <SettingsGroup>
+          <View testID="machines-loading" class="px-3 py-2">
+            <SkeletonRows count={3} label={t("collections.loadingDevices")} inGroup />
+          </View>
+        </SettingsGroup>
+      </If>
+      <If when={props.state === "empty"}>
+        <SettingsGroup>
+          <View testID="machines-empty" class="py-8 items-center gap-2.5">
+            <Icon name="monitor" size={20} tone="muted" />
+            <Text class="text-body font-medium text-foreground">{t("collections.noDevices")}</Text>
+            <Text class="text-note text-muted-foreground">{t("collections.noDevicesDetail")}</Text>
+            <MacButton testID="machines-empty-add-btn" label={t("collections.addDevice")} variant="primary" onPress={props.onAdd} />
+          </View>
+        </SettingsGroup>
+      </If>
+    </>
+  );
+}
+
+export function DevicesEmptyOrLoading(props: { state: CollectionState }) {
+  return (
+    <>
+      <If when={props.state === "loading"}>
+        <View testID="computers-loading" class="px-2 py-2">
+          <SkeletonRows count={2} label={t("collections.loadingDevices")} />
+        </View>
+      </If>
+      <If when={props.state === "empty"}>
+        <EmptyState title={t("collections.noComputers")} detail={t("collections.noComputersDetail")} />
+      </If>
+    </>
+  );
+}
+
+export function ModelsLoadingRows() {
+  return (
+    <View testID="models-loading-sources" class="flex-1 justify-center px-6 py-8">
+      <SkeletonRows count={4} label={t("collections.loadingModels")} />
+    </View>
+  );
+}
