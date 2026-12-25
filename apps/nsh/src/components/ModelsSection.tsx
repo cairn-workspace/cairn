@@ -300,7 +300,7 @@ function AccountRow(props: {
       <View class="min-h-[30px] flex-row items-center gap-2">
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5 min-w-0">
-            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+            <Text testID={`account-name-${props.account.id}`} class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
               {info().primary}
             </Text>
             <If when={info().secondary}>
@@ -310,22 +310,16 @@ function AccountRow(props: {
                 </Text>
               )}
             </If>
-            <If when={props.account.hostLogin}>
-              <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[11px] text-muted-foreground">
-                {t("models.hostLoginBadge")}
-              </Text>
-            </If>
-            <If when={props.account.plan}>
-              {(plan) => (
-                <Text
-                  testID={`account-plan-${props.account.id}`}
-                  class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] text-foreground/80"
-                >
-                  {plan()}
-                </Text>
-              )}
-            </If>
           </View>
+          <If when={props.account.hostLogin || props.account.plan}>
+            <Text
+              testID={`account-plan-${props.account.id}`}
+              class="text-[11px] text-muted-foreground"
+              style={{ numberOfLines: 1 }}
+            >
+              {[props.account.plan, props.account.hostLogin ? t("models.hostLoginBadge") : null].filter(Boolean).join(" · ")}
+            </Text>
+          </If>
           <If when={trouble() || (!info().supportsQuota && quotas().length === 0)}>
             <Text
               class={`text-[11px] ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
