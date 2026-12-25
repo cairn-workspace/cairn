@@ -10226,7 +10226,36 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "effort": {
+      "enum": [
+        "off",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+      ],
+      "type": "string",
+    },
+    "harness": {
+      "maxLength": 100,
+      "minLength": 1,
+      "type": "string",
+    },
+    "helperPolicy": {
+      "enum": [
+        "inherit",
+        "none",
+      ],
+      "type": "string",
+    },
     "machineId": {
+      "minLength": 1,
+      "type": "string",
+    },
+    "model": {
+      "maxLength": 200,
       "minLength": 1,
       "type": "string",
     },
@@ -10875,6 +10904,30 @@ exports[`body/envelope schema snapshots > startBuildsBody > startBuildsBody.json
     "routeOverride": {
       "additionalProperties": false,
       "properties": {
+        "effort": {
+          "enum": [
+            "off",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+          ],
+          "type": "string",
+        },
+        "harness": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string",
+        },
+        "helperPolicy": {
+          "enum": [
+            "inherit",
+            "none",
+          ],
+          "type": "string",
+        },
         "machineId": {
           "type": "string",
         },
@@ -12699,6 +12752,30 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "effort": {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    "harness": {
+                      "maxLength": 100,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "helperPolicy": {
+                      "enum": [
+                        "inherit",
+                        "none",
+                      ],
+                      "type": "string",
+                    },
                     "machineId": {
                       "type": "string",
                     },
@@ -26557,6 +26634,30 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
+            "effort": {
+              "enum": [
+                "off",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+              ],
+              "type": "string",
+            },
+            "harness": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string",
+            },
+            "helperPolicy": {
+              "enum": [
+                "inherit",
+                "none",
+              ],
+              "type": "string",
+            },
             "machineId": {
               "type": "string",
             },

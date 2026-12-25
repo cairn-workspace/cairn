@@ -4,6 +4,7 @@ import { thinkingLevelSchema } from '../thinking-levels.js';
 import { epochMs, nonBlankText, recordId } from './common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from './machine-capabilities.js';
 import type { StepKind } from './step.js';
+import { helperPolicySchema } from './stream.js';
 import { topModelSchema } from './top-models.js';
 import { workPolicyRecordSchema } from './work-policy.js';
 
@@ -17,6 +18,9 @@ export const routeOverrideSchema = z.object({
   machineId: recordId.optional(),
   requiredCapabilities: requiredCapabilitiesSchema.optional(),
   model: topModelSchema.optional(),
+  effort: thinkingLevelSchema.optional(),
+  harness: nonBlankText.max(100).optional(),
+  helperPolicy: helperPolicySchema.optional(),
   profileId: z.string().min(1).max(64).optional(),
 });
 export type RouteOverride = z.infer<typeof routeOverrideSchema>;

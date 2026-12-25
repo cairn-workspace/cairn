@@ -2,12 +2,21 @@ import { mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
+import { ASK_USER_QUESTION_KIND, OAR_SESSION_PREFIX } from '@cairn/shared';
 import { runTaskCliCommand } from '@cairn/shared/task-cli';
 import { serve } from '@hono/node-server';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import { build, message, todo } from '../src/db/schema.js';
+import {
+  build,
+  chief,
+  chiefMessage,
+  chiefThread,
+  message,
+  session,
+  todo,
+} from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { bootServer, insertMachine, seedRoute } from './helpers.js';
 
@@ -281,5 +290,230 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
       .split('\n')
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(attachLines.some((ev) => ev.type === 'done')).toBe(true);
+  });
+
+  test('structured run fields, lifecycle, questions/approvals, inspection, coordinator, and api work live', async () => {
+    const { s, host, authToken } = await startLiveServer();
+    const env: NodeJS.ProcessEnv = { CAIRN_TOKEN: authToken };
+    const projDir = tempDir('task-cli-controls-');
+    const openRes = await runCli(
+      ['--host', host, 'open', projDir, '--name', 'cli-controls', '--json'],
+      { env },
+    );
+    expect(openRes.code, openRes.stderr).toBe(0);
+    const projectId = (JSON.parse(openRes.stdout) as { project: { id: string } }).project.id;
+
+    // 1. Structured run flags persist cleanly on routeOverride without [harness:] spec hack
+    const machineId = insertMachine(s, { name: 'pinned-box', kind: 'local' });
+    const runRes = await runCli(
+      [
+        '--host',
+        host,
+        'run',
+        '--workspace',
+        projectId,
+        '--title',
+        'Structured run',
+        '--model',
+        'anthropic/claude-sonnet-4-6',
+        '--effort',
+        'high',
+        '--harness',
+        'claude-code',
+        '--machine',
+        machineId,
+        '--helper-policy',
+        'none',
+        '--no-wait',
+        '--json',
+        'Verify structured fields',
+      ],
+      { env },
+    );
+    expect(runRes.code, runRes.stdout + runRes.stderr).toBe(0);
+    const runPayload = JSON.parse(runRes.stdout) as {
+      taskId: string;
+      todo: { spec: string; routeOverride: Record<string, unknown> };
+    };
+    expect(runPayload.todo.spec).toBe('Verify structured fields');
+    expect(runPayload.todo.routeOverride).toMatchObject({
+      machineId,
+      effort: 'high',
+      harness: 'claude-code',
+      helperPolicy: 'none',
+      model: {
+        provider: 'anthropic',
+        modelId: 'claude-sonnet-4-6',
+        thinkingLevel: 'high',
+      },
+    });
+
+    // 2. Seed worker + helper sessions for helpers, pr, and stop
+    const parentSessId = newRecordId();
+    const helperSessId = newRecordId();
+    const now = nowMs();
+    s.db
+      .insert(session)
+      .values([
+        {
+          id: parentSessId,
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          machineId,
+          projectId,
+          status: 'active',
+          runEpoch: 1,
+          nextGlobalSeq: 1,
+          epochCursors: {},
+          checkpointEveryRecords: 100,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: helperSessId,
+          teamId: s.team.id,
+          kind: 'helper',
+          runtime: 'claude',
+          machineId,
+          projectId,
+          parentSessionId: parentSessId,
+          workspaceMode: 'shared',
+          status: 'completed',
+          runEpoch: 1,
+          nextGlobalSeq: 1,
+          epochCursors: {},
+          checkpointEveryRecords: 100,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+    s.db
+      .insert(build)
+      .values({
+        id: parentSessId,
+        todoId: runPayload.taskId,
+        withPlan: false,
+        prevPhase: 'todo',
+        triggerSource: 'user',
+        createdAt: now,
+      })
+      .run();
+    s.db
+      .update(todo)
+      .set({ phase: 'building', latestBuildId: parentSessId })
+      .where(eq(todo.id, runPayload.taskId))
+      .run();
+
+    const helpersRes = await runCli(['--host', host, 'helpers', runPayload.taskId, '--json'], {
+      env,
+    });
+    expect(helpersRes.code, helpersRes.stdout + helpersRes.stderr).toBe(0);
+    expect(
+      (JSON.parse(helpersRes.stdout) as { helpers: Array<{ id: string }> }).helpers.map(
+        (h) => h.id,
+      ),
+    ).toEqual([helperSessId]);
+
+    const artRes = await runCli(['--host', host, 'artifacts', runPayload.taskId, '--json'], {
+      env,
+    });
+    expect(artRes.code, artRes.stdout + artRes.stderr).toBe(0);
+    expect(JSON.parse(artRes.stdout)).toMatchObject({ ok: true, taskId: runPayload.taskId });
+
+    const prRes = await runCli(['--host', host, 'pr', runPayload.taskId, '--json'], { env });
+    expect(prRes.code, prRes.stdout + prRes.stderr).toBe(0);
+    expect(JSON.parse(prRes.stdout)).toMatchObject({ ok: true, taskId: runPayload.taskId });
+
+    // 3. Coordinator chat + history + questions/approve
+    const chatRes = await runCli(['--host', host, 'chat', 'Hello from live CLI test', '--json'], {
+      env,
+    });
+    expect(chatRes.code, chatRes.stdout + chatRes.stderr).toBe(0);
+    const threadId = (JSON.parse(chatRes.stdout) as { threadId: string }).threadId;
+    expect(threadId).toBeTruthy();
+
+    const histRes = await runCli(['--host', host, 'history', '--limit', '10', '--json'], { env });
+    expect(histRes.code, histRes.stdout + histRes.stderr).toBe(0);
+    expect(JSON.parse(histRes.stdout)).toMatchObject({ ok: true });
+
+    const chiefRow = s.db.select().from(chief).where(eq(chief.teamId, s.team.id)).get();
+    const mainThread = s.db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.teamId, s.team.id))
+      .get();
+    expect(chiefRow).toBeTruthy();
+    expect(mainThread).toBeTruthy();
+
+    const reqId = `ask-${newRecordId().slice(0, 12)}`;
+    const approvalCard = {
+      kind: ASK_USER_QUESTION_KIND,
+      requestId: reqId,
+      status: 'pending',
+      questions: [
+        {
+          header: 'Deploy',
+          question: 'Approve action?',
+          options: [
+            { label: 'Approve', decision: 'allow-once' },
+            { label: 'Decline', decision: 'refuse' },
+          ],
+        },
+      ],
+      answers: null,
+      askedFor: [`${OAR_SESSION_PREFIX}${parentSessId}`, 'oar-approval-request:ap_1'],
+    };
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: reqId,
+        threadId: mainThread!.id,
+        role: 'assistant',
+        content: JSON.stringify(approvalCard),
+        createdAt: now + 1,
+      })
+      .run();
+
+    const qRes = await runCli(['--host', host, 'questions', '--json'], { env });
+    expect(qRes.code, qRes.stdout + qRes.stderr).toBe(0);
+    expect(
+      (JSON.parse(qRes.stdout) as { questions: Array<{ requestId: string }> }).questions.some(
+        (q) => q.requestId === reqId,
+      ),
+    ).toBe(true);
+
+    const approveRes = await runCli(['--host', host, 'approve', reqId, '--json'], { env });
+    expect(approveRes.code, approveRes.stdout + approveRes.stderr).toBe(0);
+    expect(JSON.parse(approveRes.stdout)).toMatchObject({ ok: true, requestId: reqId });
+
+    // 4. stop, cancel, retry (on fresh todo), archive, and cairn api
+    const stopRes = await runCli(['--host', host, 'stop', runPayload.taskId, '--json'], { env });
+    expect(stopRes.code, stopRes.stdout + stopRes.stderr).toBe(0);
+    expect(JSON.parse(stopRes.stdout)).toMatchObject({ ok: true, taskId: runPayload.taskId });
+
+    const cancelRes = await runCli(['--host', host, 'cancel', runPayload.taskId, '--json'], {
+      env,
+    });
+    expect(cancelRes.code, cancelRes.stdout + cancelRes.stderr).toBe(0);
+    expect(JSON.parse(cancelRes.stdout)).toMatchObject({
+      ok: true,
+      taskId: runPayload.taskId,
+      phase: 'closed',
+    });
+
+    const apiRes = await runCli(
+      ['--host', host, 'api', 'GET', `/api/todos/${runPayload.taskId}`, '--json'],
+      { env },
+    );
+    expect(apiRes.code, apiRes.stdout + apiRes.stderr).toBe(0);
+    expect(JSON.parse(apiRes.stdout)).toMatchObject({ id: runPayload.taskId, phase: 'closed' });
+
+    const archiveRes = await runCli(['--host', host, 'archive', runPayload.taskId, '--json'], {
+      env,
+    });
+    expect(archiveRes.code, archiveRes.stdout + archiveRes.stderr).toBe(0);
+    expect(JSON.parse(archiveRes.stdout)).toMatchObject({ ok: true, taskId: runPayload.taskId });
   });
 });
