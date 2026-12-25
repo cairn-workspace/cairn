@@ -329,7 +329,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         }
         const block =
           result.status === 'failed'
-            ? coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider)
+            ? coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider, result.error)
             : null;
         settleCoordinatorTurn(
           txDeps,
@@ -363,7 +363,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           withFencedTransaction(machine, (txDeps) => {
             const { settledRow } = resolveSettledRow(txDeps.db, row);
             releasePendingInitialInputs(txDeps.db, row.id);
-            const block = coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider);
+            const block = coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider, rawMessage);
             settleCoordinatorTurn(
               txDeps,
               settledRow,
