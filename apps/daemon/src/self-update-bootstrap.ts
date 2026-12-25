@@ -5,6 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { ENV_VARS } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
+  CAIRN_RUNNER_PID_ENV,
   clearHealthyRecord,
   clearSettledFailures,
   pruneOldVersionSlots,
@@ -142,6 +143,7 @@ export async function runSelfUpdateBootstrap(opts: {
       const childEnv: NodeJS.ProcessEnv = {
         ...withoutBootstrapEnv(env),
         [ENV_VARS.home]: opts.cairnHome,
+        [CAIRN_RUNNER_PID_ENV]: String(process.pid),
         CAIRN_SELF_UPDATE_CHILD: '1',
         ...(attemptId !== null ? { CAIRN_SELF_UPDATE_ATTEMPT: attemptId } : {}),
         ...(launchedVersion !== 'base' ? { CAIRN_SELF_UPDATE_TARGET: launchedVersion } : {}),
