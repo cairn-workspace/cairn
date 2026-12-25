@@ -1,0 +1,27 @@
+import { Each, View } from "nsh";
+import type { OfflineOutboxItem } from "../lib/offline-outbox";
+import { UserBubble } from "./MessageAttachments";
+
+export function OfflineOutboxList(props: {
+  items: () => OfflineOutboxItem[];
+  onRetry: (clientMessageId: string) => void;
+  onWithdraw: (clientMessageId: string) => void;
+}) {
+  return (
+    <Each of={props.items()} key={(item) => item.clientMessageId}>
+      {(item) => (
+        <View class="w-full items-end">
+          <UserBubble
+            text={item().content}
+            at={item().createdAt}
+            queuedId={item().clientMessageId}
+            offlineStatus={item().status}
+            offlineError={item().error ?? null}
+            onRetry={() => props.onRetry(item().clientMessageId)}
+            onWithdraw={() => props.onWithdraw(item().clientMessageId)}
+          />
+        </View>
+      )}
+    </Each>
+  );
+}

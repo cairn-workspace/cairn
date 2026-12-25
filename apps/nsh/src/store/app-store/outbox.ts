@@ -1,0 +1,155 @@
+import { signal } from "nsh";
+import {
+  sendConversationMessage,
+  sendOarInput,
+  sendTodoMessage,
+  startConversation,
+} from "../../api/cairn-client";
+import type { HostConfig, MessageArrival } from "../../api/types";
+import { hostCacheKey } from "../../lib/offline-cache";
+import {
+  drainOutboxQueue,
+  type OfflineOutboxItem,
+  type OutboxScope,
+  outboxItemsForScope,
+  outboxScopeKey,
+  readOfflineOutbox,
+  reconcileOutboxAfterRestart,
+  writeOfflineOutbox,
+} from "../../lib/offline-outbox";
+import { hostConfig } from "./state";
+
+export const offlineOutbox = signal<OfflineOutboxItem[]>([]);
+
+let hydrated = false;
+const activeFlushes = new Map<string, Promise<void>>();
+let onFlushedItemCallback: ((item: OfflineOutboxItem) => void) | null = null;
+
+export function setOutboxFlushedCallback(cb: (item: OfflineOutboxItem) => void) {
+  onFlushedItemCallback = cb;
+}
+
+function updateOutbox(next: OfflineOutboxItem[]) {
+  offlineOutbox.set(next);
+  void writeOfflineOutbox(next);
+}
+
+export async function hydrateOfflineOutbox(): Promise<void> {
+  if (hydrated) return;
+  hydrated = true;
+  const loaded = reconcileOutboxAfterRestart(await readOfflineOutbox());
+  if (loaded.length > 0) {
+    const existingIds = new Set(offlineOutbox().map((i) => i.clientMessageId));
+    const merged = [...loaded.filter((i) => !existingIds.has(i.clientMessageId)), ...offlineOutbox()];
+    offlineOutbox.set(merged);
+  }
+}
+
+export function enqueueOfflineMessage(input: {
+  host: Pick<HostConfig, "url" | "source">;
+  clientMessageId: string;
+  scope: OutboxScope;
+  content: string;
+  arrival?: MessageArrival;
+  createdAt?: number;
+}): OfflineOutboxItem {
+  const hostKey = hostCacheKey(input.host);
+  const scopeKey = outboxScopeKey(input.scope);
+  const item: OfflineOutboxItem = {
+    clientMessageId: input.clientMessageId,
+    hostKey,
+    scopeKey,
+    scope: input.scope,
+    content: input.content,
+    ...(input.arrival ? { arrival: input.arrival } : {}),
+    createdAt: input.createdAt ?? Date.now(),
+    status: "offline",
+    error: null,
+  };
+  const next = [...offlineOutbox().filter((i) => i.clientMessageId !== item.clientMessageId), item];
+  updateOutbox(next);
+  return item;
+}
+
+export function withdrawOfflineMessage(clientMessageId: string): void {
+  const next = offlineOutbox().filter((i) => i.clientMessageId !== clientMessageId);
+  if (next.length !== offlineOutbox().length) updateOutbox(next);
+}
+
+export function outboxForConversation(
+  host: Pick<HostConfig, "url" | "source"> | null,
+  conversationId: string | null,
+  projectId: string | null,
+  teamId: string | null,
+): OfflineOutboxItem[] {
+  if (!host || !teamId) return [];
+  const scopeKey = outboxScopeKey({ kind: "conversation", conversationId, projectId, teamId });
+  return outboxItemsForScope(offlineOutbox(), hostCacheKey(host), scopeKey);
+}
+
+export function outboxForWorker(
+  host: Pick<HostConfig, "url" | "source"> | null,
+  todoId: string | null,
+): OfflineOutboxItem[] {
+  if (!host || !todoId) return [];
+  const scopeKey = outboxScopeKey({ kind: "worker", todoId, oarSessionId: null });
+  return outboxItemsForScope(offlineOutbox(), hostCacheKey(host), scopeKey);
+}
+
+async function deliverOutboxItem(host: HostConfig, item: OfflineOutboxItem): Promise<void> {
+  if (item.scope.kind === "worker") {
+    if (item.scope.oarSessionId) {
+      await sendOarInput(host, item.scope.oarSessionId, item.content, item.clientMessageId, item.arrival);
+    } else {
+      await sendTodoMessage(host, item.scope.todoId, item.content);
+    }
+    onFlushedItemCallback?.(item);
+    return;
+  }
+  const message = {
+    content: item.content,
+    clientMessageId: item.clientMessageId,
+    projectId: item.scope.projectId,
+    ...(item.arrival ? { arrival: item.arrival } : {}),
+  };
+  if (item.scope.conversationId) {
+    await sendConversationMessage(host, item.scope.conversationId, message);
+  } else {
+    await startConversation(host, item.scope.teamId, message);
+  }
+  onFlushedItemCallback?.(item);
+}
+
+export function flushOfflineOutboxForHost(host: HostConfig, onlyClientMessageId?: string): Promise<void> {
+  const hostKey = hostCacheKey(host);
+  const existing = activeFlushes.get(hostKey);
+  if (existing && !onlyClientMessageId) return existing;
+  const run = (existing ?? Promise.resolve()).then(async () => {
+    await hydrateOfflineOutbox();
+    await drainOutboxQueue({
+      hostKey,
+      getItems: () => offlineOutbox(),
+      setItems: updateOutbox,
+      sendItem: (item) => deliverOutboxItem(host, item),
+      onlyClientMessageId,
+    });
+  });
+  const tracked = run.finally(() => {
+    if (activeFlushes.get(hostKey) === tracked) activeFlushes.delete(hostKey);
+  });
+  activeFlushes.set(hostKey, tracked);
+  return tracked;
+}
+
+export async function retryOfflineMessage(clientMessageId: string): Promise<void> {
+  const host = hostConfig();
+  if (!host) return;
+  const existing = offlineOutbox().find((i) => i.clientMessageId === clientMessageId);
+  if (!existing || existing.status === "sending") return;
+  updateOutbox(
+    offlineOutbox().map((i) =>
+      i.clientMessageId === clientMessageId ? { ...i, status: "offline", error: null } : i,
+    ),
+  );
+  await flushOfflineOutboxForHost(host, clientMessageId);
+}

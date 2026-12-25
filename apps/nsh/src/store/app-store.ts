@@ -503,3 +503,5 @@ export {
   resetLocalHostState,
 } from "./app-store/local-host";
 export { showWorkspace } from "./app-store/workspace-moves";
+
+export { offlineOutbox, outboxForConversation, outboxForWorker, retryOfflineMessage, withdrawOfflineMessage } from "./app-store/outbox";

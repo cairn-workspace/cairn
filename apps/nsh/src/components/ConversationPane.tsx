@@ -85,6 +85,10 @@ import {
   stopActiveRun,
   submitMessage,
   withdrawQueuedChiefMessage,
+  outboxForConversation,
+  outboxForWorker,
+  retryOfflineMessage,
+  withdrawOfflineMessage,
   withdrawQueuedOarInput,
   uploadDroppedUris,
   uploadPastedFiles,
@@ -129,6 +133,7 @@ import {
 import { MachineHandoffBanner } from "./MachineHandoffBanner";
 import { AccountSwitchedDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
 import { PendingAttachments, UserBubble } from "./MessageAttachments";
+import { OfflineOutboxList } from "./OfflineOutboxList";
 import {
   createQuestionSession,
   QuestionActions,
@@ -280,6 +285,14 @@ export function ConversationPane() {
     phaseTone(currentTodo()?.phase) === "running";
   const unechoedInputs = () =>
     pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
+  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), currentTodo()?.id ?? null);
+  const offlineConversationMessages = () => {
+    const view = activeView();
+    if (view.kind === "worker") return [];
+    const teamId = bootstrapData()?.teamId ?? null;
+    const projectId = view.kind === "project" ? view.projectId : null;
+    return outboxForConversation(hostConfig(), currentConversationId() ?? null, projectId, teamId);
+  };
   const queuedOarInputs = () => {
     const sid = currentTodo()?.oarSessionId;
     const session = currentOarSession();
@@ -705,6 +718,7 @@ export function ConversationPane() {
                 onSendNow={(q) => { const sid = currentTodo()?.oarSessionId; if (sid) void sendQueuedOarInput(sid, q); }}
                 onWithdraw={(id) => { const sid = currentTodo()?.oarSessionId; if (sid) void withdrawQueuedOarInput(sid, id); }}
               />
+              <OfflineOutboxList items={offlineWorkerMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
               <If when={oarReconnecting()}>
                 <TraceReconnecting />
               </If>
@@ -903,6 +917,7 @@ export function ConversationPane() {
               }}
             </Each>
 
+            <OfflineOutboxList items={offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
             <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
             <If when={startedTasks().trailing.length > 0}>
               <TaskGroup tasks={startedTasks().trailing} />

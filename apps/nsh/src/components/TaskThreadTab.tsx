@@ -47,6 +47,10 @@ import {
   settledQuestions,
   showToast,
   stopTaskThreadRun,
+  hostConfig,
+  outboxForWorker,
+  retryOfflineMessage,
+  withdrawOfflineMessage,
   withdrawQueuedTaskThreadInput,
   taskThreadOf,
 } from "../store/app-store";
@@ -62,6 +66,7 @@ import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
+import { OfflineOutboxList } from "./OfflineOutboxList";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { TaskLimitNotice } from "./TaskLimitNotice";
@@ -87,6 +92,7 @@ export function TaskThreadTab(props: { todoId: string }) {
   const taskOrigin = () => taskOriginConversation(todo(), bootstrapData(), traceLocale());
   const unechoedInputs = () =>
     thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
+  const offlineWorkerMessages = () => outboxForWorker(hostConfig(), props.todoId);
   const queuedOarInputs = () => {
     const sid = todo()?.oarSessionId;
     const session = thread().session;
@@ -395,6 +401,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                     </View>
                   )}
                 </Each>
+                <OfflineOutboxList items={offlineWorkerMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
                 <If when={thread().reconnecting}>
                   <TraceReconnecting />
                 </If>

@@ -11,6 +11,8 @@ import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
 import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
+import { isOfflineRetryableError } from "../../lib/offline-outbox";
+import { enqueueOfflineMessage, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
@@ -976,6 +978,7 @@ async function connect(chosen?: HostConfig) {
       settingsCache.set({});
     }
     hostConfig.set(cfg);
+    void hydrateOfflineOutbox();
     const host = cfg;
     const cacheKey = hostCacheKey(host);
     if (!bootstrapData()) {
@@ -1011,6 +1014,17 @@ async function connect(chosen?: HostConfig) {
     });
     await loadCurrentMessages();
     ensureLiveStream(cfg, data.teamId);
+    setOutboxFlushedCallback((item) => {
+      if (item.scope.kind === "worker") {
+        refreshCurrentOarSession(cfg);
+      } else if (!item.scope.conversationId) {
+        void refreshBootstrapQuiet().then(() => syncFollowedConversation()).then(() => loadCurrentMessages());
+      } else {
+        scheduleBootstrapRefresh();
+        void loadCurrentMessages();
+      }
+    });
+    void flushOfflineOutboxForHost(cfg);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
     if (host.source === "this-computer" || host.runsTasksHere) {
@@ -1299,6 +1313,11 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
             await sendOarInput(host, sessionId, content, cid, arrival);
           } catch (err) {
             patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
+            if (isOfflineRetryableError(err)) {
+              enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival });
+              pendingAttachments.set([]);
+              return true;
+            }
             throw err;
           }
           refreshCurrentOarSession(host);
@@ -1310,12 +1329,26 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
           await sendOarInput(host, sessionId, content, cid, arrival);
         } catch (err) {
           pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
+          if (isOfflineRetryableError(err)) {
+            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival });
+            pendingAttachments.set([]);
+            return true;
+          }
           throw err;
         }
         pendingAttachments.set([]);
         return true;
       }
-      await sendTodoMessage(host, v.todoId, content);
+      try {
+        await sendTodoMessage(host, v.todoId, content);
+      } catch (err) {
+        if (isOfflineRetryableError(err)) {
+          enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: { kind: "worker", todoId: v.todoId, oarSessionId: null }, content, arrival });
+          pendingAttachments.set([]);
+          return true;
+        }
+        throw err;
+      }
       pendingAttachments.set([]);
       setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
@@ -1338,6 +1371,11 @@ export async function submitMessage(raw: string, arrival?: MessageArrival): Prom
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
       messages.update((prev) => prev.filter((m) => m.id !== localId));
+      if (isOfflineRetryableError(err)) {
+        enqueueOfflineMessage({ host, clientMessageId, scope: { kind: "conversation", conversationId: convId ?? null, projectId: v.kind === "project" ? v.projectId : null, teamId }, content, arrival });
+        pendingAttachments.set([]);
+        return true;
+      }
       throw err;
     }
     const payload = response as { message?: CairnMessage; thread?: CairnChiefThread } | undefined;

@@ -408,7 +408,10 @@ export async function inspectTaskThreadHelper(todoId: string, session: ChildSess
       },
       onReconnecting: (reconnecting) => {
         update({ reconnecting });
-        if (!reconnecting) scheduleThreadChildrenRefresh(host, todoId);
+        if (!reconnecting) {
+          scheduleThreadChildrenRefresh(host, todoId);
+          void flushOfflineOutboxForHost(host);
+        }
       },
       onExpired: () => {
         const view = taskThreads()[todoId]?.helperView;
@@ -541,6 +544,10 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
           await sendOarInput(host, sessionId, content, cid, arrival);
         } catch (err) {
           patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
+          if (isOfflineRetryableError(err)) {
+            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival });
+            return true;
+          }
           throw err;
         }
         refreshTaskThreadSession(host, todoId, sessionId);
@@ -557,11 +564,23 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
           ...prev,
           pendingInputs: prev.pendingInputs.filter((p) => p.id !== cid),
         }));
+        if (isOfflineRetryableError(err)) {
+          enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival });
+          return true;
+        }
         throw err;
       }
       return true;
     }
-    await sendTodoMessage(host, todoId, content);
+    try {
+      await sendTodoMessage(host, todoId, content);
+    } catch (err) {
+      if (isOfflineRetryableError(err)) {
+        enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: { kind: "worker", todoId, oarSessionId: null }, content, arrival });
+        return true;
+      }
+      throw err;
+    }
     setTimeout(() => void ensureTaskThreadLoaded(todoId, { force: true }), LEGACY_REFRESH_DELAY_MS);
     return true;
   } catch (err) {

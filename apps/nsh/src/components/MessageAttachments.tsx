@@ -3,6 +3,7 @@ import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, typ
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types"; import { t } from "../i18n";
+import type { OutboxItemStatus } from "../lib/offline-outbox";
 import { formatMessageTime } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
 import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
@@ -581,7 +582,10 @@ export function UserBubble(props: {
   findKey?: string;
   queued?: boolean;
   queuedId?: string;
+  offlineStatus?: OutboxItemStatus;
+  offlineError?: string | null;
   onSendNow?: () => void;
+  onRetry?: () => void;
   onWithdraw?: () => void;
 }) {
   const parts = () => splitMessageAttachments(props.text);
@@ -606,7 +610,7 @@ export function UserBubble(props: {
       <If when={parts().text.length > 0 || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
-          class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-55" : ""}`}
+          class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus === "offline" || props.offlineStatus === "sending" ? "opacity-55" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
@@ -640,7 +644,42 @@ export function UserBubble(props: {
           </If>
         </View>
       </If>
-      <If when={!props.queued && parts().text.length > 0}>
+      <If when={props.offlineStatus}>
+        <View testID={props.queuedId ? `offline-actions-${props.queuedId}` : "offline-actions"} class="flex-row flex-wrap items-center justify-end gap-2 pr-1">
+          <Text class={`text-[12px] ${props.offlineStatus === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
+            {props.offlineStatus === "sending"
+              ? t("attachments.sending")
+              : props.offlineStatus === "failed"
+                ? (props.offlineError ? `${t("attachments.sendFailedOffline")}: ${props.offlineError}` : t("attachments.sendFailedOffline"))
+                : t("attachments.waitingForNetwork")}
+          </Text>
+          <If when={props.offlineStatus !== "sending" && props.onRetry}>
+            <Button
+              testID={props.queuedId ? `offline-retry-${props.queuedId}` : "offline-retry"}
+              accessibilityLabel={props.offlineStatus === "failed" ? t("attachments.retry") : t("attachments.retryNow")}
+              onPress={props.onRetry}
+              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
+            >
+              <Text class="text-[12px] font-medium text-foreground">
+                {props.offlineStatus === "failed" ? t("attachments.retry") : t("attachments.retryNow")}
+              </Text>
+            </Button>
+          </If>
+          <If when={props.offlineStatus !== "sending" && props.onWithdraw}>
+            <Button
+              testID={props.queuedId ? `offline-withdraw-${props.queuedId}` : "offline-withdraw"}
+              accessibilityLabel={props.offlineStatus === "failed" ? t("attachments.remove") : t("attachments.recall")}
+              onPress={props.onWithdraw}
+              class="rounded-full px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
+            >
+              <Text class="text-[12px] text-muted-foreground">
+                {props.offlineStatus === "failed" ? t("attachments.remove") : t("attachments.recall")}
+              </Text>
+            </Button>
+          </If>
+        </View>
+      </If>
+      <If when={!props.queued && !props.offlineStatus && parts().text.length > 0}>
         <MessageActions
           testID="copy-message"
           text={() => mentionsAsText(parts().text)}

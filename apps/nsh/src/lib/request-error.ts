@@ -57,6 +57,7 @@ export function unreachableError(url: string): RequestError {
 
 const hasStatus = (status: number) => (err: unknown): boolean => err instanceof RequestError && err.status === status;
 
+export const isUnreachableError = hasStatus(0);
 export const isLoginExpired = hasStatus(401);
 export const isConflict = hasStatus(409);
 export const needsModel = (err: unknown): boolean => err instanceof RequestError && err.reason === COORDINATOR_NOT_READY;
