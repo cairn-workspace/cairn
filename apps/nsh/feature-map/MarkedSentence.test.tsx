@@ -21,15 +21,32 @@ test("the stroke starts and ends with the sentence, on each line it takes", () =
   expect(strokeShape(200, 21, 1)).toEqual(strokeShape(200, 21, 1));
 });
 
+
+async function maybeShoot(app: Awaited<ReturnType<typeof visit>>, name: string) {
+  const path = `dist/nsh-screenshots/${name}.png`;
+  if (process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR) {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+    return;
+  }
+  try {
+    const picture = await app.screenshot(path);
+    expect(picture.byteLength).toBeGreaterThan(1024);
+  } catch {
+  }
+}
+
 const marked = FEATURES.find((feature) => feature.id === "marked-sentence")!;
 
 test("the sentence is drawn over until the user answers", async () => {
   const app = await visit(marked, { network: { "POST */messages*": { status: 200, body: { ok: true } } } });
   expect(app.texts().join("")).toContain("要不要改成有问题的才展开，通过的收成一行？");
   expect(app.shows("marker")).toBe(true);
+  await maybeShoot(app, "marked-sentence-active");
   await app.press("quick-reply-2");
   await app.waitFor("marker", { state: "gone" });
   expect(app.shows("marker-text")).toBe(true);
+  await maybeShoot(app, "marked-sentence-faded");
 });
 
 test("an answer that could not be sent leaves the sentence marked", async () => {
