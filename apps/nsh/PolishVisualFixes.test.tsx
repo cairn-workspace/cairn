@@ -1,5 +1,6 @@
 import { expect, test, type StubResponse } from "nsh/test";
 import { versionNumber } from "./src/lib/format";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
 async function maybeShoot(target: { screenshot: (path?: string | null) => Promise<Uint8Array> }, name: string) {
@@ -36,12 +37,15 @@ test("strips CLI prefixes from runtime version labels", () => {
 });
 
 test("renders web artifact preview and captures dark-mode screenshot", async () => {
-  const html = `<!doctype html><html><body style="font-family:-apple-system,sans-serif;padding:20px;color:#111827"><h2>Quarterly Summary</h2><p>Revenue rose 24% YoY with strong retention.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Segment</th><th>Growth</th></tr><tr><td>Teams</td><td>+31%</td></tr><tr><td>Solo</td><td>+18%</td></tr></table></body></html>`;
-  const app = await open({
-    width: 1120,
-    height: 760,
-    routes: {
-      "GET *stream*": sse,
+  const html = `<!doctype html><html><body style="font-family:-apple-system,sans-serif;padding:24px;color:#111827"><h2>Quarterly Summary</h2><p>Revenue rose 24% YoY with strong retention.</p><table border="1" cellpadding="6" style="border-collapse:collapse"><tr><th>Segment</th><th>Growth</th></tr><tr><td>Teams</td><td>+31%</td></tr><tr><td>Solo</td><td>+18%</td></tr></table></body></html>`;
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "dark",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "dark" },
+    network: {
+      "*stream*": sse,
       "GET *bootstrap": {
         status: 200,
         body: {
@@ -49,23 +53,7 @@ test("renders web artifact preview and captures dark-mode screenshot", async () 
           team: { id: "t1", name: "Acme" },
           projects: [{ id: "p1", name: "Atlas", status: "active" }],
           threads: [
-            {
-              id: "th1",
-              title: "Dark mode artifact check",
-              projectId: "p1",
-              updatedAt: "2026-12-25T06:00:00Z",
-              messages: [
-                {
-                  id: "m1",
-                  role: "assistant",
-                  content: [
-                    { type: "text", text: "Here is the quarterly summary page." },
-                    { type: "html", title: "Quarterly Summary", html },
-                  ],
-                  createdAt: "2026-12-25T06:00:00Z",
-                },
-              ],
-            },
+            { id: "th1", title: "Dark mode artifact check", projectId: "p1", updatedAt: "2026-12-25T06:00:00Z" },
           ],
           todos: [],
           machines: [
@@ -86,10 +74,10 @@ test("renders web artifact preview and captures dark-mode screenshot", async () 
           providers: { providers: [] },
         },
       },
-      "GET *threads/th1": {
+      "GET *conversations*": {
         status: 200,
         body: {
-          thread: { id: "th1", title: "Dark mode artifact check", projectId: "p1" },
+          threads: [{ id: "th1", title: "Dark mode artifact check", projectId: "p1", updatedAt: "2026-12-25T06:00:00Z" }],
           messages: [
             {
               id: "m1",
@@ -124,6 +112,7 @@ test("renders web artifact preview and captures dark-mode screenshot", async () 
   });
 
   await app.waitFor("sidebar-toggle").catch(() => undefined);
-  await maybeShoot(app, "polish-p1-home");
+  await new Promise((r) => setTimeout(r, 400));
+  await maybeShoot(app, "pr1-dark-mode-artifacts");
   await app.close();
 });
