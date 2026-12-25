@@ -46,7 +46,7 @@ import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
-import { endInView, endOffset, footUnderDock, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -263,6 +263,14 @@ export function ConversationPane() {
   let held = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
+  const endFollower = createEndFollower(
+    () => scrollRef?.scrollToEnd({ animated: false }),
+    () => pinned && !held,
+  );
+  cleanup(() => {
+    clearTimeout(settleTimer);
+    endFollower.cancel();
+  });
   let lastComposerHeight = 68;
   let lastSpacerWidth = -1;
   let lastSpacerTop = 0;
@@ -295,6 +303,8 @@ export function ConversationPane() {
     if (key === prevViewKey) return;
     prevViewKey = key;
     prevTailCount = 0;
+    lastSpacerTop = 0;
+    endFollower.cancel();
     pinned = true;
     held = false;
     void stageMotion.play({
@@ -326,7 +336,10 @@ export function ConversationPane() {
     const grew = now.height > lastScroll.height;
     pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
     lastScroll = now;
-    if (!pinned || atEnd) settling = false;
+    if (!pinned || atEnd) {
+      settling = false;
+      if (!pinned) endFollower.cancel();
+    }
     else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
   };
 
@@ -334,6 +347,7 @@ export function ConversationPane() {
     held = true;
     pinned = false;
     settling = false;
+    endFollower.cancel();
   };
 
   effect(() => {
@@ -947,8 +961,18 @@ export function ConversationPane() {
               easePage(scrolled);
               return;
             }
-            if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
-              scrollRef?.scrollToEnd({ animated: false });
+            if (
+              shouldFollowLayout({
+                pinned,
+                held,
+                settling,
+                running: isRunningNow(),
+                composerResized,
+                widthResized,
+                moved,
+              })
+            ) {
+              endFollower.schedule();
             }
           }}
           style={{ height: footUnderDock(composerHeight()) }}
