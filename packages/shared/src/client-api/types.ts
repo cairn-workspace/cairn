@@ -101,6 +101,10 @@ export function conversationStreamPath(conversationId: string): string {
   return `/api/conversations/${enc(conversationId, 'conversationId')}/stream`;
 }
 
+export function tracingPath(teamId: string): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/tracing`;
+}
+
 export function attachmentPath(attachmentId: string, width?: number): string {
   const base = `/api/attachments/${enc(attachmentId, 'attachmentId')}`;
   return width !== undefined ? `${base}?w=${encodeURIComponent(String(width))}` : base;

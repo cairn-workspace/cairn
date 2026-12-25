@@ -1,8 +1,9 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { SettingsSectionId } from "../api/types";
-import { accountDetail, loadDataForSection, PageActions, SettingsSectionBody } from "../components/SettingsWindow";
+import { accountDetail, PageActions, SettingsSectionBody } from "../components/SettingsWindow";
 import { t } from "../i18n";
+import { loadDataForSection } from "../store/settings-section-data";
 import { ADVANCED_NAV_ITEMS, ALL_SETTINGS_NAV_ITEMS, PRIMARY_NAV_ITEMS } from "../lib/settings-nav";
 import { bootstrapData, openSettings } from "../store/app-store";
 import { AccountFace } from "../ui/account-face";

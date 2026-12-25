@@ -31,12 +31,12 @@ import {
   otlpStepSpanIdOfBuild,
   otlpTraceIdOfBuild,
   otlpTraceIdOfStep,
-  parseOtlpTarget,
 } from '@cairn/shared/otel';
 import type { PromptCacheAuditEntry } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from './db/client.js';
 import { build, coordinatorInput, todo } from './db/schema.js';
+import { langfuseScoresTarget, noteDelivery, runtimeTarget } from './runtime-otel-target.js';
 import {
   extractRecordUsage,
   toolArgumentsOfPayload,
@@ -50,14 +50,6 @@ const tracings = createTracingPool(SCOPE);
 let sealed = false;
 let droppedAfterSeal = 0;
 
-function runtimeTarget(env: NodeJS.ProcessEnv): OtlpTarget | null {
-  try {
-    return parseOtlpTarget(otelConfigEnv(env));
-  } catch {
-    return null;
-  }
-}
-
 function push(target: OtlpTarget, env: NodeJS.ProcessEnv, spans: CairnSpan[]): void {
   if (spans.length === 0) return;
   if (sealed) {
@@ -65,7 +57,15 @@ function push(target: OtlpTarget, env: NodeJS.ProcessEnv, spans: CairnSpan[]): v
     return;
   }
   const environment = otelEnvironment(otelConfigEnv(env));
-  tracings.get(target, otelResourceAttributes(environment), environment).record(spans);
+  tracings
+    .get(
+      target,
+      otelResourceAttributes(environment),
+      environment,
+      (error) => noteDelivery(target, error),
+      () => noteDelivery(target, null),
+    )
+    .record(redactSecrets(spans).value as CairnSpan[]);
 }
 
 export async function flushRuntimeOtel(): Promise<void> {
@@ -170,37 +170,6 @@ export interface LangfuseScoreInput {
   comment?: string;
 }
 
-function langfuseScoresTarget(
-  env: NodeJS.ProcessEnv,
-): { url: string; authorization?: string } | null {
-  const resolved = otelConfigEnv(env);
-  let target: OtlpTarget | null = null;
-  try {
-    target = parseOtlpTarget(
-      resolved.CAIRN_OTEL_ENDPOINT !== undefined
-        ? resolved
-        : {
-            ...(resolved.OTEL_EXPORTER_OTLP_ENDPOINT !== undefined
-              ? { CAIRN_OTEL_ENDPOINT: resolved.OTEL_EXPORTER_OTLP_ENDPOINT }
-              : {}),
-            ...(resolved.OTEL_EXPORTER_OTLP_HEADERS !== undefined
-              ? { CAIRN_OTEL_HEADERS: resolved.OTEL_EXPORTER_OTLP_HEADERS }
-              : {}),
-          },
-    );
-  } catch {
-    return null;
-  }
-  if (target === null) return null;
-  const pathname = target.url.pathname.replace(/\/+$/, '');
-  if (!pathname.endsWith('/api/public/otel/v1/traces')) return null;
-  const basePath = pathname.slice(0, -'/api/public/otel/v1/traces'.length);
-  const url = `${target.url.origin}${basePath}/api/public/scores`;
-  return target.headers.authorization !== undefined
-    ? { url, authorization: target.headers.authorization }
-    : { url };
-}
-
 /** Fire-and-forget Langfuse score POST derived from OTLP endpoint config. */
 export function emitLangfuseScore(
   score: LangfuseScoreInput,
@@ -267,7 +236,7 @@ export function emitRuntimeStepSpan(
       }),
     },
   };
-  push(target, env, redactSecrets([span]).value as CairnSpan[]);
+  push(target, env, [span]);
 }
 
 export function emitRuntimeBuildSpan(
@@ -457,7 +426,7 @@ export function emitCoordinatorTurnSpans(
       ...(record.isError ? { error: 'tool error' } : {}),
     };
   });
-  push(target, env, redactSecrets(spans).value as CairnSpan[]);
+  push(target, env, spans);
 }
 
 export function emitSummaryCallSpan(
@@ -563,7 +532,7 @@ export function emitCompactionSpan(
     },
     ...(failure.message === undefined ? {} : { error: failure.message }),
   };
-  push(target, env, redactSecrets([span]).value as CairnSpan[]);
+  push(target, env, [span]);
 }
 
 export interface OarWorkerSessionSpanInput {
@@ -796,5 +765,5 @@ export function emitOarWorkerSessionSpans(
     });
   }
 
-  push(target, env, redactSecrets(spans).value as CairnSpan[]);
+  push(target, env, spans);
 }

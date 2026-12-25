@@ -79,6 +79,11 @@ const BADGES = {
     art: () =>
       `<g fill="none" stroke="url(#ink)" stroke-linecap="round"><circle cx="14.300" cy="14.300" r="6.600" stroke-width="2.800"/><path d="M19.400 19.400l5.300 5.300" stroke-width="3.600"/></g>`,
   },
+  route: {
+    skin: LAGOON,
+    art: (cut: string) =>
+      `<path d="M10.200 21.800h8.300a3.700 3.700 0 0 0 0-7.400h-5a3.200 3.200 0 0 1 0-6.400h5.800" fill="none" stroke="url(#ink)" stroke-width="2.400" stroke-linecap="round"/><circle cx="9.200" cy="21.800" r="3.600" fill="url(#ink)"/><circle cx="22.400" cy="8" r="3.600" fill="url(#ink)"/><circle cx="9.200" cy="21.800" r="1.300" fill="${cut}"/><circle cx="22.400" cy="8" r="1.300" fill="${cut}"/>`,
+  },
   key: {
     skin: GRAPHITE,
     art: (cut: string) =>

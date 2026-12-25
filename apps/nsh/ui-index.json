@@ -346,6 +346,10 @@
       "name": "操作结果提示"
     },
     {
+      "id": "tracing-connection",
+      "name": "连接追踪服务"
+    },
+    {
       "id": "tray",
       "name": "菜单栏面板"
     },
