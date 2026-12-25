@@ -4,6 +4,7 @@ import { DRAWN_DIAGRAM_TYPES } from "../../../packages/shared/src/records/reply-
 import { newestLivePage, readReply, splitReply } from "../src/lib/message-attachments";
 import { livePageHeight, measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
 import { widgetDocument } from "../src/lib/widget";
+import { REPLY_UI_VS_HTML_PROMPT } from "../../../packages/shared/src/prompts/reply-ui";
 
 const page = (id: string) => `![${id}.html](attachment:t/${id}.html)`;
 
@@ -78,4 +79,28 @@ test("a widget wears the app's colours in both themes and asks for nothing outsi
   for (const part of ["--scheme:dark", "--ground:#101010", "--c1:#8fb0d6", "prefers-reduced-motion"]) expect(page).toContain(part);
   expect(/https?:|@import|url\(/.test(page)).toBe(false);
   expect(outputPreviewDocument(page)).toContain("default-src 'none'");
+});
+
+const KIT_COLORS = { ground: "#ffffff", foreground: "#111111", muted: "#666666", tile: "#f5f5f5", line: "#e5e5e5", accent: "#111111", accentForeground: "#ffffff", series: ["#4f6d8f"] };
+
+test("a widget without the kit looks as it did, one that uses it gets the parts and only the icons it names", () => {
+  const plain = widgetDocument("<div class=\"tile title\">1</div>", KIT_COLORS, false);
+  expect(plain.includes("k-title")).toBe(false);
+  expect(plain.includes("window.Cairn")).toBe(false);
+  const kit = widgetDocument("<div class=\"k-title\">1</div><svg class=\"k-icon\"><use href=\"#i-file\"/></svg><svg><use href=\"#i-nothing\"/></svg>", KIT_COLORS, false);
+  expect(kit).toContain(".k-title{");
+  expect(kit).toContain("window.Cairn");
+  expect(kit.match(/<symbol /g)?.length).toBe(1);
+  expect(/https?:|@import|url\(/.test(kit)).toBe(false);
+});
+
+test("every part and icon the model is told about exists", () => {
+  const told = REPLY_UI_VS_HTML_PROMPT;
+  const page = widgetDocument("<div class=\"k-title\">1</div>", KIT_COLORS, false);
+  for (const [, part] of told.matchAll(/\b(k-[a-z]+)/g)) expect(page).toContain(part!);
+  for (const [, call] of told.matchAll(/Cairn\.([a-z]+)\(/g)) expect(page).toContain(`\n${call}:function(`);
+  for (const [, colour] of told.matchAll(/var\(--([a-z]+)\)/g)) expect(page).toContain(`--${colour}:`);
+  const icons = told.match(/#i-file\\?"\/><\/svg>` with ([a-z -]+);/)![1]!.split(" ");
+  expect(icons.length > 30).toBe(true);
+  for (const icon of icons) expect(widgetDocument(`<i class="k-icon"></i>#i-${icon}`, KIT_COLORS, false)).toContain(`id="i-${icon}"`);
 });
