@@ -16,6 +16,8 @@ export const SHARED_READONLY_HELPER_CONSTRAINT = [
 ].join(' ');
 
 export type HelperWorkspaceMode = 'shared' | 'worktree';
+
+export const DEFAULT_HELPER_WORKSPACE_MODE: HelperWorkspaceMode = 'worktree';
 export type HelperSendMode = 'followup' | 'steer' | 'queue';
 
 export interface GitExecResult {

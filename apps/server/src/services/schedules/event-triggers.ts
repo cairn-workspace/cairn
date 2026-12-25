@@ -327,12 +327,16 @@ export function ingestExternalEventTrigger(
     };
   }
 
+  const rawPayload = asRecord(input.payload);
   const filterPayload = {
-    ...asRecord(input.payload),
+    ...rawPayload,
     source: input.source,
     topic: normalized.topic,
     actor: normalized.actor,
-    repository: normalized.repository,
+    repository:
+      rawPayload.repository !== null && typeof rawPayload.repository === 'object'
+        ? rawPayload.repository
+        : normalized.repository,
     labels: normalized.labels,
     title: normalized.title,
     body: normalized.body,

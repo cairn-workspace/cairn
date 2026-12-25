@@ -77,6 +77,21 @@ async function listHelpers(s: TestServer) {
 }
 
 describe('helper sessions a Runner reports', () => {
+  test('defaults omitted workspaceMode to own (isolated worktree) on helper registration', async () => {
+    const { s, token } = boot();
+    const parent = await startWorker(s, token);
+    const res = await post(s, token, `/api/machine/oar/sessions/${parent}/helpers`, {
+      parentRunEpoch: 1,
+      helperKey: 'default-own-key',
+      runtime: 'codex',
+      runtimeSessionId: 'native-default',
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { session: { id: string; workspaceMode: string } };
+    expect(body.session.workspaceMode).toBe('own');
+    expect(rowOf(s, body.session.id)?.workspaceMode).toBe('own');
+  });
+
   test('a helper is listed under its worker and its records read back once', async () => {
     const { s, token } = boot();
     const parent = await startWorker(s, token);

@@ -79,7 +79,7 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, and get_secret', () => {
+  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, get_secret, send_later, and subscribe_pr', () => {
     const { config, paths } = fixture();
     const tools = createOarHostTools(config, paths, workerFor(paths));
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -90,10 +90,41 @@ describe('worker HostTools', () => {
       'read_attachment',
       'read_mention',
       'get_secret',
+      'send_later',
+      'subscribe_pr',
     ]);
     const askUser = toolOf(tools, 'ask_user');
     expect(askUser.description).toContain('prototype');
     expect(askUser.description).toContain('keeps the task waiting');
+  });
+
+  test('send_later and subscribe_pr post to session-bound machine routes', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    const tools = createOarHostTools(config, paths, workerFor(paths));
+
+    await toolOf(tools, 'send_later').invoke({ delaySeconds: 120, note: 'Check status' });
+    await toolOf(tools, 'subscribe_pr').invoke({
+      prNumber: 42,
+      repo: 'acme/cairn',
+      note: 'Resume after merge',
+    });
+
+    expect(calls[0]?.path).toBe('/api/machine/oar/send-later');
+    expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      delaySeconds: 120,
+      note: 'Check status',
+    });
+    expect(calls[1]?.path).toBe('/api/machine/oar/subscribe-pr');
+    expect(calls[1]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      prNumber: 42,
+      repo: 'acme/cairn',
+      note: 'Resume after merge',
+    });
   });
 
   test('get_secret posts secret name to /api/machine/oar/secrets with machine auth', async () => {

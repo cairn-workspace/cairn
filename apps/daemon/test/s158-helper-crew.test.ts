@@ -304,6 +304,62 @@ describe('s158 P2: HelperCrewManager and Worker HostTools', () => {
     await manager.closeAll();
   });
 
+  test('defaults omitted workspaceMode to isolated git worktree and exposes default in call_helper schema', async () => {
+    const repo = initTempGitRepo();
+    const wtRoot = mkdtempSync(path.join(tmpdir(), 'cairn-s158-default-wt-'));
+    tempDirs.push(repo, wtRoot);
+    const fake = createFakeCrew();
+
+    const manager = new HelperCrewManager({
+      parentSessionId: 'worker-default-wt',
+      parentCwd: repo,
+      worktreeRoot: wtRoot,
+      createSubagents: () => fake.crew,
+    });
+
+    const paths = statePaths(repo, path.join(repo, 'workspaces'));
+    const config: DaemonConfig = {
+      serverUrl: 'http://127.0.0.1:8787',
+      name: 'helper-default-wt-test',
+      home: repo,
+      workspacesDir: paths.workspacesDir,
+      foreground: true,
+      skillsDir: path.join(repo, 'skills'),
+      hookTimeoutMs: 1000,
+    };
+    const tools = createOarHostTools(
+      config,
+      paths,
+      {
+        cwd: repo,
+        sessionId: 'worker-default-wt',
+        runEpoch: () => 1,
+        isClosed: () => false,
+        onSessionClosed: vi.fn(),
+      },
+      undefined,
+      { helperCrew: manager },
+    );
+    const callTool = tools.find((t) => t.name === 'call_helper')!;
+    const workspaceModeSchema = (
+      callTool.inputSchema.properties as Record<string, Record<string, unknown>>
+    ).workspaceMode;
+    expect(workspaceModeSchema?.default).toBe('worktree');
+
+    const spawned = (await callTool.invoke({
+      runtime: 'codex',
+      name: 'default-wt',
+      task: 'Make an isolated edit',
+    })) as { ok: boolean; workspaceMode: string; branch?: string };
+    expect(spawned.ok).toBe(true);
+    expect(spawned.workspaceMode).toBe('worktree');
+    expect(spawned.branch).toBeDefined();
+    expect(fake.spawned[0]?.cwd).not.toBe(repo);
+    expect(fake.spawned[0]?.disallowedTools).toBeUndefined();
+
+    await manager.closeAll();
+  });
+
   test('creates an isolated git worktree for worktree-mode helpers and merges cleanly into parent', async () => {
     const repo = initTempGitRepo();
     const wtRoot = mkdtempSync(path.join(tmpdir(), 'cairn-s158-wt-'));
