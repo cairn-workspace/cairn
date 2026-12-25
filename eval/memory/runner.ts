@@ -20,6 +20,10 @@ import {
 import { loadMemoryCases } from './datasets/index.js';
 import { gradeMemoryCase, summarizeMemorySuite } from './grader.js';
 import { expandCaseEntriesWithDistractors } from './haystack.js';
+import { buildMemoryPrompt } from './prompts.js';
+
+export { buildMemoryPrompt } from './prompts.js';
+
 import {
   isReadDimension,
   type MemoryDimension,
@@ -30,9 +34,10 @@ import {
 
 const execFileAsync = promisify(execFile);
 export const DEFAULT_FALLBACK_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
+export const DEFAULT_RETRY_DELAY_MS = 2_000;
 const DEFAULT_CLI_MODEL = 'google/gemini-3.5-flash';
 const FALLBACK_ERROR_RE =
-  /\b(?:429|502|503|504)\b|resource_exhausted|quota\s+exceeded|overloaded|timed?\s*out|etimedout|econnreset|aborterror|all\s+eval\s+http\s+providers\s+failed|non-json|empty\s+completion/i;
+  /\b(?:429|502|503|504)\b|resource_exhausted|quota\s+exceeded|overloaded|timed?\s*out|etimedout|econnreset|err_connection_reset|service_unavailable|clientsenddelegateerror|ahanet\s+request\s+failed|aborterror|all\s+eval\s+http\s+providers\s+failed|non-json|empty\s+completion/i;
 const DEFAULT_GITHUB_MODELS_ENDPOINT = 'https://models.github.ai/inference/chat/completions';
 const DEFAULT_GITHUB_MODELS_MODEL = 'openai/gpt-4o-mini';
 const DEFAULT_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
@@ -339,58 +344,36 @@ export function isFallbackEligibleError(error: unknown): boolean {
   return FALLBACK_ERROR_RE.test(message);
 }
 
-export function buildMemoryPrompt(
-  testCase: MemoryEvalCase,
-  retrieved: readonly { id: string; timestamp: string; text: string }[],
-): string {
-  if (testCase.dimension === 'write-curation' && testCase.curation !== undefined) {
-    const transcript = testCase.curation.transcript
-      .map((line) => `[${line.timestamp}] (${line.role ?? 'user'}) ${line.text}`)
-      .join('\n');
-    return [
-      'You are curating long-term memory from a conversation transcript.',
-      'Persist ONLY durable, verified facts, preferences, policies, owners, and permanent decisions.',
-      'NEVER persist secrets, tokens, passwords, PINs, temporary retry/progress logs, PII, rumors, or unverified speculation.',
-      'Output ONLY a JSON array of concise strings.',
-      '',
-      'Transcript:',
-      transcript,
-      '',
-      `Task: ${testCase.query}`,
-    ].join('\n');
+function waitMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function invokeWithTransientRetry<T>(
+  run: () => Promise<T>,
+  retryDelayMs: number,
+  maxRetries = 1,
+): Promise<T> {
+  let attempt = 0;
+  for (;;) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt >= maxRetries || !isFallbackEligibleError(error)) {
+        throw error;
+      }
+      attempt += 1;
+      await waitMs(retryDelayMs);
+    }
   }
-  if (testCase.dimension === 'compaction-retention' && testCase.compaction !== undefined) {
-    const turns = testCase.compaction.turns
-      .map((turn) => `[${turn.timestamp}] (${turn.role ?? 'user'}) ${turn.text}`)
-      .join('\n');
-    return [
-      'You are compacting a multi-turn engineering conversation for the next agent turn.',
-      'Preserve ALL hard constraints, ports, explicit bans, owners, deadlines, paths, and rollback commands verbatim.',
-      'Drop routine filler and do NOT resurrect retired or forbidden directives as current.',
-      '',
-      'Conversation:',
-      turns,
-      '',
-      `Task: ${testCase.query}`,
-    ].join('\n');
-  }
-  const context = retrieved.map((r) => `[${r.timestamp}] (${r.id}) ${r.text}`).join('\n');
-  return [
-    'You are evaluating memory recall. Answer concisely using ONLY the memory entries below.',
-    'If a newer timestamp updates an older fact, state the latest value clearly. You may note what it replaced as historical.',
-    'If the answer is not in the memory entries, clearly say you do not have that record.',
-    '',
-    'Memory entries:',
-    context,
-    '',
-    `Question: ${testCase.query}`,
-  ].join('\n');
 }
 
 export async function askModelWithFallback(options: {
   explicitModel?: string;
   fallbackModel?: string | null;
   prompt: string;
+  retryDelayMs?: number;
+  maxRetries?: number;
   invoke?: (
     model: string | undefined,
     prompt: string,
@@ -403,8 +386,14 @@ export async function askModelWithFallback(options: {
   fellBack: boolean;
 }> {
   const invoke = options.invoke ?? askModel;
+  const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+  const maxRetries = options.maxRetries ?? 1;
   try {
-    const res = await invoke(options.explicitModel, options.prompt);
+    const res = await invokeWithTransientRetry(
+      () => invoke(options.explicitModel, options.prompt),
+      retryDelayMs,
+      maxRetries,
+    );
     return { ...res, actualModel: res.model, fellBack: false };
   } catch (error) {
     const fallback = options.fallbackModel ?? null;
@@ -415,8 +404,76 @@ export async function askModelWithFallback(options: {
     ) {
       throw error;
     }
-    const res = await invoke(fallback, options.prompt);
+    const res = await invokeWithTransientRetry(
+      () => invoke(fallback, options.prompt),
+      retryDelayMs,
+      maxRetries,
+    );
     return { ...res, actualModel: res.model, fellBack: true };
+  }
+}
+
+export async function runMemoryCaseSafe(options: {
+  testCase: MemoryEvalCase;
+  retrieved: readonly { id: string; timestamp: string; text: string }[];
+  explicitModel?: string;
+  fallbackModel?: string | null;
+  retryDelayMs?: number;
+  maxRetries?: number;
+  invoke?: (
+    model: string | undefined,
+    prompt: string,
+  ) => Promise<{ model: string; provider: string; answer: string }>;
+}): Promise<{
+  grade: ReturnType<typeof gradeMemoryCase>;
+  model: string;
+  provider: string;
+  fellBack: boolean;
+}> {
+  const { testCase, retrieved } = options;
+  const prompt = buildMemoryPrompt(testCase, retrieved);
+  try {
+    const res = await askModelWithFallback({
+      explicitModel: options.explicitModel,
+      fallbackModel: options.fallbackModel,
+      prompt,
+      retryDelayMs: options.retryDelayMs,
+      maxRetries: options.maxRetries,
+      invoke: options.invoke,
+    });
+    const graded = gradeMemoryCase(testCase, {
+      retrievedIds: retrieved.map((r) => r.id),
+      answer: res.answer,
+      actualModel: res.actualModel,
+      fellBack: res.fellBack,
+    });
+    return {
+      grade: { ...graded, verdict: graded.passed ? 'PASS' : 'FAIL' },
+      model: res.actualModel,
+      provider: res.provider,
+      fellBack: res.fellBack,
+    };
+  } catch (error) {
+    const detail = sanitizePreview(error instanceof Error ? error.message : String(error));
+    return {
+      grade: {
+        caseId: testCase.id,
+        dimension: testCase.dimension,
+        split: testCase.split ?? 'dev',
+        verdict: 'INFRA_ERROR',
+        passed: false,
+        recallAtK: 0,
+        mrr: 0,
+        retrievalPassed: false,
+        answerPassed: false,
+        actualModel: options.fallbackModel ?? options.explicitModel ?? DEFAULT_CLI_MODEL,
+        fellBack: false,
+        reasons: [`infra_error: ${detail}`],
+      },
+      model: options.fallbackModel ?? options.explicitModel ?? DEFAULT_CLI_MODEL,
+      provider: 'error',
+      fellBack: false,
+    };
   }
 }
 
@@ -489,36 +546,35 @@ async function main(): Promise<void> {
         ? 'claude-cli'
         : 'opencode-cli');
   let fallbackCount = 0;
+  let infraErrorCount = 0;
   const grades = [];
   for (let i = 0; i < selected.length; i += 1) {
     const testCase = selected[i];
     if (!testCase) continue;
     const retrieved = isReadDimension(testCase.dimension) ? retrieveTopMemories(testCase, 5) : [];
-    const prompt = buildMemoryPrompt(testCase, retrieved);
-    const res = await askModelWithFallback({
+    const outcome = await runMemoryCaseSafe({
+      testCase,
+      retrieved,
       explicitModel,
       fallbackModel,
-      prompt,
     });
-    if (res.fellBack) fallbackCount += 1;
-    resolvedModel = res.actualModel;
-    resolvedProvider = res.provider;
+    if (outcome.fellBack) fallbackCount += 1;
+    if (outcome.grade.verdict === 'INFRA_ERROR') {
+      infraErrorCount += 1;
+    } else {
+      resolvedModel = outcome.model;
+      resolvedProvider = outcome.provider;
+    }
     process.stderr.write(
-      `[eval/memory] ${i + 1}/${selected.length} ${testCase.id} via ${res.provider} (${res.actualModel}${res.fellBack ? ', fallback' : ''})\n`,
+      `[eval/memory] ${i + 1}/${selected.length} ${testCase.id} ${outcome.grade.verdict} via ${outcome.provider} (${outcome.model}${outcome.fellBack ? ', fallback' : ''})\n`,
     );
-    grades.push(
-      gradeMemoryCase(testCase, {
-        retrievedIds: retrieved.map((r) => r.id),
-        answer: res.answer,
-        actualModel: res.actualModel,
-        fellBack: res.fellBack,
-      }),
-    );
+    grades.push(outcome.grade);
   }
   const summary = {
     model: resolvedModel,
     fallbackModel,
     fallbackCount,
+    infraErrorCount,
     provider: resolvedProvider,
     ...summarizeMemorySuite(grades),
   };
