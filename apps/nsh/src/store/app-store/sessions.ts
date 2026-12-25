@@ -162,7 +162,7 @@ export async function declineSecret(requestId: string) {
 export async function linkCode(requestId: string, repository: Extract<CodeRequestAnswer, { decision: "link" }>["repository"]): Promise<string | null> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return "还没有连上服务器";
+  if (!host || !teamId) return t("storeSessions.notConnected");
   try {
     await answerCodeRequest(host, teamId, { decision: "link", requestId, repository });
   } catch (err) {
@@ -173,7 +173,7 @@ export async function linkCode(requestId: string, repository: Extract<CodeReques
 }
 
 export async function declineCode(requestId: string) {
-  await withHost("没能跳过", (host, teamId) => answerCodeRequest(host, teamId, { decision: "cancel", requestId }));
+  await withHost(t("storeSessions.skipFailed"), (host, teamId) => answerCodeRequest(host, teamId, { decision: "cancel", requestId }));
   await loadCurrentMessages();
 }
 
