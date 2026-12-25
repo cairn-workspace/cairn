@@ -171,7 +171,7 @@ function FindBar(props: { onClose: () => void }) {
         submitBehavior="submit"
         class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
       />
-      <Text testID="find-count" class="shrink-0 text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
+      <Text testID="find-count" class="shrink-0 font-mono text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
       <View class="shrink-0 flex-row items-center">
         <FindButton testID="find-previous" label="上一个" icon="chevron-up" disabled={hits().length === 0} onPress={() => stepFind(-1)} />
         <FindButton testID="find-next" label="下一个" icon="chevron-down" disabled={hits().length === 0} onPress={() => stepFind(1)} />

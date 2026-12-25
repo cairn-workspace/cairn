@@ -229,7 +229,7 @@ export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
                   {art().fileName}
                 </Text>
                 <Text class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  版本 {art().seq}
+                  版本 <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{art().seq}</Text>
                 </Text>
               </View>
             </Button>
@@ -312,7 +312,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
         {n().backAt !== null
           ? "已触发待恢复任务的续连检查。"
           : n().lastSeenAt > 0
-            ? `最后在线 ${formatRelativeAge(n().lastSeenAt)} · ${n().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
+            ? <>最后在线 <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{formatRelativeAge(n().lastSeenAt)}</Text> · <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{n().todos.filter((t) => t.state === "waiting").length}</Text> 个任务等待恢复</>
             : "尚未连接到服务器"}
       </Text>
     </View>

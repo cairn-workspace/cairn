@@ -55,7 +55,7 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
           <View style={{ position: "absolute", top: 0, left: 0 }}>
             <DiskGauge percent={props.notice.usedPercent} tone={props.notice.level === "critical" ? "error" : "waiting"} />
           </View>
-          <Text class="text-[10px] font-medium text-foreground">{`${props.notice.usedPercent}%`}</Text>
+          <Text class="font-mono text-[10px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{`${props.notice.usedPercent}%`}</Text>
         </View>
       }
       onClose={props.onClose}
@@ -91,7 +91,7 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
             {(group) => (
               <SheetRow label={GROUPS[group().id].label} hint={GROUPS[group().id].hint}>
                 <View class="flex-row items-center gap-2.5 shrink-0">
-                  <Text class="text-[12.5px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                  <Text class="font-mono text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                     {formatReclaimed(group().sizeMb)}
                   </Text>
                   <Checkbox

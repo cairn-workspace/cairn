@@ -273,7 +273,7 @@ function ProjectRow(props: {
           <StatusDot tone="waiting" size={6} />
         </If>
         <If when={workers().length > 0}>
-          <Text class="text-[12px] text-muted-foreground pr-1.5">{workers().length}</Text>
+          <Text class="pr-1.5 font-mono text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{workers().length}</Text>
         </If>
       </ReorderableRow>
 

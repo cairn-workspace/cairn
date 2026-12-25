@@ -29,11 +29,20 @@ export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey 
   return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
 }
 
-function TaskRow(props: { todo: CairnTodo }) {
+const COMMAND_LEAD = /^(\u200e?(?:运行命令|Running command)\s+)(.+)$/;
+
+function splitCommandDetail(text: string): { lead: string; cmd: string } | null {
+  const match = COMMAND_LEAD.exec(text);
+  return match ? { lead: match[1]!, cmd: match[2]! } : null;
+}
+
+function TaskRow(props: { todo: CairnTodo; calm?: boolean }) {
   const t = () => props.todo;
   const sign = () => signOf(t());
   const moving = () => sign().state === "turning";
+  const shimmer = () => moving() && !props.calm;
   const detail = () => withLatinSpaces(liveStep(t()) || taskStanding(t()));
+  const command = () => splitCommandDetail(detail());
   return (
     <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
       <Button
@@ -58,19 +67,29 @@ function TaskRow(props: { todo: CairnTodo }) {
           <Text class={CARD_ROW.title} style={ONE_LINE}>
             {withLatinSpaces(t().title)}
           </Text>
-          <If when={moving()}>
+          <If when={shimmer()}>
             <ShimmerText testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
               {detail()}
             </ShimmerText>
           </If>
-          <If when={!moving()}>
+          <If when={!shimmer()}>
             <Text testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
-              {detail()}
+              <If when={command()}>
+                {(parts) => (
+                  <>
+                    {parts().lead}
+                    <Text class="font-mono text-[12px]" style={{ fontVariant: ["tabular-nums"] }}>
+                      {parts().cmd}
+                    </Text>
+                  </>
+                )}
+              </If>
+              <If when={!command()}>{detail()}</If>
             </Text>
           </If>
         </View>
         <View testID={`task-state-${t().id}`} class="h-[19px] w-4 shrink-0 justify-center">
-          <StateSign state={sign().state} tone={sign().tone} />
+          <StateSign state={sign().state} tone={sign().tone} calm={props.calm} />
         </View>
       </Button>
     </View>
@@ -78,10 +97,11 @@ function TaskRow(props: { todo: CairnTodo }) {
 }
 
 export function TaskGroup(props: { tasks: CairnTodo[] }) {
+  const calm = () => props.tasks.filter((t) => signOf(t).state === "turning").length > 1;
   return (
     <View testID="task-group" class="max-w-full gap-1.5" style={{ width: ROW_WIDTH }}>
       <Each of={props.tasks} key={(t) => t.id}>
-        {(t) => <TaskRow todo={t()} />}
+        {(t) => <TaskRow todo={t()} calm={calm()} />}
       </Each>
     </View>
   );

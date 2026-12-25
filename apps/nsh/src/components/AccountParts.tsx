@@ -112,9 +112,9 @@ export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
         />
       </View>
       <Text class="w-14 text-right text-[11px] text-foreground" style={{ numberOfLines: 1 }}>
-        剩 {props.line.left}%
+        剩 <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{props.line.left}%</Text>
       </Text>
-      <Text class="w-9 text-right text-[11px] text-muted-foreground">{props.line.reset}</Text>
+      <Text class="w-9 text-right font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.line.reset}</Text>
     </View>
   );
 }

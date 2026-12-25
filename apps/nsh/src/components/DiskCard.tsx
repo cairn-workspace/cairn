@@ -29,7 +29,7 @@ export function DiskCard() {
                 <View style={{ position: "absolute", top: 0, left: 1 }}>
                   <DiskGauge percent={now().usedPercent} tone={now().level === "critical" ? "error" : "waiting"} />
                 </View>
-                <Text class="text-[11.5px] font-medium text-foreground">{`${now().usedPercent}%`}</Text>
+                <Text class="font-mono text-[11px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{`${now().usedPercent}%`}</Text>
               </View>
               <View>
                 <Text class="text-[12px] font-medium leading-[15px] text-foreground" style={{ numberOfLines: 2 }}>
