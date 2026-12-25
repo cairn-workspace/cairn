@@ -178,7 +178,7 @@ function buildTailSummary(records: readonly StreamFileRecord[]): OarStreamTailSu
 }
 
 function isTailStatSafeToReuse(st: BigIntStats, now: number): boolean {
-  const latestNs = Math.max(st.mtimeNs, st.ctimeNs);
+  const latestNs = st.mtimeNs > st.ctimeNs ? st.mtimeNs : st.ctimeNs;
   const latestMs = Number(latestNs / 1_000_000n);
   return now - latestMs >= TAIL_CACHE_RACILY_CLEAN_MS;
 }
