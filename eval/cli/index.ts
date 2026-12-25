@@ -722,24 +722,19 @@ function runBehaviorViaSubprocess(opts: {
 
 function runSimpleSuiteViaSubprocess(
   suiteName: 'memory' | 'proactivity',
-  model: string,
+  model: string | undefined,
   tmpOut: string,
 ): EvalRunReport {
-  const args = [
-    '--import',
-    'tsx',
-    join(EVAL_ROOT, `${suiteName}/runner.ts`),
-    '--model',
-    model,
-    '--out',
-    tmpOut,
-  ];
+  const args = ['--import', 'tsx', join(EVAL_ROOT, `${suiteName}/runner.ts`), '--out', tmpOut];
+  if (model !== undefined) args.splice(3, 0, '--model', model);
+  const env =
+    model !== undefined ? { ...process.env, CAIRN_EVAL_MODEL: model } : { ...process.env };
   const r = spawnSync('node', args, {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     timeout: 20 * 60_000,
     stdio: ['ignore', 'pipe', 'inherit'],
-    env: { ...process.env, CAIRN_EVAL_MODEL: model },
+    env,
   });
   if (r.status !== 0 || !existsSync(tmpOut)) {
     throw new Error(`${suiteName} runner exited ${r.status}`);
@@ -1017,7 +1012,15 @@ export function main(argv = process.argv.slice(2)): number {
         tmpOut,
       });
     } else if (suite === 'memory' || suite === 'proactivity') {
-      report = runSimpleSuiteViaSubprocess(suite, model, tmpOut);
+      const explicitModel =
+        typeof flags.model === 'string' && flags.model.trim().length > 0
+          ? flags.model.trim()
+          : undefined;
+      report = runSimpleSuiteViaSubprocess(
+        suite,
+        suite === 'memory' ? explicitModel : (explicitModel ?? DEFAULT_MODEL),
+        tmpOut,
+      );
     } else {
       console.error(`Unknown suite: ${suite}`);
       return 2;
