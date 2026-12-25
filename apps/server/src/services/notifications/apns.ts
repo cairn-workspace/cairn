@@ -29,7 +29,11 @@ export type ApnsTransport = (req: ApnsRequest) => Promise<ApnsResponse>;
 
 const APNS_TOKEN_RE = /^[a-f0-9]{64,256}$/;
 const APNS_ENDPOINT_RE = /^apns:\/\/(production|sandbox)\/([a-f0-9]{64,256})$/;
-const EXPIRED_REASONS = new Set(['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic']);
+const EXPIRED_REASONS: readonly string[] = [
+  'BadDeviceToken',
+  'Unregistered',
+  'DeviceTokenNotForTopic',
+];
 const APNS_TIMEOUT_MS = 10_000;
 
 export function formatApnsEndpoint(
@@ -209,7 +213,7 @@ export async function sendApnsNotification(opts: {
     });
     if (res.status >= 200 && res.status < 300) return 'accepted';
     const reason = parseApnsErrorReason(res.body);
-    if (res.status === 410 || (reason !== null && EXPIRED_REASONS.has(reason))) {
+    if (res.status === 410 || (reason !== null && EXPIRED_REASONS.includes(reason))) {
       return 'expired';
     }
     return 'failed';

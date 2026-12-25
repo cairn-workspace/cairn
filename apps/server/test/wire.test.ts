@@ -15,6 +15,8 @@ import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-too
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
+  'POST /api/teams/{id}/push/apns/devices',
+  'DELETE /api/teams/{id}/push/apns/devices',
   'GET /api/instance',
   'GET /api/teams/{id}/voice/status',
   'POST /api/teams/{id}/voice/speak',
