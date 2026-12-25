@@ -130,3 +130,117 @@ test('readCompactionSummary extracts tasks from toolcall arguments, MCP array re
   );
   expect(res.summary?.tasks).toHaveLength(4);
 });
+
+test('readCompactionSummary deterministic fallback retains hard constraints from turns 5+ and latest turns (#7023)', async () => {
+  H.s.db
+    .insert(chiefMessage)
+    .values([
+      {
+        id: 'cr-u1',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'Prepare the billing proxy cutover for this week.',
+        createdAt: BASE + 100,
+      },
+      {
+        id: 'cr-a1',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: 'Reviewing current staging listener and traffic split.',
+        createdAt: BASE + 110,
+      },
+      {
+        id: 'cr-u2',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'General status check: metrics dashboard looks calm.',
+        createdAt: BASE + 120,
+      },
+      {
+        id: 'cr-u3',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'Also confirm QA signed off on the copy tweaks.',
+        createdAt: BASE + 130,
+      },
+      {
+        id: 'cr-u4',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'Check team availability for the afternoon standup.',
+        createdAt: BASE + 140,
+      },
+      {
+        id: 'cr-u5',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'Hard rule: NEVER run migration before Sunday 03:00 UTC.',
+        createdAt: BASE + 150,
+      },
+      {
+        id: 'cr-u6',
+        threadId: H.threadId,
+        role: 'user',
+        content:
+          'Health check port must stay on 9443; rollback command is helm rollback billing-proxy 18.',
+        createdAt: BASE + 160,
+      },
+      {
+        id: 'cr-u7',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'On-call approval owner is Priya; config path apps/server/src/index.ts.',
+        createdAt: BASE + 170,
+      },
+      {
+        id: 'cr-a2',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: '严禁直接推送 main，截止时间 2026-12-10，观察端口 :9091。',
+        createdAt: BASE + 180,
+      },
+      {
+        id: 'cr-u8',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'Final wrap-up note: draft the release checklist and ping me when ready.',
+        createdAt: BASE + 190,
+      },
+      {
+        id: 'marker-constraints',
+        threadId: H.threadId,
+        role: 'system',
+        content: JSON.stringify({
+          kind: COMPACTION_ROW_KIND,
+          firstKept: '90',
+          entries: 10,
+          boundaryAt: null,
+        }),
+        createdAt: BASE + 200,
+      },
+    ])
+    .run();
+
+  const res = await readCompactionSummary(
+    { db: H.s.db },
+    { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
+    'marker-constraints',
+  );
+
+  expect(res.empty).toBe(false);
+  expect(res.summary?.source).toBe('deterministic');
+  const joinedNarrative = (res.summary?.narrative ?? []).map((item) => item.text).join('\n');
+  const joinedDecisions = (res.summary?.decisions ?? []).join('\n');
+  const joined = `${joinedNarrative}\n${joinedDecisions}`;
+
+  expect(joinedNarrative).toContain('Prepare the billing proxy cutover');
+  expect(joined).toContain('NEVER run migration before Sunday 03:00 UTC');
+  expect(joined).toContain('9443');
+  expect(joined).toContain('helm rollback billing-proxy 18');
+  expect(joined).toContain('Priya');
+  expect(joined).toContain('apps/server/src/index.ts');
+  expect(joined).toContain('严禁直接推送 main');
+  expect(joined).toContain('2026-12-10');
+  expect(joined).toContain(':9091');
+  expect(joinedNarrative).toContain('draft the release checklist');
+});

@@ -9,10 +9,9 @@ import {
 import type { AutoDreamAsyncResult, AutoDreamSkippedReason } from './memory-autodream-state.js';
 import {
   BULLET_PREFIX_RE,
+  isStaleMemoryLine,
   type MemoryDiskFile,
   type MemoryScope,
-  STALE_MEMORY_MARKER_RE,
-  STRIKETHROUGH_BULLET_RE,
   splitMemoryLines,
   TRAILING_PUNCT_RE,
 } from './memory-file-layout.js';
@@ -44,7 +43,7 @@ function extractSubjectKey(line: string): string | null {
 }
 
 function isStaleLine(line: string, now: number): boolean {
-  if (STALE_MEMORY_MARKER_RE.test(line) || STRIKETHROUGH_BULLET_RE.test(line)) return true;
+  if (isStaleMemoryLine(line)) return true;
   const expiry = EXPIRES_DATE_RE.exec(line);
   if (expiry !== null) {
     const year = Number(expiry[1]);

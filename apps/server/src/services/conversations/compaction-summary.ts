@@ -28,6 +28,7 @@ import {
 import { coordinatorProviders } from '../coordinator/credentials.js';
 import { providerBinding } from '../coordinator/provider-binding.js';
 import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
+import { clipSummaryText, selectDeterministicSummaryLines } from './compaction-constraints.js';
 import { cardAskOf, compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
 
 export type CompactionSummarize = (prompt: string) => Promise<string | null>;
@@ -122,10 +123,7 @@ function sanitizeReadableLine(text: string): string {
     .trim();
 }
 
-function clipText(text: string, max: number): string {
-  const compact = text.replace(/\s+/g, ' ').trim();
-  return compact.length <= max ? compact : `${compact.slice(0, max - 1)}…`;
-}
+const clipText = clipSummaryText;
 
 function recordTaskCandidate(map: Map<string, string>, todoId: unknown, title: unknown): void {
   if (typeof todoId !== 'string' || todoId.trim() === '') return;
@@ -260,9 +258,9 @@ function collectSegmentFacts(
     if (endAt === null || row.createdAt > endAt) endAt = row.createdAt;
 
     if (row.role === 'user') {
-      userLines.push(clipText(plainText, 240));
+      userLines.push(clipText(plainText, 400));
     } else if (row.role === 'assistant') {
-      assistantLines.push(clipText(plainText, 240));
+      assistantLines.push(clipText(plainText, 400));
     }
 
     const line = `${row.role === 'user' ? '用户' : 'Coordinator'}：${clipText(plainText, 1200)}`;
@@ -431,22 +429,15 @@ export function buildDeterministicCompactionSummary(facts: SegmentFacts): Compac
       ? `本段围绕「${clipText(facts.userLines[0] ?? '', 64)}」${facts.userLines.length > 1 ? `等 ${facts.userLines.length} 个问题` : ''}展开沟通${facts.tasks.length > 0 ? `，并同步推进了 ${facts.tasks.length} 项任务` : ''}。`
       : `本段共整理 ${facts.messageCount} 条压缩对话记录${facts.tasks.length > 0 ? `与 ${facts.tasks.length} 项关联任务` : ''}。`;
 
-  const decisions = facts.assistantLines
-    .slice(-4)
-    .map((line) => clipText(line, 120))
-    .filter((line) => line !== '');
+  const { decisions, narrative } = selectDeterministicSummaryLines({
+    userLines: facts.userLines,
+    assistantLines: facts.assistantLines,
+  });
 
   const tasks: CompactionSummaryTaskRef[] = facts.tasks.map((task) => ({
     todoId: task.todoId,
     title: task.title,
   }));
-
-  const narrative: CompactionSummaryNarrativeItem[] = facts.userLines
-    .slice(0, 4)
-    .map((line, index) => ({
-      label: `要点 ${index + 1}`,
-      text: clipText(line, 160),
-    }));
 
   return compactionSummarySchema.parse({
     lead,

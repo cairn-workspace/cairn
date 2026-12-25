@@ -4,13 +4,12 @@ import { resolve } from 'node:path';
 import { ISSUE_FENCE_OPEN, MAIL_FENCE_OPEN, type WorkerStaleMemoryHint } from '@cairn/shared';
 import {
   BULLET_PREFIX_RE,
+  isStaleMemoryLine,
   listMemoryScope,
   type MemoryScope,
   memoryLineHash,
   memoryScopeRoot,
   protectedMemoryLineHashes,
-  STALE_MEMORY_MARKER_RE,
-  STRIKETHROUGH_BULLET_RE,
   splitMemoryLines,
   TRAILING_PUNCT_RE,
 } from './memory-file-layout.js';
@@ -85,7 +84,7 @@ function normalizeText(value: string): string {
 function isStructuralOrSuperseded(line: string): boolean {
   const trimmed = line.trim();
   if (trimmed === '' || trimmed.startsWith('#') || trimmed.startsWith('<!--')) return true;
-  return STALE_MEMORY_MARKER_RE.test(line) || STRIKETHROUGH_BULLET_RE.test(line);
+  return isStaleMemoryLine(line);
 }
 
 export function extractMemorySubjectKey(line: string): string | null {
