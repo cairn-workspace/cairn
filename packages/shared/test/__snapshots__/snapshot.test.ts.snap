@@ -11753,19 +11753,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 },
               ],
             },
-            "blockedBy": {
-              "anyOf": [
-                {
-                  "items": {
-                    "type": "string",
-                  },
-                  "type": "array",
-                },
-                {
-                  "type": "null",
-                },
-              ],
-            },
             "buildHistory": {
               "items": {
                 "additionalProperties": false,
@@ -25599,19 +25586,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
           "maximum": 9007199254740991,
           "minimum": -9007199254740991,
           "type": "integer",
-        },
-        {
-          "type": "null",
-        },
-      ],
-    },
-    "blockedBy": {
-      "anyOf": [
-        {
-          "items": {
-            "type": "string",
-          },
-          "type": "array",
         },
         {
           "type": "null",

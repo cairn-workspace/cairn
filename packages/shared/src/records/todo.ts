@@ -131,7 +131,6 @@ export const todoRecordSchema = z.object({
   hasPlan: z.boolean(),
   buildHistory: z.array(buildHistoryEntrySchema),
   sourceTodo: recordId.nullable(),
-  blockedBy: z.array(recordId).nullish(),
   v: z.number().int(),
   createdBy: recordId.nullable(),
   ownerId: recordId.nullable(),

@@ -61,7 +61,6 @@ export const patchTodoBodySchema = z.object({
   phase: phaseSchema.optional(),
   orderIndex: z.number().optional(),
   projectId: nonBlankText.optional(),
-  blockedBy: z.array(nonBlankText).optional(),
   assignment: z.unknown().optional(),
   routeOverride: routeOverrideInputSchema.nullable().optional(),
 });
