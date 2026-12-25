@@ -178,7 +178,9 @@ export async function probeVendorHostLogin(
     typeof authStatusFn === 'function' || vendor === 'devin' || vendor === 'opencode';
 
   const authBudgetMs =
-    typeof runtime.accountUsage === 'function' ? ctx.usageProbeTimeoutMs : ctx.probeTimeoutMs;
+    account !== undefined && typeof runtime.accountUsage === 'function'
+      ? ctx.usageProbeTimeoutMs
+      : ctx.probeTimeoutMs;
   const authRaw: unknown =
     availableInst !== null && typeof authStatusFn === 'function'
       ? await withTimeout(
