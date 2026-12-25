@@ -1,7 +1,9 @@
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { todo } from '../src/db/schema.js';
+import { build, session, todo } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   linkedTaskRefForSession,
+  listCoordinatorTasks,
   taskMatchesQuery,
 } from '../src/services/coordinator/coordinator-task-list.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
@@ -88,5 +90,123 @@ describe('linkedTaskRefForSession', () => {
       title: '修复列表分页',
       link: '[修复列表分页](todo:todo-by-session)',
     });
+  });
+});
+
+describe('listCoordinatorTasks attention ordering and error fallback', () => {
+  test('surfaces older failed and needs_input tasks ahead of 12 newer healthy tasks with error fallback', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const proj = ensureResearchProject(s.db, s.team.id);
+    const store = oarStreamStoreOf(s.ctx);
+    const now = Date.now();
+
+    s.db
+      .insert(session)
+      .values([
+        {
+          id: 'sess-failed-db',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          status: 'failed',
+          runEpoch: 1,
+          epochCursors: {},
+          createdAt: now - 60_000,
+          updatedAt: now - 60_000,
+        },
+        {
+          id: 'sess-needs-input',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          status: 'waiting_question',
+          runEpoch: 1,
+          epochCursors: {},
+          createdAt: now - 55_000,
+          updatedAt: now - 55_000,
+        },
+      ])
+      .run();
+
+    s.db
+      .insert(todo)
+      .values([
+        {
+          id: 'todo-failed-old',
+          teamId: s.team.id,
+          projectId: proj.id,
+          seqNum: 100,
+          title: '生产迁移失败任务',
+          spec: 'migrate db',
+          phase: 'failed',
+          phaseAt: now - 60_000,
+          latestBuildId: 'sess-failed-db',
+          v: 1,
+        },
+        {
+          id: 'todo-needs-input-old',
+          teamId: s.team.id,
+          projectId: proj.id,
+          seqNum: 101,
+          title: '等待用户确认配色任务',
+          spec: 'theme palette',
+          phase: 'needs_input',
+          phaseAt: now - 55_000,
+          latestBuildId: 'sess-needs-input',
+          v: 1,
+        },
+        ...Array.from({ length: 12 }, (_, idx) => ({
+          id: `todo-healthy-${idx}`,
+          teamId: s.team.id,
+          projectId: proj.id,
+          seqNum: 200 + idx,
+          title: `正常任务 ${idx}`,
+          spec: 'routine work',
+          phase: 'building' as const,
+          phaseAt: now - idx * 100,
+          latestBuildId: null,
+          v: 1,
+        })),
+      ])
+      .run();
+
+    s.db
+      .insert(build)
+      .values({
+        id: 'sess-failed-db',
+        todoId: 'todo-failed-old',
+        withPlan: false,
+        triggerSource: 'user',
+        errorMessage: 'DATABASE_URL missing in production env',
+        createdAt: now - 60_000,
+      })
+      .run();
+
+    await store.append({
+      sessionId: 'sess-needs-input',
+      runEpoch: 1,
+      records: [
+        {
+          oarSeq: 0,
+          at: now - 54_000,
+          kind: 'assistant',
+          payload: { text: '需要确认暗色配色还是亮色配色，以及队列并发上限？' },
+        },
+      ],
+    });
+
+    const result = await listCoordinatorTasks(
+      { db: s.db, store },
+      { teamId: s.team.id, limit: 10, now },
+    );
+    const ids = result.tasks.map((task) => task.todoId);
+    expect(ids.slice(0, 2)).toEqual(['todo-needs-input-old', 'todo-failed-old']);
+    const failedItem = result.tasks.find((task) => task.todoId === 'todo-failed-old');
+    expect(failedItem?.error).toContain('DATABASE_URL missing');
+    const needsInputItem = result.tasks.find((task) => task.todoId === 'todo-needs-input-old');
+    expect(needsInputItem?.note).toContain('配色');
+    expect(result.summary).toContain('DATABASE_URL missing');
+    expect(result.summary).toContain('inspect_task');
   });
 });

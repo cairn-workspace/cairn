@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { todo } from '../src/db/schema.js';
+import { session, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   createCoordinatorDispatchRuntime,
@@ -98,6 +98,45 @@ describe('oar-coordinator-mcp-task-control', () => {
       await expect(
         handleStopTask(deps, runtime, { sessionId: 'missing-session-id' }),
       ).rejects.toThrow('OAR session missing-session-id');
+
+      const now = Date.now();
+      srv.db
+        .insert(session)
+        .values({
+          id: 'worker-sess-done-1',
+          teamId: srv.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          status: 'disposed',
+          runEpoch: 1,
+          epochCursors: {},
+          createdAt: now - 5_000,
+          updatedAt: now - 1_000,
+        })
+        .run();
+      const finishedTodo = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Finished todo',
+        spec: 'done work',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db
+        .update(todo)
+        .set({ phase: 'done', latestBuildId: 'worker-sess-done-1' })
+        .where(eq(todo.id, finishedTodo.id))
+        .run();
+
+      const stoppedFinished = await handleStopTask(deps, runtime, {
+        sessionId: 'worker-sess-done-1',
+      });
+      expect(stoppedFinished).toMatchObject({
+        ok: true,
+        alreadyFinished: true,
+        status: 'disposed',
+      });
+      expect(stoppedFinished.summary).toContain('already completed/finished');
     } finally {
       srv.dispose();
     }

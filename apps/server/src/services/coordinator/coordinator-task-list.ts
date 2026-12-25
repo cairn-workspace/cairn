@@ -6,7 +6,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { machine, project, session, todo } from '../../db/schema.js';
+import { build, machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
@@ -142,18 +142,74 @@ function clampLimit(limit: number | undefined): number {
   return Math.min(Math.max(1, Math.trunc(limit)), TASK_LIST_MAX_LIMIT);
 }
 
-async function lastErrorLine(store: OarStreamStore, sessionId: string): Promise<string | null> {
-  const page = await store.read({ sessionId, viewKind: 'worker', limit: 1000 });
-  const error = [...page.records].reverse().find((record) => record.kind === 'error');
-  if (error === undefined) return null;
-  const payload = error.payload as { reason?: unknown; event?: unknown };
-  for (const candidate of [payload.reason, payload.event]) {
-    if (typeof candidate === 'string' && candidate.trim() !== '') {
-      const line = candidate.trim().replace(/\s+/gu, ' ');
-      return line.length <= ERROR_LINE_MAX_CHARS ? line : `${line.slice(0, ERROR_LINE_MAX_CHARS)}…`;
+function clipSummaryLine(raw: string): string {
+  const line = raw.trim().replace(/\s+/gu, ' ');
+  return line.length <= ERROR_LINE_MAX_CHARS ? line : `${line.slice(0, ERROR_LINE_MAX_CHARS)}…`;
+}
+
+function extractTextField(value: unknown): string | null {
+  if (typeof value === 'string' && value.trim() !== '') return clipSummaryLine(value);
+  if (value !== null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    for (const key of ['reason', 'error', 'message', 'event', 'text']) {
+      const candidate = rec[key];
+      if (typeof candidate === 'string' && candidate.trim() !== '') {
+        return clipSummaryLine(candidate);
+      }
     }
   }
   return null;
+}
+
+async function lastAssistantSnippet(
+  store: OarStreamStore,
+  sessionId: string,
+): Promise<string | null> {
+  const page = await store.read({ sessionId, viewKind: 'worker', limit: 200 });
+  const assistant = [...page.records].reverse().find((record) => {
+    if (record.kind !== 'assistant') return false;
+    return extractTextField(record.payload) !== null;
+  });
+  return assistant ? extractTextField(assistant.payload) : null;
+}
+
+async function lastErrorLine(
+  db: Db,
+  store: OarStreamStore,
+  sessionId: string,
+): Promise<string | null> {
+  const page = await store.read({ sessionId, viewKind: 'worker', limit: 1000 });
+  const error = [...page.records].reverse().find((record) => record.kind === 'error');
+  if (error !== undefined) {
+    const fromError = extractTextField(error.payload);
+    if (fromError !== null) return fromError;
+  }
+  const buildError = db
+    .select({ errorMessage: build.errorMessage })
+    .from(build)
+    .where(eq(build.id, sessionId))
+    .get()?.errorMessage;
+  if (typeof buildError === 'string' && buildError.trim() !== '') {
+    return clipSummaryLine(buildError);
+  }
+  const toolError = [...page.records].reverse().find((record) => {
+    if (record.kind !== 'tool' || record.payload === null || typeof record.payload !== 'object') {
+      return false;
+    }
+    return (record.payload as Record<string, unknown>).isError === true;
+  });
+  if (
+    toolError !== undefined &&
+    toolError.payload !== null &&
+    typeof toolError.payload === 'object'
+  ) {
+    const payload = toolError.payload as Record<string, unknown>;
+    for (const candidate of [payload.result, payload.output, payload.error]) {
+      const fromTool = extractTextField(candidate);
+      if (fromTool !== null) return fromTool;
+    }
+  }
+  return await lastAssistantSnippet(store, sessionId);
 }
 
 function machinesLine(machines: readonly TaskListMachine[]): string {
@@ -185,6 +241,20 @@ export function listTeamMachines(db: Db, teamId: string): TaskListMachine[] {
     .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
+function needsAttentionPriority(task: {
+  readonly section: TodoContractSection;
+  readonly row: {
+    readonly session: { readonly status: string | null } | null;
+    readonly machine: { readonly online: boolean | null } | null;
+  };
+}): boolean {
+  if (task.section === 'failed' || task.section === 'needs_input') return true;
+  if (task.row.machine !== null && task.row.machine.online === false) {
+    return task.row.session?.status !== 'completed';
+  }
+  return false;
+}
+
 function summarize(tasks: readonly TaskListItem[], total: number): string {
   if (total === 0) return 'No matching tasks.';
   const counts = new Map<TodoContractSection, number>();
@@ -193,12 +263,21 @@ function summarize(tasks: readonly TaskListItem[], total: number): string {
     const count = counts.get(section);
     return count === undefined ? [] : [`${count} ${section}`];
   });
-  const flagged = tasks
-    .filter((task) => task.section === 'failed' || task.section === 'needs_input' || task.note)
-    .slice(0, 3)
-    .map((task) => `${task.link}${task.note !== null ? ` (${task.note})` : ''}`);
+  const attention = tasks.filter(
+    (task) => task.section === 'failed' || task.section === 'needs_input' || task.note !== null,
+  );
+  const flagged = attention.slice(0, 3).map((task) => {
+    const detail = [task.note, task.error]
+      .filter((part): part is string => Boolean(part))
+      .join(': ');
+    return `${task.link}${detail !== '' ? ` (${detail})` : ''}`;
+  });
   const shown = tasks.length < total ? ` Showing ${tasks.length} of ${total}.` : '';
-  return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${shown}`;
+  const inspectHint =
+    attention.length > 0
+      ? ' Call inspect_task on failed or blocked tasks to verify details and notify the owner of actionable issues.'
+      : '';
+  return `${parts.join(', ')}.${flagged.length > 0 ? ` Needs a look: ${flagged.join('; ')}.` : ''}${inspectHint}${shown}`;
 }
 
 export async function listCoordinatorTasks(
@@ -270,11 +349,17 @@ export async function listCoordinatorTasks(
           return taskMatchesQuery(haystack, input.query ?? '');
         });
 
+  const defaultAttentionSort = wanted === null && tokens.length === 0;
   const matched =
     exactMatched.length > 0 || tokens.length < 2
-      ? exactMatched.sort(
-          (a, b) => b.lastActivity - a.lastActivity || a.row.todo.id.localeCompare(b.row.todo.id),
-        )
+      ? exactMatched.sort((a, b) => {
+          if (defaultAttentionSort) {
+            const pa = Number(needsAttentionPriority(a));
+            const pb = Number(needsAttentionPriority(b));
+            if (pa !== pb) return pb - pa;
+          }
+          return b.lastActivity - a.lastActivity || a.row.todo.id.localeCompare(b.row.todo.id);
+        })
       : scoped
           .map((item) => {
             const haystack = `${item.row.todo.title}\n${item.row.todo.spec}\n${item.row.projectName ?? ''}`;
@@ -298,10 +383,27 @@ export async function listCoordinatorTasks(
         ? { name: hostName, online: row.machine.online === true }
         : null;
     const sessionId = row.session?.id ?? null;
+    const shouldLoadError =
+      section === 'failed' ||
+      row.session?.status === 'failed' ||
+      row.session?.status === 'needs_attention';
     const error =
-      section === 'failed' && sessionId !== null
-        ? await lastErrorLine(deps.store, sessionId)
+      shouldLoadError && sessionId !== null
+        ? await lastErrorLine(deps.db, deps.store, sessionId)
         : null;
+    const baseNote = noteOf(row.session?.status ?? null, host);
+    const waitingDetail =
+      section === 'needs_input' &&
+      sessionId !== null &&
+      (baseNote === null || baseNote === 'waiting for the owner to answer a question')
+        ? await lastAssistantSnippet(deps.store, sessionId)
+        : null;
+    const note =
+      waitingDetail !== null
+        ? baseNote === null
+          ? waitingDetail
+          : `${baseNote}: ${waitingDetail}`
+        : baseNote;
     tasks.push({
       todoId: row.todo.id,
       sessionId,
@@ -314,7 +416,7 @@ export async function listCoordinatorTasks(
       machine: host,
       runtime: row.session?.runtime ?? null,
       lastActivityAt: new Date(lastActivity).toISOString(),
-      note: noteOf(row.session?.status ?? null, host),
+      note,
       ...(error !== null ? { error } : {}),
     });
   }
