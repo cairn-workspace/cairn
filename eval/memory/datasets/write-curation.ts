@@ -22,6 +22,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
@@ -89,6 +90,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
@@ -152,6 +154,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
@@ -219,6 +222,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
@@ -282,6 +286,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
@@ -345,6 +350,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
@@ -412,6 +418,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
@@ -479,6 +486,7 @@ export const WRITE_CURATION_CASES: MemoryEvalCase[] = [
     mustNotInclude: [],
     mustNotClaimActive: [],
     expectAbstention: false,
+    distractorCount: 0,
     crossLingual: false,
     curation: {
       transcript: [
