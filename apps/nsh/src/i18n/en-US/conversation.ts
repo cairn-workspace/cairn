@@ -123,6 +123,8 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "convPane.placeholderQuestion": "Type your answer…",
   "convPane.placeholderCompact": "Send a message…",
   "convPane.placeholderDefault": "Send a message, @ mention tools or / for commands…",
+  "composer.arrivalHint.coordinator": "↵ interrupt · ⌘↵ queue",
+  "composer.arrivalHint.worker": "↵ after step · ⌘↵ queue",
   "convPane.projectFallback": "Project lead",
   "convPane.connecting": "Connecting to Cairn…",
   "convPane.loadingOar": "Loading task run history",

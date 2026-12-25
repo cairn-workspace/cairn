@@ -209,7 +209,7 @@ export function TaskThreadTab(props: { todoId: string }) {
       }
       return;
     }
-    const arrival: MessageArrival | undefined = running() ? (mode ?? "interrupt") : undefined;
+    const arrival: MessageArrival | undefined = running() ? (mode ?? "steer") : undefined;
     pinned = true;
     held = false;
     sendingWords = words;
@@ -528,6 +528,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   canSend={canSend()}
                   busy={thread().sending}
                   running={running()}
+                  arrivalHint={!taskQuestion() && running() ? tr("composer.arrivalHint.worker") : undefined}
                   hideSend={taskQuestion() !== null}
                   stopLabel={tr("taskThread.stopLabel")}
                   onSend={() => void sendDraft()}
