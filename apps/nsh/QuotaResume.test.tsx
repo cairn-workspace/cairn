@@ -123,8 +123,12 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
 
   await app.waitFor("Implement quota resume");
   await app.press("Implement quota resume");
-  await app.waitFor("task-quota-resume-notice");
+  await app.waitFor("task-account-limit-notice");
   await app.waitFor("task-quota-resume-cancel");
+  expect(app.count("task-account-limit-notice")).toBe(1);
+  expect(app.texts().filter((text) => text.includes("额度")).length).toBe(1);
+  expect(app.texts().find((text) => text.includes("额度"))).toContain("自动继续");
+  expect(app.texts().some((text) => text.includes("claude-sonnet-4-6"))).toBe(false);
   await maybeShoot(app, "quota-resume-armed");
 
   await app.press("task-quota-resume-cancel");

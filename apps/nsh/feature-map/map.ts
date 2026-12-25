@@ -171,7 +171,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-account-limit-notice",
-    use: "One button per account that still has room; pressing one moves the task there.", code: ["src/components/TaskAccountControls.tsx"],
+    use: "One card says which account ran out and when the task continues. One button per account that still has room; pressing one moves the task there. `task-quota-resume-cancel` and `task-quota-resume-enable` switch the automatic continue.", code: ["src/components/TaskLimitNotice.tsx", "src/components/TaskAccountControls.tsx"],
   },
   {
     id: "task-waiting", title: "还没开工的任务", after: "panel-tasks", enter: [{ press: "task-row-t-queue" }], shows: "task-before-log",
