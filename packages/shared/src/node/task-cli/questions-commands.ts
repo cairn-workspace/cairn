@@ -42,7 +42,7 @@ interface QuestionCardContent {
   };
 }
 
-interface PendingCardEntry {
+export interface PendingCardEntry {
   readonly requestId: string;
   readonly threadId: string;
   readonly kind: 'approval' | 'question';
@@ -55,7 +55,7 @@ interface PendingCardEntry {
   readonly createdAt: number | null;
 }
 
-function parseCardContent(raw: unknown): QuestionCardContent | null {
+export function parseCardContent(raw: unknown): QuestionCardContent | null {
   let obj: unknown = raw;
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
@@ -103,6 +103,31 @@ function extractCardMetadata(card: QuestionCardContent): {
   return { kind: isApproval ? 'approval' : 'question', sessionId, proposalId };
 }
 
+export function extractPendingCardsFromMessages(
+  threadId: string,
+  messages: readonly { content?: unknown; createdAt?: number }[],
+): PendingCardEntry[] {
+  const entries: PendingCardEntry[] = [];
+  for (const msg of messages) {
+    const card = parseCardContent(msg.content);
+    if (card === null) continue;
+    const meta = extractCardMetadata(card);
+    entries.push({
+      requestId: card.requestId,
+      threadId,
+      kind: meta.kind,
+      status: 'pending',
+      questions: card.questions,
+      askedFor: card.askedFor ?? [],
+      taskId: card.forwardedFrom?.todoId ?? null,
+      sessionId: meta.sessionId,
+      proposalId: meta.proposalId,
+      createdAt: typeof msg.createdAt === 'number' ? msg.createdAt : null,
+    });
+  }
+  return entries;
+}
+
 async function listPendingCards(
   client: TaskCliClientOptions,
   teamId: string,
@@ -129,28 +154,14 @@ async function listPendingCards(
       'GET',
       `/api/conversations/${encodeURIComponent(thread.id)}/messages?limit=200`,
     );
-    for (const msg of page.messages) {
-      const card = parseCardContent(msg.content);
-      if (card === null) continue;
-      const meta = extractCardMetadata(card);
-      const taskId = card.forwardedFrom?.todoId ?? null;
+    for (const entry of extractPendingCardsFromMessages(thread.id, page.messages)) {
       if (taskFilter !== undefined) {
         const matchesTask =
-          taskId === taskFilter || (targetSessionId !== null && meta.sessionId === targetSessionId);
+          entry.taskId === taskFilter ||
+          (targetSessionId !== null && entry.sessionId === targetSessionId);
         if (!matchesTask) continue;
       }
-      entries.push({
-        requestId: card.requestId,
-        threadId: thread.id,
-        kind: meta.kind,
-        status: 'pending',
-        questions: card.questions,
-        askedFor: card.askedFor ?? [],
-        taskId,
-        sessionId: meta.sessionId,
-        proposalId: meta.proposalId,
-        createdAt: typeof msg.createdAt === 'number' ? msg.createdAt : null,
-      });
+      entries.push(entry);
     }
   }
   return entries;

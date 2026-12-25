@@ -9,6 +9,7 @@ import {
   type TaskCliSubcommand,
   taskCliUsage,
 } from './args.js';
+import { executeChiefSubcommand } from './chief-commands.js';
 import { requestTaskApi, streamTaskSse, type TaskCliClientOptions } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { executeInspectSubcommand } from './inspect-commands.js';
@@ -274,6 +275,10 @@ export async function executeTaskSubcommand(
 
   switch (subcommand) {
     case 'stop':
+      if (flagBool(flags, '--chat')) {
+        return executeChiefSubcommand('stop-chat', positional, flags, json, client, io);
+      }
+      return executeLifecycleSubcommand(subcommand, positional, json, client, io);
     case 'cancel':
     case 'retry':
     case 'archive':
@@ -286,9 +291,12 @@ export async function executeTaskSubcommand(
     case 'artifacts':
     case 'helpers':
     case 'pr':
+      return executeInspectSubcommand(subcommand, positional, json, client, io);
     case 'chat':
     case 'history':
-      return executeInspectSubcommand(subcommand, positional, flags, json, client, io);
+    case 'steer':
+    case 'memory':
+      return executeChiefSubcommand(subcommand, positional, flags, json, client, io);
     case 'api':
       return executeApiSubcommand(positional, flags, client, io);
     case 'run': {

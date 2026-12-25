@@ -22,6 +22,8 @@ export const TASK_CLI_COMMANDS = new Set([
   'pr',
   'chat',
   'history',
+  'steer',
+  'memory',
   'api',
 ] as const);
 
@@ -47,6 +49,8 @@ export type TaskCliSubcommand =
   | 'pr'
   | 'chat'
   | 'history'
+  | 'steer'
+  | 'memory'
   | 'api';
 
 const VALUED_FLAGS = new Set([
@@ -70,11 +74,15 @@ const VALUED_FLAGS = new Set([
   '--name',
   '--task',
   '--limit',
+  '--project',
+  '--thread',
   '--data',
 ]);
 
 const BOOLEAN_FLAGS = new Set([
+  '--wait',
   '--no-wait',
+  '--chat',
   '-q',
   '--quiet',
   '--json',
@@ -197,7 +205,7 @@ export function taskCliUsage(command: string): string {
     `  ${prefix} logs <taskId> [--tail N] [-f] [--json]`,
     `  ${prefix} attach <taskId> [--json]`,
     `  ${prefix} send <taskId> "<follow-up>" [--json]`,
-    `  ${prefix} stop <taskId> [--json]`,
+    `  ${prefix} stop <taskId> | --chat [--thread <id> | --project <id>] [--json]`,
     `  ${prefix} cancel <taskId> [--json]`,
     `  ${prefix} retry <taskId> [--json]`,
     `  ${prefix} archive <taskId> [--json]`,
@@ -208,8 +216,11 @@ export function taskCliUsage(command: string): string {
     `  ${prefix} artifacts <taskId> [--json]`,
     `  ${prefix} helpers <taskId> [--json]`,
     `  ${prefix} pr <taskId> [--json]`,
-    `  ${prefix} chat "<message>" | - [--json]`,
-    `  ${prefix} history [--limit N] [--json]`,
+    `  ${prefix} chat "<message>" | - [--wait|--no-wait] [--timeout <ms>] [--poll-ms <ms>] [--project <id>] [--thread <id>] [--json]`,
+    `  ${prefix} history [--thread <id> | --project <id>] [--limit N] [--json]`,
+    `  ${prefix} steer <messageId> [--thread <id> | --project <id>] [--json]`,
+    `  ${prefix} memory ls [--project <id>] [--json]`,
+    `  ${prefix} memory compaction <compactionId> [--thread <id> | --project <id>] [--json]`,
     `  ${prefix} api <METHOD> <PATH> [--data <json|@file|->] [--json]`,
     `  ${prefix} status [--json]`,
     `  ${prefix} open <dir> [--name <name>] [--json]`,
