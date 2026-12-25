@@ -18,6 +18,7 @@ import type {
   TodoSourceKind,
   TurnOrigin,
 } from '@cairn/shared';
+import type { AgentToolGroupId } from '@cairn/shared/client-api';
 import { sql } from 'drizzle-orm';
 import {
   check,
@@ -52,6 +53,7 @@ export const team = sqliteTable('team', {
   accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
   automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
   desiredHarnessVersions: json<DesiredHarnessVersions | null>('desiredHarnessVersions'),
+  agentToolGroups: json<Partial<Record<AgentToolGroupId, boolean>> | null>('agentToolGroups'),
   gitBranchPrefix: text('gitBranchPrefix').notNull().default('cairn'),
   gitAutoFixNewPrs: bool('gitAutoFixNewPrs').notNull().default(true),
   gitAutoArchiveMerged: bool('gitAutoArchiveMerged').notNull().default(false),

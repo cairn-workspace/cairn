@@ -17,6 +17,10 @@ import {
   executeConnectorToolCall,
 } from '../integrations/connector-broker.js';
 import { connectorSlugs } from '../integrations/mcp-servers.js';
+import {
+  buildAgentSettingsControlPlaneTools,
+  FORBIDDEN_COORDINATOR_TOOL_NAMES,
+} from './agent-settings-control-plane.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list.js';
 import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
@@ -581,8 +585,10 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     cairnDocsSearchTool(),
     findThreadTool(deps),
     readThreadTool(deps),
+    ...buildAgentSettingsControlPlaneTools(deps),
     ...connectorTools,
   ]
+    .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
     .map((tool) =>
       tool.name === 'dispatch_task'
         ? {

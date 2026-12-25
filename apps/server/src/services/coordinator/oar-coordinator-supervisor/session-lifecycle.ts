@@ -17,6 +17,7 @@ import { CAIRN_TURN_LOCK_ENV, turnLockFilePath } from '../../oar/oar-pi-turn-loc
 import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worker-dispatch.js';
 import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
+import { readAgentToolGroups } from '../agent-settings-control-plane.js';
 import { activateCoordinatorAccount, selectCoordinatorAccount } from '../coordinator-account.js';
 import { ensureCoordinatorWorkspace } from '../coordinator-workspace.js';
 import {
@@ -204,6 +205,7 @@ export function sessionFingerprints(
       .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
       .sort()
       .join(','),
+    JSON.stringify(readAgentToolGroups(state.deps.db, teamId)),
   ].join('##');
   return { credentialFingerprint, toolsFingerprint };
 }

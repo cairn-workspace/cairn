@@ -1,4 +1,10 @@
-import { appendQuery, type CairnApiOpDef, defaultClientMessageId, enc } from './types.js';
+import {
+  appendQuery,
+  type CairnApiOpDef,
+  defaultClientMessageId,
+  enc,
+  TEAM_ID_PARAM,
+} from './types.js';
 
 export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
   {
@@ -8,15 +14,9 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/btw',
     summary: 'Ask a non-mutating side question (/btw) on a coordinator thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
-      teamId: {
-        in: 'path',
-        type: 'string',
-        required: true,
-        cliFlag: 'team',
-        autoTeamId: true,
-        description: 'Team ID (defaults to instance team)',
-      },
+      teamId: TEAM_ID_PARAM,
       threadId: {
         in: 'path',
         type: 'string',
@@ -50,6 +50,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/todos/:id/btw',
     summary: 'Ask a non-mutating side question (/btw) on a task.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       todoId: {
         in: 'path',
@@ -83,6 +84,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/oar/sessions/:id/btw',
     summary: 'Ask a non-mutating side question (/btw) on an OAR session.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       sessionId: {
         in: 'path',
@@ -116,6 +118,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/todos/:id/recap',
     summary: 'Fetch the concise status recap for a task thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       todoId: {
         in: 'path',
@@ -134,6 +137,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/todos',
     summary: 'List tasks (todos).',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       archived: {
         in: 'query',
@@ -160,6 +164,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/todos/:id',
     summary: 'Fetch a single task (todo) by ID.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       todoId: {
         in: 'path',
@@ -178,6 +183,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/projects/:id/todos',
     summary: 'Create a new task inside a project.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       projectId: {
         in: 'path',
@@ -206,6 +212,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/todos/:id/messages',
     summary: 'Send a follow-up message to a task thread.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       todoId: {
         in: 'path',
@@ -238,6 +245,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'PATCH',
     routeTemplate: '/api/todos/:id',
     summary: 'Update fields on a task (todo).',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       todoId: {
         in: 'path',
@@ -260,6 +268,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/todos/:id/archive',
     summary: 'Archive a task (todo).',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       todoId: {
         in: 'path',
@@ -279,6 +288,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/todos/:id/unarchive',
     summary: 'Unarchive a task (todo).',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       todoId: {
         in: 'path',
@@ -298,6 +308,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/todos/:id/resume',
     summary: 'Enable or cancel automatic quota resume for a paused task.',
+    agentPolicy: { group: 'switch-runtime', risk: 'low' },
     params: {
       todoId: {
         in: 'path',
@@ -323,6 +334,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/todos/:id/stop-and-done',
     summary: 'Stop a running task and mark it done.',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
       todoId: {
         in: 'path',
@@ -342,6 +354,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'DELETE',
     routeTemplate: '/api/todos/:id',
     summary: 'Delete a task (todo).',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
       todoId: {
         in: 'path',
@@ -360,6 +373,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/todos/:id/orchestrate',
     summary: 'Trigger or retry orchestration for a task (todo).',
+    agentPolicy: { group: 'switch-runtime', risk: 'low' },
     params: {
       todoId: {
         in: 'path',
@@ -378,6 +392,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/todos/:id/design',
     summary: 'Fetch design pages attached to a task (todo).',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       todoId: {
         in: 'path',
@@ -396,6 +411,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/projects',
     summary: 'List projects on the instance.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       includeArchived: {
         in: 'query',
@@ -416,6 +432,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     method: 'POST',
     routeTemplate: '/api/projects',
     summary: 'Create a project on the instance.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       body: { in: 'body', type: 'json', required: true, description: 'Project payload JSON' },
     },

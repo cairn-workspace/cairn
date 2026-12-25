@@ -8,6 +8,7 @@ export const MEMORY_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/memories',
     summary: 'List team and project memories.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low', readOnly: true },
     params: {
       teamId: {
         in: 'path',
@@ -27,6 +28,7 @@ export const MEMORY_API_OPS: readonly CairnApiOpDef[] = [
     method: 'PATCH',
     routeTemplate: '/api/teams/:id/memories/:mid',
     summary: 'Update a team memory entry.',
+    agentPolicy: { group: 'workspace-ops', risk: 'low' },
     params: {
       teamId: {
         in: 'path',
@@ -60,6 +62,7 @@ export const MEMORY_API_OPS: readonly CairnApiOpDef[] = [
     method: 'DELETE',
     routeTemplate: '/api/teams/:id/memories/:mid',
     summary: 'Delete a team memory entry.',
+    agentPolicy: { group: 'confirm-actions', risk: 'confirm' },
     params: {
       teamId: {
         in: 'path',
@@ -87,6 +90,7 @@ export const MEMORY_API_OPS: readonly CairnApiOpDef[] = [
     method: 'GET',
     routeTemplate: '/api/teams/:id/chief/threads/:tid/compactions/:cid',
     summary: 'Fetch the compaction summary for a coordinator thread marker.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
     params: {
       teamId: {
         in: 'path',
