@@ -18,7 +18,7 @@ describe('cairn-eval CLI', () => {
     expect(audit.suites.behavior.count).toBe(90);
     expect(audit.suites.behavior.splits).toEqual({ dev: 55, holdout: 35 });
     expect(audit.suites.memory.count).toBe(15);
-    expect(audit.suites.proactivity.count).toBe(16);
+    expect(audit.suites.proactivity.count).toBe(30);
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
       status: 'Implemented',
       checks: 5,
