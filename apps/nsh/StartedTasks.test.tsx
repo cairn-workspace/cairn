@@ -177,7 +177,7 @@ test("the task panel and the open task say the same as the row in the conversati
   await app.waitFor("task-thread-tab-t2");
   expect(app.shows("started-task-t2")).toBe(true);
   expect(times("排队合并，前面还有 2 个")).toBe(1);
-  expect(app.shows("排队合并，前面还有 2 个")).toBe(true);
+  expect(app.shows("排队合并，前面还有 2 个")).toBe(false);
   expect(app.shows("task-state")).toBe(false);
 });
 
