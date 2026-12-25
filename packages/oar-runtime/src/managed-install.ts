@@ -33,6 +33,7 @@ import { readEnvValue } from '@cairn/shared/shell-env';
 import { augmentPathEnv } from './acp/platform.js';
 import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
+import { mapServiceTierDetails, mapThinkingDetails } from './model-option-details.js';
 import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
@@ -519,6 +520,8 @@ export async function probeManagedRuntime(
         if (!id) continue;
         const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
         const thinkingLevels = mapThinkingLevels(m.effortLevels);
+        const thinkingDetails = mapThinkingDetails(m.effortDetails);
+        const serviceTierDetails = mapServiceTierDetails(m.serviceTierDetails, m.serviceTiers);
         const supportsFastMode = modelSupportsFastMode(id, {
           runtime,
           serviceTiers: m.serviceTiers,
@@ -527,10 +530,12 @@ export async function probeManagedRuntime(
           id,
           name,
           ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
+          ...(thinkingDetails !== undefined ? { thinkingDetails } : {}),
           ...(thinkingLevels === undefined && m.effortUnavailableReason !== undefined
             ? { thinkingUnknown: true as const }
             : {}),
           ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+          ...(serviceTierDetails !== undefined ? { serviceTierDetails } : {}),
         });
       }
       models = mapped;

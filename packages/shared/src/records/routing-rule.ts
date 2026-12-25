@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { serviceTierSchema } from '../fast-mode.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { epochMs, nonBlankText, recordId } from './common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from './machine-capabilities.js';
@@ -45,6 +46,7 @@ export const routingRuleRecordSchema = z.object({
   provider: z.string(),
   modelId: z.string(),
   thinkingLevel: z.string().nullable(),
+  serviceTier: serviceTierSchema.nullable().optional(),
   machineId: recordId.nullable(),
   requiredCapabilities: requiredCapabilitiesSchema.nullable(),
   seededFromAgentId: recordId.nullable(),
@@ -58,6 +60,7 @@ export const patchRoutingRuleBodySchema = z
     provider: nonBlankText.optional(),
     modelId: nonBlankText.optional(),
     thinkingLevel: thinkingLevelSchema.nullable().optional(),
+    serviceTier: serviceTierSchema.nullable().optional(),
     machineId: nonBlankText.nullable().optional(),
     requiredCapabilities: requiredCapabilitiesSchema.nullable().optional(),
     expectedUpdatedAt: epochMs.optional(),

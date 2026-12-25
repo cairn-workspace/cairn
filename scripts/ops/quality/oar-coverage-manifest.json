@@ -636,8 +636,7 @@
       "status": "used"
     },
     "reported:ModelEntry.effortDetails": {
-      "status": "exempt",
-      "reason": "Gap: to be adopted, listed in #6810"
+      "status": "used"
     },
     "reported:ModelEntry.defaultEffort": {
       "status": "exempt",
@@ -650,8 +649,7 @@
       "status": "used"
     },
     "reported:ModelEntry.serviceTierDetails": {
-      "status": "exempt",
-      "reason": "Gap: to be adopted, listed in #6810"
+      "status": "used"
     },
     "reported:ModelEntry.defaultServiceTier": {
       "status": "exempt",
