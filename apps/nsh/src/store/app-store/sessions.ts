@@ -1074,6 +1074,7 @@ export async function loadCurrentMessages() {
       shownConversation = null;
       messages.set([]);
       messagesLoading.set(false);
+      void loadArtifactsForActiveView();
       await loadWorkerRecords(host, todo.oarSessionId);
       return;
     }

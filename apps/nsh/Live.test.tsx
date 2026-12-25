@@ -420,7 +420,7 @@ test("a report attached to a reply opens in the preview panel", async () => {
   });
   await app.press("worker-row-t1");
   await app.waitFor("验收报告");
-  await app.press("live-page-open");
+  await app.press("page-card-oar-9");
   await app.waitFor("sandbox-webview");
   expect(app.shows("关闭 验收报告")).toBe(true);
 });

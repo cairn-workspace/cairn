@@ -99,8 +99,6 @@ export const zhCNConversation = {
 
   "convParts.copy": "复制",
   "convParts.quote": "引用追问",
-  "convParts.webArtifacts": "网页成果",
-  "convParts.version": "版本 {seq}",
   "convParts.switchedTo": "已切换到 {label}",
   "convParts.swapModel": "换模型",
   "convParts.retrying": "重试中…",

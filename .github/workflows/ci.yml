@@ -144,6 +144,8 @@ jobs:
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
       - name: Native client storage keys gate
         run: node --test scripts/gates/nsh-storage-keys-gate.test.mjs
+      - name: Files are shown by one set of components
+        run: node --test scripts/gates/nsh-file-card-gate.test.mjs
       - name: Client text comes from the i18n tables
         run: node --test scripts/gates/nsh-i18n-gate.test.mjs
       - name: Native client reactive SVG gate

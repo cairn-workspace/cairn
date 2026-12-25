@@ -1,16 +1,24 @@
 import { expect, test } from "nsh/test";
 import { diagramDocument, drawDiagram, fitDrawing } from "../src/lib/diagram";
 import { DRAWN_DIAGRAM_TYPES } from "../../../packages/shared/src/records/reply-diagram";
-import { newestLivePage, readReply, splitReply } from "../src/lib/message-attachments";
-import { livePageHeight, measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
+import { drawnPagesOf, onlyPage, pagesNotIn, readReply, splitReply } from "../src/lib/message-attachments";
+import { measuredPageHeight, outputPreviewDocument } from "../src/lib/output-preview";
 import { widgetDocument } from "../src/lib/widget";
 
 const page = (id: string) => `![${id}.html](attachment:t/${id}.html)`;
 
-test("only the newest reply with one page shows it live", () => {
-  expect(newestLivePage([page("a"), "好", page("b"), "完"])).toBe("b");
-  expect(newestLivePage([page("a"), `${page("b")}\n\n${page("c")}`])).toBe(null);
-  expect(newestLivePage(["好"])).toBe(null);
+test("a reply with one page has a picture of it, the six newest are drawn", () => {
+  expect(onlyPage(splitReply(`好\n\n${page("a")}`))).toBe("a");
+  expect(onlyPage(splitReply(`${page("b")}\n\n${page("c")}`))).toBe(null);
+  expect([...drawnPagesOf([page("a"), "好", `${page("b")}\n\n${page("c")}`, page("d")])]).toEqual(["a", "d"]);
+  expect([...drawnPagesOf(["1", "2", "3", "4", "5", "6", "7"].map(page))]).toEqual(["2", "3", "4", "5", "6", "7"]);
+});
+
+test("a page is left for the end of the task only when no reply holds it", () => {
+  const made = (id: string, fileName = `${id}.html`) => ({ fileName, attachmentId: id });
+  expect(pagesNotIn([made("a"), made("b")], [page("a")]).map((left) => left.attachmentId)).toEqual(["b"]);
+  expect(pagesNotIn([made("a2", "a.html")], [page("a")])).toEqual([]);
+  expect(pagesNotIn([made("a")], ["好"])).toEqual([{ kind: "file", key: "a", attachmentId: "a", label: "a.html", ext: "html" }]);
 });
 
 test("a finished diagram block stands on its own, an unfinished or other block stays text", () => {
@@ -34,11 +42,10 @@ test("a diagram's page may not load or run anything", () => {
   expect(diagramDocument({ svg: "<svg></svg>", width: 10, height: 10 }, colors).includes("default-src 'none'")).toBe(true);
 });
 
-test("a page's height is taken only from its own message and kept within bounds", () => {
+test("a page's height is taken only from its own message", () => {
   expect(measuredPageHeight(JSON.stringify({ type: "cairn:page-height", height: 240 }))).toBe(240);
   for (const bad of ["x", "null", JSON.stringify({ type: "other", height: 1 }), JSON.stringify({ type: "cairn:page-height", height: -4 })])
     expect(measuredPageHeight(bad)).toBe(null);
-  expect([livePageHeight(10), livePageHeight(240), livePageHeight(9000)]).toEqual([80, 240, 560]);
 });
 
 const SOURCES: Record<string, string> = {

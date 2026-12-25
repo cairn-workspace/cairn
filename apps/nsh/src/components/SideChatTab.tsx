@@ -1,8 +1,9 @@
-import { cleanup, effect, type ScrollRef, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, type ScrollRef, signal, Text, untracked, View } from "nsh";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { t } from "../i18n";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { draftScopeForView } from "../lib/composer-drafts";
+import { drawnPagesOf } from "../lib/message-attachments";
 import { createVoiceInput } from "../lib/voice-input";
 import {
   activeView,
@@ -78,6 +79,8 @@ export function SideChatTab(props: { scope?: string }) {
     }, 50);
   });
 
+  const turnPages = computed(() => drawnPagesOf(turns().flatMap((turn) => (turn.answer ? [turn.answer] : []))));
+
   const canSend = () => composer.text().trim().length > 0;
 
   return (
@@ -113,6 +116,7 @@ export function SideChatTab(props: { scope?: string }) {
                     text={answer()}
                     msgId={`side-chat-${turn().id}`}
                     at={turn().createdAt}
+                    drawnPages={turnPages()}
                   />
                 )}
               </If>

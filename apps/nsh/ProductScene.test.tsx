@@ -16,7 +16,7 @@ test("one message starts four tasks beside the four already there, and every one
   expect(app.shows("进行中")).toBe(true);
   await app.wait(B.answered - B.rest);
   expect(rows()).toBe(8);
-  expect(app.shows("live-page")).toBe(false);
+  expect(app.shows("page-card-picture")).toBe(false);
   expect(app.shows("reply-stat")).toBe(true);
 });
 

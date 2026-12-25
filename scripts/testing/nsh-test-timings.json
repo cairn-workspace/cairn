@@ -95,7 +95,7 @@
     "test/option-list.test.ts": 4,
     "test/output-preview.test.ts": 0,
     "test/outputs.test.ts": 0,
-    "test/page-heights.test.ts": 36,
+    "test/widget-heights.test.ts": 36,
     "test/paired-devices.test.ts": 0,
     "test/phrase.test.ts": 0,
     "test/preparing-step.test.ts": 0,
