@@ -30,7 +30,7 @@ test("strips CLI prefixes from runtime version labels", () => {
   expect(versionNumber("no-version")).toBe("");
 });
 
-test("renders dark-mode web artifact on white ground and trimmed CLI version in Devices", async () => {
+test("renders dark-mode web artifact, dark-mode thumbnail, and trimmed CLI version in Devices", async () => {
   const machines = [
     {
       id: "m-mac",
@@ -79,6 +79,14 @@ test("renders dark-mode web artifact on white ground and trimmed CLI version in 
           ],
         },
       },
+      "GET *api/threads/*/design": {
+        status: 200,
+        body: {
+          pages: [
+            { fileName: "quarterly.html", kind: "page", current: { id: "v1", attachmentId: "a1", seq: 1 } },
+          ],
+        },
+      },
       "GET *api/attachments/*": {
         status: 200,
         headers: { "content-type": "text/html" },
@@ -92,6 +100,11 @@ test("renders dark-mode web artifact on white ground and trimmed CLI version in 
   await app.waitFor("live-page-quarterly");
   await new Promise((r) => setTimeout(r, 700));
   await maybeShoot(app, "pr1-dark-mode-artifacts");
+
+  await app.keyboard.press("alt+shift+mod+o");
+  await app.waitFor("artifact-v1");
+  await new Promise((r) => setTimeout(r, 900));
+  await maybeShoot(app, "pr1-dark-thumbnail");
 
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-machines");
