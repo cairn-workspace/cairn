@@ -474,6 +474,17 @@ export function createOarHostTools(
           prNumber: { type: 'integer', minimum: 1 },
           repo: { type: 'string', minLength: 1 },
           note: { type: 'string', minLength: 1, maxLength: 16_000 },
+          events: {
+            type: 'array',
+            items: { type: 'string', enum: ['merged', 'comment', 'review', 'check_failed'] },
+            minItems: 1,
+            maxItems: 4,
+          },
+          headSha: { type: 'string', minLength: 7, maxLength: 64 },
+          allowedAuthors: { type: 'array', items: { type: 'string' }, maxItems: 50 },
+          selfAuthors: { type: 'array', items: { type: 'string' }, maxItems: 20 },
+          maxWakes: { type: 'integer', minimum: 1, maximum: 50 },
+          debounceMs: { type: 'integer', minimum: 0, maximum: 300_000 },
           requestId: { type: 'string', minLength: 1 },
         },
         required: ['prNumber'],
@@ -492,6 +503,14 @@ export function createOarHostTools(
             ...(typeof args.note === 'string' && args.note.trim() !== ''
               ? { note: args.note.trim() }
               : {}),
+            ...(Array.isArray(args.events) ? { events: args.events } : {}),
+            ...(typeof args.headSha === 'string' && args.headSha.trim() !== ''
+              ? { headSha: args.headSha.trim() }
+              : {}),
+            ...(Array.isArray(args.allowedAuthors) ? { allowedAuthors: args.allowedAuthors } : {}),
+            ...(Array.isArray(args.selfAuthors) ? { selfAuthors: args.selfAuthors } : {}),
+            ...(typeof args.maxWakes === 'number' ? { maxWakes: args.maxWakes } : {}),
+            ...(typeof args.debounceMs === 'number' ? { debounceMs: args.debounceMs } : {}),
           },
         );
         return JSON.stringify(result);

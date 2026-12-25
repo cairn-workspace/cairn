@@ -116,6 +116,69 @@ function normalizeGitHubEvent(
       summary: redactSummary(title || `GitHub PR event on ${repository ?? 'unknown'}`),
     };
   }
+  if (ghEvent === 'issue_comment') {
+    const issue = asRecord(payload.issue);
+    const comment = asRecord(payload.comment);
+    const title = asString(issue.title) ?? '';
+    const body = asString(comment.body) ?? '';
+    const actor = asString(asRecord(comment.user).login) ?? asString(sender.login);
+    return {
+      source: 'github',
+      topic: 'github.issue_comment',
+      deliveryId,
+      actor,
+      repository,
+      projectIdHint,
+      labels: extractLabels(issue.labels),
+      title,
+      body,
+      text: `${title}\n${body}`.trim(),
+      summary: redactSummary(body || title || `GitHub issue comment on ${repository ?? 'unknown'}`),
+    };
+  }
+  if (ghEvent === 'pull_request_review') {
+    const pr = asRecord(payload.pull_request);
+    const review = asRecord(payload.review);
+    const title = asString(pr.title) ?? '';
+    const body = asString(review.body) ?? '';
+    const state = asString(review.state) ?? '';
+    const actor = asString(asRecord(review.user).login) ?? asString(sender.login);
+    return {
+      source: 'github',
+      topic: 'github.pull_request_review',
+      deliveryId,
+      actor,
+      repository,
+      projectIdHint,
+      labels: extractLabels(pr.labels),
+      title,
+      body,
+      text: `${title}\n${state}\n${body}`.trim(),
+      summary: redactSummary(body || `${title || 'GitHub PR review'} (${state || 'submitted'})`),
+    };
+  }
+  if (ghEvent === 'pull_request_review_comment') {
+    const pr = asRecord(payload.pull_request);
+    const comment = asRecord(payload.comment);
+    const title = asString(pr.title) ?? '';
+    const body = asString(comment.body) ?? '';
+    const actor = asString(asRecord(comment.user).login) ?? asString(sender.login);
+    return {
+      source: 'github',
+      topic: 'github.pull_request_review_comment',
+      deliveryId,
+      actor,
+      repository,
+      projectIdHint,
+      labels: extractLabels(pr.labels),
+      title,
+      body,
+      text: `${title}\n${body}`.trim(),
+      summary: redactSummary(
+        body || title || `GitHub PR review comment on ${repository ?? 'unknown'}`,
+      ),
+    };
+  }
   if (ghEvent === 'check_run') {
     const run = asRecord(payload.check_run);
     const title = asString(run.name) ?? '';
