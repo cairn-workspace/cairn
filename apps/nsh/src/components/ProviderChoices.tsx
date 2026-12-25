@@ -35,7 +35,7 @@ import { createSubscriptionState, SubscriptionTabBody } from "./ProviderSubscrip
 
 export type ChoiceId = "subscription" | "api" | "ollama";
 
-const BODY_HEIGHT = 388;
+const BODY_HEIGHT = 332;
 
 interface ApiPresetOption {
   id: string;
@@ -235,7 +235,7 @@ function ProviderTabFrame(props: {
         {props.children}
       </View>
       <If when={Boolean(props.onClose || props.primary)}>
-        <View class="h-[46px] flex-row items-center justify-between gap-3 pt-4">
+        <View class="h-[42px] flex-row items-center justify-between gap-3 pt-2.5">
           <If when={props.primary}>
             {(action) => (
               <ConfirmShortcut
@@ -368,7 +368,7 @@ function ApiKeyTab(props: {
         />
         <View
           class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
-          style={{ height: 110, borderCurve: "continuous" }}
+          style={{ height: 92, borderCurve: "continuous" }}
         >
           <AppScroll class="flex-1" fadeEdges={14} contentClass="p-1.5 flex-row flex-wrap gap-1">
             <If when={filtered().length === 0}>
@@ -591,7 +591,7 @@ function LocalModelsTab(props: {
                 class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background"
                 style={{ borderCurve: "continuous" }}
               >
-                <AppScroll fadeEdges={14} style={{ maxHeight: 164 }} contentClass="px-3 py-1.5">
+                <AppScroll fadeEdges={14} style={{ maxHeight: 128 }} contentClass="px-3 py-1.5">
                   <Each of={result().models} key={(name) => name}>
                     {(name) => (
                       <View class="h-7 justify-center border-b-[0.5px] border-hairline/70 last:border-b-0">
@@ -657,7 +657,7 @@ export function ProviderChoices(props: {
   ];
 
   return (
-    <View testID="provider-choices" class="w-full gap-3">
+    <View testID="provider-choices" class="w-full gap-2.5">
       <SegmentedControl
         testIDPrefix="provider-choice"
         value={tab()}
