@@ -4,11 +4,12 @@ test("charts show titles, checkboxes align with text, and settled answers keep s
   const app = await open("./test/reply-look-entry.tsx", {
     platform: "macos",
     width: 740,
-    height: 1200,
+    height: 1400,
   });
   await app.waitFor("reply-table");
   await app.waitFor("reply-line-chart");
   await app.waitFor("reply-bar-chart");
+  await app.waitFor("reply-check-Interactive checked item");
   await app.waitUntil(() => (app.layout("reply-frame")?.height ?? 0) > 0);
 
   expect(app.shows("Weekly latency")).toBe(true);

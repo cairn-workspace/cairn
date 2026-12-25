@@ -20,11 +20,11 @@ const SAMPLE_REPLY = [
   "- [x] Markdown checked item",
   "- [ ] Markdown unchecked item",
   "",
+  '<Checkbox checked={true} label="Interactive checked item" />',
+  '<Checkbox label="Interactive unchecked item" />',
   '<Table columns={["Metric", "Value"]} rows={[["Latency", "42 ms"], ["Errors", "0"]]} />',
   '<LineChart title="Weekly latency" data={[{ label: "Mon", value: 48 }, { label: "Tue", value: 42 }, { label: "Wed", value: 39 }]} />',
   '<BarChart title="Requests by model" data={[{ label: "Claude", value: 120 }, { label: "Gemini", value: 95 }]} />',
-  '<Checkbox checked label="Interactive checked item" />',
-  '<Checkbox label="Interactive unchecked item" />',
 ].join("\n");
 
 const settled = signal(false);
