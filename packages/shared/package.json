@@ -68,6 +68,7 @@
     "./icons/lobehub-brand-colors": "./src/icons/lobehub-brand-colors.ts",
     "./sha256-text": "./src/node/sha256-text.ts",
     "./mdns-enabled": "./src/node/mdns-enabled.ts",
+    "./mdns-browse": "./src/node/mdns-browse.ts",
     "./task-cli": "./src/node/task-cli/index.ts",
     "./e2ee-relay": "./src/e2ee-relay/index.ts",
     "./e2ee-relay/noise": "./src/node/e2ee-relay/noise-nk.ts",

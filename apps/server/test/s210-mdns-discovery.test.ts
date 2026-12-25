@@ -1,4 +1,6 @@
 import { createServer } from 'node:net';
+import { deduplicateLanHosts, parseDiscoveredLanHost } from '@cairn/shared';
+import { probeLanHostReachable } from '@cairn/shared/mdns-browse';
 import { describe, expect, it, vi } from 'vitest';
 import {
   browseLanHosts,
@@ -8,11 +10,8 @@ import {
   CAIRN_MDNS_TYPE,
   createCachedLanHostsBrowser,
   type DiscoveredLanHost,
-  deduplicateLanHosts,
   isMdnsEnabled,
   LAN_HOSTS_CACHE_TTL_MS,
-  parseDiscoveredLanHost,
-  probeLanHostReachable,
   startMdnsAdvertiser,
 } from '../src/services/machines/mdns.js';
 

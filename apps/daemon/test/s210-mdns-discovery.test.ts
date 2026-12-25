@@ -1,9 +1,9 @@
+import { CAIRN_MDNS_FQDN_TYPE } from '@cairn/shared';
+import { isMdnsEnabled } from '@cairn/shared/mdns-enabled';
 import { describe, expect, it, vi } from 'vitest';
 import {
   browseLanCairnHosts,
-  CAIRN_MDNS_FQDN_TYPE,
   type DiscoveredLanHost,
-  isMdnsEnabled,
   mergeLanAndTailscaleHosts,
   parseMdnsService,
 } from '../src/mdns-discovery.js';
