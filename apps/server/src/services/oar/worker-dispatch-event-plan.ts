@@ -686,8 +686,8 @@ export async function resolveLocalProjectDispatchTarget(
   }
   const freshPlacement = resolveFreshProjectPlacement(deps.db, input.projectId);
   if (freshPlacement.kind === 'scratch' && input.requestedMachineId === undefined) {
-    const runner = projectFolderRunner(deps, input.projectId, runnerOptions);
-    if (runner !== null) return { runner };
+    const holder = projectFolderRunner(deps, input.projectId, runnerOptions);
+    if (holder !== null) return unwrapSelection(holder);
   }
   const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
   if (
