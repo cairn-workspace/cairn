@@ -1,0 +1,106 @@
+---
+title: How a task runs
+description: Trace one reproducible local-repository task from conversation to Coordinator, queue, Runner, isolated worktree, and confirmed merge.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+This page traces a single reproducible task from your first message to a confirmed merge so you can see where each Cairn component runs, where your model subscription is used, and how your repository stays isolated.
+
+## Before you start
+
+Make sure all three pieces are ready:
+
+1. **Server & client**: You have the [Cairn desktop app](/docs/install/) running on macOS or Windows (which bundles the Server and a local Runner), or a [standalone server](/docs/install/#run-the-server-yourself) connected to the Cairn app.
+2. **Model source**: At least one subscription or API key is connected and passes **Test all** under **Settings → Model** ([Connect a model](/docs/models/)).
+3. **Online Runner**: At least one Runner shows online under **Settings → Runners** ([Connect a Runner](/docs/runner/)).
+4. **A throwaway local Git repo** on the Runner's machine:
+
+```sh
+mkdir -p "$HOME/cairn-walkthrough"
+git -C "$HOME/cairn-walkthrough" init
+printf '# Walkthrough\n' > "$HOME/cairn-walkthrough/README.md"
+git -C "$HOME/cairn-walkthrough" add README.md
+git -C "$HOME/cairn-walkthrough" -c user.name='Cairn demo' -c user.email=demo@localhost commit -m 'Initial commit'
+```
+
+Create a project pointing to `$HOME/cairn-walkthrough` as a **Local folder** (see [Projects](/docs/projects/)).
+
+## End-to-end lifecycle of one task
+
+<Steps>
+
+1. **Your message goes to the Coordinator**
+
+   In the project conversation, send one clear request:
+
+   ```text
+   Update the heading in README.md to "Cairn Walkthrough" and add one sentence explaining what this repo is for. Do not push or merge.
+   ```
+
+   The **Coordinator** runs on your Cairn **Server** using the Coordinator model selected under **Settings → Model → Routing & frequent**. It reads the project context, decides that code edits are needed, and creates a task linked to this conversation.
+
+2. **The task enters the queue (`Queued`)**
+
+   The Server persists the task in its local SQLite database (`server.db`) and places it in the queue. While waiting, the task shows **Queued** along with the exact scheduling status.
+
+   - If you stop the Runner before sending the message (or close a laptop), the task stays safely in **Queued** with **Runner offline** until that Runner reconnects, then resumes automatically.
+
+3. **An eligible Runner claims the task**
+
+   Runners maintain an outbound-only WebSocket connection to your Server—no inbound ports are opened on your machines. Which Runner claims the task depends on the project's repository mode:
+
+   - **Local folder project** (this walkthrough): pinned strictly to the Runner that holds `$HOME/cairn-walkthrough`.
+   - **GitHub repository project**: any online Runner that has the required coding runtime installed can claim it.
+
+4. **Models and subscriptions are used directly**
+
+   Your subscriptions and API keys are stored encrypted on your Server (protected by `secretbox.key`) and used directly against your chosen provider—Cairn adds no token markup and routes no code through a Cairn cloud.
+
+   - The **Coordinator** uses its configured model on the Server to plan, summarize, and route questions.
+   - The **Runner** invokes the task's coding runtime (such as Claude Code, Codex, or the bundled runtime) with the model account configured for that task.
+
+5. **The Runner works inside an isolated git worktree**
+
+   Before editing any file, the Runner creates a dedicated **git worktree** and branch for this task inside its `workspaces` directory (`~/.cairn/workspaces` for standalone Runners, or inside the desktop data folder).
+
+   - Your original `$HOME/cairn-walkthrough` checkout and `main` branch remain untouched.
+   - Multiple tasks can run in parallel on the same repository without overwriting each other's files.
+
+6. **Progress and results stream back to the conversation**
+
+   As the agent reads files, edits `README.md`, and runs checks, the Runner streams steps and tool output back to the Server and your Cairn app:
+
+   - If the agent needs a decision or an irreversible action approval, the task pauses in **Needs input** and notifies you in the conversation.
+   - When finished, the agent commits its work on the task branch, marks the task **Done**, and the Coordinator posts a concise summary back in the conversation.
+
+7. **Review the diff, request follow-ups, or merge**
+
+   Open the task from the conversation reply or the **Tasks** panel:
+
+   - **Inspect changes**: Open the **Changes** tab to review the line-by-line diff and commits.
+   - **Ask for follow-up edits**: Write in **Reply to this task** (for example, `"Keep the sentence under 12 words"`). The Runner resumes on the same task branch and worktree.
+   - **Decide whether to ship**: Click **Merge** (or ask the Coordinator to merge) to apply the commit to your target branch, click **Open Pull Request** for GitHub-backed projects, or **Archive** to discard the branch. Nothing is merged until you confirm.
+
+</Steps>
+
+## What to check if a step stalls
+
+| Stage | Symptom | What to check |
+|---|---|---|
+| Coordinator | No reply after sending a message | Run **Test all** in **Settings → Model → Providers** and check the Coordinator model under **Routing & frequent**. |
+| Task queue | Stays **Queued** | Read the reason next to **Queued**. Check **Settings → Runners** to confirm the machine holding the local folder is online; see [Tasks stuck in queue](/guides/tasks-stuck-in-queued/). |
+| Runner execution | Fails with missing tool or auth error | Run `cairn-runner doctor` on standalone Runners, reconnect expired subscriptions in **Settings → Model**, or switch models on the task. |
+| Merge | **Could not merge** | Read the conflict or hook reason on the task page, resolve or reply to the task to fix it, then click **Retry merge**. |
+
+<Aside type="tip">
+Want to test offline recovery yourself? Turn off the local Runner from the menu bar icon, send a task, confirm it enters **Queued** (**Runner offline**), then turn the Runner back on and watch it claim and finish the task automatically.
+</Aside>
+
+## Next steps
+
+- [Your first task](/docs/first-task/): quick guided run from project creation to merge.
+- [Follow and ship tasks](/docs/tasks/): task states, steering, and merge methods.
+- [Connect a model](/docs/models/) and [Projects](/docs/projects/): configure providers, subscriptions, and repository rules.
+- [Remote access and notifications](/docs/remote-access/) and [Chat apps](/docs/chat-apps/): approve tasks from your phone or IM.
+- [Secrets and variables](/docs/secrets/) and [FAQ](/docs/faq/): privacy boundaries and common troubleshooting.

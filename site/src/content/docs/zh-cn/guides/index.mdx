@@ -3,7 +3,7 @@ title: Cairn 中文专题指南
 description: 围绕 Mac 桌面端优先、现有订阅复用、git worktree 并发隔离、Tailscale 手机审批与服务端进阶自托管的实战问答。
 ---
 
-推荐从 [Cairn Mac 桌面应用](/zh-cn/docs/install/)（`-darwin-arm64.dmg`，仅支持 Apple 芯片）开始：打开安装包即可使用内置服务端与本地执行机；只有在需要无图形界面的 Linux 常驻服务时，再使用源码运行（`pnpm start`）或 Docker 进阶自托管路线。以下专题均源自真实中文开发者社区讨论与仓库实测文档。
+推荐从 [Cairn Mac 桌面应用](/zh-cn/docs/install/)（`-darwin-arm64.dmg`，支持 Apple 芯片与 Intel）开始：打开安装包即可使用内置服务端与本地执行机；只有在需要无图形界面的 Linux 常驻服务时，再使用源码运行（`pnpm start`）或 Docker 进阶自托管路线。想先看完整任务链路，请阅读[一次任务如何运行](/zh-cn/docs/how-it-works/)。
 
 ## 常见场景与问答
 
@@ -17,7 +17,7 @@ description: 围绕 Mac 桌面端优先、现有订阅复用、git worktree 并�
 - [Mac mini 怎么当 24 小时 AI 编程工作站：桌面端自托管与防休眠配置](/zh-cn/guides/mac-mini-24-xiaoshi-tuoguan-agent/)
 - [出门在外怎么用手机通过 Tailscale 远程查看和审批 Mac 上的任务？](/zh-cn/guides/shouji-tailscale-yuancheng-shenpi/)
 - [怎么把微信（iLink）或 Slack 接进 Cairn 接收审批和派发任务？](/zh-cn/guides/wechat-telegram-jieru-agent-tongzhi/)
-- [进阶部署：在无界面 Linux 服务器用 npx 或 Docker 自托管 Cairn 服务端](/zh-cn/guides/linux-fuwuqi-docker-zituoguan-jinjie/)
+- [进阶部署：在无界面 Linux 服务器用源码（pnpm start）或 Docker 自托管 Cairn 服务端](/zh-cn/guides/linux-fuwuqi-docker-zituoguan-jinjie/)
 
 ## 对比选型与排障
 
@@ -25,3 +25,43 @@ description: 围绕 Mac 桌面端优先、现有订阅复用、git worktree 并�
 - [Cairn 对比 OpenClaw：代码工程工作站与聊天软件私人助理的区别](/zh-cn/guides/cairn-duibi-openclaw/)
 - [macOS 提示“无法验证开发者”打不开 Cairn 桌面应用怎么办？](/zh-cn/guides/macos-shouci-dakali-weigonozheng-jiejue/)
 - [Cairn 执行机在线，为什么任务一直停在“排队中（Queued）”？](/zh-cn/guides/renwu-yizhi-queued-paicha/)
+
+## 英文原文专题（暂未提供中文译本）
+
+以下专题目前仅提供英文原文（标记为 `[English]`），可直接访问对应英文页面：
+
+### 工作流与多机部署
+
+- [Cairn for Claude Code subscribers [English]](/guides/claude-code-subscribers/)
+- [Multi-machine & Linux VPS Runners [English]](/guides/multi-machine-linux-vps-runners/)
+- [Privacy & local-first architecture [English]](/guides/privacy-local-first-developers/)
+- [How git worktree isolation prevents file collisions [English]](/guides/git-worktree-isolation-for-coding-agents/)
+- [Back up and migrate Cairn data and secretbox.key [English]](/guides/backup-and-migrate-cairn-data/)
+- [Keep a Linux Runner online with systemd [English]](/guides/keep-linux-runner-online-systemd/)
+
+### 模型、安全与扩展能力
+
+- [Subscriptions vs markups: how Cairn billing works [English]](/guides/use-existing-ai-subscriptions-no-double-billing/)
+- [Connect a Claude Code subscription [English]](/guides/setup-claude-code-subscription-token/)
+- [Use Google Gemini API with Cairn coding agents [English]](/guides/use-google-gemini-api-with-coding-agents/)
+- [Using Cairn with local Git repos without GitHub [English]](/guides/does-cairn-work-without-github/)
+- [Cairn for solo developers vs multi-user teams [English]](/guides/cairn-for-solo-developers-vs-teams/)
+- [Open-source license and planned Cairn Cloud [English]](/guides/what-does-cairn-cost-open-source-license/)
+- [How Cairn blocks irreversible actions until approved [English]](/guides/how-cairn-prevents-irreversible-agent-actions/)
+- [How Cairn remembers corrections across tasks [English]](/guides/how-cairn-learns-from-corrections-memory/)
+- [Connect external MCP servers safely [English]](/guides/connect-mcp-servers-to-coding-agents/)
+- [Schedule recurring agent tasks with cron [English]](/guides/schedule-recurring-agent-tasks-cron/)
+- [Enable Scrapling and Agent Reach web tools [English]](/guides/enable-scrapling-and-agent-reach-web-tools/)
+
+### 更多对比与排障
+
+- [Cairn vs Crystal (Nimbalyst) [English]](/guides/cairn-vs-crystal/)
+- [Cairn vs plain Claude Code CLI + tmux [English]](/guides/cairn-vs-claude-code-cli/)
+- [Cairn vs T3 Code [English]](/guides/cairn-vs-t3-code/)
+- [Cairn vs Amp Spaces [English]](/guides/cairn-vs-amp-spaces/)
+- [Open-source Claude Code desktop alternatives on macOS [English]](/guides/open-source-claude-code-desktop-alternatives/)
+- [Fix Runner going offline after sleep or logout [English]](/guides/runner-offline-after-sleep-or-logout/)
+- [Fix claude binary not found on Runner [English]](/guides/claude-binary-not-found-on-runner/)
+- [Fix a rejected Claude subscription [English]](/guides/invalid-claude-subscription-token/)
+- [Fix Tailscale phone connection or pairing errors [English]](/guides/tailscale-phone-cannot-connect-cairn/)
+- [Paired browser cannot add providers or approve Runners [English]](/guides/npm-browser-pairing-cannot-add-providers-macos/)

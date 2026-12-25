@@ -7,6 +7,16 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 能用原生桌面应用就先用它，客户端、Coordinator、数据库和一台执行机都在里面。想让服务端住在 Linux 机器上，或没有桌面也一直开着，再自己跑。
 
+## 桌面应用与独立服务端的区别
+
+| 对比维度 | 桌面应用（macOS / Windows） | 独立服务端（Linux / 无界面主机） |
+|---|---|---|
+| **包含组件** | 原生客户端、内置服务端与本机执行机 | 仅控制面服务端（需另行连接执行机） |
+| **安装方式** | 一行脚本或直接下载 DMG / EXE 安装包 | 克隆仓库使用 Node.js 22/24 LTS + pnpm，或用 Docker |
+| **使用入口** | 自带原生桌面窗口与菜单栏 / 托盘图标 | 用 Cairn 桌面应用连接该主机，或通过已配对客户端访问 |
+| **升级方式** | 应用内自动检查并更新 | 拉取最新源码重启或重建容器镜像 |
+| **适用场景** | macOS / Windows 日常主力开发 | 7×24 运行的 Linux 服务器、家庭主机或 VPS |
+
 ## 让 Agent 帮你安装（推荐）
 
 把这句话发给 Claude Code、Codex、Cursor 或 Antigravity：
@@ -77,7 +87,7 @@ Mac 应用尚未公证，浏览器直接下载的 DMG 在 macOS Sequoia 及以�
    pnpm start
    ```
 
-   它会构建网页应用并启动服务端。第一次启动会建好数据库。
+   它会启动 Cairn 控制面服务端。第一次启动会自动初始化 SQLite 数据库。
 
 2. 在同一台电脑上打开 Cairn App，连接 `http://127.0.0.1:8787`。
 
@@ -93,7 +103,7 @@ Mac 应用尚未公证，浏览器直接下载的 DMG 在 macOS Sequoia 及以�
 
 ## 用 Docker 跑
 
-容器里是服务端和网页应用，agent 还是在你自己机器的[执行机](/zh-cn/docs/runner/)上干活。在仓库目录里运行：
+容器里包含控制面服务端、Coordinator 与 SQLite 数据库，agent 还是在你自己机器的[执行机](/zh-cn/docs/runner/)上干活。在仓库目录里运行：
 
 ```sh
 docker build -t cairn -f infra/docker/Dockerfile .
