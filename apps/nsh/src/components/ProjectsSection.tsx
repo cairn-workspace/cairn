@@ -1,14 +1,18 @@
 import { colorScheme, effect, Text, untracked, View } from "nsh";
 import type { CairnProject } from "../api/types";
+import { isBootstrapPending } from "../lib/async-list-state";
 import { formatBaseBranchTriggerLabel } from "../lib/project-branches";
 import { projectColorValue } from "../lib/project-colors";
 import {
   activeProjects,
+  bootstrapData,
+  connectionState,
   settingsProjectId,
   settingsQuery,
 } from "../store/app-store";
 import { archivedProjects, loadArchivedProjects, restoreProject } from "../store/project-settings";
 import { Icon, projectIconName } from "../ui/icons";
+import { SkeletonRows } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsPressRow, SettingsRow } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { EmptyState } from "../ui/search-field";
@@ -63,7 +67,14 @@ export function ProjectsSection() {
   return (
     <View class="gap-4">
       <If when={!selected()}>
-        <If when={filtered().length === 0}>
+        <If when={filtered().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+          <SettingsGroup>
+            <View testID="projects-loading" class="px-3 py-2">
+              <SkeletonRows count={3} label="正在加载项目…" inGroup />
+            </View>
+          </SettingsGroup>
+        </If>
+        <If when={filtered().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
           <SettingsGroup>
             <EmptyState
               title={projects().length === 0 ? "暂无项目" : "没有匹配的项目"}

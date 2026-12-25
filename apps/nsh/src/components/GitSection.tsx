@@ -1,7 +1,8 @@
 import { cleanup, signal, Text, View } from "nsh";
 import type { CairnProject, CairnThreadPr } from "../api/types";
+import { isBootstrapPending } from "../lib/async-list-state";
 import { presentRepoKind, projectRepoTarget } from "../lib/git-settings";
-import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet } from "../store/app-store";
+import { activeProjects, bootstrapData, connectionState, openProjectSettings, refreshBootstrapQuiet } from "../store/app-store";
 import { loadWorktrees, saveGitSettings, worktreesOpen } from "../store/git-settings";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -101,7 +102,12 @@ export function GitSection() {
           <If when={settings()}>{(git) => <WorktreeSettings settings={git()} />}</If>
 
           <SettingsGroup title="各项目的仓库">
-            <If when={projects().length === 0}>
+            <If when={projects().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+              <View testID="git-projects-loading" class="px-3 py-2">
+                <SkeletonRows count={2} label="正在加载项目仓库…" inGroup />
+              </View>
+            </If>
+            <If when={projects().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
               <EmptyState title="暂无项目" detail="新建并关联本地文件夹或 GitHub 仓库后，可从这里打开它的 Git 设置。" />
             </If>
 

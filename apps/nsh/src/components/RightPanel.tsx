@@ -26,6 +26,7 @@ import {
 } from "../lib/local-capabilities";
 import { deviceName } from "../lib/format";
 import { t } from "../i18n";
+import { DevicesEmptyOrLoading, machineCollectionState } from "./AsyncCollection";
 import { isMobileDevice, mobileDeviceMetaLine, toMobileDeviceTarget } from "../lib/mobile-device";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
@@ -498,9 +499,7 @@ function ComputersTab() {
           </View>
           <Text class="text-[11px] text-muted-foreground">{onlineDesktopMachines().length} 台在线</Text>
         </View>
-        <If when={desktopMachines().length === 0}>
-          <EmptyState title="还没有连接电脑" detail="在设置的「设备」里添加一台。" />
-        </If>
+        <DevicesEmptyOrLoading state={machineCollectionState(desktopMachines().length)} />
         <Each of={onlineDesktopMachines()} key={(m) => m.id}>
           {(m) => renderMachineRow(m())}
         </Each>

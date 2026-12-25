@@ -19,7 +19,7 @@
 - Glass on macOS casts the system's own faint shadow, which is all Raycast Agents shows: only the `composer` and `palette` presets add a `boxShadow`. Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt bar is `TopBar` + `TopBarScroll` (`src/ui/top-bar.tsx`), fading scrolled content. Back links: `BackButton`; popover icon rows: `MenuActionRow`.
 - Form controls (`src/ui/fields.tsx`): `SHEET_INPUT`, `FieldFrame`, `NumberField` + `FieldNote`, `ToggleChip`, `FooterFact`, `PopUpButton look="field"`.
-- Before server response, show `SkeletonRows` (never empty/disconnected). Cached bootstrap shows `StartPage` and `暂无项目` at once when messages are cached or absent (`StartupAndModelsSync.test.tsx`).
+- Async lists follow three states (`loading` / `empty` / `ready`) through `src/lib/async-list-state.ts` (`resolveCollectionState`, `isBootstrapPending`, `resolveMachineCollectionState`). Show `SkeletonRows` or `LoadingLine` while loading; show empty copy only after the source settles with zero items. Cached bootstrap shows `StartPage` and `暂无项目` at once when messages are cached or absent (`StartupAndModelsSync.test.tsx`).
 - `isUnconnectedVendorSource`/`isNonRunnableModelSource` (`src/lib/accounts.ts`) gate model lists/choice on `runnable`.
 - Sidebar and right panel animate only via `src/ui/panel-slide.ts` (200 ms, Raycast Agents curves); edge controls move as its `rider`. Never call `animateLayout()` for panel toggles.
 - Buttons inside a toolbar capsule are `TOOLBAR_BUTTON` (28 pt in a 36 pt capsule): 4 pt on every side, no gap.
@@ -68,6 +68,7 @@
 
 ## App Updates
 - The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
+- Update UI reuses shared presenters and primitives: `appUpdateSettingsSummary` / `appUpdateTooltip` for status copy and action flags, `UpdateProgressRing` for download progress rings, and `StatusGlassPill` (`src/ui/status-glass-pill.tsx`) for floating update pills.
 - Checks and downloads run in the background, and an update installs at quit; only the user restarts early.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
 
