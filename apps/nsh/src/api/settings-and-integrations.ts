@@ -321,3 +321,45 @@ export async function reconnectApp(host: HostConfig, teamId: string, connectorId
   return reply.authorizationUrl;
 }
 
+export type AgentToolGroupId =
+  | "read-settings"
+  | "switch-runtime"
+  | "workspace-ops"
+  | "confirm-actions";
+
+export type AgentPolicyRisk = "low" | "confirm" | "forbid";
+
+export interface AgentToolsPolicySummary {
+  groupCounts: Record<AgentToolGroupId, number>;
+  riskCounts: Record<AgentPolicyRisk, number>;
+  blockedOps: string[];
+}
+
+export interface AgentToolsSettings {
+  groups: Record<AgentToolGroupId, boolean>;
+  policySummary: AgentToolsPolicySummary;
+}
+
+export interface AgentToolsUpdateBody {
+  groups: Partial<Record<AgentToolGroupId, boolean>>;
+}
+
+export function fetchAgentToolsSettings(host: HostConfig, teamId: string): Promise<AgentToolsSettings> {
+  return cairnFetch<AgentToolsSettings>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/settings/agent-tools`,
+  );
+}
+
+export function patchAgentToolsSettings(
+  host: HostConfig,
+  teamId: string,
+  body: AgentToolsUpdateBody,
+): Promise<AgentToolsSettings> {
+  return cairnFetch<AgentToolsSettings>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/settings/agent-tools`,
+    { method: "PATCH", body },
+  );
+}
+
