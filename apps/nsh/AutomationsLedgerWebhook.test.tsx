@@ -136,7 +136,7 @@ test("automations section displays repo YAML badge, syncs from repo, shows run l
   await app.waitFor("ledger-row-run-1");
   await app.press("ledger-toggle-run-1");
   await app.waitFor("ledger-detail-run-1");
-  await app.screenshot("automations-6830-ledger.png").catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/automations-6830-ledger.png").catch(() => undefined);
 
   await app.press("ledger-retry-run-1");
   await app.waitUntil(() =>
@@ -150,5 +150,5 @@ test("automations section displays repo YAML badge, syncs from repo, shows run l
   expect(app.shows("automation-webhook-url")).toBe(true);
   await app.press("automation-webhook-test");
   await app.waitFor("automation-webhook-receipt");
-  await app.screenshot("automations-6830-webhook.png").catch(() => undefined);
+  await app.screenshot("dist/nsh-screenshots/automations-6830-webhook.png").catch(() => undefined);
 });
