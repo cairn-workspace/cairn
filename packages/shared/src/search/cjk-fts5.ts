@@ -5,7 +5,6 @@ const SINGLE_ASCII_LETTER_RE = /^[a-z]$/;
 const DIGIT_RE = /\d/;
 const LONG_ASCII_TOKEN_RE = /^[a-z0-9_-]{5,}$/;
 const LOWER_ALPHA_STEM_RE = /^[a-z]{4,}$/;
-const COMPOUND_ID_RE = /[a-z0-9]+(?:[._-][a-z0-9]+)+/gi;
 const MIXED_CASE_OR_PUNCT_RE = /[a-z][A-Z]|[._-]|\d/;
 const ASCII_WORD_RE = /[a-z0-9][a-z0-9_-]{2,}/gi;
 const ES_STEM_RE = /(?:sh|ch|x|z|s)es$/;
@@ -222,12 +221,55 @@ export function stemEnglishWord(word: string): string {
   return w;
 }
 
+function isAsciiAlnum(code: number): boolean {
+  return (code >= 48 && code <= 57) || (code >= 97 && code <= 122);
+}
+
+function isCompoundSep(code: number): boolean {
+  return code === 46 || code === 95 || code === 45;
+}
+
+function trimTrailingSeparators(value: string): string {
+  let end = value.length;
+  while (end > 0 && isCompoundSep(value.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function extractCompoundIdentifiers(text: string): string[] {
   const norm = text.normalize('NFKC').toLowerCase();
   const seen = new Set<string>();
-  for (const match of norm.matchAll(COMPOUND_ID_RE)) {
-    const normalized = match[0].replaceAll(/[._-]/g, '_');
-    if (normalized.length >= 3) seen.add(normalized);
+  let i = 0;
+  while (i < norm.length) {
+    if (!isAsciiAlnum(norm.charCodeAt(i))) {
+      i += 1;
+      continue;
+    }
+    const start = i;
+    while (i < norm.length && isAsciiAlnum(norm.charCodeAt(i))) {
+      i += 1;
+    }
+    let sepCount = 0;
+    while (
+      i + 1 < norm.length &&
+      isCompoundSep(norm.charCodeAt(i)) &&
+      isAsciiAlnum(norm.charCodeAt(i + 1))
+    ) {
+      sepCount += 1;
+      i += 1;
+      while (i < norm.length && isAsciiAlnum(norm.charCodeAt(i))) {
+        i += 1;
+      }
+    }
+    if (sepCount > 0 && i - start >= 3) {
+      let normalized = '';
+      for (let j = start; j < i; j += 1) {
+        const ch = norm[j];
+        normalized += ch === '.' || ch === '-' ? '_' : ch;
+      }
+      seen.add(normalized);
+    }
   }
   return [...seen];
 }
@@ -259,7 +301,7 @@ export function extractQueryEntityTokens(query: string): Set<string> {
   }
   const capRe = /[A-Z][A-Za-z0-9_.-]{2,}/g;
   for (const match of norm.matchAll(capRe)) {
-    const raw = match[0].replaceAll(/[._-]+$/g, '');
+    const raw = trimTrailingSeparators(match[0]);
     if (raw.length < 3) continue;
     const idx = match.index ?? 0;
     const prefix = norm.slice(0, idx);
