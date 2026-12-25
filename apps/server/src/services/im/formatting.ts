@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AskUserQuestion, ImPlatform, Locale, ServerTextKey } from '@cairn/shared';
 import {
   chatBlockSchema,
+  codeCardOf,
   isAllowedAttachmentExt,
   isChiefStepReplyId,
   redactPostText,
@@ -12,6 +13,7 @@ import {
   secretCardOf,
   serverText,
   turnErrorId,
+  widgetsAsTitles,
 } from '@cairn/shared';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -77,7 +79,7 @@ export function scrubFailureLine(text: string): string {
 export function sanitizeOutbound(msg: ImOutboundMessage): ImOutboundMessage {
   return {
     ...msg,
-    text: redactPostText(msg.text),
+    text: redactPostText(widgetsAsTitles(msg.text)),
     ...(msg.buttons === undefined
       ? {}
       : {
@@ -120,7 +122,8 @@ function isNonTextAssistantRow(id: string, content: unknown): boolean {
     id.startsWith('attach-') ||
     id.startsWith('worker-attach-') ||
     askQuestionContentOf(content) !== null ||
-    secretCardOf(content) !== null
+    secretCardOf(content) !== null ||
+    codeCardOf(content) !== null
   );
 }
 

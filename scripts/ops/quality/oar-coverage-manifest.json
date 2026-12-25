@@ -903,15 +903,14 @@
     },
     "session-option:approvals": {
       "status": "exempt",
-      "reason": "Approval routing is being adopted incrementally in #6841"
+      "reason": "Agents keep full access per #6838 owner scope; approvals are only answered when a runtime emits one"
     },
     "session-option:retainedRecords": {
       "status": "exempt",
       "reason": "Cairn persists transcripts in its own store rather than OAR retainedRecords"
     },
     "observe-fn:approvalOf": {
-      "status": "exempt",
-      "reason": "Approval observation is being adopted incrementally in #6841"
+      "status": "used"
     },
     "runtime-member:dictation": {
       "status": "exempt",

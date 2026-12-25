@@ -62,7 +62,11 @@ export async function landGitSquash(input: {
     const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
-      } catch {}
+      } catch (err) {
+        console.warn('[git-publish] failed to kill timed-out git process', {
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }, META_TIMEOUT_MS);
     timer.unref();
     child.stdin.on('error', () => {});

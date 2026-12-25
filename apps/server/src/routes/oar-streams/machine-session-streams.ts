@@ -44,6 +44,7 @@ import {
 } from '../../services/providers/quota-wait.js';
 import { isEndedOarSessionStatus } from '../../services/tasks/queued-send.js';
 import { jsonBody } from '../helpers.js';
+import { forwardRuntimeApprovalRecords } from './approval-bridge.js';
 import { providerFailureEvidenceOf, recordWorkerFailure } from './provider-failure.js';
 import {
   appendError,
@@ -299,6 +300,9 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
             }
           }
         }
+      }
+      if (recordsToProcess.length > 0) {
+        await forwardRuntimeApprovalRecords(ctx, row, recordsToProcess);
       }
       return c.json(response);
     } catch (error) {

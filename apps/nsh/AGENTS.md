@@ -31,12 +31,13 @@
 - Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`); the gate lists every allowed hover.
 
 ## Native Controls, Forms & References
-- On macOS a control is the system's own whenever AppKit has one that looks at least as good; looks decide, packaging or CI cost never does. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the version drawn for other platforms. A sheet appears only when every `Mark` in it is drawn (`MarksShown` in `src/ui/app-sheet.tsx`).
+- On macOS a control is the system's own whenever AppKit has one that looks at least as good; looks decide, not packaging or CI cost. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the version drawn for other platforms. A sheet appears only when every `Mark` in it is drawn (`MarksShown` in `src/ui/app-sheet.tsx`).
 - The crate pins every NSH crate to the version of the `nsh` CLI in `scripts/testing/install-nsh.mjs`; raise both together.
 - Tests drive a native control with `app.nativeEvent(testID, "change", …)`.
-- Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`, following Raycast Agents' New Automation and Create Project sheets. ⌘↩ confirms. Clear its state right at close.
+- Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`. ⌘↩ confirms. Clear its state right at close.
 - A Coordinator question (`ask_user_question` message, `src/lib/pending-question.ts`) is answered in `QuestionPanel` above the composer; while one waits, the composer is its answer field.
 - A key the Coordinator asks for (`request_secret` message, `src/lib/secret-card.ts`) is given in its `SecretCard` in the conversation and never blocks the composer; a key pasted into the composer goes to that card, not into a message.
+- Where code is, `CodeSourceField` asks: optional in the New Project sheet, and in the `CodeCard` (`request_project_code`).
 - Before changing a feature, form or card, use the same thing in a reference product by hand and put its picture beside ours in the report. Compare both active and enlarged: macOS greys glass in inactive windows.
 
 ## Composer, Attachments & Right Panel

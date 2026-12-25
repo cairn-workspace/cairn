@@ -57,17 +57,22 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   let model = process.env.CAIRN_EVAL_MODEL ?? DEFAULT_MODEL;
   let quadrant: string | null = null;
+  let split: string | null = null;
   let outPath: string | null = null;
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--model' && args[i + 1]) model = args[++i] ?? model;
     else if (args[i] === '--quadrant' && args[i + 1]) quadrant = args[++i] ?? null;
+    else if (args[i] === '--split' && args[i + 1]) split = args[++i] ?? null;
     else if (args[i] === '--out' && args[i + 1]) outPath = args[++i] ?? null;
   }
   const suite = proactivitySuiteSchema.parse(
     JSON.parse(readFileSync(join(HERE, 'cases.json'), 'utf8')),
   );
-  const selected =
-    quadrant === null ? suite.cases : suite.cases.filter((c) => c.quadrant === quadrant);
+  const selected = suite.cases.filter(
+    (c) =>
+      (quadrant === null || c.quadrant === quadrant) &&
+      (split === null || split === 'all' || c.split === split),
+  );
   const grades = [];
   for (const testCase of selected) {
     const prompt = [
@@ -83,7 +88,7 @@ async function main(): Promise<void> {
     const raw = await askModel(model, prompt);
     grades.push(gradeProactivityCase(testCase, parseProactivityResponse(raw)));
   }
-  const summary = { model, ...summarizeProactivitySuite(grades) };
+  const summary = { suite: 'proactivity', model, ...summarizeProactivitySuite(grades) };
   if (outPath !== null) {
     writeFileSync(outPath, `${JSON.stringify(summary, null, 2)}\n`);
   }

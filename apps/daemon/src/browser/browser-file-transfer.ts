@@ -41,7 +41,14 @@ async function resolveAllowedRoots(options: BrowserTransferPathsOptions): Promis
     try {
       const real = await realpath(raw);
       roots.push({ raw, real });
-    } catch {}
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        console.warn('[browser-file-transfer] failed to resolve allowed root', {
+          raw,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
   return roots;
 }

@@ -19,6 +19,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{id}/push/apns/devices',
   'GET /api/instance',
   'GET /api/teams/{id}/voice/status',
+  'GET /api/teams/{id}/voice/prompt',
   'POST /api/teams/{id}/voice/speak',
   'POST /api/teams/{id}/voice/spoken-summary',
   'POST /api/teams',
@@ -140,6 +141,7 @@ const INFERRED_ROUTES = [
   'PATCH /api/teams/{id}/secrets/{sid}',
   'DELETE /api/teams/{id}/secrets/{sid}',
   'POST /api/teams/{id}/secret-requests',
+  'POST /api/teams/{id}/code-requests',
   'GET /api/teams/{id}/web-search',
   'PUT /api/teams/{id}/web-search',
   'POST /api/teams/{id}/web-search/test',
@@ -311,6 +313,7 @@ const INFERRED_ROUTES = [
   'PUT /api/teams/{id}/harness-versions',
   'POST /api/teams/{id}/machines/{machineId}/align',
   'GET /api/release/desktop',
+  'POST /api/oar/sessions/{id}/approvals/{requestId}',
 ];
 
 const CORE_ROUTES = [
@@ -342,6 +345,7 @@ const M2C_ROUTES = [
   'PATCH /api/teams/{id}/secrets/{sid}',
   'DELETE /api/teams/{id}/secrets/{sid}',
   'POST /api/teams/{id}/secret-requests',
+  'POST /api/teams/{id}/code-requests',
 ];
 
 const M5_ROUTES = [

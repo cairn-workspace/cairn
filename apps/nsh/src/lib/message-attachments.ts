@@ -1,3 +1,4 @@
+import { type ReplyWidget, splitReplyWidgets } from "../../../../packages/shared/src/records/reply-widget";
 import {
   INLINE_IMAGE_MIME_BY_EXT,
   isImageAttachmentExt,
@@ -124,7 +125,7 @@ export function textPreviewHtml(text: string): string {
   return `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:0;padding:16px 18px;font:12.5px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style><body>${escaped}</body>`;
 }
 
-export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | Attachment;
+export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | ({ kind: "widget"; key: string } & ReplyWidget) | Attachment;
 
 const DIAGRAM_FENCE = /^```mermaid[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gm;
 const MD_IMAGE_LINE = /^!\[([^\]]*)\]\((\/[^)\s]+\.(?:png|jpe?g|webp|gif))\)$/i;
@@ -168,6 +169,17 @@ export const splitReply = (text: string): ReplyPart[] => readReply(text).parts;
 
 export function readReply(text: string): ReadReply {
   const read: ReadReply = { parts: [], scripts: [], waiting: false };
+  for (const written of splitReplyWidgets(text)) {
+    if ("text" in written) readPieces(written.text, read);
+    else {
+      if (written.html.trim()) read.parts.push({ kind: "widget", key: `widget-${read.parts.length}`, ...written });
+      read.waiting = !written.closed;
+    }
+  }
+  return read;
+}
+
+function readPieces(text: string, read: ReadReply) {
   for (const piece of splitUi(text)) {
     const begun = "block" in piece && (piece.block.closed || hasContent(piece.block.node));
     if ("block" in piece) read.waiting = piece.block.node?.type !== "element" || !piece.block.closed;
@@ -179,7 +191,6 @@ export function readReply(text: string): ReadReply {
       read.parts.push({ kind: "ui", key: `ui-${read.parts.length}-${piece.block.node.name}`, node: piece.block.node });
     }
   }
-  return read;
 }
 
 function hasContent(node: UiElement | { type: "script" } | null): boolean {

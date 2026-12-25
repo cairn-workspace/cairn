@@ -50,6 +50,10 @@
       "name": "更新内容"
     },
     {
+      "id": "code-card",
+      "name": "关联代码"
+    },
+    {
       "id": "composer-add",
       "name": "输入框的 + 菜单"
     },

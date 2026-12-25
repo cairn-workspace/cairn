@@ -8,7 +8,7 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { REQUEST_SECRET_TOOL_DEF, TOOL_NAMES } from '@cairn/shared';
+import { TOOL_NAMES } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -19,6 +19,7 @@ import {
 import { connectorSlugs } from '../integrations/mcp-servers.js';
 import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
 import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list.js';
+import { coordinatorCardTools } from './oar-coordinator-card-tools.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
@@ -41,7 +42,6 @@ import {
   handleListTasks,
   handleMemorySearch,
   handleMemoryWrite,
-  handleRequestSecret,
   handleUnarchiveTodos,
   handleUpdateProject,
   readThreadTool,
@@ -88,6 +88,7 @@ export function resolveCairnOarMcpBridgeScript(): string {
 export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.askUser,
   TOOL_NAMES.requestSecret,
+  TOOL_NAMES.requestCode,
   TOOL_NAMES.dispatchTask,
   TOOL_NAMES.steerTask,
   TOOL_NAMES.shipTask,
@@ -110,6 +111,7 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
   'request_secret',
+  'request_project_code',
   'dispatch_task',
   'steer_task',
   'ship_task',
@@ -509,12 +511,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       inputSchema: COORDINATOR_ASK_USER_INPUT_SCHEMA,
       invoke: (args) => handleAskUser(deps, queryRuntime, args),
     },
-    {
-      name: TOOL_NAMES.requestSecret,
-      description: REQUEST_SECRET_TOOL_DEF.description,
-      inputSchema: REQUEST_SECRET_TOOL_DEF.parameters,
-      invoke: (args) => handleRequestSecret(deps, args),
-    },
+    ...coordinatorCardTools(deps),
   ];
 
   const connectorTools: HostToolDefinition[] = [];

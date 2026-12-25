@@ -87,7 +87,12 @@ function defaultExecCommand(
     const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
-      } catch {}
+      } catch (err) {
+        console.warn('[workspace-deps-template] failed to kill timed-out deps process', {
+          cmd,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }, opts.timeoutMs);
     timer.unref();
     child.stderr.on('data', (chunk: Buffer) => {

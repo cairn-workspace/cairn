@@ -6,6 +6,7 @@ import { canUseThisComputer } from "../api/this-computer";
 import { t } from "../i18n";
 import { canSignIn, sourceOfVendor } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
+import { formatAccountIdentity } from "../lib/format-account-identity";
 import { resolveMachineCollectionState } from "../lib/async-list-state";
 import {
   beginAccountLogin,
@@ -200,7 +201,7 @@ function DetectedAccountsSection(props: {
                     {providerName(item().vendor)}
                   </Text>
                   <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {item().identity ?? t("addProvider.detectedFallback")}
+                    {formatAccountIdentity(item().identity) ?? t("addProvider.detectedFallback")}
                   </Text>
                 </View>
               </Button>

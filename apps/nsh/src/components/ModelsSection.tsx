@@ -18,6 +18,7 @@ import {
   sourceOfVendor,
 } from "../lib/accounts";
 import { providerName } from "../lib/format";
+import { formatAccountIdentity } from "../lib/format-account-identity";
 import {
   isFavoriteModel,
   isModelUnavailable,
@@ -486,7 +487,7 @@ function VendorAccounts(props: { vendor: string }) {
                 {(found) => (
                   <View class="min-h-[38px] flex-row items-center gap-2">
                     <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                      {found().identity ?? t("models.detectedLogin")}
+                      {formatAccountIdentity(found().identity) ?? t("models.detectedLogin")}
                     </Text>
                     <MacButton
                       testID={`account-import-${h().host.id}-${props.vendor}`}
