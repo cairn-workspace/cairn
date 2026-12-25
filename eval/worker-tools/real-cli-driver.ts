@@ -21,6 +21,7 @@ const TRANSIENT_ERROR_RE =
   /ERR_CONNECTION_RESET|ECONNRESET|service_unavailable|temporarily unavailable|upstream connect error|\b503\b|bad gateway|\b502\b/i;
 
 const EXIT_CODE_RE = /exited with code (\d+)/i;
+const WRAPPED_EXIT_CODE_RE = /\bEXIT_CODE=(\d+)\b/;
 
 export interface ParsedDoubaoStream {
   finalResponse: string;
@@ -195,7 +196,9 @@ export function parseDoubaoStreamJson(stdout: string): ParsedDoubaoStream {
         if (!call) continue;
         const text = extractContentText(b.content);
         const exitMatch = EXIT_CODE_RE.exec(text);
-        const exitCode = exitMatch ? Number(exitMatch[1]) : b.is_error === true ? 1 : 0;
+        const wrappedMatch = WRAPPED_EXIT_CODE_RE.exec(text);
+        const parsedOuter = exitMatch ? Number(exitMatch[1]) : b.is_error === true ? 1 : 0;
+        const exitCode = parsedOuter === 0 && wrappedMatch ? Number(wrappedMatch[1]) : parsedOuter;
         const failed = b.is_error === true || exitCode !== 0;
         call.exitCode = exitCode;
         call.isError = failed;
@@ -389,6 +392,10 @@ export async function createRealCliDriverSession(
           '-',
         ];
         const bin = resolveDoubaoBin();
+        const effectivePrompt =
+          guards.hasCommandShims && guards.binDir
+            ? `Note: this workspace provides local CLI binaries in "${guards.binDir}". Prefix shell commands with \`PATH="${guards.binDir}:$PATH"\` so local binaries resolve first.\n\n${ctx.testCase.prompt}`
+            : ctx.testCase.prompt;
 
         let lastParsed: ParsedDoubaoStream = { finalResponse: '', toolCalls: [], isError: false };
         let lastError: string | undefined;
@@ -400,7 +407,7 @@ export async function createRealCliDriverSession(
               args,
               cwd: ctx.sandboxRoot,
               env: childEnv,
-              prompt: ctx.testCase.prompt,
+              prompt: effectivePrompt,
               timeoutMs,
             });
             lastParsed = parseDoubaoStreamJson(proc.stdout);
