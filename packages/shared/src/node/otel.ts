@@ -10,13 +10,14 @@ import {
   type Tracer,
   trace,
 } from '@opentelemetry/api';
-import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { ExportResultCode, W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   BatchSpanProcessor,
   type IdGenerator,
   RandomIdGenerator,
+  type SpanExporter,
   type SpanProcessor,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
@@ -267,6 +268,18 @@ function otlpExporter(target: OtlpTarget, timeoutMs: number): OTLPTraceExporter 
   }
 }
 
+function reportingExporter(exporter: OTLPTraceExporter, onSent: () => void): SpanExporter {
+  return {
+    export: (spans, done) =>
+      exporter.export(spans, (result) => {
+        if (result.code === ExportResultCode.SUCCESS) onSent();
+        done(result);
+      }),
+    forceFlush: () => exporter.forceFlush(),
+    shutdown: () => exporter.shutdown(),
+  };
+}
+
 export interface CairnTracing {
   record(spans: readonly CairnSpan[]): void;
   forceFlush(): Promise<void>;
@@ -279,6 +292,7 @@ export interface CairnTracingPool {
     resource: Attributes,
     environment: string | null,
     onError?: (error: Error) => void,
+    onSent?: () => void,
   ): CairnTracing;
   forceFlush(): Promise<void>;
   shutdown(): Promise<void>;
@@ -291,11 +305,11 @@ export function otelJsonText(value: unknown): string {
 export function createTracingPool(scope: string): CairnTracingPool {
   const tracings = new Map<string, CairnTracing>();
   return {
-    get(target, resource, environment, onError) {
+    get(target, resource, environment, onError, onSent) {
       const key = JSON.stringify([target.url.href, target.headers, environment]);
       let tracing = tracings.get(key);
       if (tracing === undefined) {
-        tracing = createCairnTracing(target, resource, scope, onError);
+        tracing = createCairnTracing(target, resource, scope, onError, EXPORT_TIMEOUT_MS, onSent);
         tracings.set(key, tracing);
       }
       return tracing;
@@ -317,9 +331,10 @@ export function createCairnTracing(
   scope: string,
   onError: (error: Error) => void = () => {},
   timeoutMs = EXPORT_TIMEOUT_MS,
+  onSent: () => void = () => {},
 ): CairnTracing {
   const processor = new BatchSpanProcessor({
-    exporter: otlpExporter(target, timeoutMs),
+    exporter: reportingExporter(otlpExporter(target, timeoutMs), onSent),
     exportTimeoutMillis: timeoutMs,
   });
   const recorder = spanRecorder(resource, scope, processor);

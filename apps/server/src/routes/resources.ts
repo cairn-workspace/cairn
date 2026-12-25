@@ -8,6 +8,7 @@ import { createProviderResourceRoutes } from './resources/providers.js';
 import { createSchedulesAndMachinesRoutes } from './resources/schedules-and-machines.js';
 import { createSecretResourceRoutes } from './resources/secrets.js';
 import { createSkillResourceRoutes } from './resources/skills.js';
+import { createTracingResourceRoutes } from './resources/tracing.js';
 import { createWebSearchResourceRoutes } from './resources/web-search.js';
 
 export function createResourceRoutes(ctx: AppContext) {
@@ -20,5 +21,6 @@ export function createResourceRoutes(ctx: AppContext) {
     .route('/', createGithubOAuthResourceRoutes(ctx))
     .route('/', createMcpConnectorResourceRoutes(ctx))
     .route('/', createSecretResourceRoutes(ctx))
+    .route('/', createTracingResourceRoutes(ctx))
     .route('/', createWebSearchResourceRoutes(ctx));
 }
