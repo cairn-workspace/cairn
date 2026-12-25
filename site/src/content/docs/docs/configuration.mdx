@@ -97,9 +97,11 @@ Do not listen on a public address. Use [Tailscale](/docs/remote-access/), or a p
 
 The container also needs `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY` for the bucket. This copies the database only. Keep `secretbox.key` somewhere safe as well, or stored keys cannot be read after a restore.
 
-## Server and Runner: tracing
+## Server: tracing
 
-Off by default. When set, Cairn sends OpenTelemetry traces of turns, steps, tools and token use to your own collector or Langfuse. Known secrets are removed first. Set it on the server and on each Runner you want to see.
+Off by default. When turned on, Cairn sends OpenTelemetry traces of turns, steps, tools and token use to your own collector or Langfuse. Known secrets are removed first.
+
+In the app, **Settings → Tracing** connects Langfuse or any other OTLP service and turns sending on, without a restart. The server sends for every computer, so one connection is enough. These variables do the same for a server without a screen; while an address is set here, the page only shows it.
 
 | Variable | Default | Meaning |
 |---|---|---|

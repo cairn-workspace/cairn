@@ -154,11 +154,13 @@ import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
+import { loadTracing } from "../store/tracing";
 import { loadWebSearch } from "../store/web-search";
 import { PopoverRoot } from "../ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
+import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
 
 
@@ -176,6 +178,8 @@ export function loadDataForSection(id: SettingsSectionId) {
     void refreshBootstrapQuiet();
   } else if (id === "web-search") {
     void loadWebSearch();
+  } else if (id === "tracing") {
+    void loadTracing();
   } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
     void loadSettingsSection(id);
   }
@@ -1350,6 +1354,9 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
       </If>
       <If when={props.section === "web-search"}>
         <WebSearchSection />
+      </If>
+      <If when={props.section === "tracing"}>
+        <TracingSection />
       </If>
       <If when={props.section === "secrets"}>
         <SecretsSection />
