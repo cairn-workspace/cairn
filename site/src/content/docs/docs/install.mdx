@@ -7,6 +7,16 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Start with the native desktop app if you can. It contains the client, the Coordinator, the database, and a Runner. Run the server yourself when it should live on a Linux machine or stay on without a desktop.
 
+## Desktop app vs. standalone server
+
+| Dimension | Desktop app (macOS / Windows) | Standalone server (Linux / headless host) |
+|---|---|---|
+| **Included pieces** | Native client, bundled Server, and a local Runner | Control-plane Server only (connect Runners separately) |
+| **Setup** | One-line installer or direct DMG / EXE download | Clone repo with Git, Node.js 22/24 LTS, and pnpm, or run Docker |
+| **Client access** | Built-in native desktop window & menu bar / tray | Connect from the Cairn desktop app or paired remote client |
+| **Updates** | Automatic in-app updates | Pull latest source or rebuild container image |
+| **Best for** | Day-to-day personal use on macOS or Windows | Always-on headless Linux servers, home labs, or VPS hosts |
+
 ## Let your agent install Cairn (Recommended)
 
 Paste this into Claude Code, Codex, Cursor, or Antigravity:
@@ -77,7 +87,7 @@ You need Git, pnpm, and Node.js 22.19 or later on the 22 or 24 line. Other Node.
    pnpm start
    ```
 
-   This builds the web app and starts the server. The first start creates the database.
+   This starts the Cairn control-plane server. The first start initializes the SQLite database.
 
 2. On the same computer, open the Cairn app and connect it to `http://127.0.0.1:8787`.
 
@@ -93,7 +103,7 @@ The server listens only on its own computer. It refuses any other address unless
 
 ## Run it in Docker
 
-The container holds the server and web app. Agents still run on a [Runner](/docs/runner/) on your own machine. In a checkout of the repository:
+The container holds the control-plane server, Coordinator, and SQLite database. Agents still run on a [Runner](/docs/runner/) on your own machine. In a checkout of the repository:
 
 ```sh
 docker build -t cairn -f infra/docker/Dockerfile .

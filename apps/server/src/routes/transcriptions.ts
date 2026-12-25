@@ -14,15 +14,45 @@ import {
   transcribeGatewayOf,
 } from '../services/machines/transcribe-gateway.js';
 
+const modelSchema = z.string().min(1).max(64);
+const vocabularySchema = z
+  .array(z.string().max(TRANSCRIBE_MAX_HINT_LENGTH))
+  .max(TRANSCRIBE_MAX_HINTS);
+
 const sessionBodySchema = z.object({
   language: z.string().max(32).optional(),
   machineId: z.string().max(128).optional(),
-  model: z.string().min(1).max(64).optional(),
-  vocabulary: z
-    .array(z.string().max(TRANSCRIBE_MAX_HINT_LENGTH))
-    .max(TRANSCRIBE_MAX_HINTS)
-    .optional(),
+  model: modelSchema.optional(),
+  vocabulary: vocabularySchema.optional(),
 });
+
+function parseOptionalModel(
+  raw: string | null | undefined,
+): { ok: true; value: string | undefined } | { ok: false; error: string } {
+  if (typeof raw !== 'string') return { ok: true, value: undefined };
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: undefined };
+  const parsed = modelSchema.safeParse(trimmed);
+  if (!parsed.success) return { ok: false, error: 'invalid transcription model' };
+  return { ok: true, value: parsed.data };
+}
+
+function parseOptionalVocabulary(
+  raw: string | null | undefined,
+): { ok: true; value: string[] | undefined } | { ok: false; error: string } {
+  if (typeof raw !== 'string') return { ok: true, value: undefined };
+  const trimmed = raw.trim();
+  if (trimmed === '') return { ok: true, value: undefined };
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(trimmed);
+  } catch {
+    return { ok: false, error: 'invalid transcription vocabulary' };
+  }
+  const parsed = vocabularySchema.safeParse(decoded);
+  if (!parsed.success) return { ok: false, error: 'invalid transcription vocabulary' };
+  return { ok: true, value: parsed.data };
+}
 
 export type TranscriptionRouteContext = Pick<
   AppContext,
@@ -89,6 +119,8 @@ export function createTranscriptionRoutes(ctx: TranscriptionRouteContext) {
       let channels = TRANSCRIBE_CHANNELS;
       let language: string | undefined;
       let preferredMachineId: string | undefined;
+      let model: string | undefined;
+      let vocabulary: string[] | undefined;
 
       if (contentType.includes('multipart/form-data')) {
         const form = await c.req.formData();
@@ -105,6 +137,18 @@ export function createTranscriptionRoutes(ctx: TranscriptionRouteContext) {
         const machineField = form.get('machineId');
         if (typeof machineField === 'string' && machineField.trim() !== '') {
           preferredMachineId = machineField.trim();
+        }
+        const modelField = form.get('model');
+        if (typeof modelField === 'string') {
+          const parsedModel = parseOptionalModel(modelField);
+          if (!parsedModel.ok) return c.json({ error: parsedModel.error }, 400);
+          model = parsedModel.value;
+        }
+        const vocabField = form.get('vocabulary');
+        if (typeof vocabField === 'string') {
+          const parsedVocab = parseOptionalVocabulary(vocabField);
+          if (!parsedVocab.ok) return c.json({ error: parsedVocab.error }, 400);
+          vocabulary = parsedVocab.value;
         }
         const rateField = form.get('sampleRate');
         if (typeof rateField === 'string' && rateField !== '') sampleRate = Number(rateField);
@@ -126,6 +170,14 @@ export function createTranscriptionRoutes(ctx: TranscriptionRouteContext) {
         if (machineHeader !== undefined && machineHeader.trim() !== '') {
           preferredMachineId = machineHeader.trim();
         }
+        const parsedModel = parseOptionalModel(c.req.header('x-model') ?? c.req.query('model'));
+        if (!parsedModel.ok) return c.json({ error: parsedModel.error }, 400);
+        model = parsedModel.value;
+        const parsedVocab = parseOptionalVocabulary(
+          c.req.header('x-vocabulary') ?? c.req.query('vocabulary'),
+        );
+        if (!parsedVocab.ok) return c.json({ error: parsedVocab.error }, 400);
+        vocabulary = parsedVocab.value;
       }
 
       try {
@@ -136,6 +188,8 @@ export function createTranscriptionRoutes(ctx: TranscriptionRouteContext) {
           channels,
           ...(language !== undefined ? { language } : {}),
           ...(preferredMachineId !== undefined ? { preferredMachineId } : {}),
+          ...(model !== undefined ? { model } : {}),
+          ...(vocabulary !== undefined ? { vocabulary } : {}),
         });
         c.header('cache-control', 'no-store');
         return c.json(result);
