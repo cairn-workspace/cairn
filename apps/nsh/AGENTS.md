@@ -72,7 +72,6 @@
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
 
 ## Gates
-- No new source comments (`comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits. CI runs `nsh check` and headless `*.test.tsx` on Linux (`native-client`, including the Rust crate) using the `nsh` pin in `scripts/testing/install-nsh.mjs`; raise both together.
 - Composer mentions are `[label](kind:id)` in text (`src/lib/mentions.ts`), as on the web; show owner text through `mentionsAsText`.
 - Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
