@@ -18,7 +18,7 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
-import { chief, chiefThread } from '../../db/schema.js';
+import { chief, chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { notifyChiefMessage } from '../notifications/notifications.js';
@@ -306,4 +306,31 @@ export function answerQuestionsWith(
 
 export function parseAnswerBody(raw: unknown): AskUserAnswer[] {
   return parseWith(askUserAnswerBodySchema, raw, 'body').answers;
+}
+
+export function persistWaitingCoordinatorCard<T extends { readonly requestId: string }>(
+  deps: ChiefQuestionDeps,
+  input: {
+    readonly threadId: string;
+    readonly projectId: string | null;
+    readonly card: T;
+    readonly notice: string;
+  },
+): T {
+  deps.db.transaction(() => {
+    deps.db
+      .insert(chiefMessage)
+      .values({
+        id: input.card.requestId,
+        threadId: input.threadId,
+        role: 'assistant',
+        content: JSON.stringify(input.card),
+        projectId: input.projectId,
+        createdAt: nowMs(),
+      })
+      .run();
+    notifyCard(deps, input.threadId, input.notice, input.card.requestId);
+  });
+  publishQuestion(deps, input.threadId, input.card.requestId);
+  return input.card;
 }

@@ -386,3 +386,25 @@ export function quotaResetsAtOf(payload: unknown, now: number = Date.now()): num
     textResetAt(payload, now)
   );
 }
+
+export function mergeAccountOrder(
+  accounts: Readonly<Record<string, unknown>>,
+  currentOrder: readonly string[],
+  requestedIds: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const nextOrder: string[] = [];
+  for (const id of requestedIds) {
+    if (accounts[id] !== undefined && !seen.has(id)) {
+      seen.add(id);
+      nextOrder.push(id);
+    }
+  }
+  for (const id of currentOrder) {
+    if (accounts[id] !== undefined && !seen.has(id)) {
+      seen.add(id);
+      nextOrder.push(id);
+    }
+  }
+  return nextOrder;
+}

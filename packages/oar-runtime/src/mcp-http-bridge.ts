@@ -7,20 +7,8 @@ import {
   MCP_EXECUTE_JS_DESCRIPTOR,
   MCP_EXECUTE_JS_NAME,
 } from './mcp-codemode.js';
-import {
-  assertSecretAcl,
-  describeTools,
-  HOST_TOOLS_BRIDGE_NAME,
-  type HostToolDefinition,
-  type HostToolsSessionAcl,
-  invokeWithBudget,
-  isToolPermitted,
-  messageOf,
-  parseQueryResultArgs,
-  passthroughContent,
-  toolText,
-  validateToolArguments,
-} from './mcp-host-helpers.js';
+import type { HostToolDefinition, HostToolsSessionAcl } from './mcp-host-helpers.js';
+import * as hostHelpers from './mcp-host-helpers.js';
 import {
   McpResultGate,
   McpResultGateError,
@@ -89,57 +77,58 @@ export async function startHttpHostToolsBridge(
       ? options.signal.reason
       : new Error('http host-tools bridge aborted before open');
   }
-  describeTools(options.tools);
-  const serverName = options.serverName ?? HOST_TOOLS_BRIDGE_NAME;
+  hostHelpers.describeTools(options.tools);
+  const serverName = options.serverName ?? hostHelpers.HOST_TOOLS_BRIDGE_NAME;
   const resultGate = new McpResultGate();
   const codeModeEnabled = options.codeMode?.enabled !== false;
   let currentTools: readonly HostToolDefinition[] = [...options.tools];
-  const permittedOf = () => currentTools.filter((tool) => isToolPermitted(tool, options.acl));
+  const permittedOf = () =>
+    currentTools.filter((tool) => hostHelpers.isToolPermitted(tool, options.acl));
 
   const executeHostTool = async (name: string, rawInput: unknown): Promise<HostToolResult> => {
     if (name === QUERY_RESULT_TOOL_NAME) {
-      const v = validateToolArguments(
+      const v = hostHelpers.validateToolArguments(
         name,
         QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
         rawInput ?? {},
       );
       if (!v.ok) return errRes(v.message);
       try {
-        return resultGate.query(parseQueryResultArgs(v.arguments));
+        return resultGate.query(hostHelpers.parseQueryResultArgs(v.arguments));
       } catch (error) {
         return errRes(
           error instanceof McpResultGateError || error instanceof ProtocolError
             ? error.message
-            : messageOf(error),
+            : hostHelpers.messageOf(error),
         );
       }
     }
     const tool = currentTools.find((c) => c.name === name);
     if (tool === undefined) return errRes(`unknown tool: ${name}`);
-    if (!isToolPermitted(tool, options.acl))
+    if (!hostHelpers.isToolPermitted(tool, options.acl))
       return errRes(`tool ${name} is not permitted for this session`);
-    const v = validateToolArguments(tool.name, tool.inputSchema, rawInput ?? {});
+    const v = hostHelpers.validateToolArguments(tool.name, tool.inputSchema, rawInput ?? {});
     if (!v.ok) return errRes(v.message);
     try {
-      assertSecretAcl(tool.name, v.arguments, options.acl);
-      const output = await invokeWithBudget(
+      hostHelpers.assertSecretAcl(tool.name, v.arguments, options.acl);
+      const output = await hostHelpers.invokeWithBudget(
         tool.name,
         () => tool.invoke(v.arguments),
         options.toolCallBudgetMs,
       );
-      const passthrough = passthroughContent(output);
+      const passthrough = hostHelpers.passthroughContent(output);
       return passthrough !== null
         ? { content: passthrough }
-        : resultGate.gate(tool.name, toolText(output)).text;
+        : resultGate.gate(tool.name, hostHelpers.toolText(output)).text;
     } catch (error) {
-      return errRes(messageOf(error));
+      return errRes(hostHelpers.messageOf(error));
     }
   };
 
   const makeHandler = (descriptor: McpToolDescriptor): HostTool['handler'] => {
     if (descriptor.name === MCP_SEARCH_TOOLS_NAME) {
       return async (input) => {
-        const v = validateToolArguments(
+        const v = hostHelpers.validateToolArguments(
           MCP_SEARCH_TOOLS_NAME,
           MCP_SEARCH_TOOLS_DESCRIPTOR.inputSchema,
           input ?? {},
@@ -153,7 +142,7 @@ export async function startHttpHostToolsBridge(
     }
     if (descriptor.name === MCP_CALL_TOOL_NAME) {
       return async (input) => {
-        const v = validateToolArguments(
+        const v = hostHelpers.validateToolArguments(
           MCP_CALL_TOOL_NAME,
           MCP_CALL_TOOL_DESCRIPTOR.inputSchema,
           input ?? {},
@@ -174,7 +163,7 @@ export async function startHttpHostToolsBridge(
     }
     if (descriptor.name === MCP_EXECUTE_JS_NAME) {
       return async (input) => {
-        const v = validateToolArguments(
+        const v = hostHelpers.validateToolArguments(
           MCP_EXECUTE_JS_NAME,
           MCP_EXECUTE_JS_DESCRIPTOR.inputSchema,
           input ?? {},
@@ -236,7 +225,7 @@ export async function startHttpHostToolsBridge(
       return currentTools;
     },
     async setTools(nextTools: readonly HostToolDefinition[]): Promise<void> {
-      describeTools(nextTools);
+      hostHelpers.describeTools(nextTools);
       currentTools = [...nextTools];
       if (!closed) served.setTools(buildOarTools());
     },

@@ -9,7 +9,11 @@ import type {
   MachineAccountsCapabilities,
   MachineVendorAccounts,
 } from '@cairn/shared';
-import { ACCOUNT_LOGIN_TERMINAL_RETENTION_MS, SSE_EVENT_TYPES } from '@cairn/shared';
+import {
+  ACCOUNT_LOGIN_TERMINAL_RETENTION_MS,
+  mergeAccountOrder,
+  SSE_EVENT_TYPES,
+} from '@cairn/shared';
 import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
@@ -464,20 +468,7 @@ export class ServerAccountsManager {
   setOrder(teamId: string, rawVendor: AccountVendor, accountIds: readonly string[]): { ok: true } {
     const vendor = requireServerHostVendor(rawVendor);
     const cur = this.vendors[vendor];
-    const seen = new Set<string>();
-    const nextOrder: string[] = [];
-    for (const id of accountIds) {
-      if (cur.accounts[id] !== undefined && !seen.has(id)) {
-        seen.add(id);
-        nextOrder.push(id);
-      }
-    }
-    for (const id of cur.order) {
-      if (cur.accounts[id] !== undefined && !seen.has(id)) {
-        seen.add(id);
-        nextOrder.push(id);
-      }
-    }
+    const nextOrder = mergeAccountOrder(cur.accounts, cur.order, accountIds);
     this.vendors[vendor] = { ...cur, order: nextOrder };
     this.saveState();
     this.publishPresence(teamId);

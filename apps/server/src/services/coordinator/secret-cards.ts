@@ -29,7 +29,7 @@ import {
 import { refusesKey } from '../integrations/web-search-providers.js';
 import { listedProjects, projectNotFound } from '../projects/project-scope.js';
 import { publishQuestion } from './coordinator-question-store.js';
-import { type ChiefQuestionDeps, notifyCard } from './coordinator-questions.js';
+import { type ChiefQuestionDeps, persistWaitingCoordinatorCard } from './coordinator-questions.js';
 import type { ChiefDeps } from './coordinator-store.js';
 import {
   getChiefThread,
@@ -132,30 +132,15 @@ export function postSecretCard(
     ...(engine !== undefined ? { engine } : {}),
     askedFor: input.askedFor,
   };
-  deps.db.transaction(() => {
-    deps.db
-      .insert(chiefMessage)
-      .values({
-        id: card.requestId,
-        threadId: input.threadId,
-        role: 'assistant',
-        content: JSON.stringify(card),
-        projectId: input.projectId,
-        createdAt: nowMs(),
-      })
-      .run();
-    notifyCard(
-      deps,
-      input.threadId,
-      uiText(deps.user?.locale ?? 'zh', 'misc.secret_request.notice', {
-        name: card.label,
-        description: card.description,
-      }),
-      card.requestId,
-    );
+  return persistWaitingCoordinatorCard(deps, {
+    threadId: input.threadId,
+    projectId: input.projectId,
+    card,
+    notice: uiText(deps.user?.locale ?? 'zh', 'misc.secret_request.notice', {
+      name: card.label,
+      description: card.description,
+    }),
   });
-  publishQuestion(deps, input.threadId, card.requestId);
-  return card;
 }
 
 function keepSecret(deps: SecretDeps, teamId: string, card: SecretCardContent, value: string) {
