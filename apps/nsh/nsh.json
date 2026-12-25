@@ -78,6 +78,10 @@
       ]
     },
     "process": {
+      "env": [
+        "SHELL",
+        "XDG_CONFIG_HOME"
+      ],
       "execute": [
         "/usr/bin/script",
         "/bin/zsh",

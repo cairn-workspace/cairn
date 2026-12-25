@@ -1,5 +1,8 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
+import process from "process";
+import { platform } from "nsh";
+import { localHostConfigPath } from "../lib/platform-guards";
 import {
   type CairnApiClient,
   type CairnHttpMethod,
@@ -20,7 +23,7 @@ interface RawHostFile {
 export async function loadLocalHostConfig(): Promise<HostConfig | null> {
   try {
     const home = homedir();
-    const cfgPath = `${home}/Library/Application Support/com.xiechimon.cairn/cairn-host.json`;
+    const cfgPath = localHostConfigPath(home, platform.os, process.env);
     const raw = await readFile(cfgPath, "utf8");
     const parsed = JSON.parse(raw) as RawHostFile;
     const hosts = parsed.hosts;
