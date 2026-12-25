@@ -38,6 +38,8 @@ export const MACHINE_API_ROUTES = {
   oarQuestions: '/api/machine/oar/questions',
   oarApprovals: '/api/machine/oar/approvals',
   oarSecrets: '/api/machine/oar/secrets',
+  oarSendLater: '/api/machine/oar/send-later',
+  oarSubscribePr: '/api/machine/oar/subscribe-pr',
   oarConnectors: '/api/machine/oar/connectors',
   oarConnectorsCall: '/api/machine/oar/connectors/call',
   oarWebSearch: '/api/machine/oar/web-search',

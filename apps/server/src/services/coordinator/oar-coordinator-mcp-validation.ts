@@ -1,5 +1,6 @@
 import type { CredentialFreeMcpServerSpec } from '@cairn/oar-runtime';
 import {
+  ASK_USER_TOOL_INPUT_SCHEMA,
   askUserAnswersText,
   type GitIdentity,
   imPlatformOfTranscriptRow,
@@ -139,6 +140,18 @@ export function bool(raw: Readonly<Record<string, unknown>>, key: string): boole
   const value = raw[key];
   return typeof value === 'boolean' ? value : undefined;
 }
+
+export const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
+  ...ASK_USER_TOOL_INPUT_SCHEMA,
+  properties: {
+    ...ASK_USER_TOOL_INPUT_SCHEMA.properties,
+    mergeSessionId: {
+      type: 'string',
+      minLength: 1,
+      description: 'workerSessionId of the finished task this question asks to merge.',
+    },
+  },
+} as const;
 
 export const TODO_ID_PARAM_DESCRIPTION =
   "Task todoId, from list_tasks or a (todo:<id>) link; give it instead of sessionId to target the task's latest Worker session.";

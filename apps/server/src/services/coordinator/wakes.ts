@@ -23,6 +23,7 @@ import { tidyText } from '../../lib/tidy-text.js';
 import { enqueueCoalescedWorkerWake } from '../oar/oar-worker-wake-coalesce.js';
 import { handBackProvenance } from '../oar/turn-provenance.js';
 import { researchProjectId } from '../projects/projects.js';
+import { scheduleFireStatePatch } from '../schedules/wake-tools.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
@@ -464,14 +465,7 @@ export function scheduleChiefThreadTurn(
       const messageId = newRecordId();
       const updated = tx
         .update(schedule)
-        .set({
-          lastRunAt: input.now,
-          lastRunStatus: 'started',
-          lastRunError: null,
-          retryNotBefore: null,
-          lastRunStepId: stepId,
-          nextRunAt: input.recurring ? input.nextRunAt : null,
-        })
+        .set(scheduleFireStatePatch(schedRow, input.now, stepId, input.nextRunAt, input.recurring))
         .where(
           and(
             eq(schedule.id, input.scheduleId),

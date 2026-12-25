@@ -195,7 +195,7 @@ export interface RegisterHelperInput {
   readonly helperKey: string;
   readonly runtime: HarnessRuntime;
   readonly runtimeSessionId?: string | undefined;
-  readonly workspaceMode: HelperWorkspaceMode;
+  readonly workspaceMode?: HelperWorkspaceMode | undefined;
   readonly maxRunningHelpers?: number | undefined;
   readonly now?: number;
 }
@@ -281,7 +281,7 @@ export function registerHelperSession(
       machineId: parent.machineId,
       projectId: parent.projectId,
       parentSessionId: parent.id,
-      workspaceMode: input.workspaceMode,
+      workspaceMode: input.workspaceMode ?? 'own',
       sharedWrite: false,
       queuedAt,
       dispatchClientMessageId,

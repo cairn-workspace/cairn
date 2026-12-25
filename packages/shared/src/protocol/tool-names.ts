@@ -87,6 +87,8 @@ export const TOOL_NAMES = Object.freeze({
   queryResult: 'query_result',
   mcpSearchTools: 'mcp_search_tools',
   mcpCallTool: 'mcp_call_tool',
+  sendLater: 'send_later',
+  subscribePr: 'subscribe_pr',
 } as const);
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES];

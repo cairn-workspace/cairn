@@ -40,6 +40,7 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+import { shouldDisableScheduleAfterFire } from './wake-tools.js';
 
 export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
 
@@ -439,7 +440,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         .set({ nextRunAt: null })
         .where(scheduleArmedWhere(row.id, wake.next))
         .run();
-    } else if (row.kind === 'event' || row.kind === 'webhook' || triggerKind === 'timeout') {
+    } else if (shouldDisableScheduleAfterFire(row, { triggerKind })) {
       deps.db
         .update(schedule)
         .set({ enabled: false, nextRunAt: null })

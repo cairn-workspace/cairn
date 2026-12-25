@@ -224,7 +224,7 @@ export async function callHelperImpl(
       };
     }
   }
-  const workspaceMode: HelperWorkspaceMode = input.workspaceMode ?? 'shared';
+  const workspaceMode: HelperWorkspaceMode = input.workspaceMode ?? 'worktree';
   const registration = ctx.registerHelperCallback
     ? await ctx.registerHelperCallback({ runtime: input.runtime, workspaceMode })
     : undefined;

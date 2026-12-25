@@ -11,6 +11,7 @@ import {
   BRAND,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
+  TOOL_NAMES,
 } from '@cairn/shared';
 import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
@@ -430,6 +431,68 @@ export function createOarHostTools(
         const result = await transport.post<{ name: string; value: string }>(
           MACHINE_API_ROUTES.oarSecrets,
           { ...sessionBinding(), requestId: requestIdOf(args), name },
+        );
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: TOOL_NAMES.sendLater,
+      description:
+        'Schedule a one-shot Automation that wakes this task once at a future time with the provided note, then disables itself.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          runAt: { type: ['number', 'string'] },
+          delaySeconds: { type: 'number', minimum: 1 },
+          note: { type: 'string', minLength: 1, maxLength: 16_000 },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        required: ['note'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const result = await transport.post<Record<string, unknown>>(
+          MACHINE_API_ROUTES.oarSendLater,
+          {
+            ...sessionBinding(),
+            requestId: requestIdOf(args),
+            ...(args.runAt !== undefined ? { runAt: args.runAt } : {}),
+            ...(typeof args.delaySeconds === 'number' ? { delaySeconds: args.delaySeconds } : {}),
+            note: typeof args.note === 'string' ? args.note : '',
+          },
+        );
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: TOOL_NAMES.subscribePr,
+      description:
+        'Subscribe this task to a GitHub pull_request merged webhook event via Cairn event triggers and disable automatically after firing once.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          prNumber: { type: 'integer', minimum: 1 },
+          repo: { type: 'string', minLength: 1 },
+          note: { type: 'string', minLength: 1, maxLength: 16_000 },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        required: ['prNumber'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const result = await transport.post<Record<string, unknown>>(
+          MACHINE_API_ROUTES.oarSubscribePr,
+          {
+            ...sessionBinding(),
+            requestId: requestIdOf(args),
+            prNumber: args.prNumber,
+            ...(typeof args.repo === 'string' && args.repo.trim() !== ''
+              ? { repo: args.repo.trim() }
+              : {}),
+            ...(typeof args.note === 'string' && args.note.trim() !== ''
+              ? { note: args.note.trim() }
+              : {}),
+          },
         );
         return JSON.stringify(result);
       },
