@@ -7,6 +7,7 @@ import {
   PROVIDER_SOLD_BY,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
+import { type I18nKey, t } from "../i18n";
 import { formatTimeShort } from "./format";
 
 const VENDOR_OF_SOURCE: Record<string, string> = {
@@ -124,14 +125,17 @@ export function accountDisplay(account: MachineAccountEntry, vendor?: string): A
 export const accountTitle = (account: MachineAccountEntry, vendor?: string) =>
   accountDisplay(account, vendor).primary;
 
-const STATE_TEXT: Record<string, string> = {
-  limited: "额度用尽",
-  expired: "登录已过期",
-  "needs-sign-in": "需要重新登录",
-  "signed-out": "需要重新登录",
+const STATE_KEYS: Record<string, I18nKey> = {
+  limited: "libAccounts.state.limited",
+  expired: "libAccounts.state.expired",
+  "needs-sign-in": "libAccounts.state.needsSignIn",
+  "signed-out": "libAccounts.state.needsSignIn",
 };
 
-export const accountTrouble = (account: MachineAccountEntry) => STATE_TEXT[account.state ?? ""] ?? null;
+export const accountTrouble = (account: MachineAccountEntry) => {
+  const key = STATE_KEYS[account.state ?? ""];
+  return key ? t(key) : null;
+};
 
 export interface QuotaLine {
   id: string;
@@ -152,25 +156,25 @@ export function quotaPeriod(w: MachineAccountWindow) {
   const scope = w.scope?.name?.replace(/ models$/i, "").replace("Claude and GPT", "Claude / GPT");
   let period: string;
   if (w.durationMs === FIVE_HOUR_MS) {
-    period = "5 小时";
+    period = t("libAccounts.period.fiveHours");
   } else if (w.durationMs === SEVEN_DAY_MS) {
-    period = "每周";
+    period = t("libAccounts.period.weekly");
   } else if (
     w.id === "monthly" ||
     w.id === "billing_period" ||
     w.name === "monthly" ||
     (w.durationMs !== undefined && w.durationMs >= MONTH_MIN_MS && w.durationMs <= MONTH_MAX_MS)
   ) {
-    period = "每月";
+    period = t("libAccounts.period.monthly");
   } else if (w.durationMs === ONE_DAY_MS) {
-    period = "每天";
+    period = t("libAccounts.period.daily");
   } else if (w.durationMs !== undefined && w.durationMs > 0) {
-    if (w.durationMs % ONE_DAY_MS === 0) period = `${w.durationMs / ONE_DAY_MS} 天`;
-    else if (w.durationMs % ONE_HOUR_MS === 0) period = `${w.durationMs / ONE_HOUR_MS} 小时`;
-    else if (w.durationMs % ONE_MINUTE_MS === 0) period = `${w.durationMs / ONE_MINUTE_MS} 分钟`;
-    else period = w.name ?? "额度";
+    if (w.durationMs % ONE_DAY_MS === 0) period = t("libAccounts.period.days", { count: w.durationMs / ONE_DAY_MS });
+    else if (w.durationMs % ONE_HOUR_MS === 0) period = t("libAccounts.period.hours", { count: w.durationMs / ONE_HOUR_MS });
+    else if (w.durationMs % ONE_MINUTE_MS === 0) period = t("libAccounts.period.minutes", { count: w.durationMs / ONE_MINUTE_MS });
+    else period = w.name ?? t("libAccounts.period.quotaFallback");
   } else {
-    period = w.name ?? "额度";
+    period = w.name ?? t("libAccounts.period.quotaFallback");
   }
   return scope ? `${scope} · ${period}` : period;
 }

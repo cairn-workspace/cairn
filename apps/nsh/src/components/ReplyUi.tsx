@@ -1,4 +1,5 @@
 import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
+import { t } from "../i18n";
 import { Button, Checkbox, Input, TextView } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
 import { attachmentOf } from "../lib/message-attachments";
@@ -190,7 +191,7 @@ const SliderPart: Part = (props) => {
       </If>
       <ValueSlider
         testID="reply-slider"
-        label={props.view.words("label") || "滑块"}
+        label={props.view.words("label") || t("replyUi.sliderFallback")}
         value={cell.value()}
         min={min()}
         max={max()}
@@ -230,11 +231,11 @@ const Counter: Part = (props) => {
         <Text class={`${WORDS} text-foreground`}>{props.view.words("label")}</Text>
       </If>
       <View class="flex-row items-center gap-2">
-        <RoundButton testID="reply-counter-less" label="减少" icon="minus" disabled={cell.value() <= min()} onPress={() => move(-step())} />
+        <RoundButton testID="reply-counter-less" label={t("replyUi.decrease")} icon="minus" disabled={cell.value() <= min()} onPress={() => move(-step())} />
         <Text testID="reply-counter-value" class="min-w-[36px] text-center text-[15px] font-semibold text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {props.view.format(cell.value())}
         </Text>
-        <RoundButton testID="reply-counter-more" label="增加" icon="plus" disabled={cell.value() >= max()} onPress={() => move(step())} />
+        <RoundButton testID="reply-counter-more" label={t("replyUi.increase")} icon="plus" disabled={cell.value() >= max()} onPress={() => move(step())} />
       </View>
     </View>
   );
@@ -342,14 +343,14 @@ const Steps: Part = (props) => {
   const last = () => now() >= steps().length - 1;
   return (
     <View testID="reply-steps" class="w-full gap-3">
-      <Text class="text-[13px] text-muted-foreground">{`第 ${now() + 1} 步，共 ${steps().length} 步`}</Text>
+      <Text class="text-[13px] text-muted-foreground">{t("replyUi.stepProgress", { current: now() + 1, total: steps().length })}</Text>
       <SegmentedControl
         value={String(now())}
         options={steps().map((_, index) => ({
           id: String(index),
           label: String(index + 1),
           testID: `reply-step-${index + 1}`,
-          accessibilityLabel: `第 ${index + 1} 步`,
+          accessibilityLabel: t("replyUi.stepNumber", { step: index + 1 }),
           minWidth: 40,
         }))}
         shape="pill"
@@ -368,11 +369,11 @@ const Steps: Part = (props) => {
       </Each>
       <Button
         testID="reply-step-next"
-        accessibilityLabel={last() ? "从头再看" : "下一步"}
+        accessibilityLabel={last() ? t("replyUi.restart") : t("replyUi.nextStep")}
         onPress={() => at.set(last() ? 0 : now() + 1)}
         class={`${PILL} w-full ${PILL_IDLE}`}
       >
-        <Text class="text-[14px] font-medium text-foreground">{last() ? "从头再看" : "下一步"}</Text>
+        <Text class="text-[14px] font-medium text-foreground">{last() ? t("replyUi.restart") : t("replyUi.nextStep")}</Text>
       </Button>
     </View>
   );
@@ -413,7 +414,7 @@ const InputPart: Part = (props) => {
       </If>
       <Input
         testID="reply-input"
-        accessibilityLabel={props.view.words("label") || props.view.words("placeholder") || "输入"}
+        accessibilityLabel={props.view.words("label") || props.view.words("placeholder") || t("replyUi.inputFallback")}
         value={cell.value()}
         placeholder={props.view.words("placeholder")}
         onChange={(e) => cell.change(props.view.words("type") === "number" ? Number(e.value) : e.value)}
@@ -474,7 +475,7 @@ const Progress: Part = (props) => {
   );
 };
 
-const DIFF_VIEWS = ["改动", "原文", "新文"];
+const diffViews = () => [t("replyUi.diff.changes"), t("replyUi.diff.before"), t("replyUi.diff.after")];
 
 const Diff: Part = (props) => {
   const at = signal(0);
@@ -485,7 +486,7 @@ const Diff: Part = (props) => {
   };
   return (
     <View testID="reply-diff" class="w-full gap-2.5">
-      <TabRow labels={DIFF_VIEWS} at={at()} onPick={at.set} />
+      <TabRow labels={diffViews()} at={at()} onPick={at.set} />
       <If when={at() !== 0}>
         <Text class="text-[16px] leading-[26px] text-foreground">{pieces()[0]!.text}</Text>
       </If>
@@ -512,10 +513,10 @@ const Diff: Part = (props) => {
       </If>
       <If when={at() === 0}>
         <View class="flex-row items-center gap-3">
-          <Text class="text-[13px] text-muted-foreground" style={{ textDecorationLine: "line-through" }}>删去</Text>
+          <Text class="text-[13px] text-muted-foreground" style={{ textDecorationLine: "line-through" }}>{t("replyUi.diff.removed")}</Text>
           <View class="flex-row items-center gap-1.5">
             <View class="h-3 w-3 rounded-[4px] bg-status-running/20" />
-            <Text class="text-[13px] text-muted-foreground">新增</Text>
+            <Text class="text-[13px] text-muted-foreground">{t("replyUi.diff.added")}</Text>
           </View>
         </View>
       </If>
@@ -526,7 +527,7 @@ const Diff: Part = (props) => {
 const Picture: Part = (props) => {
   const image = () => {
     const src = props.view.words("src");
-    const ref = parseAttachmentTokenLines(`![${props.view.words("alt") || "图片"}](${src})`)[0];
+    const ref = parseAttachmentTokenLines(`![${props.view.words("alt") || t("replyUi.imageFallback")}](${src})`)[0];
     const file = ref ? attachmentOf(ref, 0) : null;
     return file?.kind === "image" ? file : null;
   };
@@ -578,8 +579,8 @@ export function ReplyWaiting() {
     if (moved && !reduceMotion()) void motion.play({ keyframes: { opacity: [0, 1] }, duration: APPEAR_MS, easing: "easeOut" });
   };
   return (
-    <View testID="reply-waiting" role="status" accessibilityLabel="正在生成" onLayout={(e) => move(e.bounds.origin.y)} style={{ opacity: motion.opacity }}>
-      <ShimmerText class="text-[13px] text-muted-foreground">正在生成…</ShimmerText>
+    <View testID="reply-waiting" role="status" accessibilityLabel={t("replyUi.generatingLabel")} onLayout={(e) => move(e.bounds.origin.y)} style={{ opacity: motion.opacity }}>
+      <ShimmerText class="text-[13px] text-muted-foreground">{t("replyUi.generating")}</ShimmerText>
     </View>
   );
 }

@@ -1,4 +1,5 @@
 import { Text, View } from "nsh";
+import { t } from "../i18n";
 import { Button, Input } from "nsh/base";
 import { OnGlass } from "./floating-primitives";
 import { Icon } from "./icons";
@@ -41,7 +42,7 @@ export function SearchField(props: {
       <If when={props.value.length > 0}>
         <Button
           testID={props.testID ? `${props.testID}-clear` : undefined}
-          accessibilityLabel="清除搜索"
+          accessibilityLabel={t("ui.searchField.clear")}
           onPress={() => props.onChange("")}
           class="h-5 w-5 items-center justify-center rounded-full opacity-70 hover:opacity-100"
         >
