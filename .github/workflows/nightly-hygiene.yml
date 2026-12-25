@@ -1,0 +1,63 @@
+name: nightly-hygiene
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-hygiene-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CAIRN_HEAVY_GATE_BYPASS: '1'
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Dead production files (knip)
+        run: pnpm check:dead-code
+      - name: Repo hygiene ratchet (dead exports & cross-file clones)
+        run: |
+          node scripts/ops/quality/hygiene-ratchet.mjs
+          node --test scripts/ops/quality/hygiene-ratchet.test.mjs
+      - name: Import cycle gate
+        run: node scripts/gates/import-cycle-gate.mjs
+      - name: Type escape ratchet
+        run: node scripts/gates/type-escape-ratchet.mjs
+      - name: Test habits ratchet
+        run: node scripts/gates/test-habits-ratchet.mjs
+      - name: Hotspot file size ratchet
+        run: node scripts/gates/file-lines-ratchet.mjs
+      - name: Native client reachability gate
+        run: |
+          node scripts/gates/nsh-reachable-gate.mjs
+          node --test scripts/gates/nsh-reachable-gate.test.mjs
+      - name: Native client feature map
+        run: node --test scripts/gates/nsh-feature-map.test.mjs scripts/testing/verify-cairn-nsh.test.mjs
+      - name: Feature inventory, simulation & mutation gates (s175)
+        run: node scripts/ops/quality/run-s175-gates.mjs
+      - name: Security isolation red-team suite (s215)
+        run: |
+          node scripts/security/redteam-verify.mjs --json
+          node scripts/security/redteam-verify.mjs --plant-and-catch --json
+          node --test scripts/security/redteam-verify.test.mjs
+      - name: OAR zero-stale scan (strict)
+        run: pnpm check:oar-zero-stale
+      - name: OAR exhaustive coverage & drift gate (s248)
+        run: pnpm check:oar-drift

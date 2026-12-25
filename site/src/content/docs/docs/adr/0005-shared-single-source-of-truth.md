@@ -29,6 +29,5 @@ Place all cross-package contracts, semantic enum helpers (`packages/shared/src/p
 
 ## Verification
 
-- `scripts/gates/magic-constants-gate.mjs` blocks duplicate protocol and limit literals.
 - `scripts/gates/site-config-gate.test.mjs` verifies brand/repo URL alignment across `site`, READMEs, and workflows.
 - `scripts/gates/import-cycle-gate.mjs` prevents circular dependencies.

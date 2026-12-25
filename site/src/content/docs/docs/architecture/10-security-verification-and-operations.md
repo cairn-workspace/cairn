@@ -40,9 +40,7 @@ flowchart TD
 | `scripts/gates/import-cycle-gate.mjs` | Zero new circular imports across the monorepo (`import-cycle-baseline.json`) |
 | `scripts/gates/file-lines-ratchet.mjs` | Prevents hotspot files from growing (`file-lines-baseline.json`) |
 | `scripts/gates/type-escape-ratchet.mjs` | Prevents new unsafe type escapes (`type-escape-baseline.json`) |
-| `scripts/gates/comment-source-gate.mjs` | Keeps source code comment-free unless justified via `Comment-Exception:` |
 | `scripts/gates/oar-boundary-gate.mjs` | Keeps `@botiverse/oar` and harness catalogs isolated in `packages/oar-runtime` |
-| `scripts/gates/magic-constants-gate.mjs` | Prevents scattered duplicate protocol/limit literals |
 | `scripts/gates/drizzle-drift-gate.mjs` | Blocks unmigrated schema drift in `apps/server/drizzle/` |
 | `scripts/gates/public-content-gate.mjs` | Blocks quota strings, reset times, and private IDs in committed files |
 | `scripts/gates/docs-path-gate.mjs` | Validates repo paths, retired URLs, EN/ZH parity, site sync, and Mermaid rendering |

@@ -1,0 +1,74 @@
+name: biome-autofix
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: biome-autofix-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  autofix:
+    if: github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check GitHub App secret configuration
+        id: app-check
+        env:
+          CAIRNE_APP_ID: ${{ secrets.CAIRNE_APP_ID }}
+          CAIRNE_PRIVATE_KEY: ${{ secrets.CAIRNE_PRIVATE_KEY }}
+        run: |
+          if [ -n "$CAIRNE_APP_ID" ] && [ -n "$CAIRNE_PRIVATE_KEY" ]; then
+            printf 'configured=true\n' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping biome-autofix because CAIRNE_APP_ID and CAIRNE_PRIVATE_KEY secrets are not configured"
+            printf 'configured=false\n' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create GitHub App token
+        id: app-token
+        if: steps.app-check.outputs.configured == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.CAIRNE_APP_ID }}
+          private-key: ${{ secrets.CAIRNE_PRIVATE_KEY }}
+      - name: Checkout pull request branch
+        if: steps.app-check.outputs.configured == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          token: ${{ steps.app-token.outputs.token }}
+      - if: steps.app-check.outputs.configured == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.app-check.outputs.configured == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        if: steps.app-check.outputs.configured == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Run Biome autofix
+        if: steps.app-check.outputs.configured == 'true'
+        run: pnpm exec biome check --write .
+      - name: Commit and push Biome fixups
+        if: steps.app-check.outputs.configured == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No Biome autofix changes needed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(biome): autofix formatting and lint for PR #$PR_NUMBER"
+          git push origin "HEAD:$HEAD_REF"

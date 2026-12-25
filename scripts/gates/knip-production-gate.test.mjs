@@ -36,23 +36,21 @@ function runKnip() {
   }
 }
 
-test('production dead-code and zero-stale gates are wired into scripts and verify-core', () => {
+test('production dead-code and zero-stale gates are wired into scripts and nightly-hygiene', () => {
   // Production export ratcheting is out of scope for this slice.
   const packageJson = readJson('package.json');
   assert.match(packageJson.scripts['check:dead-code'], /(?:^|\s)--production(?:\s|$)/);
 
-  const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
-  const verifyCore = ci.split('  verify-core:')[1]?.split('\n  ops-tests:')[0] ?? '';
-  assert.match(verifyCore, /pnpm check:dead-code/);
-  assert.match(verifyCore, /pnpm check:oar-zero-stale/);
+  const nightly = readFileSync(join(root, '.github/workflows/nightly-hygiene.yml'), 'utf8');
+  assert.match(nightly, /pnpm check:dead-code/);
+  assert.match(nightly, /pnpm check:oar-zero-stale/);
 
   const stepBlock = (name) =>
-    verifyCore.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
+    nightly.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
   const deadCodeStep = stepBlock('Dead production files (knip)');
   const zeroStaleStep = stepBlock('OAR zero-stale scan (strict)');
-  assert.match(deadCodeStep, /if: needs\.changes\.outputs\.has-code != 'false'/);
+  assert.match(deadCodeStep, /run: pnpm check:dead-code/);
   assert.match(zeroStaleStep, /run: pnpm check:oar-zero-stale/);
-  assert.doesNotMatch(zeroStaleStep, /has-code/);
 });
 
 test('every knip ignoreIssues ratchet entry exists on disk', () => {

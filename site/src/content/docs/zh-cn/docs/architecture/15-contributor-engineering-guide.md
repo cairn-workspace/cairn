@@ -57,8 +57,6 @@ pnpm install --frozen-lockfile --ignore-scripts
 | `scripts/gates/import-cycle-gate.mjs` | 阻止新增循环依赖（基线见 `scripts/gates/import-cycle-baseline.json`） |
 | `scripts/gates/file-lines-ratchet.mjs` | 阻止热点文件突破行数上限（基线见 `scripts/gates/file-lines-baseline.json`） |
 | `scripts/gates/type-escape-ratchet.mjs` | 阻止新增不安全类型逃逸（基线见 `scripts/gates/type-escape-baseline.json`） |
-| `scripts/gates/magic-constants-gate.mjs` | 要求共享限额、错误码与协议标记统一收口到 `@cairn/shared` |
-| `scripts/gates/comment-source-gate.mjs` | 阻止无理由的新增源码注释 |
 | `scripts/gates/public-content-gate.mjs` | 拦截 diff 与提交信息中的私有额度、内部 ID 与敏感信息 |
 | `scripts/gates/docs-path-gate.mjs` | 校验文档中所有反引号仓库路径、旧域名/仓库禁令、中英对等、自动同步与 `pele` Mermaid 语法 |
 | `scripts/gates/site-config-gate.test.mjs` | 锁定 `site/`、README 与部署流均源自 `packages/shared/src/data/site-config.json` |

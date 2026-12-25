@@ -23,7 +23,6 @@ Enforce structural, security, lifecycle, and documentation invariants as automat
 
 - Every regression test must fail on parent source (`scripts/testing/red-on-parent.mjs`).
 - Documentation path accuracy, EN/ZH parity, site sync, and Mermaid rendering are enforced by `scripts/gates/docs-path-gate.mjs`.
-- New source comments are blocked unless justified with a `Comment-Exception:` trailer (`scripts/gates/comment-source-gate.mjs`).
 
 ## Verification
 
