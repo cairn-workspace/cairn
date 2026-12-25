@@ -1,0 +1,594 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    "apps/nsh/tokens.json",
+    "apps/nsh/feature-map/map.ts",
+    "apps/nsh/src/ui/*.{ts,tsx}",
+    "apps/nsh/AGENTS.md"
+  ],
+  "tokens": {
+    "cssVars": [
+      "dark",
+      "light"
+    ]
+  },
+  "pages": [
+    {
+      "id": "account-login",
+      "name": "登录账号"
+    },
+    {
+      "id": "add-machine",
+      "name": "添加电脑"
+    },
+    {
+      "id": "add-provider",
+      "name": "添加模型来源"
+    },
+    {
+      "id": "add-repository",
+      "name": "添加仓库"
+    },
+    {
+      "id": "auto-switch",
+      "name": "额度用完自动切换"
+    },
+    {
+      "id": "base-branch",
+      "name": "基础分支"
+    },
+    {
+      "id": "change-secret",
+      "name": "更换密钥的值"
+    },
+    {
+      "id": "changelog",
+      "name": "更新内容"
+    },
+    {
+      "id": "composer-add",
+      "name": "输入框的 + 菜单"
+    },
+    {
+      "id": "composer-mention",
+      "name": "@ 和 / 列表"
+    },
+    {
+      "id": "composio-key",
+      "name": "Composio 密钥"
+    },
+    {
+      "id": "computer-live",
+      "name": "看着 Cairn 操作一台电脑"
+    },
+    {
+      "id": "connect-github",
+      "name": "连接 GitHub"
+    },
+    {
+      "id": "connect-slack",
+      "name": "连接 Slack"
+    },
+    {
+      "id": "connect-wechat",
+      "name": "连接微信"
+    },
+    {
+      "id": "connection-lost",
+      "name": "连不上服务器"
+    },
+    {
+      "id": "coordinator",
+      "name": "Coordinator 对话"
+    },
+    {
+      "id": "custom-app",
+      "name": "自定义 MCP"
+    },
+    {
+      "id": "disk-card",
+      "name": "磁盘提醒"
+    },
+    {
+      "id": "disk-cleanup",
+      "name": "清理空间"
+    },
+    {
+      "id": "find",
+      "name": "在对话中查找"
+    },
+    {
+      "id": "global-instructions",
+      "name": "通用指令"
+    },
+    {
+      "id": "helper",
+      "name": "任务里的助手"
+    },
+    {
+      "id": "import-skill",
+      "name": "导入技能"
+    },
+    {
+      "id": "local-mcp",
+      "name": "接入本机设备 MCP"
+    },
+    {
+      "id": "machine-asks-to-join",
+      "name": "有电脑请求加入"
+    },
+    {
+      "id": "machine-page",
+      "name": "电脑页"
+    },
+    {
+      "id": "machine-popover",
+      "name": "执行电脑"
+    },
+    {
+      "id": "memory-edit",
+      "name": "编辑记忆"
+    },
+    {
+      "id": "mobile-live",
+      "name": "手机与模拟器实时画面"
+    },
+    {
+      "id": "model-picker",
+      "name": "模型与推理强度"
+    },
+    {
+      "id": "new-automation",
+      "name": "新建自动化"
+    },
+    {
+      "id": "new-project",
+      "name": "新建项目"
+    },
+    {
+      "id": "new-secret",
+      "name": "新建密钥"
+    },
+    {
+      "id": "onboarding",
+      "name": "引导"
+    },
+    {
+      "id": "pair-device",
+      "name": "配对新设备"
+    },
+    {
+      "id": "panel-computers",
+      "name": "右侧面板 → 远程桌面与浏览器"
+    },
+    {
+      "id": "panel-memory",
+      "name": "右侧面板 → 记忆"
+    },
+    {
+      "id": "panel-new-tab",
+      "name": "右侧面板 → 新标签页"
+    },
+    {
+      "id": "panel-outputs",
+      "name": "右侧面板 → 成果"
+    },
+    {
+      "id": "panel-tasks",
+      "name": "右侧面板 → 任务"
+    },
+    {
+      "id": "panel-terminal",
+      "name": "右侧面板 → 终端"
+    },
+    {
+      "id": "picture",
+      "name": "查看图片"
+    },
+    {
+      "id": "project-icon",
+      "name": "项目图标与颜色"
+    },
+    {
+      "id": "project-page",
+      "name": "项目页"
+    },
+    {
+      "id": "question",
+      "name": "问题卡"
+    },
+    {
+      "id": "quota-exhausted",
+      "name": "全部账号用完"
+    },
+    {
+      "id": "rename-account",
+      "name": "重命名账号"
+    },
+    {
+      "id": "rename-machine-account",
+      "name": "电脑页 → 重命名账号"
+    },
+    {
+      "id": "rename-task",
+      "name": "重命名任务"
+    },
+    {
+      "id": "reply-ui",
+      "name": "回答里的组件与图表"
+    },
+    {
+      "id": "search",
+      "name": "搜索与操作"
+    },
+    {
+      "id": "search-engine",
+      "name": "设置搜索引擎"
+    },
+    {
+      "id": "secret-card",
+      "name": "填写密钥"
+    },
+    {
+      "id": "settings",
+      "name": "设置"
+    },
+    {
+      "id": "settings-update",
+      "name": "应用更新"
+    },
+    {
+      "id": "shortcuts",
+      "name": "快捷键"
+    },
+    {
+      "id": "sign-in",
+      "name": "登录"
+    },
+    {
+      "id": "sign-in-server",
+      "name": "连接其他服务器"
+    },
+    {
+      "id": "start",
+      "name": "起始页"
+    },
+    {
+      "id": "switch-server",
+      "name": "切换服务器"
+    },
+    {
+      "id": "takeover-card",
+      "name": "接管电脑"
+    },
+    {
+      "id": "task",
+      "name": "右侧面板 → 任务标签页"
+    },
+    {
+      "id": "task-account",
+      "name": "任务使用的账号"
+    },
+    {
+      "id": "task-account-limit",
+      "name": "任务的账号到达上限"
+    },
+    {
+      "id": "task-computer-offline",
+      "name": "执行电脑离线"
+    },
+    {
+      "id": "task-steps",
+      "name": "任务的每一步"
+    },
+    {
+      "id": "task-waiting",
+      "name": "还没开工的任务"
+    },
+    {
+      "id": "toast",
+      "name": "操作结果提示"
+    },
+    {
+      "id": "tray",
+      "name": "菜单栏面板"
+    },
+    {
+      "id": "unlock-this-mac",
+      "name": "锁屏时解锁这台 Mac"
+    },
+    {
+      "id": "updated",
+      "name": "已更新到新版本"
+    },
+    {
+      "id": "usage-share",
+      "name": "分享用量"
+    },
+    {
+      "id": "voice",
+      "name": "语音输入"
+    },
+    {
+      "id": "voice-fallback",
+      "name": "语音模型没连上"
+    },
+    {
+      "id": "worktrees",
+      "name": "工作树"
+    }
+  ],
+  "uiComponents": {
+    "src/ui/account-face.tsx": [
+      "AccountFace"
+    ],
+    "src/ui/app-scroll.tsx": [
+      "AppScroll"
+    ],
+    "src/ui/app-sheet.tsx": [
+      "AppSheet"
+    ],
+    "src/ui/appear.tsx": [
+      "APPEAR_MS",
+      "Appear"
+    ],
+    "src/ui/badge-glyphs.ts": [
+      "BADGE_NAMES"
+    ],
+    "src/ui/brand-marks.ts": [
+      "BRAND_MARK_URIS"
+    ],
+    "src/ui/brand-registry.ts": [
+      "BRAND_REGISTRY"
+    ],
+    "src/ui/composer-editor.tsx": [
+      "ComposerEditor",
+      "MENTION_ICONS",
+      "SUGGESTION_KEYS"
+    ],
+    "src/ui/connection-test.tsx": [
+      "ConnectionTest"
+    ],
+    "src/ui/copy-button.tsx": [
+      "CopyButton",
+      "MessageActions"
+    ],
+    "src/ui/cua-permissions-card.tsx": [
+      "CuaDriverPermissionsCard",
+      "PermissionCardRow"
+    ],
+    "src/ui/drag-reorder.tsx": [
+      "ReorderableRow"
+    ],
+    "src/ui/event-divider.tsx": [
+      "DividerAction",
+      "EventDivider"
+    ],
+    "src/ui/feedback.tsx": [
+      "EmptyLine",
+      "InlineError"
+    ],
+    "src/ui/fields.tsx": [
+      "FIELD_FOCUS",
+      "FIELD_SHELL",
+      "FieldFrame",
+      "FieldNote",
+      "FooterFact",
+      "NumberField",
+      "SHEET_INPUT",
+      "SHEET_TEXTAREA",
+      "ToggleChip"
+    ],
+    "src/ui/floating-primitives.tsx": [
+      "FloatingSurface",
+      "FloatingWindow",
+      "NativePressButton",
+      "OnGlass"
+    ],
+    "src/ui/fold-chevron.tsx": [
+      "FOLD_TURN_MS",
+      "FoldChevron"
+    ],
+    "src/ui/glyph-registry.ts": [
+      "GLYPHS"
+    ],
+    "src/ui/harness-icons.ts": [
+      "HARNESS_BRAND_URIS"
+    ],
+    "src/ui/icons.tsx": [
+      "AppBrandTile",
+      "BrandMark",
+      "CairnMark",
+      "CheckSeal",
+      "DeviceMark",
+      "DiskGauge",
+      "DocumentShape",
+      "EngineMark",
+      "Icon",
+      "MachineMark",
+      "Mark",
+      "MarksShown",
+      "ModelMark",
+      "SendArrow",
+      "SfSymbol",
+      "SourceMark",
+      "SystemIcon",
+      "UpdateProgressRing"
+    ],
+    "src/ui/key-cap.tsx": [
+      "KeyCaps"
+    ],
+    "src/ui/loading.tsx": [
+      "LoadingLine",
+      "ShimmerText",
+      "Skeleton",
+      "SkeletonMessages",
+      "SkeletonRows",
+      "Spinner"
+    ],
+    "src/ui/moment-field.tsx": [
+      "MomentField"
+    ],
+    "src/ui/native-controls.tsx": [
+      "NativeArrowPopover",
+      "NativeDateField",
+      "NativeDockBadge",
+      "NativeScrollBar",
+      "NativeSheet",
+      "NativeSpinner",
+      "NativeSwitch"
+    ],
+    "src/ui/native-tooltip.tsx": [
+      "NativeTooltip",
+      "TooltipZoom"
+    ],
+    "src/ui/notice-card.tsx": [
+      "CARD_ROW",
+      "NoticeCard"
+    ],
+    "src/ui/option-row.tsx": [
+      "OptionContent",
+      "OptionDetail",
+      "OptionDivider",
+      "OptionHeading",
+      "OptionRow",
+      "SegmentButton",
+      "SegmentedControl"
+    ],
+    "src/ui/panel-slide.ts": [
+      "PANEL_SLIDE_MS"
+    ],
+    "src/ui/primitives.tsx": [
+      "BranchLineRow",
+      "CONTROL_FILL",
+      "ContextRing",
+      "GlassCircleButton",
+      "GlassIconButton",
+      "GlassPillGroup",
+      "LocalBadge",
+      "MacButton",
+      "NativeMenuButton",
+      "NativePopover",
+      "NavHistoryPill",
+      "PanelToggleButton",
+      "PanelToggleGlyph",
+      "PopUpButton",
+      "PopoverDetailRow",
+      "SectionCard",
+      "SettingsGroup",
+      "SettingsIconBadge",
+      "SettingsPressRow",
+      "SettingsRow",
+      "StatusBadge",
+      "StatusDot",
+      "TOOLBAR_BUTTON",
+      "TOOLBAR_ICON_SIZE"
+    ],
+    "src/ui/refresh-button.tsx": [
+      "RefreshButton"
+    ],
+    "src/ui/reply-chips.tsx": [
+      "ReplyChips"
+    ],
+    "src/ui/reveal.tsx": [
+      "Arriving",
+      "REVEAL_MS",
+      "Reveal"
+    ],
+    "src/ui/scroll-edge.ts": [
+      "FOOT_SPILL",
+      "LIST_FADE_PX",
+      "MASK",
+      "SCRIM",
+      "SCRIM_INACTIVE",
+      "TOP_BAR_HEIGHT"
+    ],
+    "src/ui/search-engine-marks.ts": [
+      "SEARCH_ENGINE_MARKS"
+    ],
+    "src/ui/search-field.tsx": [
+      "EmptyState",
+      "SearchField"
+    ],
+    "src/ui/settings-parts.tsx": [
+      "CardGrid",
+      "FormSheet",
+      "GithubLinkButton",
+      "HeaderSearch",
+      "RowMenuButton",
+      "SectionHeader",
+      "SheetButton",
+      "SheetCard",
+      "SheetChoice",
+      "SheetFooter",
+      "SheetHeading",
+      "SheetRow",
+      "ToggleSwitch"
+    ],
+    "src/ui/sliding-panel.tsx": [
+      "SlidingPanel"
+    ],
+    "src/ui/state-sign.tsx": [
+      "StateSign"
+    ],
+    "src/ui/status-glass-pill.tsx": [
+      "StatusGlassPill"
+    ],
+    "src/ui/surface-tokens.ts": [
+      "APP_SHEET_SHADOW",
+      "ATTACHMENT_CARD_HOVER_SHADOW",
+      "ATTACHMENT_CARD_SHADOW",
+      "DOT_VIEWPORT_GROUND",
+      "DOT_VIEWPORT_SHADOW",
+      "ELEVATION",
+      "FILL",
+      "FLOATING_SHADOW",
+      "HEATMAP_BG_CLASSES",
+      "HOVER_FADE",
+      "MOBILE_BEZEL_COLORS",
+      "NOTICE_INK",
+      "ONBOARDING_HERO_BADGE_SHADOW",
+      "ONBOARDING_HERO_RING_SHADOW",
+      "OPTION_ROW",
+      "READING",
+      "REMOVE_SHADOW",
+      "SHIMMER_MASK",
+      "SLIDER_THUMB",
+      "SURFACE_PRESETS",
+      "SWITCH_THUMB_SHADOW",
+      "TAKEOVER_COLORS",
+      "THEME_PREVIEW_LOOKS",
+      "THEME_PREVIEW_SHADOW",
+      "TRAFFIC_LIGHT_DOTS",
+      "VIEWER_CONTROL"
+    ],
+    "src/ui/takeover-seat.tsx": [
+      "TakeoverHint",
+      "TakeoverSeatButton",
+      "TakeoverSwitch"
+    ],
+    "src/ui/top-bar.tsx": [
+      "BackButton",
+      "MenuActionRow",
+      "TopBar",
+      "TopBarScroll"
+    ],
+    "src/ui/value-slider.tsx": [
+      "ValueSlider"
+    ],
+    "src/ui/window-title-bar.ts": [
+      "DESKTOP_TITLE_BAR_HEIGHT",
+      "MACOS_TRAFFIC_LIGHT_OFFSET"
+    ]
+  },
+  "ruleSections": [
+    "Floating Surfaces, Press Feedback & Menus",
+    "Native Controls, Forms & References",
+    "Composer, Attachments & Right Panel",
+    "Icons",
+    "Shared Domain Reuse",
+    "This Computer",
+    "App Updates",
+    "Gates"
+  ]
+}
