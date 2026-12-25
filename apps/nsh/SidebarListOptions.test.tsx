@@ -4,7 +4,6 @@ import { open } from "./test/open-app";
 
 const NOW = Date.now();
 const DAY_MS = 86_400_000;
-const settleMenu = () => new Promise((r) => setTimeout(r, 80));
 
 async function startOptionsApp(storage: Record<string, string> = {}) {
   const app = await open("./App.tsx", {
@@ -43,37 +42,41 @@ async function startOptionsApp(storage: Record<string, string> = {}) {
   return app;
 }
 
+async function pickMenu(
+  app: Awaited<ReturnType<typeof startOptionsApp>>,
+  trigger: () => Promise<void>,
+  itemPath: string,
+) {
+  await app.waitUntil(() => app.menu() === null);
+  await trigger();
+  await app.waitUntil(() => app.menu() !== null);
+  await app.chooseMenuItem(itemPath);
+  await app.waitUntil(() => app.menu() === null);
+}
+
 test("sidebar footer list options button switches grouping, filters, and resets", async () => {
   const app = await startOptionsApp();
   expect(app.shows("worker-row-t1")).toBe(true);
   expect(app.shows("worker-row-t3")).toBe(false);
   expect(app.shows("sidebar-list-options-active-dot")).toBe(false);
 
-  await settleMenu();
-  await app.press("sidebar-list-options-btn");
-  await app.chooseMenuItem("分组方式 > 按状态");
+  await pickMenu(app, () => app.press("sidebar-list-options-btn"), "分组方式 > 按状态");
   await app.waitFor("sidebar-status-group-working");
   expect(app.shows("sidebar-status-group-needs_input")).toBe(true);
   expect(app.shows("worker-row-t2")).toBe(true);
   expect(app.shows("sidebar-list-options-active-dot")).toBe(true);
 
-  await settleMenu();
-  await app.press("sidebar-list-options-btn");
-  await app.chooseMenuItem("显示状态 > 已完成");
+  await pickMenu(app, () => app.press("sidebar-list-options-btn"), "显示状态 > 已完成");
   await app.waitFor("sidebar-status-group-resolved");
   expect(app.shows("worker-row-t3")).toBe(true);
   expect(app.shows("worker-row-t4")).toBe(true);
 
-  await settleMenu();
-  await app.press("sidebar-list-options-btn");
-  await app.chooseMenuItem("自动隐藏已完成 > 7 天后");
+  await pickMenu(app, () => app.press("sidebar-list-options-btn"), "自动隐藏已完成 > 7 天后");
   await app.waitUntil(() => !app.shows("worker-row-t4"));
   expect(app.shows("worker-row-t3")).toBe(true);
   await app.screenshot("sidebar-6643-status-grouped.png").catch(() => undefined);
 
-  await settleMenu();
-  await app.press("sidebar-list-options-btn");
-  await app.chooseMenuItem("重置显示选项");
+  await pickMenu(app, () => app.press("sidebar-list-options-btn"), "重置显示选项");
   await app.waitUntil(() => !app.shows("sidebar-list-options-active-dot"));
   expect(app.shows("worker-row-t3")).toBe(false);
   expect(app.shows("project-open-p1")).toBe(true);
@@ -83,19 +86,13 @@ test("thread context menu marks a task as unread manually and opening clears it"
   const app = await startOptionsApp();
   expect(app.shows("worker-unread-dot-t1")).toBe(false);
 
-  await settleMenu();
-  await app.rightClick("Fix auth >> nth=0");
-  await app.chooseMenuItem("标为未读");
+  await pickMenu(app, () => app.rightClick("Fix auth >> nth=0"), "标为未读");
   await app.waitFor("worker-unread-dot-t1");
 
-  await settleMenu();
-  await app.rightClick("Fix auth >> nth=0");
-  await app.chooseMenuItem("标为已读");
+  await pickMenu(app, () => app.rightClick("Fix auth >> nth=0"), "标为已读");
   await app.waitUntil(() => !app.shows("worker-unread-dot-t1"));
 
-  await settleMenu();
-  await app.rightClick("Fix auth >> nth=0");
-  await app.chooseMenuItem("标为未读");
+  await pickMenu(app, () => app.rightClick("Fix auth >> nth=0"), "标为未读");
   await app.waitFor("worker-unread-dot-t1");
   await app.screenshot("sidebar-6643-manual-unread.png").catch(() => undefined);
 
