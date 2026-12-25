@@ -32,6 +32,10 @@ export {
   sharedAgentSkillRoots,
 } from './skills-discovery.js';
 export {
+  listSkillVersions,
+  rollbackLocalSkill,
+} from './skills-history.js';
+export {
   hashSkillDir,
   hashSkillDirForSync,
   invalidateSkillHashCache,

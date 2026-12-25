@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -37,6 +38,7 @@ import {
   resolveLocalSkill,
   scanLocalSkills,
 } from './skills-discovery.js';
+import { snapshotSkillBeforeUpdate } from './skills-history.js';
 import { invalidateSkillHashCache, verifySkillIntegrity } from './skills-integrity.js';
 
 export interface SkillAuditActor {
@@ -171,6 +173,7 @@ function writeSkillFile(dir: string, file: SkillFileBody): void {
   }
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, file.content);
+  if (file.executable === true) chmodSync(target, 0o755);
 }
 
 function insertSkillAudit(
@@ -416,6 +419,7 @@ export function updateLocalSkill(
     name = resolved.skill.id;
     description = resolved.skill.description ?? body.description;
   }
+  snapshotSkillBeforeUpdate(opts.skillsDir, resolved.dir, resolved.skill.id);
   try {
     for (const file of body.files) writeSkillFile(resolved.dir, file);
   } finally {

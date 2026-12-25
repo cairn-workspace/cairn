@@ -37,8 +37,10 @@ import {
   createLocalSkill,
   deleteLocalSkill,
   listSkillFiles,
+  listSkillVersions,
   readSkillFile,
   resolveTeamSkill,
+  rollbackLocalSkill,
   updateLocalSkill,
 } from '../../services/integrations/skills.js';
 import {
@@ -264,6 +266,36 @@ export function createSkillResourceRoutes(ctx: AppContext) {
         fileNames: listSkillFiles(resolved.dir),
       });
     })
+
+    .get('/api/teams/:id/skills/:sid/versions', (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
+      if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
+      return c.json({
+        skillId: resolved.skill.id,
+        versions: listSkillVersions(ctx.skillsDir, resolved.skill.id),
+      });
+    })
+
+    .post(
+      '/api/teams/:id/skills/:sid/rollback',
+      zodJson(z.object({ versionId: nonBlankText })),
+      (c) => {
+        const teamId = requireTeam(ctx, c.req.param('id'));
+        const body = c.req.valid('json');
+        const restored = rollbackLocalSkill(
+          {
+            db: ctx.db,
+            skillsDir: ctx.skillsDir,
+            teamId,
+            actor: { type: 'member', id: ctx.user.id },
+          },
+          c.req.param('sid'),
+          body.versionId,
+        );
+        return c.json(restored);
+      },
+    )
 
     .get('/api/teams/:id/skills/:sid/file', conditionalGet(), (c) => {
       requireTeam(ctx, c.req.param('id'));
