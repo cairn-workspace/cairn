@@ -1,6 +1,6 @@
 # Cairn Native macOS (`apps/nsh`) Rules
 
-**Feature map**: to open, use or photograph any page, `node scripts/testing/nsh-feature-map.mjs list|show <id>|shots <id>`. A change to a page changes its entry in `feature-map/map.ts` (gate and walk in CI).
+**Feature map & UI index**: `node scripts/testing/nsh-feature-map.mjs list|show <id>|shots <id>` (update `feature-map/map.ts` on page edits); `apps/nsh/ui-index.json` via `node apps/nsh/scripts/generate-ui-index.mjs` (`nsh-ui-index.test.mjs`).
 
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx` (`scripts/gates/nsh-surface-gate.test.mjs`).
