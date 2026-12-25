@@ -25,6 +25,12 @@ import {
   listLocalTtsRunners,
   selectLocalTtsRunner,
 } from './local-tts.js';
+import {
+  createSystemTtsSynthesizer,
+  detectSystemTtsEngine,
+  type SystemTtsEngine,
+  type SystemTtsSynthesizer,
+} from './system-tts.js';
 
 export type {
   LocalTtsRunnerCandidate,
@@ -48,6 +54,8 @@ export interface VoiceTtsServiceDeps {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly fetchFn?: typeof fetch;
   readonly localSynthesize?: LocalTtsSynthesizer;
+  readonly systemTtsEngine?: SystemTtsEngine | null;
+  readonly systemSynthesize?: SystemTtsSynthesizer | null;
   readonly timeoutMs?: number;
 }
 
@@ -108,6 +116,20 @@ export function getVoiceStatus(deps: VoiceTtsServiceDeps): VoiceStatusResponse {
   );
   const sttRunner = selectCapableRunner(deps.db, deps.machineHub, deps.teamId);
   const localRunners = listLocalTtsRunners(deps.db, deps.machineHub, deps.teamId);
+  const configuredCloud = VOICE_CLOUD_TTS_PROVIDERS.find(
+    (provider) => resolveCloudApiKey(provider, secrets) !== null,
+  );
+  const readyLocalModel = localRunners.flatMap((r) => r.readyModels)[0] ?? null;
+  const systemEngine =
+    deps.systemTtsEngine !== undefined ? deps.systemTtsEngine : detectSystemTtsEngine();
+  const activeVoice =
+    configuredCloud !== undefined
+      ? { backend: 'cloud' as const, provider: configuredCloud }
+      : readyLocalModel !== null
+        ? { backend: 'local' as const, provider: readyLocalModel }
+        : systemEngine !== null
+          ? { backend: 'system' as const, provider: systemEngine }
+          : { backend: 'none' as const, provider: null };
 
   return {
     sttAvailable: sttRunner !== null,
@@ -128,6 +150,8 @@ export function getVoiceStatus(deps: VoiceTtsServiceDeps): VoiceStatusResponse {
       readyModels: [...r.readyModels],
       idleUnloadMs: r.idleUnloadMs,
     })),
+    systemTts: { available: systemEngine !== null, engine: systemEngine },
+    activeVoice,
   };
 }
 
@@ -178,7 +202,15 @@ export async function* streamSpokenSummaryTts(
       )
     : null;
 
-  if (!cloud && !localSel) {
+  const systemEngine =
+    deps.systemTtsEngine !== undefined ? deps.systemTtsEngine : detectSystemTtsEngine();
+  const systemSynthesize =
+    deps.systemSynthesize !== undefined
+      ? deps.systemSynthesize
+      : createSystemTtsSynthesizer(systemEngine);
+  const canUseSystem = request.allowLocalFallback && systemSynthesize !== null;
+
+  if (!cloud && !localSel && !canUseSystem) {
     const runners = listLocalTtsRunners(deps.db, deps.machineHub, deps.teamId);
     yield {
       type: 'error',
@@ -193,10 +225,14 @@ export async function* streamSpokenSummaryTts(
   }
 
   const fetchFn = deps.fetchFn ?? fetch;
-  let activeBackend: 'cloud' | 'local' = cloud ? 'cloud' : 'local';
-  let activeProvider = cloud ? cloud.provider : (localSel?.modelId ?? 'cosyvoice-2');
+  let activeBackend: 'cloud' | 'local' | 'system' = cloud ? 'cloud' : localSel ? 'local' : 'system';
+  let activeProvider = cloud
+    ? cloud.provider
+    : localSel
+      ? localSel.modelId
+      : (systemEngine ?? 'system');
   let activeMachineId = cloud ? undefined : localSel?.runner.machineId;
-  let fallbackUsed = !cloud && localSel !== null;
+  let fallbackUsed = !cloud && (localSel !== null || canUseSystem);
 
   const synthesizeLocal = async (sentence: string): Promise<SynthesizedAudioChunk> => {
     if (!localSel || !deps.localSynthesize) {
@@ -251,8 +287,22 @@ export async function* streamSpokenSummaryTts(
           fallbackUsed = true;
           synthesized = await synthesizeLocal(sentence);
         }
-      } else {
+      } else if (activeBackend === 'local') {
         synthesized = await synthesizeLocal(sentence);
+      } else {
+        if (!systemSynthesize) {
+          throw new VoiceTtsError(
+            'no_tts_backend',
+            'System TTS engine is unavailable',
+            'configure-cloud-byok',
+          );
+        }
+        synthesized = await systemSynthesize({
+          text: sentence,
+          ...(request.voice !== undefined ? { voice: request.voice } : {}),
+          ...(request.speed !== undefined ? { speed: request.speed } : {}),
+          ...(signal !== undefined ? { signal } : {}),
+        });
       }
 
       yield {
