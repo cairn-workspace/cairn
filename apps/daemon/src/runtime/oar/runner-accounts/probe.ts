@@ -17,6 +17,7 @@ import {
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
 } from '@cairn/shared';
+import { heldAccountState } from './held-state.js';
 import { parseProbedLimitResets } from './limit-reset.js';
 import { accountDisplayName, accountIdIdentityOf, withoutLastIdentity } from './storage.js';
 import type {
@@ -27,52 +28,10 @@ import type {
   StoredAccountMeta,
   StoredVendorState,
 } from './types.js';
+import { canonicalUsageFingerprint, cloneUsage } from './usage-record.js';
 
 export function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
   return Boolean(inst && typeof inst === 'object' && 'kind' in inst && inst.kind === 'available');
-}
-
-function usageWindowSortKey(window: MachineAccountUsageWindow): string {
-  const scopeName =
-    window.scope !== undefined && window.scope.kind !== 'account' ? window.scope.name : '';
-  return JSON.stringify([
-    window.id ?? '',
-    window.name,
-    window.scope?.kind ?? '',
-    scopeName,
-    window.durationMs ?? -1,
-    window.resetsAt ?? '',
-    window.usedPercent,
-  ]);
-}
-
-function compareUsageWindows(a: MachineAccountUsageWindow, b: MachineAccountUsageWindow): number {
-  const [keyA, keyB] = [usageWindowSortKey(a), usageWindowSortKey(b)];
-  return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
-}
-
-function canonicalUsageFingerprint(input: {
-  readonly windows: readonly MachineAccountUsageWindow[];
-  readonly state: AccountState;
-  readonly plan: string | undefined;
-  readonly identity: string | undefined;
-}): string {
-  return JSON.stringify({
-    state: input.state,
-    plan: input.plan ?? null,
-    identity: input.identity ?? null,
-    windows: [...input.windows].sort(compareUsageWindows),
-  });
-}
-
-function cloneUsage(usage: MachineAccountUsage): MachineAccountUsage {
-  return {
-    windows: usage.windows.map((window) => ({
-      ...window,
-      ...(window.scope !== undefined ? { scope: { ...window.scope } } : {}),
-    })),
-    updatedAt: usage.updatedAt,
-  };
 }
 
 const AUTH_REJECTION =
@@ -515,6 +474,15 @@ export async function probeRunnerAccount(
     }
   }
 
+  const held = heldAccountState({
+    probed: state,
+    previous: ctx.lastProbedStates.get(accountKey),
+    meta: ctx.vendors[vendor].accounts[meta.id],
+    installation: inst,
+    disableHostProbes: ctx.disableHostProbes,
+  });
+  if (held !== null) state = held;
+
   const seenSuspension = probeFailures
     .map((failure) => accountSuspensionOf(vendor, errorText(failure)))
     .find((found) => found !== null);
@@ -617,6 +585,9 @@ export async function probeRunnerAccount(
       }
       usage = fresh;
     }
+  } else if (held !== null) {
+    const previous = ctx.lastProbedUsage.get(accountKey);
+    if (previous !== undefined) usage = cloneUsage(previous.usage);
   } else if (currentProbe) {
     ctx.lastProbedUsage.delete(accountKey);
   }
