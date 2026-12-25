@@ -1,7 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
-import { applyAppearance } from "./src/store/app-store";
 
 const BASE_BOOTSTRAP = {
   teamId: "team-demo",
@@ -153,7 +152,7 @@ test("remote settings explains server vs devices and organizes all 4 paths behin
   expect(app.texts().join(" ")).not.toContain("Cloudflare Workers E2EE 中继");
 
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
-  applyAppearance("light");
+  await app.setColorScheme("light");
   await app.press("pairing-new");
   await app.chooseMenuItem("远程接入方式…");
   await app.waitFor("relay-guide-sheet");
@@ -202,12 +201,12 @@ test("remote settings explains server vs devices and organizes all 4 paths behin
   expect(copiedNat).toContain("CAIRN_REQUIRE_TOKEN=1");
   expect(copiedNat).not.toContain("tailscale up");
 
-  applyAppearance("dark");
+  await app.setColorScheme("dark");
   await app.screenshot(`${shotDir}/remote-guide-nat-vps-dark.png`).catch(() => undefined);
   await app.press("remote-access-tab-tailscale");
   await app.waitFor("copy-tailscale-cmd");
   await app.screenshot(`${shotDir}/remote-guide-tailscale-dark.png`).catch(() => undefined);
-  applyAppearance("light");
+  await app.setColorScheme("light");
 
   await app.press("remote-access-tab-ssh");
   await app.waitFor("copy-ssh-tunnel-cmd");
