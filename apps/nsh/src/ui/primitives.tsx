@@ -1,5 +1,5 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { Canvas, type CanvasRenderingContext2D, Image, platform, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem } from "nsh/desktop";
 import { Button } from "nsh/base";
