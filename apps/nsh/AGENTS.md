@@ -4,7 +4,7 @@
 
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx` (`scripts/gates/nsh-surface-gate.test.mjs`).
-- Popovers and tooltips are `FloatingWindow` + `FloatingSurface`; search and the `/` and `@` lists stay inside the window as `FloatingSurface preset="palette"`. All share the composer's `GLASS`, which draws its own rim: no border or fill on macOS.
+- Popovers and tooltips are `FloatingWindow` + `FloatingSurface`; search and the `/` and `@` lists stay inside the window as `FloatingSurface preset="palette"`. All share the composer's `GLASS`: Liquid Glass on macOS 26 and later, which draws its own rim (no border or fill), and elsewhere a blur of what is behind under `glass-fill`, with a rim. Popup windows on Windows take `POPUP_BLUR`.
 - No glass on glass: `SearchField` turns plain inside a `FloatingSurface` (`OnGlass`), and the same gate fails on any other glass shell inside one.
 - Popups appear and disappear in one frame, without fade, slide or scale (`src/lib/window-animation.ts` turns off AppKit's zoom). The attachment stack and media viewer move with springs, and the question card and other in-page panels open and close through `Reveal` (`src/ui/reveal.tsx`, 200 ms).
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.

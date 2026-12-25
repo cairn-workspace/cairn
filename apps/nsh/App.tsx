@@ -28,6 +28,7 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
+import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
 import { ConnectionNotice } from "./src/components/ConnectionNotice";
 import { NoticeCorner, ToastBanner } from "./src/components/ToastBanner";
@@ -542,7 +543,7 @@ function App() {
         restoreBounds
         defaultSize={{ width: 1280, height: 820 }}
         minSize={{ width: 920, height: 600 }}
-        backdrop={isMac ? "sidebar" : "none"}
+        backdrop={WINDOW_BACKDROP}
         titleBar={desktopWindowTitleBar(platform.os)}
       >
         <Workspace />

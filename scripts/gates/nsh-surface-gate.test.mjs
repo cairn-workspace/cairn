@@ -40,7 +40,7 @@ test('shadow, glass, popup windows, press effects and copy buttons come from the
 test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  assert.match(tokens, /const GLASS: ViewStyle = \{ glassEffect: "regular interactive"/);
+  assert.match(tokens, /const GLASS: ViewStyle = isMac\s*\? \{ glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS/);
   const dock = pane.slice(
     pane.indexOf('composerHeight.set('),
     pane.indexOf('testID="composer-bar"'),
@@ -62,8 +62,11 @@ test('every floating surface shares the composer glass, with no fill under it', 
     'composer',
     'question',
     'sheet',
+    'tooltip',
+    'bar',
+    'capsule',
   ]) {
-    assert.match(presets, new RegExp(`\\n  ${name}: isMac\\s*\\? \\{ \\.\\.\\.GLASS,`), name);
+    assert.match(presets, new RegExp(`\\n  ${name}: \\{ \\.\\.\\.GLASS,`), name);
   }
   const shell = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
   assert.doesNotMatch(shell, /bg-popover\/\d+|glassTintColor/);

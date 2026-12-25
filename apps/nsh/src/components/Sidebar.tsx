@@ -64,7 +64,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import { sidebarSlide } from "../ui/panel-slide";
-import { FILL } from "../ui/surface-tokens";
+import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { addAccount, QuotaRow } from "./AccountParts";
@@ -695,7 +695,7 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r-[0.5px] border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
+      class={`flex-1 border-r-[0.5px] border-sidebar-border ${SIDEBAR_GROUND}`}
     >
       <TopBar />
 

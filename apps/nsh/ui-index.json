@@ -549,9 +549,11 @@
       "ONBOARDING_HERO_BADGE_SHADOW",
       "ONBOARDING_HERO_RING_SHADOW",
       "OPTION_ROW",
+      "POPUP_BLUR",
       "READING",
       "REMOVE_SHADOW",
       "SHIMMER_MASK",
+      "SIDEBAR_GROUND",
       "SLIDER_THUMB",
       "SURFACE_PRESETS",
       "SWITCH_THUMB_SHADOW",
@@ -559,7 +561,8 @@
       "THEME_PREVIEW_LOOKS",
       "THEME_PREVIEW_SHADOW",
       "TRAFFIC_LIGHT_DOTS",
-      "VIEWER_CONTROL"
+      "VIEWER_CONTROL",
+      "WINDOW_BACKDROP"
     ],
     "src/ui/takeover-seat.tsx": [
       "TakeoverHint",

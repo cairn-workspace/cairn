@@ -5,6 +5,7 @@ import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import {
   FILL,
   isGlassPreset,
+  POPUP_BLUR,
   SURFACE_PRESETS,
   type SurfacePreset,
   surfaceShellClass,
@@ -250,6 +251,7 @@ export function FloatingWindow(props: {
         </If>
         <View
           testID="floating-window-frame"
+          windows={POPUP_BLUR}
           style={{
             alignItems: "flex-start",
             justifyContent: "flex-start",

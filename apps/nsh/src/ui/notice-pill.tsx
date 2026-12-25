@@ -10,6 +10,7 @@ import { noticeInk, type NoticeTone } from "./surface-tokens";
 const RADIUS = 18;
 const MAX_WIDTH = 400;
 const FADE_PX = 14;
+const LINE = "text-[13px] font-medium leading-[18px]";
 
 function SlidingLine(props: { text: string; ink: string }) {
   const room = signal(0);
@@ -41,7 +42,7 @@ function SlidingLine(props: { text: string; ink: string }) {
       style={over() > 1 ? { maskImage: `linear-gradient(to right, transparent, black ${fade()}%, black ${100 - fade()}%, transparent)` } : undefined}
     >
       <View class="shrink-0" onLayout={(e) => natural.set(e.bounds.size.width)} style={[slide.style, { paddingLeft: over() > 1 ? FADE_PX : 0 }]}>
-        <Text class="text-[13px] font-medium leading-[18px]" style={{ numberOfLines: 1, color: props.ink }}>
+        <Text class={LINE} style={{ numberOfLines: 1, color: props.ink }}>
           {props.text}
         </Text>
       </View>
@@ -78,7 +79,7 @@ export function NoticePill(props: {
           </If>
         </View>
         <If when={wraps()} else={<SlidingLine text={props.message} ink={ink()} />}>
-          <Text class="min-w-0 shrink text-[13px] font-medium leading-[18px]" style={{ numberOfLines: 4, color: ink() }}>
+          <Text class={`min-w-0 shrink ${LINE}`} style={{ numberOfLines: 4, color: ink() }}>
             {props.message}
           </Text>
         </If>
@@ -92,7 +93,7 @@ export function NoticePill(props: {
               class={`ml-1.5 h-6 shrink-0 items-center justify-center rounded-full px-2.5 hover:opacity-75 active:opacity-60 ${action().disabled ? "opacity-50" : ""}`}
               style={{ backgroundColor: `${ink()}24` }}
             >
-              <Text class="text-[13px] font-medium leading-[18px]" style={{ numberOfLines: 1, color: ink() }}>
+              <Text class={LINE} style={{ numberOfLines: 1, color: ink() }}>
                 {action().label}
               </Text>
             </Button>
