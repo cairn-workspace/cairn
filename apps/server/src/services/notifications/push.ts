@@ -37,6 +37,13 @@ import {
   runEffectRow,
 } from '../actions/external-effects.js';
 import { isViewingThread } from '../tasks/thread-presence.js';
+import {
+  type ApnsConfig,
+  type ApnsTransport,
+  loadApnsConfigFromEnv,
+  parseApnsEndpoint,
+  sendApnsNotification,
+} from './apns.js';
 
 export const CAIRN_DEEP_LINK_SCHEME = 'cairn://';
 export const CAIRN_NATIVE_HOME_LINK = `${CAIRN_DEEP_LINK_SCHEME}chief`;
@@ -174,7 +181,11 @@ export async function sendPushToUser(
   teamId: string,
   msg: PushMessage,
   delivery = { id: newRecordId(), required: false },
-  options?: { singleDevice?: boolean },
+  options?: {
+    singleDevice?: boolean;
+    apnsConfig?: ApnsConfig | null;
+    apnsTransport?: ApnsTransport;
+  },
 ): Promise<PushOutcome> {
   const id = delivery.id;
   if (delivery.required)
@@ -198,6 +209,32 @@ export async function sendPushToUser(
   if (allRows.length === 0) return { status: 'no-subscription', id };
 
   const deliverWebPushRow = async (row: typeof pushSubscription.$inferSelect) => {
+    const apnsTarget = parseApnsEndpoint(row.endpoint);
+    if (apnsTarget !== null) {
+      const apnsConfig =
+        options?.apnsConfig !== undefined ? options.apnsConfig : loadApnsConfigFromEnv();
+      if (apnsConfig === null) return 'failed' as const;
+      const apnsOutcome = await sendApnsNotification({
+        config: apnsConfig,
+        environment: apnsTarget.environment,
+        deviceToken: apnsTarget.deviceToken,
+        msg,
+        delivery: delivery.required ? { id, teamId, required: true } : undefined,
+        transport: options?.apnsTransport,
+      });
+      if (apnsOutcome === 'expired') {
+        db.delete(pushSubscription)
+          .where(
+            and(
+              eq(pushSubscription.endpoint, row.endpoint),
+              eq(pushSubscription.userId, userId),
+              eq(pushSubscription.teamId, teamId),
+            ),
+          )
+          .run();
+      }
+      return apnsOutcome;
+    }
     let providerDeadline: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
     try {
