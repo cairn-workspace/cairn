@@ -398,6 +398,7 @@
     "src/ui/floating-primitives.tsx": [
       "FloatingSurface",
       "FloatingWindow",
+      "NativePopover",
       "NativePressButton",
       "OnGlass"
     ],
@@ -494,7 +495,6 @@
       "LocalBadge",
       "MacButton",
       "NativeMenuButton",
-      "NativePopover",
       "NavHistoryPill",
       "PanelToggleButton",
       "PanelToggleGlyph",
