@@ -161,6 +161,8 @@ export {
   appUpdateProgress,
   appUpdateError,
   appUpdateSidebarFailed,
+  onboardingMandatoryUpdate,
+  setAppUpdateStateForTest,
   checkAppUpdate,
   relaunchIntoUpdate,
   cancelAppUpdate,

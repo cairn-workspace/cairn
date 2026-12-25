@@ -27,15 +27,18 @@ import {
   connectingAppId,
   loadSettingsSection,
   notificationPermission,
+  onboardingMandatoryUpdate,
   onboardingStep,
   openSettings,
   refreshNotificationPermission,
+  relaunchIntoUpdate,
   setBackgroundNotifications,
   settingsCache,
   showToast,
 } from "../store/app-store";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../lib/mcp-directory";
 import { CuaDriverPermissionsCard, PermissionCardRow } from "../ui/cua-permissions-card";
+import { FloatingSurface } from "../ui/floating-primitives";
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
@@ -364,7 +367,29 @@ export function OnboardingFlow() {
 
   return (
     <View testID="onboarding-overlay" class="flex-1 bg-onboard-bg">
-      <TitleBar class="h-12 w-full px-4" />
+      <TitleBar class="h-12 w-full px-4 flex-row items-center justify-end">
+        <If when={onboardingMandatoryUpdate()}>
+          {(mandatory) => (
+            <FloatingSurface
+              preset="pill"
+              testID="onboarding-mandatory-update"
+              class="h-8 flex-row items-center gap-2 pl-2.5 pr-1.5"
+            >
+              <Icon name="download" size={16} tone="fg" />
+              <Text class="text-[12.5px] font-medium text-foreground">
+                {`发现关键更新 ${mandatory().version}`}
+              </Text>
+              <MacButton
+                testID="onboarding-update-now"
+                label={mandatory().installing ? "正在更新…" : "立即更新"}
+                disabled={mandatory().installing}
+                class="h-[24px] rounded-full px-2.5 text-[12px]"
+                onPress={() => void relaunchIntoUpdate()}
+              />
+            </FloatingSurface>
+          )}
+        </If>
+      </TitleBar>
 
       <View
         class="flex-1 items-center justify-center px-8 pb-4"
