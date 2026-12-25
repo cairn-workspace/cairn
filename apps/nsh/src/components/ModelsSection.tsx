@@ -51,6 +51,7 @@ import {
 } from "../store/app-store";
 import { automaticSwitching, setAutomaticSwitching } from "../store/account-switching";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
+import { ClippedText } from "../ui/clipped-text";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { ConnectionTest } from "../ui/connection-test";
@@ -306,20 +307,11 @@ function AccountRow(props: {
       <View class="min-h-[30px] flex-row items-center gap-2">
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5 min-w-0">
-            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-              {info().primary}
-            </Text>
+            <ClippedText testID={`account-name-${props.account.id}`} class="text-[13px] text-foreground" text={info().primary} />
             <If when={info().secondary}>
               {(sec) => (
-                <Text class="shrink text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {sec()}
-                </Text>
+                <ClippedText class="text-[12px] text-muted-foreground" text={sec()} />
               )}
-            </If>
-            <If when={props.account.hostLogin}>
-              <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[11px] text-muted-foreground">
-                {t("models.hostLoginBadge")}
-              </Text>
             </If>
             <If when={props.account.plan}>
               {(plan) => (
@@ -496,9 +488,7 @@ function VendorAccounts(props: { vendor: string }) {
               <If when={h().slot.accounts.length === 0 ? h().slot.detected : null}>
                 {(found) => (
                   <View class="min-h-[38px] flex-row items-center gap-2">
-                    <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                      {formatAccountIdentity(found().identity) ?? t("models.detectedLogin")}
-                    </Text>
+                    <ClippedText class="text-[13px] text-foreground" boxClass="flex-1" text={formatAccountIdentity(found().identity) ?? t("models.detectedLogin")} />
                     <MacButton
                       testID={`account-import-${h().host.id}-${props.vendor}`}
                       label={t("models.import")}
@@ -608,9 +598,7 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
         </Text>
         <If when={endpoint()?.baseUrl}>
           {(url) => (
-            <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {url()}
-            </Text>
+            <ClippedText class="text-[11px] text-muted-foreground" boxClass="flex-1" text={url()} />
           )}
         </If>
       </View>

@@ -57,7 +57,6 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "models.renameLabel": "Account name",
   "models.renameHint": "The original email will remain beside the new name",
   "models.renamePlaceholder": "Enter name",
-  "models.hostLoginBadge": "Existing login",
   "models.quotaUnsupported": "Quota lookup unsupported",
   "models.inUse": "Active",
   "models.use": "Use",

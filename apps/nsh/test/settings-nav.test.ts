@@ -1,15 +1,15 @@
 import { describe, expect, test } from "nsh/test";
 import {
+  ADVANCED_NAV_ITEM,
   ADVANCED_NAV_ITEMS,
   ALL_SETTINGS_NAV_ITEMS,
   PRIMARY_NAV_ITEMS,
   filterSettingsNavItems,
   isAdvancedSettingsSection,
-  shouldShowAdvancedSettings,
 } from "../src/lib/settings-nav";
 
 describe("settings-nav grouping", () => {
-  test("splits 15 settings pages into 7 primary and 8 advanced sections", () => {
+  test("splits the settings pages into 7 primary, Advanced itself and 8 advanced pages", () => {
     expect(PRIMARY_NAV_ITEMS.map((item) => item.id)).toEqual([
       "general",
       "projects",
@@ -29,7 +29,7 @@ describe("settings-nav grouping", () => {
       "tracing",
       "git",
     ]);
-    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(15);
+    expect(ALL_SETTINGS_NAV_ITEMS).toHaveLength(16);
   });
 
   test("identifies advanced sections accurately", () => {
@@ -40,12 +40,10 @@ describe("settings-nav grouping", () => {
     expect(isAdvancedSettingsSection("git")).toBe(true);
   });
 
-  test("keeps advanced collapsed by default and auto-expands for active advanced section or search", () => {
-    expect(shouldShowAdvancedSettings({ expanded: false, activeSection: "general", query: "" })).toBe(false);
-    expect(shouldShowAdvancedSettings({ expanded: true, activeSection: "general", query: "" })).toBe(true);
-    expect(shouldShowAdvancedSettings({ expanded: false, activeSection: "remote", query: "" })).toBe(true);
-    expect(shouldShowAdvancedSettings({ expanded: false, activeSection: "general", query: "git" })).toBe(true);
-    expect(shouldShowAdvancedSettings({ expanded: false, activeSection: "general", query: "   " })).toBe(false);
+  test("every advanced page is reached from one sidebar item and says what it is for", () => {
+    expect(ALL_SETTINGS_NAV_ITEMS).toContain(ADVANCED_NAV_ITEM);
+    expect(isAdvancedSettingsSection("advanced")).toBe(false);
+    for (const item of ADVANCED_NAV_ITEMS) expect(item.detail.length > 0).toBe(true);
   });
 
   test("filters advanced items by label, group title, and keywords", () => {

@@ -410,7 +410,7 @@ export function SettingsPressRow(props: {
     <Button
       testID={props.testID}
       onPress={props.onPress}
-      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+      class={`relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
     >
       {props.children}
       <If when={!props.last}>

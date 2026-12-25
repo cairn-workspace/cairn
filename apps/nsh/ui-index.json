@@ -410,6 +410,9 @@
     "src/ui/brand-registry.ts": [
       "BRAND_REGISTRY"
     ],
+    "src/ui/clipped-text.tsx": [
+      "ClippedText"
+    ],
     "src/ui/composer-editor.tsx": [
       "ComposerEditor",
       "SUGGESTION_KEYS"
