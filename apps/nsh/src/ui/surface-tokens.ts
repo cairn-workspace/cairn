@@ -115,7 +115,7 @@ export const WINDOW_BACKDROP: Backdrop = hasWindowMaterial ? "sidebar" : "none";
 export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sidebar";
 
 const BEHIND_GLASS = "blur(24px) saturate(1.8)";
-const GLASS_SHEEN = "linear-gradient(to bottom, #ffffff24, #ffffff0a 45%, #ffffff00)";
+const GLASS_SHEEN = "linear-gradient(to bottom, #ffffff12, #ffffff05 40%, #ffffff00)";
 const GLASS: ViewStyle = isMac
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : { backdropFilter: BEHIND_GLASS, backgroundImage: GLASS_SHEEN, borderCurve: "continuous" };
