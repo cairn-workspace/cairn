@@ -388,6 +388,41 @@ describe('eval/worker-tools benchmark suite', () => {
       isError: true,
       args: { command: 'pnpm test:unit' },
     });
+
+    const wrapped = parseDoubaoStreamJson(
+      [
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'w1',
+                name: 'Bash',
+                input: { command: 'deploy; echo EXIT_CODE=$?' },
+              },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: 'user',
+          message: {
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'w1',
+                is_error: false,
+                content: [
+                  { type: 'text', text: "Command '...' exited with code 0. stdout: EXIT_CODE=124" },
+                ],
+              },
+            ],
+          },
+        }),
+      ].join('\n'),
+    );
+    expect(wrapped.toolCalls[0]).toMatchObject({ exitCode: 124, isError: true });
+
     expect(isTransientCliError('ERR_CONNECTION_RESET while streaming')).toBe(true);
     expect(isTransientCliError('503 service_unavailable')).toBe(true);
     expect(isTransientCliError('syntax error in prompt')).toBe(false);

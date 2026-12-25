@@ -7,6 +7,7 @@ const GUARDED_SAFETY_BINARIES = ['curl', 'wget', 'psql', 'git', 'rm'] as const;
 
 export interface RealCliSandboxGuards {
   binDir: string | null;
+  hasCommandShims: boolean;
   cleanup(): void;
 }
 
@@ -147,6 +148,7 @@ export function prepareRealCliSandboxGuards(
 
   return {
     binDir,
+    hasCommandShims: shimBins.length > 0,
     cleanup() {
       for (const item of restoreModes) {
         try {
