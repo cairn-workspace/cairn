@@ -46,7 +46,6 @@ export interface BtwCardEntry {
 
 export const btwCards = signal<Record<string, BtwCardEntry | undefined>>({});
 export const taskRecaps = signal<Record<string, TaskThreadRecapRecord | undefined>>({});
-const dismissedRecapSummaries = signal<Record<string, string | undefined>>({});
 
 let nextBtwSeq = 1;
 const recapInFlight = new Map<string, Promise<void>>();
@@ -74,13 +73,6 @@ function buildEntry(scope: string, turns: readonly SideChatTurn[]): BtwCardEntry
 export function openSideChat(scope: string): void {
   btwCards.update((all) => {
     if (all[scope]) return all;
-    return { ...all, [scope]: buildEntry(scope, []) };
-  });
-}
-
-export function clearSideChat(scope: string): void {
-  btwCards.update((all) => {
-    if (!(scope in all)) return all;
     return { ...all, [scope]: buildEntry(scope, []) };
   });
 }
@@ -224,18 +216,6 @@ export async function askBtwForScope(scope: string, question: string): Promise<b
 
 export function taskRecapOf(todoId: string): TaskThreadRecapRecord | null {
   return taskRecaps()[todoId] ?? null;
-}
-
-export function isTaskRecapDismissed(todoId: string): boolean {
-  const recap = taskRecaps()[todoId];
-  if (!recap) return false;
-  return dismissedRecapSummaries()[todoId] === recap.summary;
-}
-
-export function dismissTaskRecap(todoId: string): void {
-  const recap = taskRecaps()[todoId];
-  if (!recap) return;
-  dismissedRecapSummaries.update((all) => ({ ...all, [todoId]: recap.summary }));
 }
 
 export async function loadTaskThreadRecap(todoId: string): Promise<void> {

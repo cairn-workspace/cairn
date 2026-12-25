@@ -20,7 +20,7 @@ export type Situation =
   | "nothing-connected"
   | "desktop-app"
   | "agent-asks-for-a-key"
-  | "agent-asks-for-code"
+  | "answer-needs-you" | "agent-asks-for-code"
   | "agent-asks-for-takeover";
 
 export interface Feature {
@@ -92,6 +92,11 @@ export const FEATURES: readonly Feature[] = [
     id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
     use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
     code: ["src/components/SecretCard.tsx", "src/lib/secret-card.ts"],
+  },
+  {
+    id: "marked-sentence", title: "荧光笔划出要你定的那句", given: "answer-needs-you", after: "coordinator", enter: [], shows: "marker", also: ["quick-replies"],
+    use: "The sentence that needs the user is drawn over with a marker once the reply is complete. Any answer, by a suggested reply or typed, fades the stroke.",
+    code: ["src/ui/marker-text.tsx", "src/lib/marker-stroke.ts"],
   },
   {
     id: "code-card", title: "关联代码", given: "agent-asks-for-code", after: "coordinator", enter: [], shows: "code-card-code-1",

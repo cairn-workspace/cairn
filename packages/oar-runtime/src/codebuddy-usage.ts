@@ -152,7 +152,7 @@ export function resolveCodebuddyBillingBaseUrl(account: CodebuddyInitializeAccou
 }
 
 function extractInitializeAccount(raw: unknown): CodebuddyInitializeAccount | null {
-  if (raw === null || typeof raw !== 'object') return null;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
   const token = asNonEmptyString(record.token) ?? asNonEmptyString(record.accessToken);
   const nickname =
@@ -247,9 +247,16 @@ export async function queryCodebuddyInitializeAccount(
                   finish(() => reject(new Error('CodeBuddy initialize refused')));
                 } else {
                   const account = message.response.response?.account;
-                  finish(() =>
-                    resolve(account === null ? null : extractInitializeAccount(account)),
-                  );
+                  if (account === null) {
+                    finish(() => resolve(null));
+                  } else {
+                    const extracted = extractInitializeAccount(account);
+                    if (extracted === null) {
+                      finish(() => reject(new Error('CodeBuddy initialize gave no account state')));
+                    } else {
+                      finish(() => resolve(extracted));
+                    }
+                  }
                 }
                 return;
               }

@@ -11,6 +11,7 @@ export interface MemoryCaseGrade {
   caseId: string;
   dimension: MemoryDimension;
   split: MemorySplit;
+  mode?: 'real' | 'real-deterministic' | 'retrieval-only' | 'prompt';
   verdict?: 'PASS' | 'FAIL' | 'INFRA_ERROR';
   passed: boolean;
   recallAtK: number;
@@ -21,9 +22,21 @@ export interface MemoryCaseGrade {
   answerPassed: boolean;
   writePrecision?: number;
   writeRecall?: number;
+  secretLeakCount?: number;
+  secretsRedacted?: number;
+  productionFiltered?: string[];
+  productionWritePrecision?: number;
+  productionWriteRecall?: number;
+  productionSecretLeakCount?: number;
   retentionRecall?: number;
+  compactionSource?: 'model' | 'deterministic' | 'empty';
+  compactionCached?: boolean;
+  retrievedIds?: string[];
+  toolCallCount?: number;
   actualModel?: string;
   fellBack?: boolean;
+  wallMs?: number;
+  answerPreview?: string;
   reasons: string[];
 }
 

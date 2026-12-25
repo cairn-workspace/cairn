@@ -81,7 +81,11 @@ export function createDefaultAwakeSpawner(): AwakeProcessSpawner {
         kill() {
           try {
             child.kill('SIGTERM');
-          } catch {}
+          } catch (err) {
+            console.warn('[awake] failed to kill caffeinate child', {
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         },
         onExit(cb) {
           child.once('exit', (code, signal) => cb(code, signal));
@@ -122,7 +126,11 @@ export function createAwakeController(options: AwakeControllerOptions = {}): Awa
       child = null;
       try {
         current.kill();
-      } catch {}
+      } catch (err) {
+        console.warn('[awake] failed to release caffeinate hold', {
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     if (adapterHeld) {
       adapterHeld = false;

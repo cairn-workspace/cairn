@@ -1,4 +1,4 @@
-import { type App, open } from "nsh/test";
+import { type App, open, type OpenOptions } from "nsh/test";
 import { type Feature, pathTo, type Step } from "./map";
 import { NETWORK, SIGNED_IN, SITUATIONS } from "./world";
 
@@ -15,7 +15,7 @@ async function take(app: App, step: Step): Promise<void> {
   return app.type(step.into, step.type);
 }
 
-export async function visit(feature: Feature, { colorScheme, platform = "macos" }: { colorScheme?: "light" | "dark"; platform?: "macos" | "windows" } = {}): Promise<App> {
+export async function visit(feature: Feature, { colorScheme, platform = "macos", network = {} }: { colorScheme?: "light" | "dark"; platform?: "macos" | "windows"; network?: Exclude<OpenOptions["network"], "live" | null | undefined> } = {}): Promise<App> {
   const path = pathTo(feature.id);
   const start = path[0]!.start;
   const given = path.map((stop) => stop.given).find(Boolean);
@@ -32,7 +32,7 @@ export async function visit(feature: Feature, { colorScheme, platform = "macos" 
         }
       : {
           storage: { ...SIGNED_IN, ...situation.storage },
-          network: { ...NETWORK, ...situation.network },
+          network: { ...NETWORK, ...situation.network, ...network },
           modules: situation.modules,
         }),
     colorScheme,

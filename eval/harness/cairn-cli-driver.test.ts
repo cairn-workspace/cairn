@@ -144,4 +144,57 @@ describe('cairn-cli-driver end-to-end against live scratch Cairn Server', () => 
     await driver.close();
     expect(existsSync(homeDir)).toBe(false);
   });
+
+  test('driver wrappers expose chat, history, stopChat, steer, memoryLs, memoryCompaction, and question controls', async () => {
+    const driver = await bootDriver();
+    seedRoute(driver.server, 'coordinator');
+    const emptyHistory = await driver.history({ json: true });
+    expect(emptyHistory.code, emptyHistory.stderr).toBe(0);
+    expect(emptyHistory.json).toMatchObject({ ok: true, threadId: null, messages: [] });
+
+    const chatRes = await driver.chat('driver hello', { json: true });
+    expect(chatRes.code, chatRes.stderr).toBe(0);
+    const threadId = (chatRes.json as { threadId: string }).threadId;
+    expect(threadId).toBeTruthy();
+
+    const histRes = await driver.history({ thread: threadId, limit: 10, json: true });
+    expect(histRes.code, histRes.stderr).toBe(0);
+    expect(histRes.json).toMatchObject({ ok: true, threadId });
+
+    const memRes = await driver.memoryLs({ json: true });
+    expect(memRes.code, memRes.stderr).toBe(0);
+    expect(memRes.json).toMatchObject({ ok: true, memories: [] });
+
+    const qRes = await driver.questions({ json: true });
+    expect(qRes.code, qRes.stderr).toBe(0);
+    expect(qRes.json).toMatchObject({ ok: true, questions: [] });
+
+    const missingApprove = await driver.approve('req_missing', { json: true });
+    expect(missingApprove.code).not.toBe(0);
+    expect(missingApprove.json).toMatchObject({ ok: false, code: 'QUESTION_NOT_FOUND' });
+
+    const missingDecline = await driver.decline('req_missing', { json: true });
+    expect(missingDecline.code).not.toBe(0);
+    expect(missingDecline.json).toMatchObject({ ok: false, code: 'QUESTION_NOT_FOUND' });
+
+    const missingAnswer = await driver.answer('req_missing', 'ok', { json: true });
+    expect(missingAnswer.code).not.toBe(0);
+    expect(missingAnswer.json).toMatchObject({ ok: false, code: 'QUESTION_NOT_FOUND' });
+
+    const missingCompaction = await driver.memoryCompaction('cmp_missing', {
+      thread: threadId,
+      json: true,
+    });
+    expect(missingCompaction.code).not.toBe(0);
+
+    const missingSteer = await driver.steer('msg_missing', { thread: threadId, json: true });
+    expect(missingSteer.code).not.toBe(0);
+
+    const stopActive = await driver.stopChat({ thread: threadId, json: true });
+    expect(stopActive.code, stopActive.stderr).toBe(0);
+    expect(stopActive.json).toMatchObject({ ok: true, threadId });
+
+    const stopIdle = await driver.stopChat({ thread: threadId, json: true });
+    expect(stopIdle.code).not.toBe(0);
+  });
 });

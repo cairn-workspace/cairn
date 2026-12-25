@@ -13,9 +13,9 @@ const machine = (id: string, freeGb: number, totalGb: number, online = true): Ca
 test("a disk is low at 90% used with under 50 GB left, urgent under 10 GB, and says when tasks stop", () => {
   expect(diskNotice([machine("roomy", 60, 1000)])).toBe(null);
   expect(diskNotice([machine("small", 20, 100)])).toBe(null);
-  expect(diskNotice([machine("low", 21, 228)])).toMatchObject({ level: "low", usedPercent: 91, title: "磁盘还剩 21 GB" });
-  expect(diskNotice([machine("urgent", 9, 228)])).toMatchObject({ level: "critical", title: "磁盘还剩 9 GB" });
-  expect(diskNotice([machine("full", 4, 20)])).toMatchObject({ level: "critical", title: "磁盘只剩 4 GB，新任务会停" });
+  expect(diskNotice([machine("low", 21, 228)])).toMatchObject({ level: "low", usedPercent: 91, title: "磁盘还剩 21\u00a0GB" });
+  expect(diskNotice([machine("urgent", 9, 228)])).toMatchObject({ level: "critical", title: "磁盘还剩 9\u00a0GB" });
+  expect(diskNotice([machine("full", 4, 20)])).toMatchObject({ level: "critical", title: "磁盘只剩 4\u00a0GB，新任务会停" });
 });
 
 test("the fullest online machine is the one shown, and one without a reading never is", () => {

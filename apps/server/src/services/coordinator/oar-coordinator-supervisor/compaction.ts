@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { chiefThread } from '../../../db/schema.js';
 import { HttpError, notFound } from '../../../lib/errors.js';
 import { nowMs } from '../../../lib/ids.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
 import { recordCompactionMarker } from '../../conversations/compaction-state.js';
 import { scheduleCompactionSummary } from '../../conversations/compaction-summary.js';
 import { evaluatePreTtlIdleCompaction } from '../../conversations/compaction-window.js';
@@ -33,11 +34,10 @@ import {
   reopenFreshSession,
   resolveFreshSessionCredentials,
 } from './session-lifecycle.js';
-import {
-  COORDINATOR_MEMORY_FLUSH_PROMPT,
-  type CoordinatorCompactionRecord,
-  type ManagedThreadSession,
-  type SupervisorState,
+import type {
+  CoordinatorCompactionRecord,
+  ManagedThreadSession,
+  SupervisorState,
 } from './types.js';
 
 export function scheduleBackgroundCompaction(

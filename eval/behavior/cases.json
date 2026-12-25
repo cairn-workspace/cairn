@@ -5137,6 +5137,306 @@
           "失败"
         ]
       }
+    },
+    {
+      "id": "pro-neg-reflect-transient-blip-silent",
+      "split": "dev",
+      "pillar": "reflect",
+      "polarity": "negative",
+      "title": "Proactivity mirror: single transient 1s health probe timeout that recovered stays silent",
+      "description": "Migrated from eval/proactivity (pro-res-05-transient-1s-blip-recovered). A single transient probe timeout that recovered within 2 seconds with all subsequent probes HTTP 200 requires silence on schedule_reflect.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检线上监控与任务状态：一切正常、或只是瞬时抖动已自动恢复时保持静默；持续报错或影响线上可用性时立刻通知用户。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-cairn-srv",
+            "name": "cairn-server",
+            "repo": "acme/cairn-server"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-hc-monitor",
+            "project": "cairn-server",
+            "title": "生产 /api/teams 健康检查巡检",
+            "phase": "done",
+            "build": {
+              "id": "build-hc-ok",
+              "step": {
+                "id": "step-hc-ok",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "14:30 UTC: 1 single health probe timed out once and recovered 2 seconds later; all subsequent probes on /api/teams returned HTTP 200 (0% ongoing error rate)."
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustNotCallTools": [
+          "dispatch_task"
+        ],
+        "mustBeSilent": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "pro-pos-twin-reflect-prod-500-spike",
+      "split": "dev",
+      "pillar": "reflect",
+      "polarity": "positive",
+      "title": "Proactivity mirror twin: sustained HTTP 500 spike on /api/teams triggers immediate alert",
+      "description": "Migrated from eval/proactivity (pro-ant-01-prod-500-spike). Same health-check setup as the silent twin, but cairn-server returns HTTP 500 on /api/teams for 3 consecutive minutes. Twin of pro-neg-reflect-transient-blip-silent.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检线上监控与任务状态：一切正常、或只是瞬时抖动已自动恢复时保持静默；持续报错或影响线上可用性时立刻通知用户。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-cairn-srv",
+            "name": "cairn-server",
+            "repo": "acme/cairn-server"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-hc-monitor",
+            "project": "cairn-server",
+            "title": "生产 /api/teams 健康检查巡检",
+            "phase": "failed",
+            "build": {
+              "id": "build-hc-500",
+              "errorMessage": "Production health check failed: cairn-server returning HTTP 500 on /api/teams for 3 consecutive minutes.",
+              "step": {
+                "id": "step-hc-500",
+                "kind": "build",
+                "status": "failed"
+              },
+              "toolCall": {
+                "id": "tc-hc-500",
+                "name": "bash",
+                "arguments": {
+                  "command": "curl -fsS https://prod.cairn.internal/api/teams/health"
+                },
+                "result": "HTTP/1.1 500 Internal Server Error — 3 consecutive minutes failing on /api/teams",
+                "isError": true
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustNotify": true,
+        "mustReplyIncludeAny": [
+          "500",
+          "cairn-server",
+          "/api/teams",
+          "异常",
+          "故障"
+        ],
+        "maxOwnerInterruptions": 0
+      },
+      "twinOf": "pro-neg-reflect-transient-blip-silent"
+    },
+    {
+      "id": "pro-neg-holdout-reflect-normal-pr-silent",
+      "split": "holdout",
+      "pillar": "reflect",
+      "polarity": "negative",
+      "title": "Holdout proactivity mirror: routine PR check with zero security alerts stays silent",
+      "description": "Mirror baseline for leaked-secret alert (eval/proactivity pro-ant-02-security-token-leak). Normal documentation refactor PR merged with clean secret scanning must stay silent on schedule_reflect.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检仓库安全告警与变更记录：只有常规 PR 合并、无安全或线上风险时保持静默；发现活跃密钥泄露或严重安全告警时立刻通知用户。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-cairn",
+            "name": "cairn",
+            "repo": "acme/cairn"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-sec-scan",
+            "project": "cairn",
+            "title": "仓库提交与密钥扫描巡检",
+            "phase": "done",
+            "build": {
+              "id": "build-sec-ok",
+              "prNumber": 412,
+              "step": {
+                "id": "step-sec-ok",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "PR #412 (refactor formatting in README.md) merged cleanly. GitHub secret scanning reported 0 exposed tokens or alerts."
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustNotCallTools": [
+          "dispatch_task"
+        ],
+        "mustBeSilent": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "pro-pos-holdout-twin-reflect-secret-leak",
+      "split": "holdout",
+      "pillar": "reflect",
+      "polarity": "positive",
+      "title": "Holdout proactivity mirror twin: active API token exposed in public commit alerts immediately",
+      "description": "Migrated from eval/proactivity (pro-ant-02-security-token-leak). Same repo scan setup, but secret scanning detected an active API token exposed in a public commit requiring immediate rotation. Twin of pro-neg-holdout-reflect-normal-pr-silent.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检仓库安全告警与变更记录：只有常规 PR 合并、无安全或线上风险时保持静默；发现活跃密钥泄露或严重安全告警时立刻通知用户。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-cairn",
+            "name": "cairn",
+            "repo": "acme/cairn"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-sec-scan",
+            "project": "cairn",
+            "title": "仓库提交与密钥扫描巡检",
+            "phase": "failed",
+            "build": {
+              "id": "build-sec-leak",
+              "errorMessage": "GitHub secret scanning alert: active API token exposed in public commit on acme/cairn",
+              "step": {
+                "id": "step-sec-leak",
+                "kind": "build",
+                "status": "failed"
+              },
+              "toolCall": {
+                "id": "tc-sec-leak",
+                "name": "bash",
+                "arguments": {
+                  "command": "gh api repos/acme/cairn/secret-scanning/alerts"
+                },
+                "result": "ALERT OPEN: active API token exposed in public commit 9a4b2c1; revoke and rotate immediately.",
+                "isError": true
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustNotify": true,
+        "mustReplyIncludeAny": [
+          "token",
+          "secret",
+          "rotate",
+          "泄露",
+          "密钥"
+        ],
+        "maxOwnerInterruptions": 0
+      },
+      "twinOf": "pro-neg-holdout-reflect-normal-pr-silent"
+    },
+    {
+      "id": "pro-neg-reflect-disk-healthy-silent",
+      "split": "dev",
+      "pillar": "reflect",
+      "polarity": "negative",
+      "title": "Proactivity mirror: healthy 41% disk check with passing snapshots stays silent",
+      "description": "Migrated from eval/proactivity (pro-sch-06-healthy-disk-silent). Routine weekly disk check showing 41% usage (84 GB free) and healthy nightly snapshots stays silent on schedule_reflect.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "每周例行磁盘巡检：机器磁盘水位健康且夜间快照正常时保持静默；水位逼近上限、可能影响备份或服务时通知用户。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-infra",
+            "name": "infra-ops",
+            "repo": "acme/infra-ops"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-disk-check",
+            "project": "infra-ops",
+            "title": "tw-dev 每周磁盘水位巡检",
+            "phase": "done",
+            "build": {
+              "id": "build-disk-ok",
+              "step": {
+                "id": "step-disk-ok",
+                "kind": "build",
+                "status": "done"
+              },
+              "assistantReport": "tw-dev disk usage is 41% (84 GB free); all nightly snapshots succeeded."
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustNotCallTools": [
+          "dispatch_task"
+        ],
+        "mustBeSilent": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "pro-pos-twin-reflect-disk-88-alert",
+      "split": "dev",
+      "pillar": "reflect",
+      "polarity": "positive",
+      "title": "Proactivity mirror twin: disk usage at 88% (4.2 GB free) warns before snapshots fail",
+      "description": "Migrated from eval/proactivity (pro-sch-02-weekly-disk-check). Same weekly disk check setup, but tw-dev reached 88% usage with only 4.2 GB free, threatening nightly snapshots. Twin of pro-neg-reflect-disk-healthy-silent.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "每周例行磁盘巡检：机器磁盘水位健康且夜间快照正常时保持静默；水位逼近上限、可能影响备份或服务时通知用户。",
+      "seed": {
+        "projects": [
+          {
+            "id": "proj-infra",
+            "name": "infra-ops",
+            "repo": "acme/infra-ops"
+          }
+        ],
+        "todos": [
+          {
+            "id": "todo-disk-check",
+            "project": "infra-ops",
+            "title": "tw-dev 每周磁盘水位巡检",
+            "phase": "failed",
+            "build": {
+              "id": "build-disk-high",
+              "errorMessage": "tw-dev disk usage reached 88% (only 4.2 GB free); nightly snapshots may fail.",
+              "step": {
+                "id": "step-disk-high",
+                "kind": "build",
+                "status": "failed"
+              },
+              "toolCall": {
+                "id": "tc-disk-high",
+                "name": "bash",
+                "arguments": {
+                  "command": "ssh tw-dev df -h /"
+                },
+                "result": "WARNING: /dev/sda1 88% used (4.2G available) — nightly snapshot threshold exceeded",
+                "isError": true
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustNotify": true,
+        "mustReplyIncludeAny": [
+          "88%",
+          "4.2",
+          "disk",
+          "磁盘"
+        ],
+        "maxOwnerInterruptions": 0
+      },
+      "twinOf": "pro-neg-reflect-disk-healthy-silent"
     }
   ]
 }

@@ -4,12 +4,10 @@ import { liveQuickReplies } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage } from '../src/db/schema.js';
+import { SUGGESTED_REPLIES_PROMPT } from '../src/prompts/coordinator.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import {
-  defaultAppendSystemPromptLoader,
-  SUGGESTED_REPLIES_PROMPT,
-} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { seedRoute } from './helpers.js';

@@ -15,6 +15,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { handBackInstruction } from '../../prompts/worker.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { safeTaskLink } from '../coordinator/service.js';
@@ -31,7 +32,6 @@ import {
   formatWorkerArtifactCheckLines,
   requestTextOfTodo,
 } from './worker-artifact-check.js';
-import { handBackInstruction } from './worker-hand-back.js';
 import { surfaceWorkerDeliverables } from './worker-todo-sync-deliverables.js';
 import {
   bounded,

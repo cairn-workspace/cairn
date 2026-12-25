@@ -8,7 +8,7 @@ import {
   quotaLines,
   sourceOfVendor,
 } from "./accounts";
-import { deviceName, providerName } from "./format";
+import { deviceName, nbUnit, providerName } from "./format";
 import { linuxDistroLabel } from "./system-icons";
 
 export type TrayStatusTone = "running" | "waiting" | "error" | "neutral";
@@ -72,7 +72,7 @@ function machineSpecText(machine: CairnMachine): string {
   const hw = cap?.hardware;
   const parts = [
     hw?.cpuCores ? t("trayStatus.cpuCores", { cores: hw.cpuCores }) : "",
-    hw?.memoryTotalMb ? `${Math.max(1, Math.round(hw.memoryTotalMb / 1024))} GB` : "",
+    hw?.memoryTotalMb ? nbUnit(Math.max(1, Math.round(hw.memoryTotalMb / 1024)), "GB") : "",
     hw?.diskFreeMb !== undefined ? t("trayStatus.diskFree", { gb: Number((hw.diskFreeMb / 1024).toFixed(0)) }) : "",
   ].filter(Boolean);
   if (parts.length > 0) return parts.join(" · ");

@@ -16,6 +16,7 @@ import { EmptyState } from "../ui/search-field";
 import { RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { openTask } from "../ui/task-menu";
 import { BackButton } from "../ui/top-bar";
+import { TABULAR_STYLE } from "../ui/typography-tokens";
 
 const machineOf = (tree: MachineWorktree) => bootstrapData()?.machines.find((m) => m.id === tree.machineId);
 const taskOf = (tree: MachineWorktree) => bootstrapData()?.todos.find((t) => t.id === tree.todoId);
@@ -71,7 +72,7 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
       </If>
       <SettingsPressRow testID="git-worktrees-open" last onPress={() => worktreesOpen.set(true)}>
         <Text class="flex-1 text-[13px] text-foreground">{t("worktrees.allTitle")}</Text>
-        <Text class="text-[13px] text-muted-foreground">{worktrees() ? String(worktrees()!.length) : ""}</Text>
+        <Text class="text-[13px] text-muted-foreground" style={TABULAR_STYLE}>{worktrees() ? String(worktrees()!.length) : ""}</Text>
         <Icon name="chevron-right" size={16} tone="muted" />
       </SettingsPressRow>
     </SettingsGroup>
@@ -142,7 +143,7 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
         </View>
       </View>
       <If when={props.tree.sizeBytes}>
-        {(size) => <Text class="shrink-0 text-[12px] text-muted-foreground">{formatBytes(size())}</Text>}
+        {(size) => <Text class="shrink-0 text-[12px] text-muted-foreground" style={TABULAR_STYLE}>{formatBytes(size())}</Text>}
       </If>
       <If when={removing()}>
         <View class="h-6 w-6 items-center justify-center">

@@ -71,6 +71,7 @@ export * from './pi-catalog.js';
 export * from './pi-images.js';
 export * from './pi-runtime.js';
 export * from './plain-folder.js';
+export * from './prompts/index.js';
 export * from './protocol/index.js';
 export * from './provider-order.js';
 export * from './provider-schedules.js';

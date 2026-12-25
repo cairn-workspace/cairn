@@ -1,5 +1,4 @@
 import { cleanup, effect, type ScrollRef, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { t } from "../i18n";
 import { parseSideChatCommand } from "../lib/btw-command";
@@ -10,16 +9,12 @@ import {
   askBtwForScope,
   bootstrapData,
   btwCardFor,
-  clearSideChat,
   hostConfig,
   showToast,
 } from "../store/app-store";
 import { createComposerEditor } from "../ui/composer-editor";
-import { CopyButton } from "../ui/copy-button";
-import { Icon } from "../ui/icons";
 import { LoadingLine } from "../ui/loading";
 import { EmptyState } from "../ui/search-field";
-import { FILL } from "../ui/surface-tokens";
 import { TopBarScroll } from "../ui/top-bar";
 import { AssistantReply } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
@@ -83,19 +78,6 @@ export function SideChatTab(props: { scope?: string }) {
     }, 50);
   });
 
-  const modeCaption = () => {
-    const mode = entry()?.mode;
-    if (mode === "native") return `${t("btw.readOnlyBadge")} · ${t("btw.modeNative")}`;
-    if (mode === "isolated_read_only") return `${t("btw.readOnlyBadge")} · ${t("btw.modeIsolated")}`;
-    return t("btw.readOnlyBadge");
-  };
-
-  const transcriptCopyText = () =>
-    turns()
-      .map((turn) => [turn.question, turn.answer].filter(Boolean).join("\n\n"))
-      .filter(Boolean)
-      .join("\n\n---\n\n");
-
   const canSend = () => composer.text().trim().length > 0;
 
   return (
@@ -110,36 +92,6 @@ export function SideChatTab(props: { scope?: string }) {
         contentClass="grow px-4 pb-4 gap-4"
         contentStyle={{ paddingTop: 8 }}
       >
-        <View class="flex-row items-center justify-between gap-2">
-          <Text
-            testID="side-chat-mode-badge"
-            class="min-w-0 flex-1 text-[11.5px] text-muted-foreground/80"
-            style={{ numberOfLines: 1 }}
-          >
-            {modeCaption()}
-          </Text>
-          <If when={turns().length > 0}>
-            <View class="flex-row items-center gap-0.5 shrink-0">
-              <If when={transcriptCopyText().length > 0}>
-                <CopyButton
-                  testID="side-chat-copy-btn"
-                  text={transcriptCopyText}
-                  label={t("btw.copyAnswer")}
-                  copiedLabel={t("btw.copiedAnswer")}
-                />
-              </If>
-              <Button
-                testID="side-chat-clear-btn"
-                accessibilityLabel={t("btw.clearLabel")}
-                onPress={() => clearSideChat(scope())}
-                class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-              >
-                <Icon name="eraser" size={12} tone="muted" />
-              </Button>
-            </View>
-          </If>
-        </View>
-
         <If when={turns().length === 0}>
           <View testID="side-chat-empty" class="flex-1 justify-center">
             <EmptyState title={t("btw.title")} detail={t("btw.emptyState")} />

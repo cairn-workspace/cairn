@@ -131,7 +131,7 @@ export function SignInForm(props: {
   );
   const problem = () => (
     <If when={connectionError()}>
-      {(message) => <Text testID="pairing-connection-error" role="alert" class="text-[12.5px] leading-[16px] text-status-error">{message()}</Text>}
+      {(message) => <Text testID="pairing-connection-error" role="alert" class="text-[12px] leading-[16px] text-status-error">{message()}</Text>}
     </If>
   );
 

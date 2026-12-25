@@ -253,13 +253,13 @@ export function MobileLiveView(props: MobileLiveViewProps) {
 
                 <View class="items-center gap-1">
                   <Text
-                    class="text-center text-[14.5px] font-semibold"
+                    class="text-center text-[14px] font-semibold"
                     style={{ color: MOBILE_BEZEL_COLORS.statusInk, numberOfLines: 2 }}
                   >
                     {props.device.name}
                   </Text>
                   <Text
-                    class="text-center text-[11.5px]"
+                    class="text-center text-[11px]"
                     style={{ color: MOBILE_BEZEL_COLORS.statusMuted, numberOfLines: 1 }}
                   >
                     {metaLine()}
@@ -285,7 +285,7 @@ export function MobileLiveView(props: MobileLiveViewProps) {
                 </View>
 
                 <Text
-                  class="mt-1 text-center text-[10.5px]"
+                  class="mt-1 text-center text-[11px]"
                   style={{ color: MOBILE_BEZEL_COLORS.statusSubtle, numberOfLines: 2 }}
                 >
                   {props.device.online ? t("mobile.standby.bridgeHint") : t("mobile.standby.offlineHint")}

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -259,7 +259,9 @@ describe('s295 OpenCode real account identity and authState', () => {
       forceRefresh: true,
     });
 
-    expect(loggedOutEntry.authState).toBe('logged_out');
+    expect(loggedOutEntry.authState).toBe(
+      existsSync('/usr/local/bin/opencode') ? 'logged_out' : 'unknown',
+    );
     expect(loggedOutEntry.accountLabel).toBeUndefined();
   });
 
@@ -318,4 +320,32 @@ describe('s295 OpenCode real account identity and authState', () => {
       );
     },
   );
+
+  it('returns unknown instead of logged_out when opencode facade throws without local credentials', async () => {
+    const xdg = makeTempDir('s295-oc-err-');
+    const result = await probeOpencodeProviderAuth(stubInstall, {
+      env: { XDG_DATA_HOME: xdg },
+      createFacade: async () => {
+        throw new Error('spawn timeout');
+      },
+    });
+    expect(result.kind).toBe('unknown');
+  });
+
+  it('returns logged_out when opencode facade succeeds with no configured providers and no local credentials', async () => {
+    const xdg = makeTempDir('s295-oc-none-');
+    const result = await probeOpencodeProviderAuth(stubInstall, {
+      env: { XDG_DATA_HOME: xdg },
+      createFacade: async () => ({
+        listProviders: async () => [],
+        loginProviders: () => [],
+        status: async () => ({ providerId: 'anthropic', configured: false }),
+        login: async () => ({ providerId: 'anthropic', configured: false }),
+        setApiKey: async () => {},
+        logout: async () => {},
+        close: async () => {},
+      }),
+    });
+    expect(result).toEqual({ kind: 'logged_out' });
+  });
 });

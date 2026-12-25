@@ -224,4 +224,36 @@ describe('autoDream background memory consolidation', () => {
     expect(teamResult?.consolidated).toBe(true);
     expect(teamResult?.newSessionCount).toBe(ALL_HARNESSES.length);
   });
+
+  test('preserves active Chinese supersession rules while pruning genuinely stale entries (#7023)', () => {
+    const f = fixture('team-active-supersession');
+    writeMemoryDocumentAtomic(f.deps, {
+      scope: f.scope,
+      relPath: 'MEMORY.md',
+      content: [
+        '# Team Memory',
+        '- 桌面自动化统一采用 cua-driver，已废弃旧方案 agent-desktop。',
+        '- [deprecated] use agent-desktop',
+        '- ~~legacy desktop runner~~',
+        '- 老端口 8080 不再使用',
+      ].join('\n'),
+      actor: 'coordinator',
+    });
+
+    insertSessions(f, AUTODREAM_MIN_NEW_SESSIONS, f.baseTime);
+    const result = maybeRunAutoDream(f.deps, {
+      scope: f.scope,
+      now: f.baseTime + AUTODREAM_MIN_INTERVAL_MS,
+    });
+    expect(result.consolidated).toBe(true);
+    expect(result.stalePruned).toBe(3);
+
+    const afterDoc = readMemoryDocument(f.dataDir, f.scope, 'MEMORY.md');
+    expect(afterDoc?.content).toContain(
+      '- 桌面自动化统一采用 cua-driver，已废弃旧方案 agent-desktop。',
+    );
+    expect(afterDoc?.content).not.toContain('[deprecated] use agent-desktop');
+    expect(afterDoc?.content).not.toContain('legacy desktop runner');
+    expect(afterDoc?.content).not.toContain('老端口 8080 不再使用');
+  });
 });

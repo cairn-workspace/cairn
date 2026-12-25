@@ -187,8 +187,8 @@ function versions() {
         )
       : os === 'win'
         ? L(
-            'Windows x64 MSI installer. Choose your install folder during setup.',
-            'Windows x64 MSI 安装包，安装时可自选目录。',
+            'Windows x64 installer (.exe). Choose your install folder during setup.',
+            'Windows x64 安装程序（.exe），安装时可自选目录。',
           )
         : L('Choose your operating system.', '请选择你的操作系统。');
   packages.forEach((n) =>
@@ -213,8 +213,8 @@ function thank(item) {
     ],
     win: [
       [
-        'Open the downloaded MSI installer and choose your install folder.',
-        '打开下载的 MSI 安装包，可自选安装目录。',
+        'Open the downloaded setup installer (.exe) and choose your install folder.',
+        '打开下载的安装程序（.exe），可自选安装目录。',
       ],
       ['Follow the installer prompts.', '按安装向导完成安装。'],
       ['Launch Cairn and connect your account.', '打开 Cairn，连接账号。'],

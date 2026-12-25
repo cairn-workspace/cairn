@@ -123,9 +123,6 @@ export const zhCNSidebarPanel = {
   "taskBeforeLog.offlineSuffix": "{name}（离线）",
 
   "taskRecap.title": "前情提要",
-  "taskRecap.sleepingBadge": "已休眠",
-  "taskRecap.evictedBadge": "已休眠",
-  "taskRecap.dismissLabel": "关闭提要",
 
   "taskThread.builtinPrefix": "内置 · {path}",
   "taskThread.assistantCount": "助手 {count}",

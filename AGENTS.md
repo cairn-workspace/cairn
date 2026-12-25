@@ -9,6 +9,7 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 | `apps/server/` | `apps/server/AGENTS.md` |
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the OAR adapter seam: `scripts/gates/oar-boundary-gate.mjs`) |
 | `apps/nsh/` | `apps/nsh/AGENTS.md`; page map: `node scripts/testing/nsh-feature-map.mjs list` |
+| Model prompt text | It lives only in `packages/shared/src/prompts/` and `apps/server/src/prompts/`; a PR touching them needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | `scripts/ops/landing/{land,github-ci-evidence}.mjs` or `.github/workflows/ci.yml` | Pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs` |

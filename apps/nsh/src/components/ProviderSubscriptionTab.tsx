@@ -157,14 +157,14 @@ function DetectedAccountsSection(props: {
   return (
     <View class="gap-1.5">
       <View class="flex-row items-center justify-between px-0.5">
-        <Text class="text-[11.5px] font-medium text-muted-foreground">{heading()}</Text>
+        <Text class="text-[12px] font-medium text-muted-foreground">{heading()}</Text>
         <Button
           testID="provider-detected-toggle-all"
           onPress={props.onToggleAll}
           style={{ borderCurve: "continuous" }}
           class={`rounded-[6px] px-1.5 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
         >
-          <Text class="text-[11.5px] font-medium text-muted-foreground">
+          <Text class="text-[12px] font-medium text-muted-foreground">
             {allChecked() ? t("addProvider.deselectAll") : t("addProvider.selectAll")}
           </Text>
         </Button>
@@ -200,7 +200,7 @@ function DetectedAccountsSection(props: {
                   <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                     {providerName(item().vendor)}
                   </Text>
-                  <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {formatAccountIdentity(item().identity) ?? t("addProvider.detectedFallback")}
                   </Text>
                 </View>
@@ -222,7 +222,7 @@ function ReadyVendorTile(props: { item: ReadyVendorItem; onPress: () => void }) 
       class={`h-9 flex-1 min-w-0 flex-row items-center gap-2 rounded-[9px] border-[0.5px] border-hairline bg-background px-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
     >
       <SourceMark provider={sourceOfVendor(props.item.vendor)} size={16} />
-      <Text class="min-w-0 flex-1 text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 flex-1 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
         {providerName(props.item.vendor)}
       </Text>
       <If when={props.item.webOnly}>
@@ -251,7 +251,7 @@ function UnavailableVendorsDisclosure(props: { vendors: readonly AccountVendor[]
         onPress={() => expanded.update((v) => !v)}
         class="flex-row items-center justify-between gap-2"
       >
-        <Text class="text-[11.5px] text-muted-foreground">{t("addProvider.unavailableToggle")}</Text>
+        <Text class="text-[12px] text-muted-foreground">{t("addProvider.unavailableToggle")}</Text>
         <FoldChevron open={expanded()} />
       </Button>
       <If when={expanded()}>
@@ -263,7 +263,7 @@ function UnavailableVendorsDisclosure(props: { vendors: readonly AccountVendor[]
                 class="h-[26px] flex-row items-center gap-1.5 rounded-[7px] border-[0.5px] border-hairline bg-background/70 px-2 opacity-70"
               >
                 <SourceMark provider={sourceOfVendor(vendor())} size={13} />
-                <Text class="text-[11.5px] text-muted-foreground">{providerName(vendor())}</Text>
+                <Text class="text-[12px] text-muted-foreground">{providerName(vendor())}</Text>
               </View>
             )}
           </Each>
@@ -529,7 +529,7 @@ export function SubscriptionTabBody(props: {
             <If when={part().ready.length > 0}>
               <View class="gap-1.5">
                 <View class="flex-row items-center justify-between px-0.5">
-                  <Text class="text-[11.5px] font-medium text-muted-foreground">
+                  <Text class="text-[12px] font-medium text-muted-foreground">
                     {part().detected.length > 0 ? t("addProvider.otherVendors") : t("addProvider.chooseVendor")}
                   </Text>
                   <If when={subHint()}>
@@ -560,7 +560,7 @@ export function SubscriptionTabBody(props: {
       >
         <View class="flex-1 items-center justify-center gap-2 py-12">
           <LoadingLine testID="provider-machines-loading" label={t("addProvider.loadingMachines")} />
-          <Text testID="provider-machines-loading-hint" class="text-[11.5px] text-muted-foreground">
+          <Text testID="provider-machines-loading-hint" class="text-[12px] text-muted-foreground">
             {t("addProvider.loadingMachinesHint")}
           </Text>
         </View>

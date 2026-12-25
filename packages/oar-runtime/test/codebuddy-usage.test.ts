@@ -1,8 +1,12 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   extractCodebuddyCycleBounds,
   parseCodebuddyEnterpriseUsage,
   parseCodebuddyResourceSummary,
+  queryCodebuddyInitializeAccount,
   readCodebuddyAccountUsage,
   resolveOarHarnessRuntime,
 } from '../src/index.js';
@@ -319,4 +323,73 @@ describe('codebuddy quota usage probing', () => {
     expect(result.plan).toBe('enterprise');
     expect(result.windows[0]?.usedRatio).toBe(0.25);
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'queryCodebuddyInitializeAccount returns null only for explicit account:null and rejects missing account or crash',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'cairn-cb-init-'));
+      try {
+        const writeCli = (name: string, body: string) => {
+          const p = join(dir, name);
+          writeFileSync(p, `#!/usr/bin/env node\n${body}\n`);
+          chmodSync(p, 0o755);
+          return p;
+        };
+        const loggedOutCli = writeCli(
+          'cb-out',
+          `let buf = '';
+process.stdin.on('data', (c) => {
+  buf += c;
+  const i = buf.indexOf('\\n');
+  if (i >= 0) {
+    const req = JSON.parse(buf.slice(0, i));
+    process.stdout.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, subtype: 'success', response: { account: null } } }) + '\\n');
+  }
+});`,
+        );
+        const missingAccountCli = writeCli(
+          'cb-missing',
+          `let buf = '';
+process.stdin.on('data', (c) => {
+  buf += c;
+  const i = buf.indexOf('\\n');
+  if (i >= 0) {
+    const req = JSON.parse(buf.slice(0, i));
+    process.stdout.write(JSON.stringify({ type: 'control_response', response: { request_id: req.request_id, subtype: 'success', response: {} } }) + '\\n');
+  }
+});`,
+        );
+        const crashCli = writeCli('cb-crash', 'process.exit(1);');
+
+        expect(
+          await queryCodebuddyInitializeAccount(
+            loggedOutCli,
+            process.env,
+            1_000,
+            new AbortController().signal,
+          ),
+        ).toBeNull();
+
+        await expect(
+          queryCodebuddyInitializeAccount(
+            missingAccountCli,
+            process.env,
+            1_000,
+            new AbortController().signal,
+          ),
+        ).rejects.toThrow();
+
+        await expect(
+          queryCodebuddyInitializeAccount(
+            crashCli,
+            process.env,
+            1_000,
+            new AbortController().signal,
+          ),
+        ).rejects.toThrow();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

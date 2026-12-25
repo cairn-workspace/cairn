@@ -130,6 +130,10 @@
       "name": "执行电脑"
     },
     {
+      "id": "marked-sentence",
+      "name": "荧光笔划出要你定的那句"
+    },
+    {
       "id": "memory-edit",
       "name": "编辑记忆"
     },
@@ -338,6 +342,11 @@
       "CardActionPill",
       "InlineActionCard"
     ],
+    "src/ui/anchored-popover.tsx": [
+      "NativePopover",
+      "OwnPopoverWindows",
+      "PopoverRoot"
+    ],
     "src/ui/app-scroll.tsx": [
       "AppScroll"
     ],
@@ -398,9 +407,10 @@
     "src/ui/floating-primitives.tsx": [
       "FloatingSurface",
       "FloatingWindow",
-      "NativePopover",
       "NativePressButton",
-      "OnGlass"
+      "OnGlass",
+      "POPOVER_VIEWPORT_MARGIN",
+      "PopoverWindow"
     ],
     "src/ui/fold-chevron.tsx": [
       "FOLD_TURN_MS",
@@ -452,6 +462,9 @@
       "SkeletonMessages",
       "SkeletonRows",
       "Spinner"
+    ],
+    "src/ui/marker-text.tsx": [
+      "MarkerText"
     ],
     "src/ui/moment-field.tsx": [
       "MomentField"
@@ -609,6 +622,11 @@
       "TopBar",
       "TopBarScroll"
     ],
+    "src/ui/typography-tokens.ts": [
+      "MEASURE",
+      "TABULAR_STYLE",
+      "TYPE"
+    ],
     "src/ui/value-slider.tsx": [
       "ValueSlider"
     ],
@@ -625,6 +643,6 @@
     "Shared Domain Reuse",
     "This Computer",
     "App Updates",
-    "Gates"
+    "Typography & Gates"
   ]
 }

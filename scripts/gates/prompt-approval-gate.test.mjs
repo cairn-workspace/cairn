@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import {
+  APPROVAL_LABEL,
+  evaluatePromptApproval,
+  isPromptApprovalPath,
+  runPromptApprovalGate,
+} from './prompt-approval-gate.mjs';
+
+const REPO_ROOT = resolve(import.meta.dirname, '../..');
+
+function git(cwd, args) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  }).trim();
+}
+
+function write(dir, rel, text) {
+  mkdirSync(dirname(join(dir, rel)), { recursive: true });
+  writeFileSync(join(dir, rel), text);
+}
+
+function repoWithChange(t, change) {
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-prompt-approval-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, ['init', '-b', 'main']);
+  write(dir, 'packages/shared/src/prompts/task.ts', "export const A = 'a';\n");
+  write(dir, 'apps/server/src/prompts/worker.ts', "export const B = 'b';\n");
+  write(dir, 'README.md', 'readme\n');
+  git(dir, ['add', '.']);
+  git(dir, ['commit', '-m', 'base']);
+  const base = git(dir, ['rev-parse', 'HEAD']);
+  change(dir);
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'change']);
+  return { dir, base };
+}
+
+function quietRun(options) {
+  const lines = [];
+  const outcome = runPromptApprovalGate({
+    log: (msg) => lines.push(msg),
+    error: (msg) => lines.push(msg),
+    ...options,
+  });
+  return { ...outcome, output: lines.join('\n') };
+}
+
+test('a modified prompt registry file without the approved label fails', () => {
+  const result = evaluatePromptApproval({
+    changedFiles: ['packages/shared/src/prompts/task.ts', 'apps/server/src/app.ts'],
+    labels: ['size:S'],
+  });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.protectedFiles, ['packages/shared/src/prompts/task.ts']);
+  assert.match(result.reason, /approved/);
+});
+
+test('a modified prompt registry file with the approved label passes', () => {
+  const result = evaluatePromptApproval({
+    changedFiles: ['apps/server/src/prompts/coordinator.ts'],
+    labels: ['size:S', APPROVAL_LABEL],
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.protectedFiles, ['apps/server/src/prompts/coordinator.ts']);
+});
+
+test('an unrelated change without any label passes', () => {
+  const result = evaluatePromptApproval({
+    changedFiles: ['apps/server/src/app.ts', 'README.md'],
+    labels: [],
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.protectedFiles, []);
+});
+
+test('the gate script itself is protected by the same label', () => {
+  assert.equal(
+    evaluatePromptApproval({ changedFiles: ['scripts/gates/prompt-approval-gate.mjs'], labels: [] })
+      .ok,
+    false,
+  );
+});
+
+test('only the registry directories and the gate script are protected, matched by exact prefix', () => {
+  for (const path of [
+    'packages/shared/src/prompts/index.ts',
+    'packages/shared/src/prompts/nested/deep.ts',
+    'apps/server/src/prompts/worker.ts',
+    './apps/server/src/prompts/worker.ts',
+    'scripts/gates/prompt-approval-gate.mjs',
+  ]) {
+    assert.equal(isPromptApprovalPath(path), true, path);
+  }
+  for (const path of [
+    'packages/shared/src/prompts.ts',
+    'packages/shared/src/prompts-legacy/a.ts',
+    'packages/shared/test/prompts/a.test.ts',
+    'apps/server/src/services/coordinator/prompts.ts',
+    'apps/daemon/src/prompts/a.ts',
+    'scripts/gates/prompt-approval-gate.test.mjs',
+  ]) {
+    assert.equal(isPromptApprovalPath(path), false, path);
+  }
+});
+
+test('a label that only resembles approved does not count', () => {
+  for (const label of ['Approved', 'approved ', 'not-approved', 'approved-by-bot']) {
+    assert.equal(
+      evaluatePromptApproval({ changedFiles: ['apps/server/src/prompts/a.ts'], labels: [label] })
+        .ok,
+      false,
+      label,
+    );
+  }
+});
+
+test('the gate reads the pull request diff and fails without the label', (t) => {
+  const { dir, base } = repoWithChange(t, (d) =>
+    write(d, 'packages/shared/src/prompts/task.ts', "export const A = 'changed';\n"),
+  );
+  const asked = [];
+  const outcome = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '7',
+    fetchLabels: (args) => {
+      asked.push(args);
+      return ['size:S'];
+    },
+  });
+  assert.equal(outcome.code, 1);
+  assert.deepEqual(asked, [{ repo: 'o/r', prNumber: '7' }]);
+  assert.match(outcome.output, /packages\/shared\/src\/prompts\/task\.ts/);
+});
+
+test('the gate passes the same diff once the approved label is on the pull request', (t) => {
+  const { dir, base } = repoWithChange(t, (d) =>
+    write(d, 'apps/server/src/prompts/worker.ts', "export const B = 'changed';\n"),
+  );
+  const outcome = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '7',
+    fetchLabels: () => [APPROVAL_LABEL],
+  });
+  assert.equal(outcome.code, 0, outcome.output);
+});
+
+test('moving a prompt file out of the registry still needs the label', (t) => {
+  const { dir, base } = repoWithChange(t, (d) => {
+    git(d, ['mv', 'packages/shared/src/prompts/task.ts', 'packages/shared/src/task-prompts.ts']);
+  });
+  const outcome = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '7',
+    fetchLabels: () => [],
+  });
+  assert.equal(outcome.code, 1);
+  assert.match(outcome.output, /packages\/shared\/src\/prompts\/task\.ts/);
+});
+
+test('an unrelated diff passes without reading labels', (t) => {
+  const { dir, base } = repoWithChange(t, (d) => write(d, 'README.md', 'changed\n'));
+  const outcome = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '7',
+    fetchLabels: () => {
+      throw new Error('labels must not be read');
+    },
+  });
+  assert.equal(outcome.code, 0, outcome.output);
+});
+
+test('the gate fails closed when the labels cannot be read or the pull request is unknown', (t) => {
+  const { dir, base } = repoWithChange(t, (d) =>
+    write(d, 'apps/server/src/prompts/worker.ts', "export const B = 'changed';\n"),
+  );
+  const unreadable = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'pull_request',
+    repo: 'o/r',
+    prNumber: '7',
+    fetchLabels: () => {
+      throw new Error('HTTP 502');
+    },
+  });
+  assert.equal(unreadable.code, 2);
+  assert.match(unreadable.output, /HTTP 502/);
+
+  const unknown = quietRun({
+    rootDir: dir,
+    baseRef: base,
+    eventName: 'pull_request',
+    repo: '',
+    prNumber: '',
+    fetchLabels: () => [APPROVAL_LABEL],
+  });
+  assert.equal(unknown.code, 2);
+});
+
+test('the merge queue run is skipped because the pull request run already enforced the label', () => {
+  const outcome = quietRun({
+    rootDir: REPO_ROOT,
+    eventName: 'merge_group',
+    fetchLabels: () => {
+      throw new Error('labels must not be read');
+    },
+  });
+  assert.equal(outcome.code, 0);
+  assert.equal(outcome.skipped, true);
+});
+
+test('ci runs the gate on every pull request in verify-core and runs this test in ops-tests', () => {
+  const ci = readFileSync(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const verifyCore = ci.split('\n  verify-core:\n')[1]?.split(/\n {2}[a-z][\w-]*:\n/)[0] ?? '';
+  const step = verifyCore
+    .split('\n      - name: ')
+    .find((s) => s.startsWith('Prompt approval gate'));
+  assert.ok(step, 'verify-core has a Prompt approval gate step');
+  assert.match(step, /if: github\.event_name == 'pull_request'\n/);
+  assert.match(step, /PREPUSH_BASE_SHA: \$\{\{ needs\.changes\.outputs\.base-sha \}\}/);
+  assert.match(step, /PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}/);
+  assert.match(step, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(step, /run: node scripts\/gates\/prompt-approval-gate\.mjs$/m);
+  assert.match(verifyCore, /pull-requests: read/);
+  const opsTests = ci.split('\n  ops-tests:\n')[1]?.split(/\n {2}[a-z][\w-]*:\n/)[0] ?? '';
+  assert.match(opsTests, /scripts\/gates\/prompt-approval-gate\.test\.mjs/);
+});

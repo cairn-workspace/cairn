@@ -29,12 +29,15 @@ const PACKAGE_MATCHERS = [
   {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
-    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-darwin-arm64\.dmg$/,
+    patterns: [/^Cairn-(\d+)\.(\d+)\.(\d+)-darwin-arm64\.dmg$/],
   },
   {
     system: 'win-x64',
     label: 'Windows · x64',
-    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-windows-x86_64\.zip$/,
+    patterns: [
+      /^Cairn-(\d+)\.(\d+)\.(\d+)-windows-x86_64-setup\.exe$/,
+      /^Cairn-(\d+)\.(\d+)\.(\d+)-windows-x86_64\.zip$/,
+    ],
   },
 ];
 
@@ -65,14 +68,17 @@ export function selectPreviewPackages(assets) {
   return PACKAGE_MATCHERS.map((spec) => {
     const fallback = FALLBACK_PACKAGES.find((item) => item.system === spec.system);
     let best = null;
-    for (const asset of list) {
-      if (!asset || typeof asset.name !== 'string') continue;
-      const match = spec.pattern.exec(asset.name);
-      if (!match) continue;
-      const semver = [Number(match[1]), Number(match[2]), Number(match[3])];
-      const updatedAtMs = asset.updated_at ? Date.parse(asset.updated_at) || 0 : 0;
-      const candidate = { asset, semver, updatedAtMs };
-      if (!best || compareCandidate(candidate, best) > 0) best = candidate;
+    for (const pattern of spec.patterns) {
+      for (const asset of list) {
+        if (!asset || typeof asset.name !== 'string') continue;
+        const match = pattern.exec(asset.name);
+        if (!match) continue;
+        const semver = [Number(match[1]), Number(match[2]), Number(match[3])];
+        const updatedAtMs = asset.updated_at ? Date.parse(asset.updated_at) || 0 : 0;
+        const candidate = { asset, semver, updatedAtMs };
+        if (!best || compareCandidate(candidate, best) > 0) best = candidate;
+      }
+      if (best) break;
     }
     if (!best) return { ...fallback };
     const sizeBytes = Number(best.asset.size);

@@ -1,10 +1,9 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { cleanup, context, effect, keymap, Overlay, signal, View } from "nsh";
+import { cleanup, context, effect, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow, Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import {
   FILL,
-  GLASS_PANE,
   isGlassPreset,
   SURFACE_PRESETS,
   type SurfacePreset,
@@ -124,7 +123,9 @@ export function FloatingSurface(props: {
   const heightStyle = () => (props.fixedHeight !== undefined ? { height: props.fixedHeight } : undefined);
   const zoomStyle = () => (z() === 1 ? undefined : { transform: `scale(${z()})`, transformOrigin: "top left" });
 
-  if (!hasShadow) {
+  const clips = surfaceShellClass(props.preset).includes("overflow-hidden");
+
+  if (!hasShadow && !clips) {
     return (
       <View
         testID={props.testID}
@@ -143,7 +144,7 @@ export function FloatingSurface(props: {
 
   return (
     <View
-      class={props.width === undefined ? "w-full" : undefined}
+      class={hasShadow && props.width === undefined ? "w-full" : undefined}
       style={[
         {
           boxShadow: presetStyle.boxShadow,
@@ -156,6 +157,9 @@ export function FloatingSurface(props: {
         zoomStyle(),
       ]}
     >
+      <If when={clips && isGlassPreset(props.preset)}>
+        <GlassFill frosted corner={Number(overrideRadius() ?? 0)} />
+      </If>
       <View
         testID={props.testID}
         ref={(el) => props.surfaceRef?.(el)}
@@ -163,7 +167,7 @@ export function FloatingSurface(props: {
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
         style={[innerStyle, props.style]}
       >
-        <If when={isGlassPreset(props.preset)}>
+        <If when={!clips && isGlassPreset(props.preset)}>
           <GlassFill corner={Number(overrideRadius() ?? 0)} />
         </If>
         <OnGlass.Provider value={onGlass}>{props.children}</OnGlass.Provider>
@@ -333,7 +337,7 @@ export function NativePressButton(props: {
 
 let popoverSerial = 0;
 const REOPEN_GUARD_MS = 100;
-const POPOVER_VIEWPORT_MARGIN = 8;
+export const POPOVER_VIEWPORT_MARGIN = 8;
 const lastPopoverHeights = new Map<string, number>();
 const lastPopoverOrigins = new Map<string, { x: number; y: number }>();
 
@@ -344,7 +348,7 @@ export type PopoverTrigger = {
   open: boolean;
 };
 
-export function NativePopover(props: {
+export interface PopoverProps {
   testID?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -359,54 +363,18 @@ export function NativePopover(props: {
   holdOpen?: boolean;
   trigger: (t: PopoverTrigger) => JSX.Element;
   children: JSX.Element;
-}) {
+}
+
+export function PopoverWindow(props: PopoverProps) {
+
   const id = `popover-${++popoverSerial}`;
   let closedAt = 0;
   let lastToggledAt = 0;
-  const anchorRef = signal<ViewRef | undefined>(undefined);
   const close = () => {
     if (!props.open) return;
     closedAt = Date.now();
     props.onOpenChange(false);
   };
-  if (!GLASS_PANE.system) {
-    const toggle = () => {
-      const now = Date.now();
-      if (now - lastToggledAt < 60) return;
-      lastToggledAt = now;
-      if (props.open) close();
-      else if (now - closedAt > REOPEN_GUARD_MS) props.onOpenChange(true);
-    };
-    const measure = (
-      <View
-        ref={(r) => anchorRef.set(r)}
-        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
-      />
-    );
-    const z = () => (props.zoom > 0 ? props.zoom : 1);
-    return (
-      <>
-        {props.trigger({ measure, toggle, warmAnchor: () => {}, open: props.open })}
-        <If when={props.open}>
-          <Overlay
-            anchor={props.placeAgainst?.() ?? anchorRef()}
-            placement={props.placement}
-            align={props.align}
-            offset={props.offset * z()}
-            margin={POPOVER_VIEWPORT_MARGIN}
-            onPressOutside={() => {
-              if (!props.holdOpen) close();
-            }}
-            onCancel={close}
-          >
-            <FloatingSurface preset="palette" testID={props.testID} width={props.width} fixedHeight={props.fixedHeight} zoom={props.zoom}>
-              {props.children}
-            </FloatingSurface>
-          </Overlay>
-        </If>
-      </>
-    );
-  }
   const host = currentWindow();
   const heightKey = props.testID ?? id;
   let triggerBox: ViewRef | undefined;

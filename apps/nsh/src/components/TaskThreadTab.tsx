@@ -22,7 +22,7 @@ import { newestLivePage } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel } from "../lib/task-standing";
-import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { createEndFollower, endInView, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
 import { createVoiceInput } from "../lib/voice-input";
 import {
   extractMessageWorkSteps,
@@ -238,7 +238,10 @@ export function TaskThreadTab(props: { todoId: string }) {
     const grew = now.height > lastScroll.height;
     pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
     lastScroll = now;
-    if (!pinned || atEnd) settling = false;
+    if (!pinned || atEnd) {
+      settling = false;
+      if (!pinned) endFollower.cancel();
+    }
     else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
   };
 
@@ -268,7 +271,16 @@ export function TaskThreadTab(props: { todoId: string }) {
     }, 60);
   });
 
-  cleanup(() => clearTimeout(settleTimer));
+  let lastSpacerTop = 0;
+  let lastComposerHeight = 68;
+  const endFollower = createEndFollower(
+    () => scrollRef?.scrollToEnd({ animated: false }),
+    () => pinned && !held,
+  );
+  cleanup(() => {
+    clearTimeout(settleTimer);
+    endFollower.cancel();
+  });
 
   const canSend = () => composer.text().trim().length > 0;
 
@@ -421,7 +433,18 @@ export function TaskThreadTab(props: { todoId: string }) {
                 />
               </If>
 
-              <View style={{ height: Math.max(0, composerHeight() - 8) }} />
+              <View
+                onLayout={(e) => {
+                  const composerResized = composerHeight() !== lastComposerHeight;
+                  lastComposerHeight = composerHeight();
+                  const moved = e.bounds.origin.y - lastSpacerTop;
+                  lastSpacerTop = e.bounds.origin.y;
+                  if (shouldFollowLayout({ pinned, held, settling, running: phaseTone(t().phase) === "running", composerResized, widthResized: false, moved })) {
+                    endFollower.schedule();
+                  }
+                }}
+                style={{ height: Math.max(0, composerHeight() - 8) }}
+              />
             </TopBarScroll>
 
             <If when={!helper()}>

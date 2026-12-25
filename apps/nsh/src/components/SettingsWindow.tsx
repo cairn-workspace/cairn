@@ -19,6 +19,7 @@ import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
 import { FILL, SIDEBAR_GROUND, THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS, WINDOW_BACKDROP } from "../ui/surface-tokens";
+import { TABULAR_STYLE } from "../ui/typography-tokens";
 import { deviceName, formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
@@ -154,6 +155,7 @@ import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
 import { loadWebSearch } from "../store/web-search";
+import { PopoverRoot } from "../ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
@@ -645,7 +647,7 @@ function GeneralSection() {
           <SettingsRow label={t("settings.appearance.zoom")} description={shortcutText("⌘+ / ⌘− / ⌘0")}>
             <View class="flex-row items-center gap-1.5">
               <MacButton label="−" onPress={() => stepZoom(-1)} />
-              <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
+              <Text class="w-12 text-center text-[13px] text-foreground" style={TABULAR_STYLE}>{scalePercent()}</Text>
               <MacButton label="+" onPress={() => stepZoom(1)} />
             </View>
           </SettingsRow>
@@ -1201,8 +1203,8 @@ function SecretsSection() {
                   </SettingsPressRow>
                 )}
               >
-                <View class="p-4 gap-2.5">
-                  <View class="gap-0.5 pb-2 border-b-[0.5px] border-hairline">
+                <View class="p-4 gap-3">
+                  <View class="gap-0.5">
                     <Text class="text-[13px] font-semibold font-mono text-foreground">{r().name}</Text>
                     <Text class="text-[11px] text-muted-foreground">
                       {formatSecretDelivery(r().delivery)} · {formatSecretKind(r().kind)}
@@ -1450,6 +1452,7 @@ export function SettingsWindow() {
       titleBar={desktopWindowTitleBar(platform.os)}
     >
       <TooltipZoom.Provider value={() => 1}>
+        <PopoverRoot>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
           <View
             macos={{
@@ -1541,6 +1544,7 @@ export function SettingsWindow() {
         <NoticeCorner right={8 + actionsWidth() + 10} room={440}>
           <ToastBanner />
         </NoticeCorner>
+        </PopoverRoot>
       </TooltipZoom.Provider>
     </Window>
   );

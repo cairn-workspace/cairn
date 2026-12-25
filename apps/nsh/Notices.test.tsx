@@ -39,7 +39,7 @@ const start = (todo: Record<string, unknown> = {}, cleanup: unknown = undefined,
 test("a full disk stays in the sidebar until it is looked at or put away", async () => {
   const app = await start();
   await app.waitFor("disk-card");
-  expect(app.shows("text:磁盘还剩 21 GB")).toBe(true);
+  expect(app.shows("text:磁盘还剩 21\u00a0GB")).toBe(true);
   expect(app.shows("text:studio-mini")).toBe(true);
   const mark = app.layout("disk-card-machine")!;
   expect(mark.x < app.layout("text:studio-mini")!.x).toBe(true);
@@ -55,14 +55,14 @@ test("a machine that says what it can clear shows its own sizes, and the toast t
   await app.waitFor("text:清理空间");
   await app.press("disk-card-open");
   await app.waitFor("disk-cleanup-sheet");
-  expect(app.shows("text:18.0 GB")).toBe(true);
-  expect(app.shows("text:512 MB")).toBe(true);
-  expect(app.shows("text:预计释放 29.0 GB")).toBe(true);
+  expect(app.shows("text:18.0\u00a0GB")).toBe(true);
+  expect(app.shows("text:512\u00a0MB")).toBe(true);
+  expect(app.shows("text:预计释放 29.0\u00a0GB")).toBe(true);
   await app.press("disk-cleanup-caches");
-  await app.waitFor("text:预计释放 18.0 GB");
+  await app.waitFor("text:预计释放 18.0\u00a0GB");
   const before = app.requests().filter((r) => r.url.includes("api/bootstrap")).length;
   await app.keyboard.press("mod+enter");
-  await app.waitFor("text:已在 studio-mini 释放 17.0 GB");
+  await app.waitFor("text:已在 studio-mini 释放 17.0\u00a0GB");
   const sent = app.requests().find((r) => r.url.endsWith("/machines/m1/cleanup"));
   await app.waitUntil(() => app.requests().filter((r) => r.url.includes("api/bootstrap")).length > before);
   expect(JSON.stringify(sent)).toContain("worktrees");

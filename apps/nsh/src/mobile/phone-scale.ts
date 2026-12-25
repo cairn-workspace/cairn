@@ -23,9 +23,9 @@ export const DESKTOP_SCALE: UiScaleTokens = {
   toolbarButtonPx: 28,
   iconPx: 16,
   titleFontPx: 15,
-  bodyFontPx: 14,
-  bodyLineHeightPx: 23,
-  labelFontPx: 13.5,
+  bodyFontPx: 15,
+  bodyLineHeightPx: 24,
+  labelFontPx: 14,
   captionFontPx: 12,
   minTouchTargetPx: 28,
 } as const;

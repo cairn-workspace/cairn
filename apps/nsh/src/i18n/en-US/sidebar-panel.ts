@@ -125,9 +125,6 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskBeforeLog.offlineSuffix": "{name} (offline)",
 
   "taskRecap.title": "Recap",
-  "taskRecap.sleepingBadge": "Sleeping",
-  "taskRecap.evictedBadge": "Sleeping",
-  "taskRecap.dismissLabel": "Dismiss recap",
 
   "taskThread.builtinPrefix": "Built-in · {path}",
   "taskThread.assistantCount": "Assistants {count}",

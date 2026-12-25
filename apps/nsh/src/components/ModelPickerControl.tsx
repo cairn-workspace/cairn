@@ -267,7 +267,7 @@ export function ModelPickerControl(props: {
             class="h-[30px] shrink-0 rounded-full px-2.5 flex-row items-center gap-1.5"
           >
             <Icon name="plus" size={12} tone="muted" />
-            <Text class="shrink-0 text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
               {emptyText()}
             </Text>
           </NativePressButton>
@@ -314,13 +314,13 @@ export function ModelPickerControl(props: {
               ink="fg"
             />
             <Text
-              class="min-w-0 shrink text-[13.5px] font-medium text-foreground"
+              class="min-w-0 shrink text-[13px] font-medium text-foreground"
               style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}
             >
               {props.selectedLabel}
             </Text>
             <If when={!props.unset}>
-              <Text class="shrink-0 text-[13.5px] text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
+              <Text class="shrink-0 text-[13px] text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
             </If>
             <If when={offersFast() && fastModeEnabled()}>
               <View testID="model-fast-indicator" accessibilityLabel={t("modelPicker.fastEnabled")} class="shrink-0">

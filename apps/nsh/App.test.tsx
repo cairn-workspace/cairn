@@ -488,7 +488,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.texts().join(" ")).toContain("Studio Mac mini");
   await app.press("inspect-m1");
   expect(app.shows("machine-detail-m1")).toBe(true);
-  for (const label of ["运行中 1", "10 核", "16 GB", "余 13 GB", "24 技能", "0.177.3"]) {
+  for (const label of ["运行中 1", "10\u00a0核", "16\u00a0GB", "余 13\u00a0GB", "24 技能", "0.177.3"]) {
     expect(app.texts().join(" ")).toContain(label);
   }
   await app.press("machine-detail-back");

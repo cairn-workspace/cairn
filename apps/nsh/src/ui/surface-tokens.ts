@@ -2,6 +2,7 @@ import { isPhone } from "../lib/phone";
 import type { ToastTone } from "../lib/toast";
 import { colorScheme, platform, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
+import { TYPE } from "./typography-tokens";
 
 const hasGlass = platform.os === "macos" || platform.os === "ios";
 
@@ -9,7 +10,7 @@ export const OPTION_ROW = {
   heightPx: isPhone ? 44 : 36,
   iconPx: 16,
   shape: `${isPhone ? "h-11" : "h-9"} flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2`,
-  label: "text-[13.5px] font-normal text-foreground",
+  label: "text-[14px] font-normal text-foreground",
   detail: "text-[13px] text-muted-foreground",
   heading: "text-[12px] text-muted-foreground",
   headingPx: 28,
@@ -17,7 +18,7 @@ export const OPTION_ROW = {
   divider: "mx-2 my-2 h-px bg-foreground/[0.08]",
 } as const;
 
-export const READING = "text-[14px] leading-[23px]";
+export const READING = TYPE.reading;
 
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
 
@@ -130,12 +131,12 @@ export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; le
   },
   lens: {
     light: { tint: "#fafafa80", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.85 },
-    dark: { tint: "#30303675", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.42 },
+    dark: { tint: "#32323375", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.42 },
   },
 };
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
-  popover: { ...GLASS, borderRadius: 20 },
+  popover: { ...GLASS, borderRadius: 20, ...(isMac ? {} : { boxShadow: FLOATING_SHADOW }) },
   palette: { ...GLASS, borderRadius: 20, boxShadow: FLOATING_SHADOW },
   notice: { ...GLASS, borderRadius: 13 },
   pill: { ...GLASS, borderRadius: 999 },

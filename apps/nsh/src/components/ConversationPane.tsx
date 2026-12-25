@@ -47,7 +47,7 @@ import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import type { MessageArrival } from "../api/types";
-import { endInView, endOffset, footUnderDock, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { createEndFollower, endInView, endOffset, footUnderDock, keepsHold, shouldFollowLayout, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -155,6 +155,7 @@ import { SharedComposerShell } from "./SharedComposerShell";
 import { VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
+import { MEASURE } from "../ui/typography-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
 import { ReplyChips } from "../ui/reply-chips";
 import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
@@ -251,7 +252,7 @@ export function ConversationPane() {
           ? t("convPane.placeholderCompact")
           : t("convPane.placeholderDefault");
 
-  const boxWidth = () => (starting() ? "max-w-[608px]" : "max-w-[820px]");
+  const boxWidth = () => (starting() ? MEASURE.startComposer : MEASURE.composer);
 
   let scrollRef: ScrollRef | undefined;
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
@@ -264,6 +265,14 @@ export function ConversationPane() {
   let held = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
+  const endFollower = createEndFollower(
+    () => scrollRef?.scrollToEnd({ animated: false }),
+    () => pinned && !held,
+  );
+  cleanup(() => {
+    clearTimeout(settleTimer);
+    endFollower.cancel();
+  });
   let lastComposerHeight = 68;
   let lastSpacerWidth = -1;
   let lastSpacerTop = 0;
@@ -296,6 +305,8 @@ export function ConversationPane() {
     if (key === prevViewKey) return;
     prevViewKey = key;
     prevTailCount = 0;
+    lastSpacerTop = 0;
+    endFollower.cancel();
     pinned = true;
     held = false;
     void stageMotion.play({
@@ -327,7 +338,10 @@ export function ConversationPane() {
     const grew = now.height > lastScroll.height;
     pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
     lastScroll = now;
-    if (!pinned || atEnd) settling = false;
+    if (!pinned || atEnd) {
+      settling = false;
+      if (!pinned) endFollower.cancel();
+    }
     else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
   };
 
@@ -335,6 +349,7 @@ export function ConversationPane() {
     held = true;
     pinned = false;
     settling = false;
+    endFollower.cancel();
   };
 
   effect(() => {
@@ -418,6 +433,10 @@ export function ConversationPane() {
         !coordinatorWork().folded.has(m.id) &&
         !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
+  const awaitedReply = computed(() => {
+    const last = visibleMessages().findLast((message) => message.role === "user" || extractMessageText(visibleReply(message.content)).length > 0);
+    return last && last.role !== "user" ? last.id : null;
+  });
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
@@ -612,7 +631,7 @@ export function ConversationPane() {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
-        contentClass={`w-full max-w-[880px] self-center ${isPhone ? "px-4" : "px-10"} pb-5 gap-7`}
+        contentClass={`w-full ${MEASURE.conversation} self-center ${isPhone ? "px-4" : "px-10"} pb-5 gap-7`}
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
       >
@@ -875,7 +894,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} leadsOn={leadsOn(msg().id)} awaited={msg().id === awaitedReply()} tokenUsage={msg().tokenUsage ?? undefined} />
                         </View>
                       </If>
                       </View>
@@ -948,8 +967,18 @@ export function ConversationPane() {
               easePage(scrolled);
               return;
             }
-            if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
-              scrollRef?.scrollToEnd({ animated: false });
+            if (
+              shouldFollowLayout({
+                pinned,
+                held,
+                settling,
+                running: isRunningNow(),
+                composerResized,
+                widthResized,
+                moved,
+              })
+            ) {
+              endFollower.schedule();
             }
           }}
           style={{ height: footUnderDock(composerHeight()) }}

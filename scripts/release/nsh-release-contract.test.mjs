@@ -232,3 +232,16 @@ test('Windows releases ship an Inno Setup per-user .exe installer alongside the 
     );
   }
 });
+
+test('rolling nsh release workflows omit --target on gh release edit to avoid 403 when workflow files change on main', () => {
+  for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+    const workflow = readFileSync(join(ROOT, path), 'utf8');
+    const editMatch = /gh release edit[\s\S]*?\belse\b/.exec(workflow);
+    assert.ok(editMatch, `expected gh release edit block in ${path}`);
+    assert.doesNotMatch(
+      editMatch[0],
+      /--target\b/,
+      `${path} must not pass --target to gh release edit`,
+    );
+  }
+});

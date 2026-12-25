@@ -1,0 +1,41 @@
+import { describe, expect, test } from 'vitest';
+import { markedParagraph, withoutMarks } from '../src/records/reply-mark.js';
+
+describe('the marked sentence of a reply', () => {
+  test('is found with the paragraph it is in', () => {
+    expect(
+      markedParagraph('改好了。\n\n五项都列出。<mark>要不要收成一行？</mark>\n\n截图在成果里'),
+    ).toEqual({
+      before: '改好了。\n\n',
+      paragraph: '五项都列出。<mark>要不要收成一行？</mark>',
+      after: '\n\n截图在成果里',
+    });
+  });
+
+  test('is the first one only', () => {
+    const found = markedParagraph(
+      '<mark>先定这个</mark>，再看<mark>那个</mark>\n\n<mark>还有</mark>',
+    );
+    expect(found?.paragraph).toBe('<mark>先定这个</mark>，再看那个');
+    expect(found?.after).toBe('\n\n还有');
+  });
+
+  test.each([
+    ['still being written', '要不要<mark>收成一行'],
+    ['in a list', '- <mark>一</mark>\n- 二'],
+    ['in a table', '| <mark>a</mark> | b |\n|---|---|'],
+    ['in a heading', '## <mark>标题</mark>'],
+    ['in code', '用 `<mark>x</mark>` 标记'],
+    ['over two paragraphs', '<mark>一\n\n二</mark>'],
+    ['empty', '<mark></mark>'],
+  ])('is none when %s', (_, text) => {
+    expect(markedParagraph(text)).toBeNull();
+  });
+
+  test('leaves no tag in plain text, whole or half written, and keeps code', () => {
+    expect(withoutMarks('要<mark>收</mark>吗')).toBe('要收吗');
+    expect(withoutMarks('要<mark>收')).toBe('要收');
+    expect(withoutMarks('要<mar')).toBe('要');
+    expect(withoutMarks('1 < 2，`<mark>`')).toBe('1 < 2，`<mark>`');
+  });
+});

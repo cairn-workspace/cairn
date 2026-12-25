@@ -23,7 +23,8 @@ import {
 } from './runtimes.js';
 
 export interface OpencodeAuthProbeResult {
-  readonly kind: 'logged_in' | 'logged_out';
+  readonly kind: 'logged_in' | 'logged_out' | 'unknown';
+  readonly detail?: string;
   readonly account?: {
     readonly email?: string;
     readonly displayName?: string;
@@ -365,11 +366,17 @@ export async function probeOpencodeProviderAuth(
       kind: 'logged_in',
       account: mergeOpenCodeAccounts(localAccount, displayName, configured.providerId),
     };
-  } catch {
+  } catch (error) {
     if (localAccount !== undefined) {
       return { kind: 'logged_in', account: localAccount };
     }
-    return { kind: 'logged_out' };
+    return {
+      kind: 'unknown',
+      detail:
+        error instanceof Error && error.message.trim() !== ''
+          ? error.message
+          : 'OpenCode auth probe failed',
+    };
   } finally {
     await facade?.close().catch(() => {});
   }

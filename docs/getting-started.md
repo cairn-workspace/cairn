@@ -4,7 +4,7 @@ Cairn is one server you connect to from the native desktop app (`apps/nsh`), plu
 
 ## Five-minute quickstart
 
-1. **Install Cairn Desktop** (Mac Apple silicon `.dmg` or Windows `.zip` below) and open it — the app starts and signs into your bundled server and Runner automatically.
+1. **Install Cairn Desktop** (Mac Apple silicon `.dmg` or Windows `-setup.exe` installer below) and open it — the app starts and signs into your bundled server and Runner automatically.
 2. **Connect a model** in **Settings → Model → Providers** (ChatGPT subscription or provider API key).
 3. **Send your first task** to the Coordinator and watch it run in a right-hand task tab.
 
@@ -42,7 +42,7 @@ The app runs the server and a Runner on this Mac, approves that Runner and signs
 irm https://cairne.org/install.ps1 | iex
 ```
 
-The desktop app is the whole install on Windows too. You can also download `Cairn-<version>-windows-x86_64.zip` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview), unzip it and run Cairn. The app runs the server and a Runner on this PC, approves that Runner, signs you in as the owner, and updates itself in place. The model connection is the same wizard as the Mac app.
+The desktop app is the whole install on Windows too. You can also download `Cairn-<version>-windows-x86_64-setup.exe` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and run the installer (the portable/updater `Cairn-<version>-windows-x86_64.zip` archive remains available if you prefer to extract it yourself). The app runs the server and a Runner on this PC, approves that Runner, signs you in as the owner, and updates itself in place. The model connection is the same wizard as the Mac app.
 
 ## Cairn for Linux
 
