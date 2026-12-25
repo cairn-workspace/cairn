@@ -16,16 +16,16 @@ const MAX_TITLE_CHARS = 120;
 const MAX_EXCERPT_CHARS = 240;
 const MAX_TEXT_CHARS = 24_000;
 const MAX_PART_CHARS = 2_000;
-const NOISE_TYPES = new Set([
-  'tool_use',
-  'tool_result',
-  'function_call',
-  'function_call_output',
-  'custom_tool_call',
-  'custom_tool_call_output',
-  'reasoning',
-  'thinking',
-]);
+const NOISE_TYPES: Readonly<Record<string, true>> = Object.freeze({
+  tool_use: true,
+  tool_result: true,
+  function_call: true,
+  function_call_output: true,
+  custom_tool_call: true,
+  custom_tool_call_output: true,
+  reasoning: true,
+  thinking: true,
+});
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -68,7 +68,7 @@ function extractContentText(value: unknown): string {
     const obj = asRecord(item);
     if (obj === null) continue;
     const itemType = asString(obj.type).toLowerCase();
-    if (NOISE_TYPES.has(itemType)) continue;
+    if (Object.hasOwn(NOISE_TYPES, itemType)) continue;
     const text = asString(obj.text) || asString(obj.output_text) || asString(obj.input_text);
     if (text !== '') parts.push(clipText(text, MAX_PART_CHARS));
   }

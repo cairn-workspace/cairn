@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { HarnessRuntime } from '@cairn/shared';
 
 export type OarHarnessMcpConfigFormat = 'json-mcpServers' | 'toml-mcp_servers' | 'opencode-json';
@@ -216,3 +217,17 @@ export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
     globalInstructionPaths: Object.freeze(['~/.cairn/acp/AGENTS.md']),
   }),
 });
+
+export interface LocalSessionSourceRoot {
+  readonly source: 'claude' | 'codex' | 'gemini';
+  readonly dir: string;
+  readonly suffixes: readonly string[];
+}
+
+export function localSessionSourceRoots(userHome: string): readonly LocalSessionSourceRoot[] {
+  return [
+    { source: 'claude', dir: join(userHome, '.claude', 'projects'), suffixes: ['.jsonl'] },
+    { source: 'codex', dir: join(userHome, '.codex', 'sessions'), suffixes: ['.jsonl'] },
+    { source: 'gemini', dir: join(userHome, '.gemini'), suffixes: ['.jsonl', '.json'] },
+  ];
+}

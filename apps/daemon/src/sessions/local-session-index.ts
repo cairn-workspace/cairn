@@ -2,6 +2,7 @@ import { type Dirent, existsSync, mkdirSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { localSessionSourceRoots } from '@cairn/oar-runtime';
 import { ownedByCairn } from '@cairn/oar-runtime/outside-usage';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '@cairn/shared';
 import { type LocalSessionSource, parseLocalSessionFile } from './local-session-parsers.js';
@@ -69,16 +70,6 @@ const DEFAULT_MAX_BYTES_PER_FILE = 4 * 1024 * 1024;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 50;
 
-function sourceRoots(
-  userHome: string,
-): Array<{ source: LocalSessionSource; dir: string; suffixes: readonly string[] }> {
-  return [
-    { source: 'claude', dir: join(userHome, '.claude', 'projects'), suffixes: ['.jsonl'] },
-    { source: 'codex', dir: join(userHome, '.codex', 'sessions'), suffixes: ['.jsonl'] },
-    { source: 'gemini', dir: join(userHome, '.gemini'), suffixes: ['.jsonl', '.json'] },
-  ];
-}
-
 async function discoverCandidates(
   userHome: string,
   cairnDirs: readonly string[],
@@ -90,7 +81,7 @@ async function discoverCandidates(
   let skipped = 0;
   let errors = 0;
 
-  for (const root of sourceRoots(userHome)) {
+  for (const root of localSessionSourceRoots(userHome)) {
     if (!existsSync(root.dir)) continue;
     let entries: Dirent[];
     try {
