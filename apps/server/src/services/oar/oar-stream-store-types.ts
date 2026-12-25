@@ -7,6 +7,7 @@ import {
   oarWorkerShipSpecSchema,
   oarWorkerWorkspaceSchema,
   type RunUsage,
+  recordId,
   type StreamAppendResponse,
   type StreamCreateSessionRequest,
   type StreamFileRecord,
@@ -130,6 +131,7 @@ export interface ListOarSessionsInput {
 export const oarSessionStreamMetadataSchema = z.object({
   prompt: z.string().optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
+  projectFolder: recordId.optional(),
   additionalWorkspaces: z.array(oarWorkerAdditionalWorkspaceSchema).optional(),
   workspaceFileInstance: workspaceFileInstanceSchema.optional(),
   projectId: z.string().nullable().optional(),

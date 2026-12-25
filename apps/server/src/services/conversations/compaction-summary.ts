@@ -9,10 +9,8 @@ import {
   compactionSummaryResponseSchema,
   compactionSummarySchema,
   type Phase,
-  REQUEST_SECRET_TOOL,
   redactSecrets,
   type SecretBox,
-  secretCardOf,
   thinkingLevelSchema,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
@@ -30,7 +28,7 @@ import {
 import { coordinatorProviders } from '../coordinator/credentials.js';
 import { providerBinding } from '../coordinator/provider-binding.js';
 import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
-import { compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
+import { cardAskOf, compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
 
 export type CompactionSummarize = (prompt: string) => Promise<string | null>;
 
@@ -226,9 +224,9 @@ function collectSegmentFacts(
         }
         continue;
       }
-      if (obj.kind === REQUEST_SECRET_TOOL) {
-        const card = secretCardOf(obj);
-        if (card?.status === 'waiting') pending.push(`${card.name}：${card.description}`);
+      const ask = cardAskOf(obj);
+      if (ask !== null) {
+        if (ask.waiting) pending.push(`${ask.header}：${ask.question}`);
         continue;
       }
       if (obj.kind === 'toolcall' && obj.call !== null && typeof obj.call === 'object') {

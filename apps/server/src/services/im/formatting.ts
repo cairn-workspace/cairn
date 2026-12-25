@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { AskUserQuestion, ImPlatform, Locale, ServerTextKey } from '@cairn/shared';
 import {
   chatBlockSchema,
+  codeCardOf,
   isAllowedAttachmentExt,
   isChiefStepReplyId,
   redactPostText,
@@ -120,7 +121,8 @@ function isNonTextAssistantRow(id: string, content: unknown): boolean {
     id.startsWith('attach-') ||
     id.startsWith('worker-attach-') ||
     askQuestionContentOf(content) !== null ||
-    secretCardOf(content) !== null
+    secretCardOf(content) !== null ||
+    codeCardOf(content) !== null
   );
 }
 
