@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export * from './model-source-version.js';
 
+import { modelOptionDetailSchema } from '../fast-mode.js';
 import {
   type ManagedInstallRuntime,
   OAR_MANAGED_HARNESSES,
@@ -152,11 +153,13 @@ export const reportedModelSchema = z.object({
   slot: z.string().optional(),
   liveness: z.enum(['alive', 'dead', 'unknown']).optional(),
   thinkingLevels: z.array(thinkingLevelSchema).optional(),
+  thinkingDetails: z.array(modelOptionDetailSchema).max(12).optional(),
   thinkingDefault: thinkingLevelSchema.optional(),
   thinkingUnknown: z.literal(true).optional(),
   inServerThinkingLevels: z.array(thinkingLevelSchema).optional(),
   inServerThinkingDefault: thinkingLevelSchema.optional(),
   supportsFastMode: z.literal(true).optional(),
+  serviceTierDetails: z.array(modelOptionDetailSchema).max(12).optional(),
 });
 
 export const modelSourceModelSchema = reportedModelSchema.extend({

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { matchesGlob, resolve } from 'node:path';
 import { mergeBase } from '../lib/diff-base.mjs';
@@ -36,24 +37,36 @@ const idShape =
 const codeSymbolShape = /^(?:[A-Z][a-z]{2,}){2,}$|^[a-z]{2,}(?:[A-Z][a-z]{2,})+$/;
 const githubNodeId = /^(?:PRRT|PRR|PRRC|IC|PR|I|D|DC)_kwDO[A-Za-z0-9_-]+$/;
 const publicRepositoryNodePrefix = '_kwDOUSKs6c';
-const piiName = new RegExp(`\\b${'Xmo' + 'n'} ${'Da' + 'i'}\\b`, 'gi');
-const piiEmail = new RegExp(
-  `(?<![+\\w.-])(?:${'xie' + 'chimon'}@(?:qq|outlook|gmail)\\.com|${'xmo' + 'n'}(?:235|267|345)@gmail\\.com|${'xie' + 'mom567'}@gmail\\.com|${'own' + 'er'}@qq\\.com|${'ian.' + 'dogfood'}@gmail\\.com)\\b`,
-  'gi',
-);
-const piiRetiredDomain = new RegExp(`\\b(?:${'xmo' + 'n'}\\.me)\\b`, 'gi');
-const piiPath = new RegExp(
-  `(?:/home/${'xmo' + 'n'}|/Users/(?:${'ia' + 'n'}|${'xmo' + 'n'}))(?=$|[/\\s'"\`):;,\\]])`,
-  'g',
-);
-const piiTailscaleIp = new RegExp(
-  `\\b(?:${['100', '106', '216', '59'].join('\\.')}|${['100', '83', '149', '60'].join('\\.')})\\b`,
-  'g',
-);
-const piiHostname = new RegExp(
-  `\\b(?:${'Ians-Mac-' + 'mini'}\\.local|${'xmonsMac-' + '3574'}\\.local)\\b`,
-  'gi',
-);
+const PII_HASH_PREFIX = 'cairn-pii-v1:';
+const HEX_SHA256 = /^[0-9a-f]{64}$/;
+const DEFAULT_PII_DIGESTS = new Set([
+  '22f2727ff5aa093caa170141207b4c664892e28f7b24199dcc41333e3880f257',
+  '4a81a1b20a0d1f435f71ecd516b8a0ad202bc35f936c9aaa9653330324d84d09',
+  '51026b519a94c7aafa3ebe4dca961a08882bff6eaa26ad71326b6b69eb9bcc8e',
+  '6c01d5163be6140cae46167404d93efac200b6cf9ea2262be812ff75751e9c08',
+  '6c15e92847c53a0d4e3df11ae3edfa379c9489f2773d2187deb8f501044c8202',
+  '74e1f98472f3acfbb21c72e888120ffc6746431817f43ca052df5d0c219e0d1d',
+  '7b245adc59325e90186e2af08d4fe3dcec8b55870b5615dffcf575c59c729a6c',
+  '8758d778115666c077654e1970024475d2eb6b7c27e84a7c649c6b4753ab403f',
+  '89499044a897bee9596fd947f54325a69fb33ddcabcd8e6f1233de792840b844',
+  '91d0950ad8af924873e6ee4f73e15774eec0322b381ec5dac6072b99db8af942',
+  'ac0e5cffac7608bd314fb4f9954a7ed292c39e075faf40d286a2312f1cac220f',
+  'b774323950d326074532fbfbba8d6844c97c388882c35b56c4c82dc31d3dd6d6',
+  'bb3aa912974e15ca50f439270c43cbb2e632431d472c07e555a4e6b9905e4bc3',
+  'c2960da58f6f9fc3f935dc39a722a6b31e55f8abee57ab74417da830b0baa488',
+  'c7c82f19712f3427f4b3388f6f523014e15450e69341191ca57489d8e5799789',
+  'c81483c2363c82e63eb430d4814129ea4db4979cb32273c56fc08b9683772db7',
+  'db66587bf6a3b2f29f85cd00d5786320be33039b6a1013d4410e040ed86dbdf2',
+  'e2905f045918e4b4305ad7c1370ab9a4960cb2e6d51bb9cb789c83a043c63182',
+  'f732f56b61864c88bcb9ee625342bee397fcbe8c6c9eba7771b5ef7a2d6dd7bc',
+  'f79811fb82582de324c04688f950d7d1eaa2ef37951b362e14b87d2c4fd5b4c1',
+]);
+const WORD_TOKEN = /[A-Za-z0-9_]+/g;
+const ALPHA_WORD = /^[A-Za-z]+$/;
+const EMAIL_CANDIDATE = /(?<![+\w.-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const DOMAIN_OR_HOST_CANDIDATE = /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g;
+const PATH_CANDIDATE = /\/(?:home|Users)\/[A-Za-z0-9._-]+(?=$|[/\s'"`):;,[\]])/g;
+const IP_CANDIDATE = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
 const rules = [
   ['quota/usage', quotaPercent],
   ['quota/usage', labeledPercent],
@@ -61,17 +74,91 @@ const rules = [
   ['quota/usage', reset],
   ['quota/usage', rateLimit],
   ['identifier', identifier],
-  ['personal-pii', piiName],
-  ['personal-pii', piiEmail],
-  ['personal-pii', piiRetiredDomain],
-  ['personal-pii', piiPath],
-  ['personal-pii', piiTailscaleIp],
-  ['personal-pii', piiHostname],
 ];
+
+export function hashPiiCandidate(category, value) {
+  const normalized = category === 'path' || category === 'ip' ? value : value.toLowerCase();
+  return createHash('sha256').update(`${PII_HASH_PREFIX}${category}:${normalized}`).digest('hex');
+}
+
+function resolvePiiDigests(overrideDigests) {
+  if (overrideDigests !== undefined) return new Set(overrideDigests);
+  const extra = process.env.PUBLIC_CONTENT_EXTRA_PII_DIGESTS;
+  if (!extra) return DEFAULT_PII_DIGESTS;
+  const merged = new Set(DEFAULT_PII_DIGESTS);
+  for (const entry of extra.split(',')) {
+    const digest = entry.trim();
+    if (HEX_SHA256.test(digest)) merged.add(digest);
+  }
+  return merged;
+}
+
+function collectPiiSpans(content, digests) {
+  if (digests.size === 0) return [];
+  const spans = [];
+  const checked = new Map();
+  const hasMatch = (category, value) => {
+    const normalized = category === 'path' || category === 'ip' ? value : value.toLowerCase();
+    const key = `${category}:${normalized}`;
+    const cached = checked.get(key);
+    if (cached !== undefined) return cached;
+    const hit = digests.has(hashPiiCandidate(category, normalized));
+    checked.set(key, hit);
+    return hit;
+  };
+  let prev = null;
+  for (const match of content.matchAll(WORD_TOKEN)) {
+    const text = match[0];
+    const start = match.index;
+    if (
+      prev &&
+      prev.end + 1 === start &&
+      content[prev.end] === ' ' &&
+      prev.text.length <= 32 &&
+      text.length <= 32 &&
+      ALPHA_WORD.test(prev.text) &&
+      ALPHA_WORD.test(text) &&
+      hasMatch('name', `${prev.text} ${text}`)
+    ) {
+      spans.push({ index: prev.start, length: start + text.length - prev.start });
+    }
+    prev = { text, start, end: start + text.length };
+  }
+  for (const match of content.matchAll(EMAIL_CANDIDATE)) {
+    if (hasMatch('email', match[0])) {
+      spans.push({ index: match.index, length: match[0].length });
+    }
+  }
+  for (const match of content.matchAll(DOMAIN_OR_HOST_CANDIDATE)) {
+    const token = match[0].toLowerCase();
+    let hit = hasMatch('hostname', token) || hasMatch('domain', token);
+    if (!hit && token.includes('.')) {
+      const parts = token.split('.');
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        if (hasMatch('domain', `${parts[i]}.${parts[i + 1]}`)) {
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (hit) spans.push({ index: match.index, length: match[0].length });
+  }
+  for (const match of content.matchAll(PATH_CANDIDATE)) {
+    if (hasMatch('path', match[0])) {
+      spans.push({ index: match.index, length: match[0].length });
+    }
+  }
+  for (const match of content.matchAll(IP_CANDIDATE)) {
+    if (hasMatch('ip', match[0])) {
+      spans.push({ index: match.index, length: match[0].length });
+    }
+  }
+  return spans;
+}
 
 const isAllowlisted = (path) => allowlist.some((pattern) => matchesGlob(path, pattern));
 
-export function fileViolations(path, content, additions) {
+export function fileViolations(path, content, additions, options = {}) {
   if (content.includes('\0')) return [];
   const fixture = isAllowlisted(path);
   const starts = [0];
@@ -92,6 +179,15 @@ export function fileViolations(path, content, additions) {
     return low + 1;
   };
   const hits = new Map();
+  const recordLines = (kind, index, length) => {
+    const first = lineAt(index);
+    const last = lineAt(index + length - 1);
+    const lines = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    if (additions && !additions.every((added) => lines.some((line) => added.has(line)))) return;
+    for (const line of lines) {
+      if ((!additions || additions[0].has(line)) && !hits.has(line)) hits.set(line, { line, kind });
+    }
+  };
   for (const [kind, pattern] of rules) {
     if (fixture && kind === 'identifier') continue;
     for (const match of content.matchAll(pattern)) {
@@ -112,22 +208,19 @@ export function fileViolations(path, content, additions) {
         continue;
       }
       if (/\n[ \t\r]*\n/.test(match[0])) continue;
-      const first = lineAt(match.index);
-      const last = lineAt(match.index + match[0].length - 1);
-      const lines = Array.from({ length: last - first + 1 }, (_, index) => first + index);
-      if (additions && !additions.every((added) => lines.some((line) => added.has(line)))) continue;
-      for (const line of lines) {
-        if ((!additions || additions[0].has(line)) && !hits.has(line))
-          hits.set(line, { line, kind });
-      }
+      recordLines(kind, match.index, match[0].length);
     }
+  }
+  const digests = resolvePiiDigests(options.piiDigests);
+  for (const span of collectPiiSpans(content, digests)) {
+    recordLines('personal-pii', span.index, span.length);
   }
   return [...hits.values()].sort((a, b) => a.line - b.line);
 }
 
-export function titleViolations(title = '') {
+export function titleViolations(title = '', options = {}) {
   const path = '<pull request title, the squash commit subject>';
-  return fileViolations(path, title).map((hit) => ({ path, ...hit }));
+  return fileViolations(path, title, undefined, options).map((hit) => ({ path, ...hit }));
 }
 
 const git = (...args) =>

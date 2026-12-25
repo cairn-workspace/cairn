@@ -383,6 +383,7 @@ function syntheticCoordinatorRule(
     provider: choice.provider,
     modelId: choice.modelId,
     thinkingLevel: null,
+    serviceTier: null,
     machineId: null,
     requiredCapabilities: null,
     seededFromAgentId: null,

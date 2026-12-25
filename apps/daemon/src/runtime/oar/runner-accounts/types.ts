@@ -18,7 +18,8 @@ import {
 } from '@cairn/shared';
 import type { SessionlessRuntime } from '../sessionless.js';
 
-export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login' | 'logout'>>;
+export type RunnerAccountRuntime = SessionlessRuntime &
+  Partial<Pick<Runtime, 'login' | 'logout' | 'redeemLimitReset'>>;
 
 export function defaultRunnerAccountRuntime(vendor: RunnerAccountVendor): RunnerAccountRuntime {
   if (vendor === 'doubao') return doubaoRuntime;

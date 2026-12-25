@@ -1,15 +1,11 @@
 import { BRAND, type MachineTokenResponse, type McpConnectorEndpoint } from '@cairn/shared';
-import {
-  Client,
-  SdkHttpError,
-  StreamableHTTPClientTransport,
-  UnauthorizedError,
-} from '@modelcontextprotocol/client';
+import { SdkHttpError, UnauthorizedError } from '@modelcontextprotocol/client';
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { mcpConnector } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
+import { connectMcpHttpClient } from './mcp-http-transport.js';
 import {
   boundedRefresh,
   checkMcpConnector,
@@ -104,18 +100,16 @@ async function callConnectorToolOnce(
 ): Promise<string> {
   const timeout = deps.checkTimeoutMs ?? TOOL_CALL_TIMEOUT_MS;
   const deadline = signal ?? AbortSignal.timeout(timeout);
-  const client = new Client({ name: BRAND.cliCommandName, version: '0.1.0' });
   const brokerFetch = brokerConnectorFetch(deps);
-  const transport = new StreamableHTTPClientTransport(new URL(endpoint.url), {
-    requestInit: { headers: endpoint.headers },
-    fetch: (input, init) =>
-      brokerFetch(input, {
-        ...init,
-        signal: init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline,
-      }),
+  const { client } = await connectMcpHttpClient({
+    url: endpoint.url,
+    headers: endpoint.headers ?? {},
+    fetchFn: brokerFetch,
+    timeoutMs: timeout,
+    deadline,
+    clientName: BRAND.cliCommandName,
   });
   try {
-    await client.connect(transport, { timeout });
     const result = await client.request(
       { method: 'tools/call', params: { name, arguments: args } },
       { signal: deadline, timeout },

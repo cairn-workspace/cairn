@@ -1,5 +1,6 @@
 import type { MenuItem } from "nsh/desktop";
 import type { CairnMachine, CairnTodo } from "../api/types";
+import { t } from "../i18n";
 import { deviceName, machineActivity } from "./format";
 
 export const TRAY_MAX_ROWS = 6;
@@ -40,18 +41,18 @@ export function trayMenuItems(input: TrayMenuInput, actions: TrayMenuActions): M
     { type: "separator" },
   ];
   const shown = input.sections.filter((s) => s.id in SHOWN_SECTIONS && s.items.length > 0);
-  if (shown.length === 0) items.push({ label: "没有等你的事", disabled: true });
+  if (shown.length === 0) items.push({ label: t("tray.nothingWaiting"), disabled: true });
   for (const section of shown) {
     items.push({ label: `${section.label} ${section.items.length}`, disabled: true });
     for (const todo of section.items.slice(0, TRAY_MAX_ROWS)) {
       items.push({ label: todo.title, symbol: SHOWN_SECTIONS[section.id], onSelect: () => actions.openTask(todo) });
     }
     if (section.items.length > TRAY_MAX_ROWS) {
-      items.push({ label: `还有 ${section.items.length - TRAY_MAX_ROWS} 项…`, onSelect: actions.openCoordinator });
+      items.push({ label: t("tray.moreItems", { count: section.items.length - TRAY_MAX_ROWS }), onSelect: actions.openCoordinator });
     }
   }
   if (input.machines.length > 0) {
-    items.push({ type: "separator" }, { label: "执行机", disabled: true });
+    items.push({ type: "separator" }, { label: t("tray.runners"), disabled: true });
     for (const machine of input.machines) {
       items.push({
         label: `${deviceName(machine)} · ${machineActivity(machine)}`,
@@ -68,9 +69,9 @@ export function trayMenuItems(input: TrayMenuInput, actions: TrayMenuActions): M
   }
   items.push(
     { type: "separator" },
-    { label: "设置…", shortcut: "mod+,", onSelect: actions.openSettings },
+    { label: t("tray.settings"), shortcut: "mod+,", onSelect: actions.openSettings },
   );
   if (input.userName) items.push({ label: input.userName, symbol: "person.crop.circle", disabled: true });
-  items.push({ role: "quit", label: "退出 Cairn" });
+  items.push({ role: "quit", label: t("tray.quit") });
   return items;
 }

@@ -112,4 +112,5 @@ export const zhCNCore = {
   "takeover.hint.controlling": "Cairn 已暂停。点画面外或「Cairn」交还",
   "takeover.overlayLabel": "点画面接管",
   "takeover.backdropLabel": "点画面外交还控制权",
+  "core.commaSep": "，",
 } as const;

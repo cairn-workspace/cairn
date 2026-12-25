@@ -1,4 +1,5 @@
 import { type JSX, keymap, cleanup, signal, Text, View } from "nsh";
+import { t } from "../i18n";
 import { Button, Input } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL } from "./surface-tokens";
@@ -70,8 +71,8 @@ export function NumberField(props: {
         class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
       />
       <View class="h-6 w-4">
-        <StepButton testID={`${props.testID}-up`} label="加" icon="chevron-up" disabled={at() === props.steps.length - 1} onPress={() => step(1)} />
-        <StepButton testID={`${props.testID}-down`} label="减" icon="chevron-down" disabled={at() === 0} onPress={() => step(-1)} />
+        <StepButton testID={`${props.testID}-up`} label={t("ui.fields.increase")} icon="chevron-up" disabled={at() === props.steps.length - 1} onPress={() => step(1)} />
+        <StepButton testID={`${props.testID}-down`} label={t("ui.fields.decrease")} icon="chevron-down" disabled={at() === 0} onPress={() => step(-1)} />
       </View>
     </FieldFrame>
   );

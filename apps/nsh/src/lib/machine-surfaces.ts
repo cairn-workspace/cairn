@@ -1,4 +1,5 @@
 import type { CairnMachine, ComputerRecord } from "../api/types";
+import { type I18nKey, t } from "../i18n";
 
 export interface MachineSurface {
   id: "desktop" | "browser" | "terminal";
@@ -13,14 +14,14 @@ export interface MachineSurfacesOptions {
   readonly selfMachineId?: string | null;
 }
 
-const DESKTOP_REASONS: Record<string, string> = {
-  "unsupported-platform": "这台机器不支持",
-  "no-display": "没有接显示器",
-  "not-installed": "还没装桌面组件",
-  installing: "正在安装桌面组件",
-  "install-failed": "桌面组件安装失败",
-  "needs-permission": "等待系统授权",
-  "screen-sharing-off": "屏幕共享没开",
+const DESKTOP_REASON_KEYS: Record<string, I18nKey> = {
+  "unsupported-platform": "surfaces.reason.unsupported",
+  "no-display": "surfaces.reason.noDisplay",
+  "not-installed": "surfaces.reason.notInstalled",
+  installing: "surfaces.reason.installing",
+  "install-failed": "surfaces.reason.installFailed",
+  "needs-permission": "surfaces.reason.needsPermission",
+  "screen-sharing-off": "surfaces.reason.screenSharingOff",
 };
 
 const HEADLESS_REASONS = new Set(["no-display", "unsupported-platform"]);
@@ -36,9 +37,12 @@ export function isHeadlessDesktop(machine: CairnMachine): boolean {
 
 function desktopDetail(machine: CairnMachine): { available: boolean; detail: string } {
   const desktop = machine.capabilities?.desktop;
-  if (!desktop) return { available: false, detail: "需要更新这台机器上的 Cairn" };
-  if (!desktop.ready) return { available: false, detail: DESKTOP_REASONS[desktop.reason ?? ""] ?? "暂时打不开" };
-  return { available: true, detail: desktop.screenLocked ? "已锁屏" : "已解锁" };
+  if (!desktop) return { available: false, detail: t("surfaces.needsUpdate") };
+  if (!desktop.ready) {
+    const reasonKey = DESKTOP_REASON_KEYS[desktop.reason ?? ""];
+    return { available: false, detail: reasonKey ? t(reasonKey) : t("surfaces.unavailable") };
+  }
+  return { available: true, detail: desktop.screenLocked ? t("surfaces.screenLocked") : t("surfaces.screenUnlocked") };
 }
 
 export function appBrowsers(computers: readonly ComputerRecord[]): ComputerRecord[] {
@@ -57,12 +61,12 @@ export function machineOsSummary(machine: CairnMachine): string {
     os === "darwin" ? "macOS" : os === "linux" ? "Linux" : os === "win32" ? "Windows" : "";
   const running = machine.running?.length ?? 0;
   const state = !machine.online
-    ? "离线"
+    ? t("surfaces.offline")
     : running > 0
-      ? `${running} 个任务运行中`
+      ? t("surfaces.runningTasks", { count: running })
       : isHeadlessDesktop(machine)
-        ? "无头"
-        : "空闲";
+        ? t("surfaces.headless")
+        : t("surfaces.idle");
   return osLabel ? `${osLabel} · ${state}` : state;
 }
 
@@ -80,7 +84,7 @@ export function machineSurfaces(
   if (desktop && !hideDesktop) {
     surfaces.push({
       id: "desktop",
-      label: "桌面",
+      label: t("surfaces.desktop"),
       icon: "monitor",
       computerId: desktop.id,
       ...desktopDetail(machine),
@@ -90,14 +94,14 @@ export function machineSurfaces(
     const page = browser.activity?.title?.trim() || browser.activity?.url || "";
     surfaces.push({
       id: "browser",
-      label: "浏览器",
+      label: t("surfaces.browser"),
       icon: "globe",
       detail: page,
       computerId: browser.id,
       available: true,
     });
   }
-  surfaces.push({ id: "terminal", label: "终端", icon: "terminal", detail: "", available: true });
+  surfaces.push({ id: "terminal", label: t("surfaces.terminal"), icon: "terminal", detail: "", available: true });
   return surfaces;
 }
 

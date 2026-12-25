@@ -1,4 +1,5 @@
 import type { WebProvider, WebSearchConfigResponse, WebSearchProviderStatus } from "../api/web-search";
+import { t } from "../i18n";
 
 export const takesPart = (engine: WebSearchProviderStatus): boolean => engine.configured && engine.enabled;
 
@@ -8,7 +9,7 @@ export function searchOrder(config: WebSearchConfigResponse): WebSearchProviderS
 }
 
 export function routeChoices(config: WebSearchConfigResponse): { provider: WebProvider | null; label: string }[] {
-  return [{ provider: null, label: "自动" }, ...config.providers.filter(takesPart).map((engine) => ({ provider: engine.provider, label: engine.label }))];
+  return [{ provider: null, label: t("webSearch.auto") }, ...config.providers.filter(takesPart).map((engine) => ({ provider: engine.provider, label: engine.label }))];
 }
 
 export function chosenRoute(config: WebSearchConfigResponse): { provider: WebProvider | null; label: string } {
@@ -18,7 +19,7 @@ export function chosenRoute(config: WebSearchConfigResponse): { provider: WebPro
 
 export function routeLine(config: WebSearchConfigResponse): string {
   const [first, ...rest] = searchOrder(config).map((engine) => engine.label);
-  if (!first) return "还没有配置搜索引擎，任务只能用 Agent 自带的搜索。";
-  if (rest.length === 0) return `只用 ${first}，它不成功时没有别的可换。`;
-  return `先用 ${first}，不成功时依次换 ${rest.join("、")}。`;
+  if (!first) return t("webSearch.none");
+  if (rest.length === 0) return t("webSearch.single", { first });
+  return t("webSearch.fallback", { first, rest: rest.join(t("webSearch.fallbackSep")) });
 }

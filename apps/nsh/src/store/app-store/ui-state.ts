@@ -4,7 +4,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, parseStructuredReleaseNotes, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -184,6 +184,7 @@ const UPDATED_META_KEY = STORAGE_KEYS.UPDATED_META;
 export interface UpdatedReleaseMeta {
   version: string;
   notes: string | null;
+  notesZh?: string | null;
 }
 
 export const updatedTo = signal<string | null>(null);
@@ -229,7 +230,12 @@ async function readUpdatedMeta(): Promise<UpdatedReleaseMeta | null> {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UpdatedReleaseMeta>;
     if (typeof parsed.version !== "string" || !parsed.version) return null;
-    return { version: parsed.version, notes: typeof parsed.notes === "string" ? parsed.notes : null };
+    const notesZh = nonEmptyNotes(parsed.notesZh);
+    return {
+      version: parsed.version,
+      notes: typeof parsed.notes === "string" ? parsed.notes : null,
+      ...(notesZh ? { notesZh } : {}),
+    };
   } catch {
     return null;
   }
@@ -249,10 +255,16 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
     const matched = meta && meta.version === version ? meta : { version, notes: null };
     updatedMeta.set(matched);
     updatedTo.set(version);
-    if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0) {
-      void fetchReleaseNotesForVersion(configuredUpdaterManifestUrls(), version).then((notes) => {
-        if (!notes || updatedTo() !== version) return;
-        const hydrated = { version, notes };
+    if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0 || !nonEmptyNotes(matched.notesZh)) {
+      void fetchReleaseNotesBundleForVersion(configuredUpdaterManifestUrls(), version).then((bundle) => {
+        if (!bundle || updatedTo() !== version) return;
+        const notes = bundle.notes ?? matched.notes ?? null;
+        const notesZh = nonEmptyNotes(bundle.notesZh) ?? nonEmptyNotes(matched.notesZh);
+        const hydrated: UpdatedReleaseMeta = {
+          version,
+          notes,
+          ...(notesZh ? { notesZh } : {}),
+        };
         saveUpdatedMeta(hydrated);
         updatedMeta.set(hydrated);
       });
@@ -307,7 +319,12 @@ const appUpdate = createAppUpdateController(
   (next) => {
     if (next.phase !== "failed") appUpdateManualFailure.set(false);
     if ((next.phase === "downloading" || next.phase === "ready") && next.version) {
-      saveUpdatedMeta({ version: next.version, notes: next.notes ?? null });
+      const notesZh = nonEmptyNotes(next.notesZh);
+      saveUpdatedMeta({
+        version: next.version,
+        notes: next.notes ?? null,
+        ...(notesZh ? { notesZh } : {}),
+      });
     }
     appUpdateState.set(next);
   },

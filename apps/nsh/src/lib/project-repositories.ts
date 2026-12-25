@@ -1,7 +1,8 @@
 import type { ProjectRepository } from "../api/types";
+import { t } from "../i18n";
 
 export const repositoryName = (repo: ProjectRepository) =>
-  (repo.repoKind === "github" ? repo.githubRepo : repo.localPath)?.trim() || "未命名仓库";
+  (repo.repoKind === "github" ? repo.githubRepo : repo.localPath)?.trim() || t("repo.unnamed");
 
 export const repositoryTitle = (repo: ProjectRepository) =>
   repo.repoKind === "github" ? repositoryName(repo) : (repositoryName(repo).split("/").filter(Boolean).at(-1) ?? repositoryName(repo));

@@ -9,7 +9,7 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, project, session, team } from '../../db/schema.js';
 import { availableRuntimes } from '../tasks/dispatch-eligibility.js';
-import { machineRowDisplayName } from './machine-display.js';
+import { coordinatorMachineNames } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { machineRunningCount } from './machines.js';
 
@@ -23,7 +23,6 @@ export interface MachineCachedProject {
 export interface MachineHealthEntry {
   id: string;
   name: string;
-  hostname?: string;
   kind: string;
   online: boolean;
   acceptsAutoDispatch: boolean;
@@ -96,10 +95,13 @@ export function listMachinesHealth(
     set.add(pair.projectId);
   }
 
+  const names = coordinatorMachineNames(db, teamId);
   const tagFilter = opts.tag?.trim().toLowerCase();
   const machines: MachineHealthEntry[] = [];
 
   for (const row of rows) {
+    const displayName = names.get(row.id);
+    if (displayName === undefined) continue;
     const online =
       row.online && (opts.machineHub ? opts.machineHub.isConnected(row.id) || row.online : true);
     if (opts.onlineOnly === true && !online) continue;
@@ -112,7 +114,6 @@ export function listMachinesHealth(
     const capabilities = parseStoredCapabilities(row.capabilities);
     const hardware = capabilities?.hardware ?? null;
     const workspaceDisk = capabilities?.workspaceDisk ?? null;
-    const hostname = row.claudeCodeReport?.hostname ?? capabilities?.hostname;
 
     const cachedMap = new Map<string, MachineCachedProject>();
     for (const p of projectRows) {
@@ -131,8 +132,7 @@ export function listMachinesHealth(
 
     machines.push({
       id: row.id,
-      name: machineRowDisplayName(row),
-      ...(hostname !== undefined ? { hostname } : {}),
+      name: displayName,
       kind: row.kind,
       online,
       acceptsAutoDispatch: row.acceptsAutoDispatch,

@@ -11,6 +11,7 @@ import { parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { assertDeviceActive } from '../services/machines/paired-devices.js';
+import { formatApnsEndpoint, loadApnsConfigFromEnv } from '../services/notifications/apns.js';
 import { reconcilePendingAwayNotifications } from '../services/notifications/notification-router.js';
 import { CAIRN_NATIVE_HOME_LINK } from '../services/notifications/push.js';
 import { pushAlertWakeups, sendMustReachAlert } from '../services/notifications/push-alerts.js';
@@ -55,6 +56,15 @@ function allowRequest(ctx: AppContext, key: string): boolean {
 
 const pushReceiptBodySchema = z.object({ id: z.string().min(1).max(128) }).strict();
 const pushTestBodySchema = z.object({ userId: z.string() }).strict();
+const apnsDeviceBodySchema = z
+  .object({
+    deviceToken: z
+      .string()
+      .trim()
+      .regex(/^[a-fA-F0-9]{64,256}$/, 'invalid APNs device token'),
+    environment: z.enum(['production', 'sandbox']).default('production'),
+  })
+  .strict();
 
 export function createPushRoutes(ctx: AppContext) {
   return new Hono()
@@ -257,6 +267,83 @@ export function createPushRoutes(ctx: AppContext) {
         .where(
           and(
             eq(pushSubscription.endpoint, body.endpoint),
+            eq(pushSubscription.userId, ctx.user.id),
+            eq(pushSubscription.teamId, ctx.team.id),
+          ),
+        )
+        .run();
+      return c.body(null, 204);
+    })
+    .post('/api/teams/:id/push/apns/devices', zodJson(apnsDeviceBodySchema), (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      if (!allowRequest(ctx, `${ctx.user.id}:subscribe`)) {
+        return c.json({ error: 'too many push subscription requests' }, 429);
+      }
+      const body = c.req.valid('json');
+      const endpoint = formatApnsEndpoint(body.deviceToken, body.environment);
+      const existing = ctx.db
+        .select({ userId: pushSubscription.userId, teamId: pushSubscription.teamId })
+        .from(pushSubscription)
+        .where(eq(pushSubscription.endpoint, endpoint))
+        .get();
+      if (
+        existing !== undefined &&
+        (existing.userId !== ctx.user.id || existing.teamId !== ctx.team.id)
+      ) {
+        return c.json({ error: 'push endpoint already belongs to another account' }, 409);
+      }
+      assertDeviceActive(c);
+      const createdAt = nowMs();
+      ctx.db
+        .insert(pushSubscription)
+        .values({
+          id: newRecordId(),
+          userId: ctx.user.id,
+          teamId: ctx.team.id,
+          endpoint,
+          p256dh: 'apns',
+          auth: body.environment,
+          pairedDeviceId: pairedDeviceIdOf(c),
+          createdAt,
+        })
+        .onConflictDoUpdate({
+          target: pushSubscription.endpoint,
+          set: {
+            userId: ctx.user.id,
+            teamId: ctx.team.id,
+            p256dh: 'apns',
+            auth: body.environment,
+            pairedDeviceId: pairedDeviceIdOf(c),
+            createdAt,
+          },
+        })
+        .run();
+      const oldest = ctx.db
+        .select({ id: pushSubscription.id })
+        .from(pushSubscription)
+        .where(
+          and(eq(pushSubscription.userId, ctx.user.id), eq(pushSubscription.teamId, ctx.team.id)),
+        )
+        .orderBy(asc(pushSubscription.createdAt), sql`rowid ASC`)
+        .all()
+        .slice(0, -20);
+      for (const row of oldest) {
+        ctx.db.delete(pushSubscription).where(eq(pushSubscription.id, row.id)).run();
+      }
+      return c.json({ ok: true, endpoint, configured: loadApnsConfigFromEnv() !== null }, 201);
+    })
+    .delete('/api/teams/:id/push/apns/devices', zodJson(apnsDeviceBodySchema), (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      if (!allowRequest(ctx, `${ctx.user.id}:unsubscribe`)) {
+        return c.json({ error: 'too many push subscription requests' }, 429);
+      }
+      const body = c.req.valid('json');
+      const endpoint = formatApnsEndpoint(body.deviceToken, body.environment);
+      ctx.db
+        .delete(pushSubscription)
+        .where(
+          and(
+            eq(pushSubscription.endpoint, endpoint),
             eq(pushSubscription.userId, ctx.user.id),
             eq(pushSubscription.teamId, ctx.team.id),
           ),

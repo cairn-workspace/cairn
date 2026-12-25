@@ -1207,6 +1207,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountDelete: () => {
         handled.push('machine.account.delete');
       },
+      onAccountRedeemLimitReset: () => {
+        handled.push('machine.account.redeem_limit_reset');
+      },
       onAccountsRefresh: () => {
         handled.push('machine.accounts.refresh');
       },
@@ -1390,6 +1393,12 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.account.delete',
         vendor: 'claude',
         accountId: 'acc-1',
+      },
+      'machine.account.redeem_limit_reset': {
+        type: 'machine.account.redeem_limit_reset',
+        vendor: 'claude',
+        accountId: 'acc-1',
+        idempotencyKey: 'redeem-1',
       },
       'machine.account.sync.prepare': {
         type: 'machine.account.sync.prepare',

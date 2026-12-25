@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { scrubGitEnv } from '../testing/scrub-git-env.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
-import { fileViolations, titleViolations } from './public-content-gate.mjs';
+import * as gate from './public-content-gate.mjs';
+
+const { fileViolations, titleViolations } = gate;
 
 const uuid = ['12345678', '1234', '4567', '89ab', '123456789abc'].join('-');
 const nanoid = 'AbCdEfGhIjKlMnOpQrSt1';
@@ -160,13 +162,18 @@ function repository(t) {
   git('add', 'example.md');
   git('commit', '-qm', 'base');
   const base = git('rev-parse', 'HEAD').trim();
-  const run = (...args) =>
+  const run = (args = [], extraEnv = {}) =>
     spawnSync(process.execPath, [script, ...args], {
       cwd,
       encoding: 'utf8',
-      env: scrubGitEnv({ ...process.env, PREPUSH_BASE_SHA: base }),
+      env: scrubGitEnv({ ...process.env, PREPUSH_BASE_SHA: base, ...extraEnv }),
     });
-  return { cwd, git, run };
+  return {
+    cwd,
+    git,
+    run: (...args) => run(args),
+    runWithEnv: (extraEnv, ...args) => run(args, extraEnv),
+  };
 }
 
 for (const [kind, id] of [
@@ -454,22 +461,34 @@ test('rename from an allowlisted path to a public path is scanned in full', (t) 
   assert.equal(run('--base', base).status, 1);
 });
 
-test('personal PII rules reject owner name, emails, home paths, tailnet IPs, and hostnames even in allowlisted paths', (t) => {
-  const { cwd, git, run } = repository(t);
+test('personal PII hash rules reject every category even in allowlisted paths', (t) => {
+  assert.equal(typeof gate.hashPiiCandidate, 'function');
+  const { cwd, git, runWithEnv } = repository(t);
+  const extraDigests = [
+    gate.hashPiiCandidate('name', 'Morgan Vance'),
+    gate.hashPiiCandidate('email', 'morgan@private.test'),
+    gate.hashPiiCandidate('domain', 'morgan.me'),
+    gate.hashPiiCandidate('path', '/home/morgan'),
+    gate.hashPiiCandidate('path', '/Users/morgan'),
+    gate.hashPiiCandidate('ip', '100.99.88.77'),
+    gate.hashPiiCandidate('hostname', 'morgans-mac-mini.local'),
+  ].join(',');
+  const env = { PUBLIC_CONTENT_EXTRA_PII_DIGESTS: extraDigests };
   const samples = [
-    ['Xmo' + 'n', 'Da' + 'i'].join(' '),
-    `${'xie' + 'chimon'}@qq.com`,
-    `${'xmo' + 'n'}267@gmail.com`,
-    `${'xie' + 'mom567'}@gmail.com`,
-    `/home/${'xmo' + 'n'}/repo`,
-    `/Users/${'ia' + 'n'}/app`,
-    ['100', '106', '216', '59'].join('.'),
-    ['100', '83', '149', '60'].join('.'),
-    `${'Ians-Mac-' + 'mini'}.local`,
-    `${'xmonsMac-' + '3574'}.local`,
-    `${'ian.' + 'dogfood'}@gmail.com`,
-    `wss://signal.${'xmo' + 'n'}.me`,
-    `https://feedback.${'xmo' + 'n'}.me/submit`,
+    'Morgan Vance',
+    'by Morgan Vance',
+    'MORGAN VANCE',
+    'morgan@private.test',
+    'MORGAN@PRIVATE.TEST',
+    'mailto:morgan@private.test',
+    'morgan.me',
+    'wss://signal.morgan.me',
+    'https://feedback.morgan.me/submit',
+    '/home/morgan/repo',
+    '/Users/morgan/app',
+    '100.99.88.77',
+    'morgans-mac-mini.local',
+    'Morgans-Mac-Mini.local',
   ];
   mkdirSync(join(cwd, 'apps/web/test'), { recursive: true });
   mkdirSync(join(cwd, 'apps/web/e2e/fixtures'), { recursive: true });
@@ -477,29 +496,75 @@ test('personal PII rules reject owner name, emails, home paths, tailnet IPs, and
     const file = index % 2 === 0 ? 'apps/web/test/pii.test.ts' : 'apps/web/e2e/fixtures/pii.ts';
     writeFileSync(join(cwd, file), `export const value = ${JSON.stringify(sample)};\n`);
     git('add', file);
-    const res = run('--staged');
-    assert.equal(res.status, 1, `expected failure for sample #${index} in ${file}`);
+    const res = runWithEnv(env, '--staged');
+    assert.equal(res.status, 1, `expected failure for synthetic sample #${index} in ${file}`);
     assert.match(res.stderr, /personal-pii/);
+    assert.ok(!res.stderr.includes(sample));
     git('reset', '-q', 'HEAD', '--', file);
   }
   const safePath = 'apps/web/test/safe.test.ts';
   writeFileSync(
     join(cwd, safePath),
-    [
+    `${[
       "export const author = '157263579+xiechimon@users.noreply.github.com';",
       "export const email = 'alice@example.com';",
+      "export const prefixed = 'prefix+morgan@private.test';",
       "export const name = 'Alice Chen';",
+      "export const underscored = 'foo_Morgan Vance';",
       "export const lin = '/home/alice/repo';",
       "export const mac = '/Users/alice/app';",
+      "export const lowerPath = '/users/morgan/app';",
+      "export const extendedPath = '/Users/morgan2/app';",
       "export const ip1 = '100.64.0.10';",
       "export const ip2 = '100.64.0.20';",
       "export const host = 'macmini.local';",
       "export const signal = 'wss://signal.cairne.org';",
       "export const feedback = 'https://feedback.cairne.org/submit';",
-    ].join('\n') + '\n',
+    ].join('\n')}\n`,
   );
   git('add', safePath);
-  assert.equal(run('--staged').status, 0);
+  assert.equal(runWithEnv(env, '--staged').status, 0);
+});
+
+function foldSimpleJsLiterals(source) {
+  let text = source;
+  const concatPair = /'([^'\\]*)'\s*\+\s*'([^'\\]*)'/g;
+  for (let i = 0; i < 6; i += 1) {
+    const next = text.replace(concatPair, (_, a, b) => `'${a}${b}'`);
+    if (next === text) break;
+    text = next;
+  }
+  return text.replace(
+    /\[(\s*'[^'\\]*'(?:\s*,\s*'[^'\\]*')*\s*(?:,\s*)?)\]\.join\('([^'\\]*)'\)/g,
+    (_, items, sep) => {
+      const parts = [...items.matchAll(/'([^'\\]*)'/g)].map((m) => m[1]);
+      return parts.join(sep);
+    },
+  );
+}
+
+test('gate files and legacy eval fixtures contain zero raw or concatenated personal PII', () => {
+  const root = join(import.meta.dirname, '../..');
+  for (const rel of [
+    'eval/memory/cases.json',
+    'eval/proactivity/cases.json',
+    'scripts/testing/nsh-first-ten-minutes.test.mjs',
+  ]) {
+    const content = readFileSync(join(root, rel), 'utf8');
+    const piiHits = fileViolations(rel, content).filter((hit) => hit.kind === 'personal-pii');
+    assert.deepEqual(piiHits, [], rel);
+  }
+  for (const rel of [
+    'scripts/gates/public-content-gate.mjs',
+    'scripts/gates/public-content-gate.test.mjs',
+  ]) {
+    const raw = readFileSync(join(root, rel), 'utf8');
+    const rawHits = fileViolations(rel, raw).filter((hit) => hit.kind === 'personal-pii');
+    assert.deepEqual(rawHits, [], `${rel} (raw)`);
+    const folded = foldSimpleJsLiterals(raw);
+    const foldedHits = fileViolations(rel, folded).filter((hit) => hit.kind === 'personal-pii');
+    assert.deepEqual(foldedHits, [], `${rel} (folded)`);
+  }
 });
 
 test('a pull request title is held to the same rules before the queue turns it into a commit', () => {

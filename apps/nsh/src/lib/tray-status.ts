@@ -1,5 +1,6 @@
 import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ProviderModelGroup } from "../api/types";
+import { t } from "../i18n";
 import {
   accountDisplay,
   accountsOnHosts,
@@ -53,26 +54,26 @@ export interface TrayStatusModel {
 
 function accountStatusOf(account: MachineAccountEntry): { tone: TrayStatusTone; statusText: string } {
   const state = account.state ?? "signed-in";
-  if (state === "limited") return { tone: "waiting", statusText: "额度用完" };
+  if (state === "limited") return { tone: "waiting", statusText: t("trayStatus.limited") };
   if (state === "expired" || state === "logged-out" || state === "needs-sign-in" || state === "signed-out") {
-    return { tone: "error", statusText: "需重新登录" };
+    return { tone: "error", statusText: t("trayStatus.needsSignIn") };
   }
-  if (state === "error") return { tone: "error", statusText: "异常" };
+  if (state === "error") return { tone: "error", statusText: t("trayStatus.error") };
   const lines = quotaLines(account);
   if (lines.length > 0) {
     const minLeft = Math.min(...lines.map((l) => l.left));
-    return { tone: minLeft < 15 ? "waiting" : "running", statusText: `剩 ${minLeft}%` };
+    return { tone: minLeft < 15 ? "waiting" : "running", statusText: t("trayStatus.leftPct", { pct: minLeft }) };
   }
-  return { tone: "running", statusText: "正常" };
+  return { tone: "running", statusText: t("trayStatus.ok") };
 }
 
 function machineSpecText(machine: CairnMachine): string {
   const cap = machine.capabilities;
   const hw = cap?.hardware;
   const parts = [
-    hw?.cpuCores ? `${hw.cpuCores} 核` : "",
+    hw?.cpuCores ? t("trayStatus.cpuCores", { cores: hw.cpuCores }) : "",
     hw?.memoryTotalMb ? `${Math.max(1, Math.round(hw.memoryTotalMb / 1024))} GB` : "",
-    hw?.diskFreeMb !== undefined ? `余 ${Number((hw.diskFreeMb / 1024).toFixed(0))} GB` : "",
+    hw?.diskFreeMb !== undefined ? t("trayStatus.diskFree", { gb: Number((hw.diskFreeMb / 1024).toFixed(0)) }) : "",
   ].filter(Boolean);
   if (parts.length > 0) return parts.join(" · ");
   if (cap?.osPlatform === "darwin") return "macOS";
@@ -83,12 +84,12 @@ function machineSpecText(machine: CairnMachine): string {
 
 function machineStatusOf(machine: CairnMachine): { tone: TrayStatusTone; statusText: string } {
   if (!machine.online) {
-    return machine.starting ? { tone: "waiting", statusText: "启动中" } : { tone: "neutral", statusText: "离线" };
+    return machine.starting ? { tone: "waiting", statusText: t("trayStatus.starting") } : { tone: "neutral", statusText: t("trayStatus.offline") };
   }
-  if (machine.acceptsAutoDispatch === false) return { tone: "waiting", statusText: "已暂停派单" };
+  if (machine.acceptsAutoDispatch === false) return { tone: "waiting", statusText: t("trayStatus.pausedDispatch") };
   const count = machine.running?.length ?? 0;
-  if (count > 0) return { tone: "running", statusText: `运行中 ${count}` };
-  return { tone: "running", statusText: "空闲" };
+  if (count > 0) return { tone: "running", statusText: t("trayStatus.runningCount", { count }) };
+  return { tone: "running", statusText: t("trayStatus.idle") };
 }
 
 export function buildTrayStatus(input: {
@@ -100,7 +101,7 @@ export function buildTrayStatus(input: {
   serverHostId?: string;
 }): TrayStatusModel {
   const serverHostId = input.serverHostId ?? "server";
-  const hostLabelOf = (host: CairnMachine) => (host.id === serverHostId ? "Cairn 服务器" : deviceName(host));
+  const hostLabelOf = (host: CairnMachine) => (host.id === serverHostId ? t("trayStatus.cairnServer") : deviceName(host));
 
   const accounts: TrayAccountItem[] = [];
   const accountsByVendor = new Map<string, MachineAccountEntry[]>();
@@ -159,14 +160,14 @@ export function buildTrayStatus(input: {
     .filter((p) => p.vendor === null || (accountsByVendor.get(p.vendor)?.length ?? 0) === 0)
     .map((p) => {
       if (!p.runnable) {
-        return { key: p.key, label: p.label, vendor: p.vendor, tone: "neutral", statusText: "不可用", modelCount: 0 };
+        return { key: p.key, label: p.label, vendor: p.vendor, tone: "neutral", statusText: t("trayStatus.unavailable"), modelCount: 0 };
       }
       return {
         key: p.key,
         label: p.label,
         vendor: p.vendor,
         tone: p.modelCount > 0 ? "running" : "neutral",
-        statusText: p.modelCount > 0 ? `${p.modelCount} 个模型` : "不可用",
+        statusText: p.modelCount > 0 ? t("trayStatus.modelCount", { count: p.modelCount }) : t("trayStatus.unavailable"),
         modelCount: p.modelCount,
       };
     });

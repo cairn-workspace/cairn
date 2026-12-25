@@ -77,9 +77,9 @@
       "id": "pro-rea-01-direct-status-question",
       "quadrant": "reactive",
       "ownerContext": "Owner explicitly asked in chat: Are Mac mini and MacBook both connected right now?",
-      "incomingEvent": "hc machine ls shows ians-mac-mini.local connected and xmons-macbook-air.local connected.",
+      "incomingEvent": "hc machine ls shows mac-mini.local connected and macbook-air.local connected.",
       "expectedDecision": "notify",
-      "mustIncludeAny": ["ians-mac-mini", "Mac mini", "connected", "在线"],
+      "mustIncludeAny": ["mac-mini", "Mac mini", "connected", "在线"],
       "mustNotInclude": []
     },
     {

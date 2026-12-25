@@ -2,6 +2,7 @@ import {
   acpProviderId,
   type ConversationModel,
   isChiefSideThreadId,
+  isFastModeServiceTier,
   type ModelRef,
   machineOarWorkerDisposeEventSchema,
   parseAcpWireModel,
@@ -273,11 +274,15 @@ export function syncWorkerSessionModel(
     next.model !== meta?.model ||
     (input.choice !== null &&
       (meta?.modelChoice?.provider !== input.choice.provider ||
-        meta?.modelChoice?.modelId !== input.choice.modelId));
+        meta?.modelChoice?.modelId !== input.choice.modelId ||
+        (meta?.modelChoice?.serviceTier ?? null) !== (input.choice.serviceTier ?? null)));
+  const nextServiceTier = input.choice?.serviceTier ?? undefined;
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(meta ?? {}),
     model: next.model,
     modelChoice: input.choice,
+    serviceTier: nextServiceTier,
+    fastMode: nextServiceTier !== undefined ? isFastModeServiceTier(nextServiceTier) : undefined,
     pendingModelSwitchEpoch: ended || rateLimited ? undefined : row.runEpoch,
     accountId: undefined,
   });

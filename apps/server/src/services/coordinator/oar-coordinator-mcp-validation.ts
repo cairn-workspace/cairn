@@ -16,7 +16,6 @@ import {
   chiefMessage,
   chiefThread,
   coordinatorInput,
-  machine,
   project,
   todo,
   user,
@@ -24,7 +23,7 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
 import type { ConnectorBrokerDeps } from '../integrations/connector-broker.js';
-import { machineRowDisplayName } from '../machines/machine-display.js';
+import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { VapidKeys } from '../notifications/push.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
@@ -572,10 +571,5 @@ export function resolveCoordinatorMachineName(
   id: string | null | undefined,
 ): string | null {
   if (!id) return null;
-  const row = deps.db
-    .select({ name: machine.name, capabilities: machine.capabilities })
-    .from(machine)
-    .where(and(eq(machine.id, id), eq(machine.teamId, deps.teamId)))
-    .get();
-  return row === undefined ? null : machineRowDisplayName(row);
+  return coordinatorMachineNames(deps.db, deps.teamId).get(id) ?? null;
 }

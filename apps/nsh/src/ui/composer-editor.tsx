@@ -1,4 +1,5 @@
 import { signal, Text, View } from "nsh";
+import { t } from "../i18n";
 import {
   createRichEditor,
   defineExtension,
@@ -139,7 +140,7 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       testID={props.testID}
       editor={props.session.editor}
       placeholder={props.placeholder}
-      accessibilityLabel="消息"
+      accessibilityLabel={t("ui.composer.messageLabel")}
       onChange={props.session.sync}
       onPasteFiles={(e) => props.onPasteFiles(e.paste)}
       onContentSizeChange={(e) => contentHeight.set(Math.ceil(e.contentSize.height))}

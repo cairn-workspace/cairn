@@ -1,9 +1,19 @@
+import {
+  machineAccountLimitResetsSchema,
+  type QuotaGroupHold,
+  type QuotaGroupHolds,
+  quotaGroupHoldsSchema,
+} from './account-limit-resets.js';
+
+export * from './account-limit-resets.js';
+
 import { z } from 'zod';
 import { httpsUrlSchema } from '../external-url.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
 import { quotaRenewedSinceHold } from '../quota-renewal.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
+import { osDistributionSchema, osVersionSchema, parseReportedOsIdentity } from './machine-os.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
 import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
 import { harnessCapabilityMatrixSchema } from './stream.js';
@@ -420,19 +430,6 @@ export const QUOTA_GROUPS = ['gemini', '3p', 'free'] as const;
 export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
 export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
 
-export const quotaGroupHoldSchema = z.object({
-  limitedUntil: z.number().int().nonnegative().optional(),
-  cooldownUntil: z.number().int().nonnegative().optional(),
-  heldAt: z.number().int().nonnegative().optional(),
-});
-export type QuotaGroupHold = z.infer<typeof quotaGroupHoldSchema>;
-export const quotaGroupHoldsSchema = z.object({
-  gemini: quotaGroupHoldSchema.optional(),
-  '3p': quotaGroupHoldSchema.optional(),
-  free: quotaGroupHoldSchema.optional(),
-});
-export type QuotaGroupHolds = z.infer<typeof quotaGroupHoldsSchema>;
-
 export const machineAccountEntrySchema = z.object({
   id: z.string().min(1).max(64),
   label: z.string().min(1).max(120),
@@ -442,6 +439,7 @@ export const machineAccountEntrySchema = z.object({
   hostLogin: z.literal(true).optional(),
   plan: z.string().min(1).max(64).optional(),
   usage: machineAccountUsageSchema.optional(),
+  limitResets: machineAccountLimitResetsSchema.optional(),
   paused: z.boolean(),
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),
@@ -516,12 +514,8 @@ export type MachineTtsCapability = z.infer<typeof machineTtsCapabilitySchema>;
 
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
-  osDistribution: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(/^[a-z0-9._-]+$/)
-    .optional(),
+  osDistribution: osDistributionSchema.optional(),
+  osVersion: osVersionSchema.optional(),
   arch: machineArchSchema.optional(),
   computerName: z
     .string()
@@ -591,9 +585,6 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     .safeParse({ mcpServers: rec.mcpServers, skills: rec.skills });
   if (!base.success) return undefined;
   const osPlatform = machineOsPlatformSchema.safeParse(rec.osPlatform);
-  const osDistribution = machineCapabilitiesSchema.shape.osDistribution.safeParse(
-    rec.osDistribution,
-  );
   const arch = machineArchSchema.safeParse(rec.arch);
   const hardware = machineHardwareSchema.safeParse(rec.hardware);
   const executor = machineExecutorSchema.safeParse(rec.executor);
@@ -634,9 +625,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
-    ...(osDistribution.success && osDistribution.data !== undefined
-      ? { osDistribution: osDistribution.data }
-      : {}),
+    ...parseReportedOsIdentity(rec),
     ...(arch.success ? { arch: arch.data } : {}),
     ...(computerName.success && computerName.data !== undefined
       ? { computerName: computerName.data }
@@ -828,6 +817,9 @@ export function mergeReportedCapabilities(
   }
   if (next.osDistribution === undefined && previous?.osDistribution !== undefined) {
     next = { ...next, osDistribution: previous.osDistribution };
+  }
+  if (next.osVersion === undefined && previous?.osVersion !== undefined) {
+    next = { ...next, osVersion: previous.osVersion };
   }
   if (next.hardware === undefined && previous?.hardware !== undefined) {
     next = { ...next, hardware: previous.hardware };

@@ -1,4 +1,5 @@
 import { effect, signal, Text, View } from "nsh";
+import { t } from "../i18n";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
 import { modelCatalog, openSettings, pickableModelGroups, recentModels } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
@@ -88,7 +89,7 @@ function EffortRail(props: {
       }}
       class="h-10 border-t-[0.5px] border-foreground/[0.08] pl-4 pr-3 flex-row items-center justify-between gap-2.5"
     >
-      <Text class="text-[12px] text-muted-foreground shrink-0">推理</Text>
+      <Text class="text-[12px] text-muted-foreground shrink-0">{t("modelPicker.reasoning")}</Text>
       <View class="flex-row items-center gap-1">
         <SegmentedControl
           value={activeStop()}
@@ -104,7 +105,7 @@ function EffortRail(props: {
           onDragOver={selectStop}
         />
         <If when={Boolean(props.showFast)}>
-          <NativeTooltip text="Fast：回复更快，额度消耗更多">
+          <NativeTooltip text={t("modelPicker.fastTooltip")}>
             <SegmentButton
               testID="model-picker-fast-toggle"
               label="Fast"
@@ -160,7 +161,7 @@ export function ModelPickerControl(props: {
   const groups = () => pickableModelGroups();
   const offersFast = () => supportsFastMode(props.selectedProvider, props.selectedModelId);
   const needsModelSetup = () => groups().length === 0 && !(props.selectedProvider && props.selectedModelId);
-  const emptyText = () => props.emptyLabel ?? "待接入模型";
+  const emptyText = () => props.emptyLabel ?? t("modelPicker.emptyDefault");
   const openSetup = () => {
     if (props.onSetupModel) props.onSetupModel();
     else openSettings("models", { addProvider: true });
@@ -243,10 +244,10 @@ export function ModelPickerControl(props: {
   const bannerHeight = () => (unavailableFallback() ? 40 : 0);
 
   const rightTitle = () => {
-    if (query().trim().length > 0) return "搜索结果";
-    if (resolvedKey() === "__favorites__") return "常用";
-    if (resolvedKey() === "__recent__") return "最近使用";
-    return currentGroup()?.label ?? "模型";
+    if (query().trim().length > 0) return t("modelPicker.searchResults");
+    if (resolvedKey() === "__favorites__") return t("modelPicker.favorites");
+    if (resolvedKey() === "__recent__") return t("modelPicker.recent");
+    return currentGroup()?.label ?? t("modelPicker.modelsFallback");
   };
 
   const levels = () => {
@@ -257,7 +258,7 @@ export function ModelPickerControl(props: {
   return (
     <>
       <If when={needsModelSetup()}>
-        <NativeTooltip text="接入模型服务商" disabled={props.tooltipDisabled} testID="tooltip-model-picker">
+        <NativeTooltip text={t("modelPicker.connectTooltip")} disabled={props.tooltipDisabled} testID="tooltip-model-picker">
           <NativePressButton
             testID={props.triggerTestID ?? "model-picker-trigger"}
             accessibilityLabel={emptyText()}
@@ -291,7 +292,7 @@ export function ModelPickerControl(props: {
       offset={props.offset ?? 14}
       trigger={({ measure, toggle, warmAnchor }) => (
         <NativeTooltip
-          text="模型与推理强度"
+          text={t("modelPicker.triggerTooltip")}
           keys={["⇧", "⌘", "M"]}
           disabled={props.tooltipDisabled ?? props.open}
           testID="tooltip-model-picker"
@@ -301,7 +302,7 @@ export function ModelPickerControl(props: {
             active={props.open}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel={["切换模型与推理强度", props.selectedLabel, !props.unset ? effortDisplayLabel(props.selectedEffort) : ""].filter(Boolean).join("，")}
+            accessibilityLabel={[t("modelPicker.switchLabel"), props.selectedLabel, !props.unset ? effortDisplayLabel(props.selectedEffort) : ""].filter(Boolean).join(t("core.commaSep"))}
             class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
           >
             {measure}
@@ -321,7 +322,7 @@ export function ModelPickerControl(props: {
               <Text class="shrink-0 text-[13.5px] text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
             </If>
             <If when={offersFast() && fastModeEnabled()}>
-              <View testID="model-fast-indicator" accessibilityLabel="Fast 已开启" class="shrink-0">
+              <View testID="model-fast-indicator" accessibilityLabel={t("modelPicker.fastEnabled")} class="shrink-0">
                 <Icon name="zap" size={12} tone="muted" />
               </View>
             </If>
@@ -334,11 +335,11 @@ export function ModelPickerControl(props: {
           {(fb) => (
             <View class="h-10 border-b-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2">
               <Text class="min-w-0 flex-1 text-[12px] text-status-waiting" style={{ numberOfLines: 1 }}>
-                当前模型不可用
+                {t("modelPicker.unavailable")}
               </Text>
               <MacButton
                 testID="model-picker-switch-fallback"
-                label={`切换为 ${fb().label}`}
+                label={t("modelPicker.switchTo", { label: fb().label })}
                 onPress={() => choose(fb())}
               />
             </View>
@@ -351,7 +352,7 @@ export function ModelPickerControl(props: {
                 <OptionRow
                   testID="provider-tab-favorites"
                   icon={<Icon name="sparkles" size={OPTION_ROW.iconPx} tone="fg" />}
-                  label="常用"
+                  label={t("modelPicker.favorites")}
                   selected={resolvedKey() === "__favorites__" && !searching()}
                   onPressDown={() => {
                     query.set("");
@@ -364,7 +365,7 @@ export function ModelPickerControl(props: {
                 <OptionRow
                   testID="provider-tab-recent"
                   icon={<Icon name="star" size={OPTION_ROW.iconPx} tone="fg" />}
-                  label="最近使用"
+                  label={t("modelPicker.recent")}
                   selected={resolvedKey() === "__recent__" && !searching()}
                   onPressDown={() => {
                     query.set("");
@@ -393,7 +394,7 @@ export function ModelPickerControl(props: {
           <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
             <OptionHeading label={rightTitle()} />
             <If when={rightModels().length === 0}>
-              <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">没有匹配的模型</Text>
+              <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">{t("modelPicker.emptyMatch")}</Text>
             </If>
             <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
               {(m) => (
@@ -422,7 +423,7 @@ export function ModelPickerControl(props: {
             autoFocus
             value={query()}
             onChange={(v) => query.set(v)}
-            placeholder="搜索模型或服务商…"
+            placeholder={t("modelPicker.searchPlaceholder")}
           />
         </View>
       </View>

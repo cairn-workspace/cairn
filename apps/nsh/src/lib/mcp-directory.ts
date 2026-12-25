@@ -5,6 +5,7 @@ import {
   INLINE_DIRECTORY_CATEGORIES,
 } from "../../../../packages/shared/src/records/connector-directory";
 import composioToolkitsJson from "../data/composio-toolkits.json";
+import { type I18nKey, t } from "../i18n";
 
 export type { DirectoryCategory };
 
@@ -49,22 +50,34 @@ export const MORE_CATEGORIES: readonly DirectoryCategory[] = [
   "other",
 ];
 
-export const CATEGORY_LABELS: Record<DirectoryFilterCategory, string> = {
-  all: "全部",
-  credentials: "安全与密码",
-  productivity: "效率",
-  communication: "沟通",
-  design: "设计",
-  code: "开发",
-  data: "数据",
-  sales: "销售",
-  marketing: "营销",
-  finance: "财务",
-  research: "研究",
-  support: "客服",
-  ai: "AI",
-  other: "其他",
+const CATEGORY_LABEL_KEYS: Record<Exclude<DirectoryFilterCategory, "ai">, I18nKey> = {
+  all: "mcpDir.cat.all",
+  credentials: "mcpDir.cat.credentials",
+  productivity: "mcpDir.cat.productivity",
+  communication: "mcpDir.cat.communication",
+  design: "mcpDir.cat.design",
+  code: "mcpDir.cat.code",
+  data: "mcpDir.cat.data",
+  sales: "mcpDir.cat.sales",
+  marketing: "mcpDir.cat.marketing",
+  finance: "mcpDir.cat.finance",
+  research: "mcpDir.cat.research",
+  support: "mcpDir.cat.support",
+  other: "mcpDir.cat.other",
 };
+
+export const CATEGORY_LABELS: Record<DirectoryFilterCategory, string> = new Proxy(
+  { ai: "AI" } as Record<DirectoryFilterCategory, string>,
+  {
+    get(target, prop, receiver) {
+      if (prop === "ai") return "AI";
+      if (typeof prop === "string" && prop in CATEGORY_LABEL_KEYS) {
+        return t(CATEGORY_LABEL_KEYS[prop as Exclude<DirectoryFilterCategory, "ai">]);
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  },
+);
 
 const CATEGORY_ALIASES: Record<string, DirectoryCategory> = {
   credentials: "credentials",
@@ -142,38 +155,38 @@ function normalizeCategories(raw: readonly (string | undefined)[]): DirectoryCat
   return out.size > 0 ? [...out] : ["other"];
 }
 
-const FLAGSHIP_DESCRIPTIONS: Record<string, string> = {
-  gmail: "收发和搜索邮件",
-  googlecalendar: "日程与提醒",
-  googledrive: "文件存储与共享",
-  slack: "团队频道与消息",
-  googledocs: "在线文档",
-  googlesheets: "在线表格",
-  outlook: "邮件、日历与联系人",
-  figma: "界面设计稿",
-  zoom: "视频会议",
-  dropbox: "文件同步与共享",
-  atlassian: "Jira 事项与 Confluence 页面",
-  jira: "缺陷、事项与敏捷项目",
-  stripe: "收款与订阅",
-  vercel: "网站部署与托管",
-  canva: "海报、演示与社交图片",
-  airtable: "表格式数据库",
-  hubspot: "客户、销售与营销",
-  asana: "任务与项目",
-  clickup: "任务、文档与目标",
-  miro: "在线白板",
-  gitlab: "代码仓库与流水线",
-  posthog: "产品数据分析",
-  intercom: "在线客服与消息",
-  zapier: "连接应用的自动化流程",
-  discord: "社区聊天与语音",
-  telegram: "聊天与机器人",
+const FLAGSHIP_DESCRIPTION_KEYS: Record<string, I18nKey> = {
+  gmail: "mcpDir.app.gmail",
+  googlecalendar: "mcpDir.app.googlecalendar",
+  googledrive: "mcpDir.app.googledrive",
+  slack: "mcpDir.app.slack",
+  googledocs: "mcpDir.app.googledocs",
+  googlesheets: "mcpDir.app.googlesheets",
+  outlook: "mcpDir.app.outlook",
+  figma: "mcpDir.app.figma",
+  zoom: "mcpDir.app.zoom",
+  dropbox: "mcpDir.app.dropbox",
+  atlassian: "mcpDir.app.atlassian",
+  jira: "mcpDir.app.jira",
+  stripe: "mcpDir.app.stripe",
+  vercel: "mcpDir.app.vercel",
+  canva: "mcpDir.app.canva",
+  airtable: "mcpDir.app.airtable",
+  hubspot: "mcpDir.app.hubspot",
+  asana: "mcpDir.app.asana",
+  clickup: "mcpDir.app.clickup",
+  miro: "mcpDir.app.miro",
+  gitlab: "mcpDir.app.gitlab",
+  posthog: "mcpDir.app.posthog",
+  intercom: "mcpDir.app.intercom",
+  zapier: "mcpDir.app.zapier",
+  discord: "mcpDir.app.discord",
+  telegram: "mcpDir.app.telegram",
 };
 
 export function describeApp(id: string, name: string, raw: string): string {
-  const known = FLAGSHIP_DESCRIPTIONS[normalizeAppKey(id)] ?? FLAGSHIP_DESCRIPTIONS[normalizeAppKey(name)];
-  if (known) return known;
+  const knownKey = FLAGSHIP_DESCRIPTION_KEYS[normalizeAppKey(id)] ?? FLAGSHIP_DESCRIPTION_KEYS[normalizeAppKey(name)];
+  if (knownKey) return t(knownKey);
   const text = raw.trim();
   const lead = `${name} is `.toLowerCase();
   if (!text.toLowerCase().startsWith(lead)) return text;
@@ -192,7 +205,7 @@ const SOURCE_PRIORITY: Record<DirectoryAppEntry["source"], number> = {
 const NATIVE_ENTRIES: readonly {
   id: string;
   name: string;
-  description: string;
+  descriptionKey: I18nKey;
   url: string;
   categories: DirectoryCategory[];
   auth: string;
@@ -200,7 +213,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "github",
     name: "GitHub",
-    description: "仓库、议题、拉取请求与工作流",
+    descriptionKey: "mcpDir.native.github",
     url: "https://api.githubcopilot.com/mcp/",
     categories: ["code"],
     auth: "token",
@@ -208,7 +221,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "cloudflare",
     name: "Cloudflare",
-    description: "边缘函数、域名解析与对象存储",
+    descriptionKey: "mcpDir.native.cloudflare",
     url: "https://mcp.cloudflare.com/mcp",
     categories: ["code"],
     auth: "oauth",
@@ -216,7 +229,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "linear",
     name: "Linear",
-    description: "议题、项目与迭代周期",
+    descriptionKey: "mcpDir.native.linear",
     url: "https://mcp.linear.app/mcp",
     categories: ["productivity", "code"],
     auth: "oauth",
@@ -224,7 +237,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "notion",
     name: "Notion",
-    description: "页面与数据库",
+    descriptionKey: "mcpDir.native.notion",
     url: "https://mcp.notion.com/mcp",
     categories: ["productivity"],
     auth: "oauth",
@@ -232,7 +245,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "sentry",
     name: "Sentry",
-    description: "错误与性能问题",
+    descriptionKey: "mcpDir.native.sentry",
     url: "https://mcp.sentry.dev/mcp",
     categories: ["code"],
     auth: "oauth",
@@ -240,7 +253,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "supabase",
     name: "Supabase",
-    description: "数据库、函数与项目管理",
+    descriptionKey: "mcpDir.native.supabase",
     url: "https://mcp.supabase.com/mcp",
     categories: ["code", "data"],
     auth: "oauth",
@@ -248,7 +261,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "context7",
     name: "Context7",
-    description: "最新的库文档与代码示例",
+    descriptionKey: "mcpDir.native.context7",
     url: "https://mcp.context7.com/mcp",
     categories: ["code", "research"],
     auth: "none",
@@ -256,7 +269,7 @@ const NATIVE_ENTRIES: readonly {
   {
     id: "huggingface",
     name: "Hugging Face",
-    description: "模型、数据集与推理服务",
+    descriptionKey: "mcpDir.native.huggingface",
     url: "https://huggingface.co/mcp",
     categories: ["ai", "code"],
     auth: "oauth",
@@ -311,7 +324,9 @@ export function mergeDirectoryCatalog(
       id: n.id,
       key,
       name: n.name,
-      description: n.description,
+      get description() {
+        return t(n.descriptionKey);
+      },
       url: n.url,
       categories: n.categories,
       auth: n.auth,
@@ -331,7 +346,9 @@ export function mergeDirectoryCatalog(
       id: r.id,
       key,
       name: r.name,
-      description: describeApp(r.id, r.name, r.description),
+      get description() {
+        return describeApp(r.id, r.name, r.description);
+      },
       url: r.url,
       categories: normalizeCategories(r.categories ?? []),
       auth: r.auth ?? "oauth",
@@ -341,23 +358,25 @@ export function mergeDirectoryCatalog(
     });
   }
 
-  for (const t of composioToolkits) {
-    const key = normalizeAppKey(t.name || t.slug);
-    const slugKey = normalizeAppKey(t.slug);
+  for (const tk of composioToolkits) {
+    const key = normalizeAppKey(tk.name || tk.slug);
+    const slugKey = normalizeAppKey(tk.slug);
     if (!key || seen.has(key) || seen.has(slugKey)) continue;
     seen.add(key);
     seen.add(slugKey);
     items.push({
-      id: t.slug,
+      id: tk.slug,
       key,
-      name: t.name || t.slug,
-      description: describeApp(t.slug, t.name, t.description ?? ""),
+      name: tk.name || tk.slug,
+      get description() {
+        return describeApp(tk.slug, tk.name, tk.description ?? "");
+      },
       url: "",
-      categories: normalizeCategories([t.category, t.name]),
-      auth: Array.isArray(t.auth) ? (t.auth[0] ?? "oauth") : (t.auth ?? "oauth"),
-      logoUrl: t.logo ?? `https://logos.composio.dev/api/${encodeURIComponent(t.slug)}`,
+      categories: normalizeCategories([tk.category, tk.name]),
+      auth: Array.isArray(tk.auth) ? (tk.auth[0] ?? "oauth") : (tk.auth ?? "oauth"),
+      logoUrl: tk.logo ?? `https://logos.composio.dev/api/${encodeURIComponent(tk.slug)}`,
       source: "composio",
-      rank: rankOf(key, t.slug),
+      rank: rankOf(key, tk.slug),
     });
   }
 

@@ -2,6 +2,8 @@
 
 Run the single-tenant Cairn server behind Caddy automatic HTTPS on any Linux VPS with Docker, while your Mac or Linux Runners connect back to it.
 
+On a shared-IPv4 NAT VPS without inbound ports `80`/`443` (high ports such as `20000+` only), use the dedicated guide instead: [nat-vps.md](nat-vps.md).
+
 ## Prerequisites
 
 - A Linux VPS with Docker Engine and the Docker Compose plugin (`docker compose version`)
