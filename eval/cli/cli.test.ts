@@ -21,7 +21,7 @@ import {
 describe('cairn-eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
     const audit = buildAuditReport();
-    expect(audit.suites.deterministicTests.totalConfigured).toBe(7);
+    expect(audit.suites.deterministicTests.totalConfigured).toBe(8);
     expect(audit.suites.behavior.count).toBe(108);
     expect(audit.suites.behavior.splits).toEqual({ dev: 65, holdout: 43 });
     expect(audit.suites.behavior.chain).toBe('real-server-coordinator');
@@ -32,6 +32,10 @@ describe('cairn-eval CLI', () => {
     expect(audit.suites.workerTools.count).toBe(24);
     expect(audit.suites.workerTools.chain).toBe('real-cli-sandbox');
     expect(audit.suites.workerTools.mode).toBe('live');
+    expect(audit.suites.selfEvolution.count).toBe(10);
+    expect(audit.suites.selfEvolution.splits).toEqual({ dev: 6, holdout: 4 });
+    expect(audit.suites.selfEvolution.chain).toBe('real-cli-sandbox');
+    expect(audit.suites.selfEvolution.mode).toBe('live');
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
       status: 'Implemented',
       checks: 5,
@@ -46,6 +50,7 @@ describe('cairn-eval CLI', () => {
       'memory',
       'worker-tools',
       'suggest-replies',
+      'self-evolution',
     ]);
     const byName = new Map(suites.map((s) => [s.name, s]));
     expect(byName.get('behavior')).toMatchObject({
@@ -62,6 +67,11 @@ describe('cairn-eval CLI', () => {
       mode: 'live',
       chain: 'real-cli-sandbox',
       caseCount: 24,
+    });
+    expect(byName.get('self-evolution')).toMatchObject({
+      mode: 'live',
+      chain: 'real-cli-sandbox',
+      caseCount: 10,
     });
     expect(audit.suites.suggestReplies.count).toBe(8);
   });
