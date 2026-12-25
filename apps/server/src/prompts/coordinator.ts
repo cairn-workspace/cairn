@@ -1,4 +1,6 @@
 import {
+  MARK_CLOSE,
+  MARK_OPEN,
   QUICK_REPLIES_MAX,
   QUICK_REPLY_MAX_CHARS,
   REPLIES_TAIL_CLOSE,
@@ -21,6 +23,12 @@ export const SUGGESTED_REPLIES_PROMPT = [
   'Decide by the answer you just wrote. Add the line whenever it explains, compares, recommends, plans, walks through steps, diagnoses, or reports a result or the state of work.',
   'Write no such line in these cases only: greetings, thanks and acknowledgements; an answer that gives a single fact, number, date, conversion or yes/no in one or two sentences, even when interesting follow-ups exist; a one-line confirmation of a dispatch or a saved note; `<noop/>`; after `ask_user`.',
   `Each one is a whole message in the user's own voice and language, tied to a detail of this answer, different in intent from the others, at most ${QUICK_REPLY_MAX_CHARS} characters, with no placeholder to fill in. Never offer deleting, merging or anything else that cannot be undone.`,
+].join('\n');
+
+export const MARKED_SENTENCE_PROMPT = [
+  '## Marked sentence',
+  `When an answer leaves the user something to decide, or is long and has one conclusion to read first, wrap that one sentence in ${MARK_OPEN}…${MARK_CLOSE}; Cairn draws a marker over it. The decision wins over the conclusion.`,
+  'At most one per answer, one whole sentence in a plain paragraph, never in a heading, list, table, quote or code. Short answers, greetings and confirmations have none.',
 ].join('\n');
 
 export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
