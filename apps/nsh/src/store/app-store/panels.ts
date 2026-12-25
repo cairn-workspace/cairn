@@ -8,6 +8,7 @@ import { batch, computed, signal } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
+import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
 import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
@@ -383,7 +384,10 @@ export async function openInDefaultApp(item: Attachment) {
   try {
     const path = await localCopyOf(host, { attachmentId: item.attachmentId, label: item.label, ext });
     if (isPhone) await Share.show({ files: [path] });
-    else spawn("/bin/zsh", ["-c", 'exec /usr/bin/open -- "$1"', "open", path]);
+    else {
+      const openCmd = defaultAppOpenCommand(path);
+      if (openCmd) spawn(openCmd.command, openCmd.args);
+    }
   } catch {
     showToast(t("storePanels.openFileFailed"));
   }
@@ -405,7 +409,10 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
     }
     const path = await localCopyOf(host, file);
     if (isPhone) await Share.show({ files: [path] });
-    else spawn("/usr/bin/qlmanage", ["-p", path]);
+    else {
+      const previewCmd = quickLookCommand(path);
+      if (previewCmd) spawn(previewCmd.command, previewCmd.args);
+    }
   } catch {
     showToast(t("storePanels.openFileFailed"));
   }

@@ -1,7 +1,8 @@
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
-import { spawn, type ChildProcess } from "process";
-import { cleanup, effect, lifecycle, signal, Text, View } from "nsh";
+import process, { spawn, type ChildProcess } from "process";
+import { cleanup, colorScheme, effect, lifecycle, platform, signal, Text, View } from "nsh";
+import { resolveLocalShellLaunch, TERMINAL_SCROLLBACK, terminalFontFamily, terminalPalette } from "../lib/terminal-config";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import { type MenuItem } from "nsh/desktop";
 import iphoneUseIcon from "../../assets/iphone-use.png";
@@ -638,7 +639,9 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   };
 
   const startLocal = (ref: TerminalRef, mine: number) => {
-    const proc = spawn("/usr/bin/script", ["-q", "/dev/null", "/bin/zsh", "-c", `stty cols ${size.cols} rows ${size.rows}; exec /bin/zsh -o no_prompt_sp -i`], { cwd: homedir(), stdin: "pipe" });
+    const launch = resolveLocalShellLaunch({ os: platform.os, envShell: process.env?.SHELL, cols: size.cols, rows: size.rows });
+    if (!launch) throw new Error(t("rightPanel.terminalExited"));
+    const proc = spawn(launch.command, launch.args, { cwd: homedir(), stdin: "pipe" });
     child = proc;
     proc.on("stdout", (chunk) => ref.write(chunk));
     proc.on("stderr", (chunk) => ref.write(chunk));
@@ -710,6 +713,9 @@ function TerminalTab(props: { tab: RightPanelTab }) {
           else remote?.resize(size.cols, size.rows);
         }}
         accessibilityLabel={t("rightPanel.terminal")}
+        palette={terminalPalette(colorScheme() === "dark" ? "dark" : "light")}
+        fontFamily={terminalFontFamily(platform.os)}
+        scrollback={TERMINAL_SCROLLBACK}
         cursorClass="bg-foreground"
         cursorBlink
         onData={({ data }) => {
