@@ -77,13 +77,6 @@ export function openSideChat(scope: string): void {
   });
 }
 
-export function clearSideChat(scope: string): void {
-  btwCards.update((all) => {
-    if (!(scope in all)) return all;
-    return { ...all, [scope]: buildEntry(scope, []) };
-  });
-}
-
 export function dismissBtwCard(scope: string): void {
   btwCards.update((all) => {
     if (!(scope in all)) return all;
