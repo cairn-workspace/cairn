@@ -5,7 +5,6 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
-  readFileSync,
   renameSync,
   unlinkSync,
   writeSync,
@@ -39,6 +38,7 @@ import {
   validateDeviceToken,
 } from '../../client-host/host-switch-schema.js';
 import { chmodPosixSync, fchmodPosixSync } from '../posix-fs.js';
+import { readValidatedJsonFile } from './host-switch-io.js';
 
 export * from '../../client-host/host-switch-schema.js';
 
@@ -252,12 +252,10 @@ export function createMacOsKeychainTokenStore(options?: {
 }
 
 function readTokenFile(filePath: string): TokenFilePayload {
-  try {
-    const raw = readFileSync(filePath, 'utf8');
-    const parsed = tokenFilePayloadSchema.safeParse(JSON.parse(raw));
-    if (parsed.success) return parsed.data;
-  } catch {}
-  return { byOrigin: {}, byEnvironmentId: {} };
+  return readValidatedJsonFile(filePath, tokenFilePayloadSchema, 'device token store', {
+    byOrigin: {},
+    byEnvironmentId: {},
+  });
 }
 
 export function createAtomicFileTokenStore(filePath: string): DeviceTokenStore {
@@ -338,14 +336,9 @@ export function createDefaultDeviceTokenStore(options: {
 }
 
 export function loadHostFile(filePath: string): HostFile {
-  let file: HostFile = { hosts: createDefaultPersistedHosts() };
-  try {
-    const raw = readFileSync(filePath, 'utf8');
-    const parsed = hostFileSchema.safeParse(JSON.parse(raw));
-    if (parsed.success) {
-      file = parsed.data;
-    }
-  } catch {}
+  const file = readValidatedJsonFile(filePath, hostFileSchema, 'host registry', {
+    hosts: createDefaultPersistedHosts(),
+  });
   const sanitized = sanitizePersistedHosts(file.hosts);
   const knowsTarget = (id: string) =>
     id === LOCAL_HOST_ID || sanitized.hosts.remotes.some((r) => r.id === id);
