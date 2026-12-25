@@ -1,39 +1,21 @@
 import { mount, signal, Text, View } from "nsh";
+import { summarizeAgentToolPolicies } from "../../../packages/shared/src/client-api/index";
 import type { AgentToolGroupId, AgentToolsSettings } from "../src/api/settings-and-integrations";
 import { AgentToolsSection } from "../src/components/AgentToolsSection";
 import { setLocale } from "../src/i18n";
 import type { AgentToolsLoadState } from "../src/store/agent-tools";
 import { MacButton } from "../src/ui/primitives";
 
+const INITIAL_GROUPS: Record<AgentToolGroupId, boolean> = {
+  "read-settings": true,
+  "switch-runtime": true,
+  "workspace-ops": true,
+  "confirm-actions": false,
+};
+
 const FIXTURE_SETTINGS: AgentToolsSettings = {
-  groups: {
-    "read-settings": true,
-    "switch-runtime": true,
-    "workspace-ops": true,
-    "confirm-actions": false,
-  },
-  policySummary: {
-    groupCounts: {
-      "read-settings": 14,
-      "switch-runtime": 6,
-      "workspace-ops": 11,
-      "confirm-actions": 5,
-    },
-    riskCounts: {
-      low: 31,
-      confirm: 5,
-      forbid: 7,
-    },
-    blockedOps: [
-      "secrets.readRaw",
-      "accounts.delete",
-      "machines.remove",
-      "billing.updatePlan",
-      "billing.toggleExtraUsage",
-      "auth.signOut",
-      "server.reset",
-    ],
-  },
+  groups: INITIAL_GROUPS,
+  policySummary: summarizeAgentToolPolicies(INITIAL_GROUPS),
 };
 
 setLocale("en-US");
@@ -55,9 +37,10 @@ async function handleToggle(group: AgentToolGroupId, enabled: boolean): Promise<
   nextPending.add(group);
   pending.set(nextPending);
   const current = settings();
+  const nextGroups = { ...current.groups, [group]: enabled };
   settings.set({
-    ...current,
-    groups: { ...current.groups, [group]: enabled },
+    groups: nextGroups,
+    policySummary: summarizeAgentToolPolicies(nextGroups),
   });
   await new Promise((resolve) => setTimeout(resolve, 180));
   const done = new Set(pending());

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "nsh/test";
+import { CAIRN_API_OPS, summarizeAgentToolPolicies } from "../../../packages/shared/src/client-api/index";
 import type { AgentToolGroupId, AgentToolsSettings } from "../src/api/settings-and-integrations";
 import type { HostConfig } from "../src/api/types";
-import { AGENT_SAFETY_CATEGORIES, AGENT_TOOL_GROUPS } from "../src/components/AgentToolsSection";
+import { AGENT_TOOL_GROUP_OPS, AGENT_TOOL_GROUPS, groupAgentToolOps } from "../src/components/AgentToolsSection";
 import { RequestError } from "../src/lib/request-error";
 import { createAgentToolsController, type AgentToolsEndpoint } from "../src/store/agent-tools";
 
@@ -19,35 +20,16 @@ const ENDPOINT: AgentToolsEndpoint = {
   key: `${HOST.url} team-demo`,
 };
 
+const BASE_GROUPS: Record<AgentToolGroupId, boolean> = {
+  "read-settings": true,
+  "switch-runtime": true,
+  "workspace-ops": true,
+  "confirm-actions": false,
+};
+
 const BASE_SETTINGS: AgentToolsSettings = {
-  groups: {
-    "read-settings": true,
-    "switch-runtime": true,
-    "workspace-ops": true,
-    "confirm-actions": false,
-  },
-  policySummary: {
-    groupCounts: {
-      "read-settings": 14,
-      "switch-runtime": 6,
-      "workspace-ops": 11,
-      "confirm-actions": 5,
-    },
-    riskCounts: {
-      low: 31,
-      confirm: 5,
-      forbid: 7,
-    },
-    blockedOps: [
-      "secrets.readRaw",
-      "accounts.delete",
-      "machines.remove",
-      "billing.updatePlan",
-      "billing.toggleExtraUsage",
-      "auth.signOut",
-      "server.reset",
-    ],
-  },
+  groups: BASE_GROUPS,
+  policySummary: summarizeAgentToolPolicies(BASE_GROUPS),
 };
 
 function deferred<T>() {
@@ -61,7 +43,7 @@ function deferred<T>() {
 }
 
 describe("agent-tools settings contract and state transitions", () => {
-  test("declares exact 4 group ids and 3 safety forbid categories", () => {
+  test("declares exact 4 group ids and derives non-forbid per-group ops from CAIRN_API_OPS", () => {
     expect(AGENT_TOOL_GROUPS.map((g) => g.id)).toEqual([
       "read-settings",
       "switch-runtime",
@@ -69,11 +51,33 @@ describe("agent-tools settings contract and state transitions", () => {
       "confirm-actions",
     ]);
     expect(AGENT_TOOL_GROUPS.map((g) => g.risk)).toEqual(["low", "low", "low", "confirm"]);
-    expect(AGENT_SAFETY_CATEGORIES.map((c) => c.id)).toEqual([
-      "secrets",
-      "account-deletion",
-      "billing",
-    ]);
+
+    const grouped = groupAgentToolOps(CAIRN_API_OPS);
+    expect(grouped).toEqual(AGENT_TOOL_GROUP_OPS);
+
+    const expectedAllowedCount = CAIRN_API_OPS.filter((op) => op.agentPolicy.risk !== "forbid").length;
+    const groupedCount = AGENT_TOOL_GROUPS.reduce((sum, g) => sum + grouped[g.id].length, 0);
+    expect(groupedCount).toBe(expectedAllowedCount);
+
+    for (const g of AGENT_TOOL_GROUPS) {
+      expect(grouped[g.id].length).toBeGreaterThan(0);
+      for (const item of grouped[g.id]) {
+        expect(item.id.length).toBeGreaterThan(0);
+        expect(item.summary.length).toBeGreaterThan(0);
+      }
+    }
+
+    expect(grouped["read-settings"].some((op) => op.id === "settings.agent-snapshot")).toBe(true);
+    expect(grouped["switch-runtime"].some((op) => op.id === "todos.resume")).toBe(true);
+    expect(grouped["workspace-ops"].some((op) => op.id === "todos.create")).toBe(true);
+    expect(grouped["confirm-actions"].some((op) => op.id === "todos.delete")).toBe(true);
+
+    const allIds = new Set(AGENT_TOOL_GROUPS.flatMap((g) => grouped[g.id].map((op) => op.id)));
+    for (const op of CAIRN_API_OPS) {
+      if (op.agentPolicy.risk === "forbid") {
+        expect(allIds.has(op.id)).toBe(false);
+      }
+    }
   });
 
   test("stays in explicit loading state until initial GET resolves to ready", async () => {
