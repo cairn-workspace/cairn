@@ -320,11 +320,13 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         }
         return;
       }
-      try {
-        assertWorkerScheduleInterval(row, now, false);
-      } catch (err) {
-        pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
-        return;
+      if (!isTriggerKind(row.kind)) {
+        try {
+          assertWorkerScheduleInterval(row, now, false);
+        } catch (err) {
+          pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
+          return;
+        }
       }
       if (history.lastRunAt !== null && now - history.lastRunAt < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
         updateNextRunAtIfUnmoved(
