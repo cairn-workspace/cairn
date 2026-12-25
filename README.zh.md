@@ -9,7 +9,7 @@
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>下载</b></a> ·
-    <a href="https://github.com/cairn-workspace/cairn/releases"><b>更新日志</b></a> ·
+    <a href="https://cairne.org/zh-cn/changelog/"><b>更新日志</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
     <a href="./README.md">English</a> | <b>简体中文</b>
   </p>

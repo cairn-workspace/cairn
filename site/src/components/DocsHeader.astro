@@ -13,6 +13,8 @@ const shouldRenderSearch =
 const homeHref = zh ? '/zh-cn/' : '/';
 const docsHref = zh ? '/zh-cn/docs/intro/' : '/docs/intro/';
 const archHref = zh ? '/zh-cn/docs/architecture/' : '/docs/architecture/';
+const logHref = zh ? '/zh-cn/changelog/' : '/changelog/';
+const isLog = pathname === logHref;
 const isArch = pathname.includes('/docs/architecture') || pathname.includes('/docs/adr');
 const isDocs = !isArch && (pathname.includes('/docs/') || pathname.includes('/guides/'));
 
@@ -20,14 +22,14 @@ const altLang = zh ? 'en' : 'zh';
 const altLabel = zh ? 'EN' : '中文';
 let altHref = zh ? '/docs/intro/' : '/zh-cn/docs/intro/';
 if (zh) {
-  if (pathname.startsWith('/zh-cn/docs/')) {
+  if (isLog || pathname.startsWith('/zh-cn/docs/')) {
     altHref = pathname.slice('/zh-cn'.length);
   } else if (pathname.startsWith('/zh-cn/guides/')) {
     altHref = '/guides/';
   } else {
     altHref = '/';
   }
-} else if (pathname.startsWith('/docs/')) {
+} else if (isLog || pathname.startsWith('/docs/')) {
   altHref = `/zh-cn${pathname}`;
 } else if (pathname.startsWith('/guides/')) {
   altHref = '/zh-cn/guides/';
@@ -50,7 +52,7 @@ if (zh) {
       <a href={archHref} class={isArch ? 'active' : undefined}>
         {zh ? '架构' : 'Architecture'}
       </a>
-      <a href={`${siteConfig.githubRepoUrl}/releases`} target="_blank" rel="noopener">
+      <a href={logHref} class={isLog ? 'active' : undefined}>
         {zh ? '更新日志' : 'Changelog'}
       </a>
     </nav>

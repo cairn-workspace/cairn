@@ -268,7 +268,6 @@ const office = $('.office');
 const app = $('.app');
 const demo = product(app);
 const team = desks(office, say);
-team.listen(() => hold || reduced.matches);
 function renderMotionControl() {
   root.classList.toggle('paused', hold || reduced.matches);
   each('.skip-motion,.motion', (button) => {
