@@ -375,6 +375,10 @@ export const NETWORK: Network = {
       requiresApiKey: provider !== "searxng", requiresBaseUrl: provider === "searxng", baseUrl: null,
     })),
   }),
+  "GET *api/teams/team-demo/tracing": ok({
+    managedByEnvironment: false, enabled: true, service: "langfuse", address: "https://langfuse.example.com", publicKey: "pk-lf-1f0c2a7e", hasKey: true, headerNames: [],
+    lastDelivery: { at: ago(2 * MIN), error: null },
+  }),
   "GET *api/computers": ok({
     computers: [
       { id: "desk", kind: "desktop", state: "running", machine: { id: "m1", name: "Mac Studio", online: true } },

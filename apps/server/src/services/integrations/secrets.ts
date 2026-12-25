@@ -19,6 +19,7 @@ import {
   SECRET_NAME_MAX_CHARS,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
+  tracingRedactionValues,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -37,7 +38,13 @@ export interface SecretDeps {
 
 type SecretRow = typeof secret.$inferSelect;
 
-const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.', 'web_search.'] as const;
+const RESERVED_WORKER_SECRET_PREFIXES = [
+  'im.',
+  'oauth.',
+  'mail.',
+  'web_search.',
+  'tracing.',
+] as const;
 
 function isReservedWorkerSecretName(name: string): boolean {
   const lower = name.toLowerCase();
@@ -365,7 +372,9 @@ export function syncRegisteredTeamSecrets(deps: SecretDeps): void {
     if (isEnvRow(row)) continue;
     try {
       const plaintext = deps.box.open(row.valueCipher);
-      if (plaintext !== '') values.push(plaintext);
+      if (plaintext !== '') {
+        values.push(plaintext, ...tracingRedactionValues(row.name, plaintext));
+      }
     } catch (err) {
       deps.logger?.warn(
         { err, secretId: row.id },

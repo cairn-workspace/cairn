@@ -310,19 +310,19 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
   await app.screenshot(`${shotDir}/remote-access-nat-vps-dark.png`).catch(() => undefined);
 });
 
-test("settings sidebar folds 7 lower-frequency pages under Advanced toggle", async () => {
+test("settings sidebar folds 8 lower-frequency pages under Advanced toggle", async () => {
   const app = await openSettingsApp();
   for (const id of ["general", "projects", "models", "machines", "apps", "skills", "usage"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(true);
   }
   expect(app.shows("settings-nav-advanced-toggle")).toBe(true);
-  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "git"]) {
+  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(false);
   }
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.screenshot(`${shotDir}/settings-advanced-collapsed.png`).catch(() => undefined);
   await app.press("settings-nav-advanced-toggle");
-  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "git"]) {
+  for (const id of ["web-search", "im", "remote", "secrets", "voice", "automations", "tracing", "git"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(true);
   }
   await app.screenshot(`${shotDir}/settings-advanced-expanded.png`).catch(() => undefined);

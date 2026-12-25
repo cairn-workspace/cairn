@@ -25,6 +25,7 @@ export const ADVANCED_NAV_ITEMS: readonly SettingsNavItem[] = [
   { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key" },
   { id: "voice", get label() { return t("settings.nav.voice"); }, icon: "microphone" },
   { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock" },
+  { id: "tracing", get label() { return t("settings.nav.tracing"); }, icon: "route" },
   { id: "git", label: "Git", icon: "git-branch" },
 ];
 
@@ -62,6 +63,7 @@ function keywordsBySection(): Partial<Record<SettingsSectionId, string>> {
     git: t("settings.keywords.git"),
     apps: t("settings.keywords.apps"),
     "web-search": t("settings.keywords.webSearch"),
+    tracing: t("settings.keywords.tracing"),
     im: t("settings.keywords.im"),
     remote: t("settings.keywords.remote"),
     secrets: t("settings.keywords.secrets"),
