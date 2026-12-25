@@ -3,6 +3,7 @@ export type AppUpdatePhase = "idle" | "checking" | "downloading" | "ready" | "in
 export interface AppUpdateFound {
   version: string;
   notes?: string | null;
+  notesZh?: string | null;
   canInstall: boolean;
 }
 
@@ -22,6 +23,7 @@ export interface AppUpdateState {
   phase: AppUpdatePhase;
   version: string | null;
   notes: string | null;
+  notesZh?: string | null;
   progress: number | null;
   error: string | null;
 }
@@ -48,14 +50,16 @@ export {
   type ChannelReleaseEntry,
   type ChannelReleasesMap,
   fetchAllChannelReleases,
+  nonEmptyNotes,
   RELEASE_CANARY_URL,
   RELEASE_PREVIEW_URL,
   RELEASE_STABLE_URL,
   RELEASES_API_URL,
   type ReleaseChannelId,
   releasePageUrlForChannel,
+  resolveLocalizedReleaseNotes,
 } from "./changelog-releases";
-import { RELEASE_CANARY_URL, RELEASE_PREVIEW_URL } from "./changelog-releases";
+import { nonEmptyNotes, RELEASE_CANARY_URL, RELEASE_PREVIEW_URL } from "./changelog-releases";
 
 export function resolveReleaseChannelLabel(updaterUrl?: string | null): "Canary" | "Preview" {
   return updaterUrl && updaterUrl.includes("/nsh-canary/") ? "Canary" : "Preview";
@@ -350,7 +354,7 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
   };
 
   const clear = () =>
-    set({ phase: "idle", version: null, notes: null, progress: null, error: null });
+    set({ phase: "idle", version: null, notes: null, notesZh: null, progress: null, error: null });
 
   async function check(): Promise<void> {
     if (busy) return;
@@ -364,7 +368,7 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
         return;
       }
       if (found.version === waiting) return;
-      set({ phase: "downloading", version: found.version, notes: found.notes ?? null, progress: null, error: null });
+      set({ phase: "downloading", version: found.version, notes: found.notes ?? null, notesZh: found.notesZh ?? null, progress: null, error: null });
       const controller = new AbortController();
       download = controller;
       try {
@@ -512,11 +516,16 @@ export async function checkUpdateWithFallback(
 
 const GH_LATEST_JSON_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/latest\.json$/i;
 
-export async function fetchReleaseNotesForVersion(
+export interface ReleaseNotesBundle {
+  notes: string | null;
+  notesZh: string | null;
+}
+
+export async function fetchReleaseNotesBundleForVersion(
   manifestUrls: string | readonly string[] | null | undefined,
   version: string,
   fetcher: typeof fetch = fetch,
-): Promise<string | null> {
+): Promise<ReleaseNotesBundle | null> {
   if (!manifestUrls || !version) return null;
   const urls = (Array.isArray(manifestUrls) ? manifestUrls : [manifestUrls])
     .map((u) => (typeof u === "string" ? u.trim() : ""))
@@ -527,10 +536,12 @@ export async function fetchReleaseNotesForVersion(
     try {
       const manifestRes = await fetcher(manifestUrl);
       if (manifestRes.ok) {
-        const data = (await manifestRes.json()) as { version?: unknown; notes?: unknown };
+        const data = (await manifestRes.json()) as { version?: unknown; notes?: unknown; notesZh?: unknown };
         if (typeof data.version === "string" && data.version && data.version !== version) continue;
-        if (typeof data.notes === "string" && parseStructuredReleaseNotes(data.notes).length > 0) {
-          return data.notes;
+        const notes = typeof data.notes === "string" && parseStructuredReleaseNotes(data.notes).length > 0 ? data.notes : null;
+        const notesZh = nonEmptyNotes(data.notesZh);
+        if (notes || notesZh) {
+          return { notes, notesZh };
         }
       }
     } catch {
@@ -546,12 +557,21 @@ export async function fetchReleaseNotesForVersion(
       if (!releaseRes.ok) continue;
       const data = (await releaseRes.json()) as { body?: unknown };
       if (typeof data.body === "string" && parseStructuredReleaseNotes(data.body).length > 0) {
-        return data.body;
+        return { notes: data.body, notesZh: null };
       }
     } catch {
     }
   }
   return null;
+}
+
+export async function fetchReleaseNotesForVersion(
+  manifestUrls: string | readonly string[] | null | undefined,
+  version: string,
+  fetcher: typeof fetch = fetch,
+): Promise<string | null> {
+  const bundle = await fetchReleaseNotesBundleForVersion(manifestUrls, version, fetcher);
+  return bundle?.notes ?? null;
 }
 
 export {
