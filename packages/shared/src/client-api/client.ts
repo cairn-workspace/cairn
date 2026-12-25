@@ -57,6 +57,11 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         call<T>('chief.cancel', { teamId, threadId, requestId }),
       presence: <T = unknown>(teamId: string, body: unknown) =>
         call<T>('chief.presence', { teamId, body }),
+      notificationDeliveryFailed: <T = unknown>(
+        teamId: string,
+        entityId: string,
+        deliveryId: string,
+      ) => call<T>('chief.notification-delivery-failed', { teamId, entityId, deliveryId }),
       answerSecret: <T = unknown>(teamId: string, answer: unknown) =>
         call<T>('chief.answer-secret', { teamId, answer }),
       answerCode: <T = unknown>(teamId: string, answer: unknown) =>

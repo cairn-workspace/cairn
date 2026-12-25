@@ -67,6 +67,10 @@ const remotePresenceClientId = `nsh-remote-${Math.random().toString(36).slice(2,
 
 const PRESENCE_HEARTBEAT_MS = 30_000;
 
+export function currentPresenceClientId(): string {
+  return localHostBridgeActive() ? (desktopPresence().clientId ?? remotePresenceClientId) : remotePresenceClientId;
+}
+
 export function notePresenceActivity(): void {
   lastPresenceActivityAt = Date.now();
   desktopPresence.update((prev) => (prev.systemIdleSec === 0 ? prev : { ...prev, systemIdleSec: 0 }));
@@ -238,7 +242,7 @@ export async function syncDesktopPresence(
   if (!host || !teamId || connectionState() !== "connected") return false;
   if (localHostBridgeActive()) {
     try {
-      await updateHostPresenceWindow({
+      const updated = await updateHostPresenceWindow({
         mainWindowOpen: next.mainWindowOpen,
         windowFocused: next.windowFocused,
         canNotify: next.canNotify,
@@ -246,6 +250,9 @@ export async function syncDesktopPresence(
         locked: next.locked,
         systemIdleSec: next.systemIdleSec,
       });
+      if (updated.clientId && updated.clientId !== next.clientId) {
+        desktopPresence.update((cur) => ({ ...cur, clientId: updated.clientId }));
+      }
       const pushed = await pushHostPresence({
         teamId,
         activeThreadId: currentConversationId(),
