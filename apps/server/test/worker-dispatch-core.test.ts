@@ -64,7 +64,7 @@ function createConnectedServer(
 ) {
   const s = bootServer({});
   disposables.push(() => s.dispose());
-  const machineId = insertMachine(s, { name: 'core-m' });
+  const machineId = insertMachine(s, { name: 'core-m', kind: 'local' });
   setAccounts(s, machineId, accounts);
   const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
   disposables.push(release);

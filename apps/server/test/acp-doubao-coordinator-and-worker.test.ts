@@ -393,7 +393,7 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
     disposables.push(() => s.dispose());
     const now = nowMs();
 
-    const mId = insertMachine(s, { name: 'runner-doubao-chief' });
+    const mId = insertMachine(s, { name: 'runner-doubao-chief', kind: 'local' });
     s.db
       .update(machineTable)
       .set({ online: true, lastSeenAt: now, capabilities: doubaoCapabilities('available') })

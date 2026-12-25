@@ -46,7 +46,7 @@ describe('ACP vendor account gating for Doubao', () => {
   test('unimported detected Doubao account is not runnable, not default coordinator, and excluded from live runnable catalog', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-    const id = insertMachine(s, { name: 'macbook-air' });
+    const id = insertMachine(s, { name: 'macbook-air', kind: 'local' });
     s.db
       .update(machineTable)
       .set({
@@ -83,7 +83,7 @@ describe('ACP vendor account gating for Doubao', () => {
   test('signed-in Doubao account marks acp:doubao runnable with account metadata and allows default coordinator routing', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-    const id = insertMachine(s, { name: 'macbook-air' });
+    const id = insertMachine(s, { name: 'macbook-air', kind: 'local' });
     s.db
       .update(machineTable)
       .set({
@@ -119,7 +119,7 @@ describe('ACP vendor account gating for Doubao', () => {
   test('signed-out Doubao account is not runnable and not picked as default coordinator', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-    const id = insertMachine(s, { name: 'macbook-air' });
+    const id = insertMachine(s, { name: 'macbook-air', kind: 'local' });
     s.db
       .update(machineTable)
       .set({

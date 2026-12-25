@@ -180,11 +180,18 @@ function antigravityDefaultModelId(
   return usable.find((model) => model.id === 'gemini-3.8-flash')?.id ?? usable[0]?.id ?? null;
 }
 
-function onlineDevinMachines(db: Pick<Db, 'select'>, teamId: string) {
+function coordinatorHostMachines(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  snapshot?: TeamRoutingSnapshot,
+): readonly (typeof machine.$inferSelect)[] {
+  if (snapshot?.machines !== undefined) {
+    return snapshot.machines.filter((row) => row.kind === 'local' && row.retiredAt === null);
+  }
   return db
-    .select({ capabilities: machine.capabilities })
+    .select()
     .from(machine)
-    .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
+    .where(and(eq(machine.teamId, teamId), eq(machine.kind, 'local'), isNull(machine.retiredAt)))
     .all();
 }
 
@@ -216,7 +223,7 @@ function devinDefaultModelId(
         ? row.models
         : DEFAULT_DEVIN_MODELS
       : devinCatalogFamilies(
-          (snapshot?.machines ?? onlineDevinMachines(db, teamId)).flatMap(
+          (snapshot?.machines ?? coordinatorHostMachines(db, teamId)).flatMap(
             (machineRow) => machineRow.capabilities?.devin?.models ?? [],
           ),
         );
@@ -330,25 +337,24 @@ export function defaultCoordinatorChoice(
       return { reason: 'provider', provider: srv.providerId, modelId: model.id };
     }
   }
-  if (claudeCodeUsable(db, teamId, snapshot?.machines)) {
+  const hostMachines = coordinatorHostMachines(db, teamId, snapshot);
+  const hostSnapshot: TeamRoutingSnapshot = { ...snapshot, machines: hostMachines };
+  if (claudeCodeUsable(db, teamId, hostMachines)) {
     return {
       reason: 'claude-code',
       provider: 'claude-code',
       modelId: CLAUDE_CODE_COORDINATOR_MODEL,
     };
   }
-  const antigravityModel = antigravityDefaultModelId(db, teamId, snapshot);
+  const antigravityModel = antigravityDefaultModelId(db, teamId, hostSnapshot);
   if (antigravityModel !== null) {
     return { reason: 'antigravity', provider: 'antigravity', modelId: antigravityModel };
   }
-  const devinModel = devinDefaultModelId(db, teamId, snapshot);
+  const devinModel = devinDefaultModelId(db, teamId, hostSnapshot);
   if (devinModel !== null) {
     return { reason: 'devin', provider: 'devin', modelId: devinModel };
   }
-  const acpMachines =
-    snapshot?.machines !== undefined
-      ? snapshot.machines.filter((row) => row.online === true && row.retiredAt === null)
-      : onlineDevinMachines(db, teamId);
+  const acpMachines = hostMachines.filter((row) => row.online === true);
   for (const row of acpMachines) {
     for (const agent of row.capabilities?.acp?.agents ?? []) {
       if (agent.status !== 'available') continue;
