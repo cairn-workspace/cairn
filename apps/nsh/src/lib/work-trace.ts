@@ -12,6 +12,7 @@ import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
 import { questionCardOf } from "./pending-question";
 import { displayRaw, formatToolOutput } from "./tool-payload";
+import { codeCardOf } from "./code-card";
 import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
@@ -663,7 +664,7 @@ export function placeCoordinatorWork(
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
   const cards = new Set(
-    messages.flatMap((m) => (questionCardOf(m.content) ? ["Ask a Question"] : secretCardOf(m.content) ? ["Request a Key"] : [])),
+    messages.flatMap((m) => (questionCardOf(m.content) ? ["Ask a Question"] : secretCardOf(m.content) ? ["Request a Key"] : codeCardOf(m.content) ? ["Request Code"] : [])),
   );
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);

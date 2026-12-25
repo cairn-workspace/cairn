@@ -49,6 +49,7 @@ export const TOOL_NAMES = Object.freeze({
   updateSkill: 'update_skill',
   setSecret: 'set_secret',
   requestSecret: 'request_secret',
+  requestCode: 'request_project_code',
   deleteSecrets: 'delete_secrets',
   cancelBuilds: 'cancel_builds',
   mergeBuilds: 'merge_builds',

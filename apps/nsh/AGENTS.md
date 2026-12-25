@@ -37,6 +37,7 @@
 - Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`, following Raycast Agents' New Automation and Create Project sheets. ⌘↩ confirms. Clear its state right at close.
 - A Coordinator question (`ask_user_question` message, `src/lib/pending-question.ts`) is answered in `QuestionPanel` above the composer; while one waits, the composer is its answer field.
 - A key the Coordinator asks for (`request_secret` message, `src/lib/secret-card.ts`) is given in its `SecretCard` in the conversation and never blocks the composer; a key pasted into the composer goes to that card, not into a message.
+- Where a project's code is comes from `CodeSourceField` (`src/components/CodeSource.tsx`): in the New Project sheet, where it stays optional, and in the `CodeCard` the Coordinator posts (`request_project_code`).
 - Before changing a feature, form or card, use the same thing in a reference product by hand and put its picture beside ours in the report. Compare both active and enlarged: macOS greys glass in inactive windows.
 
 ## Composer, Attachments & Right Panel

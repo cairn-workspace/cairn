@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { inspectRepoInstructionFiles } from '@cairn/oar-runtime';
 import {
+  codeRequestAnswerSchema,
   createProjectBodySchema,
   type FsListResult,
   type FsPickResult,
@@ -19,6 +20,7 @@ import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
 import { answerProposal } from '../services/actions/action-proposals.js';
 import { executeAction, undoJournalEntry } from '../services/actions/action-registry.js';
 import { PREVIEW_CSP } from '../services/conversations/preview-tokens.js';
+import { answerCodeCard } from '../services/coordinator/code-cards.js';
 import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
 import { OarStreamStore } from '../services/oar/oar-stream-store.js';
 import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
@@ -59,6 +61,28 @@ const fsListQuerySchema = z.object({ dir: z.string().optional() });
 const answerProposalBodySchema = z.object({
   decision: z.enum(['refuse', 'allow-once', 'always']),
 });
+
+function projectPatchDepsOf(ctx: AppContext) {
+  return {
+    ...githubAppOf(ctx),
+    db: ctx.db,
+    box: ctx.secretBox,
+    oauthClient: ctx.oauthClient,
+    ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),
+    ...(ctx.githubBaseFetch !== undefined ? { githubBaseFetch: ctx.githubBaseFetch } : {}),
+    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+    skillsDir: ctx.skillsDir,
+    homeDir: ctx.homeDir,
+    dataDir: ctx.dataDir,
+    reposDir: ctx.reposDir,
+    attachmentsDir: ctx.attachmentsDir,
+    // Lazy on purpose: the workspace-root getter re-resolves (and can
+    // fail) on every read, and only a github→local conversion validates
+    // a local path — ordinary patches must never touch it.
+    resolveWorkspacesDir: () => ctx.workspacesDir,
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+  };
+}
 
 export function createProjectRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
@@ -250,25 +274,7 @@ export function createProjectRoutes(ctx: AppContext) {
       const row = requireProject(ctx, c.req.param('id'));
       const body = c.req.valid('json');
       const updated = await updateProject(
-        {
-          ...githubAppOf(ctx),
-          db: ctx.db,
-          box: ctx.secretBox,
-          oauthClient: ctx.oauthClient,
-          ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),
-          ...(ctx.githubBaseFetch !== undefined ? { githubBaseFetch: ctx.githubBaseFetch } : {}),
-          ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-          skillsDir: ctx.skillsDir,
-          homeDir: ctx.homeDir,
-          dataDir: ctx.dataDir,
-          reposDir: ctx.reposDir,
-          attachmentsDir: ctx.attachmentsDir,
-          // Lazy on purpose: the workspace-root getter re-resolves (and can
-          // fail) on every read, and only a github→local conversion validates
-          // a local path — ordinary patches must never touch it.
-          resolveWorkspacesDir: () => ctx.workspacesDir,
-          ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
-        },
+        projectPatchDepsOf(ctx),
         row.id,
         body,
         pairedDeviceIdOf(c),
@@ -282,6 +288,16 @@ export function createProjectRoutes(ctx: AppContext) {
         );
       }
       return c.json(toProjectRecord(updated, requestOrigin(c)));
+    })
+    .post('/api/teams/:id/code-requests', zodJson(codeRequestAnswerSchema), async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const card = await answerCodeCard(
+        { ...svcOf(ctx), ...projectPatchDepsOf(ctx) },
+        teamId,
+        c.req.valid('json'),
+        pairedDeviceIdOf(c),
+      );
+      return c.json({ card });
     })
     .post('/api/fs/pick', async (c) => {
       const path = await pickFolder(ctx.user.locale ?? 'zh');

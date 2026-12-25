@@ -470,6 +470,13 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
+  "agent-asks-for-code": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [...COORDINATOR, said("code-1", "assistant", { kind: "request_project_code", requestId: "code-1", status: "waiting", askedFor: [], projectId: "p3", projectName: "读书笔记", description: "要改「按作者归类」这一页，得先看到现在的代码。" }, MIN)],
+      }),
+    },
+  },
   "agent-asks-for-takeover": {
     network: {
       "GET *api/conversations/coord-1/messages*": ok({

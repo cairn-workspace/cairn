@@ -20,6 +20,7 @@ export type Situation =
   | "nothing-connected"
   | "desktop-app"
   | "agent-asks-for-a-key"
+  | "agent-asks-for-code"
   | "agent-asks-for-takeover";
 
 export interface Feature {
@@ -84,6 +85,11 @@ export const FEATURES: readonly Feature[] = [
     id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
     use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
     code: ["src/components/SecretCard.tsx", "src/lib/secret-card.ts"],
+  },
+  {
+    id: "code-card", title: "关联代码", given: "agent-asks-for-code", after: "coordinator", enter: [], shows: "code-card-code-1",
+    use: "`code-add-folder` opens the folder picker, `code-add-github` takes owner/repo; `code-link` links it to the project and the agent goes on. `code-decline` goes on without it, `code-reopen` links it later.",
+    code: ["src/components/CodeCard.tsx", "src/lib/code-card.ts"],
   },
   {
     id: "takeover-card", title: "接管电脑", given: "agent-asks-for-takeover", after: "coordinator", enter: [], shows: "takeover-card-tk-1", also: ["takeover-open"],
@@ -174,7 +180,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "new-project", title: "新建项目", enter: [{ press: "new-project-btn" }], shows: "create-project-sheet",
-    use: "Name, then no repository, a folder on a computer, or GitHub. ⌘↩ creates.", code: ["src/components/CreateProjectSheet.tsx"],
+    use: "Name and description are enough. `code-add-folder` or `code-add-github` links code, now or later in the project settings. ⌘↩ creates.", code: ["src/components/CreateProjectSheet.tsx", "src/components/CodeSource.tsx"],
   },
   {
     id: "connection-lost", title: "连不上服务器", given: "server-unreachable", enter: [], shows: "connection-notice",

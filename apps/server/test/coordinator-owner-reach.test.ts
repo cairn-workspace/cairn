@@ -51,6 +51,7 @@ const RETIRED_COORDINATOR_TOOLS = new Set([
   'read_history',
   'read_thread',
   'read_result',
+  'request_project_code',
   'request_secret',
   'save_memory',
   'search_history',

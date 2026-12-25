@@ -5,8 +5,11 @@ import {
 } from '@cairn/oar-runtime';
 import {
   askUserQuestionSchema,
+  CODE_REQUEST_POSTED,
   isChiefConversationId,
   latestGitReceipt,
+  REQUEST_CODE_TOOL,
+  REQUEST_SECRET_TOOL,
   SECRET_REQUEST_POSTED,
   SLICE1_ACTIONS,
   TOOL_NAMES,
@@ -33,6 +36,7 @@ import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
+import { postCodeCard } from './code-cards.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { ASK_PARKED_REASON } from './coordinator-question-store.js';
 import {
@@ -794,15 +798,15 @@ export async function handleAskUser(
   };
 }
 
-export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+function cardPlace(deps: CoordinatorMcpDeps, tool: string, params: Record<string, unknown>) {
   const { threadId } = deps;
   if (!threadId || !isChiefConversationId(threadId)) {
-    throw new HttpError(400, 'request_secret requires a Coordinator thread');
+    throw new HttpError(400, `${tool} requires a Coordinator thread`);
   }
   const ownerIds = [...(deps.turnOwnerMessageIds?.() ?? [])];
   const turnId = deps.turnId?.() ?? null;
   const turnProjectId = deps.turnProjectId?.();
-  const card = postSecretCard(
+  return [
     {
       db: deps.db,
       ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
@@ -815,10 +819,19 @@ export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<strin
       threadId,
       projectId: turnProjectId !== undefined ? turnProjectId : (deps.projectId ?? null),
       askedFor: ownerIds.length > 0 ? ownerIds : turnId !== null ? [turnId] : [],
-      params: args,
+      params,
     },
-  );
+  ] as const;
+}
+
+export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const card = postSecretCard(...cardPlace(deps, REQUEST_SECRET_TOOL, args));
   return { requestId: card.requestId, status: card.status, note: SECRET_REQUEST_POSTED };
+}
+
+export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const card = postCodeCard(...cardPlace(deps, REQUEST_CODE_TOOL, args));
+  return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
 }
 
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
