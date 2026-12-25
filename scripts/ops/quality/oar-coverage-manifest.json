@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@botiverse/oar",
-  "installedVersion": "0.154.0",
+  "installedVersion": "0.159.1",
   "entries": {
     "root-export:checkSuggestedVersion": {
       "status": "used"
@@ -900,6 +900,26 @@
     "reported:SessionCapabilityDeclaration.nativeSessionFile": {
       "status": "exempt",
       "reason": "No Cairn screen or decision needs it yet, listed in #6810"
+    },
+    "session-method:configure": {
+      "status": "exempt",
+      "reason": "Not yet wired in Cairn session lifecycle; tracked for incremental adoption alongside #6810"
+    },
+    "session-option:approvals": {
+      "status": "exempt",
+      "reason": "Approval routing is being adopted incrementally in #6841"
+    },
+    "session-option:retainedRecords": {
+      "status": "exempt",
+      "reason": "Cairn persists transcripts in its own store rather than OAR retainedRecords"
+    },
+    "observe-fn:approvalOf": {
+      "status": "exempt",
+      "reason": "Approval observation is being adopted incrementally in #6841"
+    },
+    "runtime-member:dictation": {
+      "status": "exempt",
+      "reason": "Cairn handles voice dictation via its own speech adapter rather than OAR runtime.dictation"
     }
   }
 }

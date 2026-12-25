@@ -34,7 +34,7 @@
     "db:check": "node scripts/db-check.mjs"
   },
   "dependencies": {
-    "@botiverse/oar": "0.154.0",
+    "@botiverse/oar": "0.159.1",
     "@cfworker/json-schema": "4.1.9",
     "better-sqlite3": "13.2.0",
     "bonjour-service": "^1.4.4",
