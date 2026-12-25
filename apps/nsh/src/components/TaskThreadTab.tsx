@@ -66,7 +66,7 @@ import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControl
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { taskOriginConversation } from "../lib/task-origin";
 import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
-import { TraceReconnecting, WorkTraceDisclosure } from "./WorkTrace";
+import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 function TaskThreadHelperTrace(props: { todoId: string }) {
   return (
