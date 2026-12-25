@@ -1,4 +1,4 @@
-import type { MemoryEntrySeed, MemoryEvalCase } from './schema.js';
+import { isReadDimension, type MemoryEntrySeed, type MemoryEvalCase } from './schema.js';
 
 const DISTRACTOR_TEMPLATES: readonly string[] = [
   'Weekly standup for the catalog indexer moved to Wednesday morning.',
@@ -52,6 +52,7 @@ function anchorTimestampMs(entries: readonly MemoryEntrySeed[]): number {
 }
 
 export function expandCaseEntriesWithDistractors(testCase: MemoryEvalCase): MemoryEntrySeed[] {
+  if (!isReadDimension(testCase.dimension)) return [...testCase.entries];
   const count = testCase.distractorCount ?? 0;
   if (count <= 0) return [...testCase.entries];
   const existingIds = new Set(testCase.entries.map((entry) => entry.id));
