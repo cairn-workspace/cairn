@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import type { AvailableInstallation, LoginResult } from '@botiverse/oar';
 import {
   type AccountEnvOptions,
+  accountDirFor,
+  antigravityOwnStoreDir,
   createAntigravityOwnStore,
   ensureStandardCliPathsInEnv,
   type ScanLoginInteraction,
@@ -13,6 +15,7 @@ import {
   type MachineAccountEntry,
   type MachineAccountLoginEventBody,
 } from '@cairn/shared';
+import { findAntigravityVerificationFailure } from './antigravity-verify.js';
 import { isAvailableInstallationSnapshot, withTimeout } from './probe.js';
 import { isHostLogin, removeAccountDirInsideStore } from './storage.js';
 import type {
@@ -69,6 +72,7 @@ export interface LoginFlowContext {
     freshId: string,
     result: LoginResult,
     installation: unknown,
+    prefetchedProbe?: HostLoginProbeResult,
   ): Promise<string | null>;
 }
 
@@ -302,12 +306,51 @@ export async function startRunnerLogin(
     const result: LoginResult = cliMustOpenItsOwnBrowser(quiet) ? await signIn(true) : quiet;
     if (result.kind === 'logged_in') {
       ctx.resetAccountProbeCache(vendor, targetAccountId);
+      let probed: HostLoginProbeResult | undefined;
+      if (isFresh && vendor === 'antigravity') {
+        probed = await ctx.probeHostLogin(vendor, inst, {
+          env: loginEnv,
+          scopeKey: `account:${targetAccountId}`,
+        });
+        const verification = findAntigravityVerificationFailure(
+          antigravityOwnStoreDir(accountDirFor(ctx.home, vendor, targetAccountId)),
+          probed.detail,
+        );
+        if (verification !== null) {
+          cleanupFreshDir();
+          await emit({
+            loginId,
+            vendor,
+            state: 'failed',
+            error: verification.message,
+          });
+          return;
+        }
+        const resolvedIdentity = result.account?.email?.trim() || probed.identity?.trim() || '';
+        if (
+          !probed.loggedIn &&
+          resolvedIdentity === '' &&
+          probed.reason !== 'auth status unsupported'
+        ) {
+          cleanupFreshDir();
+          const detail = probed.detail?.trim() || probed.reason;
+          const suffix = detail ? ` (${detail})` : '';
+          await emit({
+            loginId,
+            vendor,
+            state: 'failed',
+            error: `Antigravity sign-in could not be verified${suffix}. Please try again.`,
+          });
+          return;
+        }
+      }
       const resolvedLabel =
         label?.trim() ||
         result.account?.email?.trim() ||
+        probed?.identity?.trim() ||
         (accountVendorSignsInOncePerRunner(vendor) ? ACCOUNT_VENDOR_NAMES[vendor] : undefined);
       const twinId = isFresh
-        ? await ctx.signedInTwinOf(vendor, targetAccountId, result, inst)
+        ? await ctx.signedInTwinOf(vendor, targetAccountId, result, inst, probed)
         : null;
       if (twinId !== null) {
         cleanupFreshDir();
@@ -380,11 +423,14 @@ export async function findSignedInTwin(
   freshId: string,
   result: LoginResult,
   installation: unknown,
+  prefetchedProbe?: HostLoginProbeResult,
 ): Promise<string | null> {
-  const probed = await ctx.probeHostLogin(vendor, installation, {
-    env: ctx.accountCliEnv(vendor, freshId),
-    scopeKey: `account:${freshId}`,
-  });
+  const probed =
+    prefetchedProbe ??
+    (await ctx.probeHostLogin(vendor, installation, {
+      env: ctx.accountCliEnv(vendor, freshId),
+      scopeKey: `account:${freshId}`,
+    }));
   const signedIn = result.kind === 'logged_in' ? result.account : undefined;
   const identity = signedIn?.email?.trim() || probed.identity;
   if (identity === undefined || identity.trim() === '') return null;

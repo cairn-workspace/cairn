@@ -173,6 +173,7 @@ export async function probeVendorHostLogin(
   loggedIn: boolean;
   signedOut?: boolean;
   reason?: string;
+  detail?: string;
   identity?: string;
   plan?: string;
   authRaw?: unknown;
@@ -299,7 +300,20 @@ export async function probeVendorHostLogin(
           : auth === null || auth === undefined
             ? 'auth status timed out'
             : `auth status ${String((auth as { kind?: unknown }).kind)}`;
-    return { loggedIn: false, signedOut, reason };
+    const detail =
+      typeof auth === 'object' &&
+      auth !== null &&
+      'detail' in auth &&
+      typeof (auth as { detail?: unknown }).detail === 'string' &&
+      (auth as { detail: string }).detail.trim() !== ''
+        ? (auth as { detail: string }).detail.trim()
+        : undefined;
+    return {
+      loggedIn: false,
+      signedOut,
+      reason,
+      ...(detail !== undefined ? { detail } : {}),
+    };
   }
 
   const authAccount = (
