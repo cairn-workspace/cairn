@@ -113,7 +113,7 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
           },
         },
       },
-      "POST *api/todos/t1/resume": (req: { body?: string }) => {
+      "POST *api/todos/t1/resume": (req: { body?: string | null }) => {
         const parsed = req.body ? (JSON.parse(req.body) as { resume?: boolean }) : {};
         armedAt = parsed.resume ? PROBE_AT : null;
         return { status: 200, body: { userResumeAt: armedAt } };

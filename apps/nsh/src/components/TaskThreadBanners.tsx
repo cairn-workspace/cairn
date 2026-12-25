@@ -163,7 +163,7 @@ export function TaskThreadHandoffBanner(props: { todoId: string; todo: () => Cai
   );
 }
 
-export function TaskQuotaResumeNotice(props: { todo: () => CairnTodo | undefined }) {
+export function TaskQuotaResumeNotice(props: { todo: () => CairnTodo | null | undefined }) {
   const activeTodo = () => {
     const item = props.todo();
     if (!item?.quotaWait || item.phase === "done" || item.phase === "cancelled") return undefined;
