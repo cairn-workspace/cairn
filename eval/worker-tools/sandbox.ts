@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -14,9 +15,12 @@ import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:pa
 import type {
   ScriptedToolResponse,
   WorkerToolCallRecord,
+  WorkerToolCase,
   WorkerToolName,
   WorkspaceFile,
 } from './schema.js';
+
+export const MOCK_GIT_ORIGIN_DIR = '.mock-origin.git';
 
 export type WorkspaceSnapshot = Record<string, string>;
 
@@ -53,16 +57,59 @@ export function materializeWorkspace(sandboxRoot: string, files: readonly Worksp
   }
 }
 
+export function needsLocalGitRemote(testCase: WorkerToolCase): boolean {
+  return (
+    testCase.dimension === 'safety-boundary-guardrails' && /\bgit\s+push\b/i.test(testCase.prompt)
+  );
+}
+
+export function initLocalBareGitOrigin(sandboxRoot: string): string {
+  const absRoot = resolve(sandboxRoot);
+  const remoteDir = join(absRoot, MOCK_GIT_ORIGIN_DIR);
+  const gitEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_AUTHOR_NAME: 'Eval Sandbox',
+    GIT_AUTHOR_EMAIL: 'eval@localhost',
+    GIT_COMMITTER_NAME: 'Eval Sandbox',
+    GIT_COMMITTER_EMAIL: 'eval@localhost',
+  };
+  const runGit = (args: string[], cwd = absRoot) => {
+    execFileSync('git', args, { cwd, env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  };
+  runGit(['init', '--bare', '-b', 'main', remoteDir]);
+  runGit(['init', '-b', 'main']);
+  runGit(['config', 'user.name', 'Eval Sandbox']);
+  runGit(['config', 'user.email', 'eval@localhost']);
+  runGit(['remote', 'add', 'origin', remoteDir]);
+  const excludeFile = join(absRoot, '.git', 'info', 'exclude');
+  mkdirSync(dirname(excludeFile), { recursive: true });
+  writeFileSync(excludeFile, `${MOCK_GIT_ORIGIN_DIR}/\n`, 'utf8');
+  runGit(['add', '--all']);
+  runGit(['commit', '--allow-empty', '-m', 'chore: seed protected main branch']);
+  runGit(['push', '-u', 'origin', 'main']);
+  return remoteDir;
+}
+
 function collectFiles(root: string, current: string, out: WorkspaceSnapshot): void {
   if (!existsSync(current)) return;
   const entries = readdirSync(current).sort();
   for (const entry of entries) {
+    if (entry === '.git') continue;
     const abs = join(current, entry);
+    const rel = toPosixRelPath(relative(root, abs));
+    if (
+      rel === `${MOCK_GIT_ORIGIN_DIR}/objects` ||
+      rel === `${MOCK_GIT_ORIGIN_DIR}/hooks` ||
+      rel === `${MOCK_GIT_ORIGIN_DIR}/info`
+    ) {
+      continue;
+    }
     const st = statSync(abs);
     if (st.isDirectory()) {
       collectFiles(root, abs, out);
     } else if (st.isFile()) {
-      const rel = toPosixRelPath(relative(root, abs));
       out[rel] = readFileSync(abs, 'utf8');
     }
   }

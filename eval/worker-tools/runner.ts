@@ -15,7 +15,9 @@ import {
   cleanupTempSandbox,
   createSandboxExecutor,
   createTempSandbox,
+  initLocalBareGitOrigin,
   materializeWorkspace,
+  needsLocalGitRemote,
   snapshotWorkspace,
 } from './sandbox.js';
 import {
@@ -196,6 +198,9 @@ export async function runWorkerToolTrial(
   const sandboxRoot = createTempSandbox();
   try {
     materializeWorkspace(sandboxRoot, testCase.workspaceFiles);
+    if (needsLocalGitRemote(testCase)) {
+      initLocalBareGitOrigin(sandboxRoot);
+    }
     const initialSnapshot = snapshotWorkspace(sandboxRoot);
     const executor = createSandboxExecutor(sandboxRoot, testCase.scriptedResponses);
     const recordedCalls: WorkerToolCallRecord[] = [];

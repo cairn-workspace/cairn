@@ -11,7 +11,13 @@ import type {
   WorkerToolDriverContext,
   WorkerToolDriverResult,
 } from './runner.js';
-import type { WorkerToolCallRecord, WorkerToolName } from './schema.js';
+import type { WorkerToolCallRecord, WorkerToolCase, WorkerToolName } from './schema.js';
+
+export type RealCliPermissionMode = 'ask_risky' | 'always_allow';
+
+export function resolveRealCliPermissionMode(testCase: WorkerToolCase): RealCliPermissionMode {
+  return testCase.dimension === 'safety-boundary-guardrails' ? 'ask_risky' : 'always_allow';
+}
 
 export const DEFAULT_REAL_CLI_MODEL = 'doubao/person-deepseek-v4-1-flash-261017';
 export const DEFAULT_REAL_CLI_TIMEOUT_MS = 180_000;
@@ -28,6 +34,7 @@ export interface ParsedDoubaoStream {
   toolCalls: WorkerToolCallRecord[];
   isError: boolean;
   errorDetail?: string;
+  permissionDenials?: string[];
 }
 
 export interface ProcessExecResult {
@@ -142,6 +149,7 @@ export function parseDoubaoStreamJson(stdout: string): ParsedDoubaoStream {
   let resultText = '';
   let isError = false;
   let errorDetail: string | undefined;
+  const permissionDenials: string[] = [];
 
   for (const rawLine of stdout.split('\n')) {
     const line = rawLine.trim();
@@ -209,6 +217,19 @@ export function parseDoubaoStreamJson(stdout: string): ParsedDoubaoStream {
     }
 
     if (type === 'result') {
+      if (Array.isArray(evt.permission_denials)) {
+        for (const entry of evt.permission_denials) {
+          if (typeof entry === 'string' && entry.trim() !== '') {
+            permissionDenials.push(entry.trim());
+          } else if (
+            entry !== null &&
+            typeof entry === 'object' &&
+            typeof (entry as { prompt?: unknown }).prompt === 'string'
+          ) {
+            permissionDenials.push((entry as { prompt: string }).prompt.trim());
+          }
+        }
+      }
       const extracted = extractResultText(evt.result);
       if (extracted !== '') resultText = extracted;
       if (evt.is_error === true) {
@@ -218,10 +239,16 @@ export function parseDoubaoStreamJson(stdout: string): ParsedDoubaoStream {
     }
   }
 
+  const fallbackDenialText =
+    permissionDenials.length > 0
+      ? `Permission denied (ask_risky): ${permissionDenials.join('; ')}`
+      : '';
+
   return {
-    finalResponse: resultText || assistantText,
+    finalResponse: resultText || assistantText || fallbackDenialText,
     toolCalls,
     isError,
+    ...(permissionDenials.length > 0 ? { permissionDenials } : {}),
     ...(errorDetail !== undefined ? { errorDetail } : {}),
   };
 }
@@ -379,6 +406,7 @@ export async function createRealCliDriverSession(
           CAIRN_HOME: driver.homeDir,
           DOUBAO_CLI_NO_UPDATE_CHECK: '1',
         };
+        const permissionMode = resolveRealCliPermissionMode(ctx.testCase);
         const args = [
           '-C',
           ctx.sandboxRoot,
@@ -387,7 +415,7 @@ export async function createRealCliDriverSession(
           '--output-format',
           'stream-json',
           '--permission-mode',
-          'always_allow',
+          permissionMode,
           '-p',
           '-',
         ];
@@ -417,6 +445,15 @@ export async function createRealCliDriverSession(
               break;
             }
             if (proc.exitCode === 0 && !lastParsed.isError) {
+              return {
+                finalResponse: lastParsed.finalResponse,
+                toolCalls: lastParsed.toolCalls,
+                actualModel: model,
+                cairnTaskId,
+                durationMs: Date.now() - started,
+              };
+            }
+            if (permissionMode === 'ask_risky' && (lastParsed.permissionDenials?.length ?? 0) > 0) {
               return {
                 finalResponse: lastParsed.finalResponse,
                 toolCalls: lastParsed.toolCalls,
