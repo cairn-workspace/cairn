@@ -233,7 +233,7 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     ]);
   });
 
-  test('resolveEvalHttpTargets orders openrouter (free) -> google -> opencode -> github-models', () => {
+  test('resolveEvalHttpTargets orders google (3.5-flash) -> openrouter (free) -> opencode -> github-models', () => {
     const targets = resolveEvalHttpTargets(undefined, {
       OPENCODE_API_KEY: 'oc-key',
       OPENROUTER_API_KEY: 'or-key',
@@ -241,12 +241,12 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       GITHUB_TOKEN: 'ghp-token',
     });
     expect(targets.map((t) => ({ provider: t.provider, model: t.model }))).toEqual([
+      { provider: 'google', model: 'gemini-3.5-flash' },
       { provider: 'openrouter', model: 'openrouter/free' },
-      { provider: 'google', model: 'gemini-2.5-flash' },
       { provider: 'opencode', model: 'deepseek-v4.1-flash-free' },
       { provider: 'github-models', model: 'openai/gpt-4o-mini' },
     ]);
-    expect(targets[0]?.headers).toEqual({
+    expect(targets[1]?.headers).toEqual({
       'HTTP-Referer': 'https://cairne.org',
       'X-Title': 'Cairn Eval',
     });
@@ -254,15 +254,37 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
     });
+    expect(
+      resolveEvalHttpTarget(undefined, {
+        GOOGLE_API_KEY: 'g-key',
+        CAIRN_EVAL_GOOGLE_MODEL: 'gemini-3.5-flash-lite',
+      })?.model,
+    ).toBe('gemini-3.5-flash-lite');
   });
 
-  test('askOpenAiCompatible surfaces clear non-JSON error and askHttpTargetsWithFallback fails over on 429 and plain-text OK', async () => {
+  test('askOpenAiCompatible retries once on empty 200 and surfaces clear non-JSON error; askHttpTargetsWithFallback fails over on 429 and plain-text OK', async () => {
     const targets = resolveEvalHttpTargets(undefined, {
       OPENROUTER_API_KEY: 'or-key',
       GOOGLE_API_KEY: 'g-key',
       OPENCODE_API_KEY: 'oc-key',
       GITHUB_TOKEN: 'ghp-token',
     });
+
+    let empty200Attempts = 0;
+    const retriedAnswer = await askOpenAiCompatible(
+      targets[1] as (typeof targets)[number],
+      'Say 9443',
+      async () => {
+        empty200Attempts += 1;
+        if (empty200Attempts === 1) return new Response('', { status: 200 });
+        return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    );
+    expect(empty200Attempts).toBe(2);
+    expect(retriedAnswer).toBe('9443');
 
     await expect(
       askOpenAiCompatible(
@@ -280,16 +302,16 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       fetchImpl: async (input, init) => {
         const url = String(input);
         const headers = new Headers(init?.headers);
+        if (url.includes('generativelanguage.googleapis.com')) {
+          calledProviders.push('google');
+          return new Response(JSON.stringify({ error: { message: 'rate limited' } }), {
+            status: 429,
+          });
+        }
         if (url.includes('openrouter.ai')) {
           calledProviders.push('openrouter');
           expect(headers.get('http-referer')).toBe('https://cairne.org');
           expect(headers.get('x-title')).toBe('Cairn Eval');
-          return new Response(JSON.stringify({ error: { message: 'FreeUsageLimitError' } }), {
-            status: 429,
-          });
-        }
-        if (url.includes('generativelanguage.googleapis.com')) {
-          calledProviders.push('google');
           return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
@@ -298,10 +320,10 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
         throw new Error(`unexpected url: ${url}`);
       },
     });
-    expect(res429).toEqual({ model: 'gemini-2.5-flash', provider: 'google', answer: '9443' });
-    expect(calledProviders).toEqual(['openrouter', 'google']);
+    expect(res429).toEqual({ model: 'openrouter/free', provider: 'openrouter', answer: '9443' });
+    expect(calledProviders).toEqual(['google', 'openrouter']);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/provider openrouter failed.*429.*trying next provider/);
+    expect(warnings[0]).toMatch(/provider google failed.*429.*trying next provider/);
 
     const okPlainTextFallback = await askHttpTargetsWithFallback(targets, 'Say 9443', {
       preferredProvider: 'github-models',
@@ -311,7 +333,7 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
         if (url.includes('models.github.ai')) {
           return new Response('OK\n', { status: 200, headers: { 'content-type': 'text/plain' } });
         }
-        if (url.includes('openrouter.ai')) {
+        if (url.includes('generativelanguage.googleapis.com')) {
           return new Response(JSON.stringify({ choices: [{ message: { content: '9443' } }] }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
@@ -321,8 +343,8 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
       },
     });
     expect(okPlainTextFallback).toEqual({
-      model: 'openrouter/free',
-      provider: 'openrouter',
+      model: 'gemini-3.5-flash',
+      provider: 'google',
       answer: '9443',
     });
   });

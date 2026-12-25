@@ -34,6 +34,7 @@ function toRoutingRuleRecord(row: RoutingRuleRow): RoutingRuleRecord {
     provider: row.provider,
     modelId: variant?.baseId ?? row.modelId,
     thinkingLevel: row.thinkingLevel ?? variant?.level ?? null,
+    serviceTier: row.serviceTier ?? null,
     machineId: row.machineId,
     requiredCapabilities: row.requiredCapabilities,
     seededFromAgentId: row.seededFromAgentId,
@@ -160,6 +161,7 @@ function writeRoutingRule(
           devinWireModelAtEffort(created.provider, created.modelId, body.thinkingLevel) ??
           created.modelId,
         thinkingLevel: body.thinkingLevel ?? null,
+        serviceTier: body.serviceTier ?? null,
         machineId: body.machineId ?? null,
         requiredCapabilities: body.requiredCapabilities ?? null,
         seededFromAgentId: null,
@@ -192,6 +194,7 @@ function writeRoutingRule(
       : (devinWireModelAtEffort(provider, modelId, effort) ?? modelId);
   }
   if (body.thinkingLevel !== undefined) sets.thinkingLevel = body.thinkingLevel;
+  if (body.serviceTier !== undefined) sets.serviceTier = body.serviceTier;
   if (body.machineId !== undefined) sets.machineId = body.machineId;
   if (body.requiredCapabilities !== undefined) {
     sets.requiredCapabilities = body.requiredCapabilities;

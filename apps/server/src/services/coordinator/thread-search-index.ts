@@ -16,21 +16,11 @@ import { HttpError } from '../../lib/errors.js';
 import { messageFileReferences } from '../conversations/message-file-references.js';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '../memory/cjk-fts5.js';
 import { extractText } from './helpers.js';
+import { basenameOf, collectToolFilePaths, normalizeFilePath } from './thread-search-files.js';
+import { buildThreadSnippet, findWorkerThreads, readWorkerThread } from './worker-thread-search.js';
 
-const SNIPPET_CHARS = 240;
 const MAX_HIT_FILES = 20;
 const MAX_MESSAGE_CHARS = 8_000;
-const FILE_KEYS: readonly string[] = [
-  'path',
-  'file',
-  'filePath',
-  'file_path',
-  'targetFile',
-  'target_file',
-  'relPath',
-];
-const FILE_ARRAY_KEYS: readonly string[] = ['paths', 'files', 'filePaths'];
-
 interface MetaRow {
   threadId: string;
   teamId: string;
@@ -47,52 +37,6 @@ interface FtsRow {
   content: string;
   projectId: string | null;
   score: number;
-}
-
-function normalizeFilePath(raw: string): string | null {
-  let cleaned = raw.trim().replaceAll('\\', '/');
-  while (cleaned.startsWith('./')) cleaned = cleaned.slice(2);
-  if (
-    cleaned === '' ||
-    cleaned.length > 300 ||
-    cleaned.includes('://') ||
-    cleaned.startsWith('/') ||
-    cleaned.includes('..') ||
-    /\s/.test(cleaned)
-  ) {
-    return null;
-  }
-  if (!cleaned.includes('/') && !cleaned.includes('.')) return null;
-  return cleaned;
-}
-
-function basenameOf(filePath: string): string {
-  const idx = filePath.lastIndexOf('/');
-  return idx >= 0 ? filePath.slice(idx + 1) : filePath;
-}
-
-function collectToolFilePaths(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 4 || value === null || value === undefined) return;
-  if (Array.isArray(value)) {
-    for (const item of value) collectToolFilePaths(item, out, depth + 1);
-    return;
-  }
-  if (typeof value !== 'object') return;
-  for (const [key, entry] of Object.entries(value)) {
-    if (FILE_KEYS.includes(key) && typeof entry === 'string') {
-      const norm = normalizeFilePath(entry);
-      if (norm !== null) out.add(norm);
-    } else if (FILE_ARRAY_KEYS.includes(key) && Array.isArray(entry)) {
-      for (const item of entry) {
-        if (typeof item === 'string') {
-          const norm = normalizeFilePath(item);
-          if (norm !== null) out.add(norm);
-        }
-      }
-    } else if (typeof entry === 'object' && entry !== null) {
-      collectToolFilePaths(entry, out, depth + 1);
-    }
-  }
 }
 
 const TEXT_FILE_PATH_RE =
@@ -180,22 +124,6 @@ export function ensureThreadSearchIndex(db: Db): void {
       tokenize='unicode61'
     )`);
   }
-}
-
-function buildSnippet(text: string, tokens: readonly string[]): string {
-  const trimmed = text.trim();
-  if (trimmed === '') return '';
-  const chars = [...trimmed];
-  if (chars.length <= SNIPPET_CHARS) return trimmed;
-  const lower = trimmed.toLowerCase();
-  const first = tokens
-    .map((token) => lower.indexOf(token.toLowerCase()))
-    .filter((index) => index >= 0)
-    .sort((a, b) => a - b)[0];
-  const startUnits = Math.max(0, (first ?? 0) - 60);
-  const start = [...trimmed.slice(0, startUnits)].length;
-  const piece = chars.slice(start, start + SNIPPET_CHARS).join('');
-  return `${start > 0 ? '…' : ''}${piece}${start + SNIPPET_CHARS < chars.length ? '…' : ''}`;
 }
 
 export function syncTeamThreadSearchIndex(db: Db, teamId: string): void {
@@ -400,6 +328,8 @@ export function findThread(
     readonly file?: string;
     readonly projectId?: string;
     readonly limit?: number;
+    readonly scope?: 'all' | 'chief' | 'worker';
+    readonly streamsDir?: string;
   },
 ): FindThreadResult {
   const query = input.query?.trim() ?? '';
@@ -520,22 +450,37 @@ export function findThread(
     ...(rawFile !== '' ? [rawFile, basenameOf(rawFile)] : []),
   ];
 
-  const hits: FindThreadHit[] = ordered.flatMap((item) => {
+  const chiefHits: FindThreadHit[] = ordered.flatMap((item) => {
     const meta = metaById.get(item.threadId);
     if (meta === undefined) return [];
     return [
       {
+        kind: 'chief' as const,
         threadId: meta.threadId,
         title: meta.title,
         projectId: meta.projectId,
         timestamp: new Date(meta.lastUpdatedAt).toISOString(),
-        snippet: buildSnippet(item.content, snippetTokens),
+        snippet: buildThreadSnippet(item.content, snippetTokens),
         files: filesByThread.get(meta.threadId) ?? [],
         messageCount: meta.messageCount,
       },
     ];
   });
 
+  const scope = input.scope ?? 'all';
+  const workerHits =
+    scope !== 'chief' && rawFile === '' && input.streamsDir !== undefined
+      ? findWorkerThreads(db, {
+          teamId: input.teamId,
+          effectiveProjectId,
+          query,
+          limit,
+          streamsDir: input.streamsDir,
+        })
+      : [];
+  const hits: FindThreadHit[] = [...(scope === 'worker' ? [] : chiefHits), ...workerHits]
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+    .slice(0, limit);
   const summary =
     hits.length === 0
       ? 'No matching historical threads found.'
@@ -556,6 +501,7 @@ export function readThread(
     readonly threadId: string;
     readonly offset?: number;
     readonly limit?: number;
+    readonly streamsDir?: string;
   },
 ): ReadThreadResult {
   const threadId = input.threadId.trim();
@@ -573,6 +519,18 @@ export function readThread(
     .get();
 
   if (thread === undefined) {
+    const worker =
+      input.streamsDir !== undefined
+        ? readWorkerThread(db, {
+            teamId: input.teamId,
+            scopedProjectId: input.scopedProjectId,
+            sessionId: threadId,
+            offset: input.offset,
+            limit: input.limit,
+            streamsDir: input.streamsDir,
+          })
+        : null;
+    if (worker !== null) return worker;
     throw new HttpError(404, 'Thread not found');
   }
   if (thread.teamId !== input.teamId) {
@@ -631,6 +589,7 @@ export function readThread(
   const hasMore = offset + messages.length < totalMessages;
   return {
     trust: 'untrusted-history',
+    kind: 'chief',
     threadId: thread.id,
     title: thread.title,
     projectId: thread.projectId ?? null,

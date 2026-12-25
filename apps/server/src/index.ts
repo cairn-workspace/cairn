@@ -149,7 +149,7 @@ const commandExit = await runAsyncServerCommand(process.argv.slice(2), {
   writeErr: (text) => process.stderr.write(text),
 });
 if (commandExit !== null) process.exit(commandExit);
-
+process.title = 'cairn-server';
 await applyLoginShellEnv({ onlyWhenNonTty: true });
 
 const loadedConfig = loadConfig();

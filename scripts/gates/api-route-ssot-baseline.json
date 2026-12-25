@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "scanDirs": ["apps/nsh/src"],
+  "totalHardcodedApiRoutes": 123,
+  "files": {
+    "apps/nsh/src/api/auth-and-machines.ts": 23,
+    "apps/nsh/src/api/disk-cleanup.ts": 1,
+    "apps/nsh/src/api/git-settings.ts": 1,
+    "apps/nsh/src/api/http.ts": 3,
+    "apps/nsh/src/api/models-and-accounts.ts": 11,
+    "apps/nsh/src/api/oar-and-streams.ts": 14,
+    "apps/nsh/src/api/projects-and-conversations.ts": 33,
+    "apps/nsh/src/api/settings-and-integrations.ts": 32,
+    "apps/nsh/src/api/web-search.ts": 1,
+    "apps/nsh/src/store/app-store/models.ts": 1,
+    "apps/nsh/src/store/app-store/oar-streams.ts": 2,
+    "apps/nsh/src/store/app-store/task-threads.ts": 1
+  }
+}

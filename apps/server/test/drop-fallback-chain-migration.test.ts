@@ -104,7 +104,7 @@ test('the upgrade drops only the backup chain and keeps every routing rule and e
     .all()
     .map((row) => {
       const { fallbackModels: _dropped, ...kept } = row as Row;
-      return kept;
+      return { ...kept, serviceTier: null };
     });
   const countsBefore = tableCounts(source);
   source.close();
