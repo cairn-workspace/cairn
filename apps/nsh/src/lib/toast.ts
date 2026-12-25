@@ -43,7 +43,6 @@ export function toastDuration(item: Pick<ToastItem, "message" | "tone" | "action
   return Math.min(LONGEST_MS, Math.max(shortest, 1000 + item.message.length * READ_MS_PER_CHAR));
 }
 
-export const toastRoom = signal(0);
 export const toastMessage = signal<string | null>(null);
 export const toastState = signal<ToastItem | null>(null);
 

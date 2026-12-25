@@ -9,7 +9,7 @@ import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { shortcutText } from "../ui/key-cap";
-import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../ui/surface-tokens";
+import { FILL, SIDEBAR_GROUND, THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS, WINDOW_BACKDROP } from "../ui/surface-tokens";
 import { deviceName, formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
@@ -145,11 +145,10 @@ import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
 import { loadWebSearch } from "../store/web-search";
-import { ToastBanner } from "./ToastBanner";
+import { NoticeCorner, ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
 import { WebSearchSection } from "./WebSearchSection";
-import { FILL } from "../ui/surface-tokens";
 
 
 
@@ -1292,6 +1291,7 @@ function PageActions(props: { section: SettingsSectionId }) {
 export function SettingsWindow() {
   let scroll: ScrollRef | undefined;
   const history = signal<SettingsSectionId[]>(["general"]);
+  const actionsWidth = signal(0);
   const histIdx = signal(0);
 
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
@@ -1376,7 +1376,7 @@ export function SettingsWindow() {
       title={t("settings.windowTitle")}
       defaultSize={{ width: 960, height: 720 }}
       minSize={{ width: 680, height: 460 }}
-      backdrop={platform.os === "macos" ? "sidebar" : "none"}
+      backdrop={WINDOW_BACKDROP}
       titleBar={desktopWindowTitleBar(platform.os)}
     >
       <TooltipZoom.Provider value={() => 1}>
@@ -1389,7 +1389,7 @@ export function SettingsWindow() {
                 state: "followsWindowActiveState",
               },
             }}
-            class="w-[212px] bg-sidebar-tint border-r-[0.5px] border-sidebar-border shrink-0"
+            class={`w-[212px] ${SIDEBAR_GROUND} border-r-[0.5px] border-sidebar-border shrink-0`}
           >
             <TopBar />
             <TopBarScroll surface="translucent" contentClass="px-2.5 pb-4 gap-3">
@@ -1445,9 +1445,11 @@ export function SettingsWindow() {
                 <Text class="min-w-0 flex-1 text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                   {currentTitle()}
                 </Text>
+                <View class="flex-row items-center" onLayout={(e) => actionsWidth.set(e.bounds.size.width)}>
                 <Each of={[activeId()]} key={(id) => id}>
                   {(id) => <PageActions section={id()} />}
                 </Each>
+                </View>
               </View>
             </TopBar>
             <TopBarScroll
@@ -1507,7 +1509,9 @@ export function SettingsWindow() {
         <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
-        <ToastBanner />
+        <NoticeCorner right={8 + actionsWidth() + 10} room={440}>
+          <ToastBanner />
+        </NoticeCorner>
       </TooltipZoom.Provider>
     </Window>
   );

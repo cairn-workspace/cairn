@@ -4,6 +4,7 @@ import deviceAndroidIcon from "../../assets/device-android.svg";
 import deviceIpadIcon from "../../assets/device-ipad.svg";
 import deviceIphoneIcon from "../../assets/device-iphone.svg";
 import doubaoMark from "../../assets/doubao.png";
+import type { ToastTone } from "../lib/toast";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
 import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbols } from "../lib/system-icons";
 import { BRAND_MARK_URIS } from "./brand-marks";
@@ -189,10 +190,17 @@ export function DiskGauge(props: { percent: number; tone: BrandToneKey }) {
   return <Canvas style={{ width: 48, height: 32 }} draw={draw} />;
 }
 
-export function CheckSeal(props: { size: number; color: string }) {
+const SEAL_MARK: Record<ToastTone, string> = {
+  ok: "M5.5 9.25 7.75 11.5 12.5 6.5",
+  info: "M9 8.5V12.75M9 5.5v.01",
+  warn: "M9 5V9.75M9 12.6v.01",
+  error: "M9 5V9.75M9 12.6v.01",
+};
+
+export function NoticeSeal(props: { size: number; color: string; tone: ToastTone }) {
   const uri = () =>
     svgUri(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none"><mask id="m"><rect width="18" height="18" fill="white"/><path d="M5.5 9.25 7.75 11.5 12.5 6.5" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></mask><circle cx="9" cy="9" r="9" fill="${props.color}" mask="url(#m)"/></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none"><mask id="m"><rect width="18" height="18" fill="white"/><path d="${SEAL_MARK[props.tone]}" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></mask><circle cx="9" cy="9" r="9" fill="${props.color}" mask="url(#m)"/></svg>`,
     );
   return <Mark src={uri()} style={{ width: props.size, height: props.size }} />;
 }

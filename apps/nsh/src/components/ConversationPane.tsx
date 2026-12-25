@@ -119,7 +119,6 @@ import {
 import { BtwAnswerCard } from "./BtwAnswerCard";
 import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
-import { ConnectionNotice } from "./ConnectionNotice";
 import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
 import {
   AssistantReply,
@@ -951,7 +950,6 @@ export function ConversationPane() {
           style={{ height: footUnderDock(composerHeight()) }}
         />
       </TopBarScroll>
-      <ConnectionNotice />
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
       <If when={!helperView()}>
