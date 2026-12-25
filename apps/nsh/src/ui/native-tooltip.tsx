@@ -2,7 +2,7 @@ import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { cleanup, context, effect, signal, Text, View } from "nsh";
 import { isPhone } from "../lib/phone";
 import { KeyCaps } from "./key-cap";
-import { currentWindow, isAvailable, type WindowRef } from "nsh/desktop";
+import { isAvailable, type WindowRef } from "nsh/desktop";
 import {
   computeAnchoredOrigin,
   cornerOf,
@@ -12,6 +12,7 @@ import {
   type FloatingRect,
   shouldMovePopup,
 } from "./floating-primitives";
+import { hostWindow } from "./host-window";
 
 export type TooltipPlacement = FloatingPlacement;
 export type TooltipRect = FloatingRect;
@@ -99,7 +100,7 @@ export function NativeTooltip(props: {
       </View>
     );
   }
-  const host = currentWindow();
+  const host = hostWindow();
   const inheritedZoom = TooltipZoom();
   const id = `tooltip-${++tooltipSerial}`;
   const isOpen = () => activeTooltipId() === id;

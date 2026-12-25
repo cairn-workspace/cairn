@@ -53,8 +53,8 @@ const settings = (section: string, title: string, shows: string, use: string, co
 export const FEATURES: readonly Feature[] = [
   {
     id: "sign-in", title: "登录", start: "signed-out", enter: [], shows: "welcome", also: ["pairing-view"],
-    use: "First window without a saved server. `pairing-this-computer-btn` starts a server on this computer; `pairing-use-server-btn` opens the form for another one.",
-    code: ["src/components/PairingView.tsx", "src/lib/sign-in.ts"],
+    use: "First window without a saved server. The scene plays one round once and shows nothing real. `pairing-this-computer-btn` starts a server on this computer; `pairing-use-server-btn` opens the form for another one.",
+    code: ["src/components/PairingView.tsx", "src/components/WelcomeScene.tsx", "src/components/ProductScene.tsx", "src/lib/sign-in.ts"],
   },
   {
     id: "sign-in-server", title: "连接其他服务器", start: "signed-out", enter: [{ press: "pairing-use-server-btn" }], shows: "pairing-url-input",
@@ -63,7 +63,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "onboarding", title: "引导", after: "settings-general", enter: [{ press: "reopen-onboarding-btn" }], shows: "onboarding-overlay",
-    use: "Starts by itself after the first sign-in. `onboard-next-btn` and `onboard-back-btn` walk through permissions, model accounts and tools.",
+    use: "Starts by itself after the first sign-in. `onboard-next-btn` and `onboard-back-btn` walk through model accounts, tools and permissions; after permissions the app opens.",
     code: ["src/components/OnboardingFlow.tsx"],
   },
   {

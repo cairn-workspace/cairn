@@ -186,7 +186,7 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
   }
 }
 
-const coordinatorSessions = signal<OarStreamRecord[][]>([]);
+export const coordinatorSessions = signal<OarStreamRecord[][]>([]);
 
 export const coordinatorRecords = computed(() => coordinatorSessions().flat());
 

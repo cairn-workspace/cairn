@@ -580,7 +580,6 @@ test("the first-run button keeps its size and entering says nothing", async () =
   expect(app.layout("onboard-next-btn")!.width).toBe(width);
   await app.press("onboard-next-btn");
   await app.press("onboard-next-btn");
-  await app.press("onboard-next-btn");
   await app.waitUntil(() => !app.shows("onboarding-overlay"));
   expect(app.texts().some((t) => t.includes("已进入"))).toBe(false);
 });

@@ -1,7 +1,7 @@
 import { type Bounds, cleanup, computed, context, effect, type JSX, keymap, platform, type Signal, signal, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { currentWindow } from "nsh/desktop";
 import { isPhone } from "../lib/phone";
+import { hostWindow } from "./host-window";
 import { computeAnchoredOrigin, FloatingSurface, OnGlass, POPOVER_VIEWPORT_MARGIN, type PopoverProps, PopoverWindow } from "./floating-primitives";
 import { InPopupWindow } from "./glass-fill";
 import { PhoneSheet } from "./phone-sheet";
@@ -14,7 +14,7 @@ interface Shown {
 
 const LayerOfWindow = context<{ window: string; shown: Signal<Shown | null> } | null>(null);
 
-const popoverInWindow = (): boolean => platform.os !== "macos" && !InPopupWindow() && LayerOfWindow()?.window === currentWindow().id;
+const popoverInWindow = (): boolean => platform.os !== "macos" && !InPopupWindow() && LayerOfWindow()?.window === hostWindow().id;
 
 export function OwnPopoverWindows(props: { children?: JSX.Element }) {
   return <LayerOfWindow.Provider value={null}>{props.children}</LayerOfWindow.Provider>;
@@ -23,7 +23,7 @@ export function OwnPopoverWindows(props: { children?: JSX.Element }) {
 export function PopoverRoot(props: { children?: JSX.Element }) {
   const layer = signal<Shown | null>(null);
   return (
-    <LayerOfWindow.Provider value={{ window: currentWindow().id, shown: layer }}>
+    <LayerOfWindow.Provider value={{ window: hostWindow().id, shown: layer }}>
       {props.children}
       <If when={layer()}>{(shown) => <PopoverLayer shown={shown()} />}</If>
     </LayerOfWindow.Provider>
@@ -76,7 +76,7 @@ function PopoverLayer(props: { shown: Shown }) {
 }
 
 function AnchoredPopover(props: PopoverProps) {
-  const host = currentWindow();
+  const host = hostWindow();
   const layer = LayerOfWindow()!.shown;
   const against = signal<Bounds | undefined>(undefined);
   let trigger: ViewRef | undefined;

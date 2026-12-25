@@ -1,7 +1,6 @@
 import { isPhone } from "../lib/phone";
 import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { currentWindow } from "nsh/desktop";
 import type { CairnTodo, RightTabId } from "../api/types";
 import { t } from "../i18n";
 import { taskOriginConversation } from "../lib/task-origin";
@@ -51,6 +50,7 @@ import { GlassCircleButton, glassCapsuleStyle, NativePopover, NativePressButton 
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
+import { hostWindow } from "../ui/host-window";
 import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
 import { TaskAccountPopover } from "./TaskAccountControls";
@@ -67,7 +67,7 @@ interface ComposerAction {
 const RIGHT_TOGGLE_ROOM = 42;
 const PHONE_PANELS: readonly RightTabId[] = ["tasks", "outputs", "browser", "computers", "memory"];
 const TITLE_GAP = 8;
-const collapsedTitleRoom = () => COLLAPSED_ACTIONS_RIGHT - currentWindow().titleBar().left - TITLE_GAP;
+const collapsedTitleRoom = () => COLLAPSED_ACTIONS_RIGHT - hostWindow().titleBar().left - TITLE_GAP;
 
 function ArrowKeys(props: { onMove: (by: number) => void }) {
   cleanup(keymap.bind({ up: () => props.onMove(-1), down: () => props.onMove(1) }, { when: "always" }));

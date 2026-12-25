@@ -300,55 +300,57 @@ test('the hero is one line of type over the handwritten agents, with a single se
   assert.equal(styles.match(/\.hero h1\{/g).length, 2);
 });
 
-test('the simulated window plays one request through two tasks to a report, a question and the merge', async () => {
-  const { BEATS, RESTING, scene } = await import('./scene.js');
+test('the homepage window shows a still picture first and only then loads the app', async () => {
   const { renderProduct } = await import('../lib/product.mjs');
-  const play = scene();
-  assert.equal(play.beat(), RESTING);
-  play.start();
-  const seen = [];
-  for (const [name, lasts] of BEATS) {
-    seen.push(BEATS[play.beat()][0]);
-    assert.equal(seen.at(-1), name);
-    play.step(lasts);
-  }
-  assert.equal(play.beat(), 0);
-  for (const zh of [true, false]) {
+  for (const zh of [false, true]) {
+    const lang = zh ? 'zh' : 'en';
     const page = renderProduct(zh);
-    const steps = [...page.matchAll(/<p class="trace shimmer" data-from="(\d+)" data-to="(\d+)"/g)].map((m) => [+m[1], +m[2]]);
-    const cards = +/class="team" data-from="(\d+)"/.exec(page)[1];
-    assert.deepEqual(steps, [[1, 1], [2, 2]], 'thinking shows first, then the dispatching line, one at a time');
-    assert.equal(cards, 3, 'the task cards come after both');
-    const during = (name) => new RegExp(`class="${name}"[^>]*data-from="(\\d+)" data-to="(\\d+)"`).exec(page).slice(1).map((n) => BEATS[n][0]);
-    assert.deepEqual(during('made'), ['asked', 'merged']);
-    assert.deepEqual(during('opened'), ['reading', 'choosing']);
-    assert.deepEqual(during('question'), ['asked', 'choosing']);
-    assert.deepEqual(during('receipt'), ['merged', 'merged']);
-    assert.match(page, new RegExp(`data-aim="merge"><small>1</small>${zh ? '合并到主干并验收上线' : 'Merge and check it live'}<`));
-    assert.doesNotMatch(page, zh ? />交付</ : />Ship</);
-    for (const id of ['claude', 'codex']) assert.ok(page.includes(`#a-${id}-acp`));
-    assert.doesNotMatch(page, /<img|<button|<iframe|undefined/);
+    assert.match(page, new RegExp(`<iframe data-src="/scene/\\?lang=${lang}"`));
+    assert.doesNotMatch(page, /<iframe[^>]* src=/);
+    assert.match(page, /<button type="button" class="motion">/);
+    for (const [, src] of page.matchAll(/(?:src|srcset)="(\/img\/[^"]+)"/g))
+      assert.ok(existsSync(join(SITE_ROOT, 'public', src)), src);
   }
-  assert.doesNotMatch(renderProduct(false), /\p{Script=Han}/u);
 });
 
-test('a split request shows its tasks in the conversation, each in one row that updates in place', async () => {
-  const { showing } = await import('./scene.js');
-  const { renderProduct } = await import('../lib/product.mjs');
-  for (const zh of [true, false]) {
-    const team = renderProduct(zh).split('class="team"')[1].split('class="say"')[0];
-    const rows = team.split('class="mate"').slice(1);
-    assert.equal(rows.length, 2);
-    for (const row of rows) {
-      for (const tag of ['<small', '<span class="sign'])
-        for (let beat = 3; beat <= 10; beat += 1) {
-          const lines = [...row.matchAll(new RegExp(`${tag}[^>]*data-from="(\\d+)" data-to="(\\d+)"`, 'g'))];
-          assert.equal(lines.filter(([, from, to]) => showing(+from, +to, beat)).length, 1, `${tag} at beat ${beat}`);
-        }
-    }
-    assert.ok(rows[0].includes(zh ? '待确认 · 有改动' : 'Ready for review · has changes'));
-    assert.deepEqual(rows.map((row) => /#a-(\w+)-acp/.exec(row)[1]), ['claude', 'codex']);
-  }
+test('the homepage window loads once, and stops while it is paused', async () => {
+  const { productWindow } = await import('./window.js');
+  const said = [];
+  const motions = [];
+  const inner = {
+    querySelector: () => ({ hidden: true }),
+    querySelectorAll: () => [],
+    getAnimations: () => [{ playState: 'paused', play: () => motions.push('play'), pause: () => motions.push('pause') }],
+  };
+  const frame = {
+    src: '',
+    dataset: { src: '/scene/?lang=en' },
+    contentDocument: inner,
+    contentWindow: { postMessage: ({ scene }) => said.push(scene) },
+  };
+  const classes = new Set();
+  const root = { querySelector: () => frame, classList: classes };
+  globalThis.location ??= { origin: 'http://localhost' };
+  const quiet = productWindow(root, { saveData: true });
+  quiet.play(true);
+  assert.equal(frame.src, '');
+  const shown = productWindow(root);
+  shown.play(false);
+  assert.equal(frame.src, '');
+  shown.play(true);
+  assert.equal(frame.src, '/scene/?lang=en');
+  assert.ok(classes.has('live'));
+  shown.play(false);
+  shown.play(false);
+  assert.deepEqual(said, ['play', 'pause']);
+  assert.deepEqual(motions, ['play', 'pause']);
+});
+
+test('the site build makes the window from the app before it builds the pages', () => {
+  const deploy = readFileSync(join(REPO_ROOT, '.github/workflows/site-deploy.yml'), 'utf8');
+  assert.match(deploy, /install-nsh\.mjs/);
+  assert.ok(deploy.indexOf('build-product-scene.mjs') < deploy.indexOf('@cairn/site build'));
+  assert.ok(deploy.includes("- 'apps/nsh/**'"));
 });
 
 test('download split button avoids mouse-click focus ring and dialog header lays out horizontally', () => {

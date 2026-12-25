@@ -108,14 +108,17 @@ test("notifications turned off open Cairn's own page in System Settings", async 
 test("in the smallest window every step starts below the title bar and keeps its buttons in view", async () => {
   const { app } = await firstRun("granted", "default", {}, { width: 920, height: 600 });
   await app.waitFor("welcome");
+  expect(app.layout("welcome-scene")!.y >= 48).toBe(true);
+  const server = app.layout("pairing-use-server-btn")!;
+  expect(server.y + server.height <= 600).toBe(true);
   await app.press("pairing-this-computer-btn");
   await app.waitFor("onboarding-overlay");
-  for (const title of ["接入你的模型", "接入常用工具", "允许 Cairn 操作本机", "可以开始了"]) {
+  for (const title of ["接入你的模型", "接入常用工具", "允许 Cairn 操作本机"]) {
     await app.waitFor(`text:${title}`);
     await app.wait(400);
     expect(app.layout(`text:${title}`)!.y >= 48).toBe(true);
     const next = app.layout("onboard-next-btn")!;
     expect(next.y + next.height <= 600).toBe(true);
-    if (title !== "可以开始了") await app.press("onboard-next-btn");
+    if (title !== "允许 Cairn 操作本机") await app.press("onboard-next-btn");
   }
 });

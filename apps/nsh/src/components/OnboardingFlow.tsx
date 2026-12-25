@@ -1,11 +1,9 @@
 import { barTop, footRoom, isPhone } from "../lib/phone";
 import {
   cleanup,
-  colorScheme,
   createMotion,
   Easing,
   effect,
-  Image,
   type JSX,
   keymap,
   lifecycle,
@@ -19,8 +17,6 @@ import {
 import { animateLayout } from "../lib/animate-layout";
 import { t } from "../i18n";
 import { Button, TitleBar } from "nsh/base";
-import previewDark from "../../assets/preview-dark.png";
-import previewLight from "../../assets/preview-light.png";
 import { openMacPermissionPane } from "../api/cairn-client";
 import {
   addApp,
@@ -49,7 +45,6 @@ import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
 import { ProviderChoices } from "./ProviderChoices";
 import {
   ATTACHMENT_CARD_SHADOW,
-  ELEVATION,
   FILL,
   ONBOARDING_HERO_BADGE_SHADOW,
   ONBOARDING_HERO_RING_SHADOW,
@@ -58,7 +53,7 @@ import {
 import { AppScroll } from "../ui/app-scroll";
 import { TYPE } from "../ui/typography-tokens";
 
-const STEPS: readonly string[] = isPhone ? ["models", "tools"] : ["models", "tools", "permissions", "preview"];
+const STEPS: readonly string[] = isPhone ? ["models", "tools"] : ["models", "tools", "permissions"];
 const TOOLS_PER_ROW = isPhone ? 1 : 3;
 const TOOLS_AT_FIRST = isPhone ? 6 : 12;
 const SIDE = isPhone ? "flex-1" : "w-40";
@@ -347,27 +342,6 @@ function PermissionsStep() {
   );
 }
 
-function PreviewStep() {
-  return (
-    <AppScroll class="w-full max-h-full max-w-[900px]" contentClass="items-center gap-6 pt-4 pb-10 px-10">
-      <View class="items-center gap-1.5">
-        <Text class={`${TYPE.heroDisplay} text-foreground`}>{t("onboarding.done.title")}</Text>
-        <Text class={`${TYPE.sheetTitle} text-muted-foreground text-center`}>
-          {t("onboarding.done.detail")}
-        </Text>
-      </View>
-      <View class={`overflow-hidden rounded-[14px] border border-onboard-divider ${ELEVATION.card}`}>
-        <Image
-          testID="onboard-preview"
-          accessibilityLabel={t("onboarding.done.mainWindowLabel")}
-          src={colorScheme() === "dark" ? previewDark : previewLight}
-          style={{ width: 780, height: 500, objectFit: "cover" }}
-        />
-      </View>
-    </AppScroll>
-  );
-}
-
 export function OnboardingFlow() {
   const step = () => onboardingStep();
   const isFirst = () => step() === 0;
@@ -460,9 +434,6 @@ export function OnboardingFlow() {
         </If>
         <If when={step() === 2}>
           <PermissionsStep />
-        </If>
-        <If when={step() === 3}>
-          <PreviewStep />
         </If>
       </View>
 

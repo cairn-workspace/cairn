@@ -879,7 +879,7 @@ test('homepage shows one simulated desktop window below the existing introductio
     template.indexOf('<div class="stories wrap">'),
   );
   assert.equal((preview.match(/<figure\b/g) ?? []).length, 1);
-  assert.match(preview, /aria-hidden="true"><div class="product-window">/);
+  assert.match(preview, /<figure class="desktop-preview"><div class="product-window">/);
   assert.doesNotMatch(preview, /<iframe|<button|<img|class="folio"|id="beat"/);
   const intro = template.match(/<section class="intro">([\s\S]*?)<\/section>/);
   assert.ok(intro && intro.index < template.indexOf('<section id="demo"'));

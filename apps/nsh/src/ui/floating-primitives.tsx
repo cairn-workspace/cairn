@@ -1,7 +1,8 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { cleanup, context, effect, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { currentWindow, Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
+import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
+import { hostWindow } from "./host-window";
 import {
   FILL,
   isGlassPreset,
@@ -375,7 +376,7 @@ export function PopoverWindow(props: PopoverProps) {
     closedAt = Date.now();
     props.onOpenChange(false);
   };
-  const host = currentWindow();
+  const host = hostWindow();
   const heightKey = props.testID ?? id;
   let triggerBox: ViewRef | undefined;
   let popup: WindowRef | undefined;
