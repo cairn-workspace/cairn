@@ -12,23 +12,14 @@ export interface AntigravityLocalStatus {
 }
 
 export type AntigravityLoginFailure =
-  | 'no-binary'
-  | 'spawn'
-  | 'exit'
-  | 'timeout'
-  | 'cancelled'
-  | 'busy'
-  | 'failed'
-  | 'no-key'
-  | 'save';
+  'no-binary' | 'spawn' | 'exit' | 'timeout' | 'cancelled' | 'busy' | 'failed' | 'no-key' | 'save';
 
 export type AntigravityLoginOutcome =
   | { ok: true; subscription: DesktopSubscriptionMetadata; runnerId?: string }
   | { ok: false; reason: AntigravityLoginFailure };
 
 export type AntigravitySignInOutcome =
-  | { ok: true; runnerId?: string }
-  | { ok: false; reason: AntigravityLoginFailure };
+  { ok: true; runnerId?: string } | { ok: false; reason: AntigravityLoginFailure };
 
 export type AntigravityLoginPhase = 'installing' | 'authenticating';
 

@@ -12,14 +12,7 @@ export const TASK_CLI_COMMANDS = new Set([
 ] as const);
 
 export type TaskCliSubcommand =
-  | 'run'
-  | 'ls'
-  | 'wait'
-  | 'logs'
-  | 'attach'
-  | 'send'
-  | 'status'
-  | 'open';
+  'run' | 'ls' | 'wait' | 'logs' | 'attach' | 'send' | 'status' | 'open';
 
 const VALUED_FLAGS = new Set([
   '--home',

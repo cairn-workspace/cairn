@@ -33,8 +33,7 @@ export interface DueEventRecord {
 }
 
 export type DueHandlerResult =
-  | undefined
-  | { rescheduleAt: number | null; intervalMs?: number | null };
+  undefined | { rescheduleAt: number | null; intervalMs?: number | null };
 
 export type DueHandler = (event: DueEventRecord, now: number) => unknown;
 

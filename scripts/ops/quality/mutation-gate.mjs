@@ -158,6 +158,7 @@ export function findTypeOnlyLineNumbers(lines) {
   let parenDepth = 0;
   let bracketDepth = 0;
   let sawOpenBrace = false;
+  let awaitingTypeRhs = false;
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
@@ -177,11 +178,13 @@ export function findTypeOnlyLineNumbers(lines) {
         parenDepth = 0;
         bracketDepth = 0;
         sawOpenBrace = false;
+        awaitingTypeRhs = false;
       } else {
         continue;
       }
     } else if (
       mode === 'type' &&
+      !awaitingTypeRhs &&
       braceDepth === 0 &&
       parenDepth === 0 &&
       bracketDepth === 0 &&
@@ -208,6 +211,15 @@ export function findTypeOnlyLineNumbers(lines) {
       mode = null;
     } else if (mode === 'type' && balanced && code.trimEnd().endsWith(';')) {
       mode = null;
+      awaitingTypeRhs = false;
+    } else if (
+      mode === 'type' &&
+      trimmed !== '' &&
+      !trimmed.startsWith('//') &&
+      !trimmed.startsWith('/*') &&
+      !trimmed.startsWith('*')
+    ) {
+      awaitingTypeRhs = /[=|&?:,(\[<]$/.test(code.trimEnd());
     }
   }
 

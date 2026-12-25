@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import {
   appendMaxOldSpace,
   findCandidateTestsForFile,
+  findTypeOnlyLineNumbers,
   mutationFailureReasons,
   runBuiltinDiffMutator,
   runCommandInProcessGroupSync,
@@ -182,4 +183,16 @@ it('findCandidateTestsForFile prioritizes exact basename test match deterministi
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+it('findTypeOnlyLineNumbers includes continuation lines after type equals', () => {
+  const lines = [
+    'export type Outcome =',
+    '  { ok: true; id?: string } | { ok: false; reason: string };',
+    'export const active = true;',
+  ];
+  const typeLines = findTypeOnlyLineNumbers(lines);
+  assert.equal(typeLines.has(1), true);
+  assert.equal(typeLines.has(2), true);
+  assert.equal(typeLines.has(3), false);
 });

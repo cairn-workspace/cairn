@@ -129,6 +129,7 @@ const EXPECTED_UNRESOLVED_EXTERNALS = {
   'packages/oar-probes/src/backend-probe.mjs': new Set(['@cpajs/cpa/server']),
   'packages/oar-probes/src/ui-browser.jsx': new Set(['ghostty-web']),
   'scripts/ops/deploy/restore-drill-sql.mts': new Set(['better-sqlite3']),
+  'scripts/security/redteam-probes.ts': new Set(['better-sqlite3']),
 };
 
 const NSH_RUNTIME_MODULES = new Set([

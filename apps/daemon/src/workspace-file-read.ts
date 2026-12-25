@@ -59,9 +59,7 @@ interface InstancePayload {
 }
 
 type RootOpened =
-  | { kind: 'ok'; fd: number; identity: RootIdentity }
-  | { kind: 'missing' }
-  | { kind: 'failed' };
+  { kind: 'ok'; fd: number; identity: RootIdentity } | { kind: 'missing' } | { kind: 'failed' };
 
 export interface WorkspaceFileServiceOptions {
   keyPath: string;

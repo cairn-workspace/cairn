@@ -14,10 +14,7 @@ export const SYSTEM_INPUT = {
 } as const satisfies Record<string, InputOrigin>;
 
 export type SystemInputSource =
-  | (typeof SYSTEM_INPUT)[keyof typeof SYSTEM_INPUT]['source']
-  | 'ship'
-  | 'main-catch-up'
-  | 'other';
+  (typeof SYSTEM_INPUT)[keyof typeof SYSTEM_INPUT]['source'] | 'ship' | 'main-catch-up' | 'other';
 
 const KNOWN_SOURCES: ReadonlySet<string> = new Set(
   Object.values(SYSTEM_INPUT).map((origin) => origin.source),
