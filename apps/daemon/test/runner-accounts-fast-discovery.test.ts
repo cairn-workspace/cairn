@@ -78,6 +78,7 @@ function createContext(overrides: Partial<HostLoginContext> = {}) {
     hostLoginRetryExhausted: new Set(),
     hostLoginRetryTimers: new Map(),
     hostLoginSeenOut: new Set(),
+    hostLoginLogged: new Map(),
     hostMigrated: new Set(),
     listVendorAccounts: (v) =>
       ctx.vendors[v].order.map((id) => ctx.vendors[v].accounts[id]).filter((m) => m !== undefined),

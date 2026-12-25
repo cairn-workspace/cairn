@@ -61,6 +61,7 @@ function createHostLoginCtx(
     hostLoginRetryExhausted: new Set(),
     hostLoginRetryTimers: new Map(),
     hostLoginSeenOut: new Set(),
+    hostLoginLogged: new Map(),
     hostMigrated: new Set(),
     listVendorAccounts: () => [],
     setActive: vi.fn(() => true),

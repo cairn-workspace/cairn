@@ -137,12 +137,13 @@ export class RunnerAccountsManager {
     ReturnType<typeof setTimeout>
   >();
   private readonly hostLoginSeenOut = new Set<RunnerAccountVendor>();
+  private readonly hostLoginLogged = new Map<RunnerAccountVendor, string>();
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
   private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
   private readonly hostMigrated = new Set<RunnerAccountVendor>();
   private readonly progressive = new ProgressiveVendorCache(() => this.notifyChange());
   private readonly lastProbedStates = new Map<string, AccountState>();
-  private readonly lastLoggedStates = new Map<string, AccountState>();
+  private readonly lastLoggedStates = new Map<string, string>();
   private readonly log: ((line: string) => void) | undefined;
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
   private readonly accountGenerations = new Map<string, number>();
@@ -731,6 +732,7 @@ export class RunnerAccountsManager {
       hostLoginRetryExhausted: this.hostLoginRetryExhausted,
       hostLoginRetryTimers: this.hostLoginRetryTimers,
       hostLoginSeenOut: this.hostLoginSeenOut,
+      hostLoginLogged: this.hostLoginLogged,
       hostMigrated: this.hostMigrated,
       listVendorAccounts: (v) => this.listVendorAccounts(v),
       setActive: (v, id) => this.setActive(v, id),

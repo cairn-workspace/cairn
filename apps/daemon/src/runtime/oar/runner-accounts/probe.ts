@@ -19,6 +19,7 @@ import {
 } from '@cairn/shared';
 import { heldAccountState } from './held-state.js';
 import { parseProbedLimitResets } from './limit-reset.js';
+import { logOnChange, probeCause } from './probe-log.js';
 import { accountDisplayName, accountIdIdentityOf, withoutLastIdentity } from './storage.js';
 import type {
   ProbedUsageRecord,
@@ -139,7 +140,7 @@ export interface ProbeAccountContext {
   readonly vendors: Record<RunnerAccountVendor, StoredVendorState>;
   readonly accountGenerations: Map<string, number>;
   readonly lastProbedStates: Map<string, AccountState>;
-  readonly lastLoggedStates: Map<string, AccountState>;
+  readonly lastLoggedStates: Map<string, string>;
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
   readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
@@ -460,14 +461,17 @@ export async function probeRunnerAccount(
             state = 'signed-out';
             reason = 'empty-models';
           }
+        } else if (res.kind === 'error') {
+          state = 'unknown';
+          reason = failureReason(new Error(JSON.stringify(res)));
+          probeFailures.push(JSON.stringify(res));
         } else if (
-          res.kind === 'error' ||
           res.kind === 'auth_required' ||
           res.kind === 'unauthorized' ||
           res.kind === 'unauthenticated'
         ) {
           state = 'signed-out';
-          reason = res.kind === 'error' ? 'cli-crash' : 'auth-rejected';
+          reason = 'auth-rejected';
           probeFailures.push(JSON.stringify(res));
         }
       }
@@ -594,11 +598,18 @@ export async function probeRunnerAccount(
 
   if (currentProbe) {
     ctx.lastProbedStates.set(accountKey, state);
+    const answer = held === null ? state : 'unclear';
     const previous = ctx.lastLoggedStates.get(accountKey);
-    if (previous !== state) {
-      ctx.lastLoggedStates.set(accountKey, state);
-      ctx.log?.(`[accounts] ${vendor} ${meta.id} ${previous ?? 'unseen'} -> ${state} (${reason})`);
-    }
+    const cause = probeCause(probeFailures.map(errorText));
+    logOnChange(
+      ctx.lastLoggedStates,
+      accountKey,
+      answer,
+      ctx.log,
+      held === null
+        ? `[accounts] ${vendor} ${meta.id} ${previous ?? 'unseen'} -> ${state} (${reason}${state === 'unknown' ? cause : ''})`
+        : `[accounts] ${vendor} ${meta.id} unclear (${reason}${cause}); keeping ${state}`,
+    );
   }
 
   const resolvedLabel = currentProbe
