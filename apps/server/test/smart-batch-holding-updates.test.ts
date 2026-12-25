@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { chief, chiefThread, coordinatorInput, project, todo } from '../src/db/schema.js';
+import { chief, chiefMessage, chiefThread, coordinatorInput, project, todo } from '../src/db/schema.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import {
   ACTIVE_CHAT_QUIET_WINDOW_MS,
@@ -220,6 +220,8 @@ describe('presence-aware holding_updates smart batching', () => {
     expect(held?.heldCount).toBe(3);
     expect(held?.doneCount).toBe(2);
     expect(held?.failedCount).toBe(1);
+    expect(held?.events?.map((e) => e.todoId)).toEqual(['todo-r1-1', 'todo-r1-2', 'todo-r1-3']);
+    expect(held?.presenceRule).toBe('focus_change');
 
     // User regains focus -> Rule 1 marks back and immediately flushes ONE catch-up summary.
     vi.setSystemTime(t0 + PRESENCE_AWAY_THRESHOLD_MS + 120_000);
@@ -243,6 +245,20 @@ describe('presence-aware holding_updates smart batching', () => {
     expect(presenceAfter.lastTransition?.rule).toBe('rule1_refocus_after_30m');
     expect(wakeSpy).toHaveBeenCalledTimes(1);
     expect(getThreadHoldingUpdates(server.db, threadId)).toBeNull();
+    const flushedReports = server.db
+      .select({ content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'system')))
+      .all()
+      .map((r) => JSON.parse(String(r.content)) as { kind?: string; todoId?: string; phase?: string })
+      .filter((c) => c.kind === 'thread-report');
+    expect(flushedReports).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ todoId: 'todo-r1-1', phase: 'done' }),
+        expect.objectContaining({ todoId: 'todo-r1-2', phase: 'failed' }),
+        expect.objectContaining({ todoId: 'todo-r1-3', phase: 'done' }),
+      ]),
+    );
   });
 
   test('Rule 2: continuously focused with no activity >30m marks away, flushes at threshold cross, and holds new wakes until return', () => {
@@ -479,14 +495,17 @@ describe('presence-aware holding_updates smart batching', () => {
       ],
     });
 
-    expect(summary).toContain('## Done');
+    expect(summary).toContain('[holding_updates:summary reason=concurrent_workers total=4');
+    expect(summary).toContain('done=1 failed=1 still_working=1 needs_you=1');
     expect(summary).toContain('[Add unit tests](todo:todo-done-1)');
-    expect(summary).toContain('## Failed');
     expect(summary).toContain('[Deploy staging](todo:todo-fail-1)');
-    expect(summary).toContain('## Still working');
     expect(summary).toContain('[Build macOS bundle](todo:todo-work-1)');
-    expect(summary).toContain('## Needs you');
     expect(summary).toContain('[Merge PR #6938](todo:todo-need-1)');
+    expect(summary).not.toContain('## Done');
+    expect(summary).not.toContain('## Failed');
+    expect(summary).not.toContain('## Still working');
+    expect(summary).not.toContain('## Needs you');
+    expect(summary.split('\n')).toHaveLength(1);
   });
 
   test('API exposes holdingUpdates state and explicit flush endpoint drains immediately', async () => {
@@ -537,15 +556,22 @@ describe('presence-aware holding_updates smart batching', () => {
     const msgRes = await server.app.request(`/api/conversations/${threadId}/messages`);
     expect(msgRes.status).toBe(200);
     const msgJson = (await msgRes.json()) as {
-      holdingUpdates?: { heldCount: number; reason: string; doneCount: number } | null;
+      holdingUpdates?: {
+        heldCount: number;
+        reason: string;
+        doneCount: number;
+        presenceRule?: string;
+        events?: Array<{ todoId: string; title: string; status: string }>;
+      } | null;
     };
     expect(msgJson.holdingUpdates).toMatchObject({
       heldCount: 1,
       doneCount: 1,
       reason: 'active_chat',
+      presenceRule: 'rule3_user_message',
+      events: [expect.objectContaining({ todoId: 'todo-api-1', title: 'Verify changelog', status: 'completed' })],
     });
 
-    // POST flush endpoint flushes immediately.
     const flushRes = await req(
       server.app,
       'POST',
@@ -558,6 +584,15 @@ describe('presence-aware holding_updates smart batching', () => {
     expect(getThreadHoldingUpdates(server.db, threadId)).toBeNull();
     expect(wakeSpy).toHaveBeenCalledTimes(2);
     expect(flushHeldUpdatesNow(server.svc, threadId, 'manual')).toBe(false);
+    const afterRes = await server.app.request(`/api/conversations/${threadId}/messages`);
+    const afterJson = (await afterRes.json()) as {
+      messages: Array<{ role: string; content: unknown }>;
+    };
+    const reports = afterJson.messages
+      .filter((m) => m.role === 'system')
+      .map((m) => (typeof m.content === 'string' ? JSON.parse(m.content) : m.content) as { kind?: string; todoId?: string; phase?: string })
+      .filter((c) => c.kind === 'thread-report');
+    expect(reports).toContainEqual(expect.objectContaining({ todoId: 'todo-api-1', phase: 'done' }));
   });
 
   test('direct user message bypasses held background wake (0ms delay) and flushed prompt carries 4-group summary', () => {
@@ -660,13 +695,30 @@ describe('presence-aware holding_updates smart batching', () => {
       .where(eq(coordinatorInput.stepId, w1.stepId))
       .get();
     const enriched = enrichFlushedWakePrompt(server.db, threadId, w1.stepId, row?.content ?? '');
-    expect(enriched).toContain('## Done');
+    expect(enriched).toContain('[holding_updates:summary reason=active_chat_quiet total=4');
     expect(enriched).toContain('[Fix login redirect](todo:todo-p-done)');
-    expect(enriched).toContain('## Failed');
     expect(enriched).toContain('[Run E2E checkout](todo:todo-p-fail)');
-    expect(enriched).toContain('## Still working');
     expect(enriched).toContain('[Compile Rust crate](todo:todo-p-work)');
-    expect(enriched).toContain('## Needs you');
     expect(enriched).toContain('[Approve schema change](todo:todo-p-need)');
+    expect(enriched).not.toContain('## Done');
+    expect(enriched).not.toContain('## Failed');
+    expect(enriched).not.toContain('## Still working');
+    expect(enriched).not.toContain('## Needs you');
+    const reports = server.db
+      .select({ content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'system')))
+      .all()
+      .map((r) => JSON.parse(String(r.content)) as { kind?: string; todoId?: string; phase?: string })
+      .filter((c) => c.kind === 'thread-report');
+    expect(reports).toHaveLength(4);
+    expect(reports).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ todoId: 'todo-p-done', phase: 'done' }),
+        expect.objectContaining({ todoId: 'todo-p-fail', phase: 'failed' }),
+        expect.objectContaining({ todoId: 'todo-p-work', phase: 'working' }),
+        expect.objectContaining({ todoId: 'todo-p-need', phase: 'needs-you' }),
+      ]),
+    );
   });
 });

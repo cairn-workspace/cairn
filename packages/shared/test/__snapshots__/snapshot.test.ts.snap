@@ -8398,6 +8398,43 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
               "minimum": 0,
               "type": "integer",
             },
+            "events": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "detail": {
+                    "type": "string",
+                  },
+                  "receivedAt": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer",
+                  },
+                  "status": {
+                    "enum": [
+                      "completed",
+                      "failed",
+                      "stopped",
+                    ],
+                    "type": "string",
+                  },
+                  "title": {
+                    "type": "string",
+                  },
+                  "todoId": {
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "todoId",
+                  "title",
+                  "status",
+                  "receivedAt",
+                ],
+                "type": "object",
+              },
+              "type": "array",
+            },
             "failedCount": {
               "maximum": 9007199254740991,
               "minimum": 0,
@@ -8435,6 +8472,9 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
                 "active",
                 "away",
               ],
+              "type": "string",
+            },
+            "presenceRule": {
               "type": "string",
             },
             "reason": {
@@ -17174,6 +17214,43 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
               "minimum": 0,
               "type": "integer",
             },
+            "events": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "detail": {
+                    "type": "string",
+                  },
+                  "receivedAt": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer",
+                  },
+                  "status": {
+                    "enum": [
+                      "completed",
+                      "failed",
+                      "stopped",
+                    ],
+                    "type": "string",
+                  },
+                  "title": {
+                    "type": "string",
+                  },
+                  "todoId": {
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "todoId",
+                  "title",
+                  "status",
+                  "receivedAt",
+                ],
+                "type": "object",
+              },
+              "type": "array",
+            },
             "failedCount": {
               "maximum": 9007199254740991,
               "minimum": 0,
@@ -17211,6 +17288,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
                 "active",
                 "away",
               ],
+              "type": "string",
+            },
+            "presenceRule": {
               "type": "string",
             },
             "reason": {

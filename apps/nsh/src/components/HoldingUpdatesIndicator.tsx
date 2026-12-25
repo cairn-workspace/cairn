@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
-import type { CairnTodo, HoldingUpdatesState } from "../api/types";
+import type { HoldingUpdatesState } from "../api/types";
 import { t } from "../i18n";
+import type { WorkStep } from "../lib/work-trace";
 import {
   activeView,
   appZoom,
@@ -15,6 +15,7 @@ import { Icon } from "../ui/icons";
 import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
 import { StateSign } from "../ui/state-sign";
 import { FILL } from "../ui/surface-tokens";
+import { WorkTraceDisclosure } from "./WorkTrace";
 
 export function activeThreadHoldingUpdates(): HoldingUpdatesState | null {
   if (activeView().kind === "worker") return null;
@@ -32,8 +33,70 @@ function reasonCopy(reason: HoldingUpdatesState["reason"]): string {
   return t("holdingUpdates.reason.active_chat");
 }
 
+function ruleCopy(rule?: string): string | null {
+  if (rule === "rule1_refocus_after_30m") return t("holdingUpdates.rule.rule1_refocus_after_30m");
+  if (rule === "rule2_focused_idle_30m") return t("holdingUpdates.rule.rule2_focused_idle_30m");
+  if (rule === "rule3_user_message") return t("holdingUpdates.rule.rule3_user_message");
+  if (rule === "focus_change") return t("holdingUpdates.rule.focus_change");
+  if (rule === "activity_resume") return t("holdingUpdates.rule.activity_resume");
+  if (rule === "initial") return t("holdingUpdates.rule.initial");
+  return null;
+}
+
 function pillLabel(count: number): string {
   return count === 1 ? t("holdingUpdates.pillOne") : t("holdingUpdates.pill", { count });
+}
+
+function traceLabel(state: HoldingUpdatesState): string {
+  const reason = reasonCopy(state.reason);
+  return state.heldCount === 1
+    ? t("holdingUpdates.traceLabelOne", { reason })
+    : t("holdingUpdates.traceLabel", { count: state.heldCount, reason });
+}
+
+function eventTitle(event: NonNullable<HoldingUpdatesState["events"]>[number]): string {
+  if (event.status === "failed") return event.title;
+  const status =
+    event.status === "stopped"
+      ? t("holdingUpdates.status.failed")
+      : t("holdingUpdates.status.done");
+  return `${event.title} · ${status}`;
+}
+
+export function buildHoldingTraceSteps(state: HoldingUpdatesState): WorkStep[] {
+  const matchedRule = ruleCopy(state.presenceRule);
+  const steps: WorkStep[] = [
+    {
+      key: "holding-rule",
+      kind: "tool",
+      title: t("holdingUpdates.traceRuleTitle"),
+      description: `${t("holdingUpdates.traceRuleTitle")}: ${matchedRule ?? reasonCopy(state.reason)}`,
+      detail: [
+        reasonCopy(state.reason),
+        matchedRule ? `rule=${state.presenceRule}` : "",
+        `presence=${state.presence}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+      status: "completed",
+      icon: "plug",
+    },
+  ];
+  const events = state.events ?? [];
+  for (const event of events) {
+    steps.push({
+      key: `holding-wake-${event.todoId}`,
+      kind: "tool",
+      title: t("holdingUpdates.traceWakeTitle"),
+      description: eventTitle(event),
+      input: `worker_wake · todo:${event.todoId}`,
+      detail: event.detail?.trim() || event.status,
+      status: event.status === "failed" ? "failed" : "completed",
+      startedAt: event.receivedAt,
+      icon: "git-branch",
+    });
+  }
+  return steps;
 }
 
 function SummaryMetricRow(props: {
@@ -68,8 +131,8 @@ export function HoldingUpdatesPill() {
           zoom={appZoom()}
           open={open()}
           onOpenChange={(next) => open.set(next)}
-          width={268}
-          estimatedHeight={224}
+          width={300}
+          estimatedHeight={320}
           placement="bottom"
           align="end"
           offset={6}
@@ -96,38 +159,78 @@ export function HoldingUpdatesPill() {
               <Text testID="holding-updates-reason" class="text-[12px] text-muted-foreground">
                 {reasonCopy(held().reason)}
               </Text>
+              <If when={ruleCopy(held().presenceRule)}>
+                {(rule) => (
+                  <Text testID="holding-updates-rule" class="text-[11.5px] font-mono text-muted-foreground/80">
+                    {rule()}
+                  </Text>
+                )}
+              </If>
             </View>
             <View class="h-px bg-foreground/[0.08]" />
             <View class="gap-0.5">
               <SummaryMetricRow
                 testID="holding-metric-done"
-                label={t("holdingUpdates.group.done")}
+                label={t("holdingUpdates.status.done")}
                 count={held().doneCount}
                 state="check-circle"
                 tone="muted"
               />
               <SummaryMetricRow
                 testID="holding-metric-failed"
-                label={t("holdingUpdates.group.failed")}
+                label={t("holdingUpdates.status.failed")}
                 count={held().failedCount}
                 state="x-circle"
                 tone="error"
               />
               <SummaryMetricRow
                 testID="holding-metric-working"
-                label={t("holdingUpdates.group.stillWorking")}
+                label={t("holdingUpdates.status.working")}
                 count={held().stillWorkingCount}
                 state="turning"
                 tone="muted"
               />
               <SummaryMetricRow
                 testID="holding-metric-needs-you"
-                label={t("holdingUpdates.group.needsYou")}
+                label={t("holdingUpdates.status.needsYou")}
                 count={held().needsYouCount}
                 state="help"
                 tone="waiting"
               />
             </View>
+            <If when={(held().events?.length ?? 0) > 0}>
+              <View class="h-px bg-foreground/[0.08]" />
+              <View testID="holding-updates-trace-list" class="gap-1.5">
+                <Text class="text-[11.5px] font-medium text-muted-foreground">
+                  {t("holdingUpdates.traceEventsHeading")}
+                </Text>
+                <Each of={held().events ?? []} key={(ev) => ev.todoId}>
+                  {(ev) => (
+                    <View
+                      testID={`holding-wake-event-${ev().todoId}`}
+                      class="flex-row items-start gap-2 rounded-md bg-foreground/[0.035] px-2 py-1.5"
+                    >
+                      <View class="mt-0.5 shrink-0">
+                        <StateSign
+                          state={ev().status === "failed" || ev().status === "stopped" ? "x-circle" : "check-circle"}
+                          tone={ev().status === "failed" || ev().status === "stopped" ? "error" : "muted"}
+                        />
+                      </View>
+                      <View class="min-w-0 flex-1 gap-0.5">
+                        <Text class="text-[12px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          {ev().title}
+                        </Text>
+                        <If when={Boolean(ev().detail)}>
+                          <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                            {ev().detail}
+                          </Text>
+                        </If>
+                      </View>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
             <View class="flex-row justify-end pt-0.5">
               <MacButton
                 testID="holding-updates-popover-flush"
@@ -146,47 +249,18 @@ export function HoldingUpdatesPill() {
   );
 }
 
-export function TaskGroupHoldingStrip(props: { tasks: CairnTodo[] }) {
-  const held = () => {
-    const state = activeThreadHoldingUpdates();
-    if (!state) return null;
-    const ids = new Set(state.todoIds);
-    const touchesGroup = props.tasks.some((item) => ids.has(item.id));
-    return touchesGroup ? state : null;
-  };
-  const summaryText = (state: HoldingUpdatesState) =>
-    state.stillWorkingCount > 0
-      ? t("holdingUpdates.stripSummary", { held: state.heldCount, working: state.stillWorkingCount })
-      : t("holdingUpdates.stripSummaryOnly", { held: state.heldCount });
-
+export function HoldingWorkTrace() {
+  const held = () => activeThreadHoldingUpdates();
   return (
     <If when={held()}>
       {(state) => (
-        <View
-          testID="task-group-holding-bar"
-          class="flex-row items-center justify-between gap-2 rounded-[10px] border-[0.5px] border-foreground/[0.06] bg-foreground/[0.035] px-3 py-1.5"
-        >
-          <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <Icon name="clock" size={12} tone="muted" />
-            <Text
-              testID="task-group-holding-text"
-              class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-              style={{ numberOfLines: 1 }}
-            >
-              {summaryText(state())}
-            </Text>
-          </View>
-          <Button
-            testID="task-group-holding-flush"
-            disabled={flushingHoldingUpdates()}
-            onPress={() => void flushThreadHoldingUpdates()}
-            class={`shrink-0 rounded-md px-2 py-0.5 active:bg-foreground/[0.14] ${FILL.idle}`}
-          >
-            <Text class="text-[12px] font-medium text-foreground">
-              {flushingHoldingUpdates() ? t("holdingUpdates.flushing") : t("holdingUpdates.flushNow")}
-            </Text>
-          </Button>
-        </View>
+        <WorkTraceDisclosure
+          testID="holding-work-trace"
+          triggerTestID="holding-work-trace-toggle"
+          label={traceLabel(state())}
+          steps={buildHoldingTraceSteps(state())}
+          collapsible
+        />
       )}
     </If>
   );

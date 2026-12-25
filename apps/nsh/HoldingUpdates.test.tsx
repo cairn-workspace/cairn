@@ -41,17 +41,20 @@ type Route = StubResponse | ((req: StubRequest) => StubResponse);
 function openWithHolding(opts: {
   holdingUpdates: HoldingUpdatesState | null;
   messages: unknown[];
+  flushedMessages?: unknown[];
   todos: unknown[];
   locale?: "zh" | "en";
   onFlush?: () => void;
 }) {
   let currentHolding: HoldingUpdatesState | null = opts.holdingUpdates;
+  let currentMessages: unknown[] = opts.messages;
   let flushCalls = 0;
   const network: Record<string, Route> = {
     "POST *api/teams/*/presence": { status: 200, body: { ok: true, accepted: true } },
     "POST *api/teams/*/chief/threads/*/holding-updates/flush": () => {
       flushCalls += 1;
       currentHolding = null;
+      if (opts.flushedMessages) currentMessages = opts.flushedMessages;
       opts.onFlush?.();
       return { status: 200, body: { ok: true, flushed: true } };
     },
@@ -59,7 +62,7 @@ function openWithHolding(opts: {
       status: 200,
       body: {
         teamId: "team-demo",
-        user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: opts.locale ?? "en" },
+        user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: opts.locale ?? "zh" },
         projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "Projects", baseBranch: "main" }],
         todos: opts.todos,
         machines: [],
@@ -77,7 +80,7 @@ function openWithHolding(opts: {
     "GET *api/conversations/*": () => ({
       status: 200,
       body: {
-        messages: opts.messages,
+        messages: currentMessages,
         activeRun: currentHolding ? { phase: "holding_updates" } : null,
         holdingUpdates: currentHolding,
       },
@@ -88,9 +91,16 @@ function openWithHolding(opts: {
     "GET *api/oar/sessions/*/events*": sse,
   };
   return {
-    open: () => open("./App.tsx", { platform: "macos", width: 1280, height: 820, network }),
+    open: () => open("./App.tsx", { platform: "macos", colorScheme: "light", width: 1280, height: 820, network }),
     getFlushCalls: () => flushCalls,
   };
+}
+
+async function captureShot(app: { screenshot: (path: string) => Promise<unknown> }, name: string) {
+  try {
+    await app.screenshot(`dist/nsh-screenshots/${name}.png`);
+  } catch {
+  }
 }
 
 const HELD_STATE: HoldingUpdatesState = {
@@ -104,6 +114,23 @@ const HELD_STATE: HoldingUpdatesState = {
   heldSince: 1_760_000_000_000,
   flushAt: 1_760_000_060_000,
   presence: "active",
+  presenceRule: "rule3_user_message",
+  events: [
+    {
+      todoId: "t1",
+      title: "Audit auth routes",
+      status: "completed",
+      detail: "All auth route tests passed.",
+      receivedAt: 1_760_000_010_000,
+    },
+    {
+      todoId: "t2",
+      title: "Verify migration script",
+      status: "failed",
+      detail: "Column type mismatch on users.role.",
+      receivedAt: 1_760_000_018_000,
+    },
+  ],
 };
 
 const BASE_MESSAGES = [
@@ -115,54 +142,86 @@ const BASE_MESSAGES = [
   made("d4", { id: "t4" }, 3300),
 ];
 
-const BASE_TODOS = [
-  todo("t1", "Audit auth routes", { phase: "done", seqNum: 1 }),
-  todo("t2", "Verify migration script", { phase: "failed", seqNum: 2, execution: { runtime: "codex" } }),
-  todo("t3", "Build macOS bundle", { phase: "building", seqNum: 3 }),
-  todo("t4", "Approve schema change", { phase: "needs_input", seqNum: 4 }),
+const FLUSHED_MESSAGES = [
+  ...BASE_MESSAGES,
+  say("rep-1", "system", { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "Audit auth routes", line: "All auth route tests passed." }, 4000),
+  say("rep-2", "system", { kind: "thread-report", todoId: "t2", phase: "failed", seqNum: 2, title: "Verify migration script", line: "Column type mismatch on users.role." }, 4100),
+  say("rep-3", "system", { kind: "thread-report", todoId: "t4", phase: "needs-you", seqNum: 4, title: "Approve schema change", line: "Waiting for your confirmation." }, 4200),
+  say("rep-4", "system", { kind: "thread-report", todoId: "t3", phase: "working", seqNum: 3, title: "Build macOS bundle", line: "Running cargo release." }, 4300),
+  say("sum-1", "assistant", "Catch-up summary: 1 done, 1 failed, 1 awaiting confirmation, and 1 still running.", 4400),
 ];
 
-test("renders held-updates pill in header and calm strip under TaskGroup without locking composer", async () => {
+const BASE_TODOS = [
+  todo("t1", "Audit auth routes", { phase: "done", seqNum: 1, execution: { runtime: "claude" } }),
+  todo("t2", "Verify migration script", { phase: "failed", seqNum: 2, execution: { runtime: "codex" } }),
+  todo("t3", "Build macOS bundle", { phase: "building", seqNum: 3, execution: { runtime: "claude" } }),
+  todo("t4", "Approve schema change", { phase: "needs_input", seqNum: 4, execution: { runtime: "gemini" } }),
+];
+
+test("hides TaskGroup holding strip, surfaces held wakes in work trace and pill popover, and flushes to grouped ReportedTaskGroup cards", async () => {
   const harness = openWithHolding({
     holdingUpdates: HELD_STATE,
     messages: BASE_MESSAGES,
+    flushedMessages: FLUSHED_MESSAGES,
     todos: BASE_TODOS,
-    locale: "en",
+    locale: "zh",
   });
   const app = await harness.open();
   await app.waitFor("holding-updates-pill");
-  await app.waitFor("task-group-holding-bar");
+  await app.waitFor("holding-work-trace");
 
-  // Composer must NOT show stop button during calm holding_updates phase.
+  expect(app.shows("task-group-holding-bar")).toBe(false);
+  expect(app.shows("task-group-holding-text")).toBe(false);
   expect(app.shows("composer-stop-btn")).toBe(false);
   expect(app.shows("holding-updates-pill-label")).toBe(true);
-  expect(app.shows("task-group-holding-text")).toBe(true);
+  await captureShot(app, "step-1-holding-quiet");
 
-  // Open top-bar pill popover and inspect 4-group breakdown.
+  await app.press("holding-work-trace-toggle");
+  await app.waitFor("work-tool-row");
+  await captureShot(app, "step-2-holding-trace-expanded");
+
+  await app.press("work-tool-row >> nth=1");
+  await app.waitFor("work-tool-card");
+  await captureShot(app, "after-holding-pill-and-trace");
+
   await app.press("holding-updates-pill");
   await app.waitFor("holding-updates-popover");
+  expect(app.shows("holding-updates-reason")).toBe(true);
+  expect(app.shows("holding-updates-rule")).toBe(true);
   expect(app.shows("holding-metric-done")).toBe(true);
   expect(app.shows("holding-metric-failed")).toBe(true);
   expect(app.shows("holding-metric-working")).toBe(true);
   expect(app.shows("holding-metric-needs-you")).toBe(true);
-  expect(app.shows("holding-updates-reason")).toBe(true);
+  expect(app.shows("holding-updates-trace-list")).toBe(true);
+  expect(app.shows("holding-wake-event-t1")).toBe(true);
+  expect(app.shows("holding-wake-event-t2")).toBe(true);
 
-  // Click Summarize now inside popover -> flushes and clears both indicators.
   await app.press("holding-updates-popover-flush");
   await app.waitUntil(() => harness.getFlushCalls() === 1 && !app.shows("holding-updates-pill"));
+  expect(app.shows("holding-work-trace")).toBe(false);
   expect(app.shows("task-group-holding-bar")).toBe(false);
 });
 
-test("TaskGroup inline Summarize now button flushes held updates immediately", async () => {
+test("flushed batch renders grouped ReportedTaskGroup cards with status labels and EngineMark", async () => {
   const harness = openWithHolding({
-    holdingUpdates: { ...HELD_STATE, reason: "away", presence: "away", flushAt: null },
-    messages: BASE_MESSAGES,
+    holdingUpdates: null,
+    messages: FLUSHED_MESSAGES,
     todos: BASE_TODOS,
-    locale: "en",
+    locale: "zh",
   });
   const app = await harness.open();
-  await app.waitFor("task-group-holding-flush");
-  await app.press("task-group-holding-flush");
-  await app.waitUntil(() => harness.getFlushCalls() === 1 && !app.shows("task-group-holding-bar"));
-  expect(app.shows("holding-updates-pill")).toBe(false);
+  await app.waitFor("reported-task-group");
+  expect(app.shows("reported-group-label-done")).toBe(true);
+  expect(app.shows("reported-group-label-failed")).toBe(true);
+  expect(app.shows("reported-group-label-needs-you")).toBe(true);
+  expect(app.shows("reported-group-label-working")).toBe(true);
+  expect(app.shows("reported-task-agent-t1")).toBe(true);
+  expect(app.shows("reported-task-agent-t2")).toBe(true);
+  expect(app.shows("reported-task-agent-t3")).toBe(true);
+  expect(app.shows("reported-task-agent-t4")).toBe(true);
+  expect(app.shows("reported-task-t1")).toBe(true);
+  expect(app.shows("reported-task-t2")).toBe(true);
+  expect(app.shows("reported-task-t3")).toBe(true);
+  expect(app.shows("reported-task-t4")).toBe(true);
+  await captureShot(app, "after-flushed-reported-cards");
 });
