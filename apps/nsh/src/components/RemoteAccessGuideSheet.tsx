@@ -197,7 +197,7 @@ export function RemoteAccessGuideSheet(props: { open: boolean; onClose: () => vo
               {current().description}
             </Text>
           </View>
-          <Each of={() => current().commands} key={(cmd) => cmd.copyTestID}>
+          <Each of={current().commands} key={(cmd) => cmd.copyTestID}>
             {(cmd) => (
               <CommandRow
                 stepLabel={cmd().stepLabel}
