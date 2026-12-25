@@ -3,14 +3,8 @@ import { lstatSync, unlinkSync } from 'node:fs';
 import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import type { McpServer } from '@botiverse/oar';
-import {
-  type HostTool,
-  type HostToolResult,
-  type ServedMcpTools,
-  serveMcpTools,
-} from '@botiverse/oar/mcp';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
-import type { JSONRPCMessage, ToolAnnotations, Transport } from '@modelcontextprotocol/server';
+import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/server';
 import {
   ProtocolError,
   ProtocolErrorCode,
@@ -19,11 +13,33 @@ import {
   serializeMessage,
 } from '@modelcontextprotocol/server';
 import {
+  type CodeModeOptions,
+  executeCodeModeScript,
+  MCP_EXECUTE_JS_DESCRIPTOR,
+  MCP_EXECUTE_JS_NAME,
+} from './mcp-codemode.js';
+import {
+  assertSecretAcl,
+  describeTools,
+  HOST_TOOLS_BRIDGE_NAME,
+  HOST_TOOLS_BRIDGE_VERSION,
+  type HostResourceDefinition,
+  type HostToolContentBlock,
+  type HostToolDefinition,
+  type HostToolsSessionAcl,
+  invokeWithBudget,
+  isToolPermitted,
+  messageOf,
+  parseQueryResultArgs,
+  passthroughContent,
+  toolText,
+  validateToolArguments,
+} from './mcp-host-helpers.js';
+import {
   McpResultGate,
   McpResultGateError,
   QUERY_RESULT_TOOL_DESCRIPTOR,
   QUERY_RESULT_TOOL_NAME,
-  type QueryResultArgs,
 } from './mcp-result-gate.js';
 import {
   buildEconomyToolsList,
@@ -35,11 +51,19 @@ import {
   type ToolEconomyOptions,
 } from './mcp-tool-economy.js';
 import { ensurePrivateDir } from './private-fs.js';
-import {
-  CAIRN_BUILTIN_SKILL_INSTRUCTIONS,
-  CAIRN_BUILTIN_SKILL_RESOURCES,
-  CAIRN_MCP_SERVER_NAME,
-} from './skills/index.js';
+import { CAIRN_BUILTIN_SKILL_INSTRUCTIONS, CAIRN_BUILTIN_SKILL_RESOURCES } from './skills/index.js';
+
+export type { CodeModeOptions } from './mcp-codemode.js';
+export type {
+  HostResourceDefinition,
+  HostToolDefinition,
+  HostToolsSessionAcl,
+} from './mcp-host-helpers.js';
+export type {
+  HttpHostToolsBridge,
+  StartHttpHostToolsBridgeOptions,
+} from './mcp-http-bridge.js';
+export { startHttpHostToolsBridge } from './mcp-http-bridge.js';
 
 export interface CredentialFreeMcpServerSpec {
   readonly name: string;
@@ -88,34 +112,6 @@ export function buildCredentialFreeMcpServers(
   });
 }
 
-export interface HostToolDefinition {
-  readonly name: string;
-  readonly description?: string;
-  /** JSON Schema object the bridge validates a call's arguments against. */
-  readonly inputSchema: Readonly<Record<string, unknown>>;
-  readonly annotations?: ToolAnnotations;
-  /** When true, Claude Code keeps this tool loaded (`anthropic/alwaysLoad`) and non-Claude deferred mode keeps it in `tools/list`. */
-  readonly alwaysLoad?: boolean;
-  readonly invoke: (arguments_: Readonly<Record<string, unknown>>) => unknown | Promise<unknown>;
-}
-
-export interface HostResourceDefinition {
-  readonly uri: string;
-  readonly name: string;
-  readonly description?: string;
-  readonly mimeType?: string;
-  readonly text: string;
-}
-
-export interface HostToolsSessionAcl {
-  /** When set, only tools whose names appear in this set are listed and callable. */
-  readonly allowedTools?: ReadonlySet<string>;
-  /** When true, only tools with `annotations.readOnlyHint === true` are listed and callable. */
-  readonly readOnly?: boolean;
-  /** When set, `get_secret` calls are restricted to secret names in this set. */
-  readonly allowedSecretNames?: ReadonlySet<string>;
-}
-
 export interface HostToolsBridge {
   readonly socketPath: string;
   readonly serverName: string;
@@ -138,23 +134,6 @@ export function supportsHttpMcpHostTools(runtime: string): boolean {
   return HTTP_MCP_HOST_TOOLS_RUNTIMES.has(runtime);
 }
 
-export interface HttpHostToolsBridge {
-  readonly server: McpServer;
-  readonly serverName: string;
-  readonly tools: readonly HostToolDefinition[];
-  setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
-  close(): Promise<void>;
-}
-
-export interface StartHttpHostToolsBridgeOptions {
-  readonly tools: readonly HostToolDefinition[];
-  readonly instructions?: string;
-  readonly serverName?: string;
-  readonly acl?: HostToolsSessionAcl;
-  readonly signal?: AbortSignal;
-  readonly toolCallBudgetMs?: number | null;
-}
-
 export interface StartHostToolsBridgeOptions {
   /** Runner-private directory; created and enforced as mode 0700. */
   readonly directory: string;
@@ -167,6 +146,7 @@ export interface StartHostToolsBridgeOptions {
   readonly serverName?: string;
   readonly acl?: HostToolsSessionAcl;
   readonly toolEconomy?: ToolEconomyOptions;
+  readonly codeMode?: CodeModeOptions;
   readonly signal?: AbortSignal;
   readonly toolCallBudgetMs?: number | null;
 }
@@ -179,118 +159,6 @@ export interface HostToolsBridgeMcpServerOptions {
   /** Absolute path of the 0600 Unix socket the runner opened. */
   readonly socketPath: string;
   readonly name?: string;
-}
-
-const HOST_TOOLS_BRIDGE_NAME = CAIRN_MCP_SERVER_NAME;
-const HOST_TOOLS_BRIDGE_VERSION = '0.1.0';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
-}
-
-function toolText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value === undefined) return '';
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
-}
-
-type HostToolContentBlock =
-  { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
-
-/**
- * A host tool may return `{ __mcpContent: [...] }` to emit MCP content blocks
- * (for example a text summary plus an image) instead of one JSON text block.
- * Only text and image blocks are passed through; anything malformed falls back
- * to the normal JSON-string path so the result gate still applies.
- */
-function passthroughContent(value: unknown): HostToolContentBlock[] | null {
-  if (!isRecord(value)) return null;
-  const blocks = value.__mcpContent;
-  if (!Array.isArray(blocks) || blocks.length === 0) return null;
-  const out: HostToolContentBlock[] = [];
-  for (const block of blocks) {
-    if (!isRecord(block)) return null;
-    if (block.type === 'text' && typeof block.text === 'string') {
-      out.push({ type: 'text', text: block.text });
-    } else if (
-      block.type === 'image' &&
-      typeof block.data === 'string' &&
-      typeof block.mimeType === 'string'
-    ) {
-      out.push({ type: 'image', data: block.data, mimeType: block.mimeType });
-    } else {
-      return null;
-    }
-  }
-  return out;
-}
-
-type Validation =
-  | { readonly ok: true; readonly arguments: Record<string, unknown> }
-  | { readonly ok: false; readonly message: string };
-
-function validateToolArguments(
-  toolName: string,
-  schema: Readonly<Record<string, unknown>>,
-  raw: unknown,
-): Validation {
-  if (!isRecord(raw)) {
-    return { ok: false, message: `tool ${toolName} requires an object arguments payload` };
-  }
-  const properties = isRecord(schema.properties) ? schema.properties : {};
-  const required = Array.isArray(schema.required)
-    ? schema.required.filter((key): key is string => typeof key === 'string')
-    : [];
-  for (const key of required) {
-    if (!(key in raw) || raw[key] === undefined) {
-      return { ok: false, message: `tool ${toolName} is missing required argument ${key}` };
-    }
-  }
-  if (schema.additionalProperties === false) {
-    for (const key of Object.keys(raw)) {
-      if (!(key in properties)) {
-        return { ok: false, message: `tool ${toolName} received undeclared argument ${key}` };
-      }
-    }
-  }
-  return { ok: true, arguments: raw };
-}
-
-function isToolPermitted(tool: HostToolDefinition, acl: HostToolsSessionAcl | undefined): boolean {
-  if (acl === undefined) return true;
-  if (acl.allowedTools !== undefined && !acl.allowedTools.has(tool.name)) return false;
-  if (acl.readOnly === true && tool.annotations?.readOnlyHint !== true) return false;
-  return true;
-}
-
-function assertSecretAcl(
-  toolName: string,
-  args: Readonly<Record<string, unknown>>,
-  acl: HostToolsSessionAcl | undefined,
-): void {
-  if (toolName !== 'get_secret' || acl?.allowedSecretNames === undefined) return;
-  const secretName =
-    typeof args.name === 'string'
-      ? args.name
-      : typeof args.secret === 'string'
-        ? args.secret
-        : typeof args.key === 'string'
-          ? args.key
-          : undefined;
-  if (secretName === undefined || !acl.allowedSecretNames.has(secretName)) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      `secret ${secretName ?? '<unspecified>'} is not permitted for this session`,
-    );
-  }
 }
 
 /** Adapts an accepted Unix socket to the official MCP SDK `Transport` interface. */
@@ -352,92 +220,6 @@ class UnixSocketServerTransport implements Transport {
   }
 }
 
-function parseQueryResultArgs(raw: Readonly<Record<string, unknown>>): QueryResultArgs {
-  const { resultId, jmespath, startLine, endLine, contains, caseSensitive, offset } = raw;
-  if (typeof resultId !== 'string' || resultId.trim() === '') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "resultId" must be a non-empty string',
-    );
-  }
-  if (jmespath !== undefined && typeof jmespath !== 'string') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "jmespath" must be a string',
-    );
-  }
-  if (startLine !== undefined && (typeof startLine !== 'number' || !Number.isFinite(startLine))) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "startLine" must be a finite number',
-    );
-  }
-  if (endLine !== undefined && (typeof endLine !== 'number' || !Number.isFinite(endLine))) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "endLine" must be a finite number',
-    );
-  }
-  if (contains !== undefined && typeof contains !== 'string') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "contains" must be a string',
-    );
-  }
-  if (caseSensitive !== undefined && typeof caseSensitive !== 'boolean') {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "caseSensitive" must be a boolean',
-    );
-  }
-  if (
-    offset !== undefined &&
-    (typeof offset !== 'number' || !Number.isFinite(offset) || offset < 0)
-  ) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      'Invalid arguments for query_result: "offset" must be a non-negative finite number',
-    );
-  }
-  return {
-    resultId,
-    ...(jmespath !== undefined ? { jmespath } : {}),
-    ...(startLine !== undefined ? { startLine } : {}),
-    ...(endLine !== undefined ? { endLine } : {}),
-    ...(contains !== undefined ? { contains } : {}),
-    ...(caseSensitive !== undefined ? { caseSensitive } : {}),
-    ...(offset !== undefined ? { offset } : {}),
-  };
-}
-
-async function invokeWithBudget(
-  toolName: string,
-  invoke: () => unknown | Promise<unknown>,
-  budgetMs: number | null | undefined,
-): Promise<unknown> {
-  if (typeof budgetMs !== 'number' || !Number.isFinite(budgetMs) || budgetMs <= 0) {
-    return await invoke();
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      Promise.resolve().then(invoke),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(
-            new Error(
-              `tool ${toolName} exceeded the ${Math.round(budgetMs / 1000)}s runtime tool-call budget; split the work into smaller steps or check the result separately`,
-            ),
-          );
-        }, budgetMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
 function createSessionMcpServer(
   serverName: string,
   getTools: () => readonly HostToolDefinition[],
@@ -447,10 +229,12 @@ function createSessionMcpServer(
     | (() => readonly HostResourceDefinition[] | Promise<readonly HostResourceDefinition[]>),
   instructions: string | undefined,
   toolEconomy: ToolEconomyOptions | undefined,
+  codeMode: CodeModeOptions | undefined,
   resultGate: McpResultGate,
   toolCallBudgetMs?: number | null,
 ): Server {
   const permittedOf = () => getTools().filter((tool) => isToolPermitted(tool, acl));
+  const codeModeEnabled = codeMode?.enabled !== false;
   const isDynamicResources = typeof resources === 'function';
   const staticResources = isDynamicResources ? [] : resources;
   const hasResources = isDynamicResources || staticResources.length > 0;
@@ -514,6 +298,7 @@ function createSessionMcpServer(
       economy: toolEconomy,
       queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
       hasStoredResults: resultGate.size > 0,
+      ...(codeModeEnabled ? { codeModeTool: MCP_EXECUTE_JS_DESCRIPTOR } : {}),
     }),
   }));
 
@@ -615,7 +400,11 @@ function createSessionMcpServer(
           `${MCP_CALL_TOOL_NAME} requires a target tool name`,
         );
       }
-      if (targetName === MCP_CALL_TOOL_NAME || targetName === MCP_SEARCH_TOOLS_NAME) {
+      if (
+        targetName === MCP_CALL_TOOL_NAME ||
+        targetName === MCP_SEARCH_TOOLS_NAME ||
+        targetName === MCP_EXECUTE_JS_NAME
+      ) {
         throw new ProtocolError(
           ProtocolErrorCode.InvalidParams,
           `cannot invoke meta-tool ${targetName} recursively`,
@@ -624,146 +413,38 @@ function createSessionMcpServer(
       return executeHostTool(targetName, validated.arguments.arguments ?? {});
     }
 
+    if (name === MCP_EXECUTE_JS_NAME) {
+      if (!codeModeEnabled || permittedOf().length === 0) {
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, `unknown tool: ${name}`);
+      }
+      const validated = validateToolArguments(
+        MCP_EXECUTE_JS_NAME,
+        MCP_EXECUTE_JS_DESCRIPTOR.inputSchema,
+        request.params.arguments ?? {},
+      );
+      if (!validated.ok) {
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, validated.message);
+      }
+      const code = String(validated.arguments.code ?? '');
+      const timeoutMs =
+        typeof validated.arguments.timeoutMs === 'number'
+          ? validated.arguments.timeoutMs
+          : undefined;
+      return executeCodeModeScript({
+        code,
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        getTools,
+        acl,
+        resultGate,
+        toolCallBudgetMs,
+        options: codeMode,
+      });
+    }
+
     return executeHostTool(name, request.params.arguments ?? {});
   });
 
   return server;
-}
-
-/**
- * Opens an in-process HTTP MCP host-tools bridge backed by `@botiverse/oar/mcp` `serveMcpTools`.
- * Eliminates the `cairn mcp-bridge` subprocess hop for runtimes that accept 127.0.0.1 HTTP MCP
- * entries (`claude`, `codex`, `opencode`, `pi`) while preserving Cairn's ACL, argument validation,
- * secret allowlist, passthrough content blocks, and result gating.
- */
-export async function startHttpHostToolsBridge(
-  options: StartHttpHostToolsBridgeOptions,
-): Promise<HttpHostToolsBridge> {
-  if (options.signal?.aborted) {
-    throw options.signal.reason instanceof Error
-      ? options.signal.reason
-      : new Error('http host-tools bridge aborted before open');
-  }
-  describeTools(options.tools);
-  const serverName = options.serverName ?? HOST_TOOLS_BRIDGE_NAME;
-  const resultGate = new McpResultGate();
-
-  const buildOarTools = (toolsList: readonly HostToolDefinition[]): HostTool[] => {
-    const permittedTools = toolsList.filter((tool) => isToolPermitted(tool, options.acl));
-    const oarTools: HostTool[] = permittedTools.map((tool) => ({
-      name: tool.name,
-      ...(tool.description !== undefined ? { description: tool.description } : {}),
-      inputSchema: tool.inputSchema,
-      ...(tool.annotations !== undefined
-        ? {
-            annotations: {
-              ...(tool.annotations.title !== undefined ? { title: tool.annotations.title } : {}),
-              ...(tool.annotations.readOnlyHint !== undefined
-                ? { readOnlyHint: tool.annotations.readOnlyHint }
-                : {}),
-              ...(tool.annotations.destructiveHint !== undefined
-                ? { destructiveHint: tool.annotations.destructiveHint }
-                : {}),
-              ...(tool.annotations.idempotentHint !== undefined
-                ? { idempotentHint: tool.annotations.idempotentHint }
-                : {}),
-              ...(tool.annotations.openWorldHint !== undefined
-                ? { openWorldHint: tool.annotations.openWorldHint }
-                : {}),
-            },
-          }
-        : {}),
-      handler: async (input): Promise<HostToolResult> => {
-        const validated = validateToolArguments(tool.name, tool.inputSchema, input ?? {});
-        if (!validated.ok) {
-          return { content: [{ type: 'text', text: validated.message }], isError: true };
-        }
-        try {
-          assertSecretAcl(tool.name, validated.arguments, options.acl);
-          const output = await invokeWithBudget(
-            tool.name,
-            () => tool.invoke(validated.arguments),
-            options.toolCallBudgetMs,
-          );
-          const passthrough = passthroughContent(output);
-          if (passthrough !== null) return { content: passthrough };
-          const text = toolText(output);
-          const gated = resultGate.gate(tool.name, text);
-          return gated.text;
-        } catch (error) {
-          return {
-            content: [{ type: 'text', text: messageOf(error) }],
-            isError: true,
-          };
-        }
-      },
-    }));
-
-    oarTools.push({
-      name: QUERY_RESULT_TOOL_NAME,
-      description: QUERY_RESULT_TOOL_DESCRIPTOR.description,
-      inputSchema: QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
-      annotations: { readOnlyHint: true, idempotentHint: true },
-      handler: async (input): Promise<HostToolResult> => {
-        const validated = validateToolArguments(
-          QUERY_RESULT_TOOL_NAME,
-          QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
-          input ?? {},
-        );
-        if (!validated.ok) {
-          return { content: [{ type: 'text', text: validated.message }], isError: true };
-        }
-        try {
-          const queryArgs = parseQueryResultArgs(validated.arguments);
-          return resultGate.query(queryArgs);
-        } catch (error) {
-          if (error instanceof McpResultGateError || error instanceof ProtocolError) {
-            return { content: [{ type: 'text', text: error.message }], isError: true };
-          }
-          return { content: [{ type: 'text', text: messageOf(error) }], isError: true };
-        }
-      },
-    });
-
-    return oarTools;
-  };
-
-  let currentTools: readonly HostToolDefinition[] = [...options.tools];
-  const served: ServedMcpTools = await serveMcpTools({
-    name: serverName,
-    tools: buildOarTools(currentTools),
-    ...(options.instructions !== undefined && options.instructions.trim() !== ''
-      ? { instructions: options.instructions }
-      : {}),
-  });
-
-  if (options.signal?.aborted) {
-    await served.close().catch(() => {});
-    throw options.signal.reason instanceof Error
-      ? options.signal.reason
-      : new Error('http host-tools bridge aborted after open');
-  }
-
-  let closed = false;
-  return {
-    server: served.server,
-    serverName,
-    get tools() {
-      return currentTools;
-    },
-    async setTools(nextTools: readonly HostToolDefinition[]): Promise<void> {
-      describeTools(nextTools);
-      currentTools = [...nextTools];
-      if (!closed) {
-        served.setTools(buildOarTools(currentTools));
-      }
-    },
-    async close(): Promise<void> {
-      if (closed) return;
-      closed = true;
-      await served.close();
-    },
-  };
 }
 
 const MAX_UNIX_SOCKET_PATH_BYTES = process.platform === 'darwin' ? 103 : 107;
@@ -814,9 +495,6 @@ export function resolveHostToolsSocketLocation(
   }
   const socketPath = hostToolsFallbackSocketPath(directory, sessionId, platform);
   if (Buffer.byteLength(socketPath) <= MAX_UNIX_SOCKET_PATH_BYTES) {
-    // The mandated emergency fallback is a direct `/tmp/cairn-mcp-<hash>.sock` file.
-    // Its parent is the shared sticky temp directory, so only the socket itself can be
-    // permissioned; chmod 0600 below is therefore the access-control boundary.
     return { socketDir: undefined, socketPath };
   }
   throw new Error(
@@ -833,17 +511,6 @@ function removeStaleSocket(socketPath: string): void {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
-  }
-}
-
-function describeTools(tools: readonly HostToolDefinition[]): void {
-  const names = new Set<string>();
-  for (const tool of tools) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(tool.name)) {
-      throw new Error(`host tool name is not MCP-safe: ${tool.name}`);
-    }
-    if (names.has(tool.name)) throw new Error(`duplicate host tool name: ${tool.name}`);
-    names.add(tool.name);
   }
 }
 
@@ -891,6 +558,7 @@ export async function startHostToolsBridge(
       resourcesOpt,
       instructions,
       options.toolEconomy,
+      options.codeMode,
       resultGate,
       options.toolCallBudgetMs,
     );

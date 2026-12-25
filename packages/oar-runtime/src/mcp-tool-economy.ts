@@ -317,15 +317,16 @@ export interface BuildToolsListInput {
   readonly economy: ToolEconomyOptions | undefined;
   readonly queryResultTool: ToolEconomyCandidate;
   readonly hasStoredResults: boolean;
+  readonly codeModeTool?: ToolEconomyCandidate;
 }
 
 /**
  * Computes the `tools/list` response for the active MCP client:
  * - Claude Code (clientInfo.name `claude-code`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
  * - Non-Claude CLI over threshold (`count > maxDirectTools` or `schemaBytes >= maxDirectSchemaBytes`):
- *   returns only `alwaysLoad` tools + `mcp_search_tools` + `mcp_call_tool` + `query_result`.
- * - Otherwise: returns all permitted tools directly plus `query_result`.
- * `query_result` is always listed from session start.
+ *   returns only `alwaysLoad` tools + `mcp_search_tools` + `mcp_call_tool` + optional `mcp_execute_js` + `query_result`.
+ * - Otherwise: returns all permitted tools directly plus optional `mcp_execute_js` and `query_result`.
+ * `query_result` is always listed from session start; `mcp_execute_js` is listed whenever provided and `permittedTools.length > 0`.
  */
 export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescriptor[] {
   const enabled = input.economy?.enabled !== false;
@@ -336,13 +337,27 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
   const directTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, false));
   const queryResultForClaude = formatToolDescriptor(input.queryResultTool, true);
   const queryResultForGeneric = formatToolDescriptor(input.queryResultTool, false);
+  const includeCodeMode = input.codeModeTool !== undefined && input.permittedTools.length > 0;
+  const codeModeForClaude =
+    includeCodeMode && input.codeModeTool !== undefined
+      ? formatToolDescriptor(input.codeModeTool, true)
+      : undefined;
+  const codeModeForGeneric =
+    includeCodeMode && input.codeModeTool !== undefined
+      ? formatToolDescriptor(input.codeModeTool, false)
+      : undefined;
 
   if (!enabled) {
-    return [...directTools, queryResultForGeneric];
+    return [
+      ...directTools,
+      ...(codeModeForGeneric !== undefined ? [codeModeForGeneric] : []),
+      queryResultForGeneric,
+    ];
   }
 
   if (isClaudeCodeClient(input.clientName)) {
     const claudeTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, true));
+    if (codeModeForClaude !== undefined) claudeTools.push(codeModeForClaude);
     claudeTools.push(queryResultForClaude);
     return claudeTools;
   }
@@ -357,9 +372,14 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
       ...alwaysLoadTools,
       buildSearchToolsDescriptor(deferredTools),
       MCP_CALL_TOOL_DESCRIPTOR,
+      ...(codeModeForGeneric !== undefined ? [codeModeForGeneric] : []),
       queryResultForGeneric,
     ];
   }
 
-  return [...directTools, queryResultForGeneric];
+  return [
+    ...directTools,
+    ...(codeModeForGeneric !== undefined ? [codeModeForGeneric] : []),
+    queryResultForGeneric,
+  ];
 }
