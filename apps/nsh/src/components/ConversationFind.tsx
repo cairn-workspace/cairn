@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
 import { FloatingSurface } from "../ui/floating-primitives";
+import { GlassFill } from "../ui/glass-fill";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 
@@ -158,6 +159,7 @@ function FindBar(props: { onClose: () => void }) {
       style={{ ...SURFACE_PRESETS.capsule, position: "absolute", top: TOP_BAR_HEIGHT + BAR_GAP_PX, height: BAR_PX, right: 12, zIndex: 2 }}
       class={`w-[280px] flex-row items-center gap-2 pl-3.5 pr-1.5 ${surfaceShellClass("capsule")}`}
     >
+      <GlassFill corner={999} />
       <Input
         testID="find-input"
         ref={(ref) => {

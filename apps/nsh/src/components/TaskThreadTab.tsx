@@ -58,6 +58,7 @@ import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { SkeletonMessages } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { NoticeCard } from "../ui/notice-card";
+import { GlassFill } from "../ui/glass-fill";
 import { glassCapsuleStyle, NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
 import { StateSign } from "../ui/state-sign";
@@ -89,7 +90,7 @@ function TaskThreadHelpersMenu(props: { todoId: string; sessionId: string }) {
       <Button
         testID="show-helpers"
         style={glassCapsuleStyle}
-        class="h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
+        class="group h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
         onPress={() =>
           openNativeMenu([
             ...sessions().map((h) => ({
@@ -100,6 +101,7 @@ function TaskThreadHelpersMenu(props: { todoId: string; sessionId: string }) {
           ])
         }
       >
+        <GlassFill corner={999} pressable />
         <Text class="text-[12.5px] font-medium text-muted-foreground">
           {[
             tr("taskThread.assistantCount", { count: sessions().length }),

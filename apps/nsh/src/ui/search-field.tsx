@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { OnGlass } from "./floating-primitives";
+import { GlassFill } from "./glass-fill";
 import { Icon } from "./icons";
 import { SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
@@ -25,6 +26,9 @@ export function SearchField(props: {
       style={plain ? {} : SURFACE_PRESETS.capsule}
       class={`${shape()} flex-row items-center ${plain ? "" : surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
+      <If when={!plain}>
+        <GlassFill corner={999} />
+      </If>
       <If when={!props.bare}>
         <Icon name="search" size={16} tone="muted" />
       </If>

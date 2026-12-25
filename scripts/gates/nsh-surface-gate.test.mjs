@@ -75,6 +75,27 @@ test('every floating surface shares the composer glass, with no fill under it', 
   assert.doesNotMatch(shell, /bg-popover\/\d+|glassTintColor/);
 });
 
+test('a glass shell draws the shared glass pane, which macOS leaves to the system', () => {
+  const shells = sources(APP).filter((path) =>
+    /surfaceShellClass\("(?:capsule|pill)"\)|\bglassCapsuleStyle\}/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.ok(shells.length > 4);
+  for (const path of shells) {
+    const source = readFileSync(path, 'utf8');
+    const count = (pattern) => source.match(pattern)?.length ?? 0;
+    assert.equal(
+      count(/<GlassFill\b/g),
+      count(
+        /<(?:View|Button)\b(?:(?!\n\s*<)[\s\S])*?(?:surfaceShellClass\("capsule"\)|\bglassCapsuleStyle\})/g,
+      ),
+      relative(APP, path),
+    );
+  }
+  assert.match(readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8'), /<GlassFill /);
+});
+
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
   const pages = sources(APP).filter((path) => !path.endsWith('src/ui/top-bar.tsx'));
   const own = pages.filter((path) =>

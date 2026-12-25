@@ -44,6 +44,7 @@ import { StateSign } from "../ui/state-sign";
 import { signOf } from "./TaskGroup";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { rightSlide, sidebarSlide } from "../ui/panel-slide";
+import { GlassFill } from "../ui/glass-fill";
 import { glassCapsuleStyle, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
@@ -207,7 +208,7 @@ export function WorkerHelpersMenu() {
       <Button
         testID="show-helpers"
         style={glassCapsuleStyle}
-        class="h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
+        class="group h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
         onPress={() =>
           openNativeMenu([
             ...sessions().map((h) => ({
@@ -218,6 +219,7 @@ export function WorkerHelpersMenu() {
           ])
         }
       >
+        <GlassFill corner={999} pressable />
         <Text class="text-[12.5px] font-medium text-muted-foreground">
           {[
             t("convMenu.assistantCount", { count: sessions().length }),

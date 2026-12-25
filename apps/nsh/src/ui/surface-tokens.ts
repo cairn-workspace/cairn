@@ -115,11 +115,23 @@ export const WINDOW_BACKDROP: Backdrop = hasWindowMaterial ? "sidebar" : "none";
 export const SIDEBAR_GROUND = hasWindowMaterial ? "bg-sidebar-tint" : "bg-sidebar";
 
 const BEHIND_GLASS = "blur(24px) saturate(1.8)";
-const GLASS_SHEEN = "linear-gradient(to bottom, #ffffff12, #ffffff05 40%, #ffffff00)";
+const GLASS_EDGE = "0 0 0 0.5px #00000026, 0 3px 12px -3px #0000001f";
 const GLASS: ViewStyle = isMac
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
-  : { backdropFilter: BEHIND_GLASS, backgroundImage: GLASS_SHEEN, borderCurve: "continuous" };
-const GLASS_SHELL = isMac ? "" : "border-[0.5px] border-glass-border bg-glass-fill";
+  : {};
+
+export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
+  system: isMac,
+  edge: GLASS_EDGE,
+  frosted: {
+    backdropFilter: BEHIND_GLASS,
+    boxShadow: "inset 0 0.75px 0 #ffffff52, inset 0 -0.5px 0 #ffffff29, inset 0 0 0 0.5px #ffffff17",
+  },
+  lens: {
+    light: { tint: "#fafafa80", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.85 },
+    dark: { tint: "#30303675", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.42 },
+  },
+};
 
 export const POPUP_BLUR: WindowsHostProps = { backdrop: { material: "blur" } };
 
@@ -156,15 +168,15 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "palette":
     case "menu":
     case "sheet":
-      return isMac ? "" : `overflow-hidden ${GLASS_SHELL}`;
+      return isMac ? "" : "overflow-hidden";
     case "notice":
     case "pill":
     case "composer":
     case "question":
     case "capsule":
-      return GLASS_SHELL;
+      return "";
     case "bar":
-      return `${ELEVATION.floating} ${GLASS_SHELL}`;
+      return ELEVATION.floating;
     case "card":
       return "border-[0.5px] border-hairline bg-card overflow-hidden";
     case "control":

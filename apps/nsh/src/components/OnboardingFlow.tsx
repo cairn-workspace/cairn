@@ -42,6 +42,7 @@ import { CuaDriverPermissionsCard, PermissionCardRow } from "../ui/cua-permissio
 import { NoticePill } from "../ui/notice-pill";
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
+import { GlassFill } from "../ui/glass-fill";
 import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
 import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
 import { ProviderChoices } from "./ProviderChoices";
@@ -461,8 +462,9 @@ export function OnboardingFlow() {
               accessibilityLabel={t("onboarding.back")}
               onPress={goBack}
               style={{ ...glassCapsuleStyle, width: 44, height: 44 }}
-              class={`${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
+              class={`group ${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
             >
+              <GlassFill corner={999} pressable />
               <Icon name="arrow-left" size={20} tone="fg" />
             </Button>
           </If>
@@ -491,8 +493,9 @@ export function OnboardingFlow() {
             testID="onboard-next-btn"
             onPress={goNext}
             style={glassCapsuleStyle}
-            class={`h-11 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
+            class={`group h-11 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
           >
+            <GlassFill corner={999} pressable />
             <Text class="text-[15px] font-medium text-foreground">{isLast() ? t("onboarding.enterCairn") : t("onboarding.continue")}</Text>
             <Icon name="return" size={18} tone="muted" />
           </Button>

@@ -10,6 +10,7 @@ import {
   type SurfacePreset,
   surfaceShellClass,
 } from "./surface-tokens";
+import { GlassFill, InPopupWindow } from "./glass-fill";
 
 export const OnGlass = context(false);
 
@@ -132,6 +133,9 @@ export function FloatingSurface(props: {
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
         style={[presetStyle, widthStyle(), maxWidthStyle(), heightStyle(), zoomStyle(), props.style]}
       >
+        <If when={isGlassPreset(props.preset)}>
+          <GlassFill corner={Number(overrideRadius() ?? 0)} />
+        </If>
         <OnGlass.Provider value={onGlass}>{props.children}</OnGlass.Provider>
       </View>
     );
@@ -159,6 +163,9 @@ export function FloatingSurface(props: {
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
         style={[innerStyle, props.style]}
       >
+        <If when={isGlassPreset(props.preset)}>
+          <GlassFill corner={Number(overrideRadius() ?? 0)} />
+        </If>
         <OnGlass.Provider value={onGlass}>{props.children}</OnGlass.Provider>
       </View>
     </View>
@@ -262,7 +269,9 @@ export function FloatingWindow(props: {
             ...(size() ?? {}),
           }}
         >
-          <OnGlass.Provider value={false}>{props.children}</OnGlass.Provider>
+          <InPopupWindow.Provider value={true}>
+            <OnGlass.Provider value={false}>{props.children}</OnGlass.Provider>
+          </InPopupWindow.Provider>
         </View>
       </Window>
     </If>

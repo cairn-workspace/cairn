@@ -389,6 +389,10 @@
       "FOLD_TURN_MS",
       "FoldChevron"
     ],
+    "src/ui/glass-fill.tsx": [
+      "GlassFill",
+      "InPopupWindow"
+    ],
     "src/ui/glyph-registry.ts": [
       "GLYPHS"
     ],
@@ -417,6 +421,9 @@
     ],
     "src/ui/key-cap.tsx": [
       "KeyCaps"
+    ],
+    "src/ui/liquid-glass.ts": [
+      "LIQUID_GLASS"
     ],
     "src/ui/loading.tsx": [
       "LoadingLine",
@@ -543,6 +550,7 @@
       "ELEVATION",
       "FILL",
       "FLOATING_SHADOW",
+      "GLASS_PANE",
       "HEATMAP_BG_CLASSES",
       "HOVER_FADE",
       "MOBILE_BEZEL_COLORS",
