@@ -5,6 +5,7 @@ import {
   BLOCKER_HANDOFF_SUMMARY_MAX_CHARS,
   type BlockerHandoffEntry,
   type BlockerHandoffRecord,
+  blockerHandoffSchema,
   buildTaskPromptText,
   claimedStepSchema,
   clipHandoffFiles,

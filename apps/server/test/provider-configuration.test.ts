@@ -18,7 +18,7 @@ import {
 
 const KEY = 'fixture-provider-key';
 const NOW = 1_800_000_000_000;
-const _claims = Buffer.from(
+const claims = Buffer.from(
   JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'fixture-account' } }),
 ).toString('base64url');
 

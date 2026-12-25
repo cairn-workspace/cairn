@@ -35,7 +35,7 @@ export function statFingerprintMatches(a: StatFingerprint, st: BigIntStats): boo
 }
 
 export function isStatSafeToReuse(st: BigIntStats, now: number): boolean {
-  const latestNs = Math.max(st.mtimeNs, st.ctimeNs);
+  const latestNs = st.mtimeNs > st.ctimeNs ? st.mtimeNs : st.ctimeNs;
   const latestMs = Number(latestNs / 1_000_000n);
   return now - latestMs >= SKILL_FS_CACHE_RACILY_CLEAN_MS;
 }

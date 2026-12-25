@@ -268,7 +268,7 @@ function describeCall(input: unknown, locale: Locale): string {
   const rank = (key: string) => {
     const field = CALL_FIELD_KEYS[key];
     const at = field === undefined ? -1 : CALL_FIELD_ORDER.indexOf(field);
-    if (CALL_RECIPIENT_KEY.test(key)) return Math.max(at, 0);
+    if (CALL_RECIPIENT_KEY.test(key)) return at < 0 ? 0 : at;
     return at < 0 ? 100 : at + 10;
   };
   const text = Object.entries(input as Record<string, unknown>)

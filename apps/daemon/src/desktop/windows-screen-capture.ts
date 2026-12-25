@@ -6,7 +6,11 @@ import { PassThrough } from 'node:stream';
 import { promisify } from 'node:util';
 import { type ScreenStreamModeSelection, selectScreenStreamMode } from '@cairn/shared';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
-import { resolveWin32CuaDriverBinary } from './desktop-stream-types.js';
+import {
+  CUA_BINARY_NAME,
+  CUA_WINDOWS_BINARY_NAME,
+  resolveWin32CuaDriverBinary,
+} from './desktop-stream-types.js';
 import { type FrameH264AccessUnitInput, frameH264AccessUnit } from './mac-screen-capture.js';
 
 const execFileAsync = promisify(execFile);

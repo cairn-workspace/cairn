@@ -245,7 +245,7 @@ function snippetFor(content: string, query: string): { snippet: string; refs: st
     const lower = line.normalize('NFKC').toLowerCase();
     return [...terms].some((term) => lower.includes(term));
   });
-  const start = Math.max(0, Math.max(index, 0) - 1);
+  const start = Math.max(0, (index < 0 ? 0 : index) - 1);
   const selected = lines.slice(start, start + 3);
   const refs = selected.map((_, offset) =>
     memoryLineRef(start + offset + 1, lines[start + offset] ?? ''),

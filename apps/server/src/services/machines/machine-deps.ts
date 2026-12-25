@@ -268,7 +268,7 @@ export function upsertMessage(
     origin?: TranscriptUserOrigin | null;
     fileSource?: MessageFileSource | null;
   },
-  _runSettled?: boolean,
+  runSettled?: boolean,
 ): void {
   const sanitizedRow = {
     ...row,

@@ -374,6 +374,7 @@ export function WorkTraceDisclosure(props: {
   testID?: string;
   triggerTestID?: string;
   label?: string;
+  header?: JSX.Element;
   collapsible?: boolean;
   state?: TraceItem["state"];
 }) {
@@ -404,7 +405,7 @@ export function WorkTraceDisclosure(props: {
 
   const pinned = () => !props.collapsible && (active() || props.state === "stopped" || (props.state !== "failed" && onlyRow()));
   return (
-    <If when={active() || sections().length > 0}>
+    <If when={active() || sections().length > 0 || Boolean(props.header)}>
       <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
         <TraceDisclosure
           testID={props.triggerTestID ?? "trace-turn"}
@@ -413,7 +414,8 @@ export function WorkTraceDisclosure(props: {
           hideTrigger={pinned()}
           toggle={() => outer.update((v) => !v)}
           content={
-            <View class="gap-4">
+            <View class={props.collapsible ? "gap-2" : "gap-4"}>
+              <If when={props.header}>{props.header}</If>
               <Each of={sections()} key={(x) => x.key}>
                 {(section) => (
                   <Appear fresh={live()}>

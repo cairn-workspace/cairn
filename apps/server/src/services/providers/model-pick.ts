@@ -19,7 +19,7 @@ import {
 import { and, eq, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, provider, session } from '../../db/schema.js';
-import { HttpError, notFound } from '../../lib/errors.js';
+import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { saveThreadModel } from '../conversations/conversation-model-store.js';
 import { wakeCoordinator } from '../coordinator/coordinator-context.js';
 import {
