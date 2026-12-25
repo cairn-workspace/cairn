@@ -1,4 +1,5 @@
 import type { DailyUsageDay, DailyUsageModel, DailyUsageProject } from "../api/types";
+import { t } from "../i18n";
 import { providerName } from "./format";
 
 export const USAGE_WEEKS = 53;
@@ -266,7 +267,7 @@ export function usageSummary(
     const known = projectMeta.get(pid);
     const isOpaqueId = !known && /^[A-Za-z0-9_-]{16,}$/.test(pid);
     const key = isOpaqueId ? "__archived__" : pid;
-    const name = pid === "folder:" ? "未归属目录" : known || (isOpaqueId ? "已归档项目" : pid);
+    const name = pid === "folder:" ? t("usageModel.unassignedFolder") : known || (isOpaqueId ? t("usageModel.archivedProject") : pid);
     const prev = projectSums.get(key);
     projectSums.set(key, { name, tokens: (prev?.tokens ?? 0) + tokens });
   }
@@ -290,7 +291,7 @@ export function usageSummary(
   const providers: UsageProviderRank[] = [...providerSums.entries()]
     .map(([provider, tokens]) => ({
       provider,
-      label: provider === "other" ? "其他" : providerName(provider),
+      label: provider === "other" ? t("usageModel.other") : providerName(provider),
       tokens,
     }))
     .sort((a, b) => b.tokens - a.tokens);

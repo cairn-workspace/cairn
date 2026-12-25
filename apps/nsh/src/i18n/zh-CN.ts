@@ -4,6 +4,8 @@ import { zhCNConversation } from "./zh-CN/conversation";
 import { zhCNCore } from "./zh-CN/core";
 import { zhCNLibCadenceFormat } from "./zh-CN/lib-cadence-format";
 import { zhCNLibDevicesMcp } from "./zh-CN/lib-devices-mcp";
+import { zhCNLibSearchVoice } from "./zh-CN/lib-search-voice";
+import { zhCNLibWorkspace } from "./zh-CN/lib-workspace";
 import { zhCNMachines } from "./zh-CN/machines";
 import { zhCNMachinesSection } from "./zh-CN/machines-section";
 import { zhCNMobile } from "./zh-CN/mobile";
@@ -34,6 +36,8 @@ export const zhCN = {
   ...zhCNUsageVoice,
   ...zhCNLibCadenceFormat,
   ...zhCNLibDevicesMcp,
+  ...zhCNLibWorkspace,
+  ...zhCNLibSearchVoice,
   "addProvider.loadingMachines": "正在检测本机设备与登录账号…",
   "addProvider.loadingMachinesHint": "本机引擎启动后会自动显示已登录账号",
   "addProvider.startLocalRunner": "启动本机 Runner",

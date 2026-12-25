@@ -1,4 +1,5 @@
 import type { RemoteRoute, TailscaleAccess } from "../../../../packages/shared/src/remote-access";
+import { t } from "../i18n";
 
 export type RunnerInstallOriginSource = "host" | "tailscale" | "tailnet" | "lan";
 
@@ -56,10 +57,10 @@ export function collectRunnerInstallOrigins(input: {
     out.push({ origin, source, label });
   };
 
-  push(input.hostUrl, "host", "当前服务器地址（直连/公网）");
+  push(input.hostUrl, "host", t("remoteUrl.host"));
 
   if (input.tailscale?.state === "ready") {
-    push(input.tailscale.url, "tailscale", "Tailscale 远程地址");
+    push(input.tailscale.url, "tailscale", t("remoteUrl.tailscale"));
   }
 
   const usableRoutes = (input.routes ?? [])
@@ -71,16 +72,16 @@ export function collectRunnerInstallOrigins(input: {
     .filter((r): r is { kind: "lan" | "tailnet"; origin: string; isHttps: boolean } => r !== null);
 
   for (const r of usableRoutes.filter((x) => x.isHttps && x.kind === "tailnet")) {
-    push(r.origin, "tailnet", "Tailscale HTTPS 地址");
+    push(r.origin, "tailnet", t("remoteUrl.tailnetHttps"));
   }
   for (const r of usableRoutes.filter((x) => x.isHttps && x.kind === "lan")) {
-    push(r.origin, "lan", "局域网 HTTPS 地址");
+    push(r.origin, "lan", t("remoteUrl.lanHttps"));
   }
   for (const r of usableRoutes.filter((x) => !x.isHttps && x.kind === "tailnet")) {
-    push(r.origin, "tailnet", "Tailscale 地址");
+    push(r.origin, "tailnet", t("remoteUrl.tailnet"));
   }
   for (const r of usableRoutes.filter((x) => !x.isHttps && x.kind === "lan")) {
-    push(r.origin, "lan", "局域网地址");
+    push(r.origin, "lan", t("remoteUrl.lan"));
   }
 
   return out;

@@ -1,4 +1,5 @@
 import { COORDINATOR_NOT_READY } from "../../../../packages/shared/src/records/chief";
+import { t } from "../i18n";
 import { hostLabel } from "./sign-in";
 
 export class RequestError extends Error {
@@ -36,22 +37,22 @@ function serverAnswer(body: string): { text: string | null; reason: string | nul
 }
 
 function byStatus(status: number): string {
-  if (status === 403) return "没有权限做这件事";
-  if (status === 404) return "服务器上找不到它，可能已被删除";
-  if (status === 413) return "内容太大，服务器没有接收";
-  if (status === 429) return "请求太频繁，请稍后再试";
-  if (status >= 500) return `服务器暂时出错（${status}），请稍后再试`;
-  return `请求没有成功（${status}）`;
+  if (status === 403) return t("reqErr.403");
+  if (status === 404) return t("reqErr.404");
+  if (status === 413) return t("reqErr.413");
+  if (status === 429) return t("reqErr.429");
+  if (status >= 500) return t("reqErr.5xx", { status });
+  return t("reqErr.other", { status });
 }
 
 export function requestError(status: number, body: string): RequestError {
-  if (status === 401) return new RequestError(status, "登录已失效，请重新登录");
+  if (status === 401) return new RequestError(status, t("reqErr.401"));
   const { text, reason, code, fallback } = serverAnswer(body);
   return new RequestError(status, text ?? byStatus(status), reason, code, fallback);
 }
 
 export function unreachableError(url: string): RequestError {
-  return new RequestError(0, `连不上 ${hostLabel(url)}，请检查网络`);
+  return new RequestError(0, t("reqErr.unreachable", { host: hostLabel(url) }));
 }
 
 const hasStatus = (status: number) => (err: unknown): boolean => err instanceof RequestError && err.status === status;
