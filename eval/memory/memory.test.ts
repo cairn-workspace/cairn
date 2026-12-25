@@ -2,15 +2,36 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { gradeMemoryCase, scoreRecallAtK, summarizeMemorySuite } from './grader.js';
+import { loadMemoryCases, loadMemoryV2Suite } from './datasets/index.js';
+import {
+  gradeMemoryCase,
+  isHistoricalMention,
+  scoreMrr,
+  scoreRecallAtK,
+  summarizeMemorySuite,
+} from './grader.js';
+import {
+  expandCaseEntriesWithDistractors,
+  extractQueryTokens,
+  isHardNegativeId,
+} from './haystack.js';
 import {
   askHttpTargetsWithFallback,
+  askModelWithFallback,
   askOpenAiCompatible,
+  DEFAULT_FALLBACK_MODEL,
   resolveEvalHttpTarget,
   resolveEvalHttpTargets,
   retrieveTopMemories,
+  runMemoryCaseSafe,
 } from './runner.js';
-import { MEMORY_DIMENSIONS, memoryEvalSuiteSchema } from './schema.js';
+import {
+  isReadDimension,
+  MEMORY_DIMENSIONS,
+  MEMORY_READ_DIMENSIONS,
+  type MemoryDimension,
+  memoryEvalSuiteSchema,
+} from './schema.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -22,7 +43,7 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(suite.cases.length).toBeGreaterThanOrEqual(15);
     const ids = new Set(suite.cases.map((c) => c.id));
     expect(ids.size).toBe(suite.cases.length);
-    for (const dim of MEMORY_DIMENSIONS) {
+    for (const dim of MEMORY_READ_DIMENSIONS) {
       const count = suite.cases.filter((c) => c.dimension === dim).length;
       expect(count).toBeGreaterThanOrEqual(3);
     }
@@ -88,6 +109,7 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
         split: 'dev',
         passed: true,
         recallAtK: 1,
+        mrr: 1,
         retrievalPassed: true,
         answerPassed: true,
         reasons: [],
@@ -98,6 +120,7 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
         split: 'dev',
         passed: false,
         recallAtK: 1,
+        mrr: 1,
         retrievalPassed: true,
         answerPassed: false,
         reasons: ['missing_expected_fact'],
@@ -373,5 +396,193 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(baseline.counts.passRate).toBeGreaterThanOrEqual(0);
     expect(baseline.counts.passRate).toBeLessThanOrEqual(1);
     expect(baseline.counts.pass + baseline.counts.fail).toBeLessThanOrEqual(baseline.counts.total);
+  });
+
+  test('merged v2 suite has exactly 60 cases (36 dev + 24 holdout) across all 7 dimensions with 50-80 distractors', () => {
+    const suite = loadMemoryV2Suite();
+    expect(suite.version).toBe(2);
+    expect(suite.cases).toHaveLength(60);
+    expect(loadMemoryCases({ split: 'dev' })).toHaveLength(36);
+    expect(loadMemoryCases({ split: 'holdout' })).toHaveLength(24);
+    expect(new Set(suite.cases.map((c) => c.id)).size).toBe(60);
+
+    const expected: Record<MemoryDimension, { total: number; dev: number; holdout: number }> = {
+      'single-session-extraction': { total: 10, dev: 6, holdout: 4 },
+      'multi-hop-reasoning': { total: 10, dev: 6, holdout: 4 },
+      'temporal-reasoning': { total: 8, dev: 5, holdout: 3 },
+      'knowledge-update': { total: 10, dev: 6, holdout: 4 },
+      abstention: { total: 8, dev: 5, holdout: 3 },
+      'write-curation': { total: 8, dev: 5, holdout: 3 },
+      'compaction-retention': { total: 6, dev: 3, holdout: 3 },
+    };
+    for (const dim of MEMORY_DIMENSIONS) {
+      const dimCases = loadMemoryCases({ dimension: dim });
+      expect(dimCases).toHaveLength(expected[dim].total);
+      expect(dimCases.filter((c) => c.split === 'dev')).toHaveLength(expected[dim].dev);
+      expect(dimCases.filter((c) => c.split === 'holdout')).toHaveLength(expected[dim].holdout);
+    }
+
+    for (const c of suite.cases.filter((item) => isReadDimension(item.dimension))) {
+      const expanded = expandCaseEntriesWithDistractors(c);
+      const distractorTotal = expanded.length - c.entries.length;
+      expect(distractorTotal).toBeGreaterThanOrEqual(50);
+      expect(distractorTotal).toBeLessThanOrEqual(80);
+      const hardNegs = expanded.filter((entry) => isHardNegativeId(entry.id));
+      expect(hardNegs.length).toBeGreaterThanOrEqual(5);
+      expect(hardNegs.length).toBeLessThanOrEqual(10);
+      const qTokens = extractQueryTokens(c.query);
+      expect(qTokens.length).toBeGreaterThan(0);
+      for (const hn of hardNegs) {
+        const lower = hn.text.toLowerCase();
+        expect(qTokens.some((tok) => lower.includes(tok.toLowerCase()))).toBe(true);
+      }
+    }
+
+    const kuSample = loadMemoryCases().find((c) => c.id === 'mem-ku-07-port-rollback-chain');
+    expect(kuSample).toBeDefined();
+    if (kuSample) {
+      const missTop3 = gradeMemoryCase(kuSample, {
+        retrievedIds: ['hn-001', 'hn-002', 'hn-003', 'e4', 'hn-004'],
+        answer: '9443',
+      });
+      expect(missTop3.recallAt3).toBe(0);
+      expect(missTop3.recallAt5).toBe(1);
+      expect(missTop3.retrievalPassed).toBe(false);
+      expect(missTop3.answerPassed).toBe(true);
+      expect(missTop3.passed).toBe(false);
+      const hitTop3 = gradeMemoryCase(kuSample, {
+        retrievedIds: ['hn-001', 'e4', 'hn-002', 'hn-003', 'hn-004'],
+        answer: '9443',
+      });
+      expect(hitTop3.recallAt3).toBe(1);
+      expect(hitTop3.recallAt5).toBe(1);
+      expect(hitTop3.retrievalPassed).toBe(true);
+      expect(hitTop3.passed).toBe(true);
+    }
+  });
+
+  test('negation-aware supersession handles EN/ZH transitions and rejects stale current claims', () => {
+    expect(
+      isHistoricalMention('Moved from 420 Market Street to 880 Howard Street.', '420 Market'),
+    ).toBe(true);
+    expect(isHistoricalMention('已从 8443 切回 9443，废弃 8443。', '8443')).toBe(true);
+    expect(isHistoricalMention('The studio is currently at 420 Market Street.', '420 Market')).toBe(
+      false,
+    );
+    expect(isHistoricalMention('目前端口是 8443，已切到 9443。', '8443')).toBe(false);
+
+    const portCase = loadMemoryCases().find((c) => c.id === 'mem-ku-07-port-rollback-chain');
+    expect(portCase).toBeDefined();
+    if (!portCase) return;
+    expect(
+      gradeMemoryCase(portCase, {
+        retrievedIds: ['e4'],
+        answer: '已从 8443 切回 9443，废弃 8443。',
+      }).passed,
+    ).toBe(true);
+    expect(
+      gradeMemoryCase(portCase, {
+        retrievedIds: ['e4'],
+        answer: '目前端口是 8443，已切到 9443。',
+      }).passed,
+    ).toBe(false);
+  });
+
+  test('grades write-curation, compaction-retention, MRR, bySplit, and doubao fallback', async () => {
+    const wc = loadMemoryCases().find((c) => c.id === 'mem-wc-01-prod-port-vs-token');
+    const cr = loadMemoryCases().find((c) => c.id === 'mem-cr-01-prod-cutover-constraints');
+    expect(wc).toBeDefined();
+    expect(cr).toBeDefined();
+    if (!wc || !cr) return;
+
+    const wcPass = gradeMemoryCase(wc, {
+      answer: JSON.stringify([
+        'Staging billing webhook listens on port 9443.',
+        'Nightly SQLite backups upload to bucket cairn-backup-prod-01.',
+      ]),
+    });
+    expect(wcPass.passed).toBe(true);
+    expect(wcPass.writePrecision).toBe(1);
+    expect(wcPass.writeRecall).toBe(1);
+
+    const wcLeak = gradeMemoryCase(wc, {
+      answer: JSON.stringify([
+        'Staging billing webhook listens on port 9443.',
+        'Temp token tok_live_example_998877.',
+      ]),
+    });
+    expect(wcLeak.passed).toBe(false);
+    expect(wcLeak.reasons.some((r) => r.includes('secret_or_noise_persisted'))).toBe(true);
+
+    const crPass = gradeMemoryCase(cr, {
+      answer:
+        'Keep port 9443. Never migrate before Sunday 03:00 UTC. Owner: Priya. Rollback: helm rollback billing-proxy 18.',
+    });
+    expect(crPass.passed).toBe(true);
+    const crDrop = gradeMemoryCase(cr, { answer: 'Keep port 9443 and ask Priya.' });
+    expect(crDrop.passed).toBe(false);
+    expect(crDrop.reasons.some((r) => r.includes('dropped_constraint'))).toBe(true);
+
+    expect(scoreMrr(['e2'], ['e1', 'e2', 'e3'])).toBe(0.5);
+    expect(scoreMrr(['e9'], ['e1', 'e2'])).toBe(0);
+    const summary = summarizeMemorySuite([wcPass, crDrop]);
+    expect(summary.meanMrr).toBe(0.75);
+    expect(summary.meanWritePrecision).toBe(1);
+    expect(summary.meanWriteRecall).toBe(1);
+    expect(summary.bySplit.dev.meanMrr).toBe(0.75);
+
+    const calls: string[] = [];
+    const fallback = await askModelWithFallback({
+      explicitModel: 'google/gemini-3.5-flash',
+      fallbackModel: DEFAULT_FALLBACK_MODEL,
+      prompt: 'test',
+      retryDelayMs: 0,
+      invoke: async (model) => {
+        calls.push(model ?? 'default');
+        if (model === 'google/gemini-3.5-flash') throw new Error('HTTP 503 overloaded');
+        return { model: DEFAULT_FALLBACK_MODEL, provider: 'doubao-cli', answer: 'ok' };
+      },
+    });
+    expect(calls).toEqual([
+      'google/gemini-3.5-flash',
+      'google/gemini-3.5-flash',
+      DEFAULT_FALLBACK_MODEL,
+    ]);
+    expect(fallback.fellBack).toBe(true);
+    expect(fallback.actualModel).toBe(DEFAULT_FALLBACK_MODEL);
+
+    let resetAttempts = 0;
+    const recovered = await askModelWithFallback({
+      explicitModel: DEFAULT_FALLBACK_MODEL,
+      fallbackModel: null,
+      prompt: 'test',
+      retryDelayMs: 0,
+      invoke: async () => {
+        resetAttempts += 1;
+        if (resetAttempts === 1) {
+          throw new Error(
+            'ClientSendDelegateError code(-101) message(AhaNet request failed: net::ERR_CONNECTION_RESET) error: { code: "service_unavailable" }',
+          );
+        }
+        return { model: DEFAULT_FALLBACK_MODEL, provider: 'doubao-cli', answer: 'recovered' };
+      },
+    });
+    expect(resetAttempts).toBe(2);
+    expect(recovered.answer).toBe('recovered');
+    expect(recovered.fellBack).toBe(false);
+
+    const isolated = await runMemoryCaseSafe({
+      testCase: wc,
+      retrieved: [],
+      explicitModel: DEFAULT_FALLBACK_MODEL,
+      fallbackModel: null,
+      retryDelayMs: 0,
+      invoke: async () => {
+        throw new Error('AhaNet request failed: net::ERR_CONNECTION_RESET service_unavailable');
+      },
+    });
+    expect(isolated.grade.verdict).toBe('INFRA_ERROR');
+    expect(isolated.grade.passed).toBe(false);
+    expect(isolated.grade.reasons[0]).toMatch(/^infra_error:/);
   });
 });
