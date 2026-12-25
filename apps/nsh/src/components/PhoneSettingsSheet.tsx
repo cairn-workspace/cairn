@@ -27,7 +27,7 @@ import { loadDataForSection, NAV_GROUPS } from "./SettingsWindow";
 import { VoiceSection } from "./VoiceSection";
 
 export function PhoneSettingsSheet() {
-  const nav = createPhoneNav({ id: "settings-root", title: "设置" });
+  const nav = createPhoneNav({ kind: "settings_root", title: "设置" });
   const navTick = signal(0);
   const activeSection = signal<SettingsSectionId | null>(null);
   const currentPage = computed<PhoneNavPage>(() => {
@@ -36,12 +36,12 @@ export function PhoneSettingsSheet() {
   });
   const navState = computed(() => {
     navTick();
-    return nav.barState();
+    return nav.currentBarState();
   });
   const navBarConfig = computed(() => {
     const state = navState();
     return buildPhoneNavBarConfig({
-      pageId: state.current.id,
+      pageId: `phone-${currentPage().kind}`,
       title: state.title,
       canGoBack: state.canGoBack,
       rightActions: [{ id: "close-settings", label: "完成", sfSymbol: "checkmark" }],
@@ -55,10 +55,10 @@ export function PhoneSettingsSheet() {
   });
   const sheetPresentation = resolveIosSheetPresentation("form");
   const projectSheetLayout = computed(() =>
-    resolveNewProjectPhoneSheetLayout({ name: "", hasFolder: false }),
+    resolveNewProjectPhoneSheetLayout({ canCreate: false, creating: false }),
   );
   const secretSheetLayout = computed(() =>
-    resolveNewSecretPhoneSheetLayout({ name: "", hasValue: false }),
+    resolveNewSecretPhoneSheetLayout({ canSave: false, saving: false }),
   );
   const modelAccountRows = computed(() => {
     const raw = settingsCache().models?.data as
@@ -69,8 +69,8 @@ export function PhoneSettingsSheet() {
       providers.map((p, idx) => ({
         id: p.id ?? `provider-${idx}`,
         name: p.name ?? p.id ?? "Provider",
-        enabledCount: p.enabled === false ? 0 : 1,
-        totalCount: Math.max(1, p.models?.length ?? 1),
+        signedInCount: p.enabled === false ? 0 : 1,
+        modelCount: Math.max(1, p.models?.length ?? 1),
       })),
     );
   });
@@ -87,7 +87,7 @@ export function PhoneSettingsSheet() {
     settingsSection.set(id);
     activeSection.set(id);
     loadDataForSection(id);
-    nav.push({ id: `settings-${id}`, title });
+    nav.push({ kind: "settings_section", section: id, title });
     navTick.update((n) => n + 1);
   }
   function popPage() {
@@ -96,7 +96,7 @@ export function PhoneSettingsSheet() {
     if (!popped.popped) {
       activeSection.set(null);
       settingsOpen.set(false);
-    } else if (nav.current().id === "settings-root") {
+    } else if (nav.current().kind === "settings_root") {
       activeSection.set(null);
     }
   }
@@ -116,13 +116,13 @@ export function PhoneSettingsSheet() {
       <View
         class="flex-row items-center justify-between border-b border-hairline px-3"
         style={{
-          minHeight: PHONE_SCALE.topBarHeight,
+          minHeight: PHONE_SCALE.rowHeightPx,
           paddingTop: platform.os === "ios" ? 12 : 8,
           paddingBottom: 8,
         }}
       >
         <View style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, alignItems: "flex-start" }}>
-          {navBarConfig().back ? (
+          {navBarConfig().canGoBack ? (
             <Button
               testID="phone-settings-back-btn"
               onPress={popPage}
@@ -153,20 +153,19 @@ export function PhoneSettingsSheet() {
 
       <AppScroll class="flex-1">
         <View class="p-4" style={{ gap: 14 }}>
-          {currentPage().id === "settings-root" ? (
+          {currentPage().kind === "settings_root" ? (
             <View testID="phone-settings-list" style={{ gap: 16 }}>
               {NAV_GROUPS.map((group) => (
-                <View key={group.title} style={{ gap: 6 }}>
+                <View style={{ gap: 6 }}>
                   <Text class="px-1 text-[13px] font-medium text-muted-foreground">
                     {group.title}
                   </Text>
                   {group.items.map((item) => (
                     <Button
-                      key={item.id}
                       testID={`phone-settings-row-${item.id}`}
                       onPress={() => pushSection(item.id, item.label)}
                       class="flex-row items-center justify-between rounded-xl border border-hairline bg-card px-4"
-                      style={{ minHeight: PHONE_SCALE.rowHeight }}
+                      style={{ minHeight: PHONE_SCALE.rowHeightPx }}
                     >
                       <Text class="text-[16px] text-foreground">{item.label}</Text>
                       <Text class="text-[14px] text-muted-foreground">›</Text>

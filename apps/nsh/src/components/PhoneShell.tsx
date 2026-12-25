@@ -1,10 +1,10 @@
-import { computed, platform, signal, Text, useViewport, View } from "nsh";
+import { computed, platform, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import {
   activeView,
   bootstrapData,
   onboardingOpen,
-  openCoordinator,
+  selectView,
   openSettings,
   settingsCache,
   settingsOpen,
@@ -45,7 +45,7 @@ import { PhoneSettingsSheet } from "./PhoneSettingsSheet";
 import { SidebarProjectsSection } from "./SidebarProjectsSection";
 
 export function PhoneShell() {
-  const viewport = useViewport();
+  const viewport = signal({ width: 390, height: 844 });
   const drawerTick = signal(0);
   const scale = resolveUiScale(true);
   const startSpacing = resolvePhoneStartPageSpacing();
@@ -142,7 +142,7 @@ export function PhoneShell() {
     buildPhoneTaskMoreMenu({
       accounts: machines().map((m, idx) => ({
         id: m.id,
-        label: m.name,
+        label: m.name ?? m.id,
         selected: idx === 0,
       })),
       helpersCount: 0,
@@ -184,6 +184,9 @@ export function PhoneShell() {
     <View
       testID="phone-shell-root"
       class="flex-1 bg-background"
+      onLayout={(e) => {
+        if (e.bounds.size.width > 0 && e.bounds.size.height > 0) viewport.set(e.bounds.size);
+      }}
       style={{
         flexDirection: "column",
         paddingTop: platform.os === "android" ? androidEdgePadding.top : 0,
@@ -194,7 +197,7 @@ export function PhoneShell() {
         testID="phone-nav-bar"
         class="flex-row items-center justify-between border-b border-hairline px-3"
         style={{
-          minHeight: scale.topBarHeight,
+          minHeight: scale.rowHeightPx,
           paddingTop: platform.os === "ios" ? 10 : 6,
           paddingBottom: 6,
         }}
@@ -236,7 +239,7 @@ export function PhoneShell() {
           >
             <View
               class="flex-row items-center justify-between border-b border-hairline px-4"
-              style={{ minHeight: scale.topBarHeight, paddingTop: platform.os === "ios" ? 10 : 6 }}
+              style={{ minHeight: scale.rowHeightPx, paddingTop: platform.os === "ios" ? 10 : 6 }}
             >
               <Text class="text-[17px] font-semibold text-foreground">Cairn</Text>
               <Button
@@ -255,11 +258,11 @@ export function PhoneShell() {
                 <Button
                   testID="phone-drawer-coordinator-btn"
                   onPress={() => {
-                    openCoordinator();
+                    selectView({ kind: "coordinator" });
                     closeDrawer();
                   }}
                   class="flex-row items-center rounded-xl px-3"
-                  style={{ minHeight: scale.rowHeight }}
+                  style={{ minHeight: scale.rowHeightPx }}
                 >
                   <Text class="text-[16px] font-medium text-foreground">Coordinator</Text>
                 </Button>
