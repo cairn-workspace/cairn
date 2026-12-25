@@ -223,7 +223,12 @@ export async function runDiskCleanup(input: {
         for (const entry of readdirSync(dir)) {
           rmSync(join(dir, entry), { recursive: true, force: true });
         }
-      } catch {}
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.warn(`[disk-cleanup] failed to empty cache directory ${dir}: ${detail}`);
+        }
+      }
     }
   }
 
@@ -231,7 +236,12 @@ export async function runDiskCleanup(input: {
     for (const file of logs.truncateFiles) {
       try {
         truncateSync(file, 0);
-      } catch {}
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          const detail = error instanceof Error ? error.message : String(error);
+          console.warn(`[disk-cleanup] failed to truncate log file ${file}: ${detail}`);
+        }
+      }
     }
     for (const file of logs.removeFiles) {
       rmSync(file, { force: true });
