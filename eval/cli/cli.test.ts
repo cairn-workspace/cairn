@@ -20,7 +20,7 @@ import {
 describe('cairn-eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
     const audit = buildAuditReport();
-    expect(audit.suites.deterministicTests.totalConfigured).toBe(8);
+    expect(audit.suites.deterministicTests.totalConfigured).toBe(7);
     expect(audit.suites.behavior.count).toBe(108);
     expect(audit.suites.behavior.splits).toEqual({ dev: 65, holdout: 43 });
     expect(audit.suites.behavior.chain).toBe('real-server-coordinator');
@@ -31,10 +31,6 @@ describe('cairn-eval CLI', () => {
     expect(audit.suites.workerTools.count).toBe(24);
     expect(audit.suites.workerTools.chain).toBe('real-cli-sandbox');
     expect(audit.suites.workerTools.mode).toBe('live');
-    expect(audit.suites.proactivity.count).toBe(30);
-    expect(audit.suites.proactivity.tier).toBe('legacy-synthetic');
-    expect(audit.suites.proactivity.mode).toBe('live-synthetic-prompt');
-    expect(audit.suites.proactivity.chain).toBe('synthetic-prompt');
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
       status: 'Implemented',
       checks: 5,
@@ -48,7 +44,6 @@ describe('cairn-eval CLI', () => {
       'behavior',
       'memory',
       'worker-tools',
-      'proactivity',
       'suggest-replies',
     ]);
     const byName = new Map(suites.map((s) => [s.name, s]));
@@ -66,11 +61,6 @@ describe('cairn-eval CLI', () => {
       mode: 'live',
       chain: 'real-cli-sandbox',
       caseCount: 24,
-    });
-    expect(byName.get('proactivity')).toMatchObject({
-      mode: 'live-synthetic-prompt',
-      chain: 'synthetic-prompt',
-      caseCount: 30,
     });
     expect(audit.suites.suggestReplies.count).toBe(8);
   });
@@ -525,16 +515,6 @@ describe('cairn-eval CLI', () => {
     expect(memoryInv.env.CAIRN_EVAL_FALLBACK_MODEL).toBe('fallback/m2');
     expect(memoryInv.env.CAIRN_EVAL_MODEL).toBeUndefined();
 
-    const proactivityInv = buildSimpleSuiteInvocation({
-      suiteName: 'proactivity',
-      model: 'primary/m1',
-      fallbackModel: 'fallback/m2',
-      tmpOut: '/tmp/proactivity.json',
-      baseEnv: {},
-    });
-    expect(proactivityInv.env.CAIRN_EVAL_MODEL).toBe('primary/m1');
-    expect(proactivityInv.env.CAIRN_EVAL_FALLBACK_MODEL).toBe('fallback/m2');
-
     const usage = helpUsage();
     expect(usage).toContain('--ids');
     expect(usage).toContain('--fallback-model');
@@ -593,14 +573,12 @@ describe('cairn-eval CLI', () => {
         },
       });
 
-      expect(summaryWithout.suites).toEqual(['memory', 'proactivity', 'behavior']);
+      expect(summaryWithout.suites).toEqual(['memory', 'behavior']);
       expect(callsWithout).toEqual([
         { suite: 'memory', fallbackModel: 'fallback/m2' },
-        { suite: 'proactivity', fallbackModel: 'fallback/m2' },
         { suite: 'behavior', fallbackModel: 'fallback/m2', ids: ['b1', 'b2'] },
       ]);
       expect(existsSync(summaryWithout.individualReports.memory ?? '')).toBe(true);
-      expect(existsSync(summaryWithout.individualReports.proactivity ?? '')).toBe(true);
       expect(existsSync(summaryWithout.individualReports.behavior ?? '')).toBe(true);
       expect(existsSync(htmlPath)).toBe(true);
       expect(readFileSync(htmlPath, 'utf8')).toContain('Cairn P0 Eval Report');
@@ -636,7 +614,7 @@ describe('cairn-eval CLI', () => {
           }),
         },
       });
-      expect(summaryWith.suites).toEqual(['memory', 'proactivity', 'worker-tools', 'behavior']);
+      expect(summaryWith.suites).toEqual(['memory', 'worker-tools', 'behavior']);
       expect(existsSync(summaryWith.individualReports['worker-tools'] ?? '')).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });

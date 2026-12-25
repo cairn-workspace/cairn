@@ -11,7 +11,7 @@ export interface MemoryCaseGrade {
   caseId: string;
   dimension: MemoryDimension;
   split: MemorySplit;
-  mode?: 'real' | 'real-deterministic' | 'retrieval-only' | 'prompt';
+  mode?: 'real' | 'real-deterministic' | 'retrieval-only';
   verdict?: 'PASS' | 'FAIL' | 'INFRA_ERROR';
   passed: boolean;
   recallAtK: number;

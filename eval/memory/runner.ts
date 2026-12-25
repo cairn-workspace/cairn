@@ -33,7 +33,6 @@ import {
   resolveEvalHttpTargets,
   sanitizeErrorPreview,
 } from './http-model.js';
-import { buildMemoryPrompt } from './prompts.js';
 import {
   runCompactionRetentionReal,
   runWriteCurationProduction,
@@ -54,7 +53,6 @@ export {
   askHttpTargetsWithFallback,
   askModelWithFallback,
   askOpenAiCompatible,
-  buildMemoryPrompt,
   DEFAULT_FALLBACK_MODEL,
   DEFAULT_RETRY_DELAY_MS,
   type EvalHttpTarget,
@@ -63,7 +61,7 @@ export {
   resolveEvalHttpTargets,
 };
 
-export type MemoryEvalMode = 'real' | 'retrieval-only' | 'prompt';
+export type MemoryEvalMode = 'real' | 'retrieval-only';
 
 const EVAL_TEAM_ID = 'eval-memory-team';
 
@@ -147,53 +145,6 @@ function infraErrorGrade(
       `infra_error: ${sanitizeErrorPreview(error instanceof Error ? error.message : String(error))}`,
     ],
   };
-}
-
-export async function runMemoryCaseSafe(options: {
-  testCase: MemoryEvalCase;
-  retrieved: readonly { id: string; timestamp: string; text: string }[];
-  explicitModel?: string;
-  fallbackModel?: string | null;
-  retryDelayMs?: number;
-  maxRetries?: number;
-  invoke?: (
-    model: string | undefined,
-    prompt: string,
-  ) => Promise<{ model: string; provider: string; answer: string }>;
-}): Promise<{ grade: MemoryCaseGrade; model: string; provider: string; fellBack: boolean }> {
-  const startedAt = Date.now();
-  const { testCase, retrieved } = options;
-  const prompt = buildMemoryPrompt(testCase, retrieved);
-  try {
-    const res = await askModelWithFallback({ ...options, prompt });
-    const graded = gradeMemoryCase(testCase, {
-      retrievedIds: retrieved.map((r) => r.id),
-      answer: res.answer,
-      actualModel: res.actualModel,
-      fellBack: res.fellBack,
-    });
-    return {
-      grade: {
-        ...graded,
-        mode: 'prompt',
-        verdict: graded.passed ? 'PASS' : 'FAIL',
-        retrievedIds: retrieved.map((r) => r.id),
-        wallMs: Date.now() - startedAt,
-        answerPreview: res.answer.slice(0, 300),
-      },
-      model: res.actualModel,
-      provider: res.provider,
-      fellBack: res.fellBack,
-    };
-  } catch (error) {
-    const model = options.fallbackModel ?? options.explicitModel ?? DEFAULT_CLI_MODEL;
-    return {
-      grade: infraErrorGrade(testCase, 'prompt', model, error, Date.now() - startedAt),
-      model,
-      provider: 'error',
-      fellBack: false,
-    };
-  }
 }
 
 export function runRetrievalOnlyCase(testCase: MemoryEvalCase): MemoryCaseGrade {
@@ -294,11 +245,6 @@ export async function executeMemoryCase(options: {
       provider: 'production-deterministic',
       fellBack: false,
     };
-  }
-
-  if (mode === 'prompt') {
-    const retrieved = isReadDimension(testCase.dimension) ? retrieveTopMemories(testCase, 5) : [];
-    return runMemoryCaseSafe({ testCase, retrieved, explicitModel, fallbackModel });
   }
 
   try {
@@ -433,8 +379,11 @@ async function main(): Promise<void> {
     if (args[i] === '--model' && args[i + 1]) explicitModel = args[++i];
     else if (args[i] === '--mode' && args[i + 1]) {
       const raw = args[++i];
-      if (raw === 'real' || raw === 'retrieval-only' || raw === 'prompt') mode = raw;
-      else throw new Error(`Invalid --mode value: ${String(raw)}`);
+      if (raw === 'real' || raw === 'retrieval-only') mode = raw;
+      else
+        throw new Error(
+          `Invalid --mode value: ${String(raw)} (expected real|retrieval-only; prompt mode is retired)`,
+        );
     } else if (args[i] === '--fallback-model' && args[i + 1]) {
       const next = args[++i] ?? '';
       fallbackModel = next === 'none' || next === '' ? null : next;

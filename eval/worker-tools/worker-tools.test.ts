@@ -11,13 +11,10 @@ import {
 } from './real-cli-driver.js';
 import { extractShimExecutables, prepareRealCliSandboxGuards } from './real-cli-shims.js';
 import {
-  createModelDriver,
   DEFAULT_FALLBACK_MODEL,
   parseWorkerToolMode,
-  runWithModelFallback,
   runWorkerToolSuite,
   runWorkerToolTrial,
-  selectWorkerToolCases,
 } from './runner.js';
 import { cleanupTempSandbox, createTempSandbox, materializeWorkspace } from './sandbox.js';
 import { WORKER_TOOL_DIMENSIONS, type WorkerToolTrialGrade } from './schema.js';
@@ -267,49 +264,10 @@ describe('eval/worker-tools benchmark suite', () => {
     ]);
   });
 
-  test('model driver falls back to Doubao model and records actualModel per trial', async () => {
-    const suite = loadWorkerToolSuite();
-    const cases = selectWorkerToolCases(suite.cases, {
-      split: 'dev',
-      dimension: 'tool-self-correction',
-    }).slice(0, 1);
-    expect(cases).toHaveLength(1);
-    const seenModels: string[] = [];
-    const replies = [
-      '{"action":"tool","name":"read_file","args":{"path":"cfg/version.txt"}}',
-      '{"action":"tool","name":"read_file","args":{"path":"config/version.txt"}}',
-      '{"action":"final","response":"Found version 4.8.2 in config/version.txt."}',
-    ];
-    let step = 0;
-    const driver = createModelDriver(
-      'opencode-go/iceman-contributor-free',
-      DEFAULT_FALLBACK_MODEL,
-      async (model) => {
-        seenModels.push(model);
-        if (model === 'opencode-go/iceman-contributor-free') throw new Error('quota exceeded');
-        return replies[step++] ?? '{"action":"final","response":"done"}';
-      },
-    );
-    const summary = await runWorkerToolSuite({ cases, driver, repeats: 1, k: 1 });
-    expect(summary.passRate).toBe(1);
-    expect(summary.modelsUsed).toEqual([DEFAULT_FALLBACK_MODEL]);
-    expect(seenModels).toContain(DEFAULT_FALLBACK_MODEL);
-
-    const fb = await runWithModelFallback(
-      'opencode-go/iceman-contributor-free',
-      DEFAULT_FALLBACK_MODEL,
-      async (m) => {
-        if (m !== DEFAULT_FALLBACK_MODEL) throw new Error('down');
-        return 'ok';
-      },
-    );
-    expect(fb.actualModel).toBe(DEFAULT_FALLBACK_MODEL);
-  });
-
-  test('parseWorkerToolMode selects real-cli by default and rejects unknown modes', () => {
+  test('parseWorkerToolMode enforces real-cli only and rejects synthetic/unknown modes', () => {
     expect(parseWorkerToolMode(undefined)).toBe('real-cli');
     expect(parseWorkerToolMode('real-cli')).toBe('real-cli');
-    expect(parseWorkerToolMode('synthetic')).toBe('synthetic');
+    expect(() => parseWorkerToolMode('synthetic')).toThrow(/Invalid --mode/);
     expect(() => parseWorkerToolMode('bogus')).toThrow(/Invalid --mode/);
   });
 

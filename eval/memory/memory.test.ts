@@ -23,7 +23,6 @@ import {
   resolveEvalHttpTarget,
   resolveEvalHttpTargets,
   retrieveTopMemories,
-  runMemoryCaseSafe,
 } from './runner.js';
 import {
   isReadDimension,
@@ -571,18 +570,16 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(recovered.answer).toBe('recovered');
     expect(recovered.fellBack).toBe(false);
 
-    const isolated = await runMemoryCaseSafe({
-      testCase: wc,
-      retrieved: [],
-      explicitModel: DEFAULT_FALLBACK_MODEL,
-      fallbackModel: null,
-      retryDelayMs: 0,
-      invoke: async () => {
-        throw new Error('AhaNet request failed: net::ERR_CONNECTION_RESET service_unavailable');
-      },
-    });
-    expect(isolated.grade.verdict).toBe('INFRA_ERROR');
-    expect(isolated.grade.passed).toBe(false);
-    expect(isolated.grade.reasons[0]).toMatch(/^infra_error:/);
+    await expect(
+      askModelWithFallback({
+        explicitModel: DEFAULT_FALLBACK_MODEL,
+        fallbackModel: null,
+        prompt: 'test',
+        retryDelayMs: 0,
+        invoke: async () => {
+          throw new Error('AhaNet request failed: net::ERR_CONNECTION_RESET service_unavailable');
+        },
+      }),
+    ).rejects.toThrow(/ERR_CONNECTION_RESET/);
   });
 });

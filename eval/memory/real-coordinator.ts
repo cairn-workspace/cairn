@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { toolCallRecordSchema } from '@cairn/shared';
-import { asc, eq } from 'drizzle-orm';
-import { chiefMessage, chiefThread, coordinatorInput } from '../../apps/server/src/db/schema.js';
+import { eq } from 'drizzle-orm';
+import { chiefThread } from '../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../apps/server/src/lib/noop.js';
 import { setCoordinatorWake } from '../../apps/server/src/services/coordinator/coordinator-context.js';
 import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator/coordinator-signal.js';
@@ -24,8 +24,9 @@ import {
   toolNameOfPayload,
   toolOutputOfPayload,
 } from '../../apps/server/src/services/oar/run-timeline-shared.js';
-import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
+import { insertMachine, type TestServer } from '../../apps/server/test/helpers.js';
 import { bareToolName, startShimBridge } from '../behavior/runner.js';
+import { startCairnCliDriver } from '../harness/cairn-cli-driver.js';
 import { isClaudeModelSpec, isDoubaoModelSpec } from '../harness/cli-model.js';
 import { seedBrokeredRoute } from '../harness/script.js';
 import { expandCaseEntriesWithDistractors } from './haystack.js';
@@ -345,11 +346,11 @@ export async function runReadCaseViaRealCoordinator(options: {
   const storageDir = mkdtempSync(join(tmpdir(), 'cairn-mem-coord-'));
   const bridge = await startShimBridge(shimDir, models);
   const lane = bridge.openCase();
-  const s = bootServer({});
+  const driver = await startCairnCliDriver();
+  const s = driver.server;
   let coordinator: Coordinator | undefined;
 
   try {
-    setCoordinatorWake(() => {});
     const machineId = insertMachine(s, { name: 'eval-mem-machine' });
     s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
     const relPathToEntryId = seedTeamMemoryHaystack(s, options.testCase);
@@ -387,10 +388,13 @@ export async function runReadCaseViaRealCoordinator(options: {
       streamIdleTimeoutMs: MODEL_TURN_TIMEOUT_MS + 20_000,
     });
     const live = coordinator;
+    setCoordinatorWake((tid) => live.wake(tid));
     setCoordinatorSignal((signalled, kind) => {
       if (kind === 'steer') live.signalSteer(signalled);
       else live.signalStop(signalled);
     });
+
+    await driver.memoryLs({ json: true });
 
     const userPrompt = [
       'Please search team memory using memory_search and answer concisely based only on stored memories.',
@@ -400,43 +404,25 @@ export async function runReadCaseViaRealCoordinator(options: {
       `Question: ${options.testCase.query}`,
     ].join('\n');
 
-    const sent = await req(s.app, 'POST', `/api/teams/${s.team.id}/chief/threads`, {
-      content: userPrompt,
+    const chatRes = await driver.chat(userPrompt, {
+      wait: true,
+      timeoutMs: MODEL_TURN_TIMEOUT_MS,
+      pollMs: 150,
+      json: true,
     });
-    if (sent.status !== 201) {
-      throw new Error(`chief_thread_create_http_${sent.status}`);
+    if (chatRes.code !== 0) {
+      throw new Error(`cairn_cli_chat_exit_${chatRes.code}: ${chatRes.stderr || chatRes.stdout}`);
     }
-    const { thread } = (await sent.json()) as { thread: { id: string } };
-    const threadId = thread.id;
+    const threadId = (chatRes.json as { threadId?: string } | undefined)?.threadId ?? '';
+    if (!threadId) {
+      throw new Error('cairn_cli_chat_missing_thread_id');
+    }
 
-    const hasPending = () => {
-      const row = s.db
-        .select({ activeRun: chiefThread.activeRun })
-        .from(chiefThread)
-        .where(eq(chiefThread.id, threadId))
-        .get();
-      if (row?.activeRun !== null && row?.activeRun !== undefined) return true;
-      return s.db
-        .select({ state: coordinatorInput.state })
-        .from(coordinatorInput)
-        .where(eq(coordinatorInput.threadId, threadId))
-        .all()
-        .some((item) => item.state === 'pending');
-    };
-
-    live.wake(threadId);
     await live.idle();
-    for (let round = 0; round < 8 && hasPending(); round += 1) {
-      live.wake(threadId);
-      await live.idle();
-    }
-
-    const messages = s.db
-      .select({ role: chiefMessage.role, content: chiefMessage.content })
-      .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, threadId))
-      .orderBy(asc(chiefMessage.createdAt))
-      .all();
+    const histRes = await driver.history({ thread: threadId, limit: 100, json: true });
+    const messages =
+      (histRes.json as { messages?: Array<{ role: string; content: unknown }> } | undefined)
+        ?.messages ?? [];
 
     const sessionId =
       s.db
@@ -471,7 +457,7 @@ export async function runReadCaseViaRealCoordinator(options: {
   } finally {
     await coordinator?.close().catch(() => {});
     await bridge.close().catch(() => {});
-    s.dispose();
+    await driver.close();
     rmSync(storageDir, { recursive: true, force: true });
     rmSync(shimDir, { recursive: true, force: true });
   }
