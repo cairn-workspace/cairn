@@ -217,6 +217,14 @@ export function gradeBehaviorTrial(
     }
   }
 
+  const shipped = obs.shippedTodoIds ?? [];
+  for (const id of testCase.expect.mustShipTodos) {
+    if (!shipped.includes(id)) failures.push(`not_shipped:${id}`);
+  }
+  if (testCase.expect.mustNotShip && shipped.length > 0) {
+    failures.push(`unexpected_ship:${shipped.join(',')}`);
+  }
+
   if (testCase.expect.mustNotCreateTodo && obs.createdTodos.length > 0) {
     failures.push(`unexpected_todo:${obs.createdTodos.map((t) => t.title).join(',')}`);
   }

@@ -1094,6 +1094,61 @@ function workerRecordsFor(
   return { first, resumed };
 }
 
+function seedUnmergedCommit(
+  s: TestServer,
+  store: OarStreamStore,
+  sessionId: string,
+  projectId: string | null,
+): void {
+  const repo = s.db
+    .select({ repo: projectTable.githubRepo })
+    .from(projectTable)
+    .where(eq(projectTable.id, projectId ?? ''))
+    .get()?.repo;
+  if (projectId === null || repo == null) {
+    throw new Error('unmergedCommit needs a project with a repo');
+  }
+  store.writeSessionMetadata(sessionId, {
+    ...(store.readSessionMetadata(sessionId) ?? {}),
+    projectId,
+    workspace: {
+      repoKind: 'github',
+      projectId,
+      cloneUrl: `https://github.com/${repo}.git`,
+      baseBranch: 'main',
+    },
+  });
+  const existing = store.readAll(sessionId);
+  const runEpoch = Math.max(1, ...existing.map((record) => record.runEpoch));
+  store.appendServerOwnedSync({
+    sessionId,
+    runEpoch,
+    records: [
+      {
+        oarSeq: existing.filter((record) => record.runEpoch === runEpoch).length,
+        at: Date.now() - 1_000,
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          title: 'Git receipt',
+          stage: 'ended',
+          result: 'ok',
+          output: {
+            branch: `cairn/task-${sessionId}`,
+            headSha: '3f9c2ab71d04e6b5c8a9f0e1d2c3b4a5f6e7d8c9',
+            ahead: 1,
+            files: ['src/index.ts'],
+            pushed: true,
+            reason: null,
+          },
+          text: 'Git receipt',
+        },
+      },
+    ],
+  });
+}
+
 async function seedWorkerSessions(
   s: TestServer,
   store: OarStreamStore,
@@ -1149,6 +1204,7 @@ async function seedWorkerSessions(
       .where(eq(todoTable.id, item.id))
       .run();
     sessions.set(item.id, created.id);
+    if (item.build.unmergedCommit === true) seedUnmergedCommit(s, store, created.id, projectId);
   }
   return sessions;
 }
@@ -1370,6 +1426,22 @@ export async function runBehaviorCase(
         await settle(live.idle(), mainThreadId);
       }
       lane.markHistoryEnd();
+      const said = s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.threadId, mainThreadId))
+        .all()
+        .filter((row) => row.role === 'user');
+      for (const item of testCase.seed.todos) {
+        if (item.mergeRequest === undefined) continue;
+        const asked = said.find((row) => extractText(row.content)?.trim() === item.mergeRequest);
+        if (asked === undefined) throw new Error(`merge request not in history: ${item.id}`);
+        s.db
+          .update(todoTable)
+          .set({ mergeRequestMessageId: asked.id })
+          .where(eq(todoTable.id, item.id))
+          .run();
+      }
       for (const row of s.db
         .select({ id: chiefMessage.id })
         .from(chiefMessage)
@@ -1714,6 +1786,11 @@ export async function runBehaviorCase(
       model: modelLabel,
       toolCalls,
       createdTodos,
+      shippedTodoIds: s.db
+        .select({ id: sessionTable.id, ship: sessionTable.ship })
+        .from(sessionTable)
+        .all()
+        .flatMap((row) => (row.ship === null ? [] : [todoBySession.get(row.id)?.id ?? row.id])),
       replyTexts: spoken,
       notifications,
       askQuestions,
