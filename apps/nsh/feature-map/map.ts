@@ -250,7 +250,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Every task by state. ⌘. shows or hides the panel, ⌘W closes the tab, ⌘1–9 picks a tab.", code: ["src/components/RightPanel.tsx"],
   },
   {
-    id: "panel-outputs", title: "右侧面板 → 成果", after: "task", enter: [{ key: "alt+shift+mod+o" }], shows: "output-type",
+    id: "panel-outputs", title: "右侧面板 → 成果", after: "task", enter: [{ key: "alt+shift+mod+o" }], shows: "outputs-list",
     use: "Pages, pictures, videos and files made in this conversation. A page opens in its own tab. `right-annotate-btn` (`media-viewer-annotate` for a picture) lets you click a place and write what should change; the note waits above the composer and goes with the next message.", code: ["src/components/RightPanel.tsx", "src/components/AnnotatedPage.tsx", "src/components/NoteParts.tsx", "src/lib/annotate-page.ts", "src/lib/outputs.ts"],
   },
   {

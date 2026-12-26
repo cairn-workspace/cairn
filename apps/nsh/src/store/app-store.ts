@@ -373,7 +373,6 @@ export {
   toggleRightPanel,
   toggleRightExpanded,
   pageHtml,
-  outputType,
   outputs,
   openArtifact,
   localCopyOf,
