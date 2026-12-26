@@ -72,7 +72,7 @@ type TaskRow = {
   stop: unknown;
   errorMessage: string | null;
   title: string;
-  source: string;
+  source: string | null;
 };
 
 function taskRowOf(db: Db, row: TaskRow): RunListRow {
@@ -97,7 +97,7 @@ function taskRowOf(db: Db, row: TaskRow): RunListRow {
     quiet: false,
     firstLine: firstLineOf(row.title),
     woke: false,
-    source: row.source,
+    source: row.source ?? '',
     toolCount,
     durationMs: null,
   };
@@ -115,7 +115,7 @@ function selectTaskRows(db: Db, where: SQL, limit: number): RunListRow[] {
     })
     .from(build)
     .innerJoin(todo, eq(todo.id, build.todoId))
-    .innerJoin(project, eq(project.id, todo.projectId))
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(where)
     .orderBy(desc(build.createdAt), desc(build.id))
     .limit(limit)

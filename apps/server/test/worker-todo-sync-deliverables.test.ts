@@ -14,8 +14,7 @@ import {
   surfaceWorkerDeliverables,
   surfaceWorkerSessionAttachments,
 } from '../src/services/oar/worker-todo-sync-deliverables.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
 afterEach(() => {
@@ -145,7 +144,7 @@ describe('worker-todo-sync-deliverables', () => {
       parkOarWorkerTodoForQuestion(deps, { id: 'missing-session', teamId: s.team.id }),
     ).toBeNull();
     const now = Date.now();
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     s.db
       .insert(session)
       .values({

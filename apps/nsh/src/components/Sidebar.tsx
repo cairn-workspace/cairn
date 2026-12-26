@@ -13,11 +13,14 @@ import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
+  activeTaskTodo,
+  activeTodos,
   appZoom,
   activeView,
   bootstrapData,
   connectionState,
   currentMachine,
+  isTodoManualUnread,
   openChangelogWindow,
   openNativeMenu,
   openOnboarding,
@@ -53,6 +56,7 @@ import {
 import { Spinner } from "../ui/loading";
 import { type AppUpdatePhase, appUpdateTooltip } from "../lib/app-update";
 import {
+  BranchLineRow,
   PanelToggleButton,
   TOOLBAR_BUTTON,
   NativePopover,
@@ -63,6 +67,8 @@ import {
   MacButton,
   StatusDot,
 } from "../ui/primitives";
+import { withLatinSpaces } from "../lib/task-standing";
+import { openTask, openTaskMenu } from "../ui/task-menu";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, SIDEBAR_GROUND } from "../ui/surface-tokens";
 import { AccountFace } from "../ui/account-face";
@@ -692,6 +698,7 @@ function UsageButton() {
 
 export function Sidebar() {
   const isCoord = () => activeView().kind === "coordinator";
+  const coordinatorTodos = () => activeTodos().filter((item) => !item.projectId);
 
   return (
     <View
@@ -704,28 +711,51 @@ export function Sidebar() {
       <TopBar />
 
       <TopBarScroll surface="translucent" contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
-        <EntityHover entity={{ kind: "coordinator", id: "coordinator", label: "Coordinator" }} placement="right">
-          <Button
-            testID="nav-coordinator"
-            onPressDown={() => selectView({ kind: "coordinator" })}
-            onPress={() => selectView({ kind: "coordinator" })}
-            class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
-              isCoord() ? FILL.selected : FILL.idle
-            }`}
-          >
-            <CairnMark size={16} tone="fg" />
-            <Text
-              class={`flex-1 text-[13px] ${
-                isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+        <View class="gap-0.5">
+          <EntityHover entity={{ kind: "coordinator", id: "coordinator", label: "Coordinator" }} placement="right">
+            <Button
+              testID="nav-coordinator"
+              onPressDown={() => selectView({ kind: "coordinator" })}
+              onPress={() => selectView({ kind: "coordinator" })}
+              class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
+                isCoord() ? FILL.selected : FILL.idle
               }`}
             >
-              Coordinator
-            </Text>
-            <If when={connectionState() === "error"}>
-              <StatusDot tone="error" size={6} />
-            </If>
-          </Button>
-        </EntityHover>
+              <CairnMark size={16} tone="fg" />
+              <Text
+                class={`flex-1 text-[13px] ${
+                  isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+                }`}
+              >
+                Coordinator
+              </Text>
+              <If when={connectionState() === "error"}>
+                <StatusDot tone="error" size={6} />
+              </If>
+            </Button>
+          </EntityHover>
+          <If when={coordinatorTodos().length > 0}>
+            <View class="pl-2 gap-0">
+              <Each of={coordinatorTodos()} key={(w) => w.id}>
+                {(w, idx) => (
+                  <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
+                    <BranchLineRow
+                      todo={w()}
+                      testID={`worker-row-${w().id}`}
+                      isLast={idx() === coordinatorTodos().length - 1}
+                      title={withLatinSpaces(w().title)}
+                      active={activeTaskTodo()?.id === w().id}
+                      unread={isTodoManualUnread(w().id)}
+                      unreadTestID={`worker-unread-dot-${w().id}`}
+                      onPress={() => openTask(w())}
+                      onContextMenu={(e) => openTaskMenu(w(), e)}
+                    />
+                  </EntityHover>
+                )}
+              </Each>
+            </View>
+          </If>
+        </View>
 
         <SidebarProjectsSection />
       </TopBarScroll>

@@ -10,7 +10,6 @@ import {
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { getTodo } from '../src/services/tasks/todo-read.js';
 import { createTodo } from '../src/services/tasks/todos.js';
@@ -19,6 +18,7 @@ import {
   insertMachine,
   machineHeaders,
   machineToken,
+  seedResearchProject,
   type TestServer,
 } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
@@ -53,7 +53,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'held-mac-mini' });
     const token = machineToken(s, machineId);
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
 
     const activeWorker = await oarStreamStoreOf(s.ctx).createSession({
       teamId: s.team.id,
@@ -165,7 +165,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'streaming-mac-mini' });
     const token = machineToken(s, machineId);
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
 
     const worker = await oarStreamStoreOf(s.ctx).createSession({
       teamId: s.team.id,
@@ -230,7 +230,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     disposables.push(() => s.dispose());
     const threadId = 'chief-thread-presence-window-resume';
     seedCoordinatorThread(s, threadId);
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
 
     const machineId = insertMachine(s, { name: 'updating-mac-mini' });
     const token = machineToken(s, machineId);
@@ -369,7 +369,7 @@ describe('parked_offline recovery when an online runner holds, streams, or admit
     disposables.push(() => s.dispose());
     const threadId = 'chief-thread-parked-steer';
     seedCoordinatorThread(s, threadId);
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
 
     const machineId = insertMachine(s, { name: 'delayed-mac-mini' });
     const token = machineToken(s, machineId);

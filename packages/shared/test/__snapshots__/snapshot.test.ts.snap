@@ -12952,7 +12952,10 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               "type": "integer",
             },
             "projectId": {
-              "type": "string",
+              "type": [
+                "string",
+                "null",
+              ],
             },
             "quotaWait": {
               "anyOf": [
@@ -25896,7 +25899,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
         "additionalProperties": false,
         "properties": {
           "projectId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null",
+            ],
           },
           "reason": {
             "enum": [
@@ -25951,7 +25957,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
             "type": "integer",
           },
           "projectId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null",
+            ],
           },
           "startedAt": {
             "maximum": 9007199254740991,
@@ -28153,7 +28162,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       "type": "integer",
     },
     "projectId": {
-      "type": "string",
+      "type": [
+        "string",
+        "null",
+      ],
     },
     "quotaWait": {
       "anyOf": [

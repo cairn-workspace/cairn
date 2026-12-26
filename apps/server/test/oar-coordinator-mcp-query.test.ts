@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { ensureResearchProject } from '../src/services/projects/project-backfill.js';
 import { createTodo } from '../src/services/tasks/todos.js';
-import { bootServer } from './helpers.js';
+import { bootServer, seedResearchProject } from './helpers.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -38,7 +37,7 @@ describe('oar-coordinator-mcp-query renamed task tools', () => {
     expect(archiveTool).toBeDefined();
     expect(unarchiveTool).toBeDefined();
 
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     const todo = createTodo(
       { db: s.db, hub: s.hub, user: s.user, machineHub: s.machineHub },
       {

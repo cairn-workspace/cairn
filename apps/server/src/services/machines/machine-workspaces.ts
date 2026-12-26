@@ -149,7 +149,7 @@ export function listReclaimableMachineWorkspaces(
     }
     const isOpenTodo =
       linkedTodo.archivedAt === null &&
-      !archivedProjects.has(linkedTodo.projectId) &&
+      (linkedTodo.projectId === null || !archivedProjects.has(linkedTodo.projectId)) &&
       !isEndedPhase(linkedTodo.phase);
     if (!isOpenTodo) {
       reclaimable.push(worker.id);

@@ -124,5 +124,62 @@ test('the only migrations that drop a table other tables still reference', () =>
     '0236_chubby_boom_boom drops im_connection',
     '0314_artifact_scope_threads drops design_version',
     '0319_wave2_pruning_and_orca_gems drops mail_account',
+    '0371_faithful_banshee drops todo',
   ]);
+});
+
+test('the todo nullable-projectId rebuild preserves builds, todo_run history, and triggers', () => {
+  const beforeTodoRebuild =
+    journal.entries[journal.entries.findIndex((entry) => entry.tag === '0371_faithful_banshee') - 1]
+      ?.tag;
+  const directory = makeTestTempDir('cairn-todo-rebuild-migration-');
+  const sqlite = new Database(join(directory, 'db.sqlite'));
+  try {
+    sqlite.pragma('foreign_keys = ON');
+    migrateUpTo(sqlite, directory, beforeTodoRebuild ?? '');
+    sqlite.exec(`
+      INSERT INTO user (id, displayName) VALUES ('u-rebuild', 'Owner');
+      INSERT INTO team (id, name, createdAt) VALUES ('t-rebuild', 'Team', 1);
+      INSERT INTO project (id, name, teamId) VALUES ('p-rebuild', 'Project', 't-rebuild');
+      INSERT INTO todo (id, teamId, projectId, title, phaseAt, seqNum, latestBuildId)
+        VALUES ('todo-rebuild', 't-rebuild', 'p-rebuild', 'Todo', 1, 1, 'sess-rebuild');
+      INSERT INTO build (id, todoId, withPlan, triggerSource, createdAt)
+        VALUES ('build-rebuild', 'todo-rebuild', 0, 'user', 100);
+    `);
+    migrateAll(sqlite);
+    expect(sqlite.prepare('SELECT id, projectId FROM todo').all()).toEqual([
+      { id: 'todo-rebuild', projectId: 'p-rebuild' },
+    ]);
+    expect(sqlite.prepare('SELECT id, todoId FROM build').all()).toEqual([
+      { id: 'build-rebuild', todoId: 'todo-rebuild' },
+    ]);
+    expect(
+      sqlite
+        .prepare("SELECT todoId, runId FROM todo_run WHERE todoId = 'todo-rebuild' ORDER BY runId")
+        .all(),
+    ).toEqual([
+      { todoId: 'todo-rebuild', runId: 'build-rebuild' },
+      { todoId: 'todo-rebuild', runId: 'sess-rebuild' },
+    ]);
+    expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    const triggers = sqlite
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN ('todo_run_on_todo_insert', 'todo_run_on_todo_relink') ORDER BY name",
+      )
+      .all();
+    expect(triggers).toEqual([
+      { name: 'todo_run_on_todo_insert' },
+      { name: 'todo_run_on_todo_relink' },
+    ]);
+    sqlite.exec(`
+      INSERT INTO todo (id, teamId, projectId, title, phaseAt, seqNum, latestBuildId)
+        VALUES ('todo-null-proj', 't-rebuild', NULL, 'Projectless', 2, 2, 'sess-null-proj');
+    `);
+    expect(
+      sqlite.prepare("SELECT todoId, runId FROM todo_run WHERE todoId = 'todo-null-proj'").all(),
+    ).toEqual([{ todoId: 'todo-null-proj', runId: 'sess-null-proj' }]);
+  } finally {
+    sqlite.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

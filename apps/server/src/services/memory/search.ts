@@ -187,19 +187,19 @@ function searchWithSyntax(
       projectName: project.name,
     })
     .from(todo)
-    .innerJoin(project, eq(todo.projectId, project.id))
+    .leftJoin(project, eq(todo.projectId, project.id))
     .where(
       and(
         eq(todo.teamId, teamId),
         isNull(todo.archivedAt),
-        listedProjects(teamId),
-        isNull(project.archivedAt),
+        or(isNull(todo.projectId), and(listedProjects(teamId), isNull(project.archivedAt))),
         ...conditions,
         ...wordConditions,
       ),
     )
     .orderBy(asc(todo.seqNum))
-    .all();
+    .all()
+    .map((row) => ({ ...row, projectName: row.projectName ?? '' }));
   return { todos, projects: [], filters };
 }
 
@@ -354,18 +354,18 @@ export function search(
       projectName: project.name,
     })
     .from(todo)
-    .innerJoin(project, eq(todo.projectId, project.id))
+    .leftJoin(project, eq(todo.projectId, project.id))
     .where(
       and(
         eq(todo.teamId, input.teamId),
         isNull(todo.archivedAt),
-        listedProjects(input.teamId),
-        isNull(project.archivedAt),
+        or(isNull(todo.projectId), and(listedProjects(input.teamId), isNull(project.archivedAt))),
         containsLike(todo.title, pattern),
       ),
     )
     .orderBy(asc(todo.seqNum))
-    .all();
+    .all()
+    .map((row) => ({ ...row, projectName: row.projectName ?? '' }));
 
   const projects = deps.db
     .select({ id: project.id, name: project.name })

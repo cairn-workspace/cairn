@@ -179,7 +179,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
         .from(todo)
         .where(and(eq(todo.latestBuildId, sessionId), eq(todo.teamId, ctx.team.id)))
         .get();
-      if (linked !== undefined) {
+      if (linked !== undefined && linked.projectId !== null) {
         assertProjectWritable(ctx.db, linked.teamId, linked.projectId);
       }
       const switched = setWorkerSessionModel(

@@ -914,3 +914,15 @@ export function machineHeaders(token: string): Record<string, string> {
 export function ownerHeaders(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` };
 }
+
+export function seedResearchProject(
+  db: Pick<Db, 'insert' | 'select'>,
+  teamId: string,
+  name = '调研',
+) {
+  const id = `research-${teamId}`;
+  db.insert(projectTable).values({ id, name, teamId }).onConflictDoNothing().run();
+  const row = db.select().from(projectTable).where(eq(projectTable.id, id)).get();
+  if (row === undefined) throw new Error(`failed to seed research project ${id}`);
+  return row;
+}

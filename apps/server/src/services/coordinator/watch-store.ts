@@ -7,7 +7,7 @@ import { nowMs } from '../../lib/ids.js';
 
 export type ChiefWatchTodoSummary = {
   id: string;
-  projectId: string;
+  projectId: string | null;
   seqNum: number;
   title: string;
   phase: Phase;
@@ -58,7 +58,7 @@ export function restoreChiefWatchForWorkerSession(
     .from(todo)
     .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, input.teamId)))
     .get();
-  if (linkedTodoRow === undefined || linkedTodoRow.projectId === null) return;
+  if (linkedTodoRow === undefined) return;
   const sessionRow = deps.db
     .select({ parentChiefThreadId: session.parentChiefThreadId })
     .from(session)
@@ -91,7 +91,7 @@ export function restoreChiefWatchForWorkerSession(
           .from(project)
           .where(eq(project.id, linkedTodoRow.projectId))
           .get()?.name
-      : undefined) ?? 'Research';
+      : undefined) ?? '';
   appendChiefWatch(deps, chiefRow, {
     todo: {
       id: linkedTodoRow.id,

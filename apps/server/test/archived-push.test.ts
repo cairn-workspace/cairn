@@ -149,6 +149,7 @@ test('archiving the parent hides unread attention and stops new or pending deskt
 
 test('archived PR review entries create neither a push claim nor a digest entry', async () => {
   const s = await world();
+  if (s.record.projectId === null) throw new Error('expected projectId on test fixture');
   s.db
     .update(project)
     .set({ repoKind: 'github', githubRepo: 'owner/repository' })

@@ -23,12 +23,12 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
   const record = getTodo(deps, todoId);
   if (!record) throw notFound(`todo ${todoId}`);
   if (record.archivedAt != null) throw taskArchived();
-  assertProjectWritable(deps.db, record.teamId, record.projectId);
+  if (record.projectId !== null) assertProjectWritable(deps.db, record.teamId, record.projectId);
   if (!canOrchestrate(record.phase)) {
     throw conflict(t('http.todo.orchestrate_phase', { phase: record.phase }));
   }
   const channel =
-    pickedProjectOf(deps.db, record.teamId, record.projectId) !== null
+    record.projectId !== null && pickedProjectOf(deps.db, record.teamId, record.projectId) !== null
       ? existingProjectChannelThread(deps, record.teamId, record.projectId)
       : null;
   const pinnedMachineId = record.routeOverride?.machineId;

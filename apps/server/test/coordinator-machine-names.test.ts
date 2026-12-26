@@ -9,8 +9,7 @@ import {
   formatMachinesRoutingPromptSection,
   listMachinesHealth,
 } from '../src/services/machines/machine-health.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -163,7 +162,7 @@ describe('Coordinator dispatch_task machine name', () => {
     disposables.push(() => s.dispose());
     const threadId = `chief-names-${args.machine ? 'explicit' : 'default'}`;
     seedThread(s, threadId);
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     const machineId = insertMachine(s, { name: 'tw-dev', capabilities: linuxCaps('tw-dev') });
     disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
     const raw = (await testCoordinatorMcpTool(s, 'dispatch_task', {

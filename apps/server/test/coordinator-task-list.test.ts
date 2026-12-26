@@ -6,8 +6,7 @@ import {
   listCoordinatorTasks,
   taskMatchesQuery,
 } from '../src/services/coordinator/coordinator-task-list.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer } from './helpers.js';
+import { bootServer, seedResearchProject } from './helpers.js';
 
 describe('taskMatchesQuery', () => {
   test('matches a plain substring, case-insensitively, and needs every word', () => {
@@ -35,7 +34,7 @@ describe('linkedTaskRefForSession', () => {
   test('resolves by explicit todoId first, falls back to sessionId, uses safeTaskLink, and returns null when missing', () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());
-    const proj = ensureResearchProject(s.db, s.team.id);
+    const proj = seedResearchProject(s.db, s.team.id);
     const now = Date.now();
 
     s.db
@@ -97,7 +96,7 @@ describe('listCoordinatorTasks attention ordering and error fallback', () => {
   test('surfaces older failed and needs_input tasks ahead of 12 newer healthy tasks with error fallback', async () => {
     const s = bootServer({ authToken: null });
     onTestFinished(() => s.dispose());
-    const proj = ensureResearchProject(s.db, s.team.id);
+    const proj = seedResearchProject(s.db, s.team.id);
     const store = oarStreamStoreOf(s.ctx);
     const now = Date.now();
 

@@ -8,8 +8,7 @@ import {
   describeSteerOutcome,
   describeStopOutcome,
 } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { ensureResearchProject } from '../src/services/projects/projects.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -92,7 +91,7 @@ describe('s135: coordinator tool results use plain owner-facing language without
     const s = bootServer();
     disposables.push(() => s.dispose());
     seedThread(s, 'chief-s135-offline');
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
 
     const raw = (await testCoordinatorMcpTool(s, 'dispatch_task', {
       threadId: 'chief-s135-offline',
@@ -124,7 +123,7 @@ describe('s135: coordinator tool results use plain owner-facing language without
     const s = bootServer();
     disposables.push(() => s.dispose());
     seedThread(s, 'chief-s135-online');
-    const project = ensureResearchProject(s.db, s.team.id);
+    const project = seedResearchProject(s.db, s.team.id);
     const machineId = insertMachine(s, { name: 'tw-dev-s135' });
     const unsub = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
     disposables.push(unsub);

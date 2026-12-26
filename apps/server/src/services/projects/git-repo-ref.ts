@@ -54,8 +54,9 @@ export function removeHostedRepoDir(reposDir: string, teamId: string, repoName: 
 
 export function projectOfTodo(
   db: Db,
-  todoRow: { projectId: string; teamId: string },
+  todoRow: { projectId: string | null | undefined; teamId: string },
 ): ProjectRow | undefined {
+  if (todoRow.projectId == null) return undefined;
   return db
     .select()
     .from(project)

@@ -33,7 +33,6 @@ import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
-import { ensureResearchProject } from '../projects/projects.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import {
   isOwnerChiefMessageRow,
@@ -205,18 +204,12 @@ export function resolveDispatchProject(
     const matched = findTeamProjectByIdOrName(db, teamId, requestedProjectId);
     if (matched) return matched;
   }
-  const existing = db
+  return db
     .select()
     .from(project)
     .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
     .orderBy(asc(project.id))
     .get();
-  if (existing) return existing;
-  try {
-    return ensureResearchProject(db, teamId);
-  } catch {
-    return undefined;
-  }
 }
 
 export function extractChiefMessageText(content: unknown, fallback: string): string {

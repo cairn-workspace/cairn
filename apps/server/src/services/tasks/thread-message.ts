@@ -310,7 +310,7 @@ export async function messageThreadAsUser(
       `thread #${row.seqNum} cannot take a message while closed`,
       TASK_CLOSED,
     );
-  assertProjectWritable(deps.db, row.teamId, row.projectId);
+  if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
   if (origin.origin === 'user') {
     pauseAutomationsOnHumanTakeover(deps.db, { teamId, todoId: row.id });
   }
@@ -362,7 +362,7 @@ export async function answerTaskQuestion(
     .get();
   if (!row) throw new HttpError(404, `todo ${input.todoId}`);
   if (row.archivedAt !== null) throw taskArchived();
-  assertProjectWritable(deps.db, row.teamId, row.projectId);
+  if (row.projectId !== null) assertProjectWritable(deps.db, row.teamId, row.projectId);
   if (row.latestBuildId === null) {
     throw new HttpError(409, `thread #${row.seqNum} has not started yet`);
   }

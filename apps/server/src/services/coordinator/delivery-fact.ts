@@ -16,7 +16,7 @@ export interface DeliveryFact {
 
 export interface DeliveryFactInput {
   readonly db: Db;
-  readonly projectId: string;
+  readonly projectId: string | null;
   readonly sessionId: string | null;
   readonly branch?: string | null;
   readonly ship: TaskShip | null | undefined;
@@ -32,7 +32,8 @@ function shortSha(sha: string | null | undefined): string {
   return sha ? ` (${sha.slice(0, 12)})` : '';
 }
 
-export function baseBranchOf(db: Db, projectId: string): string {
+export function baseBranchOf(db: Db, projectId: string | null): string {
+  if (projectId === null) return resolveDefaultBranch(undefined);
   const row = db
     .select({ baseBranch: project.baseBranch })
     .from(project)
