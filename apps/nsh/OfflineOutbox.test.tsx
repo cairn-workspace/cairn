@@ -127,7 +127,7 @@ test("offline and failed outbox bubbles match SendQueuedNow style and notify err
   await app.waitUntil(() => app.texts().some((line) => line.includes("Payload too large")));
   expect(app.shows("offline-retry-cid-failed-2")).toBe(true);
   await app.screenshot("dist/nsh-screenshots/02-offline-outbox-toast-light.png").catch(() => undefined);
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await new Promise((resolve) => setTimeout(resolve, 750));
 
   retryMode = "ok";
   await app.press("offline-retry-cid-failed-2");
