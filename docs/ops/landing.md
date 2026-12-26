@@ -22,6 +22,14 @@ Decide the split before the first edit, from the issue and the code it touches.
 4. Land each PR through the queue, then start the next from the new `origin/main`.
 5. Use a stack only when the next PR needs one that is still waiting for the owner. Base its branch and its draft PR on the lower branch, and move it to `main` once the lower PR has landed.
 
+Example, the checklist in an issue that adds "try the web app a task made":
+
+```markdown
+- [ ] PR 1 (runner): start, stop and watch the app; nothing calls it yet
+- [ ] PR 2 (server): keep its state and offer the routes, checked with the `cairn` CLI
+- [ ] PR 3 (client): the card and the tab; closes this issue
+```
+
 ## Closing issues
 
 - **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body, or pass `node scripts/ops/landing/land.mjs --closes <n>`; `land.mjs` copies commit messages (and any `--closes` lines) into the pull request body so GitHub closes the issue on merge to `main`.
