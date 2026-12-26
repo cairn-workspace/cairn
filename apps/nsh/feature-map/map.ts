@@ -24,7 +24,8 @@ export type Situation =
   | "agent-asks-for-a-key"
   | "answer-needs-you" | "agent-asks-for-code"
   | "agent-asks-for-takeover"
-  | "runtime-tells-more";
+  | "runtime-tells-more"
+  | "task-made-an-app";
 
 export interface Feature {
   id: string;
@@ -78,7 +79,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/HoldingUpdatesIndicator.tsx", "src/components/SharedComposerShell.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarListOptionsButton.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/sidebar-list-options.ts"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/HoldingUpdatesIndicator.tsx", "src/components/SharedComposerShell.tsx", "src/components/TaskGroup.tsx", "src/components/ReportedTaskGroup.tsx", "src/components/TaskOriginLink.tsx", "src/components/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx", "src/components/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -249,8 +250,13 @@ export const FEATURES: readonly Feature[] = [
     use: "Every task by state. ⌘. shows or hides the panel, ⌘W closes the tab, ⌘1–9 picks a tab.", code: ["src/components/RightPanel.tsx"],
   },
   {
-    id: "panel-outputs", title: "右侧面板 → 成果", after: "task", enter: [{ key: "alt+shift+mod+o" }], shows: "output-type",
+    id: "panel-outputs", title: "右侧面板 → 成果", after: "task", enter: [{ key: "alt+shift+mod+o" }], shows: "outputs-list",
     use: "Pages, pictures, videos and files made in this conversation. A page opens in its own tab. `right-annotate-btn` (`media-viewer-annotate` for a picture) lets you click a place and write what should change; the note waits above the composer and goes with the next message.", code: ["src/components/RightPanel.tsx", "src/components/AnnotatedPage.tsx", "src/components/NoteParts.tsx", "src/lib/annotate-page.ts", "src/lib/outputs.ts"],
+  },
+  {
+    id: "task-app", title: "试用任务做的网页应用", given: "task-made-an-app", after: "task", enter: [{ press: "task-app-open-t-merge" }], shows: "task-app-page", also: ["right-app-menu", "right-annotate-btn"],
+    use: "A task that made something with a server offers it as a card below its reply and in Outputs. The button starts the app on the task's computer and opens it in this tab; leaving the tab for 30 minutes, `停止`, archiving the task or quitting Cairn ends it. `right-app-menu` reloads, opens the browser, shows the output or stops it; `right-annotate-btn` writes on the running page.",
+    code: ["src/components/TaskApp.tsx", "src/store/app-store/task-apps.ts", "src/lib/task-app.ts"],
   },
   {
     id: "panel-computers", title: "右侧面板 → 远程桌面与浏览器", enter: [{ key: "alt+shift+mod+c" }], shows: "computer-machine-m1",

@@ -12,6 +12,7 @@ export {
   occupiedServer,
   pairingBusy,
   bootstrapData,
+  todoDetails,
   activeView,
   messages,
   messagesLoading,
@@ -135,18 +136,12 @@ export {
 } from "./app-store/state";
 export {
   isTodoManualUnread,
-  loadSidebarListPrefs,
+  loadManualUnread,
   manualUnreadTodoIds,
   markTodoRead,
   markTodoUnread,
-  resetSidebarListOptions,
-  setSidebarGroupBy,
-  setSidebarHideFinishedAfterDays,
-  setSidebarProjectFilter,
-  sidebarListOptions,
-  toggleSidebarStateFilter,
   toggleTodoManualUnread,
-} from "./app-store/sidebar-options";
+} from "./app-store/manual-unread";
 export {
   automationActivity,
   automationActivityError,
@@ -229,6 +224,7 @@ export {
   SERVER_HOST_ID,
   serverAccountHost,
   loadServerAccounts,
+  refreshAllAccountLogins,
   switchMachineAccount,
   removeMachine,
   checkMachineRuntimeUpdates,
@@ -300,6 +296,7 @@ export {
   removeAutomation,
   runAutomation,
   addApp,
+  connectGithubAccount,
   connectLocalMcp,
   submitComposioKey,
   loginApp,
@@ -342,6 +339,7 @@ export {
   renameSidebarGroup,
   dissolveSidebarGroup,
   loadProjectBranches,
+  loadGithubRepos,
   updateProjectBaseBranch,
   openProjectSettings,
   updateProjectGitSettings,
@@ -370,7 +368,6 @@ export {
   toggleRightPanel,
   toggleRightExpanded,
   pageHtml,
-  outputType,
   outputs,
   openArtifact,
   localCopyOf,
@@ -380,12 +377,23 @@ export {
   openAttachment,
   openDiagram,
   openWidget,
+  openWorkspaceFilePreview,
   loadComputers,
   connectComputer,
   disconnectComputer,
   launchComputerScreen,
   openMobileLiveTab,
+  openTaskApp,
 } from "./app-store/panels";
+export {
+  actOnApp,
+  appNoteId,
+  fixApp,
+  followTaskApps,
+  runsHere,
+  taskAppOf,
+  tryApp,
+} from "./app-store/task-apps";
 export {
   addNote,
   annotating,
@@ -520,6 +528,7 @@ export {
   resetLocalHostState,
 } from "./app-store/local-host";
 export { showWorkspace } from "./app-store/workspace-moves";
+export { ensureTodoDetail } from "./app-store/todo-details";
 
 export { offlineOutbox, outboxForConversation, outboxForWorker, retryOfflineMessage, withdrawOfflineMessage } from "./app-store/outbox";
 export { keepOpenTask } from "./app-store/open-task";

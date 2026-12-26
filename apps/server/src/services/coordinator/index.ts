@@ -118,6 +118,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   const registry =
     options.oarRegistry ??
     createCoordinatorRuntimeRegistry({
+      ...(machine.homeDir !== undefined ? { homeDir: machine.homeDir } : {}),
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
     });
   const stateMachine = options.stateMachine ?? new ProviderCredentialStateMachine(db);
@@ -138,6 +139,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       user: machine.user,
       githubAppIdentity: machine.githubAppIdentity,
       box: machine.box,
+      homeDir: machine.homeDir,
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
       ...(machine.skillsDir !== undefined ? { skillsDir: machine.skillsDir } : {}),
       connectorBroker: {

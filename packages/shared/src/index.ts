@@ -117,8 +117,6 @@ export * from './tool-result.js';
 export * from './tracing-settings.js';
 export * from './turn-context.js';
 export * from './turn-error-copy.js';
-export * from './voice-mode-prompt.js';
 export * from './voice-summary.js';
-export * from './web-research.js';
 export * from './web-search.js';
 export * from './workspace-markers.js';

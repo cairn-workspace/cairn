@@ -878,6 +878,11 @@ export async function runOarWorkerSession(
           try {
             voyageRecorder?.record(record);
             observeMcpStartup(record);
+            try {
+              options.onRawEvent?.(record);
+            } catch {
+              // Passive raw-event observers must never disrupt the session stream.
+            }
             for (const observer of fanOutObservers) {
               observer(record);
             }

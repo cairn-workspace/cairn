@@ -18,6 +18,8 @@ import type { MessageArrival } from "../api/types";
 import { parseSideChatCommand } from "../lib/btw-command";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
+import { isGroupedUserPair, shouldShowTimeDivider } from "../lib/message-grouping";
+import { handleTypeToFocus } from "../lib/type-to-focus";
 import { approvalCard } from "../lib/approval";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { t as tr } from "../i18n";
@@ -36,8 +38,13 @@ import {
   activeTodos,
   answerTaskApproval,
   bootstrapData,
+  ensureTodoDetail,
   traceLocale,
   hostConfig,
+  mediaViewer,
+  onboardingOpen,
+  searchOpen,
+  settingsOpen,
   loadEarlierTaskThreadRecords,
   openSideChatTab,
   reloadTaskThread,
@@ -63,18 +70,20 @@ import { EmptyState } from "../ui/search-field";
 import { Reveal } from "../ui/reveal";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
+import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
+import { TimeDivider } from "../ui/time-divider";
 import { AssistantReply, OarRecordRow } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
+import { TaskAppCards } from "./TaskApp";
 import { TaskPages } from "./TaskPages";
 import { TaskLimitNotice } from "./TaskLimitNotice";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import {
   TaskThreadHandoffBanner,
   TaskThreadHelperTrace,
-  ThreadRecapBanner,
 } from "./TaskThreadBanners";
 import { taskOriginConversation } from "../lib/task-origin";
 import { TaskBranchAndPending, TaskFirstRequestMeta, TaskOriginLink } from "./TaskOriginLink";
@@ -83,6 +92,9 @@ import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 export function TaskThreadTab(props: { todoId: string }) {
   const todo = () => activeTodos().find((t) => t.id === props.todoId);
+  effect(() => {
+    void ensureTodoDetail(props.todoId);
+  });
   const thread = () => taskThreadOf(props.todoId);
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
@@ -319,9 +331,35 @@ export function TaskThreadTab(props: { todoId: string }) {
   });
 
   const canSend = () => composer.text().trim().length > 0;
+  const overlayOpen = () => Boolean(settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
+  const focusTaskComposer = () => {
+    if (!helper()) composer.editor.focus();
+  };
+  const appendTaskComposer = (text: string) => {
+    if (!text) return;
+    composer.setText(`${composer.text()}${text}`);
+    composer.editor.focus();
+  };
 
   return (
-    <View testID={`task-thread-tab-${props.todoId}`} class="flex-1">
+    <View
+      testID={`task-thread-tab-${props.todoId}`}
+      focusable
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !overlayOpen()) {
+          focusTaskComposer();
+          return;
+        }
+        handleTypeToFocus(e, {
+          overlayOpen: overlayOpen(),
+          hasTextSelection: false,
+          composerFocused: composer.editor.isFocused,
+          focusComposer: focusTaskComposer,
+          appendText: appendTaskComposer,
+        });
+      }}
+      class="flex-1"
+    >
       <If when={!todo()}>
         <TopBarScroll surface="panel" contentClass="grow px-4 pt-4 pb-6">
           <EmptyState title={tr("taskThread.notFoundTitle")} detail={tr("taskThread.notFoundDetail")} />
@@ -339,7 +377,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 scrollRef = ref;
               }}
               onScroll={onTranscriptScroll}
-              contentClass="grow px-4 pb-4 gap-4"
+              contentClass={`grow px-4 pb-4 gap-4 ${TEXT_SELECTION_CLASS}`}
               contentStyle={{ paddingTop: 8 }}
             >
               <If when={helper()}>
@@ -374,17 +412,41 @@ export function TaskThreadTab(props: { todoId: string }) {
                     </Text>
                   </Button>
                 </If>
+                <View class="gap-0">
                 <Each of={groupedOar()} key={(item) => item.key}>
                   {(item, idx) => {
+                    const prevItem = () => groupedOar()[idx() - 1];
+                    const nextItem = () => groupedOar()[idx() + 1];
+                    const showDivider = () => shouldShowTimeDivider(prevItem()?.at, item().at);
+                    const groupedPrev = () =>
+                      isGroupedUserPair(
+                        prevItem() ? { role: prevItem()!.kind === "user" ? "user" : prevItem()!.kind, at: prevItem()!.at } : null,
+                        { role: item().kind === "user" ? "user" : item().kind, at: item().at },
+                      );
+                    const groupedNext = () =>
+                      isGroupedUserPair(
+                        { role: item().kind === "user" ? "user" : item().kind, at: item().at },
+                        nextItem() ? { role: nextItem()!.kind === "user" ? "user" : nextItem()!.kind, at: nextItem()!.at } : null,
+                      );
                     const isFirstUser = () => item().kind === "user" && idx() === groupedOar().findIndex((entry) => entry.kind === "user");
                     return (
-                      <View class="w-full gap-2">
-                        <OarRecordRow item={item()} drawnPages={taskDrawnPages()} />
+                      <View class={`w-full gap-2 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
+                        <If when={showDivider()}>
+                          <TimeDivider at={item().at} />
+                        </If>
+                        <OarRecordRow
+                          item={item()}
+                          drawnPages={taskDrawnPages()}
+                          groupedPrev={groupedPrev()}
+                          groupedNext={groupedNext()}
+                          hideFooter={groupedNext()}
+                        />
                         <TaskFirstRequestMeta show={isFirstUser} origin={taskOrigin} branch={checkoutBranch} />
                       </View>
                     );
                   }}
                 </Each>
+                </View>
                 <TaskBranchAndPending branch={checkoutBranch} hasUser={() => groupedOar().some((entry) => entry.kind === "user")} pending={unechoedInputs} />
                 <Each of={queuedOarInputs()} key={(q) => q.clientMessageId}>
                   {(q) => (
@@ -405,6 +467,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   <TraceReconnecting />
                 </If>
                 <TaskPages items={thread().artifacts} replies={taskReplies} />
+                <TaskAppCards todoIds={[props.todoId]} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
                 <TaskLimitNotice todo={todo} state={taskAccount} />
               </If>
@@ -435,15 +498,39 @@ export function TaskThreadTab(props: { todoId: string }) {
                     action={{ testID: "task-thread-retry", label: tr("taskThread.retry"), onPress: () => void reloadTaskThread(props.todoId) }}
                   />
                 </If>
+                <View class="gap-0">
                 <Each of={visibleMessages()} key={(m) => m.id}>
-                  {(msg) => {
+                  {(msg, idx) => {
                     const isUser = () => msg().role === "user";
                     const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
                     const workSteps = () => extractMessageWorkSteps(msg());
+                    const prevMsg = () => visibleMessages()[idx() - 1];
+                    const nextMsg = () => visibleMessages()[idx() + 1];
+                    const showDivider = () => shouldShowTimeDivider(prevMsg()?.createdAt, msg().createdAt);
+                    const groupedPrev = () =>
+                      isGroupedUserPair(
+                        prevMsg() ? { role: prevMsg()!.role, at: prevMsg()!.createdAt } : null,
+                        { role: msg().role, at: msg().createdAt },
+                      );
+                    const groupedNext = () =>
+                      isGroupedUserPair(
+                        { role: msg().role, at: msg().createdAt },
+                        nextMsg() ? { role: nextMsg()!.role, at: nextMsg()!.createdAt } : null,
+                      );
                     return (
-                      <View class={isUser() ? "items-end" : "items-start gap-2"}>
+                      <View class={`${isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}>
+                        <If when={showDivider()}>
+                          <TimeDivider at={msg().createdAt} />
+                        </If>
                         <If when={isUser()}>
-                          <UserBubble text={text()} at={msg().createdAt} findKey={msg().id} />
+                          <UserBubble
+                            text={text()}
+                            at={msg().createdAt}
+                            findKey={msg().id}
+                            groupedPrev={groupedPrev()}
+                            groupedNext={groupedNext()}
+                            hideFooter={groupedNext()}
+                          />
                         </If>
                         <If when={!isUser() && workSteps().length > 0}>
                           <WorkTraceDisclosure
@@ -459,15 +546,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                     );
                   }}
                 </Each>
-              </If>
-
-              <If when={!helper()}>
-                <ThreadRecapBanner
-                  todoId={props.todoId}
-                  running={running}
-                  phase={() => t().phase}
-                  sessionStatus={() => thread().session?.status ?? null}
-                />
+                </View>
               </If>
 
               <View

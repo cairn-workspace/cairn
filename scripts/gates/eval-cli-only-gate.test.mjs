@@ -9,35 +9,62 @@ import { checkEvalCliOnlyInvariants } from './eval-cli-only-gate.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../..');
 
-test('checkEvalCliOnlyInvariants catches retired proactivity, prompt/synthetic modes, raw req bypass, and fake daemon', () => {
+test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, raw req bypass, fake daemon, and rogue/unregistered suites', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'eval-cli-only-neg-'));
   try {
     mkdirSync(join(tmp, 'eval/proactivity'), { recursive: true });
-    mkdirSync(join(tmp, 'eval/memory'), { recursive: true });
-    mkdirSync(join(tmp, 'eval/worker-tools'), { recursive: true });
-    mkdirSync(join(tmp, 'eval/behavior'), { recursive: true });
-    writeFileSync(join(tmp, 'eval/memory/runner.ts'), "if (mode === 'prompt') {}");
-    writeFileSync(join(tmp, 'eval/worker-tools/runner.ts'), "export const mode = 'synthetic';");
+    mkdirSync(join(tmp, 'eval/harness'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/cli'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/rogue-suite'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/memory'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/worker-tools'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/coordinator'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/suggest-replies'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/unregistered'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/missing-runner'), { recursive: true });
+    mkdirSync(join(tmp, 'eval/suites/fake-runner'), { recursive: true });
+
+    writeFileSync(join(tmp, 'eval/harness/product-eval-cli.ts'), '');
+    writeFileSync(join(tmp, 'eval/suites/suggest-replies/request.ts'), '');
+    writeFileSync(join(tmp, 'eval/suites/suggest-replies/runner.ts'), 'startCairnCliDriver();');
+    writeFileSync(join(tmp, 'eval/rogue-suite/runner.ts'), 'startCairnCliDriver();');
     writeFileSync(
-      join(tmp, 'eval/behavior/runner.ts'),
+      join(tmp, 'eval/cli/index.ts'),
+      "const s = ['coordinator', 'memory', 'worker-tools', 'suggest-replies', 'fake-runner'];",
+    );
+    writeFileSync(join(tmp, 'eval/suites/memory/runner.ts'), "if (mode === 'prompt') {}");
+    writeFileSync(
+      join(tmp, 'eval/suites/worker-tools/runner.ts'),
+      "export const mode = 'synthetic';",
+    );
+    writeFileSync(
+      join(tmp, 'eval/suites/coordinator/runner.ts'),
       "await req(s.app, 'POST', '/api/teams/1/chief/threads', {});",
     );
     writeFileSync(
-      join(tmp, 'eval/memory/real-coordinator.ts'),
+      join(tmp, 'eval/suites/memory/real-coordinator.ts'),
       "await req(s.app, 'POST', '/api/teams/1/chief/threads', {});",
     );
     writeFileSync(
-      join(tmp, 'eval/worker-tools/real-cli-driver.ts'),
+      join(tmp, 'eval/suites/worker-tools/real-cli-driver.ts'),
       's.machineHub.subscribeMachine(t, m, () => {});',
     );
+    writeFileSync(join(tmp, 'eval/suites/unregistered/runner.ts'), 'runBehaviorCase();');
+    writeFileSync(join(tmp, 'eval/suites/fake-runner/runner.ts'), 'console.log("fake");');
 
     const res = checkEvalCliOnlyInvariants(tmp);
     assert.equal(res.ok, false);
     assert.ok(res.violations.some((v) => v.includes('eval/proactivity')));
+    assert.ok(res.violations.some((v) => v.includes('product-eval-cli.ts')));
+    assert.ok(res.violations.some((v) => v.includes('suggest-replies/request.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/rogue-suite/')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/missing-runner/runner.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/unregistered/')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/fake-runner/')));
     assert.ok(res.violations.some((v) => v.includes('--mode prompt')));
     assert.ok(res.violations.some((v) => v.includes('--mode synthetic')));
-    assert.ok(res.violations.some((v) => v.includes('eval/behavior/runner.ts')));
-    assert.ok(res.violations.some((v) => v.includes('eval/memory/real-coordinator.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/coordinator/runner.ts')));
+    assert.ok(res.violations.some((v) => v.includes('eval/suites/memory/real-coordinator.ts')));
     assert.ok(res.violations.some((v) => v.includes('connectOarMachineRunner')));
     assert.ok(res.violations.some((v) => v.includes('subscribeMachine')));
   } finally {

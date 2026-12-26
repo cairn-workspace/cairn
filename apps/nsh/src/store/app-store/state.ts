@@ -1,3 +1,4 @@
+import { getLocale } from "../../i18n";
 import { resolveTraceLocale } from "../../lib/trace-text";
 import { t } from "../../i18n";
 import type { SettledQuestion } from "../../lib/pending-question";
@@ -8,6 +9,7 @@ import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
 import { createWidgetHeights } from "../../lib/widget-heights";
+import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
 import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
@@ -39,6 +41,8 @@ export const occupiedServer = signal<{
 
 export const bootstrapData = signal<CairnBootstrap | null>(null);
 
+export const todoDetails = signal<Record<string, TodoDetail>>({});
+
 export const activeView = signal<ActiveView>({ kind: "coordinator" });
 
 export const messages = signal<CairnMessage[]>([]);
@@ -55,7 +59,7 @@ export const activeRun = signal<unknown>(null);
 export const holdingUpdates = signal<HoldingUpdatesState | null>(null);
 export const flushingHoldingUpdates = signal(false);
 
-export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale);
+export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale ?? getLocale());
 
 export const helperSessions = signal<ChildSession[]>([]);
 
@@ -249,7 +253,8 @@ export function activeProjects(): CairnProject[] {
 
 export function activeTodos(): CairnTodo[] {
   const all = bootstrapData()?.todos ?? [];
-  return all.filter((t) => !t.archivedAt);
+  const details = todoDetails();
+  return all.filter((t) => !t.archivedAt).map((t) => withTodoDetail(t, details[t.id]));
 }
 
 export function viewKeyOf(v: ActiveView): string {

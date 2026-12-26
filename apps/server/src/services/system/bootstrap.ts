@@ -50,7 +50,7 @@ import { readTopModels } from '../providers/top-models.js';
 import { includingArchived } from '../tasks/active-records.js';
 import { listTasks } from '../tasks/tasks.js';
 import { listThreadPrs } from '../tasks/thread-pr.js';
-import { isActiveTodoSection, toTodoRecords } from '../tasks/todos.js';
+import { toTodoRecords } from '../tasks/todos.js';
 
 export function listTeamProjects(
   ctx: AppContext,
@@ -375,17 +375,13 @@ export async function buildBootstrapPayload(
       precomputed: { rows: allTodoRows, recordsById, archivedProjectIds, routingSnapshot },
     }),
   );
-  const responseTodos = skeleton
-    ? todos.filter((record) => isActiveTodoSection(record.section)).map(trimTodoForSkeleton)
-    : todos;
+  const responseTodos = skeleton ? todos.map(trimTodoForSkeleton) : todos;
   const responseArchivedTodos = skeleton ? [] : archivedTodos;
   const responseTasks: TasksQuery = skeleton
     ? {
-        entries: rawTasks.entries.flatMap<TasksQuery['entries'][number]>((entry) => {
-          if (entry.kind === 'question') return [entry];
-          if (!isActiveTodoSection(entry.section)) return [];
-          return [trimTodoTaskEntryForSkeleton(entry)];
-        }),
+        entries: rawTasks.entries.map<TasksQuery['entries'][number]>((entry) =>
+          entry.kind === 'question' ? entry : trimTodoTaskEntryForSkeleton(entry),
+        ),
       }
     : rawTasks;
   const rawMachines = listTeamMachines(ctx, teamId, activeMachines);

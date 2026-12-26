@@ -132,11 +132,17 @@ function environmentOf(pid) {
   return env;
 }
 
+function stackIdOf(pid) {
+  for (let at = pid; at > 1; ) {
+    const stackId = environmentOf(at)?.[STACK_ID_ENV];
+    if (stackId) return stackId;
+    at = Number(spawnSync('ps', ['-o', 'ppid=', '-p', String(at)], { encoding: 'utf8' }).stdout);
+  }
+  return undefined;
+}
+
 function liveStackIds(port) {
-  return listenerPids(port).map((pid) => ({
-    pid,
-    stackId: environmentOf(pid)?.[STACK_ID_ENV],
-  }));
+  return listenerPids(port).map((pid) => ({ pid, stackId: stackIdOf(pid) }));
 }
 
 export function assertLiveStack(record, runDir) {

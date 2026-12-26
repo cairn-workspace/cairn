@@ -1,4 +1,5 @@
 import type { AnyNode, Expression, Function as AstFunction, Pattern, Program, Statement } from "acorn";
+import { normalizeLineRange, type OpenFileOptions, type ReplyToastTone } from "./host-actions";
 import type { UiAttr, UiElement, UiNode } from "./parse";
 
 export interface UiValue {
@@ -9,6 +10,14 @@ export interface UiValue {
 export interface UiHost {
   state(name: string, initial: () => unknown): [unknown, (next: unknown) => void];
   ask(text: string): void;
+  draft?(text: string): void;
+  send?(text: string): void;
+  copy?(text: string): void;
+  openFile?(path: string, options?: OpenFileOptions): void;
+  openTask?(todoId: string): void;
+  download?(filename: string, content: string): void;
+  toast?(message: string, tone?: ReplyToastTone): void;
+  openPreview?(target: string): void;
 }
 
 const MAX_STEPS = 200_000;
@@ -482,8 +491,23 @@ function execute(body: readonly AnyNode[], scope: Scope): Flow {
 
 export function runScripts(scripts: readonly Program[], host: UiHost): Scope {
   const scope = new Scope(new Run(host));
-  scope.vars.set("ask", (text: unknown) => host.ask(String(text)));
+  const draft = (text: unknown) => (host.draft ? host.draft(String(text)) : host.ask(String(text)));
+  const cairn = Object.freeze({
+    draft,
+    send: (text: unknown) => host.send?.(String(text)),
+    copy: (text: unknown) => host.copy?.(String(text)),
+    openFile: (path: unknown, options?: unknown) =>
+      host.openFile?.(String(path), normalizeLineRange(typeof options === "object" && options !== null ? (options as OpenFileOptions) : undefined)),
+    openTask: (todoId: unknown) => host.openTask?.(String(todoId)),
+    download: (filename: unknown, content: unknown) => host.download?.(String(filename), String(content)),
+    toast: (message: unknown, tone?: unknown) =>
+      host.toast?.(String(message), typeof tone === "string" ? (tone as ReplyToastTone) : undefined),
+    openPreview: (target: unknown) => host.openPreview?.(String(target)),
+  });
+  scope.vars.set("ask", draft);
   scope.fixed.add("ask");
+  scope.vars.set("cairn", cairn);
+  scope.fixed.add("cairn");
   for (const script of scripts) {
     try {
       execute(script.body, scope);

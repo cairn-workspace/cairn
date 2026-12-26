@@ -11,6 +11,7 @@ import {
   type QuotaUsageRecap,
 } from "../../../../packages/shared/src/records/runner-accounts";
 import { isCardMessage } from "./code-card";
+import { parseJsonObject } from "./json-object";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
@@ -72,26 +73,6 @@ export interface SystemEventView {
   detail: string;
   tone: "running" | "waiting" | "error" | "done";
   raw: string;
-}
-
-function parseJsonObject(value: unknown): Record<string, unknown> | null {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          return parsed as Record<string, unknown>;
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
 }
 
 export function extractSystemEvent(content: unknown): SystemEventView | null {
@@ -470,6 +451,53 @@ export function formatResetMoment(ts?: string | number | null, now: number = Dat
   if (!ts || !time) return "";
   const d = new Date(ts);
   return d.toDateString() === new Date(now).toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+}
+
+export function formatQuotaPercent(value: number): string {
+  const clamped = Math.max(0, Math.min(100, value));
+  const rounded = Math.round(clamped * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+export function formatQuotaResetCountdown(iso?: string | null, now: number = Date.now()): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const diffMs = ms - now;
+  if (diffMs <= 0) return t("format.resetNow");
+  const days = Math.floor(diffMs / DAY_MS);
+  const hours = Math.floor((diffMs % DAY_MS) / HOUR_MS);
+  const minutes = Math.floor((diffMs % HOUR_MS) / MINUTE_MS);
+  if (days === 1 && hours === 0) return t("format.durationHours", { count: 24 });
+  if (days > 0) {
+    return hours > 0
+      ? t("format.durationDaysHours", { days, hours })
+      : t("format.durationDays", { count: days });
+  }
+  if (hours > 0) {
+    return minutes > 0
+      ? t("format.durationHoursMinutes", { hours, minutes })
+      : t("format.durationHours", { count: hours });
+  }
+  return t("format.durationMinutes", { count: Math.max(1, minutes) });
+}
+
+export function formatQuotaResetAbsolute(iso?: string | null, now: number = Date.now()): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms <= 0 || ms <= now) return "";
+  const at = new Date(ms);
+  const time = formatTimeShort(ms);
+  const dayDiff = Math.round((startOfDay(at) - startOfDay(new Date(now))) / DAY_MS);
+  if (dayDiff <= 0) return t("format.resetsAtTime", { time });
+  if (dayDiff <= 6) {
+    return t("format.resetsAtWeekday", { weekday: t(WEEKDAY_KEYS[at.getDay()]!), time });
+  }
+  return t("format.resetsAtDate", { date: formatMonthDay(at), time });
 }
 
 export function formatCompactTokens(n: number): string {

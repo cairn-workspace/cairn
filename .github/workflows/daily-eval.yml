@@ -34,12 +34,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Run deterministic eval and evolver tests
         run: |
-          pnpm --filter @cairn/eval exec vitest run memory/memory.test.ts cli/cli.test.ts worker-tools/worker-tools.test.ts behavior/runner-offline.test.ts
+          pnpm --filter @cairn/eval exec vitest run suites/memory/memory.test.ts cli/cli.test.ts suites/worker-tools/worker-tools.test.ts suites/coordinator/runner-offline.test.ts
           node --test scripts/ops/evolver/evolver.test.mjs
       - name: Run L1 deterministic memory retrieval check (60 cases)
         run: |
           mkdir -p /tmp/eval-out
-          pnpm --filter @cairn/eval cairn-eval run --suite memory --mode retrieval-only --split all --out /tmp/eval-out/memory-l1-report.json
+          pnpm cairn eval run --suite memory --mode retrieval-only --split all --out /tmp/eval-out/memory-l1-report.json
       - name: Run live Daily Cairn Eval (memory dev split)
         id: run-eval
         env:
@@ -52,8 +52,8 @@ jobs:
           if [ -z "${OPENCODE_API_KEY:-}" ] && [ -z "${OPENROUTER_API_KEY:-}" ] && [ -z "${GOOGLE_API_KEY:-}" ]; then
             export CAIRN_EVAL_USE_GITHUB_MODELS=1
           fi
-          pnpm --filter @cairn/eval cairn-eval run --suite memory --split dev --concurrency 3 --out /tmp/eval-out/memory-dev-report.json
-          pnpm --filter @cairn/eval cairn-eval report --runs /tmp/eval-out/memory-dev-report.json --html /tmp/eval-out/daily-eval-report.html --title "Daily Cairn Eval"
+          pnpm cairn eval run --suite memory --split dev --concurrency 3 --out /tmp/eval-out/memory-dev-report.json
+          pnpm cairn eval report --runs /tmp/eval-out/memory-dev-report.json --html /tmp/eval-out/daily-eval-report.html --title "Daily Cairn Eval"
       - name: Summarize results and check dev-split baseline regression
         id: summary
         if: always()

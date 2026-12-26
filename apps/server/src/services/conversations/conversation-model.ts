@@ -142,15 +142,25 @@ export function threadModel(
   };
 }
 
+export function validateThreadModel(
+  deps: Pick<ChiefDeps, 'db'>,
+  teamId: string,
+  threadId: string,
+  model: TopModel | null,
+): ThreadRow {
+  const thread = requireThread(deps, teamId, threadId);
+  requireWritableThread(deps.db, thread);
+  if (model !== null) requireOfferedModel(deps.db, teamId, model);
+  return thread;
+}
+
 export function setThreadModel(
   deps: ChiefDeps,
   teamId: string,
   threadId: string,
   model: TopModel | null,
 ): ConversationModel {
-  const thread = requireThread(deps, teamId, threadId);
-  requireWritableThread(deps.db, thread);
-  if (model !== null) requireOfferedModel(deps.db, teamId, model);
+  const thread = validateThreadModel(deps, teamId, threadId, model);
   const before = refOf(coordinatorProfile(deps.db, teamId, thread.projectId, threadId));
   saveThreadModel(deps.db, threadId, model);
   const after = refOf(coordinatorProfile(deps.db, teamId, thread.projectId, threadId));

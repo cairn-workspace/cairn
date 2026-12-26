@@ -14,7 +14,7 @@ Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/
 - Never kill existing stacks (`8787` or another lane's port). A `VERIFY_PORT` pin is refused; scripts validate worktree ownership via `ports.json`.
 - Always run scripts from the worktree being tested (`node <worktree>/.claude/skills/verify-cairn/scripts/...` with `VERIFY_REPO_ROOT=<worktree>`).
 - After server or runner edits, run `cleanup.mjs`, then `launch.mjs`.
-- Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min (`VERIFY_MAX_AGE_MS`).
+- Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min, 60 min with `--real-agent` (`VERIFY_MAX_AGE_MS`).
 - Read logs with `read_file`, not `tail`.
 
 ## Commands
@@ -23,9 +23,11 @@ Run `node .claude/skills/verify-cairn/scripts/vp.mjs --help` for full option det
 
 ```sh
 node .claude/skills/verify-cairn/scripts/launch.mjs                       # start isolated stack (fresh DB; run in background)
+node .claude/skills/verify-cairn/scripts/launch.mjs --real-agent          # start isolated source-build stack with runner + this computer's host login
 node .claude/skills/verify-cairn/scripts/doctor.mjs                       # read-only health check (/api/user/me, /api/teams, /api/projects)
 node .claude/skills/verify-cairn/scripts/vp.mjs list [feature]            # list registered cases and preconditions
 node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live     # drive native apps/nsh against isolated stack (Light-mode AppKit shots on macOS)
+node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk --force -- --send="..." # send a message in the real window and walk reply, tools, and tasks
 node .claude/skills/verify-cairn/scripts/vp.mjs drive <feature> [case]    # run registered case (adds --force / --dry-run / -- <args>)
 node .claude/skills/verify-cairn/scripts/cleanup.mjs                      # stop owned stack & residual daemons, keep evidence
 ```

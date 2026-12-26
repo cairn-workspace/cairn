@@ -1,4 +1,9 @@
-import { isEndedOarSessionStatus, isEndedPhase, isNonEndedOarSessionStatus } from '@cairn/shared';
+import {
+  isEndedOarSessionStatus,
+  isEndedPhase,
+  isNonEndedOarSessionStatus,
+  type TaskApp,
+} from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, project, session, todo } from '../../db/schema.js';
@@ -6,6 +11,12 @@ import { notFound } from '../../lib/errors.js';
 
 export const DEFAULT_ARCHIVED_PROJECT_REPO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_PUSHED_WORKTREE_WARM_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+const APP_WORKTREE_KEEP_MS = 3 * 24 * 60 * 60_000;
+
+function keptForTrying(app: TaskApp | null, now: number): boolean {
+  return app !== null && now - Math.max(app.offeredAt, app.startedAt ?? 0) < APP_WORKTREE_KEEP_MS;
+}
 
 export interface ReclaimableWorkspacesInput {
   machineId: string;
@@ -61,6 +72,7 @@ export function listReclaimableMachineWorkspaces(
       latestBuildId: todo.latestBuildId,
       archivedAt: todo.archivedAt,
       phase: todo.phase,
+      app: todo.app,
     })
     .from(todo)
     .where(eq(todo.teamId, input.teamId))
@@ -146,6 +158,7 @@ export function listReclaimableMachineWorkspaces(
     if (
       input.hasRequiredGitReceipt !== undefined &&
       worker.status === 'completed' &&
+      !keptForTrying(linkedTodo.app, now) &&
       now - worker.updatedAt >= pushedWarmWindowMs
     ) {
       reclaimable.push(worker.id);

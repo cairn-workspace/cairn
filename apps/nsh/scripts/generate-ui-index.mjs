@@ -63,6 +63,27 @@ function extractRuleSections(filePath) {
   return sections;
 }
 
+function extractSurfaces(componentsDir) {
+  if (!existsSync(componentsDir)) return [];
+  const placeRe = /testID="([a-z0-9-]+-(?:sheet|popover|page|palette|overlay))"/g;
+  const seen = new Set();
+  const surfaces = [];
+  for (const file of readdirSync(componentsDir)
+    .filter((f) => f.endsWith(".tsx"))
+    .sort()) {
+    const source = readFileSync(path.join(componentsDir, file), "utf8");
+    for (const match of source.matchAll(placeRe)) {
+      const testId = match[1];
+      const key = `${testId}:${file}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        surfaces.push({ testId, file: `src/components/${file}` });
+      }
+    }
+  }
+  return surfaces.sort((a, b) => a.testId.localeCompare(b.testId) || a.file.localeCompare(b.file));
+}
+
 export function buildUiIndex() {
   return {
     schemaVersion: 1,
@@ -70,10 +91,12 @@ export function buildUiIndex() {
       "apps/nsh/tokens.json",
       "apps/nsh/feature-map/map.ts",
       "apps/nsh/src/ui/*.{ts,tsx}",
+      "apps/nsh/src/components/*.tsx",
       "apps/nsh/AGENTS.md",
     ],
     tokens: extractTokens(path.join(NSH_DIR, "tokens.json")),
     pages: extractFeaturePages(path.join(NSH_DIR, "feature-map", "map.ts")),
+    surfaces: extractSurfaces(path.join(NSH_DIR, "src", "components")),
     uiComponents: extractUiExports(path.join(NSH_DIR, "src", "ui")),
     ruleSections: extractRuleSections(path.join(NSH_DIR, "AGENTS.md")),
   };

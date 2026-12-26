@@ -30,7 +30,7 @@ import {
   reportedThinking,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
-import type { ProviderCatalogCache } from './provider-catalog-cache.js';
+import { computeBinaryFingerprint, type ProviderCatalogCache } from './provider-catalog-cache.js';
 import {
   createProviderDiscoveryState,
   formatProbeError as formatError,
@@ -285,6 +285,7 @@ interface ProbeCtx {
   readonly signal?: AbortSignal;
   readonly forceRefresh?: boolean;
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
+  readonly catalogCache?: ProviderCatalogCache;
 }
 
 function probeEnvScopeKey(
@@ -457,9 +458,30 @@ async function probeAntigravity(
     });
   }
   const env = ctx.envForRuntime?.('antigravity');
+  const command = raw.via === 'executable' ? raw.command : undefined;
+  const version = raw.via === 'executable' ? raw.version : undefined;
+  const fingerprint =
+    ctx.catalogCache !== undefined ? computeBinaryFingerprint(command, version) : undefined;
+  const cachedEntry =
+    fingerprint !== undefined ? ctx.catalogCache?.get('antigravity', fingerprint) : undefined;
+  const cachedModels =
+    !ctx.forceRefresh && cachedEntry?.models !== undefined && cachedEntry.models.length > 0
+      ? cachedEntry.models
+      : undefined;
   const [auth, models] = await Promise.all([
     probeAuthWithInstallation(runtime, raw, ctx, env),
-    probeModelsWithInstallation(runtime, raw, ctx, env),
+    cachedModels !== undefined
+      ? Promise.resolve<SessionlessResult<readonly ModelSummary[]>>({
+          kind: 'ok',
+          value: cachedModels.map((m) => ({
+            id: m.id,
+            displayName: m.name,
+            ...(m.thinkingLevels !== undefined ? { effortLevels: m.thinkingLevels } : {}),
+            ...(m.thinkingDefault !== undefined ? { defaultEffort: m.thinkingDefault } : {}),
+            ...(m.thinkingUnknown === true ? { effortUnavailableReason: 'cached' } : {}),
+          })),
+        })
+      : probeModelsWithInstallation(runtime, raw, ctx, env),
   ]);
   return mapAntigravityInventory({ installation, auth, models });
 }
@@ -675,6 +697,7 @@ export function createOarPresenceCapabilitiesCollector(
       ...(signal !== undefined ? { signal } : {}),
       ...(forceRefresh !== undefined ? { forceRefresh } : {}),
       ...(options.envForRuntime !== undefined ? { envForRuntime: options.envForRuntime } : {}),
+      ...(options.catalogCache !== undefined ? { catalogCache: options.catalogCache } : {}),
     };
     const [antigravity, codexLogin, devin, acp, skills] = await Promise.all([
       probeAntigravity(antigravityRt, ctx),

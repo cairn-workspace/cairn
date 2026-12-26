@@ -1,5 +1,6 @@
 import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
+import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import { t } from "../i18n";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
@@ -11,7 +12,7 @@ import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
-import { READING } from "../ui/surface-tokens";
+import { READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { MEASURE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 import { isRememberedStep } from "../lib/remembered-memory";
@@ -58,7 +59,10 @@ function TraceDisclosure(props: {
           testID={props.testID}
           accessibilityState={{ expanded: props.open }}
           disabled={props.fixed}
-          onPress={props.toggle}
+          onPress={() => {
+            holdTraceScroll();
+            props.toggle();
+          }}
           class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "gap-1" : "-mx-2 gap-2 px-2 py-2"}`}
         >
           {props.children}
@@ -98,14 +102,11 @@ function ThoughtRow(props: { step: WorkStep }) {
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
-            class="ml-4 mr-4 flex-1 text-[13px] text-muted-foreground leading-[20px]"
+            class={`ml-4 mr-4 flex-1 text-[13px] text-muted-foreground leading-[20px] ${TEXT_SELECTION_CLASS}`}
           />
         </View>
       }
     >
-      <View testID="work-thought-icon" class="shrink-0">
-        <Icon name="sparkles" size={16} tone="muted" />
-      </View>
       <If when={s().underway}>
         <ShimmerText testID="work-thinking" class={`${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
@@ -181,14 +182,14 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
               <ShellCommand command={shown(input())} cwd={s().cwd} />
             </If>
             <If when={!shell()}>
-              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" ? "" : "font-mono"}`}>
+              <Text class={`text-foreground leading-[20px] text-[13px] ${s().icon === "message" || s().title === "Dispatch Worker" ? "" : "font-mono"}`}>
                 {shown(input())}
               </Text>
             </If>
           </View>
           <CopyButton
             testID="copy-step-input"
-            text={input}
+            text={() => s().copyInput ?? input()}
             label={traceText().copyInput}
             copiedLabel={traceText().copied}
             revealOnHover
@@ -208,6 +209,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
       <If when={long()}>
         <Button
           onPress={() => {
+            holdTraceScroll();
             animateLayout("ease");
             expanded.update((v) => !v);
           }}
@@ -401,8 +403,15 @@ export function WorkTraceDisclosure(props: {
   });
   cleanup(() => clearTimeout(showing));
   const live = () => shown && untracked(active);
+  let wasActive = false;
   effect(() => {
-    if (active()) outer.set(false);
+    if (active()) {
+      wasActive = true;
+      outer.set(false);
+    } else if (wasActive) {
+      wasActive = false;
+      if (untracked(() => !onlyRow())) outer.set(true);
+    }
   });
   const sections = () => {
     const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];

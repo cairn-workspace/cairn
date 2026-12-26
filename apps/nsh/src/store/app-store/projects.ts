@@ -1,6 +1,4 @@
-import { filterSidebarTodos } from "../../lib/sidebar-list-options";
 import { t } from "../../i18n";
-import { sidebarListOptions } from "./sidebar-options";
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
@@ -12,8 +10,8 @@ import {
   planGroupRename,
 } from "../../../../../packages/shared/src/sidebar-groups";
 import { batch, signal, Storage } from "nsh";
-import { createProject, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
-import type { CairnProject, CairnTodo, CreateProjectInput, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
+import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
+import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
 import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import { openSettings } from "./settings";
 
@@ -251,6 +249,16 @@ export async function loadProjectBranches(projectId: string): Promise<ProjectBra
   }
 }
 
+export async function loadGithubRepos(q?: string): Promise<GithubReposResponse> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host) throw new Error(t("githubRepo.notConnected"));
+  return fetchGithubRepos(host, {
+    ...(teamId ? { teamId } : {}),
+    ...(q?.trim() ? { q: q.trim() } : {}),
+  });
+}
+
 export async function updateProjectBaseBranch(
   projectId: string,
   baseBranch: string | null,
@@ -349,10 +357,8 @@ export function groupedProjects(): { name: string; projects: CairnProject[] }[] 
 }
 
 export function todosForProject(projectId: string): CairnTodo[] {
-  return filterSidebarTodos(
-    activeTodos().filter((t) => t.projectId === projectId),
-    sidebarListOptions(),
-    todoSection,
+  return activeTodos().filter(
+    (t) => t.projectId === projectId && ["needs_input", "working"].includes(todoSection(t)),
   );
 }
 

@@ -20,10 +20,12 @@ import type { GithubConnectionDeviceAttempt } from './services/integrations/gith
 import type { GithubAppRegistration, McpOAuthState } from './services/integrations/mcp-servers.js';
 import type { SkillImportFetch } from './services/integrations/skill-import.js';
 import type { StreamTicketBook } from './services/machines/browser-session.js';
+import type { E2eeRelayBridge } from './services/machines/e2ee-relay-bridge.js';
 import type { EnrollmentEntry } from './services/machines/machine-enrollment.js';
 import type { MachineWakeHub } from './services/machines/machine-wake-hub.js';
 import type { ManualShellGateway } from './services/machines/manual-shell-gateway.js';
 import type { DiscoveredLanHost } from './services/machines/mdns.js';
+import type { MobileBridgeService } from './services/machines/mobile-bridge-service.js';
 import type { RunnerBootstrap } from './services/machines/runner-bootstrap.js';
 import type { RunnerUpdateOrchestrator } from './services/machines/runner-update-orchestrator.js';
 import type { ServerAccountsManager } from './services/machines/server-host-accounts.js';
@@ -40,6 +42,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './services/system/eve
 import type { LocalApiController } from './services/system/local-api.js';
 import type { ReleaseWatcher } from './services/system/release-watcher.js';
 import type { HostUpdateContext } from './services/system/server-version.js';
+import type { RemoteTaskAppProxy } from './services/tasks/task-app-preview.js';
 
 export interface ClerkAuthContext {
   publishableKey: string;
@@ -71,6 +74,9 @@ export interface AppContext {
   db: Db;
   hub: TeamStreamHub;
   machineHub: MachineWakeHub;
+  mobileBridge?: MobileBridgeService;
+  proxyRemoteTaskApp?: RemoteTaskAppProxy;
+  relayBridge?: E2eeRelayBridge;
   runnerUpdateOrchestrator?: RunnerUpdateOrchestrator;
   convHub?: ConversationStreamHub;
   secretBox: KeySecretBox;

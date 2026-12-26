@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import {
   AGENT_PERMISSION_COPY,
   PROXY_PROBE_LOG_CANON,
-  WEB_RESEARCH_GUIDANCE,
   WORKSPACES_DIR_GUARD_CANON,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
@@ -40,10 +39,6 @@ describe('Runner CLI name', () => {
   });
 
   test('shared Runner copy names cairn-runner', () => {
-    expect(WEB_RESEARCH_GUIDANCE).toContain('cairn-runner web-tools install');
-    expect(WEB_RESEARCH_GUIDANCE).toContain('cairn-runner web-tools agent-reach --enable');
-    expect(WEB_RESEARCH_GUIDANCE).toContain('cairn-runner web-tools agent-reach --disable');
-    expect(WEB_RESEARCH_GUIDANCE).not.toContain(' cairn web-tools');
     expect(AGENT_PERMISSION_COPY.secrets).toContain('cairn-runner CLI');
     expect(AGENT_PERMISSION_COPY.secrets).not.toContain(' cairn CLI');
     expect(WORKSPACES_DIR_GUARD_CANON).toContain('cairn-runner refuses to start');

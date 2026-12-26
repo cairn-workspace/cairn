@@ -84,4 +84,3 @@ stateDiagram-v2
 
 - [03. 合并队列与交付闭环](/zh-cn/docs/architecture/03-merge-queue-and-delivery/)
 - [05. OAR 运行时与 Harness 边界](/zh-cn/docs/architecture/05-oar-runtime-and-harnesses/)
-- [ADR-0007: 绑定 Commit 的合并确认卡取代盲目自动合并](/zh-cn/docs/adr/0007-confirmed-merge-card-over-auto-ship/)

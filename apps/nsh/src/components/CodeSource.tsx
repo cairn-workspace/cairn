@@ -7,6 +7,7 @@ import { FieldFrame } from "../ui/fields";
 import { BrandMark, Icon } from "../ui/icons";
 import { CONTROL_FILL, PopUpButton } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
+import { GithubRepoField } from "./GithubRepoField";
 
 export type CodeChoice = { repoKind: "local"; localPath: string; localMachineId?: string } | { repoKind: "github"; githubRepo: string };
 
@@ -105,46 +106,70 @@ export function CodeSourceField(props: { source: CodeSource; hint?: string; wron
         </View>
       </If>
       <If when={source.kind() !== null}>
-        <View class="flex-row items-center gap-2">
-          <FieldFrame class="min-w-0 flex-1 pr-1.5" wrong={props.wrong}>
-            <If when={local()} else={<BrandMark vendor="github" size={16} />}>
-              <Icon name="folder" size={16} tone="fg" />
-            </If>
-            <Input
-              testID="code-target"
+        <If
+          when={local()}
+          else={
+            <GithubRepoField
+              inputTestID="code-target"
               autoFocus
-              accessibilityLabel={local() ? t("codeSource.folderLabel") : t("codeSource.githubLabel")}
+              accessibilityLabel={t("codeSource.githubLabel")}
               value={source.target()}
-              onChange={(e) => source.put(e.value)}
-              onSubmit={() => props.onSubmit?.()}
-              placeholder={local() ? "/Users/you/Code/project" : t("codeSource.githubPlaceholder")}
-              class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
-            />
-            <Button
-              testID="code-clear"
-              accessibilityLabel={t("codeSource.clear")}
-              onPress={source.clear}
-              class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
-            >
-              <Icon name="close" size={12} tone="muted" />
-            </Button>
-          </FieldFrame>
-          <If when={local() && source.machines().length > 1}>
-            <PopUpButton
-              testID="code-machine"
-              accessibilityLabel={t("codeSource.computerLabel")}
-              look="field"
-              value={deviceName(source.machine())}
-              items={() =>
-                source.machines().map((m) => ({
-                  label: deviceName(m),
-                  checked: source.machine()?.id === m.id,
-                  onSelect: () => source.machineId.set(m.id),
-                }))
+              onChange={(v) => source.put(v)}
+              onSubmit={props.onSubmit}
+              placeholder={t("codeSource.githubPlaceholder")}
+              wrong={props.wrong}
+              trailing={
+                <Button
+                  testID="code-clear"
+                  accessibilityLabel={t("codeSource.clear")}
+                  onPress={source.clear}
+                  class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+                >
+                  <Icon name="close" size={12} tone="muted" />
+                </Button>
               }
             />
-          </If>
-        </View>
+          }
+        >
+          <View class="flex-row items-center gap-2">
+            <FieldFrame class="min-w-0 flex-1 pr-1.5" wrong={props.wrong}>
+              <Icon name="folder" size={16} tone="fg" />
+              <Input
+                testID="code-target"
+                autoFocus
+                accessibilityLabel={t("codeSource.folderLabel")}
+                value={source.target()}
+                onChange={(e) => source.put(e.value)}
+                onSubmit={() => props.onSubmit?.()}
+                placeholder="/Users/you/Code/project"
+                class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+              />
+              <Button
+                testID="code-clear"
+                accessibilityLabel={t("codeSource.clear")}
+                onPress={source.clear}
+                class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+              >
+                <Icon name="close" size={12} tone="muted" />
+              </Button>
+            </FieldFrame>
+            <If when={source.machines().length > 1}>
+              <PopUpButton
+                testID="code-machine"
+                accessibilityLabel={t("codeSource.computerLabel")}
+                look="field"
+                value={deviceName(source.machine())}
+                items={() =>
+                  source.machines().map((m) => ({
+                    label: deviceName(m),
+                    checked: source.machine()?.id === m.id,
+                    onSelect: () => source.machineId.set(m.id),
+                  }))
+                }
+              />
+            </If>
+          </View>
+        </If>
       </If>
     </View>
   );

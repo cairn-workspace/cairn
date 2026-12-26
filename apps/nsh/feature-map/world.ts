@@ -246,9 +246,9 @@ const overlay = loading() ? "auto" : "none";
 const COORDINATOR = [
   said("u0", "user", "昨晚的测试怎么样？", 50 * MIN),
   said("a0", "assistant", "312 项通过，2 项没过，都在结账流程，卡在付款页超时。", 49 * MIN),
-  said("u1", "user", "Safari 里登录按钮点不动，修一下。顺便给搜索结果加上高亮。\n\n![login.png](attachment:team-demo/shot-1.png)", 30 * MIN),
-  dispatched("t-merge", "修复 Safari 里点不动的登录按钮", 29 * MIN),
-  dispatched("t-run", "给搜索结果加上高亮", 28 * MIN),
+  said("u1", "user", "Safari 里登录按钮点不动，修一下。顺便给搜索结果加上高亮。\n\n![login.png](attachment:team-demo/shot-1.png)", 13 * MIN),
+  dispatched("t-merge", "修复 Safari 里点不动的登录按钮", 12 * MIN),
+  dispatched("t-run", "给搜索结果加上高亮", 11 * MIN),
   said("a1", "assistant", ANSWER, 10 * MIN),
 ];
 
@@ -452,6 +452,21 @@ const RECAP = {
   ],
 };
 
+export const TASK_APP = { name: "记账小本", command: "pnpm dev", setup: "pnpm install", cwd: "/w", machineId: "m1", sessionId: "oar-t-merge", offeredAt: NOW, startedAt: NOW, status: "running", port: 41877 };
+
+const DESKTOP = {
+  modules: { os: { homedir: () => "/nobody" }, "cairn/native": { "LocalHost.available": true, "LocalHost.start": async () => ({ url: BRIDGE, token: "bridge" }), "LocalHost.stop": async () => {} } },
+  network: {
+    [`GET ${BRIDGE}/host/boot`]: ok({ origin: "https://cairn.test", serverRunning: true, lastBootError: null }),
+    [`POST ${BRIDGE}/host/remote-runner`]: ok({ origin: "https://cairn.test", serverRunning: false, lastBootError: null }),
+    [`GET ${BRIDGE}/host/tray`]: ok(TRAY),
+    [`GET ${BRIDGE}/host/events`]: ok(""),
+    [`GET ${BRIDGE}/host/awake`]: ok({ mode: "off", runnerActive: true, active: false, keepAwake: "system" }),
+    [`GET ${BRIDGE}/host/macos-unlock`]: ok({ supported: true, enabled: false, username: null, defaultUsername: "alex" }),
+    [`POST ${BRIDGE}/host/presence/window`]: ok({}),
+  },
+};
+
 export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "modules"> & { network?: Network }> = {
   "server-unreachable": {
     storage: {
@@ -574,16 +589,14 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       "POST *mcp-connectors/github/device/gh-1": ok({ status: "pending" }),
     },
   },
-  "desktop-app": {
-    modules: { os: { homedir: () => "/nobody" }, "cairn/native": { "LocalHost.available": true, "LocalHost.start": async () => ({ url: BRIDGE, token: "bridge" }), "LocalHost.stop": async () => {} } },
+  "desktop-app": DESKTOP,
+  "task-made-an-app": {
+    storage: { [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "t", name: "Mac Studio", runsTasksHere: true }) },
+    modules: DESKTOP.modules,
     network: {
-      [`GET ${BRIDGE}/host/boot`]: ok({ origin: "https://cairn.test", serverRunning: true, lastBootError: null }),
-      [`POST ${BRIDGE}/host/remote-runner`]: ok({ origin: "https://cairn.test", serverRunning: false, lastBootError: null }),
-      [`GET ${BRIDGE}/host/tray`]: ok(TRAY),
-      [`GET ${BRIDGE}/host/events`]: ok(""),
-      [`GET ${BRIDGE}/host/awake`]: ok({ mode: "off", runnerActive: true, active: false, keepAwake: "system" }),
-      [`GET ${BRIDGE}/host/macos-unlock`]: ok({ supported: true, enabled: false, username: null, defaultUsername: "alex" }),
-      [`POST ${BRIDGE}/host/presence/window`]: ok({}),
+      ...DESKTOP.network,
+      [`GET ${BRIDGE}/host/tray`]: ok({ ...TRAY, machineId: "m1" }),
+      ...changed({ todos: TODOS.map((one) => (one.id === "t-merge" ? { ...one, app: TASK_APP } : one)) }),
     },
   },
 };

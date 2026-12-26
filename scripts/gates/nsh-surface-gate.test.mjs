@@ -459,3 +459,109 @@ test('preset="composer" is owned exclusively by SharedComposerShell', () => {
     .map((filePath) => relative(APP, filePath));
   assert.deepEqual(owners, ['src/components/SharedComposerShell.tsx']);
 });
+
+function isMonochromeHex(hex) {
+  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) return false;
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
+  return Math.max(r, g, b) - Math.min(r, g, b) <= 8;
+}
+
+test('tokens.json defines monochrome selection color for light and dark and no raw selection overrides exist', () => {
+  const tokens = JSON.parse(readFileSync(join(APP, 'tokens.json'), 'utf8'));
+  const light = tokens?.cssVars?.light?.selection;
+  const dark = tokens?.cssVars?.dark?.selection;
+  assert.equal(isMonochromeHex('#ff000044'), false);
+  assert.equal(isMonochromeHex('#3b82f6'), false);
+  assert.ok(isMonochromeHex(light), `expected monochrome light selection token, got ${light}`);
+  assert.ok(isMonochromeHex(dark), `expected monochrome dark selection token, got ${dark}`);
+  const violations = sources(join(APP, 'src'))
+    .map((filePath) => [relative(APP, filePath), readFileSync(filePath, 'utf8')])
+    .filter(([rel]) => rel !== 'src/ui/surface-tokens.ts')
+    .flatMap(([rel, text]) => {
+      const hits = [];
+      if (/selection:bg-(?!selection\b)/.test(text)) hits.push(`${rel}: raw selection:bg-*`);
+      if (/selectionColor\s*:\s*["']#/.test(text)) hits.push(`${rel}: hardcoded selectionColor`);
+      return hits;
+    });
+  assert.deepEqual(violations, []);
+});
+
+const GLASS_SHELL_CALL =
+  /\bsurfaceShellClass\(\s*["'](?:capsule|pill|popover|palette|notice|tooltip|menu|bar|composer|question|sheet)["']\s*\)/;
+const OVERFLOW_HIDDEN_CLASS = /\boverflow-hidden\b/;
+const OVERFLOW_HIDDEN_STYLE = /\boverflow\s*:\s*["']hidden["']/;
+
+function glassWithOverflowHidden(source) {
+  const found = [];
+  const attribute = (element, name) =>
+    element.openingElement.attributes.find(
+      (a) => a.type === 'JSXAttribute' && a.name.name === name,
+    );
+  const isFlat = (element) => FLAT_PRESETS.has(attribute(element, 'preset')?.value?.value);
+  const attrText = (attr) => (attr ? source.slice(attr.start, attr.end) : '');
+  const visit = (node) => {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child);
+      return;
+    }
+    if (!node || typeof node.type !== 'string') return;
+    if (node.type === 'JSXElement') {
+      const name = node.openingElement.name.name;
+      const styleText = attrText(attribute(node, 'style'));
+      const classText = attrText(attribute(node, 'class'));
+      const drawsGlass =
+        (GLASS_ELEMENTS.has(name) && !isFlat(node)) ||
+        GLASS_STYLE.test(styleText) ||
+        GLASS_SHELL_CALL.test(classText);
+      const clipsOverflow =
+        OVERFLOW_HIDDEN_CLASS.test(classText) || OVERFLOW_HIDDEN_STYLE.test(styleText);
+      if (drawsGlass && clipsOverflow) {
+        found.push(source.slice(0, node.start).split('\n').length);
+      }
+      visit(node.openingElement.attributes);
+      visit(node.children);
+      return;
+    }
+    for (const value of Object.values(node)) {
+      if (value && typeof value === 'object') visit(value);
+    }
+  };
+  visit(parseSync('source.tsx', source).program);
+  return found;
+}
+
+test('no glass surface clips with overflow-hidden', () => {
+  const found = sources(join(APP, 'src'))
+    .filter((path) => path.endsWith('.tsx'))
+    .map((path) => [relative(APP, path), glassWithOverflowHidden(readFileSync(path, 'utf8'))])
+    .filter(([, lines]) => lines.length > 0);
+  assert.deepEqual(found, []);
+});
+
+test('glass overflow-hidden detector catches clipping on glass and allows flat cards', () => {
+  assert.deepEqual(
+    glassWithOverflowHidden(
+      '<View style={{ ...SURFACE_PRESETS.capsule }} class="h-9 overflow-hidden" />',
+    ),
+    [1],
+  );
+  assert.deepEqual(glassWithOverflowHidden('<GlassCircleButton class="overflow-hidden" />'), [1]);
+  assert.deepEqual(
+    glassWithOverflowHidden(
+      '<View style={{ ...glassCapsuleStyle, overflow: "hidden" }} class="h-9" />',
+    ),
+    [1],
+  );
+  assert.deepEqual(
+    glassWithOverflowHidden(
+      '<View class={`h-9 $' + '{surfaceShellClass("pill")} overflow-hidden`} />',
+    ),
+    [1],
+  );
+  assert.deepEqual(
+    glassWithOverflowHidden('<View class="rounded-[16px] bg-card overflow-hidden" />'),
+    [],
+  );
+});

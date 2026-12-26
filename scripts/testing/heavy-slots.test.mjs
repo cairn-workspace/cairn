@@ -1159,6 +1159,10 @@ function fakeStackRepo(dir, name) {
     resolve('.agents/skills/verify-cairn/scripts/hc-terminal-reaper.mjs'),
     join(skill, 'hc-terminal-reaper.mjs'),
   );
+  copyFileSync(
+    resolve('.agents/skills/verify-cairn/scripts/launch-options.mjs'),
+    join(skill, 'launch-options.mjs'),
+  );
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
   writeFileSync(
     join(bin, 'pnpm'),
@@ -1347,7 +1351,7 @@ test('two verify stacks from two worktrees get different free ports, prevent RUN
 test('launch bounds default idle and max lifetimes, waitReady timeout, and clears ports.json on shutdown', () => {
   const source = readFileSync(launchScript, 'utf8');
   assert.match(source, /VERIFY_IDLE_TIMEOUT_MS \?\? '300000'/);
-  assert.match(source, /VERIFY_MAX_AGE_MS \?\? '900000'/);
+  assert.match(source, /VERIFY_MAX_AGE_MS \?\? \(REAL_AGENT \? '3600000' : '900000'\)/);
   assert.match(source, /waitReady\(`\$\{apiBase\}\/api\/user\/me`, 'server', 90_000\)/);
   assert.match(source, /allocateStackPort/);
   assert.match(source, /rmSync\(portsFile, \{ force: true \}\)/);

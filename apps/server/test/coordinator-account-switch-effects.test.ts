@@ -180,6 +180,7 @@ function supervisorFor(s: TestServer, runtime: Runtime) {
     machineHub: s.machineHub,
     hub: s.hub,
     user: s.user,
+    homeDir: s.dataDir,
     dataDir: s.dataDir,
     registry: createCoordinatorRuntimeRegistry({ overrides: { antigravity: runtime } }),
     loadAppendSystemPrompt: () => null,
@@ -386,7 +387,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     const s = boot(true);
     const now = Date.now();
     seedLocalMachine(s, [prodShapedAccount(now)], 'acct_645c7cfe660a');
-    const deps = { db: s.db, dataDir: s.dataDir };
+    const deps = { db: s.db, homeDir: undefined };
     const team = { teamId: s.team.id, runtime: 'antigravity' as const, now };
 
     expect(selectCoordinatorAccount(deps, { ...team, model: 'gemini-4-hydrogen' }).kind).toBe(
@@ -451,7 +452,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
       },
     );
 
-    const deps = { db: s.db, dataDir: s.dataDir };
+    const deps = { db: s.db, homeDir: undefined };
     const team = { teamId: s.team.id, runtime: 'antigravity' as const, now };
     expect(selectCoordinatorAccount(deps, { ...team, model: 'gemini-4-hydrogen' }).kind).toBe(
       'selected',
@@ -486,7 +487,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
       },
     );
 
-    const deps = { db: s.db, dataDir: s.dataDir };
+    const deps = { db: s.db, homeDir: undefined };
     expect(
       selectCoordinatorAccount(deps, {
         teamId: s.team.id,

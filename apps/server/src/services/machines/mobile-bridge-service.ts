@@ -150,6 +150,15 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
     return session ? toPublic(session) : undefined;
   }
 
+  function listSessions(teamId?: string): MobileServerSession[] {
+    const out: MobileServerSession[] = [];
+    for (const session of sessions.values()) {
+      if (teamId !== undefined && session.teamId !== teamId) continue;
+      out.push(toPublic(session));
+    }
+    return out;
+  }
+
   return {
     reportCapabilities,
     getCapabilities,
@@ -162,5 +171,8 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
     closeMachineSessions,
     close,
     getSession,
+    listSessions,
   };
 }
+
+export type MobileBridgeService = ReturnType<typeof createMobileBridgeService>;

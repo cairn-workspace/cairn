@@ -199,6 +199,18 @@ test('landing never pushes main itself: the merge-queue ruleset would refuse it'
   }
 });
 
+test('a pull request that conflicts with main is reported at once although auto-merge stays on', () => {
+  const repo = landingRepo('land-conflict-');
+  try {
+    repo.commitFeature();
+    const stopped = repo.land({ STUB_CONFLICT: '1', LAND_WAIT_MINUTES: '0.02' });
+    assert.equal(stopped.status, 1, `${stopped.stdout}${stopped.stderr}`);
+    assert.match(stopped.stderr, /pull request #100 conflicts with main.*\/pull\/100/);
+  } finally {
+    releaseTestTempDir(repo.root);
+  }
+});
+
 test('a pull request that leaves the merge queue is reported with its link and is not retried', () => {
   const repo = landingRepo('land-kicked-');
   try {

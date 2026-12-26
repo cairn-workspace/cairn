@@ -8,7 +8,7 @@ import {
 } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { type I18nKey, t } from "../i18n";
-import { formatMonthDay, formatTimeShort } from "./format";
+import { formatQuotaPercent, formatQuotaResetAbsolute, formatQuotaResetCountdown } from "./format";
 
 const VENDOR_OF_SOURCE: Record<string, string> = {
   "acp:doubao": "doubao",
@@ -141,7 +141,9 @@ export interface QuotaLine {
   id: string;
   label: string;
   left: number;
+  leftText: string;
   reset: string;
+  resetTitle: string;
 }
 
 const ONE_MINUTE_MS = 60_000;
@@ -179,26 +181,21 @@ export function quotaPeriod(w: MachineAccountWindow) {
   return scope ? `${scope} · ${period}` : period;
 }
 
-function resetOf(w: MachineAccountWindow, now: number = Date.now()) {
-  const date = new Date(w.resetsAt ?? "");
-  if (!Number.isFinite(date.getTime())) return "";
-  const showDate = w.durationMs !== undefined ? w.durationMs >= ONE_DAY_MS : date.getTime() - now >= ONE_DAY_MS;
-  return showDate ? formatMonthDay(date) : formatTimeShort(date.getTime());
-}
-
-export function quotaLines(account: MachineAccountEntry): QuotaLine[] {
-  return (account.usage?.windows ?? []).flatMap((w, i) =>
-    typeof w.usedPercent === "number"
-      ? [
-          {
-            id: w.id ?? w.name ?? String(i),
-            label: quotaPeriod(w),
-            left: Math.max(0, Math.min(100, Math.round(100 - w.usedPercent))),
-            reset: resetOf(w),
-          },
-        ]
-      : [],
-  );
+export function quotaLines(account: MachineAccountEntry, now: number = Date.now()): QuotaLine[] {
+  return (account.usage?.windows ?? []).flatMap((w, i) => {
+    if (typeof w.usedPercent !== "number") return [];
+    const left = Math.round(Math.max(0, Math.min(100, 100 - w.usedPercent)) * 10) / 10;
+    return [
+      {
+        id: w.id ?? w.name ?? String(i),
+        label: quotaPeriod(w),
+        left,
+        leftText: formatQuotaPercent(left),
+        reset: formatQuotaResetCountdown(w.resetsAt, now),
+        resetTitle: formatQuotaResetAbsolute(w.resetsAt, now),
+      },
+    ];
+  });
 }
 
 export function pruneAccountFromMap<T extends Record<string, MachineVendorAccounts | undefined>>(

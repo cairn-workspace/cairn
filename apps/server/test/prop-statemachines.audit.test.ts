@@ -125,6 +125,7 @@ describe('au03-statemachine-model-tests: fast-check stateful models & race count
       steps: Record<StepId, StepStatus>;
       activeStepId: StepId | null;
       lastClaimedAt: Record<StepId, number | null>;
+      enqueuedAt: Record<StepId, number | null>;
       clock: number;
     }
 
@@ -166,6 +167,7 @@ describe('au03-statemachine-model-tests: fast-check stateful models & race count
             .run();
         }
         m.steps[this.stepId] = 'pending';
+        m.enqueuedAt[this.stepId] = m.clock;
         m.clock += 1;
       }
       toString(): string {
@@ -208,6 +210,19 @@ describe('au03-statemachine-model-tests: fast-check stateful models & race count
         }
         m.lastClaimedAt[this.stepId] = claimed.claimedAt;
         m.activeStepId = this.stepId;
+        const claimedEnqueuedAt = m.enqueuedAt[this.stepId];
+        for (const otherId of stepIds) {
+          const otherEnqueuedAt = m.enqueuedAt[otherId];
+          if (
+            otherId !== this.stepId &&
+            m.steps[otherId] === 'pending' &&
+            claimedEnqueuedAt !== null &&
+            otherEnqueuedAt !== null &&
+            otherEnqueuedAt >= claimedEnqueuedAt
+          ) {
+            m.steps[otherId] = 'consumed';
+          }
+        }
 
         // Invariant 3: wire envelope carries CLAIM_PAYLOAD_VERSION = 1
         const wireVersion = claimPayloadVersionOf({ payloadVersion: CLAIM_PAYLOAD_VERSION });
@@ -318,6 +333,7 @@ describe('au03-statemachine-model-tests: fast-check stateful models & race count
           steps: { 'step-a': 'absent', 'step-b': 'absent' },
           activeStepId: null,
           lastClaimedAt: { 'step-a': null, 'step-b': null },
+          enqueuedAt: { 'step-a': null, 'step-b': null },
           clock: 10_000,
         };
         fc.modelRun(() => ({ model: initial, real: s }), cmds);

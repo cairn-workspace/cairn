@@ -22,6 +22,7 @@ import {
   type ProviderResponse,
 } from '@earendil-works/pi-ai';
 import { createModels, type Models, type MutableModels } from '@earendil-works/pi-ai/models';
+import { SUMMARY_SYSTEM_PROMPT } from '../../prompts/summary.js';
 import { emitSummaryCallSpan } from '../../runtime-otel.js';
 import { type KeyResolver, stepProvider } from './provider-catalog.js';
 
@@ -79,8 +80,6 @@ export interface SummaryScope {
   /** Scrubs secrets out of span diagnostics; the returned text is never altered. */
   scrub?: (message: string) => string;
 }
-
-const SUMMARY_SYSTEM_PROMPT = "You are Cairn's Coordinator summarization step.";
 
 /** Reject model answers that are actually a memory-pass payload. */
 export function compactionSummaryText(content: string): string {

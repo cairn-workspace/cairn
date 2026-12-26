@@ -164,6 +164,7 @@ for (const platform of ["macos", "windows"] as const) {
       },
     });
     await app.wait(6000);
+    await app.waitUntil(() => calls.installs > 0);
     expect(calls.downloads).toBe(1);
     expect(calls.installs).toBe(1);
   });
@@ -484,4 +485,60 @@ test("en-US renders English notes even when notesZh is present", async () => {
   } finally {
     setLocale("zh-CN");
   }
+});
+
+test("pressing sidebar update button once upgrades directly to a newer published release", async () => {
+  let remote = "0.1.9663";
+  let checked = "";
+  const downloaded: string[] = [];
+  const installed: string[] = [];
+
+  const app = await openApp("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "nsh/updater": {
+        checkForUpdate: async () => {
+          checked = remote;
+          return { version: remote, notes: `notes ${remote}`, canInstall: true };
+        },
+        downloadUpdate: async () => {
+          downloaded.push(checked);
+        },
+        installOnQuit: async () => {},
+        installAndRestart: async () => {
+          installed.push(checked);
+        },
+      },
+    },
+    network: {
+      ...UPDATE_NETWORK,
+      "GET *latest.json": () => ({
+        status: 200,
+        body: { version: remote, notes: `notes ${remote}` },
+      }),
+    },
+  });
+
+  await app.waitFor("sidebar");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-general");
+  await app.press("settings-nav-general");
+  await app.waitFor("check-update-btn");
+  await app.press("check-update-btn");
+  await app.waitFor("settings-update-action");
+  await app.press("settings-update-action");
+  await app.waitFor("sidebar-update-btn");
+  expect(downloaded).toEqual(["0.1.9663"]);
+
+  // A newer build publishes while the older update is waiting for restart.
+  remote = "0.1.9665";
+  await app.press("sidebar-update-btn");
+  await app.waitUntil(() => installed.length === 1, { timeout: 5000 });
+  expect(downloaded).toEqual(["0.1.9663", "0.1.9665"]);
+  expect(installed).toEqual(["0.1.9665"]);
+  expect(app.storage()[STORAGE_KEYS.UPDATED_META]).toContain("0.1.9665");
 });

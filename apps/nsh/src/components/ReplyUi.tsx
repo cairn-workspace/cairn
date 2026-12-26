@@ -8,10 +8,11 @@ import { diffWords, wordDiff } from "../lib/reply-ui/word-diff";
 import { APPEAR_MS, Appear } from "../ui/appear";
 import { FIELD_FOCUS } from "../ui/fields";
 import { Icon } from "../ui/icons";
+import { GLYPHS } from "../ui/glyph-registry";
 import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
-import { FILL, HOVER_FADE, READING } from "../ui/surface-tokens";
+import { FILL, HOVER_FADE, READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
@@ -21,8 +22,10 @@ import { AttachmentImage } from "./MessageAttachments";
 type Part = (props: { view: UiView }) => JSX.Element;
 
 const LINE = "border-foreground/[0.12]";
-const PILL = "h-9 flex-row items-center justify-center rounded-full px-4";
+const PILL = "h-9 flex-row items-center justify-center gap-2 rounded-full px-4";
+const PILL_SM = "h-7 flex-row items-center justify-center gap-1.5 rounded-full px-2.5";
 const PILL_IDLE = `border ${LINE} ${FILL.idle} active:bg-foreground/[0.14]`;
+const PILL_GHOST = `${FILL.idle} active:bg-foreground/[0.12]`;
 const PILL_FULL = `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
 
 const TONES: Record<string, string> = {
@@ -39,7 +42,7 @@ const TONE_FILLS: Record<string, string> = {
 const toneOf = (view: UiView) => ({ green: "good", success: "good", yellow: "warning", red: "bad", error: "bad" })[view.words("tone")] ?? view.words("tone");
 
 function Words(props: { text: string; class?: string; style?: TextStyle }) {
-  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} class={`${READING} text-foreground ${props.class ?? ""}`} style={props.style} />;
+  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} class={`${READING} ${TEXT_SELECTION_CLASS} text-foreground ${props.class ?? ""}`} style={props.style} />;
 }
 
 function Items(props: { items: UiItem[]; inRow?: boolean }) {
@@ -120,7 +123,7 @@ const PlainText: Part = (props) => {
       links="open"
       selectable
       styles={buildReplyMarkdownStyles(token("border"))}
-      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
+      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${TEXT_SELECTION_CLASS} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
     />
   );
 };
@@ -148,16 +151,29 @@ const Stat: Part = (props) => {
 };
 
 const PressButton: Part = (props) => {
-  const full = () => props.view.words("variant") === "primary";
+  const variant = () => props.view.words("variant");
+  const full = () => variant() === "primary";
+  const ghost = () => variant() === "ghost";
+  const small = () => props.view.words("size") === "small";
+  const icon = () => {
+    const raw = props.view.words("icon");
+    return raw && Object.hasOwn(GLYPHS, raw) ? raw : "";
+  };
+  const label = () => props.view.text() || props.view.words("label");
   return (
     <Button
-      testID={`reply-button-${props.view.text() || props.view.words("label")}`}
-      accessibilityLabel={props.view.text() || props.view.words("label")}
+      testID={`reply-button-${label()}`}
+      accessibilityLabel={label()}
       disabled={props.view.flag("disabled")}
       onPress={() => props.view.call("onClick")}
-      class={`${PILL} ${props.view.flag("wide") ? "w-full" : "self-start"} ${full() ? PILL_FULL : PILL_IDLE} disabled:opacity-40`}
+      class={`${small() ? PILL_SM : PILL} ${props.view.flag("wide") ? "w-full" : "self-start"} ${full() ? PILL_FULL : ghost() ? PILL_GHOST : PILL_IDLE} disabled:opacity-40`}
     >
-      <Text class={`text-[14px] font-medium ${full() ? "text-primary-foreground" : "text-foreground"}`}>{props.view.text() || props.view.words("label")}</Text>
+      <If when={icon()}>
+        <Icon name={icon()} size={small() ? 12 : 15} tone={full() ? "primary-fg" : ghost() ? "muted" : "fg"} />
+      </If>
+      <If when={label()}>
+        <Text class={`${small() ? "text-[12px]" : "text-[14px]"} font-medium ${full() ? "text-primary-foreground" : ghost() ? "text-muted-foreground" : "text-foreground"}`}>{label()}</Text>
+      </If>
     </Button>
   );
 };

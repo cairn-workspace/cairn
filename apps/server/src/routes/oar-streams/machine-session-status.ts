@@ -62,6 +62,7 @@ import {
   recordScheduledSessionFailure,
   settleScheduledSessionCompletion,
 } from '../../services/schedules/schedules.js';
+import { settleFixedTaskApp } from '../../services/tasks/task-apps.js';
 import {
   advanceMergeQueueOfSession,
   settleOarSessionShipIfPending,
@@ -344,6 +345,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         updated.status === 'rate_limited' ||
         updated.status === 'interrupted')
     ) {
+      settleFixedTaskApp(ctx, updated.id, updated.status === 'completed' ? 'completed' : 'ended');
       if (row.status === 'waiting_question' && updated.status === 'completed') {
         parkPendingOarQuestionsForSession(oarControlPlaneDepsOf(ctx), updated.id);
       }

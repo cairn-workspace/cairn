@@ -398,7 +398,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.texts().join(" ")).toContain("Studio Mac mini");
   await app.press("place-option-m1");
   expect(app.texts().join(" ")).toContain("每周");
-  expect(app.texts().join(" ")).toContain("剩 78%");
+  expect(app.texts().join(" ")).toContain("78%");
   await app.keyboard.press("escape");
 
   await app.press("new-project-btn");

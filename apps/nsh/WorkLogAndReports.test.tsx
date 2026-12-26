@@ -92,7 +92,7 @@ test("mixed steps read as a sentence, toolSummary carries description + duration
     { id: "m2", role: "assistant", content: "Both tasks are back.", createdAt: 4 },
   ];
   expect(isPureSystemNoise(reportMessages[1])).toBe(false);
-  const placed = placeReportedTasks(reportMessages);
+  const placed = placeReportedTasks(reportMessages, new Set());
   expect(placed.forReply.get("m2")?.length).toBe(2);
   expect(placed.standaloneBefore.size).toBe(0);
   expect(reportedBackHeading(2, "en")).toBe("2 tasks reported back");
@@ -205,7 +205,8 @@ test("conversation renders reported-back task cards and pressing opens the task 
   await maybeShoot(app, "02-task-origin-checkout-and-sentence");
 
   await app.press("trace-group");
-  await app.waitFor("work-thought-icon");
+  await app.waitFor("work-thought-row");
+  expect(app.shows("work-thought-icon")).toBe(false);
   await app.waitFor("work-tool-description");
   await app.waitFor("work-tool-duration");
   const expandedTexts = app.texts().join(" ");

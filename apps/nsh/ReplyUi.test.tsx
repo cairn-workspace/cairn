@@ -79,3 +79,22 @@ test("reaching for a control in a growing reply holds the page, reading its word
   await app.hover("reply-slider");
   expect(app.shows("held")).toBe(true);
 });
+
+test("button hierarchy renders inline ghost actions and footer reset/draft/send controls", async () => {
+  const app = await launch();
+  await app.waitFor("reply-counter-more");
+  await app.press("reply-counter-more");
+  await app.press("reply-counter-more");
+  expect(count(app)).toBe("9");
+  await app.press("grow");
+  await app.press("grow");
+  await app.press("finish");
+  await app.waitFor("reply-button-重置");
+  expect(app.shows("reply-button-复制")).toBe(true);
+  expect(app.shows("reply-button-查看文件")).toBe(true);
+  expect(app.shows("reply-button-填入草稿")).toBe(true);
+  expect(app.shows("reply-button-直接发送")).toBe(true);
+  await app.screenshot("dist/nsh-screenshots/01-reply-ui-actions-light.png").catch(() => undefined);
+  await app.press("reply-button-重置");
+  expect(count(app)).toBe("7");
+});

@@ -17,7 +17,10 @@ import { onlyPage, readReply, type ReplyPart, splitReply } from "../lib/message-
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
+import { draftScopeForView } from "../lib/composer-drafts";
+import { createReplyUiActions } from "../lib/reply-ui/cairn-host";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
+import { activeView } from "../store/app-store";
 import { readableReply } from "../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
 import { approvalCard } from "../lib/approval";
@@ -46,7 +49,7 @@ import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
-import { READING } from "../ui/surface-tokens";
+import { READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 
 const textViewMenu = () => [
   { id: "copy", label: t("convParts.copy") },
@@ -97,7 +100,7 @@ function ReplyText(props: {
   );
 }
 
-const REPLY_TEXT = `${READING} text-foreground/85`;
+const REPLY_TEXT = `${READING} ${TEXT_SELECTION_CLASS} text-foreground/85`;
 
 export const drawnPages = signal<ReadonlySet<string>>(new Set());
 
@@ -174,7 +177,11 @@ function ReplyBody(props: {
     return map;
   });
   let running = false;
-  const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
+  const host = hostOf(
+    () => memoryOf(props.msgId, props.text, draftScopeForView(activeView())),
+    () => running,
+    createReplyUiActions(draftInComposer, { msgId: props.msgId }),
+  );
   const scope = computed(() => {
     const { parts, scripts } = reply();
     if (scripts.length === 0 && !parts.some((part) => part.kind === "ui")) return null;
@@ -208,10 +215,13 @@ function ReplyBody(props: {
   );
 }
 
-export function LiveReply(props: { text: string; onTouch?: () => void }) {
+export function LiveReply(props: { text: string; onTouch?: () => void; reserveActions?: boolean }) {
   return (
     <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
       <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
+      <If when={props.reserveActions}>
+        <View class="h-6 -ml-1.5 mt-1" />
+      </If>
     </View>
   );
 }
@@ -245,13 +255,28 @@ export function AssistantReply(props: {
   );
 }
 
-export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; drawnPages?: ReadonlySet<string> }) {
+export function OarRecordRow(props: {
+  item: TraceItem;
+  dedupImageNames?: ReadonlySet<string>;
+  tokenUsage?: StepTokenUsage;
+  drawnPages?: ReadonlySet<string>;
+  groupedPrev?: boolean;
+  groupedNext?: boolean;
+  hideFooter?: boolean;
+}) {
   const it = () => props.item;
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble text={it().text} at={it().at} findKey={it().key} />
+        <UserBubble
+          text={it().text}
+          at={it().at}
+          findKey={it().key}
+          groupedPrev={props.groupedPrev}
+          groupedNext={props.groupedNext}
+          hideFooter={props.hideFooter}
+        />
       </If>
 
       <If when={it().kind === "work"}>

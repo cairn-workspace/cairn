@@ -30,7 +30,7 @@ flowchart TD
 | TLA+ Merge Gate | `docs/tla/merge-gate/` | Bound review head, stale verdict rejection, digest recheck, drift recovery |
 | TLA+ Step Claim | `docs/tla/step-claim/` | Single executor per machine, archived never claimed, stop reaches workers |
 | TLA+ Runtime Models | `docs/tla/runtime/` | Follow-up lifecycle, PTY lifecycle, browser provisioning, worktree placement, git key scope |
-| Behavioral Eval Suite | `eval/README.md`, `eval/behavior/` | Coordinator/worker behaviors, wake delivery, `NEEDS_OWNER` preservation, runner offline handling |
+| Behavioral Eval Suite | `eval/README.md`, `eval/suites/coordinator/` | Coordinator/worker behaviors, wake delivery, `NEEDS_OWNER` preservation, runner offline handling |
 | Integration Tests | `integration/` | End-to-end site search, `llms.txt` link resolution, cross-package flows |
 
 ## CI Quality Gates & Ratchets (`.github/workflows/ci.yml`)
@@ -43,7 +43,6 @@ flowchart TD
 | `scripts/gates/oar-boundary-gate.mjs` | Keeps `@botiverse/oar` and harness catalogs isolated in `packages/oar-runtime` |
 | `scripts/gates/drizzle-drift-gate.mjs` | Blocks unmigrated schema drift in `apps/server/drizzle/` |
 | `scripts/gates/public-content-gate.mjs` | Blocks quota strings, reset times, and private IDs in committed files |
-| `scripts/gates/docs-path-gate.mjs` | Validates repo paths, retired URLs, EN/ZH parity, site sync, and Mermaid rendering |
 | `scripts/gates/site-config-gate.test.mjs` | Keeps `site-config.json` consistent across site outputs, READMEs, and workflows |
 | `scripts/geo/quality-gate.mjs` | Validates guide frontmatter, internal links, CLI subcommands, and JSON-LD |
 | `scripts/ops/quality/run-s175-gates.mjs` | Runs feature inventory, simulation, and mutation coverage checks |
@@ -58,6 +57,5 @@ flowchart TD
 
 ## Related Decisions
 
-- [ADR-0008: TLA+ Models & Ratchet CI Gates](/docs/adr/0008-formal-tla-and-ratchet-ci-gates/)
 - [Production checks runbook](https://github.com/cairn-workspace/cairn/blob/main/docs/ops/production-checks.md)
 - [Landing runbook](https://github.com/cairn-workspace/cairn/blob/main/docs/ops/landing.md)

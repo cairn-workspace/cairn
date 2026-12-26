@@ -3,6 +3,7 @@ import type { DaemonLogger } from '../log.js';
 import type { MachineClient } from '../machine-client.js';
 import { cleanupPiAgentDir } from '../oar-runtime-env.js';
 import type { StatePaths } from '../state.js';
+import type { TaskApps } from '../task-apps.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, type WorkspaceManager } from '../workspace.js';
 import {
   WorkspaceDiskGuard,
@@ -31,6 +32,7 @@ export function createWorkspaceReclaimer(options: {
   readonly logger: DaemonLogger;
   readonly activeSessionIds: ReadonlySet<string>;
   readonly portAllocator: WorkspacePortAllocator;
+  readonly taskApps: Pick<TaskApps, 'stopForWorkspaces' | 'liveSessionIds'>;
   readonly isServerShutdown: () => boolean;
   readonly measureDisk?: () => WorkspaceDiskReading | null;
   readonly diskFloorMb?: number;
@@ -54,6 +56,7 @@ export function createWorkspaceReclaimer(options: {
         );
         diskGuard.recordSweep(true);
         if (conversationIds.length > 0) {
+          await options.taskApps.stopForWorkspaces(conversationIds);
           for (const id of conversationIds) {
             if (!options.activeSessionIds.has(id)) {
               cleanupPiAgentDir(options.paths.home, id);
@@ -94,7 +97,10 @@ export function createWorkspaceReclaimer(options: {
           workspacesRoot: options.paths.workspacesDir,
           ttlMs: DEFAULT_ORPHAN_SWEEP_TTL_MS,
           now,
-          activeConversationIds: [...options.activeSessionIds],
+          activeConversationIds: [
+            ...options.activeSessionIds,
+            ...options.taskApps.liveSessionIds(),
+          ],
           reclaimUnpushedAfterGrace: true,
         });
         for (const id of orphans) {

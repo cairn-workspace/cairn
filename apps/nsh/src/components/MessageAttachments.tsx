@@ -16,7 +16,7 @@ import { MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { NoteTile, openPendingNote, SentNotes, splitNotes, ViewerAnnotate, ViewerPicture } from "./NoteParts";
 import { SendQueuedNow } from "./QueuedMessageActions";
@@ -537,12 +537,27 @@ export function QuoteBlock(props: { text: string; lines?: number }) {
   );
 }
 
+export function OutputFile(props: { output: Output; width: number }) {
+  const item = () => props.output.item!;
+  return (
+    <View style={{ width: props.width }}>
+      <FileCard
+        testID={`artifact-${props.output.key}`}
+        label={props.output.name}
+        ext={/\.([a-z0-9]+)$/i.exec(props.output.name)?.[1]?.toLowerCase() ?? ""}
+        align="fill"
+        onOpen={() => openAttachment(item())}
+      />
+    </View>
+  );
+}
+
 export function FileCard(props: {
   testID: string;
   label: string;
   ext: string;
   detail?: string;
-  align?: "start" | "end";
+  align?: "start" | "end" | "fill";
   onOpen: () => Promise<void>;
 }) {
   const opening = signal(false);
@@ -558,7 +573,7 @@ export function FileCard(props: {
       accessibilityLabel={t("attachments.openNamed", { label: props.label })}
       onPress={() => void open()}
       style={{ borderRadius: 12, borderCurve: "continuous" }}
-      class={`max-w-full ${props.align === "end" ? "self-end" : "self-start"} ${FILE_TILE}`}
+      class={`max-w-full ${props.align === "fill" ? "w-full" : props.align === "end" ? "self-end" : "self-start"} ${FILE_TILE}`}
     >
       <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? t("attachments.opening") : (props.detail ?? fileTypeName(props.ext))} />
     </Button>
@@ -619,6 +634,9 @@ export function UserBubble(props: {
   queuedId?: string;
   offlineStatus?: OutboxItemStatus;
   offlineError?: string | null;
+  hideFooter?: boolean;
+  groupedPrev?: boolean;
+  groupedNext?: boolean;
   onSendNow?: () => void;
   onRetry?: () => void;
   onWithdraw?: () => void;
@@ -628,6 +646,12 @@ export function UserBubble(props: {
   const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
+  const cornerClass = () => {
+    if (props.groupedPrev && props.groupedNext) return "rounded-[14px] rounded-tr-[6px] rounded-br-[6px]";
+    if (props.groupedPrev) return "rounded-[14px] rounded-tr-[6px]";
+    if (props.groupedNext) return "rounded-[14px] rounded-br-[6px]";
+    return "rounded-[14px]";
+  };
   const single = () => (parts().attachments.length === 1 ? parts().attachments[0]! : null);
   const image = () => {
     const item = single();
@@ -647,7 +671,7 @@ export function UserBubble(props: {
       <If when={parts().text.length > 0 || notes().length > 0 || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
-          class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-50" : props.offlineStatus === "offline" || props.offlineStatus === "sending" ? "opacity-55" : ""}`}
+          class={`gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued ? "opacity-50" : props.offlineStatus === "offline" || props.offlineStatus === "sending" ? "opacity-55" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
@@ -655,7 +679,7 @@ export function UserBubble(props: {
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
           </If>
           <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
-            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
+            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
           </If>
         </View>
       </If>
@@ -697,7 +721,7 @@ export function UserBubble(props: {
           </If>
         </View>
       </If>
-      <If when={!props.queued && !props.offlineStatus && parts().text.length > 0}>
+      <If when={!props.hideFooter && !props.queued && !props.offlineStatus && parts().text.length > 0}>
         <MessageActions
           testID="copy-message"
           text={() => mentionsAsText(parts().text)}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -8,6 +9,7 @@ import {
   buildBehaviorInvocation,
   buildSimpleSuiteInvocation,
   compareReports,
+  DEFAULT_MODEL,
   type EvalRunReport,
   helpUsage,
   listSuites,
@@ -18,14 +20,15 @@ import {
   runCoreSuites,
 } from './index.js';
 
-describe('cairn-eval CLI', () => {
+describe('cairn eval CLI', () => {
   test('audit and list inspect real eval datasets and dev/holdout splits', () => {
+    expect(DEFAULT_MODEL).toBe('doubao/person-deepseek-v4-1-flash-261017');
     const audit = buildAuditReport();
-    expect(audit.suites.deterministicTests.totalConfigured).toBe(8);
-    expect(audit.suites.behavior.count).toBe(108);
-    expect(audit.suites.behavior.splits).toEqual({ dev: 65, holdout: 43 });
-    expect(audit.suites.behavior.chain).toBe('real-server-coordinator');
-    expect(audit.suites.behavior.mode).toBe('live');
+    expect(audit.suites.deterministicTests.totalConfigured).toBe(11);
+    expect(audit.suites.coordinator.count).toBe(108);
+    expect(audit.suites.coordinator.splits).toEqual({ dev: 65, holdout: 43 });
+    expect(audit.suites.coordinator.chain).toBe('real-server-coordinator');
+    expect(audit.suites.coordinator.mode).toBe('live');
     expect(audit.suites.memory.count).toBe(60);
     expect(audit.suites.memory.chain).toBe('real-fts5-plus-real-services');
     expect(audit.suites.memory.mode).toBe('live');
@@ -36,6 +39,12 @@ describe('cairn-eval CLI', () => {
     expect(audit.suites.selfEvolution.splits).toEqual({ dev: 6, holdout: 4 });
     expect(audit.suites.selfEvolution.chain).toBe('real-cli-sandbox');
     expect(audit.suites.selfEvolution.mode).toBe('live');
+    expect(audit.suites.replyDrawing.count).toBe(14);
+    expect(audit.suites.replyDrawing.chain).toBe('real-server-coordinator');
+    expect(audit.suites.replyDrawing.mode).toBe('live');
+    expect(audit.suites.suggestReplies.count).toBe(8);
+    expect(audit.suites.suggestReplies.chain).toBe('real-server-coordinator');
+    expect(audit.suites.suggestReplies.mode).toBe('live');
     expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
       status: 'Implemented',
       checks: 5,
@@ -46,14 +55,15 @@ describe('cairn-eval CLI', () => {
       'deterministic',
       'security',
       'smoke',
-      'behavior',
+      'coordinator',
       'memory',
       'worker-tools',
       'self-evolution',
+      'reply-drawing',
       'suggest-replies',
     ]);
     const byName = new Map(suites.map((s) => [s.name, s]));
-    expect(byName.get('behavior')).toMatchObject({
+    expect(byName.get('coordinator')).toMatchObject({
       mode: 'live',
       chain: 'real-server-coordinator',
       caseCount: 108,
@@ -73,7 +83,16 @@ describe('cairn-eval CLI', () => {
       chain: 'real-cli-sandbox',
       caseCount: 10,
     });
-    expect(audit.suites.suggestReplies.count).toBe(8);
+    expect(byName.get('reply-drawing')).toMatchObject({
+      mode: 'live',
+      chain: 'real-server-coordinator',
+      caseCount: 14,
+    });
+    expect(byName.get('suggest-replies')).toMatchObject({
+      mode: 'live',
+      chain: 'real-server-coordinator',
+      caseCount: 8,
+    });
   });
 
   test('normalizeBehaviorReport separates PASS, FAIL, INFRA_ERROR and computes dev/holdout splits', () => {
@@ -209,8 +228,8 @@ describe('cairn-eval CLI', () => {
       runs: [devHoldoutRun],
       comparisons: [cmp],
     });
-    expect(html).toContain('总管调度 (Coordinator / behavior) [dev]');
-    expect(html).toContain('总管调度 (Coordinator / behavior) [holdout]');
+    expect(html).toContain('总管调度 (Coordinator) [dev]');
+    expect(html).toContain('总管调度 (Coordinator) [holdout]');
     expect(html).toContain('饱和 → 迁入回归并升难度');
     expect(html).toContain('基线对照（Baseline vs Current）');
     expect(html).not.toContain('<script>alert(1)</script>');
@@ -386,7 +405,13 @@ describe('cairn-eval CLI', () => {
     );
     expect(report.counts.total).toBe(1);
     expect(report.counts.fail).toBe(1);
-    expect(report.meta).toMatchObject({ repeats: 3, passAtAnyCount: 1, flakyCount: 1 });
+    expect(report.meta).toMatchObject({
+      repeats: 3,
+      passAtAnyCount: 1,
+      flakyCount: 1,
+      passAt1: 0.667,
+      passAll: 0,
+    });
     const item = report.cases[0];
     expect(item?.repeats).toEqual({
       total: 3,
@@ -409,14 +434,24 @@ describe('cairn-eval CLI', () => {
     try {
       const casesOut = join(tmp, 'cases.json');
       expect(
-        main(['cases', '--suite', 'behavior', '--split', 'dev', '--limit', '3', '--out', casesOut]),
+        main([
+          'cases',
+          '--suite',
+          'coordinator',
+          '--split',
+          'dev',
+          '--limit',
+          '3',
+          '--out',
+          casesOut,
+        ]),
       ).toBe(0);
       const parsedCases = JSON.parse(readFileSync(casesOut, 'utf8')) as {
         returned: number;
         cases: Array<{ suite: string; split: string }>;
       };
       expect(parsedCases.returned).toBe(3);
-      expect(parsedCases.cases.every((c) => c.suite === 'behavior' && c.split === 'dev')).toBe(
+      expect(parsedCases.cases.every((c) => c.suite === 'coordinator' && c.split === 'dev')).toBe(
         true,
       );
 
@@ -493,6 +528,27 @@ describe('cairn-eval CLI', () => {
       expect(main(['intake', '--run', runFile, '--queue', queueFile, '--out', intakeOut])).toBe(0);
       const res2 = JSON.parse(readFileSync(intakeOut, 'utf8'));
       expect(res2).toMatchObject({ ok: true, added: 0, updated: 1, skippedInfra: 1, total: 1 });
+
+      const baselinesDir = join(tmp, 'baselines');
+      const captureRaw = execFileSync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          join(import.meta.dirname, 'index.ts'),
+          'baseline',
+          'capture',
+          '--run',
+          runFile,
+        ],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, CAIRN_EVAL_BASELINES_DIR: baselinesDir },
+        },
+      );
+      const captured = JSON.parse(captureRaw) as { saved: string };
+      expect(captured.saved).toBe(join(baselinesDir, 'behavior.json'));
+      expect(existsSync(captured.saved)).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -575,11 +631,37 @@ describe('cairn-eval CLI', () => {
       repeats: 2,
       tmpOut: '/tmp/se.json',
     });
-    expect(seInv.args.join(' ')).toContain('self-evolution/runner.ts');
+    expect(seInv.args.join(' ')).toContain('suites/self-evolution/runner.ts');
     expect(seInv.args).toContain('--split');
     expect(seInv.args).toContain('--ids');
     expect(seInv.args).toContain('--repeats');
     expect(wtInv.args).toContain('2');
+
+    const rdInv = buildSimpleSuiteInvocation({
+      suiteName: 'reply-drawing',
+      model: 'doubao/m1',
+      ids: ['tcp-handshake'],
+      repeats: 2,
+      concurrency: 2,
+      tmpOut: '/tmp/rd.json',
+      baseEnv: {},
+    });
+    expect(rdInv.args.join(' ')).toContain('suites/reply-drawing/runner.ts');
+    expect(rdInv.args).toContain('--concurrency');
+    expect(rdInv.args).toContain('--ids');
+
+    const srInv = buildSimpleSuiteInvocation({
+      suiteName: 'suggest-replies',
+      model: 'doubao/m1',
+      fallbackModel: 'fallback/m2',
+      ids: ['SR1'],
+      repeats: 1,
+      tmpOut: '/tmp/sr.json',
+      baseEnv: {},
+    });
+    expect(srInv.args.join(' ')).toContain('suites/suggest-replies/runner.ts');
+    expect(srInv.args).toContain('--fallback-model');
+    expect(srInv.args).toContain('--ids');
 
     const normalized = normalizeSuiteResults(
       {
@@ -646,8 +728,10 @@ describe('cairn-eval CLI', () => {
     expect(usage).toContain('--ids');
     expect(usage).toContain('--fallback-model');
     expect(usage).toContain('--suite core');
-    expect(usage).toContain('--suite coordinator|behavior');
-    expect(usage).toContain('cairn eval');
+    expect(usage).toContain('--suite coordinator');
+    expect(usage).toContain('reply-drawing');
+    expect(usage).toContain('suggest-replies');
+    expect(usage).toContain('pnpm cairn eval');
   });
 
   test('runCoreSuites runs active suites, includes worker-tools only when present, and writes JSONs + HTML report', () => {
@@ -702,22 +786,22 @@ describe('cairn-eval CLI', () => {
       });
 
       expect(summaryWithout.schema).toBe('cairn-eval-core/1');
-      expect(summaryWithout.suites).toEqual(['memory', 'behavior']);
+      expect(summaryWithout.suites).toEqual(['memory', 'coordinator']);
       expect(callsWithout).toEqual([
         { suite: 'memory', fallbackModel: 'fallback/m2' },
-        { suite: 'behavior', fallbackModel: 'fallback/m2', ids: ['b1', 'b2'] },
+        { suite: 'coordinator', fallbackModel: 'fallback/m2', ids: ['b1', 'b2'] },
       ]);
       expect(existsSync(summaryWithout.individualReports.memory ?? '')).toBe(true);
-      expect(existsSync(summaryWithout.individualReports.behavior ?? '')).toBe(true);
+      expect(existsSync(summaryWithout.individualReports.coordinator ?? '')).toBe(true);
       expect(existsSync(htmlPath)).toBe(true);
       const html = readFileSync(htmlPath, 'utf8');
       expect(html).toContain('Cairn Core Eval Report');
       expect(html).toContain('记忆系统 (Memory)');
-      expect(html).toContain('总管调度 (Coordinator / behavior)');
+      expect(html).toContain('总管调度 (Coordinator)');
 
       const evalRootWith = join(tmp, 'with-wt');
-      mkdirSync(join(evalRootWith, 'worker-tools'), { recursive: true });
-      writeFileSync(join(evalRootWith, 'worker-tools', 'runner.ts'), '// stub\n');
+      mkdirSync(join(evalRootWith, 'suites/worker-tools'), { recursive: true });
+      writeFileSync(join(evalRootWith, 'suites/worker-tools', 'runner.ts'), '// stub\n');
       const outWith = join(tmp, 'out-with');
       const summaryWith = runCoreSuites({
         evalRoot: evalRootWith,
@@ -746,7 +830,7 @@ describe('cairn-eval CLI', () => {
           }),
         },
       });
-      expect(summaryWith.suites).toEqual(['memory', 'worker-tools', 'behavior']);
+      expect(summaryWith.suites).toEqual(['memory', 'worker-tools', 'coordinator']);
       expect(existsSync(summaryWith.individualReports['worker-tools'] ?? '')).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });

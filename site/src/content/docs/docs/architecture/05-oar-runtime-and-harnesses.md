@@ -48,6 +48,5 @@ Unbounded tool outputs silently degrade coding-agent reasoning and burn context 
 
 ## Related Decisions
 
-- [ADR-0002: Isolate @botiverse/oar Behind One Runtime Seam](/docs/adr/0002-single-oar-runtime-boundary/)
 - [06. Models, Accounts, Quota & Routing](/docs/architecture/06-models-accounts-and-routing/)
 - [07. Storage, Memory, AutoDream & Skills](/docs/architecture/07-storage-memory-and-skills/)

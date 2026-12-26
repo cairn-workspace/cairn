@@ -25,7 +25,7 @@ import { hostConfig } from "./state";
 export const offlineOutbox = signal<OfflineOutboxItem[]>([]);
 
 let hydrated = false;
-const activeFlushes = new Map<string, Promise<void>>();
+const activeFlushes = new Map<string, { promise: Promise<void>; targeted: boolean }>();
 let onFlushedItemCallback: ((item: OfflineOutboxItem) => void) | null = null;
 let onWithdrawnItemCallback: ((item: OfflineOutboxItem) => void) | null = null;
 
@@ -87,7 +87,7 @@ export function enqueueOfflineMessage(input: {
 
 export function withdrawOfflineMessage(clientMessageId: string): void {
   const removed = offlineOutbox().find((i) => i.clientMessageId === clientMessageId);
-  if (!removed) return;
+  if (!removed || removed.status === "sending") return;
   updateOutbox(offlineOutbox().filter((i) => i.clientMessageId !== clientMessageId));
   onWithdrawnItemCallback?.(removed);
 }
@@ -143,8 +143,8 @@ async function deliverOutboxItem(host: HostConfig, item: OfflineOutboxItem): Pro
 export function flushOfflineOutboxForHost(host: HostConfig, onlyClientMessageId?: string): Promise<void> {
   const hostKey = hostCacheKey(host);
   const existing = activeFlushes.get(hostKey);
-  if (existing && !onlyClientMessageId) return existing;
-  const run = (existing ?? Promise.resolve()).then(async () => {
+  if (existing && !onlyClientMessageId && !existing.targeted) return existing.promise;
+  const run = (existing?.promise ?? Promise.resolve()).then(async () => {
     await hydrateOfflineOutbox();
     await drainOutboxQueue({
       hostKey,
@@ -154,11 +154,14 @@ export function flushOfflineOutboxForHost(host: HostConfig, onlyClientMessageId?
       onlyClientMessageId,
     });
   });
-  const tracked = run.finally(() => {
-    if (activeFlushes.get(hostKey) === tracked) activeFlushes.delete(hostKey);
-  });
-  activeFlushes.set(hostKey, tracked);
-  return tracked;
+  const entry = {
+    promise: run.finally(() => {
+      if (activeFlushes.get(hostKey) === entry) activeFlushes.delete(hostKey);
+    }),
+    targeted: Boolean(onlyClientMessageId),
+  };
+  activeFlushes.set(hostKey, entry);
+  return entry.promise;
 }
 
 export async function retryOfflineMessage(clientMessageId: string): Promise<void> {
@@ -172,4 +175,11 @@ export async function retryOfflineMessage(clientMessageId: string): Promise<void
     ),
   );
   await flushOfflineOutboxForHost(host, clientMessageId);
+}
+
+export async function clearHostOutbox(hostKey: string): Promise<void> {
+  if (!hostKey) return;
+  await hydrateOfflineOutbox();
+  const next = offlineOutbox().filter((item) => item.hostKey !== hostKey);
+  if (next.length !== offlineOutbox().length) updateOutbox(next);
 }

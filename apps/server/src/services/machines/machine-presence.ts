@@ -1,14 +1,17 @@
 import type { ClaudeCodeReport, MachineCapabilities, MachinePresenceBody } from '@cairn/shared';
 import {
+  accountNeedsSignIn,
+  isChiefSideThreadId,
   machineStrain,
   mergeReportedCapabilities,
   parseStoredCapabilities,
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
-import { and, eq, isNotNull, lt } from 'drizzle-orm';
-import { machine } from '../../db/schema.js';
+import { and, desc, eq, isNotNull, isNull, lt, notLike } from 'drizzle-orm';
+import { chiefThread, machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { KeyedWakeup } from '../../lib/wait-signal.js';
+import { prewarmCoordinator } from '../coordinator/coordinator-context.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import { NotFoundError } from '../tasks/builds.js';
 import { syncAgentBrowserComputers } from './agent-browser-computer.js';
@@ -34,6 +37,39 @@ function hostReadiness(capabilities: MachineCapabilities | null | undefined): st
     .map((entry) => [entry.runtime, entry.installState, entry.authState].join(':'))
     .sort();
   return JSON.stringify([accounts, runtimes]);
+}
+
+function hasReadyLocalCoordinator(capabilities: MachineCapabilities | null | undefined): boolean {
+  if (!capabilities) return false;
+  const hasAccount = Object.values(capabilities.accounts ?? {}).some((slot) =>
+    (slot?.accounts ?? []).some((account) => !accountNeedsSignIn(account)),
+  );
+  if (hasAccount) return true;
+  return (capabilities.acp?.agents ?? []).some(
+    (agent) => agent.status === 'available' && agent.source === 'config',
+  );
+}
+
+function prewarmTeamMainCoordinator(db: MachineDeps['db'], teamId: string): void {
+  const candidates = db
+    .select({ id: chiefThread.id })
+    .from(chiefThread)
+    .where(
+      and(
+        eq(chiefThread.teamId, teamId),
+        isNull(chiefThread.archivedAt),
+        isNull(chiefThread.projectId),
+        notLike(chiefThread.id, 'chief-digest-%'),
+        notLike(chiefThread.id, 'chief-memory-%'),
+        notLike(chiefThread.id, 'chief-background-%'),
+      ),
+    )
+    .orderBy(desc(chiefThread.updatedAt), desc(chiefThread.createdAt))
+    .all();
+  const mainThread = candidates.find((candidate) => !isChiefSideThreadId(candidate.id));
+  if (mainThread) {
+    prewarmCoordinator(mainThread.id);
+  }
 }
 
 export function markPresence(
@@ -165,6 +201,14 @@ export function markPresence(
     hostReadiness(merged) !== hostReadiness(previousCapabilities)
   ) {
     hub.publish(row.teamId, () => ({ type: 'chief.updated' }));
+  }
+  if (
+    row.kind === 'local' &&
+    merged !== undefined &&
+    hasReadyLocalCoordinator(merged) &&
+    (becameOnline || !hasReadyLocalCoordinator(previousCapabilities))
+  ) {
+    prewarmTeamMainCoordinator(db, row.teamId);
   }
   if (computerChanged) hub.publish(row.teamId, () => ({ type: 'computer.state' }));
   if (githubPushChanged) {

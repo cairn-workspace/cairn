@@ -5,7 +5,7 @@ import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-t
 export type TraceLocale = "zh" | "en";
 
 export function resolveTraceLocale(chosen: string | null | undefined): TraceLocale {
-  return chosen === "en" ? "en" : "zh";
+  return (chosen ?? "").trim().toLowerCase().startsWith("en") ? "en" : "zh";
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -142,6 +142,9 @@ const zh: typeof en = {
     "Find Tools": "查找工具",
     "Archive Tasks": "归档任务",
     "Dispatch Worker": "派发 Worker",
+    "Read Result": "查看结果",
+    "Create Project": "新建项目",
+    "Update Project": "修改项目",
     "Call Helper": "调用助手",
     "Wait for Helpers": "等待助手",
     Tool: "工具",

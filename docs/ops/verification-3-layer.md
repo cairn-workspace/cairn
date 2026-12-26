@@ -1,6 +1,6 @@
 # 3-Layer Verification Loop
 
-Every non-trivial Cairn change flows through three ordered verification layers: **model** the state machine before writing complex code, lock behavior with **red-first** contracts and static gates, and prove the real **user surface** end to end.
+Every non-trivial Cairn change flows through three ordered verification layers: **model** the state machine before writing complex code, lock behavior with **red-first** contracts and static gates, and prove the real **user surface** end to end. This applies equally to backend (`apps/server`, `apps/daemon`) and native client state machines (`apps/nsh/src/store/`, `apps/nsh/src/lib/`).
 
 Split a large issue into its PRs before Layer 1 ([landing.md](landing.md), "Splitting a large issue"). The first PR carries the Layer 1 model for the whole change; every PR runs Layers 2 and 3 for its own part.
 
@@ -8,35 +8,56 @@ Split a large issue into its PRs before Layer 1 ([landing.md](landing.md), "Spli
 
 ```text
 Layer 1: TLA+ model (when stateful or concurrent)
-  -> Layer 2: Red-first thin contracts + static gates
-    -> Layer 3: Real user-surface acceptance (cairn CLI / native apps/nsh)
+  -> Layer 2: Red-first thin contracts + interleaving / negative controls + static gates
+    -> Layer 3: Real user-surface acceptance (cairn CLI / native apps/nsh action-through)
 ```
 
 | Layer | Trigger | Artifact / Command | Pass Criterion |
 | --- | --- | --- | --- |
-| **Layer 1: Formal model** | Stateful, async, or concurrent lifecycle changes | Compact spec (~60 lines) + `.cfg` under `docs/tla/runtime/` | TLC reports zero invariant violations for `Mut = "none"` and flags every `Mut` negative control |
-| **Layer 2: Contracts & gates** | Every code change | Minimal contract/invariant test + `node scripts/testing/red-on-parent.mjs -- <test cmd>` + static gates below | New test goes _red_ on parent and green on head; every static gate exits `0` |
-| **Layer 3: User-surface acceptance** | Every backend or `apps/nsh` behavior change | Backend: isolated server + real `cairn` CLI. Frontend: Mac mini native Light-mode screenshot and H.264 MP4 recording | Real CLI flows succeed end to end; every rendered pixel is inspected and published in Light mode to the `:18931` report hub |
+| **Layer 1: Formal model** | Stateful, async, or concurrent lifecycle changes (backend/daemon AND `apps/nsh` client stores/queues/caches) | Compact spec (~60 lines) + `.cfg` under `docs/tla/runtime/` | TLC reports zero invariant violations for `Mut = "none"`, flags every `Mut` negative control, and the spec is registered in `docs/tla/README.md` (`scripts/gates/tla-inventory-gate.test.mjs`) |
+| **Layer 2: Contracts & gates** | Every code change | Minimal contract/invariant test + deterministic state-machine interleaving test (for stateful changes) + multi-entity sibling negative controls + `node scripts/testing/red-on-parent.mjs -- <test cmd>` + static gates below | New test goes _red_ on parent and green on head; every static gate exits `0` |
+| **Layer 3: User-surface acceptance** | Every backend or `apps/nsh` behavior change | Runs directly from the current **source build** (never waiting for a packaged build). Backend: isolated server + real `cairn` CLI. Frontend & real agent: `vp.mjs launch --real-agent` + `vp.mjs drive nsh-native agent-walk` (or Mac mini Light-mode screenshot and H.264 MP4 recording) | Real CLI flows succeed end to end; real agent turns (tools, dispatch, task results) run from source in the real window; every new/changed interactive control is exercised end to end against real server+daemon (no `bridgePending`/stub fallback); split skeleton PRs keep parent open until the final wired PR passes; every rendered pixel is inspected and published in Light mode to the `:18931` report hub |
 
 ## Layer 1: Model Before Complex Code
 
-Write a compact TLA+ spec under `docs/tla/runtime/` (~5 min, ~60 lines) before implementing stateful coordination, presence/caching races, or permission-dispatch transitions. List every new spec in `docs/tla/README.md`.
+Write a compact TLA+ spec under `docs/tla/runtime/` (~5 min, ~60 lines) before implementing:
+
+- Backend/daemon stateful coordination, presence/caching races, lease/lock ownership, or permission-dispatch transitions.
+- Native client (`apps/nsh/src/store/`, `apps/nsh/src/lib/`) async state machines: persistent queues/outbox, optimistic message ledgers, conditional 304/snapshot cache refresh (see `docs/tla/runtime/BootstrapSnapshotRefresh.tla`), cross-module state coupling (such as annotations paired with an offline outbox), and reconnect replay.
+
+Every `docs/tla/runtime/<Name>.tla` must ship a baseline `docs/tla/runtime/<Name>.cfg` and be listed in `docs/tla/README.md`. Models that declare a `Mut` constant must document their negative-control values in the spec header or ship variant `.cfg` files (checked by `node --test scripts/gates/tla-inventory-gate.test.mjs`).
 
 Skip Layer 1 for stateless helpers, copy changes, or pure visual tweaks.
 
 ## Layer 2: Red-First Thin Contracts & Static Gates
 
 1. List the failure modes and write thin invariant/contract tests that go _red_ on the parent commit (`node scripts/testing/red-on-parent.mjs -- <test cmd>`).
-2. Implement until those tests pass on the minimal code path.
-3. Run the static gates that cover the touched surface:
-   - Backend acceptance CLI-only discipline: `node scripts/gates/backend-cli-acceptance-gate.test.mjs` and `node scripts/gates/eval-cli-only-gate.mjs`.
+2. **State-machine randomized interleaving tests**: whenever a change touches stateful, async, queue, cache, or cross-module state machines (especially in `apps/nsh/src/store/` and `apps/nsh/src/lib/`, as well as backend/shared controllers), include a **deterministic seeded randomized interleaving property test** (`fast-check` in Vitest, or a deterministic seeded PRNG in `nsh test` under `apps/nsh/test/`; see `packages/shared/test/p2p-fallback-property.test.ts` and `apps/server/test/merge-queue-property.test.ts`). Do not use fixed `setTimeout` waits. Shuffle action sequences such as `send`, `offline`, `5xx`, `reconnect`, `withdraw`, `restart`, and `stale-reply`, assert the core invariants after every step, and confirm the test goes _red_ on the parent commit via `red-on-parent.mjs`.
+3. **Multi-entity negative control rule (anti-single-fixture)**: whenever logic queries, aggregates, updates, or transitions state keyed by ownership or composite identifiers (`scopeKey`, `fileName`, `hostKey`, `teamId`, `todoId`, `conversationId`), the Layer 2 fixture must place **at least two sibling entities** under the same parent (for example, `a.html` and `b.html` in the same session scope, or two queued messages in the same host/scope queue). Mutating or delivering entity A must assert that sibling entity B stays unchanged.
+4. Implement until those tests pass on the minimal code path.
+5. Run the static gates that cover the touched surface:
+   - Backend acceptance CLI-only discipline: `node --test scripts/gates/backend-cli-acceptance-gate.test.mjs` and `node scripts/gates/eval-cli-only-gate.mjs`.
+   - TLA+ runtime inventory and `Mut` pairing: `node --test scripts/gates/tla-inventory-gate.test.mjs`.
    - `CAIRN_API_OPS` policy completeness: verify every registered operation in `packages/shared/src/client-api/registry.ts` satisfies its contract test.
-   - Repository hygiene and docs: `pnpm exec biome check <paths>`, `node scripts/gates/docs-path-gate.mjs`, `node scripts/gates/file-lines-ratchet.mjs`, `node scripts/ops/quality/hygiene-ratchet.mjs`, and `node --test scripts/gates/knip-production-gate.test.mjs`.
+   - Repository hygiene: `pnpm exec biome check <paths>`, `node scripts/gates/file-lines-ratchet.mjs`, `node scripts/ops/quality/hygiene-ratchet.mjs`, and `node --test scripts/gates/knip-production-gate.test.mjs`.
 
 ## Layer 3: Real User-Surface Acceptance
 
+Layer 3 always runs directly from the current **source build** in the isolated worktree (`pnpm exec tsx` for `apps/server` / `apps/daemon` and `nsh test` against `apps/nsh/App.tsx`) — never wait for a packaged build to verify a change.
+
 - **Backend**: drive an isolated server strictly through real `cairn` CLI commands so every request traverses the same command parsing, auth, and `CAIRN_API_OPS` contract users invoke. Keep acceptance scripts free of raw `curl` or `fetch` calls to `/api/`.
+- **Real agent from source (`verify-cairn`)**: launch an isolated source-build stack with a runner and this computer's host login via `node .claude/skills/verify-cairn/scripts/vp.mjs launch --real-agent`, then send a message in the real `apps/nsh` window and walk the resulting reply, tool activity, and dispatched tasks via `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native agent-walk --force -- --send="<prompt>"`.
 - **Frontend (`apps/nsh`)**: render real native macOS windows on Mac mini in an isolated worktree via `macmini-nsh-screenshot.sh` (Light-mode screenshots) and `macmini-nsh-record.sh` (H.264 MP4 recordings). Inspect every captured frame pixel by pixel and publish the evidence in Light mode to the `:18931` report hub.
+- **Action-through verification (no dead-wire controls)**: static screenshots alone do not pass interactive features. Every new or modified interactive control (button, switch, card action) must be pressed against a real isolated `apps/server` + `apps/daemon` stack with an observed state change; controls that hit `bridgePending`, placeholder toasts, no-op callbacks, or empty adapter maps (such as `adapters: {}`) fail Layer 3.
+- **Split-PR parent issue fence**: intermediate skeleton or plumbing PRs split per `docs/ops/landing.md` (UI shell only, shared protocol library only, or server routes with no wired caller) must use `Refs #<parent>` (`--refs-only`), never `Closes #<parent>`. Only the final PR that wires the full path end to end and passes real Layer 3 action-through verification may use `Closes #<parent>`.
+
+## Post-Merge Closed-Loop Boundaries
+
+After landing on `main`, these existing flows close the full-site loop:
+
+- **Deployed SHA and live health**: `docs/ops/production-checks.md` (`scripts/ops/verify/agent-passage.mjs`).
+- **Upgrade and dirty-state migration**: `apps/nsh/test/journey-fixtures.ts` and `scripts/gates/drizzle-drift-gate.mjs`.
+- **Real-model behavioral regression**: `eval/README.md` (required when changing prompts, tools, memory, or drawings).
 
 ## Fix-and-Reverify Loop
 

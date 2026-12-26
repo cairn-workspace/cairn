@@ -2,7 +2,7 @@
 
 Cairn is a single-tenant, local-first agent harness. One always-on control plane (`apps/server`) coordinates work and stores truth in SQLite; outbound-only Runners (`apps/daemon`, using `packages/oar-runtime`) execute coding agents close to repositories and hardware; the native client (`apps/nsh`) renders state from bootstrap snapshots and realtime invalidation.
 
-This file is the 5-minute bird's-eye codemap. For deep dives, read [`docs/architecture/`](./docs/architecture/) and the decision records in [`docs/adr/`](./docs/adr/). For module editing rules, read the nearest `AGENTS.md`. For canonical vocabulary, read [`CONTEXT.md`](./CONTEXT.md).
+This file is the 5-minute bird's-eye codemap. For deep dives, read [`docs/architecture/`](./docs/architecture/). For module editing rules, read the nearest `AGENTS.md`. For canonical vocabulary, read [`CONTEXT.md`](./CONTEXT.md).
 
 ## System topology
 
@@ -32,7 +32,7 @@ flowchart LR
 | `eval` | Offline behavior suite, orchestration benchmarks, and harvest scripts | Grades Coordinator and worker behaviors deterministically |
 | `integration` | Cross-package end-to-end tests (`site-search.test.ts`, server/daemon flows) | Exercises real running servers and browsers |
 | `scripts` | Quality ratchets (`scripts/gates/`), landing queue (`scripts/ops/landing/`), deploy & verification tools | All gates wired into `.github/workflows/ci.yml` |
-| `docs` | Canonical engineering architecture, ADRs, ops runbooks, security model, and TLA+ specs | Verified by `scripts/gates/docs-path-gate.mjs` |
+| `docs` | Canonical engineering architecture, ops runbooks, security model, and TLA+ specs | Living docs kept next to what they describe |
 
 ## Dependency direction
 
@@ -80,17 +80,6 @@ flowchart TD
 13. [13. Failure Modes, Recovery & FMEA Matrix](./docs/architecture/13-failure-modes-and-fmea.md)
 14. [14. Domain Events & State Transition Catalog](./docs/architecture/14-domain-events-and-state-catalog.md)
 15. [15. Contributor & Local Engineering Guide](./docs/architecture/15-contributor-engineering-guide.md)
-
-### Architecture Decision Records (`docs/adr/`)
-
-- [ADR-0001: Stay on Git Worktrees + CoW Instead of LayerFS](./docs/adr/0001-git-worktree-and-cow-over-layerfs.md)
-- [ADR-0002: Isolate @botiverse/oar Behind One Runtime Seam](./docs/adr/0002-single-oar-runtime-boundary.md)
-- [ADR-0003: SQLite WAL Single Control-Plane Database](./docs/adr/0003-sqlite-wal-single-control-plane.md)
-- [ADR-0004: Outbound-Only Runner WebSocket Protocol](./docs/adr/0004-outbound-only-runner-websocket.md)
-- [ADR-0005: @cairn/shared as the Single Source of Truth](./docs/adr/0005-shared-single-source-of-truth.md)
-- [ADR-0006: Native nsh Client & Local-First Host Architecture](./docs/adr/0006-native-nsh-client-and-local-first-host.md)
-- [ADR-0007: Commit-Bound Merge Confirmation Card Over Auto-Ship](./docs/adr/0007-confirmed-merge-card-over-auto-ship.md)
-- [ADR-0008: TLA+ Models & Ratchet CI Gates](./docs/adr/0008-formal-tla-and-ratchet-ci-gates.md)
 
 ## Where to read next
 

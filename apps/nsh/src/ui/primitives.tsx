@@ -200,6 +200,8 @@ export function GlassCircleButton(props: {
   accessibilityLabel: string;
   size?: number;
   active?: boolean;
+  loading?: boolean;
+  disabled?: boolean;
   testID?: string;
   onPress?: () => void;
   menu?: () => MenuItems;
@@ -210,12 +212,13 @@ export function GlassCircleButton(props: {
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
+      disabled={props.loading || props.disabled}
       ref={(r: ViewRef) => {
         view = r;
       }}
       onPress={() => pressOrMenu(props, view)}
       style={{ ...glassCapsuleStyle, width: dim(), height: dim() }}
-      class={`group items-center justify-center shrink-0 ${surfaceShellClass("capsule")}`}
+      class={`group items-center justify-center shrink-0 disabled:opacity-40 ${surfaceShellClass("capsule")}`}
     >
       <GlassFill corner={999} />
       <View
@@ -224,9 +227,14 @@ export function GlassCircleButton(props: {
         }`}
         style={{ width: dim() - 8, height: dim() - 8 }}
       >
-        <View class={dimmedBehind()}>
-          <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
-        </View>
+        <If when={props.loading}>
+          <Spinner size={14} />
+        </If>
+        <If when={!props.loading}>
+          <View class={dimmedBehind()}>
+            <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+          </View>
+        </If>
       </View>
     </Button>
   );

@@ -75,6 +75,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly user?: UserRecord;
   readonly githubAppIdentity?: CoordinatorMcpDeps['githubAppIdentity'];
   readonly box: SecretBox;
+  readonly homeDir?: string | undefined;
   readonly dataDir?: string;
   readonly skillsDir?: string;
   readonly stateMachine?: ProviderCredentialStateMachine;
@@ -182,14 +183,37 @@ export interface ManagedThreadSession {
     readonly maxSealedAt?: () => number | null;
     readonly noteMinNextCreatedAt?: (at: number) => void;
     readonly refreshActivity?: () => void;
-    readonly beginInterruptDelivery?: () => void;
+    readonly hasVisibleOutput?: () => boolean;
+    readonly unansweredUserPrompts?: () => readonly string[];
+    readonly beginInterruptDelivery?: (opts?: {
+      readonly cutsIn?: boolean;
+      readonly coalesceUnshown?: boolean;
+    }) => void;
     readonly endInterruptDelivery?: (outcome: {
       readonly landed: 'steered' | 'queued' | 'prompted' | 'rejected';
       readonly promptText?: string;
+      readonly coalescedPrompts?: readonly string[];
     }) => void;
   } | null;
   readonly queue: QueuedTurn[];
   processingQueue: boolean;
+  switchInProgress: boolean;
+  pendingSwitch: {
+    opts: {
+      readonly runtime?: CoordinatorHarnessRuntime;
+      readonly provider?: string;
+      readonly model?: string;
+      readonly effort?: string;
+    };
+    waiters: Array<{
+      resolve: (value: {
+        readonly ok: boolean;
+        readonly mode: 'hot_switch' | 'cold_reopen' | 'unchanged';
+        readonly reason?: string;
+      }) => void;
+      reject: (error: unknown) => void;
+    }>;
+  } | null;
   steerDeliveries: Promise<void>;
 }
 

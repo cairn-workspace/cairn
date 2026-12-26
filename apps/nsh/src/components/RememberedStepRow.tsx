@@ -6,6 +6,7 @@ import {
   resolveRememberedMemoryId,
 } from "../lib/remembered-memory";
 import { TRACE_TEXT, toolTitle } from "../lib/trace-text";
+import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import type { WorkStep } from "../lib/work-trace";
 import { loadMemories, memories, removeMemory, traceLocale } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -47,12 +48,15 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
 
   return (
     <View testID="work-remembered-row" class="w-full">
-      <View class="flex-row items-center gap-2 py-1.5">
+      <View class="flex-row items-center gap-2 py-2">
         <Button
           testID="work-remembered-toggle"
           accessibilityState={{ expanded: open() }}
-          onPress={() => open.update((v) => !v)}
-          class="group min-w-0 flex-1 flex-row items-center gap-2 -ml-2 pl-2 py-0.5"
+          onPress={() => {
+            holdTraceScroll();
+            open.update((v) => !v);
+          }}
+          class="group min-w-0 flex-1 flex-row items-center gap-2 -ml-2 pl-2"
         >
           <View class="shrink-0">
             <Icon name="sparkles" size={16} tone="muted" />
@@ -106,13 +110,13 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
         open={open()}
         reveal
         content={
-          <View class="ml-6 mb-2 rounded-lg border-[0.5px] border-hairline bg-foreground/[0.03] px-3 py-2 gap-1">
+          <View class="ml-6 mb-2 rounded-[10px] bg-foreground/[0.055] px-3 py-2 gap-1">
             <If when={Boolean(meta()?.path)}>
               <Text class="font-mono text-[11px] text-muted-foreground/75" style={{ numberOfLines: 1 }}>
                 {meta()?.path}
               </Text>
             </If>
-            <Text class="text-[12px] leading-[18px] text-muted-foreground">
+            <Text class="text-[13px] leading-[20px] text-muted-foreground">
               {meta()?.preview || s().input || s().detail}
             </Text>
           </View>

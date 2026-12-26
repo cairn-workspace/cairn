@@ -41,6 +41,8 @@ import {
   handleArchiveTodos,
   handleAskUser,
   handleAutomations,
+  handleCreateProject,
+  handleGetRuntimeInfo,
   handleInspectTask,
   handleListMachines,
   handleListModels,
@@ -104,6 +106,8 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.unarchiveTodos,
   TOOL_NAMES.listModels,
   TOOL_NAMES.listMachines,
+  TOOL_NAMES.getRuntimeInfo,
+  TOOL_NAMES.createProject,
   TOOL_NAMES.updateProject,
   TOOL_NAMES.memorySearch,
   TOOL_NAMES.memoryWrite,
@@ -409,6 +413,34 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleListMachines(deps, args),
+    },
+    {
+      name: TOOL_NAMES.getRuntimeInfo,
+      description:
+        'Read-only sanitized runtime identity for the active Coordinator harness (harness, vendor, execution machine, and active account label without secrets or tokens).',
+      inputSchema: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+      },
+      invoke: () => handleGetRuntimeInfo(deps),
+    },
+    {
+      name: TOOL_NAMES.createProject,
+      description:
+        'Create a new empty project by name so tasks can be dispatched into it immediately. Only accepts name; connecting a GitHub repo or local folder is done separately via request_project_code or Project Settings.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: {
+            type: 'string',
+            description: 'Project name.',
+          },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleCreateProject(deps, args),
     },
     {
       name: TOOL_NAMES.updateProject,

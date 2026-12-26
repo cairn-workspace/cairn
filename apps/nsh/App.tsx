@@ -17,6 +17,7 @@ import { SearchPalette } from "./src/components/SearchPalette";
 import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
 import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
+import { GithubCodeSheet } from "./src/components/AppsSection";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ChangelogWindow, UpdatedNotice } from "./src/components/UpdatedNotice";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
@@ -69,7 +70,7 @@ import {
   appZoom,
   loadLook,
   loadNotificationPrefs,
-  loadSidebarListPrefs,
+  loadManualUnread,
   loadServerAccounts,
   loadZoom,
   loadLastSettingsSection,
@@ -156,7 +157,7 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
-  void loadSidebarListPrefs();
+  void loadManualUnread();
   void loadLastSettingsSection();
   void loadVoicePrefs();
   void loadVoiceVocab();
@@ -378,6 +379,9 @@ function Workspace() {
       </NoticeCorner>
 
       <CreateProjectSheet />
+      <If when={!settingsOpen() && !onboardingOpen()}>
+        <GithubCodeSheet />
+      </If>
       <AddProviderSheet
         window="main"
         title="先接入一个模型，再发送这条消息"

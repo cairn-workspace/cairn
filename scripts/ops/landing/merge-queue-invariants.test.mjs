@@ -124,7 +124,7 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   const ci = read('.github/workflows/ci.yml');
   for (const [jobName, maxShards] of [
     ['vitest-integration', 2],
-    ['vitest-light', 5],
+    ['vitest-light', 8],
   ]) {
     const jobBlock = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(jobBlock);
@@ -161,8 +161,8 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.match(
     ci,
-    /ops_tests=false\n\s+if \[ "\$\(printf '%s\\n' "\$changed" \| node scripts\/testing\/ops-test-inputs\.mjs needed\)" = "true" \]; then/,
-    'ops tests are chosen by the changed files alone: in a pull request as in the queue, and for a change to AGENTS.md or docs too',
+    /ops_tests=false\n\s+if printf '%s\\n' "\$changed" \| grep -qE '\^\(scripts\/\|\\\.github\/\|package\\\.json\$\|pnpm-lock\\\.yaml\$\|AGENTS\\\.md\$\|docs\/tla\/\)'; then/,
+    'ops tests are chosen by the changed files alone: in a pull request as in the queue, and for a change to AGENTS.md or docs/tla too',
   );
   for (const job of ['ops-tests', 'vitest-integration', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';

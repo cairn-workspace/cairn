@@ -2,14 +2,14 @@ import { type JSX, keymap, cleanup, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { Button, Input } from "nsh/base";
 import { Icon } from "./icons";
-import { FILL } from "./surface-tokens";
+import { FILL, TEXT_SELECTION_CLASS } from "./surface-tokens";
 
 export const FIELD_SHELL = "h-[34px] rounded-[13px] border border-foreground/20 bg-field";
 export const FIELD_FOCUS = "focus:border-foreground/40 focus:ring-1 focus:ring-foreground/40";
 const FIELD_FOCUS_WITHIN = "focus-within:border-foreground/40 focus-within:ring-1 focus-within:ring-foreground/40";
 const FIELD_WRONG = "border-status-error ring-1 ring-status-error";
-export const SHEET_INPUT = `${FIELD_SHELL} ${FIELD_FOCUS} px-3 text-[13px] text-foreground`;
-export const SHEET_TEXTAREA = `rounded-[13px] border border-foreground/20 bg-field ${FIELD_FOCUS} px-3 py-2.5 text-[13px] leading-[19px] text-foreground`;
+export const SHEET_INPUT = `${FIELD_SHELL} ${FIELD_FOCUS} ${TEXT_SELECTION_CLASS} px-3 text-[13px] text-foreground`;
+export const SHEET_TEXTAREA = `rounded-[13px] border border-foreground/20 bg-field ${FIELD_FOCUS} ${TEXT_SELECTION_CLASS} px-3 py-2.5 text-[13px] leading-[19px] text-foreground`;
 
 export function FieldFrame(props: { icon?: string; width?: number; wrong?: boolean; class?: string; children?: JSX.Element }) {
   return (
@@ -68,7 +68,7 @@ export function NumberField(props: {
         }}
         onSubmit={commit}
         style={{ fontVariant: ["tabular-nums"] }}
-        class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+        class={`h-6 min-w-0 flex-1 text-[13px] text-foreground ${TEXT_SELECTION_CLASS}`}
       />
       <View class="h-6 w-4">
         <StepButton testID={`${props.testID}-up`} label={t("ui.fields.increase")} icon="chevron-up" disabled={at() === props.steps.length - 1} onPress={() => step(1)} />

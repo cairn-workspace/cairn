@@ -78,6 +78,7 @@ import {
   unlockError,
   unlockStatus,
   loadSettingsSection,
+  refreshAllAccountLogins,
   notificationPermission,
   openNotificationSettings,
   setBackgroundNotifications,
@@ -148,7 +149,7 @@ import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
-import { AppsPageActions, AppsSection } from "./AppsSection";
+import { AppsPageActions, AppsSection, GithubCodeSheet } from "./AppsSection";
 import { GitPageActions, GitSection } from "./GitSection";
 import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
@@ -1233,6 +1234,17 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
 };
 
 const createProjectInSettings = signal(false);
+const refreshingModels = signal(false);
+
+const refreshModels = async () => {
+  if (refreshingModels()) return;
+  refreshingModels.set(true);
+  try {
+    await refreshAllAccountLogins();
+  } finally {
+    refreshingModels.set(false);
+  }
+};
 
 export function PageActions(props: { section: SettingsSectionId }) {
   const plainGitPage = () => props.section === "git" && !worktreesOpen();
@@ -1243,6 +1255,15 @@ export function PageActions(props: { section: SettingsSectionId }) {
   };
   return (
     <View class="flex-row items-center gap-1.5">
+      <If when={props.section === "models"}>
+        <GlassCircleButton
+          testID="models-refresh"
+          icon="refresh"
+          accessibilityLabel={t("settings.action.refreshModels")}
+          loading={refreshingModels()}
+          onPress={() => void refreshModels()}
+        />
+      </If>
       <If when={hint()}>
         {(text) => (
           <HeaderSearch
@@ -1507,6 +1528,7 @@ export function SettingsWindow() {
           </View>
         </View>
         <ConnectSheets />
+        <GithubCodeSheet />
         <CreateProjectSheet open={createProjectInSettings()} onClose={() => createProjectInSettings.set(false)} />
         <AccountLoginSheet window="settings" />
         <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />

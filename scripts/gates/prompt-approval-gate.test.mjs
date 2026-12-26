@@ -101,6 +101,12 @@ test('only the registry directories and the gate script are protected, matched b
     'apps/server/src/prompts/worker.ts',
     './apps/server/src/prompts/worker.ts',
     'scripts/gates/prompt-approval-gate.mjs',
+    'scripts/gates/prompt-injection-boundary-gate.mjs',
+    'scripts/gates/prompt-injection-boundary-gate.test.mjs',
+    'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+    'apps/server/src/services/coordinator/prompts.ts',
+    'apps/server/src/services/coordinator/coordinator-inputs.ts',
+    'apps/server/src/services/oar/oar-control-plane-hooks.ts',
   ]) {
     assert.equal(isPromptApprovalPath(path), true, path);
   }
@@ -108,7 +114,7 @@ test('only the registry directories and the gate script are protected, matched b
     'packages/shared/src/prompts.ts',
     'packages/shared/src/prompts-legacy/a.ts',
     'packages/shared/test/prompts/a.test.ts',
-    'apps/server/src/services/coordinator/prompts.ts',
+    'apps/server/src/services/coordinator/service.ts',
     'apps/daemon/src/prompts/a.ts',
     'scripts/gates/prompt-approval-gate.test.mjs',
   ]) {

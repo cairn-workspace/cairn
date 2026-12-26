@@ -27,11 +27,17 @@ const SPOKEN_ERROR = (code: string) => ({
   body: `data: ${JSON.stringify({ type: "error", code, message: "error", fallback: "none" })}\n\n`,
 });
 
-async function start(network: Network = {}, prefs: Record<string, unknown> | null = null, machines: unknown[] = []) {
+async function start(
+  network: Network = {},
+  prefs: Record<string, unknown> | null = null,
+  machines: unknown[] = [],
+  modules?: OpenOptions["modules"],
+) {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
     height: 820,
+    ...(modules ? { modules } : {}),
     storage: {
       [STORAGE_KEYS.LEGACY_ONBOARDED]: "1",
       ...(prefs ? { [STORAGE_KEYS.VOICE_PREFS]: JSON.stringify(prefs) } : {}),
@@ -107,18 +113,23 @@ test("saving a Gemini key stores it under TTS_GEMINI_API_KEY with the selected v
   expect(saved(app).speaker).toBe("system");
 });
 
-test("trying system voice explicitly requests useSystem even when a cloud key exists", async () => {
+test("trying system voice uses native SystemVoice without calling server TTS even when a cloud key exists", async () => {
   const asked: unknown[] = [];
-  const app = await start({
-    "GET *api/teams/team-demo/voice/status": { status: 200, body: voiceStatus(["fish-audio"]) },
-    "POST *api/teams/team-demo/voice/speak": (request) => {
-      asked.push(bodyOf(request));
-      return SPOKEN_ERROR("no_tts_backend");
+  const app = await start(
+    {
+      "GET *api/teams/team-demo/voice/status": { status: 200, body: voiceStatus(["fish-audio"]) },
+      "POST *api/teams/team-demo/voice/speak": (request) => {
+        asked.push(bodyOf(request));
+        return SPOKEN_ERROR("no_tts_backend");
+      },
     },
-  });
+    null,
+    [],
+    { "cairn/native": { "SystemVoice.voices": [], "SystemVoice.record": false } },
+  );
   await app.press("speaker-try-system");
-  await app.waitUntil(() => asked.length === 1);
-  expect(asked[0]).toMatchObject({ useSystem: true, allowLocalFallback: true });
+  await app.waitUntil(() => app.shows("系统没有读出来，请换一个声音"));
+  expect(asked).toEqual([]);
 });
 
 test("a Fish Audio voice is picked by Mandarin name", async () => {

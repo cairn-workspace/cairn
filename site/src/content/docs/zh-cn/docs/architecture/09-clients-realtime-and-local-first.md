@@ -47,5 +47,4 @@ sequenceDiagram
 
 ## 相关决策
 
-- [ADR-0006: 原生 nsh 客户端与本地优先宿主](/zh-cn/docs/adr/0006-native-nsh-client-and-local-first-host/)
 - [01. 系统全景与部署拓扑](/zh-cn/docs/architecture/01-system-overview/)

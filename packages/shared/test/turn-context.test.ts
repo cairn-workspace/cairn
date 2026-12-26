@@ -3,8 +3,6 @@ import {
   formatProjectInstructionsSection,
   MEMORY_VERIFY_NOTE,
   stripTurnContext,
-  WEB_RESEARCH_GUIDANCE,
-  withWebResearchGuidance,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 
@@ -18,14 +16,5 @@ describe('turn-context helpers', () => {
 
     const combined = `Check status\n\n${instr}\n\n${mem}`;
     expect(stripTurnContext(combined)).toBe('Check status');
-  });
-});
-
-describe('withWebResearchGuidance', () => {
-  test('appends guidance once and is idempotent when already included', () => {
-    expect(withWebResearchGuidance('')).toBe(WEB_RESEARCH_GUIDANCE);
-    const once = withWebResearchGuidance('Agent prompt');
-    expect(once).toBe(`Agent prompt\n\n${WEB_RESEARCH_GUIDANCE}`);
-    expect(withWebResearchGuidance(once)).toBe(once);
   });
 });

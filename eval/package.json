@@ -3,10 +3,6 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "scripts": {
-    "cairn-eval": "node --import tsx cli/index.ts",
-    "eval:suggest-replies": "node --import tsx suggest-replies/run.ts"
-  },
   "dependencies": {
     "@cairn/shared": "workspace:*",
     "@earendil-works/pi-ai": "1.11.0",

@@ -16,6 +16,7 @@ import { HttpError } from '../../../lib/errors.js';
 import { wakeCoordinator } from '../coordinator-context.js';
 import {
   consumeCoordinatorInput,
+  formatCoalescedUserMessages,
   inputRequestId,
   promoteOrphanedPendingSteers,
 } from '../coordinator-inputs.js';
@@ -42,44 +43,63 @@ export async function contextBreakdown(
   return managed.live.contextBreakdown();
 }
 
-export async function switchModelOrEffort(
-  state: SupervisorState,
-  threadId: string,
-  opts: {
-    readonly runtime?: CoordinatorHarnessRuntime;
-    readonly provider?: string;
-    readonly model?: string;
-    readonly effort?: string;
-  },
-): Promise<{
+type SwitchModelOrEffortOptions = {
+  readonly runtime?: CoordinatorHarnessRuntime;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly effort?: string;
+};
+
+type SwitchModelOrEffortResult = {
   readonly ok: boolean;
   readonly mode: 'hot_switch' | 'cold_reopen' | 'unchanged';
   readonly reason?: string;
-}> {
-  const managed = state.threads.get(threadId);
-  if (!managed) return { ok: true, mode: 'unchanged' };
-  if (managed.inFlight !== null || managed.processingQueue) {
-    throw new HttpError(409, 'chief thread turn in flight');
-  }
+};
+
+async function applyModelOrEffortSwitch(
+  state: SupervisorState,
+  threadId: string,
+  managed: ManagedThreadSession,
+  opts: SwitchModelOrEffortOptions,
+): Promise<SwitchModelOrEffortResult> {
   if (opts.runtime !== undefined && opts.runtime !== managed.runtime) {
     await disposeThreadSession(state, threadId);
     return { ok: true, mode: 'cold_reopen' };
   }
-  managed.processingQueue = true;
-  try {
-    let hotSwitched = false;
-    let needsColdReopen = false;
-    const wireModel =
-      opts.model !== undefined
-        ? canonicalHarnessWireModel(managed.runtime, opts.model, opts.provider)
-        : undefined;
-    if (wireModel !== undefined) {
-      const acpAgentChanged =
-        managed.runtime === 'acp' &&
-        parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(wireModel)?.agentId;
-      if (acpAgentChanged) {
-        needsColdReopen = true;
-      } else if (managed.live.setModel) {
+  const wireModel =
+    opts.model !== undefined
+      ? canonicalHarnessWireModel(managed.runtime, opts.model, opts.provider)
+      : undefined;
+  const acpAgentChanged =
+    wireModel !== undefined &&
+    managed.runtime === 'acp' &&
+    parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(wireModel)?.agentId;
+  const modelChanged = wireModel !== undefined && wireModel !== managed.model;
+  const effortChanged = opts.effort !== undefined && opts.effort !== managed.effort;
+
+  if (!acpAgentChanged && !modelChanged && !effortChanged) {
+    return { ok: true, mode: 'unchanged' };
+  }
+
+  let hotSwitched = false;
+  let needsColdReopen = acpAgentChanged;
+
+  if (!needsColdReopen && managed.live.configure) {
+    const config = {
+      ...(modelChanged ? { model: wireModel } : {}),
+      ...(effortChanged ? { effort: opts.effort } : {}),
+    };
+    const outcome = await managed.live.configure(config);
+    if (outcome.kind === 'accepted') {
+      if (modelChanged) managed.model = wireModel;
+      if (effortChanged) managed.effort = opts.effort;
+      hotSwitched = true;
+    } else {
+      needsColdReopen = true;
+    }
+  } else if (!needsColdReopen) {
+    if (modelChanged) {
+      if (managed.live.setModel) {
         const outcome = await managed.live.setModel(wireModel);
         if (outcome.kind === 'accepted') {
           managed.model = wireModel;
@@ -91,7 +111,7 @@ export async function switchModelOrEffort(
         needsColdReopen = true;
       }
     }
-    if (opts.effort !== undefined && !needsColdReopen) {
+    if (effortChanged && !needsColdReopen) {
       if (managed.live.setEffort) {
         const outcome = await managed.live.setEffort(opts.effort);
         if (outcome.kind === 'accepted') {
@@ -104,18 +124,89 @@ export async function switchModelOrEffort(
         needsColdReopen = true;
       }
     }
-    if (needsColdReopen) {
-      if (wireModel !== undefined) managed.model = wireModel;
-      if (opts.effort !== undefined) managed.effort = opts.effort;
-      await reopenFreshSession(state, managed);
-      managed.pendingHandoff = true;
-      return { ok: true, mode: 'cold_reopen' };
+  }
+
+  if (needsColdReopen) {
+    if (wireModel !== undefined) managed.model = wireModel;
+    if (opts.effort !== undefined) managed.effort = opts.effort;
+    await reopenFreshSession(state, managed);
+    managed.pendingHandoff = true;
+    return { ok: true, mode: 'cold_reopen' };
+  }
+  return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
+}
+
+export async function switchModelOrEffort(
+  state: SupervisorState,
+  threadId: string,
+  opts: SwitchModelOrEffortOptions,
+): Promise<SwitchModelOrEffortResult> {
+  const managed = state.threads.get(threadId);
+  if (!managed) return { ok: true, mode: 'unchanged' };
+  if (managed.inFlight !== null) {
+    throw new HttpError(409, 'chief thread turn in flight');
+  }
+  if (managed.switchInProgress) {
+    return new Promise<SwitchModelOrEffortResult>((resolve, reject) => {
+      if (managed.pendingSwitch === null) {
+        managed.pendingSwitch = { opts: { ...opts }, waiters: [{ resolve, reject }] };
+      } else {
+        managed.pendingSwitch.opts = { ...managed.pendingSwitch.opts, ...opts };
+        managed.pendingSwitch.waiters.push({ resolve, reject });
+      }
+    });
+  }
+  if (managed.processingQueue) {
+    throw new HttpError(409, 'chief thread turn in flight');
+  }
+  if (opts.runtime !== undefined && opts.runtime !== managed.runtime) {
+    await disposeThreadSession(state, threadId);
+    return { ok: true, mode: 'cold_reopen' };
+  }
+  managed.switchInProgress = true;
+  managed.processingQueue = true;
+  let firstResult: SwitchModelOrEffortResult;
+  try {
+    firstResult = await applyModelOrEffortSwitch(state, threadId, managed, opts);
+  } catch (error) {
+    const pending = managed.pendingSwitch;
+    managed.pendingSwitch = null;
+    if (pending) {
+      for (const waiter of pending.waiters) waiter.reject(error);
     }
-    return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
-  } finally {
+    managed.switchInProgress = false;
     managed.processingQueue = false;
     void drainQueue(state, managed);
+    throw error;
   }
+
+  // Drain any coalesced latest-wins switches that arrived while switching.
+  void (async () => {
+    try {
+      while (managed.pendingSwitch !== null) {
+        const batch = managed.pendingSwitch;
+        managed.pendingSwitch = null;
+        if (state.threads.get(threadId) !== managed) {
+          for (const waiter of batch.waiters) {
+            waiter.resolve({ ok: true, mode: 'unchanged' });
+          }
+          continue;
+        }
+        try {
+          const result = await applyModelOrEffortSwitch(state, threadId, managed, batch.opts);
+          for (const waiter of batch.waiters) waiter.resolve(result);
+        } catch (error) {
+          for (const waiter of batch.waiters) waiter.reject(error);
+        }
+      }
+    } finally {
+      managed.switchInProgress = false;
+      managed.processingQueue = false;
+      void drainQueue(state, managed);
+    }
+  })();
+
+  return firstResult;
 }
 
 export async function askSideQuestion(
@@ -294,122 +385,148 @@ export async function deliverPendingSteers(
       managed.inFlight !== null &&
       managed.inFlight.messageId === stepId;
     if (!stillRunning()) return { steered: false };
-    const rows = state.deps.db
-      .select()
-      .from(coordinatorInput)
-      .where(
-        and(
-          eq(coordinatorInput.threadId, threadId),
-          eq(coordinatorInput.stepId, stepId),
-          eq(coordinatorInput.kind, 'steer'),
-          eq(coordinatorInput.state, 'pending'),
-        ),
-      )
-      .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-      .all();
     let steered = false;
-    for (const row of rows) {
-      if (!stillRunning()) break;
-      const current = state.deps.db
-        .select({ state: coordinatorInput.state })
+    while (stillRunning()) {
+      const pendingRows = state.deps.db
+        .select()
         .from(coordinatorInput)
-        .where(eq(coordinatorInput.id, row.id))
-        .get();
-      if (current?.state !== 'pending') continue;
-      managed.inFlight?.beginInterruptDelivery?.();
+        .where(
+          and(
+            eq(coordinatorInput.threadId, threadId),
+            eq(coordinatorInput.stepId, stepId),
+            eq(coordinatorInput.kind, 'steer'),
+            eq(coordinatorInput.state, 'pending'),
+          ),
+        )
+        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+        .all();
+      const firstRow = pendingRows[0];
+      if (firstRow === undefined) break;
+      const batchOwnerIds = [...new Set(pendingRows.flatMap((row) => row.ownerMessageIds ?? []))];
+      const batchContents = pendingRows.map((row) => row.content);
+      const shouldCutIn = pendingRows.some((row) => cutsIn(state, row.ownerMessageIds ?? []));
+      const priorUnanswered = managed.inFlight?.unansweredUserPrompts?.() ?? [];
+      const isPreOutputCoalesce =
+        shouldCutIn &&
+        !(managed.inFlight?.hasVisibleOutput?.() ?? false) &&
+        priorUnanswered.length > 0;
+      const coalescedPrompts = isPreOutputCoalesce
+        ? [...priorUnanswered, ...batchContents]
+        : [...batchContents];
+      const deliveredPrompt = formatCoalescedUserMessages(coalescedPrompts);
+      managed.inFlight?.beginInterruptDelivery?.({
+        cutsIn: shouldCutIn,
+        coalesceUnshown: isPreOutputCoalesce,
+      });
       try {
         let landed: 'prompted' | 'queued' | 'steered' | 'rejected' = 'rejected';
         let deliveredRejected = false;
         try {
-          const input = { inputId: runtimeInputIdForClientMessage(row.id) };
-          const result = cutsIn(state, row.ownerMessageIds ?? [])
-            ? await managed.live.cutIn(row.content, input)
-            : await managed.live.deliver(row.content, buildInterruptDeliverOptions(input));
+          const input = { inputId: runtimeInputIdForClientMessage(firstRow.id) };
+          const result = shouldCutIn
+            ? await managed.live.cutIn(deliveredPrompt, input)
+            : await managed.live.deliver(deliveredPrompt, buildInterruptDeliverOptions(input));
           landed = result.landed;
           deliveredRejected = result.landed === 'rejected';
         } finally {
           managed.inFlight?.endInterruptDelivery?.({
             landed,
-            promptText: row.content,
+            promptText: deliveredPrompt,
+            coalescedPrompts,
           });
         }
-        if (deliveredRejected) continue;
-        try {
-          consumeCoordinatorInput(state.deps.db, inputRequestId(row));
-        } catch (error) {
-          if (error instanceof HttpError && error.status === 409) continue;
-          throw error;
+        if (deliveredRejected) break;
+        let consumedAny = false;
+        for (const row of pendingRows) {
+          try {
+            consumeCoordinatorInput(state.deps.db, inputRequestId(row));
+            consumedAny = true;
+          } catch (error) {
+            if (error instanceof HttpError && error.status === 409) continue;
+            throw error;
+          }
         }
+        if (!consumedAny) continue;
         steered = true;
         if (!stillRunning()) break;
-        const ownerIds = row.ownerMessageIds ?? [];
-        if (ownerIds.length > 0) {
+        if (batchOwnerIds.length > 0) {
           managed.inFlight?.unsuppressStream?.();
           const merged = new Set(managed.turnOwnerMessageIdsRef.current);
-          for (const id of ownerIds) merged.add(id);
+          for (const id of batchOwnerIds) merged.add(id);
           managed.turnOwnerMessageIdsRef.current = [...merged];
         }
-        const earliestOwner =
-          ownerIds.length > 0
-            ? state.deps.db
-                .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
-                .from(chiefMessage)
-                .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
-                .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
-                .get()
-            : undefined;
-        const earliestOwnerAt = earliestOwner?.createdAt ?? row.createdAt;
-        const priorRow =
-          ownerIds.length > 0
-            ? state.deps.db
-                .select({ createdAt: chiefMessage.createdAt })
-                .from(chiefMessage)
-                .where(
-                  and(
-                    eq(chiefMessage.threadId, threadId),
-                    notInArray(chiefMessage.id, ownerIds),
-                    lt(chiefMessage.createdAt, earliestOwnerAt + 1),
-                  ),
-                )
-                .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
-                .limit(1)
-                .get()
-            : undefined;
-        const priorAt = priorRow?.createdAt;
-        const priorSealedAt = managed.inFlight?.maxSealedAt?.() ?? null;
-        const baseSealAt =
-          priorAt !== undefined
-            ? Math.max(priorAt, earliestOwnerAt - 1)
-            : Math.max(1, earliestOwnerAt - 1);
-        const sealAt = priorSealedAt !== null ? Math.max(baseSealAt, priorSealedAt) : baseSealAt;
-        const bumpedOwners = ownerIds.length > 0 && sealAt >= earliestOwnerAt;
-        if (bumpedOwners) {
-          const bumpedAt = sealAt + 1;
-          state.deps.db
-            .update(chiefMessage)
-            .set({ createdAt: bumpedAt })
-            .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
-            .run();
-          managed.inFlight?.noteMinNextCreatedAt?.(bumpedAt + 1);
-        }
-        const sealedNow = managed.inFlight?.sealPreSteerText?.(sealAt, row.id) === true;
-        if (bumpedOwners && !sealedNow) {
-          const updatedOwners = state.deps.db
-            .select({
-              id: chiefMessage.id,
-              role: chiefMessage.role,
-              content: chiefMessage.content,
-              createdAt: chiefMessage.createdAt,
-              projectId: chiefMessage.projectId,
-              clientMessageId: chiefMessage.clientMessageId,
-              origin: chiefMessage.origin,
-            })
-            .from(chiefMessage)
-            .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, ownerIds)))
-            .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
-            .all();
-          for (const ownerRow of updatedOwners) {
-            state.deps.convHub?.publishMessage(threadId, ownerRow);
+        if (!isPreOutputCoalesce) {
+          const earliestOwner =
+            batchOwnerIds.length > 0
+              ? state.deps.db
+                  .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
+                  .from(chiefMessage)
+                  .where(
+                    and(
+                      eq(chiefMessage.threadId, threadId),
+                      inArray(chiefMessage.id, batchOwnerIds),
+                    ),
+                  )
+                  .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+                  .get()
+              : undefined;
+          const earliestOwnerAt = earliestOwner?.createdAt ?? firstRow.createdAt;
+          const priorRow =
+            batchOwnerIds.length > 0
+              ? state.deps.db
+                  .select({ createdAt: chiefMessage.createdAt })
+                  .from(chiefMessage)
+                  .where(
+                    and(
+                      eq(chiefMessage.threadId, threadId),
+                      notInArray(chiefMessage.id, batchOwnerIds),
+                      lt(chiefMessage.createdAt, earliestOwnerAt + 1),
+                    ),
+                  )
+                  .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+                  .limit(1)
+                  .get()
+              : undefined;
+          const priorAt = priorRow?.createdAt;
+          const priorSealedAt = managed.inFlight?.maxSealedAt?.() ?? null;
+          const baseSealAt =
+            priorAt !== undefined
+              ? Math.max(priorAt, earliestOwnerAt - 1)
+              : Math.max(1, earliestOwnerAt - 1);
+          const sealAt = priorSealedAt !== null ? Math.max(baseSealAt, priorSealedAt) : baseSealAt;
+          const bumpedOwners = batchOwnerIds.length > 0 && sealAt >= earliestOwnerAt;
+          if (bumpedOwners) {
+            const bumpedAt = sealAt + 1;
+            state.deps.db
+              .update(chiefMessage)
+              .set({ createdAt: bumpedAt })
+              .where(
+                and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, batchOwnerIds)),
+              )
+              .run();
+            managed.inFlight?.noteMinNextCreatedAt?.(bumpedAt + 1);
+          }
+          const sealedNow = managed.inFlight?.sealPreSteerText?.(sealAt, firstRow.id) === true;
+          if (bumpedOwners && !sealedNow) {
+            const updatedOwners = state.deps.db
+              .select({
+                id: chiefMessage.id,
+                role: chiefMessage.role,
+                content: chiefMessage.content,
+                createdAt: chiefMessage.createdAt,
+                projectId: chiefMessage.projectId,
+                clientMessageId: chiefMessage.clientMessageId,
+                origin: chiefMessage.origin,
+              })
+              .from(chiefMessage)
+              .where(
+                and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, batchOwnerIds)),
+              )
+              .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+              .all();
+            for (const ownerRow of updatedOwners) {
+              state.deps.convHub?.publishMessage(threadId, ownerRow);
+            }
           }
         }
       } finally {

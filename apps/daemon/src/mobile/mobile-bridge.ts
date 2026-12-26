@@ -26,6 +26,18 @@ export type {
   MobileStreamHandle,
 } from './mobile-adapters.js';
 
+class MobileDeviceBusyError extends Error {
+  readonly deviceId: string;
+  readonly existingSessionId: string;
+
+  constructor(deviceId: string, existingSessionId: string) {
+    super(`mobile device ${deviceId} is already active in session ${existingSessionId}`);
+    this.name = 'MobileDeviceBusyError';
+    this.deviceId = deviceId;
+    this.existingSessionId = existingSessionId;
+  }
+}
+
 export class MobileControlConflictError extends Error {
   readonly holder: MobileControlHolder | null;
   readonly holderId: string | null;
@@ -82,14 +94,36 @@ interface ActiveSession {
   seq: number;
   lock: MobileControlLockState;
   listeners: Set<(frame: MobileSequencedFrame) => void>;
+  idleTimer: ReturnType<typeof setTimeout> | null;
 }
+
+const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
 
 export function createMobileBridge(deps: {
   adapters: Partial<Record<MobileBackendKind, MobileDeviceAdapter>>;
   now?: () => number;
+  idleTimeoutMs?: number;
 }) {
   const now = deps.now ?? (() => Date.now());
+  const idleTimeoutMs = deps.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
   const sessions = new Map<string, ActiveSession>();
+
+  const clearIdleTimer = (session: ActiveSession) => {
+    if (session.idleTimer !== null) {
+      clearTimeout(session.idleTimer);
+      session.idleTimer = null;
+    }
+  };
+
+  const resetIdleTimer = (session: ActiveSession) => {
+    clearIdleTimer(session);
+    if (idleTimeoutMs <= 0) return;
+    session.idleTimer = setTimeout(() => {
+      session.idleTimer = null;
+      void stopSession(session.sessionId);
+    }, idleTimeoutMs);
+    session.idleTimer.unref?.();
+  };
 
   const toInfo = (session: ActiveSession): MobileBridgeSessionInfo => ({
     sessionId: session.sessionId,
@@ -101,6 +135,11 @@ export function createMobileBridge(deps: {
   });
 
   async function startSession(input: StartMobileSessionInput): Promise<MobileBridgeSessionInfo> {
+    for (const existing of sessions.values()) {
+      if (existing.deviceId === input.deviceId) {
+        throw new MobileDeviceBusyError(input.deviceId, existing.sessionId);
+      }
+    }
     const backend = mobileBackendForDeviceKind(input.deviceKind);
     const adapter = deps.adapters[backend];
     if (!adapter) {
@@ -136,8 +175,10 @@ export function createMobileBridge(deps: {
       seq: 0,
       lock: emptyMobileControlLock(),
       listeners,
+      idleTimer: null,
     };
     sessions.set(sessionId, active);
+    resetIdleTimer(active);
     return toInfo(active);
   }
 
@@ -151,6 +192,7 @@ export function createMobileBridge(deps: {
     if (!session) throw new Error(`mobile session ${sessionId} not found`);
     const result = acquireMobileControlLock(session.lock, holder, holderId, now(), options);
     if (result.ok) session.lock = result.state;
+    resetIdleTimer(session);
     return result;
   }
 
@@ -162,6 +204,7 @@ export function createMobileBridge(deps: {
     const session = sessions.get(sessionId);
     if (!session) throw new Error(`mobile session ${sessionId} not found`);
     session.lock = releaseMobileControlLock(session.lock, holder, holderId);
+    resetIdleTimer(session);
     return { ...session.lock };
   }
 
@@ -179,6 +222,7 @@ export function createMobileBridge(deps: {
         session.lock.holderId,
       );
     }
+    resetIdleTimer(session);
     return await session.adapter.sendInput(session.deviceId, parsed);
   }
 
@@ -186,6 +230,7 @@ export function createMobileBridge(deps: {
     const session = sessions.get(sessionId);
     if (!session) return;
     sessions.delete(sessionId);
+    clearIdleTimer(session);
     session.listeners.clear();
     session.lock = {
       holder: null,

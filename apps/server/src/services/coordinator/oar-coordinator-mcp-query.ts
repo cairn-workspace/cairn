@@ -35,6 +35,7 @@ import { TeamStreamHub } from '../system/events.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
+import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
@@ -54,7 +55,10 @@ import {
 } from './coordinator-task-list.js';
 import { describeInspectStatus } from './coordinator-tool-summary.js';
 import type { MachineWakePort } from './coordinator-turns.js';
-import { invokeCoordinatorUpdateProject } from './coordinator-update-project.js';
+import {
+  invokeCoordinatorCreateProject,
+  invokeCoordinatorUpdateProject,
+} from './coordinator-update-project.js';
 import {
   type AutomationsHandler,
   type AutomationsInput,
@@ -834,6 +838,10 @@ export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string,
   return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
 }
 
+export async function handleGetRuntimeInfo(deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'>) {
+  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId);
+}
+
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
   const onlineOnly = bool(args, 'onlineOnly');
   const tag = str(args, 'tag');
@@ -844,6 +852,23 @@ export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<
   });
 }
 
+export async function handleCreateProject(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  return invokeCoordinatorCreateProject(
+    {
+      db: deps.db,
+      teamId: deps.teamId,
+      secretBox: deps.secretBox,
+      ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+      ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+      ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
+      attachmentsDir: deps.attachmentsDir,
+      defaultProjectId: deps.turnProjectId?.() ?? deps.projectId ?? null,
+    },
+    args,
+  );
+}
+
 export async function handleUpdateProject(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
   return invokeCoordinatorUpdateProject(
     {
@@ -851,6 +876,7 @@ export async function handleUpdateProject(deps: CoordinatorMcpDeps, args: Record
       teamId: deps.teamId,
       secretBox: deps.secretBox,
       ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
       ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
       ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
       attachmentsDir: deps.attachmentsDir,

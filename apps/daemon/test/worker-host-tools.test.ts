@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createOarHostTools } from '../src/cli.js';
@@ -79,7 +79,7 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, get_secret, send_later, subscribe_pr, watch_url, and unwatch_url', () => {
+  test('mounts ask_user, request_approval, attach_file, attachment, read_mention, get_secret, offer_app, send_later, subscribe_pr, watch_url, and unwatch_url', () => {
     const { config, paths } = fixture();
     const tools = createOarHostTools(config, paths, workerFor(paths));
     expect(tools.map((tool) => tool.name)).toEqual([
@@ -90,6 +90,7 @@ describe('worker HostTools', () => {
       'read_attachment',
       'read_mention',
       'get_secret',
+      'offer_app',
       'send_later',
       'subscribe_pr',
       'watch_url',
@@ -127,6 +128,31 @@ describe('worker HostTools', () => {
       repo: 'acme/cairn',
       note: 'Resume after merge',
     });
+  });
+
+  test('offer_app posts the start command with its folder and refuses one outside the worktree', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    const worker = workerFor(paths);
+    mkdirSync(worker.cwd, { recursive: true });
+    const tool = toolOf(createOarHostTools(config, paths, worker), 'offer_app');
+
+    await tool.invoke({ name: 'Shop', command: 'pnpm dev --port $PORT', setup: 'pnpm install' });
+    expect(calls[0]?.path).toBe('/api/machine/oar/app');
+    expect(calls[0]?.body).toMatchObject({
+      sessionId: 'worker-session-1',
+      runEpoch: 7,
+      app: {
+        name: 'Shop',
+        command: 'pnpm dev --port $PORT',
+        setup: 'pnpm install',
+        cwd: realpathSync(worker.cwd),
+      },
+    });
+    await expect(tool.invoke({ name: 'Shop', command: 'x', dir: '..' })).rejects.toThrow(
+      'outside the task worktree',
+    );
+    expect(calls).toHaveLength(1);
   });
 
   test('watch_url and unwatch_url post to session-bound machine routes', async () => {

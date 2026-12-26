@@ -2,18 +2,20 @@ import { Share } from "nsh-extra";
 import { isPhone } from "../../lib/phone";
 import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
-import { markTodoRead } from "./sidebar-options";
+import { markTodoRead } from "./manual-unread";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
 import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
-import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
+import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { reportedTaskOf } from "../../lib/reported-tasks";
+import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { askBtwForScope, openSideChat } from "./btw-and-recap";
@@ -82,7 +84,7 @@ export function activateRightTab(tabId: string) {
     if (hit.todoId) void ensureTaskThreadLoaded(hit.todoId);
     return;
   }
-  if (hit.kind !== "output-preview" && hit.kind !== "computer-live" && hit.kind !== "mobile-live" && hit.kind !== "new-tab") {
+  if (hit.kind !== "output-preview" && hit.kind !== "app" && hit.kind !== "computer-live" && hit.kind !== "mobile-live" && hit.kind !== "new-tab") {
     hydrateRightTabData(hit.kind);
   }
 }
@@ -247,6 +249,10 @@ export function restoreRightTab() {
     }
     return;
   }
+  if (last.kind === "app") {
+    if (last.todoId) openTaskApp(last.todoId, last.index);
+    return;
+  }
   if (last.kind === "output-preview" && last.artifact) {
     void openArtifact(last.artifact, last.index);
     return;
@@ -332,9 +338,20 @@ export function pageHtml(host: HostConfig, attachmentId: string): Promise<string
   return text;
 }
 
-export const outputType = signal<OutputType | "all">("all");
+const appsHere = (): CairnTodo[] => {
+  const view = activeView();
+  const withApp = activeTodos().filter((todo) => todo.app);
+  if (withApp.length === 0) return [];
+  if (view.kind === "worker") return withApp.filter((todo) => todo.id === view.todoId);
+  const here = new Set([
+    ...openTaskTabIds(),
+    ...messages().flatMap((message) => reportedTaskOf(message.content)?.todoId ?? []),
+    ...startedIn(messages()),
+  ]);
+  return withApp.filter((todo) => here.has(todo.id));
+};
 
-export const outputs = computed(() => collectOutputs(artifacts(), replyTexts(messages(), oarRecords())));
+export const outputs = computed(() => collectOutputs(artifacts(), replyTexts(messages(), oarRecords()), appsHere()));
 
 export async function openArtifact(artifact: CairnArtifact, index?: number) {
   const host = hostConfig();
@@ -446,9 +463,21 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
   insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
 }
 
+export function openTaskApp(todoId: string, index?: number) {
+  const existing = rightTabs().find((tab) => tab.kind === "app" && tab.todoId === todoId);
+  if (existing) return activateRightTab(existing.id);
+  const app = activeTodos().find((todo) => todo.id === todoId)?.app;
+  if (app) insertRightTab({ id: nextRightTabId("app"), kind: "app", title: app.name, todoId }, index);
+}
+
 export function openDiagram(source: string, html: string) {
   const id = `diagram:${source}`;
   openOutputPreview({ artifact: { id, attachmentId: "", fileName: t("storePanels.chart"), seq: 0 }, id, title: t("storePanels.chart"), subtitle: t("storePanels.chart"), html });
+}
+
+export function openWorkspaceFilePreview(pathKey: string, title: string, subtitle: string, html: string) {
+  const id = `file:${pathKey}`;
+  openOutputPreview({ artifact: { id, attachmentId: "", fileName: title, seq: 0 }, id, title, subtitle, html });
 }
 
 export function openWidget(title: string, html: string) {
