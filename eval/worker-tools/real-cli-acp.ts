@@ -1,4 +1,4 @@
-import { DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
+import { ACP_AUTO_DETECT_PRESETS, DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
 import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
@@ -83,16 +83,19 @@ export function buildEvalWorkerPrompt(input: {
   return [workerInstructions, shimNote, input.prompt].filter((part) => part !== '').join('\n\n');
 }
 
+export function buildDefaultEvalAcpAgentConfig(bin = resolveDoubaoBin()) {
+  const preset = ACP_AUTO_DETECT_PRESETS.find((entry) => entry.id === DOUBAO_ACP_AGENT_ID);
+  return {
+    id: DOUBAO_ACP_AGENT_ID,
+    name: preset?.name ?? 'Doubao',
+    command: bin,
+    args: [...(preset?.args ?? ['acp', 'serve'])],
+  };
+}
+
 export function createDefaultEvalAcpRuntime(bin = resolveDoubaoBin()): AcpSessionRuntime {
   return new AcpSessionRuntime({
-    agents: [
-      {
-        id: DOUBAO_ACP_AGENT_ID,
-        name: 'Doubao',
-        command: bin,
-        args: ['acp'],
-      },
-    ],
+    agents: [buildDefaultEvalAcpAgentConfig(bin)],
     permissionPolicy: 'allow_once',
   });
 }

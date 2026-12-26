@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
+import { ACP_AUTO_DETECT_PRESETS, DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import {
   buildWorkerHelperInstructions,
@@ -11,7 +11,11 @@ import type { AcpSessionOpenOptions } from '../../packages/oar-runtime/src/acp/i
 import { acpClientRequestHandler } from '../../packages/oar-runtime/src/acp/wire-helpers.js';
 import { loadWorkerToolSuite } from './cases.js';
 import { computePassAtK, computePassPowerK, summarizeWorkerToolSuite } from './grader.js';
-import { buildEvalWorkerPrompt, parseAcpStreamRecords } from './real-cli-acp.js';
+import {
+  buildDefaultEvalAcpAgentConfig,
+  buildEvalWorkerPrompt,
+  parseAcpStreamRecords,
+} from './real-cli-acp.js';
 import {
   createRealCliDriverSession,
   isTransientCliError,
@@ -735,5 +739,16 @@ describe('eval/worker-tools benchmark suite', () => {
       cleanupTempSandbox(sb);
       await session.close();
     }
+  });
+
+  test('buildDefaultEvalAcpAgentConfig derives Doubao ACP args from ACP_AUTO_DETECT_PRESETS', () => {
+    const preset = ACP_AUTO_DETECT_PRESETS.find((entry) => entry.id === DOUBAO_ACP_AGENT_ID);
+    expect(preset).toBeDefined();
+    expect(buildDefaultEvalAcpAgentConfig('/usr/local/bin/doubao')).toEqual({
+      id: DOUBAO_ACP_AGENT_ID,
+      name: preset?.name ?? 'Doubao',
+      command: '/usr/local/bin/doubao',
+      args: ['acp', 'serve'],
+    });
   });
 });
