@@ -4,7 +4,6 @@ import {
   Clipboard,
   effect,
   keymap,
-  Overlay,
   signal,
   Storage,
   Text,
@@ -15,9 +14,7 @@ import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
-import { anchorWithin } from "../lib/anchor-within";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
-import { estimatedTextWidth } from "../lib/composer-layout";
 import { createVoiceInput } from "../lib/voice-input";
 import {
   activeView,
@@ -39,11 +36,11 @@ import {
   showToast,
   submitMessage,
 } from "../store/app-store";
-import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
-import { Icon, SendArrow } from "../ui/icons";
+import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
+import { Icon } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
+import { InlineComposer } from "./InlineComposer";
 import { ModelPickerControl, type PickerNotice } from "./ModelPickerControl";
-import { SharedComposerShell } from "./SharedComposerShell";
 
 export const modelPickerOpen = signal(false);
 
@@ -163,24 +160,6 @@ export function ModelPickerPopover(props: { notice: () => PickerNotice | null })
   );
 }
 
-export function SendButton(props: { testID: string; enabled: boolean; busy: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel={t("composer.sendLabel")}
-      disabled={props.busy}
-      onPress={props.onPress}
-      class={`h-7 w-7 rounded-full items-center justify-center shrink-0 ${
-        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
-      }`}
-    >
-      <View class={props.enabled ? "" : "opacity-60"}>
-        <SendArrow tone={props.enabled ? "primary-fg" : "muted"} />
-      </View>
-    </Button>
-  );
-}
-
 export function ComposerQuoteChip() {
   return (
     <If when={quotedSnippet()}>
@@ -267,56 +246,32 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
     }
     if (untracked(note).trim().length === 0) commentTarget.set(null);
   });
-  effect(() => {
-    if (!commentTarget()?.pageBounds) return;
-    cleanup(keymap.bind({ escape: close }, { when: "always" }));
-    queueMicrotask(() => commentEditor.editor.focus());
-  });
-
-  const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
-  const isSingle = (bounds: Bounds) => {
-    const shown = note().length > 0 ? note() : t("composer.quotePlaceholder");
-    const controlsWidth = voice.available() ? 130 : 100;
-    return !note().includes("\n") && estimatedTextWidth(shown) <= placed(bounds).width - controlsWidth;
-  };
 
   return (
     <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
       {(sel) => (
-        <Overlay
-          anchor={placed(sel().pageBounds!).anchor}
+        <InlineComposer
+          testID="selection-comment"
+          session={commentEditor}
+          at={sel().pageBounds!}
+          area={props.area}
           placement="top"
-          offset={6}
-          onCancel={close}
-        >
-          <SharedComposerShell
-            testID="selection-comment"
-            inputTestID="selection-comment-input"
-            sendTestID="selection-comment-send"
-            micTestID="selection-comment-mic"
-            width={placed(sel().pageBounds!).width}
-            autoFocus
-            session={commentEditor}
-            placeholder={
-              voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")
-            }
-            voice={voice}
-            singleRow={isSingle(sel().pageBounds!)}
-            leading={
-              <Button
-                testID="selection-comment-close"
-                accessibilityLabel={t("rightPanel.close")}
-                onPress={close}
-                class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-              >
-                <Icon name="close" size={16} tone="muted" />
-              </Button>
-            }
-            canSend={note().trim().length > 0}
-            busy={sendingMessage()}
-            onSend={() => void sendSelectionComment()}
-          />
-        </Overlay>
+          placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
+          busy={sendingMessage()}
+          voice={voice}
+          leading={
+            <Button
+              testID="selection-comment-close"
+              accessibilityLabel={t("rightPanel.close")}
+              onPress={close}
+              class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+            >
+              <Icon name="close" size={16} tone="muted" />
+            </Button>
+          }
+          onSend={() => void sendSelectionComment()}
+          onClose={close}
+        />
       )}
     </If>
   );

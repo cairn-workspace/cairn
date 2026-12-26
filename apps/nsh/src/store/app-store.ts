@@ -387,6 +387,21 @@ export {
   openMobileLiveTab,
 } from "./app-store/panels";
 export {
+  addNote,
+  annotating,
+  changeNote,
+  findNoteTarget,
+  followArtifactNotes,
+  markSurface,
+  nextNoteNumber,
+  notesOn,
+  noteTargetOf,
+  noteToOpen,
+  openNote,
+  readySurfaces,
+  removeNote,
+} from "./app-store/artifact-notes";
+export {
   btwCardFor,
   openSideChat,
   dismissBtwCard,

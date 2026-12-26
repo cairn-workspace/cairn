@@ -1,4 +1,5 @@
 import { AGENT_SETTINGS_API_OPS } from './ops-agent-settings.js';
+import { ARTIFACT_NOTE_API_OPS } from './ops-artifacts.js';
 import { CONVERSATION_API_OPS } from './ops-conversations.js';
 import { MEMORY_API_OPS } from './ops-memories.js';
 import { META_AND_WORKSPACE_API_OPS } from './ops-meta.js';
@@ -20,6 +21,7 @@ export const CAIRN_API_OPS: readonly CairnApiOpDef[] = [
   ...CONVERSATION_API_OPS,
   ...TODO_AND_PROJECT_API_OPS,
   ...META_AND_WORKSPACE_API_OPS,
+  ...ARTIFACT_NOTE_API_OPS,
   ...MEMORY_API_OPS,
   ...SKILLS_API_OPS,
   ...AGENT_SETTINGS_API_OPS,

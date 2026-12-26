@@ -347,7 +347,7 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
       artifact,
       id: artifact.id,
       title: artifact.fileName,
-      subtitle: artifact.seq > 0 ? t("storePanels.artifactVersion", { fileName: artifact.fileName, seq: artifact.seq }) : artifact.fileName,
+      subtitle: artifactSubtitle(artifact),
       html,
     }, index);
   } catch {
@@ -416,6 +416,14 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
   } catch {
     showToast(t("storePanels.openFileFailed"));
   }
+}
+
+export function replaceOutputPreview(tabId: string, item: OutputPreviewItem) {
+  rightTabs.update((tabs) => tabs.map((tab) => (tab.id === tabId ? { ...tab, title: item.title, outputItem: item } : tab)));
+}
+
+export function artifactSubtitle(artifact: CairnArtifact): string {
+  return artifact.seq > 0 ? t("storePanels.artifactVersion", { fileName: artifact.fileName, seq: artifact.seq }) : artifact.fileName;
 }
 
 export const mediaViewer = signal<{ items: readonly Attachment[]; index: number } | null>(null);

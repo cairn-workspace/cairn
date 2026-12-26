@@ -237,6 +237,7 @@ export function GlassIconButton(props: {
   accessibilityLabel: string;
   active?: boolean;
   loading?: boolean;
+  disabled?: boolean;
   testID?: string;
   onPress?: () => void;
   menu?: () => MenuItems;
@@ -246,12 +247,12 @@ export function GlassIconButton(props: {
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      disabled={props.loading}
+      disabled={props.loading || props.disabled}
       ref={(r: ViewRef) => {
         view = r;
       }}
       onPress={() => pressOrMenu(props, view)}
-      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
+      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 disabled:opacity-40 ${props.active ? FILL.selected : FILL.idle}`}
     >
       <If when={props.loading}>
         <Spinner size={14} />

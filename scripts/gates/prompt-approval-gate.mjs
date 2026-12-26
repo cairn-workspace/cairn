@@ -8,7 +8,14 @@ const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const ZERO_SHA_RE = /^0+$/;
 export const APPROVAL_LABEL = 'approved';
 const PROTECTED_PREFIXES = ['packages/shared/src/prompts/', 'apps/server/src/prompts/'];
-const PROTECTED_FILES = ['scripts/gates/prompt-approval-gate.mjs'];
+const PROTECTED_FILES = [
+  'scripts/gates/prompt-approval-gate.mjs',
+  'scripts/gates/nsh-composer-lock.test.mjs',
+  'apps/nsh/src/components/SharedComposerShell.tsx',
+  'apps/nsh/src/components/InlineComposer.tsx',
+  'apps/nsh/src/ui/composer-editor.tsx',
+  'apps/nsh/src/lib/composer-layout.ts',
+];
 
 export function isPromptApprovalPath(filePath) {
   const normalized = filePath.replaceAll('\\', '/').replace(/^\.\//, '');
@@ -21,7 +28,7 @@ export function isPromptApprovalPath(filePath) {
 export function evaluatePromptApproval({ changedFiles = [], labels = [] } = {}) {
   const protectedFiles = changedFiles.filter(isPromptApprovalPath);
   if (protectedFiles.length === 0) {
-    return { ok: true, protectedFiles, reason: 'no prompt registry files changed' };
+    return { ok: true, protectedFiles, reason: 'no owner-approved files changed' };
   }
   if (labels.includes(APPROVAL_LABEL)) {
     return { ok: true, protectedFiles, reason: `label "${APPROVAL_LABEL}" present` };
@@ -29,7 +36,7 @@ export function evaluatePromptApproval({ changedFiles = [], labels = [] } = {}) 
   return {
     ok: false,
     protectedFiles,
-    reason: `prompt registry files changed (${protectedFiles.join(', ')}); the owner must add the "${APPROVAL_LABEL}" label to the pull request, then re-run this check`,
+    reason: `owner-approved files changed (${protectedFiles.join(', ')}); the owner must add the "${APPROVAL_LABEL}" label to the pull request, then re-run this check`,
   };
 }
 
@@ -79,14 +86,14 @@ export function runPromptApprovalGate({
   }
   if (!changedFiles.some(isPromptApprovalPath)) {
     log(
-      `[prompt-approval-gate] PASS (no prompt registry files changed; files=${changedFiles.length})`,
+      `[prompt-approval-gate] PASS (no owner-approved files changed; files=${changedFiles.length})`,
     );
     return { code: 0, ok: true };
   }
 
   if (!repo || !prNumber) {
     error(
-      '[prompt-approval-gate] FAIL: prompt registry files changed but no pull request is known (set GITHUB_REPOSITORY and PR_NUMBER)',
+      '[prompt-approval-gate] FAIL: owner-approved files changed but no pull request is known (set GITHUB_REPOSITORY and PR_NUMBER)',
     );
     return { code: 2, ok: false };
   }

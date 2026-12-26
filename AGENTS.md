@@ -14,6 +14,7 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*`: `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | Verifying changes (TLA+, red-first gates, CLI-only backend, native `apps/nsh`) | `docs/ops/verification-3-layer.md` |
 | `scripts/ops/landing/{land,github-ci-evidence}.mjs` or `.github/workflows/ci.yml` | Pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs` |
+| The composer of `apps/nsh` (main box, selected text, annotations) | One component, look fixed by the owner: `scripts/gates/nsh-composer-lock.test.mjs`; a PR touching its files needs the owner's `approved` label (`scripts/gates/prompt-approval-gate.mjs`) |
 | `eval/`, `infra/`, `docs/` | `eval/README.md`, `docs/deploy/self-hosted-vps.md`, `docs/README.md` |
 
 ## Invariants

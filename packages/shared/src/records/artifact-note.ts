@@ -123,3 +123,35 @@ export function formatArtifactNoteBundle(notes: readonly ArtifactNoteRecord[]): 
     })
     .join('\n\n');
 }
+
+function labelText(text: string): string {
+  return text.replace(/\s+/g, ' ').replace(/\[/g, '(').replace(/\]/g, ')').trim();
+}
+
+function notePlace(anchor: ArtifactNoteAnchor): string {
+  if (anchor.kind !== 'element') return formatArtifactNoteAnchor(anchor);
+  const words = anchor.name || anchor.text;
+  const place = words === '' ? anchor.label : `${anchor.label} "${words.slice(0, 60)}"`;
+  return anchor.selector.includes('[') ? place : `${place} at ${anchor.selector}`;
+}
+
+export function artifactNoteToken(
+  note: Pick<ArtifactNoteRecord, 'n' | 'fileName' | 'versionLabel' | 'anchor' | 'body'>,
+  attachmentKey: string,
+): string {
+  const file = note.versionLabel ? `${note.fileName} ${note.versionLabel}` : note.fileName;
+  const where = [file, notePlace(note.anchor)]
+    .map((part) => labelText(part).replaceAll(': ', ':').replaceAll(' · ', ' '))
+    .join(' · ');
+  return `![Note ${note.n} · ${where}: ${labelText(note.body)}](attachment:${attachmentKey})`;
+}
+
+export function parseArtifactNoteLabel(label: string): { n: number; body: string } | null {
+  const [head, file, ...rest] = label.split(' · ');
+  const said = rest.join(' · ');
+  const colon = said.indexOf(': ');
+  const n = head?.startsWith('Note ') ? Number(head.slice('Note '.length)) : Number.NaN;
+  if (!Number.isInteger(n) || n < 1 || !file || colon < 1) return null;
+  const body = said.slice(colon + 2);
+  return body === '' ? null : { n, body };
+}

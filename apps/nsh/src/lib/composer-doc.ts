@@ -54,3 +54,13 @@ export function composerTextDoc(text: string): RichNodeJSON {
     content: text.split("\n").map((line) => (line ? { type: "paragraph", content: lineContent(line) } : { type: "paragraph" })),
   };
 }
+
+const nodeSize = (node: RichNodeJSON): number => {
+  if (node.type === "text") return (node.text ?? "").length;
+  if (node.type === "mention" || node.type === "hardBreak") return 1;
+  return 2 + contentSize(node);
+};
+
+const contentSize = (node: RichNodeJSON): number => (node.content ?? []).reduce((sum, child) => sum + nodeSize(child), 0);
+
+export const composerTextEnd = (doc: RichNodeJSON): number => Math.max(1, contentSize(doc) - 1);

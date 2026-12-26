@@ -18,6 +18,7 @@ import { Hono } from 'hono';
 import type { AppContext } from '../../context.js';
 import { session, todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
+import { markArtifactNotesSent } from '../../services/artifacts/artifact-notes.js';
 import {
   setWorkerSessionModel,
   workerSessionModel,
@@ -106,7 +107,9 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
     .post('/api/oar/sessions/:id/input', async (c) => {
       const sessionId = c.req.param('id');
       const body = parseWith(oarWorkerInputRequestSchema, await jsonBody(c), 'body');
-      return c.json(await relayOarWorkerInput(oarWorkerDispatchOf(ctx), sessionId, body));
+      const relayed = await relayOarWorkerInput(oarWorkerDispatchOf(ctx), sessionId, body);
+      markArtifactNotesSent(ctx.db, { teamId: ctx.team.id, userId: ctx.user.id }, [body.text]);
+      return c.json(relayed);
     })
 
     .delete('/api/oar/sessions/:id/input/:clientMessageId', (c) => {

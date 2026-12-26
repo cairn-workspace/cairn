@@ -10,7 +10,7 @@ import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, lo
 import { mentionsAsText } from "../lib/mentions";
 import { type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
-import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
+import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
@@ -18,11 +18,12 @@ import { Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
+import { NoteTile, openPendingNote, SentNotes, splitNotes, ViewerAnnotate, ViewerPicture } from "./NoteParts";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
 
-function LoadedImage(props: {
+export function LoadedImage(props: {
   outlined?: boolean;
   image: MessageImage;
   box: (natural: Pixels | null) => Pixels;
@@ -446,14 +447,16 @@ function PendingTile(props: { file: PendingAttachment }) {
     if (picture) return { kind: "image", key: attachmentId!, ...picture };
     return attachmentId ? { kind: "file", key: attachmentId, attachmentId, label: fileName, ext: ext() } : null;
   };
+  const note = () => (props.file.note ? { ...props.file, note: props.file.note } : null);
   const press = () => {
     if (failed()) return void retryPendingAttachment(props.file.id);
+    if (props.file.note) return openPendingNote(props.file);
     const ready = item();
     if (ready) void openAttachment(ready);
   };
   return (
     <View class="group shrink-0">
-      <NativeTooltip text={props.file.error ?? props.file.fileName}>
+      <NativeTooltip text={props.file.error ?? props.file.note?.body ?? props.file.fileName}>
         <Button
           testID={`pending-${props.file.id}`}
           accessibilityLabel={`${failed() ? t("attachments.reupload") : t("attachments.view")} ${props.file.fileName}`}
@@ -461,10 +464,11 @@ function PendingTile(props: { file: PendingAttachment }) {
           style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
           class={FILE_TILE}
         >
+          <If when={note()}>{(file) => <NoteTile file={file()} />}</If>
           <If
-            when={image()}
+            when={note() ? null : image()}
             else={
-              <FileTile
+              note() ? null : <FileTile
                 name={props.file.fileName}
                 ext={ext()}
                 busy={props.file.uploading}
@@ -618,7 +622,9 @@ export function UserBubble(props: {
   onRetry?: () => void;
   onWithdraw?: () => void;
 }) {
-  const parts = () => splitMessageAttachments(props.text);
+  const split = () => splitMessageAttachments(props.text);
+  const notes = () => splitNotes(split().attachments).notes;
+  const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
   const single = () => (parts().attachments.length === 1 ? parts().attachments[0]! : null);
@@ -637,14 +643,17 @@ export function UserBubble(props: {
       <If when={parts().attachments.length > 1}>
         <AttachmentStack items={parts().attachments} />
       </If>
-      <If when={parts().text.length > 0 || parts().attachments.length === 0}>
+      <If when={parts().text.length > 0 || notes().length > 0 || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
           class={`gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus === "offline" || props.offlineStatus === "sending" ? "opacity-55" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
-          <If when={quoted().body.length > 0 || !quoted().quote}>
+          <If when={notes().length > 0}>
+            <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
+          </If>
+          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
             <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
           </If>
         </View>
@@ -782,6 +791,9 @@ export function MediaViewer(props: { width: number; height: number }) {
   effect(() => {
     if (!shown()) return;
     void motion.play({ duration: 120, easing: Easing.out(Easing.cubic), keyframes: { opacity: [0, 1] } });
+  });
+  effect(() => {
+    if (!shown() || annotating() === current()?.attachmentId) return;
     cleanup(keymap.bind({ escape: close, left: () => step(-1), right: () => step(1), space: close }, { when: "always", overFocused: true }));
   });
   const arrow = (side: "left" | "right") => (
@@ -807,7 +819,7 @@ export function MediaViewer(props: { width: number; height: number }) {
           testID="media-viewer"
           class="items-center justify-center bg-viewer"
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...motion.style }}
-          onPress={close}
+          onPress={() => (annotating() === item().attachmentId ? annotating.set(null) : close())}
         >
           <Each of={[item()]} key={(it) => it.attachmentId}>
             {(it) => {
@@ -821,7 +833,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               };
               return (
                 <View>
-                  <If when={image()}>{(value) => <LoadedImage image={value()} radius={12} box={(size) => fitImage(size, room())} />}</If>
+                  <If when={image()}>{(value) => <ViewerPicture image={value()} room={room()} />}</If>
                   <If when={video()}>{(value) => <ViewerVideo file={value()} width={room().width} height={room().height} />}</If>
                 </View>
               );
@@ -848,6 +860,9 @@ export function MediaViewer(props: { width: number; height: number }) {
             </If>
           </View>
           <View class="flex-row items-center gap-2.5" style={{ position: "absolute", top: 16 + barTop(), right: isPhone ? 16 : 20 }}>
+            <If when={!isPhone}>
+              <ViewerAnnotate attachmentId={item().attachmentId} />
+            </If>
             <Button
               testID="media-viewer-open"
               onPress={() => void openInDefaultApp(item())}
