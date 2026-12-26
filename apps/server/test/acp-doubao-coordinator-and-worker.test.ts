@@ -523,13 +523,6 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
     expect(turn1.status).toBe('completed');
     expect(turn1.assistantText).toContain('reply:doubao-seed-2.0');
 
-    const hotSwitch = await supervisor.switchModelOrEffort(switchThreadId, {
-      runtime: 'acp',
-      provider: 'acp:doubao',
-      model: 'doubao-pro',
-    });
-    expect(hotSwitch.mode).toBe('hot_switch');
-
     const turn2 = await supervisor.runTurn({
       teamId: s.team.id,
       threadId: switchThreadId,
@@ -543,11 +536,18 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
     expect(turn2.status).toBe('completed');
     expect(turn2.assistantText).toContain('reply:doubao-pro');
 
-    const crossSwitch = await supervisor.switchModelOrEffort(switchThreadId, {
+    expect(turn2.runEpoch).toBe(turn1.runEpoch);
+
+    const otherAgent = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId: switchThreadId,
+      kind: 'user',
+      prompt: 'turn 3',
       runtime: 'acp',
       provider: 'acp:gemini-acp',
       model: 'gemini-2.5',
+      cwd: dir,
     });
-    expect(crossSwitch.mode).toBe('cold_reopen');
+    expect(otherAgent.runEpoch).toBeGreaterThan(turn2.runEpoch);
   }, 30_000);
 });

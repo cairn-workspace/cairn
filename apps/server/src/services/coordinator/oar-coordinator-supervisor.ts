@@ -45,7 +45,6 @@ import {
   harnessReport,
   lastModelRequest,
   stopTurn,
-  switchModelOrEffort,
   withdrawQueuedInput,
 } from './oar-coordinator-supervisor/steer.js';
 import { executeTurn } from './oar-coordinator-supervisor/turn-execution.js';
@@ -335,9 +334,6 @@ export class OarCoordinatorSupervisor {
   }
   async contextBreakdown(threadId: string): Promise<ContextBreakdown | null> {
     return contextBreakdown(this.state, threadId);
-  }
-  async switchModelOrEffort(threadId: string, opts: Parameters<typeof switchModelOrEffort>[2]) {
-    return switchModelOrEffort(this.state, threadId, opts);
   }
   async askSideQuestion(
     threadId: string,

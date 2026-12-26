@@ -9,7 +9,6 @@ import {
   type SideQuestionResult,
   type UserQuestionAnswer,
 } from '@cairn/oar-runtime';
-import { canonicalHarnessWireModel, parseAcpWireModel } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import { chiefMessage, chiefThread, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
@@ -21,18 +20,18 @@ import {
   promoteOrphanedPendingSteers,
 } from '../coordinator-inputs.js';
 import { settleChiefActiveRun } from '../coordinator-turns.js';
-import type { CoordinatorHarnessRuntime } from '../oar-coordinator-runtime.js';
 import {
   applyReadyShadowSwap,
   scheduleBackgroundCompaction,
   schedulePreTtlIdleCompaction,
 } from './compaction.js';
-import {
-  disposeManagedSession,
-  disposeThreadSession,
-  reopenFreshSession,
-} from './session-lifecycle.js';
-import type { CoordinatorHarnessReport, ManagedThreadSession, SupervisorState } from './types.js';
+import { disposeManagedSession, ensureManagedSession } from './session-lifecycle.js';
+import type {
+  CoordinatorHarnessReport,
+  ManagedThreadSession,
+  QueuedTurn,
+  SupervisorState,
+} from './types.js';
 
 export async function contextBreakdown(
   state: SupervisorState,
@@ -41,172 +40,6 @@ export async function contextBreakdown(
   const managed = state.threads.get(threadId);
   if (!managed?.live.contextBreakdown) return null;
   return managed.live.contextBreakdown();
-}
-
-type SwitchModelOrEffortOptions = {
-  readonly runtime?: CoordinatorHarnessRuntime;
-  readonly provider?: string;
-  readonly model?: string;
-  readonly effort?: string;
-};
-
-type SwitchModelOrEffortResult = {
-  readonly ok: boolean;
-  readonly mode: 'hot_switch' | 'cold_reopen' | 'unchanged';
-  readonly reason?: string;
-};
-
-async function applyModelOrEffortSwitch(
-  state: SupervisorState,
-  threadId: string,
-  managed: ManagedThreadSession,
-  opts: SwitchModelOrEffortOptions,
-): Promise<SwitchModelOrEffortResult> {
-  if (opts.runtime !== undefined && opts.runtime !== managed.runtime) {
-    await disposeThreadSession(state, threadId);
-    return { ok: true, mode: 'cold_reopen' };
-  }
-  const wireModel =
-    opts.model !== undefined
-      ? canonicalHarnessWireModel(managed.runtime, opts.model, opts.provider)
-      : undefined;
-  const acpAgentChanged =
-    wireModel !== undefined &&
-    managed.runtime === 'acp' &&
-    parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(wireModel)?.agentId;
-  const modelChanged = wireModel !== undefined && wireModel !== managed.model;
-  const effortChanged = opts.effort !== undefined && opts.effort !== managed.effort;
-
-  if (!acpAgentChanged && !modelChanged && !effortChanged) {
-    return { ok: true, mode: 'unchanged' };
-  }
-
-  let hotSwitched = false;
-  let needsColdReopen = acpAgentChanged;
-
-  if (!needsColdReopen && managed.live.configure) {
-    const config = {
-      ...(modelChanged ? { model: wireModel } : {}),
-      ...(effortChanged ? { effort: opts.effort } : {}),
-    };
-    const outcome = await managed.live.configure(config);
-    if (outcome.kind === 'accepted') {
-      if (modelChanged) managed.model = wireModel;
-      if (effortChanged) managed.effort = opts.effort;
-      hotSwitched = true;
-    } else {
-      needsColdReopen = true;
-    }
-  } else if (!needsColdReopen) {
-    if (modelChanged) {
-      if (managed.live.setModel) {
-        const outcome = await managed.live.setModel(wireModel);
-        if (outcome.kind === 'accepted') {
-          managed.model = wireModel;
-          hotSwitched = true;
-        } else {
-          needsColdReopen = true;
-        }
-      } else {
-        needsColdReopen = true;
-      }
-    }
-    if (effortChanged && !needsColdReopen) {
-      if (managed.live.setEffort) {
-        const outcome = await managed.live.setEffort(opts.effort);
-        if (outcome.kind === 'accepted') {
-          managed.effort = opts.effort;
-          hotSwitched = true;
-        } else {
-          needsColdReopen = true;
-        }
-      } else {
-        needsColdReopen = true;
-      }
-    }
-  }
-
-  if (needsColdReopen) {
-    if (wireModel !== undefined) managed.model = wireModel;
-    if (opts.effort !== undefined) managed.effort = opts.effort;
-    await reopenFreshSession(state, managed);
-    managed.pendingHandoff = true;
-    return { ok: true, mode: 'cold_reopen' };
-  }
-  return { ok: true, mode: hotSwitched ? 'hot_switch' : 'unchanged' };
-}
-
-export async function switchModelOrEffort(
-  state: SupervisorState,
-  threadId: string,
-  opts: SwitchModelOrEffortOptions,
-): Promise<SwitchModelOrEffortResult> {
-  const managed = state.threads.get(threadId);
-  if (!managed) return { ok: true, mode: 'unchanged' };
-  if (managed.inFlight !== null) {
-    throw new HttpError(409, 'chief thread turn in flight');
-  }
-  if (managed.switchInProgress) {
-    return new Promise<SwitchModelOrEffortResult>((resolve, reject) => {
-      if (managed.pendingSwitch === null) {
-        managed.pendingSwitch = { opts: { ...opts }, waiters: [{ resolve, reject }] };
-      } else {
-        managed.pendingSwitch.opts = { ...managed.pendingSwitch.opts, ...opts };
-        managed.pendingSwitch.waiters.push({ resolve, reject });
-      }
-    });
-  }
-  if (managed.processingQueue) {
-    throw new HttpError(409, 'chief thread turn in flight');
-  }
-  if (opts.runtime !== undefined && opts.runtime !== managed.runtime) {
-    await disposeThreadSession(state, threadId);
-    return { ok: true, mode: 'cold_reopen' };
-  }
-  managed.switchInProgress = true;
-  managed.processingQueue = true;
-  let firstResult: SwitchModelOrEffortResult;
-  try {
-    firstResult = await applyModelOrEffortSwitch(state, threadId, managed, opts);
-  } catch (error) {
-    const pending = managed.pendingSwitch;
-    managed.pendingSwitch = null;
-    if (pending) {
-      for (const waiter of pending.waiters) waiter.reject(error);
-    }
-    managed.switchInProgress = false;
-    managed.processingQueue = false;
-    void drainQueue(state, managed);
-    throw error;
-  }
-
-  // Drain any coalesced latest-wins switches that arrived while switching.
-  void (async () => {
-    try {
-      while (managed.pendingSwitch !== null) {
-        const batch = managed.pendingSwitch;
-        managed.pendingSwitch = null;
-        if (state.threads.get(threadId) !== managed) {
-          for (const waiter of batch.waiters) {
-            waiter.resolve({ ok: true, mode: 'unchanged' });
-          }
-          continue;
-        }
-        try {
-          const result = await applyModelOrEffortSwitch(state, threadId, managed, batch.opts);
-          for (const waiter of batch.waiters) waiter.resolve(result);
-        } catch (error) {
-          for (const waiter of batch.waiters) waiter.reject(error);
-        }
-      }
-    } finally {
-      managed.switchInProgress = false;
-      managed.processingQueue = false;
-      void drainQueue(state, managed);
-    }
-  })();
-
-  return firstResult;
 }
 
 export async function askSideQuestion(
@@ -241,6 +74,19 @@ export function harnessReport(
   };
 }
 
+async function replayQueuedTurns(
+  state: SupervisorState,
+  turns: readonly QueuedTurn[],
+): Promise<void> {
+  for (const next of turns) {
+    try {
+      next.resolve(await state.ops.runTurn(next.input));
+    } catch (error) {
+      next.reject(error);
+    }
+  }
+}
+
 export async function drainQueue(
   state: SupervisorState,
   managed: ManagedThreadSession,
@@ -260,6 +106,11 @@ export async function drainQueue(
       if (!next) break;
       drained = true;
       try {
+        const current = await ensureManagedSession(state, next.input);
+        if (current !== managed) {
+          void replayQueuedTurns(state, [next, ...managed.queue.splice(0)]);
+          break;
+        }
         const result = await state.ops.executeTurn(managed, next.input);
         next.resolve(result);
       } catch (error) {
@@ -330,16 +181,7 @@ export async function stopTurn(
   await disposeManagedSession(state, threadId, managed);
 
   if (queued.length > 0) {
-    void (async () => {
-      for (const next of queued) {
-        try {
-          const result = await state.ops.runTurn(next.input);
-          next.resolve(result);
-        } catch (error) {
-          next.reject(error);
-        }
-      }
-    })();
+    void replayQueuedTurns(state, queued);
   }
 
   promoteOrphanedPendingSteers(state.deps.db, threadId);
