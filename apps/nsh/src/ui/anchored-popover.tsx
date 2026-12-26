@@ -1,16 +1,24 @@
-import { type Bounds, cleanup, computed, context, effect, type JSX, keymap, platform, type Signal, signal, untracked, View, type ViewRef } from "nsh";
+import { type AnimatedValue, type Bounds, cleanup, computed, context, createAnimatedValue, Easing, effect, type JSX, keymap, platform, reduceMotion, type Signal, signal, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { isPhone } from "../lib/phone";
 import { hostWindow } from "./host-window";
 import { computeAnchoredOrigin, FloatingSurface, OnGlass, POPOVER_VIEWPORT_MARGIN, type PopoverProps, PopoverWindow } from "./floating-primitives";
-import { InPopupWindow } from "./glass-fill";
+import { GrowingGlass, InPopupWindow } from "./glass-fill";
 import { PhoneSheet } from "./phone-sheet";
 
 interface Shown {
   anchor: () => Bounds | undefined;
   popover: PopoverProps;
   close: () => void;
+  grown: AnimatedValue;
+  leaving: Signal<boolean>;
 }
+
+const GROW_MS = 380;
+const SHRINK_MS = 200;
+const GROWING = Easing.bezier(0.22, 1.18, 0.36, 1);
+const SHRINKING = Easing.bezier(0.4, 0, 0.6, 1);
+const POPOVER_CORNER = 20;
 
 const LayerOfWindow = context<{ window: string; shown: Signal<Shown | null> } | null>(null);
 
@@ -50,9 +58,22 @@ function PopoverLayer(props: { shown: Shown }) {
       margin: POPOVER_VIEWPORT_MARGIN,
     });
   });
+  const menu = (): Bounds | null => {
+    const at = origin();
+    return at && height() > 0 ? { origin: { x: at.x, y: at.y }, size: { width: popover().width, height: height() } } : null;
+  };
+  const placed = computed(() => menu() !== null && Boolean(props.shown.anchor()));
+  const grown = props.shown.grown;
+  effect(() => {
+    if (!placed() || props.shown.leaving()) return;
+    if (reduceMotion()) grown.set(1);
+    else void grown.timing(1, { duration: GROW_MS, easing: GROWING });
+  });
+  const contents = grown.interpolate({ inputRange: [0, 0.9, 1, 2], outputRange: [0, 0, 1, 1] });
+  const settle = grown.interpolate({ inputRange: [0, 1, 2], outputRange: [0.9, 1, 1.06] });
   cleanup(keymap.bind({ escape: () => props.shown.close() }, { when: "always", overFocused: true }));
   return (
-    <View class="absolute inset-0" onLayout={(e) => room.set(e.bounds.size)}>
+    <View class="absolute inset-0" style={{ pointerEvents: props.shown.leaving() ? "none" : "auto" }} onLayout={(e) => room.set(e.bounds.size)}>
       <Button
         testID="popover-outside"
         focusable={false}
@@ -60,9 +81,13 @@ function PopoverLayer(props: { shown: Shown }) {
         onPressDown={() => !popover().holdOpen && props.shown.close()}
         class="absolute inset-0"
       />
-      <View style={{ position: "absolute", left: origin()?.x ?? 0, top: origin()?.y ?? 0, opacity: origin() ? 1 : 0 }}>
+      <If when={placed()}>
+        <GrowingGlass button={props.shown.anchor()!} menu={menu()!} corner={POPOVER_CORNER} grown={grown} />
+      </If>
+      <View style={{ position: "absolute", left: origin()?.x ?? 0, top: origin()?.y ?? 0, opacity: contents, transform: [{ scale: settle }], transformOrigin: "top" }}>
         <FloatingSurface
           preset="popover"
+          bare
           testID={popover().testID}
           width={popover().width}
           fixedHeight={popover().fixedHeight}
@@ -87,13 +112,24 @@ function AnchoredPopover(props: PopoverProps) {
       if (m) against.set({ origin: m.pagePosition, size: m.bounds.size });
     });
   };
-  const shown: Shown = { anchor: against, popover: props, close };
+  const grown = createAnimatedValue(0);
+  const leaving = signal(false);
+  const shown: Shown = { anchor: against, popover: props, close, grown, leaving };
   const leave = () => {
     if (untracked(layer) === shown) layer.set(null);
+    grown.set(0);
+    leaving.set(false);
   };
   effect(() => {
-    if (props.open) layer.set(shown);
-    else leave();
+    if (props.open) {
+      leaving.set(false);
+      layer.set(shown);
+      return;
+    }
+    if (untracked(layer) !== shown) return;
+    if (untracked(reduceMotion)) return leave();
+    leaving.set(true);
+    void grown.timing(0, { duration: SHRINK_MS, easing: SHRINKING }).then(() => untracked(leaving) && leave());
   });
   effect(() => {
     host.state();

@@ -1,5 +1,5 @@
-import { colorScheme, context, Shader, signal, View } from "nsh";
-import { LIQUID_GLASS } from "./liquid-glass";
+import { type AnimatedNode, type Bounds, colorScheme, context, Shader, signal, View } from "nsh";
+import { GROWING_GLASS, LIQUID_GLASS } from "./liquid-glass";
 import { GLASS_PANE } from "./surface-tokens";
 
 export const InPopupWindow = context(false);
@@ -38,5 +38,44 @@ export function GlassFill(props: { corner: number; pressable?: boolean; frosted?
         <View class="absolute inset-0 group-hover:bg-foreground/[0.055] group-active:bg-foreground/[0.14]" style={box()} />
       </If>
     </>
+  );
+}
+
+const GLASS_REACH = 44;
+
+export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: number; grown: AnimatedNode }) {
+  const reach = () => {
+    const left = Math.min(props.button.origin.x, props.menu.origin.x) - GLASS_REACH;
+    const top = Math.min(props.button.origin.y, props.menu.origin.y) - GLASS_REACH;
+    const right = Math.max(props.button.origin.x + props.button.size.width, props.menu.origin.x + props.menu.size.width) + GLASS_REACH;
+    const bottom = Math.max(props.button.origin.y + props.button.size.height, props.menu.origin.y + props.menu.size.height) + GLASS_REACH;
+    return { left, top, width: right - left, height: bottom - top };
+  };
+  const within = (box: Bounds): [number, number, number, number] => [box.origin.x - reach().left, box.origin.y - reach().top, box.size.width, box.size.height];
+  return (
+    <If
+      when={refused()}
+      else={
+        <Shader
+          testID="growing-glass"
+          source={GROWING_GLASS}
+          uniforms={{
+            ...GLASS_PANE.lens[colorScheme() === "dark" ? "dark" : "light"],
+            button: within(props.button),
+            menu: within(props.menu),
+            corner: props.corner,
+            shadow: colorScheme() === "dark" ? 0.5 : 0.2,
+            grown: props.grown,
+          }}
+          onError={() => refused.set(true)}
+          style={{ position: "absolute", ...reach(), pointerEvents: "none" }}
+        />
+      }
+    >
+      <View
+        class="absolute bg-glass-fill"
+        style={[GLASS_PANE.frosted, { left: props.menu.origin.x, top: props.menu.origin.y, width: props.menu.size.width, height: props.menu.size.height, borderRadius: props.corner, pointerEvents: "none" }]}
+      />
+    </If>
   );
 }

@@ -29,3 +29,34 @@ test("on macOS it keeps a window of its own", async () => {
   const app = await visit(machines);
   expect(app.windowIds().length).toBe(2);
 });
+
+test("off macOS the menu grows out of its button and shrinks back into it, its rows staying until the glass is gone", async () => {
+  const app = await visit(machines, { platform: "windows", clock: {} });
+  expect(app.shows("growing-glass")).toBe(true);
+  app.clock!.pause();
+  await app.keyboard.press("Escape");
+  await app.clock!.runFor(60);
+  expect(app.shows("place-popover-window")).toBe(true);
+  await app.clock!.runFor(400);
+  expect(app.shows("place-popover-window")).toBe(false);
+  expect(app.shows("growing-glass")).toBe(false);
+});
+
+test("a menu opened again while it shrinks stays open", async () => {
+  const app = await visit(machines, { platform: "windows", clock: {} });
+  app.clock!.pause();
+  await app.keyboard.press("Escape");
+  await app.clock!.runFor(60);
+  await app.press("place-menu-trigger");
+  await app.clock!.runFor(1000);
+  expect(app.shows("place-popover-window")).toBe(true);
+});
+
+test("with less motion the menu goes in one frame", async () => {
+  const app = await visit(machines, { platform: "windows", clock: {}, reducedMotion: true });
+  app.clock!.pause();
+  await app.keyboard.press("Escape");
+  await app.clock!.runFor(20);
+  expect(app.shows("place-popover-window")).toBe(false);
+  expect(app.shows("growing-glass")).toBe(false);
+});
