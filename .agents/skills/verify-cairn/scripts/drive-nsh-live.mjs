@@ -16,6 +16,22 @@ const DEFAULT_WAIT_TIMEOUT_MS = 120_000;
 const MIN_WAIT_TIMEOUT_MS = 1000;
 const SCRATCH_HOST_TOKEN = 'verify-cairn-scratch';
 
+const CONNECTED = `import { readCachedBootstrap } from "./src/lib/offline-cache";
+
+async function connected(app, url) {
+  const saved = {
+    getItem: async (key) => app.storage()[key] ?? null,
+    setItem: async () => {},
+    removeItem: async () => {},
+  };
+  for (let tries = 0; tries < 100; tries += 1) {
+    if (await readCachedBootstrap(url, undefined, saved)) return;
+    await app.wait(100);
+  }
+  throw new Error("the window never got an answer from " + url);
+}
+`;
+
 export const LIVE_SCREENS = {
   coordinator: {
     id: 'coordinator',
@@ -38,6 +54,7 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
   let dryRun = false;
   let send = null;
   let walk = null;
+  let until = null;
   let waitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS;
 
   for (const arg of argv) {
@@ -89,6 +106,11 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
       send = value;
       continue;
     }
+    if (arg.startsWith('--until=')) {
+      until = arg.slice('--until='.length).trim();
+      if (until.length === 0) throw new Error('--until requires a testID or text:<words>');
+      continue;
+    }
     if (arg.startsWith('--walk=')) {
       const parsed = arg
         .slice('--walk='.length)
@@ -122,7 +144,7 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
   }
 
   const resolvedWalk = walk ?? (send !== null ? [...DEFAULT_WALK_STAGES] : []);
-  return { target, scheme, screens, dryRun, send, walk: resolvedWalk, waitTimeoutMs };
+  return { target, scheme, screens, dryRun, send, walk: resolvedWalk, waitTimeoutMs, until };
 }
 
 export function buildNshTestArgs({ testRelPath, target }) {
@@ -145,11 +167,21 @@ function buildAgentWalkBlock({
   send,
   walk,
   waitTimeoutMs,
+  until,
 }) {
   const resultPath = join(evidenceDir, 'agent-walk-result.json');
   const afterReplyShot = join(evidenceDir, `agent-after-reply-${scheme}.png`);
   const settledShot = join(evidenceDir, `agent-settled-${scheme}.png`);
-  const testTimeoutMs = waitTimeoutMs + 30_000;
+  const testTimeoutMs = waitTimeoutMs * (until === null ? 2 : 3) + 30_000;
+  const untilShot = join(evidenceDir, `agent-until-${scheme}.png`);
+  const untilLines =
+    until === null
+      ? ''
+      : `  await app.waitFor(${JSON.stringify(until)}, { timeout: ${waitTimeoutMs} });${
+          captureScreenshots
+            ? `\n  await app.wait(500);\n  await app.window("main").screenshot(${JSON.stringify(untilShot)});\n  screenshots.push(${JSON.stringify(`agent-until-${scheme}.png`)});`
+            : ''
+        }`;
   const captureReplyLine = captureScreenshots
     ? `  await app.wait(500);\n  const replyShot = await app.window("main").screenshot(${JSON.stringify(afterReplyShot)});\n  expect(replyShot.byteLength).toBeGreaterThan(1024);\n  screenshots.push(${JSON.stringify(`agent-after-reply-${scheme}.png`)});`
     : '';
@@ -168,11 +200,11 @@ function buildAgentWalkBlock({
 ${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },
   });
   await app.waitFor("nav-coordinator");
-  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));
-  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");
-  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});
+  await connected(app, ${JSON.stringify(expectedUrl)});
   await app.press("nav-coordinator");
   await app.waitFor("composer-input");
+  const earlier = app.count("assistant-bubble");
+  const replied = () => app.count("assistant-bubble") > earlier;
   await app.type("composer-input", ${JSON.stringify(send)});
   await app.press("composer-send-btn");
 
@@ -187,7 +219,7 @@ ${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.
   await app.waitUntil(
     () => {
       sampleActivity();
-      return app.shows("assistant-bubble") || app.shows("live-reply") || seenTools || seenTasks;
+      return replied() || app.shows("live-reply") || seenTools || seenTasks;
     },
     { timeout: ${waitTimeoutMs} },
   );
@@ -196,17 +228,18 @@ ${captureReplyLine}
   await app.waitUntil(
     () => {
       sampleActivity();
-      return !app.shows("composer-stop-btn") && (app.shows("assistant-bubble") || seenTools || seenTasks);
+      return !app.shows("composer-stop-btn") && (replied() || seenTools || seenTasks);
     },
     { timeout: ${waitTimeoutMs} },
   );
   sampleActivity();
 ${captureSettledLine}
+${untilLines}
 
   const walkResult = {
     message: ${JSON.stringify(send)},
     walk: ${JSON.stringify(walk)},
-    replyVisible: app.shows("assistant-bubble") || app.shows("live-reply"),
+    replyVisible: replied() || app.shows("live-reply"),
     toolsVisible: seenTools,
     tasksVisible: seenTasks,
     settled: !app.shows("composer-stop-btn"),
@@ -228,6 +261,7 @@ export function buildLiveHarnessSource({
   send = null,
   walk = [],
   waitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS,
+  until = null,
 }) {
   const expectedUrl = apiUrl.replace(/\/+$/, '');
   const hostValue = JSON.stringify({
@@ -248,8 +282,9 @@ export function buildLiveHarnessSource({
       send,
       walk: walk.length > 0 ? walk : DEFAULT_WALK_STAGES,
       waitTimeoutMs,
+      until,
     });
-    return `import { writeFileSync } from "node:fs";\nimport { expect, open, test } from "nsh/test";\n\n${walkBlock}\n`;
+    return `import { writeFileSync } from "node:fs";\nimport { expect, open, test } from "nsh/test";\n${CONNECTED}\n${walkBlock}\n`;
   }
 
   const screenSpecs = screens.map((id) => LIVE_SCREENS[id]);
@@ -267,10 +302,10 @@ export function buildLiveHarnessSource({
     const shotLines = captureScreenshots
       ? `  await app.wait(700);\n  const shotPath = ${JSON.stringify(join(evidenceDir, `${spec.id}-${scheme}.png`))};\n  const picture = await app.window(${JSON.stringify(spec.window)}).screenshot(shotPath);\n  expect(picture.byteLength).toBeGreaterThan(1024);`
       : '';
-    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },\n  });\n  await app.waitFor("nav-coordinator");\n  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));\n  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");\n  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n});`;
+    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },\n  });\n  await app.waitFor("nav-coordinator");\n  await connected(app, ${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n});`;
   });
 
-  return `import { expect, open, test } from "nsh/test";\n\n${testBlocks.join('\n\n')}\n`;
+  return `import { expect, open, test } from "nsh/test";\n${CONNECTED}\n${testBlocks.join('\n\n')}\n`;
 }
 
 export function resolveNshBinary() {
@@ -307,6 +342,7 @@ function main() {
           send: opts.send,
           walk: opts.walk,
           waitTimeoutMs: opts.waitTimeoutMs,
+          until: opts.until,
           captureScreenshots,
           nshArgs,
           evidenceDir,
@@ -330,6 +366,7 @@ function main() {
       send: opts.send,
       walk: opts.walk,
       waitTimeoutMs: opts.waitTimeoutMs,
+      until: opts.until,
     }),
   );
 

@@ -204,46 +204,52 @@ test('a script may only declare the worktree it lives in', () => {
   );
 });
 
-test('the live listener must carry the stack id recorded in the worktree', async () => {
-  const worktree = fakeWorktree('live-id');
-  const token = 'stack-token-live';
-  const child = spawn(
-    process.execPath,
-    [
-      '-e',
-      `const http = require('node:http');
+for (const renamed of [false, true])
+  test(`the live listener must carry the stack id recorded in the worktree${renamed ? ', also once it renamed its process' : ''}`, async () => {
+    const worktree = fakeWorktree(renamed ? 'live-id-renamed' : 'live-id');
+    const token = 'stack-token-live';
+    const listener = `const http = require('node:http');
 const server = http.createServer((req, res) => res.end('ok'));
-server.listen(0, '127.0.0.1', () => console.log(server.address().port));`,
-    ],
-    {
-      env: { ...process.env, [STACK_ID_ENV]: token },
-      stdio: ['ignore', 'pipe', 'inherit'],
-    },
-  );
-  children.push(child);
-  let output = '';
-  child.stdout.on('data', (chunk) => {
-    output += chunk.toString();
-  });
-  const port = await until(() => {
-    const match = /(\d+)/.exec(output);
-    return match ? Number(match[1]) : undefined;
-  }, 'fake listener port');
-  try {
-    const record = {
-      stackId: token,
-      worktree: physical(worktree.root),
-      serverPort: port,
-    };
-    assert.doesNotThrow(() => assertLiveStack(record, worktree.runDir));
-    assert.throws(
-      () => assertLiveStack({ ...record, stackId: 'another-stack' }, worktree.runDir),
-      /not the stack recorded/,
+server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+${renamed ? "process.title = 'cairn-server';" : ''}`;
+    const child = spawn(
+      process.execPath,
+      [
+        '-e',
+        renamed
+          ? `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(listener)}], { stdio: 'inherit' });`
+          : listener,
+      ],
+      {
+        env: { ...process.env, [STACK_ID_ENV]: token },
+        stdio: ['ignore', 'pipe', 'inherit'],
+        detached: true,
+      },
     );
-  } finally {
-    child.kill('SIGKILL');
-  }
-});
+    children.push(child);
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += chunk.toString();
+    });
+    const port = await until(() => {
+      const match = /(\d+)/.exec(output);
+      return match ? Number(match[1]) : undefined;
+    }, 'fake listener port');
+    try {
+      const record = {
+        stackId: token,
+        worktree: physical(worktree.root),
+        serverPort: port,
+      };
+      assert.doesNotThrow(() => assertLiveStack(record, worktree.runDir));
+      assert.throws(
+        () => assertLiveStack({ ...record, stackId: 'another-stack' }, worktree.runDir),
+        /not the stack recorded/,
+      );
+    } finally {
+      process.kill(-child.pid, 'SIGKILL');
+    }
+  });
 
 test('two stacks from two worktrees get different ports and a foreign drive fails loudly', async () => {
   const slots = join(sandbox(), 'slots');

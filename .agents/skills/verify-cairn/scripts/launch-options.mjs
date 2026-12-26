@@ -1,7 +1,10 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const PROXY_ENV_KEYS = [
+const DROPPED_ENV_KEYS = [
+  'CLAUDECODE',
+  'CLAUDE_CODE_ENTRYPOINT',
+  'CLAUDE_CODE_SESSION_ID',
   'http_proxy',
   'https_proxy',
   'all_proxy',
@@ -56,7 +59,7 @@ export function buildDaemonEnv(
     NO_PROXY: '*',
     [stackIdEnv]: stackId,
   };
-  for (const key of PROXY_ENV_KEYS) {
+  for (const key of DROPPED_ENV_KEYS) {
     delete daemonEnv[key];
   }
   return daemonEnv;

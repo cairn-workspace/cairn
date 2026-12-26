@@ -202,7 +202,7 @@
           ],
           "status": "current",
           "purpose": "Sends a real message in the native apps/nsh Coordinator window against a source-build --real-agent stack and walks the resulting reply, tool cards, and task dispatches, writing agent-walk-result.json and Light-mode screenshots.",
-          "usage": "-- --send=\"<message>\" [--walk=reply,tools,tasks --wait-timeout-ms=120000 --target=macos|headless --scheme=light|dark]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+          "usage": "-- --send=\"<message>\" [--walk=reply,tools,tasks --until=<testID> --wait-timeout-ms=120000 --target=macos|headless --scheme=light|dark]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
         },
         "first-run": {
           "script": ".claude/skills/verify-cairn/scripts/drive-nsh-first-run.mjs",

@@ -32,6 +32,7 @@ Options passed after `--`:
 - `--screens=coordinator,settings` (comma-separated screen IDs from `LIVE_SCREENS`).
 - `--send="<message>"` (sends a real message in `composer-input` and walks the live agent response).
 - `--walk=reply,tools,tasks` (comma-separated activity stages to record while walking the agent turn).
+- `--until=<testID|text:<words>>` (after the turn settles, waits for this, e.g. the card a dispatched task ends with, and takes `agent-until-<scheme>.png`; the window counts as another computer than the runner, so 试用 is not offered).
 - `--wait-timeout-ms=120000` (timeout in milliseconds while waiting for the real agent reply and settlement).
 - `--dry-run` (prints the resolved stack URL, `nsh` command, and evidence directory without launching `nsh`).
 
