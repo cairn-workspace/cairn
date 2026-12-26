@@ -39,7 +39,7 @@ function summarizeMemoryText(raw: string): string {
 }
 
 export function isRememberedStep(step: WorkStep): boolean {
-  if (step.kind !== "tool" || step.title !== "Remembered") return false;
+  if (step.kind !== "tool" || step.tool !== "remember") return false;
   const inputObj = parseJsonObject(step.input);
   if (inputObj.op === "delete") return false;
   const detailObj = parseJsonObject(step.detail);

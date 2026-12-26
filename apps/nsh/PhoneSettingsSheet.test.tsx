@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { expect, open, test } from "nsh/test";
 import { NETWORK, SIGNED_IN } from "./feature-map/world";
 
@@ -6,7 +7,7 @@ const SHOT_DIR = "dist/nsh-screenshots";
 async function openDarkPhone() {
   const app = await open("./App.tsx", {
     platform: "ios",
-    storage: { ...SIGNED_IN, "cairn.appearance": "dark" },
+    storage: { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" },
     network: NETWORK,
   });
   await app.waitFor("worker-row-t-merge");

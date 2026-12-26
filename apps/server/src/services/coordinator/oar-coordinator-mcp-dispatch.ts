@@ -24,6 +24,7 @@ import {
 import { getTodoRow } from '../tasks/todo-read.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { describeDispatchOutcome, sanitizeDisplayMachineName } from './coordinator-tool-summary.js';
+import { quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import {
   type CoordinatorDispatchRuntime,
   createCoordinatorDispatchRuntime,
@@ -68,6 +69,19 @@ export const DISPATCH_SCOPE_TOOL_PROPERTIES = {
 } as const;
 
 export async function handleDispatchTask(
+  deps: CoordinatorMcpDeps,
+  runtime: CoordinatorDispatchRuntime,
+  args: Record<string, unknown>,
+) {
+  const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
+  const dispatched = await dispatchTask(deps, runtime, args);
+  if (mergeRequest !== null && 'todoId' in dispatched) {
+    recordMergeRequest(deps, { todoId: dispatched.todoId }, mergeRequest);
+  }
+  return dispatched;
+}
+
+async function dispatchTask(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorDispatchRuntime,
   args: Record<string, unknown>,
