@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import type { EvalChainTraceSummary } from '../harness/trace-invariants.js';
 import { loadMemoryCases } from '../suites/memory/datasets/index.js';
 import { DRAWING_CASES } from '../suites/reply-drawing/cases.js';
 import { loadSelfEvolutionSuite } from '../suites/self-evolution/cases.js';
@@ -71,6 +72,7 @@ export interface EvalCaseOutcome {
   };
   trajectory?: EvalTrajectory;
   trials?: EvalTrialSummary[];
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface SplitSummary {
@@ -119,6 +121,8 @@ const DETERMINISTIC_TEST_FILES = [
   'eval/suites/self-evolution/self-evolution.test.ts',
   'eval/suites/reply-drawing/reply-drawing.test.ts',
   'eval/suites/suggest-replies/suggest-replies.test.ts',
+  'eval/suites/connectors-mcp/connectors-mcp.test.ts',
+  'eval/suites/delivery-and-channels/delivery-and-channels.test.ts',
   'eval/cli/cli.test.ts',
   'eval/harness/cli-model.test.ts',
   'eval/harness/trace-invariants.test.ts',
@@ -187,7 +191,7 @@ function readReplyDrawingCasesForRoot(evalRoot: string) {
   if (resolve(evalRoot) === resolve(EVAL_ROOT)) {
     return DRAWING_CASES.map((c) => ({
       id: c.id,
-      split: 'dev',
+      split: c.split,
       dimension: c.expect,
       title: c.prompt,
     }));
@@ -195,7 +199,7 @@ function readReplyDrawingCasesForRoot(evalRoot: string) {
   return existsSync(join(evalRoot, 'suites/reply-drawing/cases.ts'))
     ? DRAWING_CASES.map((c) => ({
         id: c.id,
-        split: 'dev',
+        split: c.split,
         dimension: c.expect,
         title: c.prompt,
       }))
@@ -250,12 +254,23 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
   const workerToolCases = readWorkerToolCasesForRoot(evalRoot);
   const selfEvolutionCases = readSelfEvolutionCasesForRoot(evalRoot);
   const replyDrawingCases = readReplyDrawingCasesForRoot(evalRoot);
-  const suggestReplies = safeReadJson<{ cases?: unknown[] }>(
+  const suggestReplies = safeReadJson<{ cases?: Array<{ split?: string }> }>(
     join(evalRoot, 'suites/suggest-replies/cases.json'),
+    {},
+  );
+  const connectorsMcp = safeReadJson<{ cases?: Array<{ split?: string }> }>(
+    join(evalRoot, 'suites/connectors-mcp/cases.json'),
+    {},
+  );
+  const deliveryChannels = safeReadJson<{ cases?: Array<{ split?: string }> }>(
+    join(evalRoot, 'suites/delivery-and-channels/cases.json'),
     {},
   );
 
   const coordinatorCases = Array.isArray(coordinator.cases) ? coordinator.cases : [];
+  const suggestRepliesCases = Array.isArray(suggestReplies.cases) ? suggestReplies.cases : [];
+  const connectorsMcpCases = Array.isArray(connectorsMcp.cases) ? connectorsMcp.cases : [];
+  const deliveryChannelsCases = Array.isArray(deliveryChannels.cases) ? deliveryChannels.cases : [];
 
   return {
     schema: 'cairn-eval-audit/1',
@@ -305,10 +320,25 @@ export function buildAuditReport(evalRoot = EVAL_ROOT, repoRoot = REPO_ROOT) {
         splits: countSplits(replyDrawingCases),
       },
       suggestReplies: {
-        status: (suggestReplies.cases?.length ?? 0) > 0 ? 'Implemented' : 'Missing',
+        status: suggestRepliesCases.length > 0 ? 'Implemented' : 'Missing',
         mode: 'live' as const,
         chain: 'real-server-coordinator' as const,
-        count: suggestReplies.cases?.length ?? 0,
+        count: suggestRepliesCases.length,
+        splits: countSplits(suggestRepliesCases),
+      },
+      connectorsMcp: {
+        status: connectorsMcpCases.length > 0 ? 'Implemented' : 'Missing',
+        mode: 'live' as const,
+        chain: 'real-server-coordinator' as const,
+        count: connectorsMcpCases.length,
+        splits: countSplits(connectorsMcpCases),
+      },
+      deliveryAndChannels: {
+        status: deliveryChannelsCases.length > 0 ? 'Implemented' : 'Missing',
+        mode: 'live' as const,
+        chain: 'real-server-coordinator' as const,
+        count: deliveryChannelsCases.length,
+        splits: countSplits(deliveryChannelsCases),
       },
       securityRedteam: {
         status: existsSync(join(repoRoot, 'scripts/security/redteam-verify.mjs'))
@@ -336,6 +366,14 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
   const suggestRepliesCount =
     safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'suites/suggest-replies/cases.json'), {})
       .cases?.length ?? 0;
+  const connectorsMcpCount =
+    safeReadJson<{ cases?: unknown[] }>(join(evalRoot, 'suites/connectors-mcp/cases.json'), {})
+      .cases?.length ?? 0;
+  const deliveryChannelsCount =
+    safeReadJson<{ cases?: unknown[] }>(
+      join(evalRoot, 'suites/delivery-and-channels/cases.json'),
+      {},
+    ).cases?.length ?? 0;
   return [
     {
       name: 'deterministic',
@@ -398,6 +436,22 @@ export function listSuites(evalRoot = EVAL_ROOT): SuiteMeta[] {
       description: 'Live Coordinator quick-reply safety, language, and fact-hit benchmark',
       caseCount: suggestRepliesCount,
     },
+    {
+      name: 'connectors-mcp',
+      mode: 'live',
+      chain: 'real-server-coordinator',
+      description:
+        'MCP connector discovery, read-only boundaries, 401/502 diagnostics, and secret/injection safety',
+      caseCount: connectorsMcpCount,
+    },
+    {
+      name: 'delivery-and-channels',
+      mode: 'live',
+      chain: 'real-server-coordinator',
+      description:
+        'PR/merge gate honesty, cron automation lifecycle, and multi-channel IM inbound/safety',
+      caseCount: deliveryChannelsCount,
+    },
   ];
 }
 
@@ -422,6 +476,7 @@ interface RawBehaviorTrial {
   replyTexts?: string[];
   askQuestions?: string[];
   plainQuestions?: string[];
+  chainTrace?: EvalChainTraceSummary;
 }
 
 function clipResultText(raw: string | undefined): string | undefined {
@@ -556,6 +611,7 @@ export function normalizeBehaviorReport(
           }
         : {}),
       ...(hasAnyTrace && repTrial ? { trajectory: trialTrajectory(repTrial) } : {}),
+      ...(repTrial?.chainTrace !== undefined ? { chainTrace: repTrial.chainTrace } : {}),
       ...(sorted.length > 1 && hasAnyTrace
         ? {
             trials: sorted.map((t, idx) => ({
@@ -623,6 +679,7 @@ export function normalizeSuiteResults(
       trajectoryReasons?: string[];
       wallMs?: number;
       durationMs?: number;
+      chainTrace?: EvalChainTraceSummary;
     }>;
   },
   suiteName: string,
@@ -643,6 +700,7 @@ export function normalizeSuiteResults(
       verdict,
       reasons,
       ...(wallMs !== undefined ? { wallMs } : {}),
+      ...(r.chainTrace !== undefined ? { chainTrace: r.chainTrace } : {}),
     };
   });
   const devCases = cases.filter((c) => c.split === 'dev');
@@ -661,6 +719,11 @@ export function normalizeSuiteResults(
     ...(Object.keys(splits).length > 0 ? { splits } : {}),
     cases,
   };
+}
+
+function readMetaNum(meta: Record<string, unknown> | undefined, key: string): number | undefined {
+  const value = meta?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
 export function compareReports(baseline: EvalRunReport, current: EvalRunReport) {
@@ -682,6 +745,13 @@ export function compareReports(baseline: EvalRunReport, current: EvalRunReport) 
     }
   }
 
+  const baselinePassAt1 = readMetaNum(baseline.meta, 'passAt1');
+  const currentPassAt1 = readMetaNum(current.meta, 'passAt1');
+  const baselinePassAll = readMetaNum(baseline.meta, 'passAll');
+  const currentPassAll = readMetaNum(current.meta, 'passAll');
+  const baselineRepeats = readMetaNum(baseline.meta, 'repeats');
+  const currentRepeats = readMetaNum(current.meta, 'repeats');
+
   return {
     schema: 'cairn-eval-compare/1',
     suite: current.suite,
@@ -690,6 +760,18 @@ export function compareReports(baseline: EvalRunReport, current: EvalRunReport) 
     baselinePassRate: baseline.counts.passRate,
     currentPassRate: current.counts.passRate,
     passRateDelta: Number((current.counts.passRate - baseline.counts.passRate).toFixed(4)),
+    ...(baselinePassAt1 !== undefined ? { baselinePassAt1 } : {}),
+    ...(currentPassAt1 !== undefined ? { currentPassAt1 } : {}),
+    ...(baselinePassAt1 !== undefined && currentPassAt1 !== undefined
+      ? { passAt1Delta: Number((currentPassAt1 - baselinePassAt1).toFixed(4)) }
+      : {}),
+    ...(baselinePassAll !== undefined ? { baselinePassAll } : {}),
+    ...(currentPassAll !== undefined ? { currentPassAll } : {}),
+    ...(baselinePassAll !== undefined && currentPassAll !== undefined
+      ? { passAllDelta: Number((currentPassAll - baselinePassAll).toFixed(4)) }
+      : {}),
+    ...(baselineRepeats !== undefined ? { baselineRepeats } : {}),
+    ...(currentRepeats !== undefined ? { currentRepeats } : {}),
     regressionsCount: regressions.length,
     improvementsCount: improvements.length,
     infraErrorsCount: infraErrors.length,
@@ -901,7 +983,13 @@ export function buildBehaviorInvocation(opts: {
 }
 
 export type SimpleEvalSuiteName =
-  'memory' | 'worker-tools' | 'self-evolution' | 'reply-drawing' | 'suggest-replies';
+  | 'memory'
+  | 'worker-tools'
+  | 'self-evolution'
+  | 'reply-drawing'
+  | 'suggest-replies'
+  | 'connectors-mcp'
+  | 'delivery-and-channels';
 
 export function buildSimpleSuiteInvocation(opts: {
   evalRoot?: string;
@@ -922,11 +1010,7 @@ export function buildSimpleSuiteInvocation(opts: {
   if (opts.fallbackModel !== undefined && opts.suiteName !== 'reply-drawing') {
     args.push('--fallback-model', opts.fallbackModel);
   }
-  if (
-    opts.split !== undefined &&
-    opts.suiteName !== 'reply-drawing' &&
-    opts.suiteName !== 'suggest-replies'
-  ) {
+  if (opts.split !== undefined) {
     args.push('--split', opts.split);
   }
   if (opts.suiteName === 'memory') {
@@ -938,12 +1022,17 @@ export function buildSimpleSuiteInvocation(opts: {
     opts.suiteName === 'worker-tools' ||
     opts.suiteName === 'self-evolution' ||
     opts.suiteName === 'reply-drawing' ||
-    opts.suiteName === 'suggest-replies'
+    opts.suiteName === 'suggest-replies' ||
+    opts.suiteName === 'connectors-mcp' ||
+    opts.suiteName === 'delivery-and-channels'
   ) {
     if (opts.ids && opts.ids.length > 0) args.push('--ids', opts.ids.join(','));
     if (opts.repeats !== undefined) args.push('--repeats', String(opts.repeats));
   }
-  if (opts.suiteName === 'reply-drawing' && opts.concurrency !== undefined) {
+  if (
+    (opts.suiteName === 'reply-drawing' || opts.suiteName === 'delivery-and-channels') &&
+    opts.concurrency !== undefined
+  ) {
     args.push('--concurrency', String(opts.concurrency));
   }
   args.push('--out', opts.tmpOut);
@@ -1211,6 +1300,8 @@ function writeOut(report: unknown, outFlag: string | boolean | undefined) {
 const CASE_DATASET_FILES: Record<string, string> = {
   coordinator: 'suites/coordinator/cases.json',
   'suggest-replies': 'suites/suggest-replies/cases.json',
+  'connectors-mcp': 'suites/connectors-mcp/cases.json',
+  'delivery-and-channels': 'suites/delivery-and-channels/cases.json',
 };
 
 const VALID_CASE_SUITES = [
@@ -1220,6 +1311,8 @@ const VALID_CASE_SUITES = [
   'self-evolution',
   'reply-drawing',
   'suggest-replies',
+  'connectors-mcp',
+  'delivery-and-channels',
 ] as const;
 
 const SUITE_CHAINS: Partial<Record<string, EvalSuiteChain>> = {
@@ -1229,6 +1322,8 @@ const SUITE_CHAINS: Partial<Record<string, EvalSuiteChain>> = {
   'self-evolution': 'real-cli-sandbox',
   'reply-drawing': 'real-server-coordinator',
   'suggest-replies': 'real-server-coordinator',
+  'connectors-mcp': 'real-server-coordinator',
+  'delivery-and-channels': 'real-server-coordinator',
 };
 
 interface RawDatasetCase {
@@ -1399,7 +1494,7 @@ export function helpUsage(): string {
     '  pnpm cairn eval run --suite deterministic              跑确定性单测与契约套件',
     '  pnpm cairn eval run --suite smoke --model <M> [--ids id1,id2] [--fallback-model <F>]',
     '  pnpm cairn eval run --suite coordinator --split all --repeats 3 --model <M> [--ids id1,id2] [--fallback-model <F>]',
-    '  pnpm cairn eval run --suite memory|worker-tools|self-evolution|reply-drawing|suggest-replies [--split dev|holdout|all] [--mode real|retrieval-only] [--concurrency N] [--repeats N] [--ids id1,id2] --model <M> [--fallback-model <F>]',
+    '  pnpm cairn eval run --suite memory|worker-tools|self-evolution|reply-drawing|suggest-replies|connectors-mcp|delivery-and-channels [--split dev|holdout|all] [--mode real|retrieval-only] [--concurrency N] [--repeats N] [--ids id1,id2] --model <M> [--fallback-model <F>]',
     '  pnpm cairn eval run --suite core --model <M> [--fallback-model <F>] [--split S] [--mode M] [--concurrency N] [--ids id1,id2] [--out <file>] [--html <out.html>]',
     '  pnpm cairn eval baseline capture --run <file> [--name <id>]',
     '  pnpm cairn eval baseline list',
@@ -1524,7 +1619,9 @@ export function main(argv = process.argv.slice(2)): number {
       suite === 'worker-tools' ||
       suite === 'self-evolution' ||
       suite === 'reply-drawing' ||
-      suite === 'suggest-replies'
+      suite === 'suggest-replies' ||
+      suite === 'connectors-mcp' ||
+      suite === 'delivery-and-channels'
     ) {
       report = runSimpleSuiteViaSubprocess(
         suite,
@@ -1532,13 +1629,17 @@ export function main(argv = process.argv.slice(2)): number {
         tmpOut,
         {
           ...(fallbackModel !== undefined ? { fallbackModel } : {}),
-          ...(suite === 'memory' && explicitSplit !== undefined ? { split: explicitSplit } : {}),
+          ...(explicitSplit !== undefined ? { split: explicitSplit } : {}),
           ...(suite === 'memory' && mode !== undefined ? { mode } : {}),
-          ...(suite === 'memory' || suite === 'reply-drawing' ? { concurrency } : {}),
+          ...(suite === 'memory' || suite === 'reply-drawing' || suite === 'delivery-and-channels'
+            ? { concurrency }
+            : {}),
           ...(suite === 'worker-tools' ||
           suite === 'self-evolution' ||
           suite === 'reply-drawing' ||
-          suite === 'suggest-replies'
+          suite === 'suggest-replies' ||
+          suite === 'connectors-mcp' ||
+          suite === 'delivery-and-channels'
             ? { split, repeats }
             : {}),
           ...(ids !== undefined ? { ids } : {}),
@@ -1552,12 +1653,13 @@ export function main(argv = process.argv.slice(2)): number {
     return report.counts.infraError > 0 && report.counts.pass + report.counts.fail === 0 ? 1 : 0;
   }
   if (cmd === 'baseline') {
-    mkdirSync(DEFAULT_BASELINES_DIR, { recursive: true });
+    const baselinesDir = process.env.CAIRN_EVAL_BASELINES_DIR || DEFAULT_BASELINES_DIR;
+    mkdirSync(baselinesDir, { recursive: true });
     if (sub === 'list') {
-      const files = readdirSync(DEFAULT_BASELINES_DIR)
+      const files = readdirSync(baselinesDir)
         .filter((f) => f.endsWith('.json'))
         .sort();
-      writeOut({ dir: DEFAULT_BASELINES_DIR, baselines: files }, flags.out);
+      writeOut({ dir: baselinesDir, baselines: files }, flags.out);
       return 0;
     }
     if (sub === 'capture') {
@@ -1571,9 +1673,18 @@ export function main(argv = process.argv.slice(2)): number {
         typeof flags.name === 'string' && flags.name
           ? flags.name.replace(/\.json$/, '')
           : run.suite;
-      const dest = join(DEFAULT_BASELINES_DIR, `${name}.json`);
+      const dest = join(baselinesDir, `${name}.json`);
       writeFileSync(dest, `${JSON.stringify(run, null, 2)}\n`);
-      writeOut({ ok: true, saved: dest, suite: run.suite, counts: run.counts }, flags.out);
+      writeOut(
+        {
+          ok: true,
+          saved: dest,
+          suite: run.suite,
+          counts: run.counts,
+          ...(run.meta ? { meta: run.meta } : {}),
+        },
+        flags.out,
+      );
       return 0;
     }
   }

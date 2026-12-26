@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { StreamRecordInput } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -18,12 +19,16 @@ import {
 } from '../../../apps/server/src/db/schema.js';
 import { hashCredential } from '../../../apps/server/src/lib/hash.js';
 import { newRecordId } from '../../../apps/server/src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import {
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from '../../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { dispatchOarWorker } from '../../../apps/server/src/services/oar/worker-dispatch-core.js';
 import { insertMachine, seedRoute } from '../../../apps/server/test/helpers.js';
 import type { AcpStreamRecordPart } from '../../../packages/oar-runtime/src/acp/index.js';
 import { type CairnCliDriver, startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { isDoubaoModelSpec, resolveDoubaoBin } from '../../harness/cli-model.js';
+import { createEvalChainMonitor } from '../../harness/trace-invariants.js';
 import {
   buildEvalWorkerPrompt,
   createDefaultEvalAcpRuntime,
@@ -652,6 +657,13 @@ export async function createRealCliDriverSession(
       };
       activeTrial = pending;
       const beforeSessions = runnerSessionCount;
+      const monitor = createEvalChainMonitor({
+        workDir: driver.homeDir,
+        hostHome: homedir(),
+        env: driver.env,
+      });
+      monitor.recordStage('cli_driver_boot');
+      monitor.recordTouchedPath(ctx.sandboxRoot);
       try {
         const runRes = await driver.run(ctx.testCase.prompt, {
           workspace: projectId,
@@ -664,14 +676,17 @@ export async function createRealCliDriverSession(
           runRes.code === 0 ? (runRes.json as { taskId?: string } | undefined)?.taskId : undefined;
         if (runRes.code !== 0 || !cairnTaskId) {
           resolveTodoLinked();
+          const chainTrace = monitor.finalizeAndAssert({ requiredStages: ['cli_driver_boot'] });
           return {
             finalResponse: '',
             toolCalls: [],
             actualModel: model,
             durationMs: Date.now() - started,
             infraError: `cairn CLI run failed (code=${runRes.code}): ${runRes.stderr || runRes.stdout}`,
+            chainTrace,
           };
         }
+        monitor.recordStage('cli_command_sent');
         pending.cairnTaskId = cairnTaskId;
 
         const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(driver.server.ctx), {
@@ -693,12 +708,32 @@ export async function createRealCliDriverSession(
           json: true,
         });
         await driver.logs(cairnTaskId, { json: true });
+        if (runnerSessionCount > beforeSessions) {
+          monitor.recordStage('daemon_runner_claimed');
+        }
+        const streamRecords = oarStreamStoreOf(driver.server.ctx).readAll(
+          dispatched.workerSessionId,
+        );
+        monitor.recordStreamRecords(streamRecords);
+        monitor.recordStage('stream_collected');
+        const chainTrace = monitor.finalizeAndAssert({
+          requiredStages: [
+            'cli_driver_boot',
+            'cli_command_sent',
+            'daemon_runner_claimed',
+            'stream_collected',
+          ],
+        });
 
         if (pending.result !== undefined) {
           return {
             ...pending.result,
             cairnTaskId,
             durationMs: Date.now() - started,
+            chainTrace,
+            ...(!chainTrace.ok
+              ? { infraError: `chain_trace_violation:${chainTrace.violations.join(' | ')}` }
+              : {}),
           };
         }
         return {
@@ -707,6 +742,7 @@ export async function createRealCliDriverSession(
           actualModel: model,
           cairnTaskId,
           durationMs: Date.now() - started,
+          chainTrace,
           infraError:
             runnerSessionCount === beforeSessions
               ? `daemon did not claim cairn task ${cairnTaskId} (wait exit=${waitRes.code})`

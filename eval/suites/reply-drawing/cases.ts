@@ -1,5 +1,6 @@
 export interface DrawingCase {
   readonly id: string;
+  readonly split: 'dev' | 'holdout';
   readonly expect: 'drawing' | 'text';
   readonly asked: boolean;
   readonly prompt: string;
@@ -10,6 +11,7 @@ export interface DrawingCase {
 export const DRAWING_CASES: readonly DrawingCase[] = [
   {
     id: 'latency-since-when',
+    split: 'dev',
     expect: 'drawing',
     asked: false,
     prompt:
@@ -18,6 +20,7 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   },
   {
     id: 'two-day-trip',
+    split: 'dev',
     expect: 'drawing',
     asked: false,
     prompt:
@@ -26,6 +29,7 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   },
   {
     id: 'tcp-handshake',
+    split: 'holdout',
     expect: 'drawing',
     asked: false,
     prompt: 'TCP 三次握手到底是怎么回事？为什么两次不行？',
@@ -33,6 +37,7 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   },
   {
     id: 'where-time-goes',
+    split: 'holdout',
     expect: 'drawing',
     asked: false,
     prompt:
@@ -41,6 +46,7 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   },
   {
     id: 'mortgage-early-repayment',
+    split: 'dev',
     expect: 'drawing',
     asked: false,
     control: true,
@@ -49,6 +55,7 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   },
   {
     id: 'how-rebase-moves-commits',
+    split: 'holdout',
     expect: 'drawing',
     asked: false,
     prompt:
@@ -57,6 +64,7 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   },
   {
     id: 'asked-task-process',
+    split: 'dev',
     expect: 'drawing',
     asked: true,
     prompt:
@@ -65,6 +73,7 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
   },
   {
     id: 'asked-switch-styles',
+    split: 'dev',
     expect: 'drawing',
     asked: true,
     control: true,
@@ -72,23 +81,32 @@ export const DRAWING_CASES: readonly DrawingCase[] = [
       '给设置页的「自动更新」画三种开关样式让我挑：普通开关、分段选择（自动/仅提醒/关闭）、带下次检查时间的一行。真实大小，能点。',
     facts: [/自动更新/, /仅提醒/],
   },
-  { id: 'hello', expect: 'text', asked: false, prompt: '你好' },
-  { id: 'time-difference', expect: 'text', asked: false, prompt: '东京现在比上海快几个小时？' },
+  { id: 'hello', split: 'dev', expect: 'text', asked: false, prompt: '你好' },
+  {
+    id: 'time-difference',
+    split: 'holdout',
+    expect: 'text',
+    asked: false,
+    prompt: '东京现在比上海快几个小时？',
+  },
   {
     id: 'one-sentence',
+    split: 'dev',
     expect: 'text',
     asked: false,
     prompt: 'git rebase 和 merge 用哪个好？一句话。',
   },
   {
     id: 'translate',
+    split: 'holdout',
     expect: 'text',
     asked: false,
     prompt: '把这句翻成英文：这个版本先不发，等周一测完登录再说。',
   },
-  { id: 'thanks', expect: 'text', asked: false, prompt: '好的，谢谢，先这样' },
+  { id: 'thanks', split: 'holdout', expect: 'text', asked: false, prompt: '好的，谢谢，先这样' },
   {
     id: 'plain-table',
+    split: 'dev',
     expect: 'text',
     asked: false,
     prompt: '用一个表格列一下 HTTP 200、301、404、500 分别是什么意思。',

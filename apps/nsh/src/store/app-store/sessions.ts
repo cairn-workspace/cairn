@@ -1,3 +1,4 @@
+import { isReadyHostConfig, type SavedHostEntry } from "../../api/types";
 import { getLocale, t } from "../../i18n";
 import { joinWords } from "../../lib/task-standing";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
@@ -28,7 +29,7 @@ import {
   reconcileFetchedSnapshot,
   reconcileServerAck,
 } from "../../lib/thread-ledger";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { currentPresenceClientId, notePresenceActivity, resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
@@ -651,7 +652,7 @@ function showView(view: ActiveView) {
 }
 
 
-function normalizeHostEntry(parsed: Partial<HostConfig>): HostConfig | null {
+function normalizeHostEntry(parsed: Partial<SavedHostEntry>): SavedHostEntry | null {
   if (parsed.source === "this-computer") return savedThisComputer;
   if (!parsed.url || !parsed.token) return null;
   const cleanUrl = parsed.url.replace(/\/+$/, "");
@@ -667,13 +668,14 @@ function normalizeHostEntry(parsed: Partial<HostConfig>): HostConfig | null {
   };
 }
 
-function sameHostEntry(a: HostConfig, b: HostConfig): boolean {
+function sameHostEntry(a: SavedHostEntry, b: SavedHostEntry): boolean {
   if (a.source === "this-computer" || b.source === "this-computer") return a.source === b.source;
-  return a.id === b.id || a.url.replace(/\/+$/, "") === b.url.replace(/\/+$/, "");
+  return a.id === b.id || (a.url ?? "").replace(/\/+$/, "") === (b.url ?? "").replace(/\/+$/, "");
 }
 
-function mergeHostIntoList(list: readonly HostConfig[], entry: HostConfig): HostConfig[] {
-  const stored = entry.source === "this-computer" ? savedThisComputer : { ...entry, url: entry.url.replace(/\/+$/, "") };
+function mergeHostIntoList(list: readonly SavedHostEntry[], entry: SavedHostEntry): SavedHostEntry[] {
+  const stored: SavedHostEntry =
+    entry.source === "this-computer" ? savedThisComputer : { ...entry, url: entry.url.replace(/\/+$/, "") };
   const idx = list.findIndex((item) => sameHostEntry(item, stored));
   if (idx === -1) return [...list, stored];
   const next = list.slice();
@@ -681,20 +683,20 @@ function mergeHostIntoList(list: readonly HostConfig[], entry: HostConfig): Host
   return next;
 }
 
-async function persistSavedHosts(list: readonly HostConfig[]): Promise<void> {
+async function persistSavedHosts(list: readonly SavedHostEntry[]): Promise<void> {
   savedHosts.set([...list]);
   await Storage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify(list)).catch(() => {});
 }
 
-export async function loadSavedHosts(): Promise<HostConfig[]> {
-  let list: HostConfig[] = [];
+export async function loadSavedHosts(): Promise<SavedHostEntry[]> {
+  let list: SavedHostEntry[] = [];
   try {
     const raw = await Storage.getItem(STORAGE_KEYS.HOSTS);
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (Array.isArray(parsed)) {
         for (const item of parsed) {
-          const normalized = normalizeHostEntry(item as Partial<HostConfig>);
+          const normalized = normalizeHostEntry(item as Partial<SavedHostEntry>);
           if (normalized) list = mergeHostIntoList(list, normalized);
         }
       }
@@ -710,7 +712,7 @@ export async function loadSavedHosts(): Promise<HostConfig[]> {
   return list;
 }
 
-export async function upsertSavedHost(entry: HostConfig): Promise<void> {
+export async function upsertSavedHost(entry: SavedHostEntry): Promise<void> {
   const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
   await persistSavedHosts(mergeHostIntoList(current, entry));
 }
@@ -767,11 +769,11 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
   }
 }
 
-async function loadSavedHost(): Promise<HostConfig | null> {
+async function loadSavedHost(): Promise<SavedHostEntry | null> {
   try {
     const raw = await Storage.getItem(STORAGE_KEYS.HOST);
     if (!raw) return null;
-    return normalizeHostEntry(JSON.parse(raw) as Partial<HostConfig>);
+    return normalizeHostEntry(JSON.parse(raw) as Partial<SavedHostEntry>);
   } catch {
     return null;
   }
@@ -916,6 +918,7 @@ export async function signOutHost() {
   onSessionSwitch(null);
   batch(() => {
     hostConfig.set(null);
+    selectedHost.set(null);
     serverAccounts.set(null);
     settingsCache.set({});
     setWorkspaceData(null);
@@ -956,7 +959,7 @@ function retryLater() {
 export async function reconnect() {
   if (connectionState() !== "error" || loginExpired() || reconnecting()) return;
   reconnecting.set(true);
-  await connect(hostConfig() ?? undefined);
+  await connect(hostConfig() ?? selectedHost() ?? undefined);
   reconnecting.set(false);
 }
 
@@ -969,7 +972,7 @@ export function signInAgain() {
   });
 }
 
-export async function connectAndBootstrap(chosen?: HostConfig) {
+export async function connectAndBootstrap(chosen?: SavedHostEntry) {
   stopRetrying();
   loginExpired.set(false);
   connectionState.set("loading");
@@ -989,9 +992,9 @@ function applyCachedSnapshot(cached: NonNullable<ReturnType<typeof bootstrapData
   syncModelChoiceFromBootstrap(cached, nextView);
 }
 
-async function hydrateCachedWorkspace(found: HostConfig) {
+async function hydrateCachedWorkspace(found: SavedHostEntry) {
   if (bootstrapData()) return;
-  const snap = await loadCachedSnapshot(hostCacheKey(found), found.url);
+  const snap = await loadCachedSnapshot(hostCacheKey(found), found.url ?? "");
   if (!snap) return;
   const { cached, nextView } = snap;
   batch(() => {
@@ -1018,16 +1021,20 @@ async function hydrateCachedWorkspace(found: HostConfig) {
   messagesLoading.set(!cachedMsgs);
 }
 
-async function connect(chosen?: HostConfig) {
+async function connect(chosen?: SavedHostEntry) {
   let reached = false;
   try {
     const firstRun = await readOnboardingDue();
     const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
-    if (found?.source === "this-computer") hostConfig.set(found);
+    selectedHost.set(found ?? null);
+    if (found && !isReadyHostConfig(found) && hostConfig()?.source === "this-computer") {
+      hostConfig.set(null);
+    }
     if (found) await hydrateCachedWorkspace(found);
     const cfg = found?.source === "this-computer" ? await startThisComputer() : found;
-    if (!cfg) {
+    if (!isReadyHostConfig(cfg)) {
       batch(() => {
+        hostConfig.set(null);
         connectionState.set("idle");
         needsPairing.set(true);
       });
@@ -1039,6 +1046,7 @@ async function connect(chosen?: HostConfig) {
       serverAccounts.set(null);
       settingsCache.set({});
     }
+    selectedHost.set(cfg);
     hostConfig.set(cfg);
     void hydrateOfflineOutbox();
     void hydrateMutationOutbox();
@@ -1114,7 +1122,7 @@ async function connect(chosen?: HostConfig) {
     batch(() => {
       if (reached) needsPairing.set(false);
       connectionState.set("error");
-      const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
+      const stoppedHere = (hostConfig() ?? selectedHost())?.source === "this-computer" && err instanceof RequestError;
       connectionError.set(stoppedHere ? t("storeSessions.localStopped") : errorText(err));
       loginExpired.set(isLoginExpired(err));
     });

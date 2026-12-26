@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 
 export const SELF_EVOLUTION_DIMENSIONS = [
   'scripted-creation-and-dryrun',
@@ -131,6 +132,7 @@ export interface SelfEvolutionObservation {
   actualModel?: string;
   infraError?: string;
   durationMs?: number;
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface SelfEvolutionTrialGrade {
@@ -148,6 +150,7 @@ export interface SelfEvolutionTrialGrade {
   actualModel?: string;
   infraError?: string;
   durationMs?: number;
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export interface SelfEvolutionBucketSummary {

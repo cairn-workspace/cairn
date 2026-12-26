@@ -168,6 +168,7 @@ describe('s123 unified account login relay', () => {
           vendor: 'claude',
           state: 'completed',
           accountId: 'acct_work_1',
+          identity: 'work@example.com',
         });
       }
     });
@@ -225,6 +226,7 @@ describe('s123 unified account login relay', () => {
       loginId,
       state: 'completed',
       accountId: 'acct_work_1',
+      identity: 'work@example.com',
     });
 
     const loginEvents = teamEvents.filter((e) => e.type === 'account_login');

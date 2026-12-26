@@ -686,6 +686,7 @@ export const machineAccountLoginEventBodySchema = z
     userCode: z.string().min(1).max(256).optional(),
     qr: accountLoginQrSchema.optional(),
     accountId: z.string().min(1).max(64).optional(),
+    identity: z.string().min(1).max(200).optional(),
     error: z.string().max(1000).optional(),
   })
   .superRefine(addVendorLoginUrlIssue);

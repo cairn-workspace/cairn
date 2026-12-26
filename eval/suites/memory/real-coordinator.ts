@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, rmSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { toolCallRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -28,6 +28,10 @@ import { insertMachine, type TestServer } from '../../../apps/server/test/helper
 import { startCairnCliDriver } from '../../harness/cairn-cli-driver.js';
 import { isClaudeModelSpec, isDoubaoModelSpec } from '../../harness/cli-model.js';
 import { seedBrokeredRoute } from '../../harness/script.js';
+import {
+  createEvalChainMonitor,
+  type EvalChainTraceSummary,
+} from '../../harness/trace-invariants.js';
 import { bareToolName, startShimBridge } from '../coordinator/runner.js';
 import { expandCaseEntriesWithDistractors } from './haystack.js';
 import { resolveEvalHttpTargets } from './http-model.js';
@@ -90,6 +94,7 @@ export interface RealCoordinatorReadResult {
   actualModel: string;
   fellBack: boolean;
   wallMs: number;
+  chainTrace?: EvalChainTraceSummary;
 }
 
 function safeMemoryDocName(id: string, index: number): string {
@@ -394,6 +399,13 @@ export async function runReadCaseViaRealCoordinator(options: {
   const bridge = await startShimBridge(shimDir, models);
   const lane = bridge.openCase();
   const driver = await startCairnCliDriver();
+  const monitor = createEvalChainMonitor({
+    workDir: driver.homeDir,
+    hostHome: homedir(),
+    env: driver.env,
+  });
+  monitor.recordStage('cli_driver_boot');
+  monitor.recordTouchedPath(storageDir);
   const s = driver.server;
   let coordinator: Coordinator | undefined;
 
@@ -463,8 +475,10 @@ export async function runReadCaseViaRealCoordinator(options: {
       if (!threadId) {
         throw new Error('cairn_cli_chat_missing_thread_id');
       }
+      monitor.recordStage('cli_command_sent');
 
       await live.idle();
+      monitor.recordStage('coordinator_turn');
       const histRes = await driver.history({ thread: threadId, limit: 100, json: true });
       const messages =
         (histRes.json as { messages?: Array<{ role: string; content: unknown }> } | undefined)
@@ -477,6 +491,17 @@ export async function runReadCaseViaRealCoordinator(options: {
           .where(eq(chiefThread.id, threadId))
           .get()?.sessionId ?? '';
       const streamRecords = sessionId !== '' ? store.readAll(sessionId) : [];
+      monitor.recordStreamRecords(streamRecords);
+      monitor.recordStage('stream_collected');
+      const chainTrace = monitor.finalizeAndAssert({
+        requiredStages: [
+          'cli_driver_boot',
+          'cli_command_sent',
+          'coordinator_turn',
+          'stream_collected',
+        ],
+        strict: true,
+      });
       const fromStream = extractMemorySearchIdsFromStreamRecords(streamRecords, relPathToEntryId);
       const fromMessages = extractMemorySearchIdsFromMessages(messages, relPathToEntryId);
       const retrievedIds =
@@ -499,6 +524,7 @@ export async function runReadCaseViaRealCoordinator(options: {
           fellBackForMissingCli ||
           (options.requestedModel !== undefined && actualModel !== options.requestedModel),
         wallMs: Date.now() - startedAt,
+        chainTrace,
       };
     } finally {
       activeCoordinators.delete(hookEntry);

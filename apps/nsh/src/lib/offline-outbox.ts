@@ -146,6 +146,7 @@ export interface DrainOutboxOptions {
   setItems: (next: OfflineOutboxItem[]) => void;
   sendItem: (item: OfflineOutboxItem) => Promise<void>;
   onlyClientMessageId?: string;
+  onItemFailed?: (item: OfflineOutboxItem, message: string, permanent: boolean) => void;
 }
 
 export async function drainOutboxQueue(opts: DrainOutboxOptions): Promise<void> {
@@ -171,13 +172,14 @@ export async function drainOutboxQueue(opts: DrainOutboxOptions): Promise<void> 
       await opts.sendItem(current);
       opts.setItems(opts.getItems().filter((i) => i.clientMessageId !== current.clientMessageId));
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
       if (isPermanentClientError(err)) {
-        const message = err instanceof Error ? err.message : String(err);
         opts.setItems(
           opts.getItems().map((i) =>
             i.clientMessageId === current.clientMessageId ? { ...i, status: "failed", error: message } : i,
           ),
         );
+        opts.onItemFailed?.(current, message, true);
         continue;
       }
       opts.setItems(
@@ -185,6 +187,9 @@ export async function drainOutboxQueue(opts: DrainOutboxOptions): Promise<void> 
           i.clientMessageId === current.clientMessageId ? { ...i, status: "offline" } : i,
         ),
       );
+      if (opts.onlyClientMessageId) {
+        opts.onItemFailed?.(current, message, false);
+      }
       break;
     }
   }

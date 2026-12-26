@@ -61,6 +61,7 @@ test('checkEvalCliOnlyInvariants catches retired paths, prompt/synthetic modes, 
     assert.ok(res.violations.some((v) => v.includes('eval/suites/missing-runner/runner.ts')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/unregistered/')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/fake-runner/')));
+    assert.ok(res.violations.some((v) => v.includes('createEvalChainMonitor')));
     assert.ok(res.violations.some((v) => v.includes('--mode prompt')));
     assert.ok(res.violations.some((v) => v.includes('--mode synthetic')));
     assert.ok(res.violations.some((v) => v.includes('eval/suites/coordinator/runner.ts')));

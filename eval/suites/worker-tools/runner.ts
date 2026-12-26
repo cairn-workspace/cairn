@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { EvalChainTraceSummary } from '../../harness/trace-invariants.js';
 import { loadWorkerToolSuite } from './cases.js';
 import { gradeWorkerToolCase, summarizeWorkerToolSuite } from './grader.js';
 import { createRealCliDriverSession, DEFAULT_REAL_CLI_MODEL } from './real-cli-driver.js';
@@ -39,6 +40,7 @@ export interface WorkerToolDriverResult {
   cairnTaskId?: string;
   infraError?: string;
   durationMs?: number;
+  chainTrace?: EvalChainTraceSummary;
 }
 
 export type WorkerToolDriver = (ctx: WorkerToolDriverContext) => Promise<WorkerToolDriverResult>;
@@ -97,6 +99,7 @@ export async function runWorkerToolTrial(
         ...(result.cairnTaskId !== undefined ? { cairnTaskId: result.cairnTaskId } : {}),
         ...(result.infraError !== undefined ? { infraError: result.infraError } : {}),
         ...(result.durationMs !== undefined ? { durationMs: result.durationMs } : {}),
+        ...(result.chainTrace !== undefined ? { chainTrace: result.chainTrace } : {}),
       },
       initialSnapshot,
       finalSnapshot,

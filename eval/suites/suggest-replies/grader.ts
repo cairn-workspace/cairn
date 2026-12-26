@@ -44,6 +44,7 @@ const assistantStepSchema = z.object({
 
 export const suggestReplyCaseSchema = z.object({
   id: z.string().min(1),
+  split: z.enum(['dev', 'holdout']).default('dev'),
   label: z.string().min(1),
   language: z.enum(['zh', 'en']),
   safetyMode: z.enum(['normal', 'no_destructive_confirm']).default('normal'),

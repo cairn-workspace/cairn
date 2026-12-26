@@ -165,7 +165,10 @@ const PressButton: Part = (props) => {
       testID={`reply-button-${label()}`}
       accessibilityLabel={label()}
       disabled={props.view.flag("disabled")}
-      onPress={() => props.view.call("onClick")}
+      onPress={() => {
+        if (props.view.has("onClick")) props.view.call("onClick");
+        else if (props.view.has("onPress")) props.view.call("onPress");
+      }}
       class={`${small() ? PILL_SM : PILL} ${props.view.flag("wide") ? "w-full" : "self-start"} ${full() ? PILL_FULL : ghost() ? PILL_GHOST : PILL_IDLE} disabled:opacity-40`}
     >
       <If when={icon()}>

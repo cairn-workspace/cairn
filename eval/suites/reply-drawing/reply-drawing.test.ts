@@ -14,6 +14,7 @@ const browserHere = existsSync(process.env.CAIRN_EVAL_CHROMIUM ?? chromium.execu
 
 const wanted: DrawingCase = {
   id: 'wanted',
+  split: 'dev',
   expect: 'drawing',
   asked: false,
   prompt: 'x',
@@ -31,6 +32,8 @@ describe('reply drawing eval', () => {
     expect(count('drawing', true)).toBeGreaterThanOrEqual(2);
     expect(count('text', false)).toBeGreaterThanOrEqual(5);
     expect(new Set(DRAWING_CASES.map((c) => c.id)).size).toBe(DRAWING_CASES.length);
+    expect(DRAWING_CASES.filter((c) => c.split === 'dev')).toHaveLength(8);
+    expect(DRAWING_CASES.filter((c) => c.split === 'holdout')).toHaveLength(6);
   });
 
   it('reads tool calls and plain replies from a model turn', () => {
@@ -65,17 +68,20 @@ describe('reply drawing eval', () => {
     expect(normalized.results).toEqual([
       expect.objectContaining({
         caseId: 'tcp-handshake#1',
+        split: 'holdout',
         passed: true,
         infraError: false,
       }),
       expect.objectContaining({
         caseId: 'two-day-trip#1',
+        split: 'dev',
         passed: false,
         infraError: false,
         reasons: ['choice:missed'],
       }),
       expect.objectContaining({
         caseId: 'hello#1',
+        split: 'dev',
         passed: false,
         infraError: true,
         reasons: ['bridge_error'],

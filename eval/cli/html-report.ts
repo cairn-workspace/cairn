@@ -13,6 +13,14 @@ export interface EvalComparisonSummary {
   baselinePassRate: number;
   currentPassRate: number;
   passRateDelta: number;
+  baselinePassAt1?: number;
+  currentPassAt1?: number;
+  passAt1Delta?: number;
+  baselinePassAll?: number;
+  currentPassAll?: number;
+  passAllDelta?: number;
+  baselineRepeats?: number;
+  currentRepeats?: number;
   regressionsCount: number;
   improvementsCount: number;
   infraErrorsCount: number;
@@ -204,9 +212,27 @@ function aggregateRuns(runs: readonly EvalRunReport[]) {
   };
 }
 
-function renderSplitRow(name: string, mode: string, s: SplitSummary, isSplit = false): string {
+function formatRepeatBadge(meta: Record<string, unknown> | undefined): string {
+  if (!meta) return '';
+  const repeats = typeof meta.repeats === 'number' && meta.repeats > 1 ? meta.repeats : undefined;
+  const passAt1 = typeof meta.passAt1 === 'number' ? meta.passAt1 : undefined;
+  const passAll = typeof meta.passAll === 'number' ? meta.passAll : undefined;
+  if (passAt1 === undefined && passAll === undefined) return '';
+  const parts: string[] = [];
+  if (passAt1 !== undefined) parts.push(`pass@1 ${pct(passAt1)}`);
+  if (passAll !== undefined) parts.push(`pass^${repeats ?? 1} ${pct(passAll)}`);
+  return ` <span class="tag">${escapeHtml(parts.join(' · '))}</span>`;
+}
+
+function renderSplitRow(
+  name: string,
+  mode: string,
+  s: SplitSummary,
+  isSplit = false,
+  meta?: Record<string, unknown>,
+): string {
   return `<tr${isSplit ? ' class="row-split"' : ''}>
-    <td><strong>${escapeHtml(name)}</strong></td>
+    <td><strong>${escapeHtml(name)}</strong>${isSplit ? '' : formatRepeatBadge(meta)}</td>
     <td><span class="tag">${escapeHtml(mode)}</span></td>
     <td class="num">${s.total}</td>
     <td class="num tone-ok">${s.pass}</td>
@@ -310,6 +336,18 @@ function renderCaseDetails(c: EvalCaseOutcome): string {
   </details>`;
 }
 
+function formatComparisonSpread(
+  passAt1: number | undefined,
+  passAll: number | undefined,
+  repeats: number | undefined,
+): string {
+  if (passAt1 === undefined && passAll === undefined) return '';
+  const parts: string[] = [];
+  if (passAt1 !== undefined) parts.push(`pass@1 ${pct(passAt1)}`);
+  if (passAll !== undefined) parts.push(`pass^${repeats ?? 1} ${pct(passAll)}`);
+  return `<div class="sec-meta">${escapeHtml(parts.join(' · '))}</div>`;
+}
+
 function renderComparisonSection(
   comparisons: readonly EvalComparisonSummary[],
   secNum: string,
@@ -320,12 +358,22 @@ function renderComparisonSection(
       const delta = `${sign}${(cmp.passRateDelta * 100).toFixed(1)}%`;
       const deltaCls =
         cmp.passRateDelta > 0 ? 'delta-up' : cmp.passRateDelta < 0 ? 'delta-down' : 'delta-flat';
+      const baseSpread = formatComparisonSpread(
+        cmp.baselinePassAt1,
+        cmp.baselinePassAll,
+        cmp.baselineRepeats,
+      );
+      const currSpread = formatComparisonSpread(
+        cmp.currentPassAt1,
+        cmp.currentPassAll,
+        cmp.currentRepeats,
+      );
       return `<tr>
         <td><strong>${escapeHtml(cmp.suite)}</strong></td>
         <td class="num"><code>${escapeHtml(cmp.baselineSha.slice(0, 9))}</code></td>
         <td class="num"><code>${escapeHtml(cmp.currentSha.slice(0, 9))}</code></td>
-        <td class="num">${escapeHtml(pct(cmp.baselinePassRate))}</td>
-        <td class="num">${escapeHtml(pct(cmp.currentPassRate))}</td>
+        <td class="num">${escapeHtml(pct(cmp.baselinePassRate))}${baseSpread}</td>
+        <td class="num">${escapeHtml(pct(cmp.currentPassRate))}${currSpread}</td>
         <td class="num"><span class="delta ${deltaCls}">${escapeHtml(delta)}</span></td>
         <td class="num ${cmp.improvementsCount > 0 ? 'tone-ok' : 'tone-muted'}">${cmp.improvementsCount}</td>
         <td class="num ${cmp.regressionsCount > 0 ? 'tone-bad' : 'tone-muted'}">${cmp.regressionsCount}</td>
@@ -375,6 +423,10 @@ export function suiteDisplayLabel(suite: string): string {
       return '画图回复 (Reply Drawing)';
     case 'suggest-replies':
       return '快捷回复 (Suggest Replies)';
+    case 'connectors-mcp':
+      return '连接器与 MCP (Connectors & MCP)';
+    case 'delivery-and-channels':
+      return '交付与多渠道触发 (Delivery & Channels)';
     default:
       return suite;
   }
@@ -398,7 +450,7 @@ export function renderHtmlReport(opts: {
   const suiteRows = runs
     .flatMap((r) => {
       const label = suiteDisplayLabel(r.suite);
-      const rows = [renderSplitRow(label, r.mode, r.counts, false)];
+      const rows = [renderSplitRow(label, r.mode, r.counts, false, r.meta)];
       if (r.splits) {
         for (const [sp, spSum] of Object.entries(r.splits)) {
           rows.push(renderSplitRow(`↳ ${label} [${sp}]`, 'split', spSum, true));
