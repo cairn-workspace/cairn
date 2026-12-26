@@ -1,4 +1,4 @@
-import { accountLimitResetPath } from "../../../../packages/shared/src/client-api/index";
+import { accountLimitResetPath, accountLoginsRefreshPath } from "../../../../packages/shared/src/client-api/index";
 import type {
   AccountLoginStatus,
   CairnTeam,
@@ -37,13 +37,21 @@ export function setActiveMachineAccount(
 const accountsPath = (teamId: string, hostId: string) =>
   `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(hostId)}/accounts`;
 
-export async function fetchHostAccounts(
+export function fetchHostAccounts(
   host: HostConfig,
   teamId: string,
   hostId: string,
 ): Promise<Record<string, MachineVendorAccounts> | null> {
-  const body = await cairnFetch<{ accounts?: Record<string, MachineVendorAccounts> | null }>(host, accountsPath(teamId, hostId));
-  return body.accounts ?? null;
+  return cairnFetch<{ accounts?: Record<string, MachineVendorAccounts> | null }>(host, accountsPath(teamId, hostId)).then((body) => body.accounts ?? null);
+}
+
+export function refreshAccountLogins(
+  host: HostConfig,
+  teamId: string,
+): Promise<{ asked: number }> {
+  return cairnFetch<{ asked: number }>(host, accountLoginsRefreshPath(teamId), {
+    method: "POST",
+  });
 }
 
 export function startAccountLogin(

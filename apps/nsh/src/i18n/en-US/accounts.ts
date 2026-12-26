@@ -44,7 +44,7 @@ export const enUSAccounts: Record<keyof typeof zhCNAccounts, string> = {
   "accountParts.removeDescriptionHostLogin": "{provider} on {host} will also be signed out and will require signing in again.",
   "accountParts.removeDescriptionLocal": "Only removes it from {host}; you will need to sign in again to use it.",
   "accountParts.remove": "Remove",
-  "accountParts.quotaLeft": "{left}% left",
+  "accountParts.quotaLeft": "{left}%",
 
   "models.unselected": "Not selected",
   "models.defaultConflict": "Default model was updated elsewhere; showing the latest choice — please select again",

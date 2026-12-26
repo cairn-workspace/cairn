@@ -22,6 +22,7 @@ export const zhCNLibWorkspace = {
   "notify.watchdog_flag": "任务可能卡住了",
   "notify.bodyWithSnippet": "{headline}：{snippet}",
 
+  "outputs.type.app": "应用",
   "outputs.type.page": "网页",
   "outputs.type.image": "图片",
   "outputs.type.video": "视频",

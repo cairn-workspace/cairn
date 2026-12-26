@@ -765,6 +765,7 @@ function todoRecordOf(
     ...(execution !== undefined ? { execution } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),
+    ...(row.app != null ? { app: row.app } : {}),
   };
 }
 

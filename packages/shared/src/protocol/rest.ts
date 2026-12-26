@@ -347,6 +347,12 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'every file an agent delivered to the team (task and Coordinator chat), one entry per file with its newest version; archived=1 lists the archived ones',
   },
   {
+    method: 'POST',
+    path: '/api/todos/{id}/app',
+    note: 'start, keep, stop or hand back the web app the task offered',
+  },
+  { method: 'GET', path: '/api/todos/{id}/app/output' },
+  {
     method: 'GET',
     path: '/api/todos/{id}/design',
     note: 'artifacts of the task with their kind: current version, version count, live share token; shareOrigin is the relay origin or null',

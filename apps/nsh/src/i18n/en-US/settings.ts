@@ -248,6 +248,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.search.models": "Search models or providers",
   "settings.search.secrets": "Search secret names",
   "settings.action.newProject": "New project",
+  "settings.action.refreshModels": "Refresh accounts and quotas",
   "settings.action.newAutomation": "New automation",
   "settings.action.newSecret": "Add secret",
   "settings.action.addDevice": "Add device",

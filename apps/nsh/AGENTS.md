@@ -3,20 +3,20 @@
 Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing/nsh-feature-map.mjs list|show <id>|shots <id>` (update `feature-map/map.ts` on page edits; gate and walk in CI); `apps/nsh/ui-index.json` via `node apps/nsh/scripts/generate-ui-index.mjs` (`nsh-ui-index.test.mjs`).
 
 ## Floating Surfaces, Press Feedback & Menus
-- Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx` (`scripts/gates/nsh-surface-gate.test.mjs`).
+- Shadow, glass, popup windows, press fills, hover fills, nested glass, raw hex, and `overflow-hidden` on glass shells are enforced by `scripts/gates/nsh-surface-gate.test.mjs` (sources live in `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`).
 - Popovers (`src/ui/anchored-popover.tsx`) are `FloatingWindow` + `FloatingSurface` on macOS and in popups, `PopoverRoot` elsewhere; tooltips are `FloatingWindow`; search and `/`/`@` lists use `palette`. All use `GLASS`: no border/fill on macOS; `GlassFill` elsewhere (menus `frosted`), opaque in popups.
-- No glass on glass: `SearchField` turns plain inside a `FloatingSurface` (`OnGlass`), and the same gate fails on any other glass shell inside one.
+- `SearchField` turns plain inside a `FloatingSurface` (`OnGlass`).
 - Popups appear and disappear in one frame, without fade, slide or scale (`src/lib/window-animation.ts` turns off AppKit's zoom). The attachment stack and media viewer move with springs, and the question card and other in-page panels open and close through `Reveal` (`src/ui/reveal.tsx`, 200 ms).
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.
 - Menu-like rows use `OptionRow` / `OptionContent` / `OptionHeading`, and segmented choices use `SegmentButton`. Selection is one translucent fill (`FILL`), never `bg-background`, a hole in dark mode.
 - Type size, icon size, row pitch and selection follow Raycast Agents; layout stays Cairn's own (the model picker keeps its two columns).
 - Buttons are `MacButton` and choices from a list are `PopUpButton` (`src/ui/primitives.tsx`): flat grey fill, no border, no shadow. A setting keeps its place while it changes; its choices open in a native menu.
 - Buttons that open popovers or act at once use `NativePressButton` (`onPressDown`).
-- Every visible copy button is `CopyButton` (`src/ui/copy-button.tsx`): it turns into a checkmark, without a toast. Only menu items confirm a copy with one.
+- Copy buttons turn into a checkmark without a toast (`CopyButton`, `src/ui/copy-button.tsx`); only menu items confirm a copy with one.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.
 - Tasks started by Coordinator render as one `TaskGroup` (`src/components/TaskGroup.tsx`) via `placeStartedTasks` (`src/lib/started-tasks.ts`); detail comes from `followTaskSteps` or `taskStanding` (`src/lib/task-standing.ts`). Context menu: `openTaskMenu` (`src/ui/task-menu.ts`).
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
-- Glass on macOS casts the system's own faint shadow, which is all Raycast Agents shows: only the `composer` and `palette` presets add a `boxShadow`. Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
+- Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt bar is `TopBar` + `TopBarScroll` (`src/ui/top-bar.tsx`), fading scrolled content. Back links: `BackButton`; popover icon rows: `MenuActionRow`.
 - Form controls (`src/ui/fields.tsx`): `SHEET_INPUT`, `FieldFrame`, `NumberField` + `FieldNote`, `ToggleChip`, `FooterFact`, `PopUpButton look="field"`.
 - Async lists (`src/lib/async-list-state.ts`): `SkeletonRows`/`LoadingLine` while loading, empty only once settled. Cached bootstrap shows `StartPage`/`暂无项目` (`StartupAndModelsSync.test.tsx`).
@@ -28,7 +28,6 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - Search is nsh `Command`; its items and actions come from `src/lib/search-items.ts`, and an action with a shortcut is bound in `App.tsx` with `overFocused`, or the message box keeps the key.
 - Where messages go: clicks→toast, connection/key checks→`ConnectionTest`, load failure→inline retry, failed turn→divider, lost link→pill, approval→`NoticeCard`, question→answers, disk/update→sidebar foot cards, invalid field→beside it.
 - Motion takes Raycast Agents' durations and curves: `FoldChevron` for every fold arrow, `animateLayout("fold")` for what it folds, `Appear` for a step arriving in a running trace.
-- Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`); the gate lists every allowed hover.
 
 ## Native Controls, Forms & References
 - On macOS prefer AppKit controls whenever they look at least as good. Switch, spinner, scroller, date field and sheet live in `native/src/macos.rs` and `src/ui/native-controls.tsx` (`ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField`, `AppSheet`). Sheets wait for every `Mark` (`MarksShown` in `src/ui/app-sheet.tsx`).
@@ -52,6 +51,7 @@ Phone: `src/mobile/AGENTS.md`. **Feature map & UI index**: `node scripts/testing
 - What a turn used is in the tooltip of its time. A picture named in a reply loads from a path on this Mac or the server's attachments, never from a web address.
 - Panels that switch by tab or filter keep a fixed height and scroll inside.
 - Runner CLI install sheets (`MachinesSection.tsx`) take their URL from `src/lib/remote-url.ts`; when only loopback exists, show the warning and link to `settings("remote")`.
+- A web app a task made (`todo.app`) runs on the task's computer: the server owns its state, the runner its process. `TaskAppCard` is the one card for it (reply, Outputs) and `TaskAppTab` shows every state; an open tab renews the lease (`followTaskApps`), and only the computer that runs it can open it (`runsHere`).
 - The Outputs tab lists what `collectOutputs` (`src/lib/outputs.ts`) finds: design pages plus every file in a reply. Its cards are `OutputCard`.
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 

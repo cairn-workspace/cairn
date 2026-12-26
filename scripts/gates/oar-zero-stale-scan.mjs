@@ -408,6 +408,7 @@ function agentsPathTokens(text) {
 }
 
 const GIT_REF_TOKENS = new Set(['origin/main']);
+const GIT_OBJECT_SPEC = /^(?:HEAD|origin\/[A-Za-z0-9._/-]+):/;
 
 function isAgentsPathCandidate(token) {
   if (
@@ -416,6 +417,7 @@ function isAgentsPathCandidate(token) {
     token.startsWith('~') ||
     token.includes('://') ||
     GIT_REF_TOKENS.has(token) ||
+    GIT_OBJECT_SPEC.test(token) ||
     GLOB_PATTERN_CHARS.test(token)
   )
     return false;

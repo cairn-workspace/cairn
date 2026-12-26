@@ -111,6 +111,18 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onDiskCleanup?: (
     event: Extract<MachineStreamEvent, { type: 'machine.disk.cleanup' }>,
   ) => void | Promise<void>;
+  readonly onAppStart?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.app.start' }>,
+  ) => void | Promise<void>;
+  readonly onAppStop?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.app.stop' }>,
+  ) => void | Promise<void>;
+  readonly onAppKeep?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.app.keep' }>,
+  ) => void | Promise<void>;
+  readonly onAppOutput?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.app.output' }>,
+  ) => void | Promise<void>;
   readonly onAccountSetActive?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
   ) => void | Promise<void>;
@@ -257,6 +269,18 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.disk.cleanup':
         runAsync(() => options.onDiskCleanup?.(event));
+        return;
+      case 'machine.app.start':
+        runAsync(() => options.onAppStart?.(event));
+        return;
+      case 'machine.app.stop':
+        runAsync(() => options.onAppStop?.(event));
+        return;
+      case 'machine.app.keep':
+        runAsync(() => options.onAppKeep?.(event));
+        return;
+      case 'machine.app.output':
+        runAsync(() => options.onAppOutput?.(event));
         return;
       case 'machine.account.set_active':
         runAsync(() => options.onAccountSetActive?.(event));

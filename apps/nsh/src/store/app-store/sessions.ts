@@ -10,19 +10,21 @@ import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
 import { deliverNativeNotification, extractNotificationDelivery, type NotificationDeliveryLike, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
-import { hostCacheKey, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
+import { clearHostCache, hostCacheKey, preserveBootstrapHydratedDetails, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
-import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
+import { clearHostOutbox, enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
+import { enqueueOptimisticMutation, flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
 import {
   appendOptimisticMessage,
   applyIncomingStreamMessage,
+  LOCAL_PARTIAL_PREFIX,
   reconcileFetchedSnapshot,
   reconcileServerAck,
 } from "../../lib/thread-ledger";
@@ -43,16 +45,11 @@ const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
 const FOLLOW_RETRY_MS = 2_000;
 
-async function restoreTodo(todoId: string, title: string) {
+function restoreTodo(todoId: string, title: string) {
   const host = hostConfig();
   if (!host) return;
-  try {
-    await unarchiveTodo(host, todoId);
-    showToast(t("storeSessions.restored", { title }), { tone: "ok" });
-    await refreshBootstrapQuiet();
-  } catch (err) {
-    showToast(t("storeSessions.restoreFailed", { title, message: errorText(err) }), { tone: "error" });
-  }
+  enqueueOptimisticMutation(host, { kind: "unarchive-todo", todoId });
+  showToast(t("storeSessions.restored", { title }), { tone: "ok" });
 }
 
 export async function runTodoAction(
@@ -64,11 +61,12 @@ export async function runTodoAction(
   try {
     if (action === "archive") {
       const title = activeTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
-      await archiveTodo(host, todoId);
+      enqueueOptimisticMutation(host, { kind: "archive-todo", todoId });
       closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
-      showToast(t("storeSessions.archived", { title }), { tone: "ok", action: { label: t("storeProjSet.undo"), testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
+      showToast(t("storeSessions.archived", { title }), { tone: "ok", action: { label: t("storeProjSet.undo"), testID: "task-archive-undo", onPress: () => restoreTodo(todoId, title) } });
+      return;
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
@@ -234,11 +232,8 @@ function removeTombstone(convId: string, messageId: string) {
   set.delete(messageId);
   if (set.size === 0) tombstonesByConv.delete(convId);
 }
-
 let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-
 let notifListenerBound = false;
-
 let pendingDeepLink: { route: DeepLinkRoute; onFocus?: () => void } | null = null;
 
 function clearFollowRetry() {
@@ -258,7 +253,8 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
     disposeAllTaskThreads();
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
-  showWorkspace(data);
+  const nextData = data && prior && prior.teamId === data.teamId && prior.user?.id === data.user?.id ? preserveBootstrapHydratedDetails(prior, data) : data;
+  showWorkspace(nextData);
   if (!data || activeView().kind === "coordinator") syncModelChoiceFromBootstrap(data, activeView());
   if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();
@@ -508,6 +504,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       streamConnectionId = connId;
       void syncFollowedConversation(undefined, { catchUp: true });
       void flushOfflineOutboxForHost(host);
+      void flushMutationOutboxForHost(host);
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
       reloadErroredTaskThreads(openTaskTabIds());
     },
@@ -721,10 +718,12 @@ export async function removeSavedHost(id: string): Promise<boolean> {
     return false;
   }
   const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  const removed = current.find((item) => item.id === id);
   const next = current.filter((item) => item.id !== id);
-  if (next.length === current.length) return false;
+  if (!removed) return false;
   hostSwitchError.set(null);
   await persistSavedHosts(next);
+  void clearHostCache(hostCacheKey(removed)); void clearHostOutbox(hostCacheKey(removed));
   return true;
 }
 
@@ -904,9 +903,8 @@ export async function signOutHost() {
     await signOutDevice(activeHost).catch(() => {});
   }
   await Storage.removeItem(STORAGE_KEYS.HOST).catch(() => {});
-  if (activeHost && activeHost.source !== "this-computer") {
-    await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
-  }
+  if (activeHost) { void clearHostCache(hostCacheKey(activeHost)); void clearHostOutbox(hostCacheKey(activeHost)); }
+  if (activeHost && activeHost.source !== "this-computer") await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
   closeWorkerStream();
   closeCoordinatorStream();
   closeHelper();
@@ -1006,7 +1004,7 @@ async function hydrateCachedWorkspace(found: HostConfig) {
     messagesLoading.set(false);
     return;
   }
-  const cachedMsgs = await readCachedMessages(convId);
+  const cachedMsgs = await readCachedMessages(convId, hostCacheKey(found));
   if (!sameView(activeView(), nextView) || shownConversation) return;
   if (cachedMsgs) {
     messages.set(cachedMsgs);
@@ -1038,6 +1036,7 @@ async function connect(chosen?: HostConfig) {
     }
     hostConfig.set(cfg);
     void hydrateOfflineOutbox();
+    void hydrateMutationOutbox();
     const host = cfg;
     const cacheKey = hostCacheKey(host);
     if (!bootstrapData()) {
@@ -1087,6 +1086,19 @@ async function connect(chosen?: HostConfig) {
       }
     });
     void flushOfflineOutboxForHost(cfg);
+    setMutationOutboxCallbacks({
+      onFlushed: () => scheduleBootstrapRefresh(),
+      onFailed: (item, err) => {
+        showToast(
+          item.op.kind === "rename-todo"
+            ? t("ui.taskMenu.renameFailed")
+            : t("storeSessions.actionFailed", { message: errorText(err) }),
+          { tone: "error" },
+        );
+        void refreshBootstrapQuiet();
+      },
+    });
+    void flushMutationOutboxForHost(cfg);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
     if (host.source === "this-computer" || host.runsTasksHere) {
@@ -1173,7 +1185,7 @@ export async function loadCurrentMessages() {
   activeFetchBuffers.add(fetchBuf);
   const reloading = shownConversation === convId;
   if (!reloading) {
-    const cached = await readCachedMessages(convId);
+    const cached = await readCachedMessages(convId, hostCacheKey(host));
     if (!sameView(activeView(), v)) {
       activeFetchBuffers.delete(fetchBuf);
       if (loadingToken === token) {
@@ -1204,7 +1216,7 @@ export async function loadCurrentMessages() {
     activeRun.set(res.activeRun ?? null);
     holdingUpdates.set(res.holdingUpdates ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
-    void writeCachedMessages(convId, res.messages);
+    void writeCachedMessages(convId, res.messages, hostCacheKey(host));
   } catch (err) {
     activeRun.set(null);
     holdingUpdates.set(null);
@@ -1460,14 +1472,29 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
     }
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
+    const sendNow = Date.now();
+    const frozenText = arrival === "interrupt" ? liveStreamText() : "";
+    const partialId = frozenText.trim().length > 0 ? `${LOCAL_PARTIAL_PREFIX}${clientMessageId}` : null;
     if (convId) noteLiveWrite(convId);
-    messages.update((prev) =>
-      appendOptimisticMessage(
-        prev,
-        { id: localId, role: "user", content, clientMessageId, createdAt: Date.now() },
-        convId ? tombstonesFor(convId) : undefined,
-      ),
-    );
+    batch(() => {
+      messages.update((prev) => {
+        const tombstones = convId ? tombstonesFor(convId) : undefined;
+        const withPartial =
+          partialId !== null
+            ? [...prev, { id: partialId, role: "assistant", content: [{ type: "text", text: frozenText }], createdAt: sendNow - 1 }]
+            : prev;
+        return appendOptimisticMessage(
+          withPartial,
+          { id: localId, role: "user", content, clientMessageId, createdAt: sendNow },
+          tombstones,
+        );
+      });
+      if (partialId !== null) {
+        liveStreamText.set("");
+        liveStreamThinking.set(false);
+        liveActivity.set("");
+      }
+    });
     let response: unknown;
     try {
       const message = {
@@ -1478,7 +1505,12 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
       };
       response = convId ? await sendConversationMessage(host, convId, message) : await startConversation(host, teamId, message);
     } catch (err) {
-      messages.update((prev) => prev.filter((m) => m.id !== localId));
+      let hadPartial = false;
+      messages.update((prev) => {
+        hadPartial = partialId !== null && prev.some((m) => m.id === partialId);
+        return prev.filter((m) => m.id !== localId && (partialId === null || m.id !== partialId));
+      });
+      if (hadPartial && liveStreamText().length === 0) liveStreamText.set(frozenText);
       if (isOfflineRetryableError(err)) {
         enqueueOfflineMessage({ host, clientMessageId, scope: convScope, content, arrival, noteIds });
         pendingAttachments.set([]);
@@ -1497,9 +1529,12 @@ async function deliverMessage(raw: string, arrival?: MessageArrival, noteIds: re
       }
       messages.update((prev) => reconcileServerAck(prev, localId, saved, convId ? tombstonesFor(convId) : undefined));
     }
-    if (convId && payload?.thread?.pending) {
-      const nextPending = payload.thread.pending;
-      patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
+    if (convId && payload?.thread) {
+      if (payload.thread.activeRun !== undefined) activeRun.set(payload.thread.activeRun);
+      if (payload.thread.pending) {
+        const nextPending = payload.thread.pending;
+        patchChiefThreadPending(convId, (t) => ({ ...t, pending: nextPending }));
+      }
     }
     pendingAttachments.set([]);
     if (!convId) {

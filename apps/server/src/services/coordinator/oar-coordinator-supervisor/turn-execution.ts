@@ -20,7 +20,11 @@ import { markSessionMemoryDelivered } from '../../memory/memory-prefix-cache.js'
 import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../providers/quota-classifier.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
-import { consumeCoordinatorInput, inputRequestId } from '../coordinator-inputs.js';
+import {
+  consumeCoordinatorInput,
+  formatCoalescedUserMessages,
+  inputRequestId,
+} from '../coordinator-inputs.js';
 import { buildMessageTokenUsage } from '../coordinator-rows.js';
 import { normalizeTeamCoordinatorTaskLinks } from '../coordinator-task-links.js';
 import {
@@ -82,6 +86,10 @@ export async function executeTurn(
   let terminalError: string | undefined;
   let interruptDeliveriesInFlight = 0;
   let interruptAbortedPreSteerTurn = false;
+  let suppressPreCutDeltas = false;
+  let discardUnshownOnAbort = false;
+  let unansweredPrompts: string[] =
+    input.kind === 'user' && promptText.trim() !== '' ? [promptText] : [];
   let heldSinceCut: RawEvent[] | null = null;
   const interruptReplacementRef: {
     current: {
@@ -218,6 +226,8 @@ export async function executeTurn(
     terminalError = undefined;
     interruptDeliveriesInFlight = 0;
     interruptAbortedPreSteerTurn = false;
+    suppressPreCutDeltas = false;
+    discardUnshownOnAbort = false;
     heldSinceCut = null;
     interruptReplacementRef.current = null;
     retrySpuriousInterruptAbortPrompt = null;
@@ -272,7 +282,7 @@ export async function executeTurn(
           }
           publishActivity('responding');
           assistantText += delta;
-          if (!suppressTextStream) {
+          if (!suppressTextStream && !suppressPreCutDeltas) {
             state.deps.convHub?.publishTextDelta(managed.threadId, delta);
           }
         } else if (event.kind === 'tool_call_started') {
@@ -398,6 +408,13 @@ export async function executeTurn(
               heldSinceCut = [];
               repliesTail.reset();
               activeTools.clear();
+              if (discardUnshownOnAbort) {
+                assistantText = '';
+                sawToolCall = false;
+                pendingParagraphBreak = false;
+                lastActivityKey = null;
+                publishActivity('awaiting_model', undefined, true);
+              }
               continue;
             }
             if (
@@ -500,11 +517,24 @@ export async function executeTurn(
       heldSinceCut = null;
       for (const record of held ?? []) onRaw(record);
     },
-    beginInterruptDelivery: () => {
+    hasVisibleOutput: () => assistantText.trim().length > 0 || sealedSegments.length > 0,
+    unansweredUserPrompts: () => unansweredPrompts,
+    beginInterruptDelivery: (opts) => {
       interruptDeliveriesInFlight += 1;
+      if (opts?.cutsIn === true) suppressPreCutDeltas = true;
+      if (opts?.coalesceUnshown === true) discardUnshownOnAbort = true;
     },
     endInterruptDelivery: (outcome) => {
       interruptDeliveriesInFlight = Math.max(0, interruptDeliveriesInFlight - 1);
+      if (interruptDeliveriesInFlight === 0) {
+        suppressPreCutDeltas = false;
+        discardUnshownOnAbort = false;
+      }
+      if (outcome.landed === 'prompted' || outcome.landed === 'steered') {
+        if (outcome.coalescedPrompts !== undefined) {
+          unansweredPrompts = [...outcome.coalescedPrompts];
+        }
+      }
       if (outcome.landed === 'prompted') {
         interruptAbortedPreSteerTurn = false;
         terminalStatus = undefined;
@@ -584,7 +614,7 @@ export async function executeTurn(
     }
     const combinedPromptText =
       coldOpenSteerNotes.length > 0
-        ? `${promptText}\n\n${coldOpenSteerNotes.join('\n\n')}`
+        ? formatCoalescedUserMessages([promptText, ...coldOpenSteerNotes])
         : promptText;
     const isHandoff = managed.pendingHandoff;
     managed.pendingHandoff = false;

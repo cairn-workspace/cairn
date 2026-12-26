@@ -173,3 +173,10 @@ export async function retryOfflineMessage(clientMessageId: string): Promise<void
   );
   await flushOfflineOutboxForHost(host, clientMessageId);
 }
+
+export async function clearHostOutbox(hostKey: string): Promise<void> {
+  if (!hostKey) return;
+  await hydrateOfflineOutbox();
+  const next = offlineOutbox().filter((item) => item.hostKey !== hostKey);
+  if (next.length !== offlineOutbox().length) updateOutbox(next);
+}

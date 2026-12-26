@@ -2,9 +2,14 @@ import type { CairnMessage } from "../api/types";
 import { extractMessageText } from "./format";
 
 export const LOCAL_MESSAGE_PREFIX = "local-";
+export const LOCAL_PARTIAL_PREFIX = "local-partial-";
+
+export function isLocalPartialMessage(message: Pick<CairnMessage, "id">): boolean {
+  return message.id.startsWith(LOCAL_PARTIAL_PREFIX);
+}
 
 export function isOptimisticMessage(message: Pick<CairnMessage, "id">): boolean {
-  return message.id.startsWith(LOCAL_MESSAGE_PREFIX);
+  return message.id.startsWith(LOCAL_MESSAGE_PREFIX) && !isLocalPartialMessage(message);
 }
 
 export function messageSendKey(message: Pick<CairnMessage, "id" | "clientMessageId">): string | null {
@@ -15,6 +20,39 @@ export function messageSendKey(message: Pick<CairnMessage, "id" | "clientMessage
     if (derived.length > 0) return `client:${derived}`;
   }
   return null;
+}
+
+function messageTimestamp(message: Pick<CairnMessage, "createdAt">): number | null {
+  const raw = message.createdAt;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    const parsed = Date.parse(raw);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+function insertInChronologicalOrder(list: readonly CairnMessage[], incoming: CairnMessage): CairnMessage[] {
+  const incomingTs = messageTimestamp(incoming);
+  if (incomingTs === null || list.length === 0) return [...list, incoming];
+  let lastValidTs: number | null = null;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const ts = messageTimestamp(list[i]!);
+    if (ts !== null) {
+      lastValidTs = ts;
+      break;
+    }
+  }
+  if (lastValidTs === null || incomingTs >= lastValidTs) return [...list, incoming];
+  let insertAt = list.length;
+  for (let i = 0; i < list.length; i += 1) {
+    const ts = messageTimestamp(list[i]!);
+    if (ts !== null && ts > incomingTs) {
+      insertAt = i;
+      break;
+    }
+  }
+  return [...list.slice(0, insertAt), incoming, ...list.slice(insertAt)];
 }
 
 function isTombstoned(id: string, tombstones?: ReadonlySet<string>): boolean {
@@ -67,9 +105,14 @@ export function applyIncomingStreamMessage(
   }
   const incomingKey = messageSendKey(incoming);
   let matchedFallback = false;
+  let removedPartial = false;
   const withoutDup = list.filter((m) => {
     if (isTombstoned(m.id, tombstones)) return false;
     if (m.id === incoming.id) return false;
+    if (incoming.role === "assistant" && !removedPartial && isLocalPartialMessage(m)) {
+      removedPartial = true;
+      return false;
+    }
     if (incomingKey !== null && isOptimisticMessage(m) && messageSendKey(m) === incomingKey) {
       return false;
     }
@@ -79,7 +122,7 @@ export function applyIncomingStreamMessage(
     }
     return true;
   });
-  return [...withoutDup, incoming];
+  return insertInChronologicalOrder(withoutDup, incoming);
 }
 
 export function reconcileServerAck(
@@ -128,7 +171,7 @@ export function reconcileFetchedSnapshot(
   opts: ReconcileSnapshotOptions,
 ): CairnMessage[] {
   const { pageSize, fetchStartedAt, lastLiveWriteAt, tombstones } = opts;
-  const cleanShown = shown.filter((m) => !isTombstoned(m.id, tombstones));
+  const cleanShown = shown.filter((m) => !isTombstoned(m.id, tombstones) && !isLocalPartialMessage(m));
   const cleanLatest = latest.filter((m) => !isTombstoned(m.id, tombstones));
   const cleanArrived = arrived.filter((m) => !isTombstoned(m.id, tombstones));
 

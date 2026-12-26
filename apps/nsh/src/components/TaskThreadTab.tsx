@@ -76,6 +76,7 @@ import { UserBubble } from "./MessageAttachments";
 import { OfflineOutboxList } from "./OfflineOutboxList";
 import { createQuestionSession, QuestionActions, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import { SharedComposerShell } from "./SharedComposerShell";
+import { TaskAppCards } from "./TaskApp";
 import { TaskPages } from "./TaskPages";
 import { TaskLimitNotice } from "./TaskLimitNotice";
 import { TaskBeforeLog } from "./TaskBeforeLog";
@@ -463,6 +464,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                   <TraceReconnecting />
                 </If>
                 <TaskPages items={thread().artifacts} replies={taskReplies} />
+                <TaskAppCards todoIds={[props.todoId]} />
                 <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
                 <TaskLimitNotice todo={todo} state={taskAccount} />
               </If>

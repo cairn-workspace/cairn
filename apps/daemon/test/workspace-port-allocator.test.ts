@@ -167,4 +167,24 @@ describe('WorkspacePortAllocator', () => {
     expect(singlePortEnv.PORT).toBe('10030');
     expect(singlePortEnv.VITE_PORT).toBe('10030');
   });
+
+  test.each(['::', '0.0.0.0', '127.0.0.1'])(
+    'skips a port another program holds on %s',
+    async (host) => {
+      const holder = createServer();
+      await new Promise<void>((resolve) => holder.listen({ port: 0, host }, resolve));
+      const address = holder.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      try {
+        const allocator = new WorkspacePortAllocator({
+          rangeStart: port,
+          rangeEnd: port,
+          blockSize: 1,
+        });
+        await expect(allocator.allocate('session')).rejects.toThrow();
+      } finally {
+        await new Promise((resolve) => holder.close(resolve));
+      }
+    },
+  );
 });

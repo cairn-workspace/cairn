@@ -4,6 +4,7 @@ import {
   PR_SUBSCRIPTION_MAX_DEBOUNCE_MS,
   PR_SUBSCRIPTION_MAX_WAKES,
   prSubscriptionEventSchema,
+  taskAppOfferSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -21,6 +22,7 @@ import {
   WATCH_URL_MIN_TIMEOUT_SECONDS,
   WORKER_SEND_LATER_PREFIX,
 } from '../../services/schedules/wake-tools.js';
+import { offerTaskApp } from '../../services/tasks/task-apps.js';
 import { jsonBody, requestOrigin } from '../helpers.js';
 import { oarHostToolSessionBindingShape } from './schemas.js';
 import { hostToolWorkerSession, machineRow } from './shared.js';
@@ -31,6 +33,11 @@ const oarHostToolSendLaterBodySchema = z.object({
   note: z.string().trim().min(1).max(16_000),
   runAt: z.union([z.number().int().positive(), z.string().trim().min(1).max(128)]).optional(),
   delaySeconds: z.number().finite().positive().optional(),
+});
+
+const oarHostToolOfferAppBodySchema = z.object({
+  ...oarHostToolSessionBindingShape,
+  app: taskAppOfferSchema,
 });
 
 const oarHostToolSubscribePrBodySchema = z.object({
@@ -103,6 +110,20 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
       },
     );
     return c.json(record);
+  });
+
+  app.post(MACHINE_API_ROUTES.oarApp, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolOfferAppBodySchema, await jsonBody(c), 'body');
+    const bound = hostToolWorkerSession(ctx, runner, body);
+    const targetTodo = requireLinkedTodo(ctx, runner.teamId, bound.id);
+    const app = offerTaskApp(ctx, {
+      todoId: targetTodo.id,
+      machineId: runner.id,
+      sessionId: bound.id,
+      offer: body.app,
+    });
+    return c.json({ name: app.name, status: app.status });
   });
 
   app.post(MACHINE_API_ROUTES.oarSubscribePr, async (c) => {

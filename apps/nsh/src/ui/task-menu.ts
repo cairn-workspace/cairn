@@ -1,26 +1,20 @@
 import { Clipboard, type ContextMenuEvent, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { renameTodo } from "../api/cairn-client";
 import type { ActiveView, CairnTodo } from "../api/types";
 import { threadLink } from "../lib/thread-link";
 import { stepThread } from "../lib/thread-steps";
 import { t } from "../i18n";
 import { quotaResumeArmed } from "../lib/task-standing";
-import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, selectView, showToast, todosForProject, toggleTodoManualUnread, toggleTodoQuotaResume } from "../store/app-store";
+import { activeTaskTodo, groupedProjects, hostConfig, isTodoManualUnread, openNativeMenu, openTaskTab, runTodoAction, selectView, showToast, todosForProject, toggleTodoManualUnread, toggleTodoQuotaResume } from "../store/app-store";
+import { enqueueOptimisticMutation } from "../store/app-store/mutation-outbox";
 
 export const renamingTask = signal<CairnTodo | null>(null);
 
 export async function renameTask(todoId: string, title: string): Promise<boolean> {
   const host = hostConfig();
   if (!host) return false;
-  try {
-    await renameTodo(host, todoId, title);
-    await refreshBootstrapQuiet();
-    return true;
-  } catch {
-    showToast(t("ui.taskMenu.renameFailed"));
-    return false;
-  }
+  enqueueOptimisticMutation(host, { kind: "rename-todo", todoId, title });
+  return true;
 }
 
 export function renameCurrentTask() {

@@ -656,6 +656,7 @@ const transcribeGateway = transcribeGatewayOf({
 });
 transcribeGateway.attach(server);
 const mobileBridge = createMobileBridgeService();
+ctx.mobileBridge = mobileBridge;
 const offMobileMachineDisconnect = machineHub.onDisconnect((machineId) => {
   mobileBridge.closeMachineSessions(machineId);
 });

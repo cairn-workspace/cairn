@@ -42,7 +42,7 @@ export const zhCNAccounts = {
   "accountParts.removeDescriptionHostLogin": "{host} 上的 {provider} 也会退出登录，之后要重新登录才能用。",
   "accountParts.removeDescriptionLocal": "只从 {host} 移除，之后要重新登录才能用。",
   "accountParts.remove": "移除",
-  "accountParts.quotaLeft": "剩 {left}%",
+  "accountParts.quotaLeft": "{left}%",
 
   "models.unselected": "未选择",
   "models.defaultConflict": "别处刚改过默认模型，已显示最新的，请再选一次",

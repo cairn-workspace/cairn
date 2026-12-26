@@ -77,6 +77,7 @@ import {
   openNativeMenu,
   openSideChatTab,
   followArtifactNotes,
+  followTaskApps,
   pendingAttachments,
   pendingInputs,
   quotedSnippet,
@@ -159,6 +160,7 @@ import { CodeCard } from "./CodeCard";
 import { handKeyToCard, SecretCard } from "./SecretCard";
 import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
+import { TaskAppCards } from "./TaskApp";
 import { TaskPages } from "./TaskPages";
 import { limitSignIn, TaskLimitNotice } from "./TaskLimitNotice";
 import { preparingLabel } from "../lib/task-standing";
@@ -247,6 +249,7 @@ export function ConversationPane() {
   });
   const composerWidth = signal(720);
   followArtifactNotes();
+  followTaskApps();
   let composerBarRef: ViewRef | undefined;
 
   const switchMarksAfter = (visibleId: string | null) => {
@@ -365,6 +368,12 @@ export function ConversationPane() {
     }
   });
 
+  effect(() => {
+    if (question() !== null && untracked(draft).trim().length === 0) {
+      composer.editor.blur();
+    }
+  });
+
   const sendingReply = signal(false);
   const suggestedReplies = computed(() => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow() })), {
     equals: (a, b) => a.join("\n") === b.join("\n"),
@@ -457,6 +466,12 @@ export function ConversationPane() {
       (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content))),
     ),
   );
+  const appsAfter = computed(() => {
+    const { forReply, standaloneBefore } = reportedTasks();
+    const last = new Map<string, string>();
+    for (const m of messages()) for (const report of [...(forReply.get(m.id) ?? []), ...(standaloneBefore.get(m.id) ?? [])]) last.set(report.todoId, m.id);
+    return (id: string) => [...last].flatMap(([todoId, messageId]) => (messageId === id ? [todoId] : []));
+  });
   const leadsOn = (id: string) => {
     const shown = visibleMessages();
     const next = shown[shown.findIndex((m) => m.id === id) + 1];
@@ -821,6 +836,9 @@ export function ConversationPane() {
                 <TraceReconnecting />
               </If>
               <TaskPages items={artifacts()} replies={taskReplies} />
+              <If when={currentTodo()?.app && !helperView()}>
+                <TaskAppCards todoIds={[currentTodo()!.id]} />
+              </If>
               <View class="w-full gap-1.5">
                 <MachineHandoffBanner />
                 <TaskLimitNotice todo={currentTodo} state={taskAccount} />
@@ -1078,6 +1096,7 @@ export function ConversationPane() {
                       </If>
                       </View>
                     </If>
+                    <TaskAppCards todoIds={appsAfter()(msg().id)} />
                     <Each of={switchMarksAfter(msg().id)} key={(m) => m.id}>
                       {(mark) => <ModelSwitchDivider mark={mark()} />}
                     </Each>

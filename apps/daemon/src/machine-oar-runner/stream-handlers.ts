@@ -35,6 +35,7 @@ import {
 } from '../runtime/oar/runner-accounts.js';
 import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream.js';
 import type { StatePaths } from '../state.js';
+import type { TaskApps } from '../task-apps.js';
 import type { SpeechLibrary } from '../transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
 import { runDiskCleanup } from '../workspace/disk-cleanup.js';
@@ -92,6 +93,10 @@ export interface RunnerStreamHandlers {
     | 'onModelCheck'
     | 'onWorktreesRemove'
     | 'onDiskCleanup'
+    | 'onAppStart'
+    | 'onAppStop'
+    | 'onAppKeep'
+    | 'onAppOutput'
     | 'onAccountsRefresh'
     | 'onAccountOrder'
     | 'onAccountSync'
@@ -110,6 +115,7 @@ export function createRunnerStreamHandlers(options: {
   readonly authHeader: () => string;
   readonly client: MachineClient;
   readonly desktop: DesktopController;
+  readonly taskApps: TaskApps;
   readonly machineTools: MachineToolService;
   readonly accounts: RunnerAccountsManager;
   readonly accountProber: CachedAccountProber;
@@ -721,6 +727,7 @@ export function createRunnerStreamHandlers(options: {
                 options.signal,
               );
               reclaimableConversationIds = res.conversationIds;
+              await options.taskApps.stopForWorkspaces(reclaimableConversationIds);
             }
           }
           const outcome = await runDiskCleanup({
@@ -753,6 +760,19 @@ export function createRunnerStreamHandlers(options: {
         .diskCleanupReply(event.requestId, { connectionId, result }, options.signal)
         .catch((error: unknown) => {
           options.logger.machine(`disk cleanup reply failed: ${messageOf(error)}`);
+        });
+    },
+    onAppStart: (event) => options.taskApps.start(event),
+    onAppStop: (event) => options.taskApps.stop(event.todoId),
+    onAppKeep: (event) => options.taskApps.keep(event.todoId),
+    onAppOutput: async (event) => {
+      const connectionId = options.presence.getActiveConnectionId();
+      if (connectionId === undefined) return;
+      const result = { lines: options.taskApps.output(event.todoId) };
+      await options.client
+        .appOutputReply(event.requestId, { connectionId, result }, options.signal)
+        .catch((error: unknown) => {
+          options.logger.machine(`web app output reply failed: ${messageOf(error)}`);
         });
     },
     onAccountsRefresh: presentFreshAccounts,
@@ -796,7 +816,8 @@ export function createRunnerStreamHandlers(options: {
       activePtyRelays === 0 &&
       activeTranscribeRelays === 0 &&
       activeBrowserActions === 0 &&
-      activeMachineTools === 0,
+      activeMachineTools === 0 &&
+      options.taskApps.liveCount === 0,
     callbacks,
   };
 }

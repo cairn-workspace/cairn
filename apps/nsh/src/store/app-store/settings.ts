@@ -349,6 +349,16 @@ export async function addApp(app: ConnectAppInput) {
   connectingAppId.set("");
 }
 
+export function connectGithubAccount() {
+  return addApp({
+    source: "native",
+    id: "github",
+    name: "GitHub",
+    url: "https://api.githubcopilot.com/mcp/",
+    auth: "token",
+  });
+}
+
 async function waitForGithub(host: HostConfig, teamId: string, attemptId: string) {
   while (githubCode()) {
     await new Promise((resolve) => setTimeout(resolve, WECHAT_POLL_INTERVAL_MS));
