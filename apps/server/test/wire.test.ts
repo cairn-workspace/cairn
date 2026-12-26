@@ -23,6 +23,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/mobile/sessions/{sessionId}',
   'POST /api/mobile/sessions/{sessionId}/control',
   'DELETE /api/mobile/sessions/{sessionId}/control',
+  'POST /api/mobile/sessions/{sessionId}/input',
   'POST /api/mobile/sessions/{sessionId}/frames',
   'GET /api/mobile/sessions/{sessionId}/stream',
   'POST /api/teams/{id}/push/apns/devices',

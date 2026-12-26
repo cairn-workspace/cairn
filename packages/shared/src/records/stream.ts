@@ -81,6 +81,7 @@ export const taskShipSchema = z.object({
   reason: z.string().min(1).max(2000).optional(),
   detail: z.string().min(1).max(2000).optional(),
   ahead: z.number().int().min(0).max(1000).optional(),
+  ownerMessageId: z.string().min(1).max(256).optional(),
   at: epochMs,
 });
 export type TaskShip = z.infer<typeof taskShipSchema>;

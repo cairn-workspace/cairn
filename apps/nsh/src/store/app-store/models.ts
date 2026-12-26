@@ -1,3 +1,4 @@
+import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { PROVIDER_SOLD_BY } from "../../../../../packages/shared/src/records/runner-accounts";
 import type { ConnectionResult } from "../../ui/connection-test";
 import { joinWords } from "../../lib/task-standing";
@@ -12,7 +13,7 @@ import {
 import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
-import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
@@ -57,28 +58,10 @@ export async function testModelConnection(input: {
 
 export async function reorderProviders(nextOrder: readonly string[]) {
   if (nextOrder.length <= 1) return;
-  const prev =
-    providerOrderOverride() ??
-    bootstrapData()?.providerOrder ??
-    bootstrapData()?.providers?.providerOrder ??
-    bootstrapData()?.providers?.order ??
-    null;
-  providerOrderOverride.set([...nextOrder]);
-  const ok = await withHost(t("storeModels.reorderFailed"), async (host, teamId) => {
-    await saveProviderOrder(host, teamId, nextOrder);
-    bootstrapData.update((boot) =>
-      boot
-        ? {
-            ...boot,
-            providerOrder: [...nextOrder],
-            providers: boot.providers
-              ? { ...boot.providers, providerOrder: [...nextOrder], order: [...nextOrder] }
-              : boot.providers,
-          }
-        : boot,
-    );
-  });
-  if (!ok) providerOrderOverride.set(prev ? [...prev] : null);
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  enqueueOptimisticMutation(host, { kind: "reorder-providers", teamId, order: [...nextOrder] });
 }
 
 export function catalogLabel(provider: string, id: string) {

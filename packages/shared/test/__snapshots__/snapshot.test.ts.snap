@@ -13643,6 +13643,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
                       "type": "string",
                     },
+                    "ownerMessageId": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                    },
                     "prUrl": {
                       "maxLength": 2048,
                       "minLength": 1,
@@ -28851,6 +28856,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             },
             "headSha": {
               "pattern": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
+              "type": "string",
+            },
+            "ownerMessageId": {
+              "maxLength": 256,
+              "minLength": 1,
               "type": "string",
             },
             "prUrl": {

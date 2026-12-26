@@ -89,7 +89,8 @@ test("an open worker keeps updating without a reload and settles when its turn e
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("目录已核对");
-  expect(app.shows("work-tool-row")).toBe(true);
+  await app.waitFor("trace-turn");
+  expect(app.shows("work-tool-row")).toBe(false);
   expect(reads).toBe(1);
   expect(seen.length).toBe(1);
   expect(seen[0].url).toContain("afterSeq=2");
@@ -322,8 +323,8 @@ test("long streamed output stays collapsible while records keep arriving", async
   await app.press("worker-row-t1");
   await app.waitFor("trace-group");
   for (let i = 0; i < 5; i += 1) await app.press("trace-group");
-  await app.waitFor("Ran 81 commands");
-  expect(app.count("work-tool-row")).toBe(81);
+  await app.waitUntil(() => app.count("work-tool-row") === 81);
+  await app.waitFor("trace-current-step");
   expect(app.count("trace-group")).toBe(1);
 });
 
@@ -376,7 +377,7 @@ test("the trace speaks the language the owner chose for the account, and switche
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("正在运行 2 条命令");
+  await app.waitFor("运行命令 sleep 9");
   await app.press("trace-group");
   await app.waitFor("正在运行命令");
   expect(app.shows("运行命令")).toBe(true);
@@ -384,7 +385,7 @@ test("the trace speaks the language the owner chose for the account, and switche
   locale = "en";
   await app.setLifecycle("inactive");
   await app.setLifecycle("active");
-  await app.waitFor("Running 2 commands");
+  await app.waitFor("Run Command sleep 9");
   expect(app.shows("Run Command")).toBe(true);
 });
 
@@ -436,6 +437,7 @@ test("copying turns the button into a checkmark for a moment and shows a glass t
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
+  await app.press("trace-turn");
   await app.press("work-tool-row");
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");
@@ -686,10 +688,52 @@ test("a turn with several pieces of work folds under its time and keeps the orde
   await app.waitFor("trace-turn");
   expect(app.shows("work-thought-row")).toBe(false);
   await app.press("trace-turn");
-  await app.waitFor("trace-group");
+  await app.waitFor("work-tool-row");
+  expect(app.shows("trace-group")).toBe(false);
   const shown = app.texts();
-  const order = ["Thought for 2s", "我先看目录。", "Ran 2 commands", "看完了。"].map((t) => shown.indexOf(t));
+  const order = ["Thought for 2s", "我先看目录。", "ls", "pwd", "看完了。"].map((t) => shown.indexOf(t));
   expect(order.every((at, i) => at >= 0 && (i === 0 || at > (order[i - 1] ?? 0)))).toBe(true);
+});
+
+const finishedTurn = [
+  rec("oar-1", 1, "user", { control: "prompt", text: "查日志" }),
+  rec("oar-1", 2, "thinking", { text: "" }),
+  rec("oar-1", 4, "tool", { tool: "bash", callId: "a", stage: "ended", result: "ok", input: { command: "ps aux", description: "Find Cairn processes" } }),
+  rec("oar-1", 5, "tool", { tool: "bash", callId: "b", stage: "ended", result: "ok", input: { command: "tail x.log", description: "Read the server log" } }),
+];
+
+test("a finished turn that only ran tools is headed by its time and opens straight to what each step did", async () => {
+  const app = await start({
+    [RECORDS]: page(...finishedTurn, rec("oar-1", 7, "assistant", { text: "查完了。" }), rec("oar-1", 8, "lifecycle", { event: "turn_ended" })),
+    [LIVE]: sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("Worked for 7s");
+  expect(app.texts().join(" ")).not.toContain("Ran 2 commands");
+  expect(app.shows("work-tool-row")).toBe(false);
+  await app.press("trace-turn");
+  await app.waitFor("Read the server log");
+  expect(app.shows("Find Cairn processes")).toBe(true);
+  expect(app.shows("trace-group")).toBe(false);
+  expect(app.shows("work-thought-row")).toBe(false);
+});
+
+test("a running turn says the step it is on, and what the owner opened stays open when it ends", async () => {
+  const app = await start({
+    [RECORDS]: page(...finishedTurn),
+    [LIVE]: sse([
+      { delay: 1500, body: frame(rec("oar-1", 7, "assistant", { text: "查完了。" })) },
+      { delay: 50, body: frame(rec("oar-1", 8, "lifecycle", { event: "turn_ended" })) },
+    ]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("trace-current-step");
+  expect(app.texts().join(" ")).toContain("Read the server log");
+  expect(app.texts().join(" ")).not.toContain("2 commands");
+  await app.press("trace-group");
+  await app.waitFor("Find Cairn processes");
+  await app.waitFor("查完了。");
+  expect(app.shows("Find Cairn processes")).toBe(true);
 });
 
 test("a running thought names what it is about and settles into its time", async () => {

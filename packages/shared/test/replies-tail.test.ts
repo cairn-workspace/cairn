@@ -33,6 +33,31 @@ describe('replies tail of a Coordinator answer', () => {
     expect(read(text)).toEqual({ visible: text, replies: [] });
   });
 
+  it.each([1, 7, 500])(
+    'finds the tail of an answer that names the tag earlier, in chunks of %i',
+    (size) => {
+      const table = '| 内联组件 | `widget` / `<mark>` / `<replies>` | 已渲染 |\n\n其余未触发。\n\n';
+      expect(read(`${table}<replies>["试一下选择题","先等任务跑完"]</replies>`, size)).toEqual({
+        visible: table,
+        replies: ['试一下选择题', '先等任务跑完'],
+      });
+    },
+  );
+
+  it('keeps streaming after the tag is only named', () => {
+    const reader = createRepliesTailReader();
+    const text = '用 `<replies>` 标签，后面还有很多字。';
+    expect(reader.push(text)).toBe(text);
+  });
+
+  it('takes the last tail when an unfinished one was shown as an example', () => {
+    const shown = '写成 <replies>["…" 这样。\n\n';
+    expect(read(`${shown}<replies>["继续"]</replies>`)).toEqual({
+      visible: shown,
+      replies: ['继续'],
+    });
+  });
+
   it('shows a tag that does not hold a list', () => {
     const text = '标签是 <replies>内容</replies>';
     expect(read(text)).toEqual({ visible: text, replies: [] });

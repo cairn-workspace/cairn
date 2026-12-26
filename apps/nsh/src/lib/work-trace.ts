@@ -1,5 +1,9 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
-import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import {
+  GIT_RECEIPT_STREAM_TYPE,
+  OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
+  OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
+} from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
@@ -10,6 +14,7 @@ import {
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
+import type { ToolIcon, ToolId } from "../i18n/tools";
 import { questionCardOf } from "./pending-question";
 import { displayRaw, formatToolOutput } from "./tool-payload";
 import { codeCardOf } from "./code-card";
@@ -17,15 +22,24 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, parseExternalMcpName, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
+import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch } from "./work-trace-tools";
 import { type ApprovalAsk, approvalOf } from "./approval";
-export { describeTool, taskCheckoutBranch };
+export { describeTool, stepMark, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
+export interface TruncatedStepRecord {
+  sessionId: string;
+  globalSeq: number;
+  originalChars: number;
+  hasInput?: boolean;
+  hasOutput?: boolean;
+}
+
 export interface WorkStep {
   key: string;
   kind: "thinking" | "tool" | "note";
   title: string;
+  tool?: ToolId;
   mcpServer?: string;
   command?: string;
   description?: string;
@@ -38,7 +52,8 @@ export interface WorkStep {
   startedAt?: number;
   durationMs?: number;
   underway?: boolean;
-  icon: WorkStepIcon;
+  truncatedRecords?: TruncatedStepRecord[];
+  icon: ToolIcon;
 }
 export interface StepTokenUsage {
   input: number;
@@ -64,7 +79,7 @@ export function usageText(usage: StepTokenUsage): string {
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
 
 export function stepImagePath(step: WorkStep): string | null {
-  if (step.kind !== "tool" || step.title !== "Read") return null;
+  if (step.kind !== "tool" || step.tool !== "read") return null;
   const raw = (step.input ?? "").split("\n")[0]?.trim() || (step.command ?? "").trim();
   return IMAGE_EXT_RE.test(raw) ? raw : null;
 }
@@ -112,7 +127,7 @@ function fieldsOfCutJson(text: string): Data | null {
   }
   return Object.keys(fields).length ? fields : null;
 }
-const FILE_TOOLS = ["Read", "Write", "Edit"];
+const FILE_TOOLS: readonly (ToolId | undefined)[] = ["read", "write", "edit"];
 const PATH_KEYS = [
   "path", "Path", "file_path", "filePath", "AbsolutePath", "TargetFile", "target_file", "notebook_path",
   "DirectoryPath", "file",
@@ -128,9 +143,9 @@ export function shortPath(path: string): string {
   return "…/" + (tail.length > 48 ? parts.slice(-2).join("/") : tail);
 }
 
-function fileInput(title: string, a: Data): string | undefined {
+function fileInput(tool: ToolId | undefined, a: Data): string | undefined {
   const path = pathOf(a);
-  if (!(path || a.Content || a.content || a.CodeContent) || !FILE_TOOLS.includes(title)) return undefined;
+  if (!(path || a.Content || a.content || a.CodeContent) || !FILE_TOOLS.includes(tool)) return undefined;
   const marked = (mark: string, text: string) =>
     text ? text.split("\n").map((line) => mark + line) : [];
   const before = str(a.old_string, a.oldText, a.Target, a.TargetContent);
@@ -170,8 +185,8 @@ function clipDispatchText(text: string, max = DISPATCH_CLIP_CHARS): string {
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 }
 
-function dispatchInput(title: string, a: Data): string | undefined {
-  if (title !== "Dispatch Worker") return undefined;
+function dispatchInput(tool: ToolId | undefined, a: Data): string | undefined {
+  if (tool !== "dispatchTask") return undefined;
   const heading = str(a.title);
   const todoRef = str(a.todoId, a.sourceTodoId, a.supersedesTodoId);
   const meta = [str(a.projectId), str(a.machineId), str(a.model), todoRef ? `todo:${todoRef}` : ""].filter(Boolean).join(" · ");
@@ -205,6 +220,8 @@ function tool(
   scope: string,
   key: string,
   at?: number,
+  recordRef?: { sessionId: string; globalSeq: number },
+  existing?: WorkStep,
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
@@ -225,16 +242,17 @@ function tool(
     a.path = str(obj(diff.value ?? diff).path);
   }
   const serverLabel = server ? formatMcpServer(server) : undefined;
-  const [title, icon] = serverLabel ? ([serverLabel, "plug"] as const) : describeTool(name);
-  let s = ref ? calls.get(ref) : undefined;
+  const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name);
+  let s = existing ?? (ref ? calls.get(ref) : undefined);
   if (!s) {
-    s = { key: ref || key, kind: "tool", title, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "", icon };
+    s = { key: ref || key, kind: "tool", ...called, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "" };
     steps.push(s);
     if (ref) calls.set(ref, s);
   }
   if (name) {
-    s.title = title;
-    s.icon = icon;
+    s.tool = called.tool;
+    s.title = called.title;
+    s.icon = called.icon;
     if (serverLabel) s.mcpServer = serverLabel;
   }
   const cmd = serverLabel
@@ -277,18 +295,18 @@ function tool(
   if (input != null && displayRaw(input) !== "{}") {
     const raw = displayRaw(input);
     const formatted =
-      fileInput(s.title, a) ??
+      fileInput(s.tool, a) ??
       askedInput(a) ??
-      dispatchInput(s.title, a) ??
+      dispatchInput(s.tool, a) ??
       (server ? mcpInput(a) : undefined);
     s.input = formatted ?? raw;
-    if ((s.title === "Dispatch Worker" || Boolean(server)) && formatted && formatted !== raw) {
+    if ((s.tool === "dispatchTask" || Boolean(server)) && formatted && formatted !== raw) {
       s.copyInput = raw;
     }
   }
-  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.title === "Run Command" });
+  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.tool === "run" });
   const status = str(p.status, p.stage, p.result);
-  const report = s.title === "Run Command" ? COMMAND_REPORT.exec(s.detail) : null;
+  const report = s.tool === "run" ? COMMAND_REPORT.exec(s.detail) : null;
   if (report) s.detail = s.detail.slice(report[0].length);
   const code =
     p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code ?? (report ? Number(report[1]) : undefined);
@@ -313,7 +331,35 @@ function tool(
       s.status = "done";
     else s.status = "running";
   }
+  if (recordRef && p[OAR_TOOL_PAYLOAD_TRUNCATED_KEY] === true) {
+    const rawOriginal = p[OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY];
+    const originalChars =
+      typeof rawOriginal === "number" && Number.isFinite(rawOriginal) && rawOriginal > 0
+        ? Math.floor(rawOriginal)
+        : 0;
+    const hasInput = input != null && displayRaw(input) !== "{}";
+    const hasOutput = output != null;
+    const list = s.truncatedRecords ?? (s.truncatedRecords = []);
+    if (!list.some((item) => item.sessionId === recordRef.sessionId && item.globalSeq === recordRef.globalSeq)) {
+      list.push({
+        sessionId: recordRef.sessionId,
+        globalSeq: recordRef.globalSeq,
+        originalChars,
+        ...(hasInput ? { hasInput: true } : {}),
+        ...(hasOutput ? { hasOutput: true } : {}),
+      });
+    }
+  }
   return s;
+}
+export function applyFullToolRecords(step: WorkStep, records: OarStreamRecord[]): WorkStep {
+  const next: WorkStep = { ...step, truncatedRecords: undefined };
+  const sorted = [...records].sort((a, b) => a.globalSeq - b.globalSeq);
+  for (const rec of sorted) {
+    if (rec.kind !== "tool") continue;
+    tool([], new Map(), obj(rec.payload), "", next.key, undefined, undefined, next);
+  }
+  return next;
 }
 export function calledTool(
   name: string,
@@ -565,7 +611,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
-      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at);
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
       else {
         const thought = thoughts.add(p, key, at);
         if (thought) steps.push(thought);
@@ -771,33 +817,45 @@ export function placeCoordinatorWork(
   }
   const lastRowOfTurn = (n: number) =>
     rows.findLast((row) => row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
+  const answers = messages
+    .filter((m) => m.role === "assistant" && !folded.has(m.id) && !isStoredCall(m))
+    .map((m) => ({ id: m.id, at: momentOf(m.createdAt) }))
+    .filter((answer) => Number.isFinite(answer.at));
+  const workBegan = (span: { turn: number; startedAt: number }) =>
+    Math.max(turnStarts[span.turn - 1] ?? span.startedAt, ...answers.filter((answer) => answer.at <= span.startedAt).map((answer) => answer.at));
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
-  const cards = new Set(
-    messages.flatMap((m) => (questionCardOf(m.content) ? ["Ask a Question"] : secretCardOf(m.content) ? ["Request a Key"] : codeCardOf(m.content) ? ["Request Code"] : [])),
+  const cards = new Set<ToolId | undefined>(
+    messages.flatMap((m): ToolId[] => (questionCardOf(m.content) ? ["askUser"] : secretCardOf(m.content) ? ["requestSecret"] : codeCardOf(m.content) ? ["requestCode"] : [])),
   );
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastRowOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt && !(running && span.turn === turn)) continue;
-    if (cards.has(step.title) || !worthShowing(step)) continue;
+    if (cards.has(step.tool) || !worthShowing(step)) continue;
     const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
     const group = next ? before.get(next.id) : trailing;
     if (group) {
       group.steps.push(step);
-      const from = last?.group === group && last.turn === span.turn ? last.endedAt : span.startedAt;
+      const from = last?.group === group && last.turn === span.turn ? last.endedAt : workBegan(span);
       group.durationMs += Math.max(0, span.endedAt - from);
       last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
       if (step.status === "stopped") group.state = "stopped";
       continue;
     }
-    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - span.startedAt };
+    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - workBegan(span) };
     last = { group: created, turn: span.turn, endedAt: span.endedAt };
     if (step.status === "stopped") created.state = "stopped";
     if (next) before.set(next.id, created);
     else trailing = created;
+  }
+  for (const [id, group] of before) {
+    const answer = answers.find((item) => item.id === id);
+    const finalSpan = group.steps.length > 0 ? spans.get(group.steps.at(-1)!) : undefined;
+    if (answer && finalSpan && answer.at < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
+      group.durationMs += Math.max(0, answer.at - finalSpan.endedAt);
   }
   if (trailing && running) trailing.state = "active";
   return trailing ? { before, trailing, folded } : { before, folded };

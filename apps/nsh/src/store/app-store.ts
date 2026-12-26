@@ -52,6 +52,7 @@ export {
   sidebarGroupBy,
   searchOpen,
   createProjectOpen,
+  sessionsSheetOpen,
   modelNeededOpen,
   rightOpen,
   rightExpanded,
@@ -154,6 +155,9 @@ export {
   testWebhookAutomation,
 } from "./app-store/automation-ledger";
 export {
+  phoneRootTab,
+  setPhoneRootTab,
+  type PhoneRootTab,
   applyAppearance,
   applyColorScheme,
   loadLook,

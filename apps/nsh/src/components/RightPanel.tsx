@@ -75,7 +75,7 @@ import {
   toggleRightPanel,
 } from "../store/app-store";
 import { ComputerLive } from "./ComputerLive";
-import { MobileLiveView } from "./MobileLiveView";
+import { MobileLiveTab } from "./MobileLiveTab";
 import { OutputCard, OutputFile } from "./MessageAttachments";
 import { AnnotatedPage } from "./AnnotatedPage";
 import { appMenu, TaskAppCard, TaskAppTab } from "./TaskApp";
@@ -761,7 +761,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 }
 
 const TAB_ICON_ONLY_PX = 32;
-const TAB_LABEL_MIN_PX = 88;
+const TAB_LABEL_MIN_PX = 104;
 const TOOLBAR_ACTIONS_PX = 70;
 const TOOLBAR_ACTION_PX = 28;
 
@@ -856,7 +856,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         accessibilityLabel={tabTitle()}
         onPress={() => activateRightTab(props.tab.id)}
         class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
-          props.iconOnly ? "px-0" : "gap-1 px-2.5 group-hover:pl-6"
+          props.iconOnly ? "px-0" : "gap-1 px-6"
         } ${dimmedBehind()}`}
       >
         <If when={hasEngineMark(taskRuntime())}>
@@ -1047,7 +1047,7 @@ export function RightPanel() {
           {(tab) => <RightTabBody tab={tab()} />}
         </Each>
         <Each of={kindIs("mobile-live") && activeTab()?.mobileDevice ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <MobileLiveView device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
+          {(tab) => <MobileLiveTab device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
         </Each>
         <Each of={terminals()} key={(t) => t.id}>
           {(tab) => (

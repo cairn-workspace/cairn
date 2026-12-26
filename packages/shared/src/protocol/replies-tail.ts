@@ -34,9 +34,11 @@ function repliesOf(body: string): string[] | null {
   return unique.ok ? unique.replies : [];
 }
 
+const TAIL_START = new RegExp(`${REPLIES_TAIL_OPEN}(?=\\s*(?:\\[|$))`, 'g');
+
 function heldFrom(text: string): number {
-  const opened = text.indexOf(REPLIES_TAIL_OPEN);
-  if (opened >= 0) return opened;
+  const opened = [...text.matchAll(TAIL_START)].at(-1)?.index;
+  if (opened !== undefined) return opened;
   for (let size = Math.min(REPLIES_TAIL_OPEN.length - 1, text.length); size > 0; size -= 1) {
     if (REPLIES_TAIL_OPEN.startsWith(text.slice(-size))) return text.length - size;
   }

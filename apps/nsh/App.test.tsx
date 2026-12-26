@@ -413,11 +413,12 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("user-bubble")).toBe(true);
   expect(app.shows("assistant-bubble")).toBe(true);
   const oarText = app.texts().join(" ");
-  expect(oarText).not.toContain("Worked for");
+  expect(oarText).toContain("Worked for 2s");
   expect(oarText).toContain("OAR 真实任务回复已渲染");
   expect(oarText).not.toContain("助手 0");
 
-  expect(oarText).toContain("Git receipt");
+  await app.press("trace-turn");
+  await app.waitFor("Git receipt");
   await app.press("work-tool-row");
   await app.waitFor("work-tool-card");
   await app.press("work-tool-row");
@@ -425,6 +426,11 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
 
   expect(app.shows("right-pill-task-thread")).toBe(true);
   expect(app.shows("right-pill-tasks")).toBe(true);
+  const label = () => app.layout("id:right-task-tab-t1 >> text:" + app.accessibility("right-task-tab-t1")!.label)!;
+  const atRest = label();
+  await app.hover("right-pill-task-thread");
+  await app.wait(200);
+  expect([label().x, label().width]).toEqual([atRest.x, atRest.width]);
   await app.keyboard.press("alt+shift+mod+o");
   expect(app.shows("right-pill-tasks")).toBe(true);
   expect(app.shows("right-pill-outputs")).toBe(true);
