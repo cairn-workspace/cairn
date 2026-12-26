@@ -1,10 +1,13 @@
+import { DISPATCH_TASK_TOOL } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { notification, project, todo } from '../src/db/schema.js';
+import { COORDINATOR_ALWAYS_LOAD_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
 } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
+import { resolveDispatchProject } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
 import { listRuns } from '../src/services/oar/run-trace-list.js';
 import { canDeliverNotification } from '../src/services/projects/project-visibility.js';
 import { assertTodoWritable } from '../src/services/projects/project-writable.js';
@@ -92,4 +95,56 @@ test('0-project team creates projectless coordinator tasks without auto-creating
   expect(getTodo(s.svc, savedB.id)?.archivedAt).toBeNull();
   expect(getTodo(s.svc, savedB.id)?.projectId).toBeNull();
   expect(s.db.select().from(project).all()).toHaveLength(0);
+});
+
+test('team with existing projects keeps tasks without projectId projectless instead of filing in first project', () => {
+  const s = bootServer();
+  const deps = makeMcpDeps(s);
+  s.db
+    .insert(project)
+    .values({
+      id: 'proj-alpha',
+      teamId: s.team.id,
+      name: 'Alpha',
+    })
+    .run();
+
+  expect(resolveDispatchProject(s.db, s.team.id, undefined)).toBeUndefined();
+  expect(resolveDispatchProject(s.db, s.team.id, null)).toBeUndefined();
+  expect(resolveDispatchProject(s.db, s.team.id, 'proj-alpha')?.id).toBe('proj-alpha');
+  expect(resolveDispatchProject(s.db, s.team.id, 'Alpha')?.id).toBe('proj-alpha');
+
+  const todoA = linkWorkerTodoAndWatch(deps, {
+    workerSessionId: 'worker-sess-existing-proj',
+    prompt: 'Projectless task with existing project',
+    title: 'Projectless A',
+    projectId: undefined,
+  });
+  expect(todoA).not.toBeNull();
+  expect(todoA?.projectId).toBeNull();
+
+  const savedB = recordTodoWithoutStarting(deps, {
+    prompt: 'Projectless backlog task',
+    title: 'Projectless B',
+    projectId: undefined,
+  });
+  expect(savedB.ok).toBe(true);
+  expect(savedB.projectId).toBeNull();
+
+  const todoC = linkWorkerTodoAndWatch(deps, {
+    workerSessionId: 'worker-sess-explicit-proj',
+    prompt: 'Explicit project task',
+    title: 'Explicit C',
+    projectId: 'proj-alpha',
+  });
+  expect(todoC?.projectId).toBe('proj-alpha');
+});
+
+test('create_project is always loaded and dispatch_task projectId omits stale team research project wording', () => {
+  expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('create_project')).toBe(true);
+  const params = DISPATCH_TASK_TOOL.parameters as {
+    properties?: Record<string, { description?: string }>;
+  };
+  const projectIdDesc = params.properties?.projectId?.description ?? '';
+  expect(projectIdDesc.toLowerCase()).not.toContain('team research project');
 });

@@ -200,16 +200,8 @@ export function resolveDispatchProject(
   teamId: string,
   requestedProjectId: string | null | undefined,
 ) {
-  if (requestedProjectId) {
-    const matched = findTeamProjectByIdOrName(db, teamId, requestedProjectId);
-    if (matched) return matched;
-  }
-  return db
-    .select()
-    .from(project)
-    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
-    .orderBy(asc(project.id))
-    .get();
+  if (!requestedProjectId) return undefined;
+  return findTeamProjectByIdOrName(db, teamId, requestedProjectId);
 }
 
 export function extractChiefMessageText(content: unknown, fallback: string): string {

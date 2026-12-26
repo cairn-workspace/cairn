@@ -123,6 +123,7 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
   'request_secret',
   'request_project_code',
+  'create_project',
   'dispatch_task',
   'steer_task',
   'ship_task',

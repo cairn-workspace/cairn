@@ -164,6 +164,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
     expect([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES].sort()).toEqual([
       'ask_user',
       'automations',
+      'create_project',
       'dispatch_task',
       'find_thread',
       'get_runtime_info',
