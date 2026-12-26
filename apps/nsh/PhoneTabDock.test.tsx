@@ -1,10 +1,11 @@
 import { expect, open, test } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { NETWORK, SIGNED_IN } from "./feature-map/world";
 
 test("iOS dark mode renders pure-black canvas and 3-segment capsule dock across Chat, Tasks, and Make", async () => {
   const app = await open("./App.tsx", {
     platform: "ios",
-    storage: { ...SIGNED_IN, "cairn.appearance": "dark" },
+    storage: { ...SIGNED_IN, [STORAGE_KEYS.appearance]: "dark" },
     network: NETWORK,
   });
   await app.waitFor("phone-tab-dock");

@@ -1,10 +1,11 @@
 import { type App, expect, open, test } from "nsh/test";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { NETWORK, SIGNED_IN, SITUATIONS } from "./feature-map/world";
 
 async function phone(extra: { signedOut?: boolean; dark?: boolean } = {}): Promise<App> {
   const app = await open("./App.tsx", {
     platform: "ios",
-    storage: extra.signedOut ? {} : extra.dark ? { ...SIGNED_IN, "cairn.appearance": "dark" } : SIGNED_IN,
+    storage: extra.signedOut ? {} : extra.dark ? { ...SIGNED_IN, [STORAGE_KEYS.appearance]: "dark" } : SIGNED_IN,
     network: extra.signedOut ? { ...NETWORK, "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } } } : NETWORK,
     modules: extra.signedOut ? { os: { homedir: () => "/nobody" } } : undefined,
   });
