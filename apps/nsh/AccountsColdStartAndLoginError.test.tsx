@@ -202,6 +202,7 @@ test("AccountLoginSheet renders concise selectable verification error with Open 
   await app.press("settings-nav-models");
   await app.waitFor("account-add");
   await app.press("account-add");
+  await app.chooseMenuItem("Work MacBook");
   await app.waitFor("account-login-sheet");
   await app.waitFor("account-login-open");
   await app.waitFor("account-login-copy");
@@ -211,4 +212,6 @@ test("AccountLoginSheet renders concise selectable verification error with Open 
   const lineText = app.texts().join(" ");
   expect(lineText).not.toContain("Extra provider details for debugging");
   await maybeShoot(app, "account-login-verification-error");
+  await app.press("account-login-open");
+  expect(app.openedUrls()).toContain(verificationUrl);
 });
