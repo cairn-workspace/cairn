@@ -161,8 +161,8 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.match(
     ci,
-    /ops_tests=false\n\s+if \[ "\$has_code" = "true" \] && \[ "\$\(printf/,
-    'ops tests are chosen by the changed files, on a pull request as in the queue',
+    /ops_tests=false\n\s+if \[ "\$\(printf '%s\\n' "\$changed" \| node scripts\/testing\/ops-test-inputs\.mjs needed\)" = "true" \]; then/,
+    'ops tests are chosen by the changed files alone: in a pull request as in the queue, and for a change to AGENTS.md or docs too',
   );
   for (const job of ['ops-tests', 'vitest-integration', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
