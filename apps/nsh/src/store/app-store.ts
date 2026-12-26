@@ -383,6 +383,7 @@ export {
   openAttachment,
   openDiagram,
   openWidget,
+  openWorkspaceFilePreview,
   loadComputers,
   connectComputer,
   disconnectComputer,

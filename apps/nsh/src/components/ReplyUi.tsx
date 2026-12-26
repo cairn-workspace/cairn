@@ -21,8 +21,10 @@ import { AttachmentImage } from "./MessageAttachments";
 type Part = (props: { view: UiView }) => JSX.Element;
 
 const LINE = "border-foreground/[0.12]";
-const PILL = "h-9 flex-row items-center justify-center rounded-full px-4";
+const PILL = "h-9 flex-row items-center justify-center gap-2 rounded-full px-4";
+const PILL_SM = "h-7 flex-row items-center justify-center gap-1.5 rounded-full px-2.5";
 const PILL_IDLE = `border ${LINE} ${FILL.idle} active:bg-foreground/[0.14]`;
+const PILL_GHOST = `${FILL.idle} active:bg-foreground/[0.12]`;
 const PILL_FULL = `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
 
 const TONES: Record<string, string> = {
@@ -148,16 +150,26 @@ const Stat: Part = (props) => {
 };
 
 const PressButton: Part = (props) => {
-  const full = () => props.view.words("variant") === "primary";
+  const variant = () => props.view.words("variant");
+  const full = () => variant() === "primary";
+  const ghost = () => variant() === "ghost";
+  const small = () => props.view.words("size") === "small";
+  const icon = () => props.view.words("icon");
+  const label = () => props.view.text() || props.view.words("label");
   return (
     <Button
-      testID={`reply-button-${props.view.text() || props.view.words("label")}`}
-      accessibilityLabel={props.view.text() || props.view.words("label")}
+      testID={`reply-button-${label()}`}
+      accessibilityLabel={label()}
       disabled={props.view.flag("disabled")}
       onPress={() => props.view.call("onClick")}
-      class={`${PILL} ${props.view.flag("wide") ? "w-full" : "self-start"} ${full() ? PILL_FULL : PILL_IDLE} disabled:opacity-40`}
+      class={`${small() ? PILL_SM : PILL} ${props.view.flag("wide") ? "w-full" : "self-start"} ${full() ? PILL_FULL : ghost() ? PILL_GHOST : PILL_IDLE} disabled:opacity-40`}
     >
-      <Text class={`text-[14px] font-medium ${full() ? "text-primary-foreground" : "text-foreground"}`}>{props.view.text() || props.view.words("label")}</Text>
+      <If when={icon()}>
+        <Icon name={icon()} size={small() ? 13 : 15} tone={full() ? "primary-fg" : ghost() ? "muted" : "fg"} />
+      </If>
+      <If when={label()}>
+        <Text class={`${small() ? "text-[12px]" : "text-[14px]"} font-medium ${full() ? "text-primary-foreground" : ghost() ? "text-muted-foreground" : "text-foreground"}`}>{label()}</Text>
+      </If>
     </Button>
   );
 };
