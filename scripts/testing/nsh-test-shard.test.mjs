@@ -84,11 +84,32 @@ test('discoverNshTestFiles skips node_modules and target and pruneOtherShards ke
   }
 });
 
+test('partitionByTiming reserves shard1OverheadMs so shard 1 gets less test weight', () => {
+  const files = ['a.test.tsx', 'b.test.tsx', 'c.test.tsx', 'd.test.tsx'];
+  const timings = {
+    'a.test.tsx': 30000,
+    'b.test.tsx': 30000,
+    'c.test.tsx': 30000,
+    'd.test.tsx': 30000,
+  };
+  const shard1 = partitionByTiming(files, 1, 2, timings, 3000, 40000);
+  const shard2 = partitionByTiming(files, 2, 2, timings, 3000, 40000);
+  assert.deepEqual([...shard1.files, ...shard2.files].sort(), files);
+  const shard1TestsMs = shard1.files.reduce((sum, f) => sum + timings[f], 0);
+  const shard2TestsMs = shard2.files.reduce((sum, f) => sum + timings[f], 0);
+  assert.ok(
+    shard1TestsMs < shard2TestsMs,
+    `expected shard1 test weight ${shard1TestsMs} < shard2 ${shard2TestsMs}`,
+  );
+  assert.equal(shard1.estimatedMs, shard1TestsMs + 40000);
+});
+
 test('ci.yml uses blobless clone in changes and sharded native-client', () => {
   const ci = readFileSync(join(import.meta.dirname, '../../.github/workflows/ci.yml'), 'utf8');
   const changesBlock = ci.split('\n  changes:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(changesBlock, /filter:\s*blob:none/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(nativeBlock, /shard:\s*\[1,\s*2,\s*3,\s*4\]/);
+  assert.match(nativeBlock, /shard:\s*\[1,\s*2,\s*3,\s*4,\s*5,\s*6,\s*7,\s*8\]/);
   assert.match(nativeBlock, /nsh-test-shard\.mjs/);
+  assert.match(nativeBlock, /--shard1-overhead-ms\s+\d+/);
 });
