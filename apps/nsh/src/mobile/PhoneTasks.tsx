@@ -109,7 +109,7 @@ export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }
             class="flex-row items-center rounded-full"
             style={{
               height: BUTTON_PX,
-              backgroundColor: dark() ? "#202020" : "rgba(0,0,0,0.06)",
+              backgroundColor: dark() ? "#1C1C1E" : "rgba(0,0,0,0.06)",
               borderWidth: 0.5,
               borderColor: dark() ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.08)",
             }}

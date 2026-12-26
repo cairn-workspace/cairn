@@ -273,7 +273,7 @@ export function PhoneSessionsSheet() {
   );
 
   return (
-    <PhoneSheet testID="phone-sessions-sheet" label={t("phoneSessions.title")} open={sessionsSheetOpen()} fullHeight surfaceClass={dark() ? "bg-[#080808]" : "bg-popover"} header={header} onClose={close}>
+    <PhoneSheet testID="phone-sessions-sheet" label={t("phoneSessions.title")} open={sessionsSheetOpen()} fullHeight surfaceClass={dark() ? "bg-[#000000]" : "bg-popover"} header={header} onClose={close}>
       <View class="gap-3 px-4 pt-2 pb-6">
         <If when={mode() === "list"}>
           <ActionRow testID="phone-sessions-new-folder" label={t("phoneSessions.newFolder")} dark={dark()} onPress={() => openFolderForm()} />
