@@ -1,8 +1,13 @@
-import { type AccountVendor, accountVendorOfHarnessRuntime } from '@cairn/shared';
+import {
+  type AccountVendor,
+  accountVendorOfHarnessRuntime,
+  type HarnessRuntime,
+} from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session } from '../../db/schema.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import { forgetLeftSessions, harnessAccountId } from './left-harness-sessions.js';
 
 interface CoordinatorThreadRef {
   readonly teamId: string;
@@ -35,8 +40,12 @@ export function boundThreadAccount(
 export function threadAccountId(
   store: OarStreamStore,
   thread: CoordinatorThreadRef,
+  harnessKey: string,
 ): string | undefined {
-  return boundThreadAccount(store, thread).accountId;
+  const sessionId = threadSessionId(store, thread);
+  return sessionId === undefined
+    ? undefined
+    : harnessAccountId(store.readSessionMetadata(sessionId), harnessKey);
 }
 
 export function bindThreadAccount(
@@ -67,19 +76,28 @@ export function bindTeamThreadsToAccount(
     )
     .all();
   for (const row of rows) {
+    forgetLeftSessions(
+      deps.store,
+      row.id,
+      (runtime) => accountVendorOfHarnessRuntime(runtime as HarnessRuntime) === input.vendor,
+    );
     if (accountVendorOfHarnessRuntime(row.runtime) !== input.vendor) continue;
     if (deps.store.readSessionMetadata(row.id)?.accountId === undefined) continue;
     writeSessionAccount(deps.store, row.id, { accountId: input.accountId });
   }
 }
 
-export function handoffOwed(store: OarStreamStore, sessionId: string): boolean {
-  return store.readSessionMetadata(sessionId)?.handoffOwed === true;
+export function owedHandoff(
+  store: OarStreamStore,
+  sessionId: string,
+): { readonly since: number | null } | null {
+  const meta = store.readSessionMetadata(sessionId);
+  return meta?.handoffOwed === true ? { since: meta.handoffSince ?? null } : null;
 }
 
 export function noteHandoffOwed(store: OarStreamStore, sessionId: string, owed: boolean): void {
   const meta = store.readSessionMetadata(sessionId) ?? {};
-  if ((meta.handoffOwed === true) === owed) return;
-  const { handoffOwed: _, ...rest } = meta;
+  if (!owed && meta.handoffOwed !== true) return;
+  const { handoffOwed: _owed, handoffSince: _since, ...rest } = meta;
   store.writeSessionMetadata(sessionId, owed ? { ...rest, handoffOwed: true } : rest);
 }

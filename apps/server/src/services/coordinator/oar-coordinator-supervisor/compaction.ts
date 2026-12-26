@@ -12,6 +12,7 @@ import {
   promoteSessionMemoryPrefix,
   resetSessionMemoryDelivered,
 } from '../../memory/memory-prefix-cache.js';
+import { carryHarnessSessions } from '../left-harness-sessions.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { openCoordinatorOarSession } from '../oar-coordinator-runtime.js';
 import type { ShadowCompactionSlot } from '../shadow-compaction.js';
@@ -144,6 +145,7 @@ export function applyReadyShadowSwap(
   const prepared = slot.prepared;
   const oldLive = managed.live;
   state.deps.store.replaceDispatchedSession(managed.sessionId, prepared.live.sessionId);
+  carryHarnessSessions(state.deps.store, managed.sessionId, prepared.live.sessionId);
   managed.live = prepared.live;
   managed.sessionId = prepared.live.sessionId;
   managed.pendingSystemPreamble = prepared.pendingSystemPreamble;

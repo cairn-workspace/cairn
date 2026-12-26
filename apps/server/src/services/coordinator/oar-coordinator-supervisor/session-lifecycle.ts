@@ -5,7 +5,6 @@ import {
   type AccountVendor,
   canonicalHarnessWireModel,
   type MachineAccountEntry,
-  parseAcpWireModel,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
@@ -30,6 +29,11 @@ import {
 import { noteThreadAccountMoved } from '../coordinator-account-switch.js';
 import { ensureCoordinatorWorkspace } from '../coordinator-workspace.js';
 import {
+  coordinatorHarnessKey,
+  planHarnessChange,
+  recordHarnessOpened,
+} from '../left-harness-sessions.js';
+import {
   COORDINATOR_CORE_TOOL_NAMES,
   type CoordinatorMcpDeps,
   type CoordinatorMcpMount,
@@ -47,8 +51,8 @@ import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-
 import {
   bindThreadAccount,
   boundThreadAccount,
-  handoffOwed,
   noteHandoffOwed,
+  owedHandoff,
   threadAccountId,
 } from '../thread-account.js';
 import {
@@ -181,7 +185,11 @@ export function selectAccount(
       teamId: thread.teamId,
       runtime,
       model,
-      boundAccountId: threadAccountId(state.deps.store, thread),
+      boundAccountId: threadAccountId(
+        state.deps.store,
+        thread,
+        coordinatorHarnessKey(runtime, model),
+      ),
     },
   );
 }
@@ -280,13 +288,13 @@ async function switchSessionForTurn(
   managed: ManagedThreadSession,
   change: { readonly model?: string; readonly effort?: string },
 ): Promise<void> {
-  const otherAcpAgent =
-    change.model !== undefined &&
-    managed.runtime === 'acp' &&
-    parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(change.model)?.agentId;
-  const switched = !otherAcpAgent && (await configureLiveSession(managed.live, change));
+  const sameHarness =
+    change.model === undefined ||
+    coordinatorHarnessKey(managed.runtime, managed.model) ===
+      coordinatorHarnessKey(managed.runtime, change.model);
+  const switched = sameHarness && (await configureLiveSession(managed.live, change));
   if (state.threads.get(managed.threadId) !== managed) return;
-  if (!switched && !otherAcpAgent) {
+  if (!switched) {
     await disposeThreadSession(state, managed.threadId);
     return;
   }
@@ -296,7 +304,6 @@ async function switchSessionForTurn(
     managed.shadowCompaction = null;
   }
   if (change.effort !== undefined) managed.effort = change.effort;
-  if (otherAcpAgent) await reopenFreshSession(state, managed);
 }
 
 export async function ensureManagedSession(
@@ -439,8 +446,19 @@ export async function openManagedSession(
     dispatchClientMessageId: input.threadId,
   });
   const sessionId = created.session.id;
-  const runtimeSwitched = !created.created && created.session.runtime !== runtime;
-  if (runtimeSwitched) {
+  const change = planHarnessChange(
+    { db: state.deps.db, store: state.deps.store, now: nowMs() },
+    {
+      sessionId,
+      threadId: input.threadId,
+      storedRuntime: created.session.runtime,
+      runtime,
+      model: wireModel,
+      accountId: account.kind === 'selected' ? account.account.id : undefined,
+      nativeSessionId: state.lifecycleStore.load(sessionId)?.nativeSessionId,
+    },
+  );
+  if (created.session.runtime !== runtime) {
     state.deps.db.update(session).set({ runtime }).where(eq(session.id, sessionId)).run();
   }
   const turnLockFile =
@@ -465,13 +483,6 @@ export async function openManagedSession(
           ...(turnLockFile !== undefined ? { [CAIRN_TURN_LOCK_ENV]: turnLockFile } : {}),
         }
       : undefined;
-  if (account.kind === 'selected') {
-    moveThreadToAccount(
-      state,
-      { teamId: input.teamId, threadId: input.threadId },
-      { vendor: account.vendor, account: account.account, model: wireModel, sessionId },
-    );
-  }
   if (!created.created && created.session.parentChiefThreadId === null) {
     state.deps.db
       .update(session)
@@ -534,7 +545,11 @@ export async function openManagedSession(
       ...(state.deps.keepaliveTtlMs !== undefined
         ? { keepaliveTtlMs: state.deps.keepaliveTtlMs }
         : {}),
-      ...(runtimeSwitched ? { forceFreshNativeSession: true } : {}),
+      ...(change.returnTo !== null
+        ? { resumeNativeSessionId: change.returnTo.nativeSessionId }
+        : change.switched
+          ? { forceFreshNativeSession: true }
+          : {}),
       onRawEvent: (record) => {
         for (const fn of threadRawListeners) fn(record);
       },
@@ -558,8 +573,22 @@ export async function openManagedSession(
     if (previousToolSnapshot === null) {
       writeToolSnapshot(snapshotFile, currentToolSnapshot);
     }
-    if (live.recoveredFreshNative === true || runtimeSwitched) {
+    const returned = change.returnTo !== null && live.recoveredFreshNative !== true;
+    recordHarnessOpened(
+      state.deps.store,
+      sessionId,
+      change,
+      returned ? change.returnTo.seenUntil : null,
+    );
+    if (live.recoveredFreshNative === true || (change.switched && !returned)) {
       noteHandoffOwed(state.deps.store, sessionId, true);
+    }
+    if (account.kind === 'selected') {
+      moveThreadToAccount(
+        state,
+        { teamId: input.teamId, threadId: input.threadId },
+        { vendor: account.vendor, account: account.account, model: wireModel, sessionId },
+      );
     }
     const activeManaged: ManagedThreadSession = {
       teamId: input.teamId,
@@ -586,7 +615,7 @@ export async function openManagedSession(
       idleCompactTimer: null,
       backgroundCompactTimer: null,
       live,
-      pendingHandoff: handoffOwed(state.deps.store, sessionId),
+      pendingHandoff: owedHandoff(state.deps.store, sessionId),
       pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
       pendingToolsChangedNotice,
       currentToolSnapshot,
@@ -720,7 +749,7 @@ export async function openFreshManagedLiveSession(
 }
 
 export function oweHandoff(state: SupervisorState, managed: ManagedThreadSession): void {
-  managed.pendingHandoff = true;
+  managed.pendingHandoff = { since: null };
   noteHandoffOwed(state.deps.store, managed.sessionId, true);
 }
 
