@@ -12,9 +12,9 @@ impl Graphics {
 
 #[cfg(target_os = "windows")]
 mod platform {
-    use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
-    };
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+
+    const MICROSOFT_BASIC_RENDER_DRIVER: (u32, u32) = (0x1414, 0x8c);
 
     pub fn has_card() -> bool {
         let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
@@ -23,7 +23,7 @@ mod platform {
         (0..)
             .map_while(|index| unsafe { factory.EnumAdapters1(index) }.ok())
             .filter_map(|adapter| unsafe { adapter.GetDesc1() }.ok())
-            .any(|card| card.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+            .any(|card| (card.VendorId, card.DeviceId) != MICROSOFT_BASIC_RENDER_DRIVER)
     }
 }
 
