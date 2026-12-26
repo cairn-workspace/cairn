@@ -18,7 +18,7 @@ import {
   quotaLines,
   sourceOfVendor,
 } from "../lib/accounts";
-import { providerName } from "../lib/format";
+import { defaultEffortFor, providerName } from "../lib/format";
 import { formatAccountIdentity } from "../lib/format-account-identity";
 import {
   isFavoriteModel,
@@ -32,6 +32,7 @@ import {
   bootstrapData,
   catalogLabel,
   modelCatalog,
+  modelMetaOf,
   openNativeMenu,
   pendingAddProvider,
   pickableModelGroups,
@@ -134,11 +135,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
     return { provider: to.provider, modelId: to.modelId, level: explicit?.thinkingLevel ?? null, tier: explicit?.serviceTier };
   };
   const route = () => pending() ?? saved();
-  const entry = () =>
-    modelCatalog()
-      .filter((g) => g.key !== "favorites" && g.key !== "auto")
-      .flatMap((g) => g.models)
-      .find((m) => m.provider === route()?.provider && m.modelId === route()?.modelId);
+  const entry = () => modelMetaOf(route());
   const label = () => {
     const to = route();
     return to?.modelId ? (entry()?.label ?? catalogLabel(to.provider, to.modelId)) : t("models.unselected");
@@ -180,7 +177,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
                 testID="route-model-switch-fallback"
                 label={t("models.switchFallback", { label: fb().label })}
                 disabled={pending() !== null}
-                onPress={() => void save({ provider: fb().provider, modelId: fb().modelId, level: fb().thinkingDefault ?? null })}
+                onPress={() => void save({ provider: fb().provider, modelId: fb().modelId, level: defaultEffortFor(fb().thinkingLevels, fb().thinkingDefault) })}
               />
             )}
           </If>
@@ -203,7 +200,7 @@ function DefaultModel(props: { onAddProvider: () => void }) {
             emptyLabel={t("models.emptyConnect")}
             onSetupModel={props.onAddProvider}
             onChooseModel={(m) => {
-              void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
+              void save({ provider: m.provider, modelId: m.modelId, level: defaultEffortFor(m.thinkingLevels, m.thinkingDefault) });
             }}
             selectedTier={route()?.tier}
             onChooseTier={(tier) => {

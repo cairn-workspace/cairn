@@ -211,6 +211,42 @@ function connectionSource(
   return (provider?.providerId ?? conn.vendor ?? conn.id).trim();
 }
 
+const PROVIDER_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ["claude", "claude-code", "anthropic"],
+  ["codex", "openai"],
+  ["antigravity", "google"],
+];
+
+function findCatalogMeta(
+  catalog: readonly ProviderModelGroup[],
+  provider: string,
+  modelId: string,
+): ModelCatalogItem | null {
+  const target = provider.trim().toLowerCase();
+  if (!target || !modelId) return null;
+  const groups = catalog.filter((g) => g.key !== "favorites" && g.key !== "auto");
+  const hasMeta = (m: ModelCatalogItem) =>
+    (m.thinkingLevels?.length ?? 0) > 0 || Boolean(m.supportsFastMode || m.thinkingDetails || m.serviceTierDetails);
+  const pick = (match: (m: ModelCatalogItem) => boolean): ModelCatalogItem | null => {
+    let fallback: ModelCatalogItem | null = null;
+    for (const g of groups) {
+      for (const m of g.models) {
+        if (m.modelId !== modelId || !match(m)) continue;
+        if (hasMeta(m)) return m;
+        if (!fallback) fallback = m;
+      }
+    }
+    return fallback;
+  };
+  const exact = pick((m) => m.provider === provider);
+  if (exact) return exact;
+  const ci = pick((m) => m.provider.trim().toLowerCase() === target);
+  if (ci) return ci;
+  const aliasGroup = PROVIDER_ALIAS_GROUPS.find((group) => group.includes(target));
+  if (!aliasGroup) return null;
+  return pick((m) => aliasGroup.includes(m.provider.trim().toLowerCase()));
+}
+
 export function modelCatalog(): ProviderModelGroup[] {
   const boot = bootstrapData();
   const groups: ProviderModelGroup[] = [];
@@ -335,6 +371,23 @@ export function modelCatalog(): ProviderModelGroup[] {
     }
   }
 
+  const favGroup = groupMap.get("favorites");
+  if (favGroup) {
+    favGroup.models = favGroup.models.map((fav) => {
+      const real = findCatalogMeta(groups, fav.provider, fav.modelId);
+      if (!real) return fav;
+      return {
+        ...fav,
+        label: fav.label && fav.label !== fav.modelId ? fav.label : real.label,
+        thinkingLevels: real.thinkingLevels,
+        thinkingDefault: real.thinkingDefault,
+        thinkingDetails: real.thinkingDetails,
+        supportsFastMode: real.supportsFastMode,
+        serviceTierDetails: real.serviceTierDetails,
+      };
+    });
+  }
+
   const savedOrder =
     providerOrderOverride() ??
     boot?.providerOrder ??
@@ -386,9 +439,7 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
   if (isUnconnectedVendorSource(provider, configuredKeys, hostsForBootstrap(data))) return null;
   const catalog = modelCatalog();
   if (isNonRunnableModelSource(provider, catalog)) return null;
-  const known = catalog
-    .flatMap((g) => g.models)
-    .find((m) => m.provider === provider && m.modelId === modelId);
+  const known = findCatalogMeta(catalog, provider, modelId);
   const label = known?.label ?? (ref ? null : (top?.label ?? top?.name)) ?? catalogLabel(provider, modelId);
   const thinkingLevel = (ref ? thread?.choice?.thinkingLevel : top?.thinkingLevel) ?? null;
   return { provider, modelId, label, thinkingLevel, serviceTier: thread?.choice?.serviceTier ?? null };
@@ -463,12 +514,7 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
 
 export function modelMetaOf(choice: { provider: string; modelId: string } | null | undefined): ModelCatalogItem | null {
   if (!choice) return null;
-  for (const g of modelCatalog()) {
-    if (g.key === "favorites") continue;
-    const hit = g.models.find((m) => m.provider === choice.provider && m.modelId === choice.modelId);
-    if (hit) return hit;
-  }
-  return null;
+  return findCatalogMeta(modelCatalog(), choice.provider, choice.modelId);
 }
 
 export const currentModelMeta = (): ModelCatalogItem | null => modelMetaOf(selectedModelChoice());

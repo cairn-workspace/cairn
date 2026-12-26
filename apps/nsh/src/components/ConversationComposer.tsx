@@ -15,6 +15,7 @@ import { t } from "../i18n";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
+import { defaultEffortFor } from "../lib/format";
 import { createVoiceInput } from "../lib/voice-input";
 import {
   activeView,
@@ -147,7 +148,12 @@ export function ModelPickerPopover(props: { notice: () => PickerNotice | null })
       triggerTestID="model-picker-trigger"
       onSetupModel={() => openSettings("models", { addProvider: true })}
       onChooseModel={(m) => {
-        void chooseConversationModel(m.provider, m.modelId, m.label, m.thinkingDefault ?? null);
+        void chooseConversationModel(
+          m.provider,
+          m.modelId,
+          m.label,
+          defaultEffortFor(m.thinkingLevels, m.thinkingDefault),
+        );
       }}
       onChooseEffort={(lv) => {
         void chooseThinkingLevel(lv);

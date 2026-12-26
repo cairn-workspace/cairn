@@ -625,3 +625,15 @@ export function effortDisplayLabel(level?: string | null): string {
   const key = (level ?? "").trim().toLowerCase();
   return key ? (EFFORT_LABELS[key] ?? key) : t("format.effort.auto");
 }
+
+export function defaultEffortFor(
+  levels: readonly string[] | null | undefined,
+  thinkingDefault?: string | null,
+): string | null {
+  if (!levels || levels.length === 0) return null;
+  if (thinkingDefault && levels.includes(thinkingDefault)) return thinkingDefault;
+  for (const stop of ["high", "medium", ...levels]) {
+    if (levels.includes(stop)) return stop;
+  }
+  return levels[0] ?? null;
+}
