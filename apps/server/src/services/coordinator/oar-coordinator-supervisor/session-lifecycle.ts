@@ -19,7 +19,6 @@ import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worke
 import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
 import { readAgentToolGroups } from '../agent-settings-control-plane.js';
 import {
-  activateCoordinatorAccount,
   assertCoordinatorAccountLaunchEnv,
   selectCoordinatorAccount,
 } from '../coordinator-account.js';
@@ -38,6 +37,7 @@ import {
   openCoordinatorOarSession,
 } from '../oar-coordinator-runtime.js';
 import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-compaction.js';
+import { bindThreadAccount, threadAccountId } from '../thread-account.js';
 import {
   formatToolsChangedNotice,
   freezeMemoryPrefix,
@@ -155,34 +155,22 @@ export async function checkReadiness(
 
 export function selectAccount(
   state: SupervisorState,
-  teamId: string,
+  thread: { readonly teamId: string; readonly threadId: string },
   runtime: CoordinatorHarnessRuntime,
   model: string | undefined,
 ) {
-  const selection = selectCoordinatorAccount(
+  return selectCoordinatorAccount(
     {
       db: state.deps.db,
       homeDir: state.deps.homeDir,
     },
-    { teamId, runtime, model },
+    {
+      teamId: thread.teamId,
+      runtime,
+      model,
+      boundAccountId: threadAccountId(state.deps.store, thread),
+    },
   );
-  if (selection.kind === 'selected' && state.deps.hub !== undefined) {
-    activateCoordinatorAccount(
-      { db: state.deps.db, hub: state.deps.hub, machineHub: state.deps.machineHub },
-      { teamId, selection },
-    );
-  }
-  return selection;
-}
-
-export function recordSessionAccount(
-  state: SupervisorState,
-  sessionId: string,
-  accountId: string,
-): void {
-  const meta = state.deps.store.readSessionMetadata(sessionId) ?? {};
-  if (meta.accountId === accountId) return;
-  state.deps.store.writeSessionMetadata(sessionId, { ...meta, accountId });
 }
 
 export function sessionFingerprints(
@@ -251,7 +239,7 @@ export async function ensureManagedSession(
       continue;
     }
     const existing = state.threads.get(input.threadId);
-    const account = selectAccount(state, input.teamId, runtime, wireModel ?? existing?.model);
+    const account = selectAccount(state, input, runtime, wireModel ?? existing?.model);
     const { credentialFingerprint, toolsFingerprint } = sessionFingerprints(
       state,
       input.teamId,
@@ -402,7 +390,7 @@ export async function openManagedSession(
         }
       : undefined;
   if (account.kind === 'selected') {
-    recordSessionAccount(state, sessionId, account.account.id);
+    bindThreadAccount(state.deps.store, input, account.account.id, sessionId);
   }
   if (!created.created && created.session.parentChiefThreadId === null) {
     state.deps.db
@@ -590,11 +578,11 @@ export function resolveFreshSessionCredentials(
   let accountId = managed.accountId;
   let accountEnv = managed.accountEnv;
   if (managed.runtime !== 'pi') {
-    account = selectAccount(state, managed.teamId, managed.runtime, managed.model);
+    account = selectAccount(state, managed, managed.runtime, managed.model);
     if (account.kind === 'selected') {
       accountId = account.account.id;
       accountEnv = assertCoordinatorAccountLaunchEnv(account);
-      recordSessionAccount(state, managed.sessionId, account.account.id);
+      bindThreadAccount(state.deps.store, managed, account.account.id, managed.sessionId);
     }
   }
   const credentialFingerprint = sessionFingerprints(

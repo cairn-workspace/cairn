@@ -135,7 +135,7 @@ export function retireRunnerAccountOnQuota(
     resetsAt: number | null;
     now: number;
   },
-): boolean {
+): void {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
   const quotaGroup = quotaGroupOfModel(vendor, input.model);
   const hasExplicitReset = resetsAt !== null && resetsAt > now;
@@ -152,20 +152,10 @@ export function retireRunnerAccountOnQuota(
       ...(quotaGroup !== null ? { quotaGroup } : {}),
     });
   }
-  if (nextAccount !== null) {
-    const setSent = ctx.machineHub.sendToMachine(machineRow.id, {
-      type: 'machine.account.set_active',
-      vendor,
-      accountId: nextAccount.id,
-    });
-    if (!setSent) return false;
-  }
-
   const existingVendor = caps?.accounts?.[vendor];
   if (caps !== undefined && caps !== null && existingVendor !== undefined) {
     publishRunnerAccounts(ctx, machineRow, caps, vendor, {
       ...existingVendor,
-      activeAccountId: nextAccount?.id ?? existingVendor.activeAccountId,
       accounts: existingVendor.accounts.map((acc) =>
         acc.id === fromAccountId
           ? heldAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
@@ -173,7 +163,6 @@ export function retireRunnerAccountOnQuota(
       ),
     });
   }
-  return true;
 }
 
 const QUOTA_EXHAUSTED_DEDUPE_MS = 5 * 60_000;

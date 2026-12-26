@@ -33,6 +33,7 @@ import {
   recordCoordinatorProviderFailure,
 } from '../oar-coordinator-runtime.js';
 import { restrictedTurnKind } from '../report-turn.js';
+import { bindThreadAccount, threadAccountId } from '../thread-account.js';
 import { classifyTtftBucket } from '../ttft-metrics.js';
 import {
   applyReadyShadowSwap,
@@ -626,7 +627,7 @@ export async function executeTurn(
     const poolAtStart =
       managed.runtime === 'pi'
         ? null
-        : selectAccount(state, managed.teamId, managed.runtime, managed.model);
+        : selectAccount(state, managed, managed.runtime, managed.model);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (attempt === 0 && poolAtStart?.kind === 'exhausted') {
         terminalStatus = 'failed';
@@ -715,11 +716,13 @@ export async function executeTurn(
             teamId: managed.teamId,
             runtime: managed.runtime,
             fromAccountId: managed.accountId,
+            boundAccountId: threadAccountId(state.deps.store, managed),
             model: managed.model,
             resetsAt: quotaResetsAtOf(quotaFailure),
           },
         );
         if (settled.kind === 'switched') {
+          bindThreadAccount(state.deps.store, managed, settled.toAccountId, managed.sessionId);
           await reopenFreshSession(state, managed);
           resetTurn();
           quotaFailure = undefined;
