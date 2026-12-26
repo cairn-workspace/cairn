@@ -40,5 +40,13 @@ export const UI_MISC = {
     zh: '「{project}」需要关联代码：{description}',
     en: 'Link the code of "{project}": {description}',
   },
+  'misc.project_create_request.notice': {
+    zh: '建议新建项目「{name}」：{description}',
+    en: 'Create project "{name}": {description}',
+  },
+  'misc.project_create_request.notice_plain': {
+    zh: '建议新建项目「{name}」',
+    en: 'Create project "{name}"',
+  },
   'misc.question.with_options': { zh: '{question}（{options}）', en: '{question} ({options})' },
 } as const satisfies Record<string, UiText>;

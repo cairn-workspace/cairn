@@ -67,6 +67,8 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         call<T>('chief.answer-secret', { teamId, answer }),
       answerCode: <T = unknown>(teamId: string, answer: unknown) =>
         call<T>('chief.answer-code', { teamId, answer }),
+      answerProjectCreate: <T = unknown>(teamId: string, answer: unknown) =>
+        call<T>('chief.answer-project-create', { teamId, answer }),
       design: <T = unknown>(threadId: string) => call<T>('chief.design', { threadId }),
       btw: <T = unknown>(teamId: string, threadId: string, question: string, model?: string) =>
         call<T>('chief.btw', { teamId, threadId, question, ...(model ? { model } : {}) }),

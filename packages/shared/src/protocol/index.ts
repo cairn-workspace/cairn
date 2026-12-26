@@ -26,6 +26,7 @@ export * from './mobile-bridge.js';
 export * from './model-check-wire.js';
 export * from './own-browser.js';
 export * from './own-computer.js';
+export * from './project-create-request.js';
 export * from './prompt-protocol-markers.js';
 export * from './replies-tail.js';
 export * from './rest.js';

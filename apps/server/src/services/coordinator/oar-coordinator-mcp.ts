@@ -428,13 +428,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.createProject,
       description:
-        'Create a new empty project by name so tasks can be dispatched into it immediately. Only accepts name; connecting a GitHub repo or local folder is done separately via request_project_code or Project Settings.',
+        'Ask the owner to approve creating a new project by posting a confirmation card in the conversation (where they can edit the name and optionally attach a local folder or GitHub repo). This call creates nothing until the owner approves the card; end your turn and wait for the outcome.',
       inputSchema: {
         type: 'object',
         properties: {
           name: {
             type: 'string',
-            description: 'Project name.',
+            description: 'Suggested project name.',
+          },
+          description: {
+            type: 'string',
+            description: 'Optional short reason this project is needed (max 300 characters).',
           },
         },
         required: ['name'],

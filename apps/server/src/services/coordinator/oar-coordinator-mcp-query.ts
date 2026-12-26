@@ -6,8 +6,10 @@ import {
 import {
   askUserQuestionSchema,
   CODE_REQUEST_POSTED,
+  CREATE_PROJECT_TOOL,
   isChiefConversationId,
   latestGitReceipt,
+  PROJECT_CREATE_REQUEST_POSTED,
   REQUEST_CODE_TOOL,
   REQUEST_SECRET_TOOL,
   SECRET_REQUEST_POSTED,
@@ -56,7 +58,7 @@ import {
 import { describeInspectStatus } from './coordinator-tool-summary.js';
 import type { MachineWakePort } from './coordinator-turns.js';
 import {
-  invokeCoordinatorCreateProject,
+  COORDINATOR_RESTRICTED_PROJECT_FIELDS,
   invokeCoordinatorUpdateProject,
 } from './coordinator-update-project.js';
 import {
@@ -76,6 +78,7 @@ import {
   sessionOrTodo,
   str,
 } from './oar-coordinator-mcp-validation.js';
+import { postCreateProjectCard } from './project-create-cards.js';
 import { postSecretCard } from './secret-cards.js';
 import { safeTaskLink } from './service.js';
 
@@ -853,20 +856,27 @@ export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<
 }
 
 export async function handleCreateProject(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
-  return invokeCoordinatorCreateProject(
-    {
-      db: deps.db,
-      teamId: deps.teamId,
-      secretBox: deps.secretBox,
-      ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
-      ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
-      ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
-      ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
-      attachmentsDir: deps.attachmentsDir,
-      defaultProjectId: deps.turnProjectId?.() ?? deps.projectId ?? null,
-    },
-    args,
-  );
+  const restrictedFields: string[] = [];
+  for (const field of ['kind', ...COORDINATOR_RESTRICTED_PROJECT_FIELDS]) {
+    if (args[field] !== undefined) restrictedFields.push(field);
+  }
+  if (restrictedFields.length > 0) {
+    return {
+      ok: false,
+      restricted: true,
+      restrictedFields,
+      message: `create_project only accepts name and optional description; the owner can attach a repository directly in the confirmation card or Project Settings.`,
+    };
+  }
+  const card = postCreateProjectCard(...cardPlace(deps, CREATE_PROJECT_TOOL, args));
+  return {
+    ok: true,
+    pending: true,
+    requestId: card.requestId,
+    status: card.status,
+    suggestedName: card.suggestedName,
+    note: PROJECT_CREATE_REQUEST_POSTED,
+  };
 }
 
 export async function handleUpdateProject(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
