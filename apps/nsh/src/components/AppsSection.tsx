@@ -1,6 +1,6 @@
 import { ClippedText } from "../ui/clipped-text";
 import { LITERAL_TEXT } from "../ui/literal-text";
-import { fieldWidth } from "../lib/phone";
+import { fieldWidth, isPhone } from "../lib/phone";
 import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../i18n";
@@ -74,8 +74,8 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
   return (
     <View
       testID={`catalog-${props.app.id}`}
-      style={{ width: "50%" }}
-      class={`group h-[56px] flex-row items-center gap-3 ${gridCellClass(props.index, props.count)}`}
+      style={{ width: isPhone ? "100%" : "50%" }}
+      class={isPhone ? "group min-h-[56px] flex-row items-center gap-3 border-b-[0.5px] border-hairline py-2 last:border-b-0" : `group h-[56px] flex-row items-center gap-3 ${gridCellClass(props.index, props.count)}`}
     >
       <AppBrandTile slug={props.app.id} name={props.app.name} logoUrl={props.app.logoUrl} size={26} />
       <View class="min-w-0 flex-1 gap-0.5">
@@ -83,7 +83,7 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
         <ClippedText class="text-[12px] text-muted-foreground" text={props.app.description || props.app.categories.map((c) => CATEGORY_LABELS[c]).join(" · ")} />
       </View>
       <View
-        class={busy() ? "" : "opacity-0 group-hover:opacity-100"}
+        class={busy() || isPhone ? "" : "opacity-0 group-hover:opacity-100"}
         style={{
           position: "absolute",
           right: 0,
