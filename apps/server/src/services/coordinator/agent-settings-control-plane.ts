@@ -1,5 +1,10 @@
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import { type AccountVendor, parseStoredCapabilities } from '@cairn/shared';
+import {
+  type AccountVendor,
+  accountVendorOfHarnessRuntime,
+  type HarnessRuntime,
+  parseStoredCapabilities,
+} from '@cairn/shared';
 import {
   AGENT_TOOL_GROUP_IDS,
   type AgentToolGroupId,
@@ -342,17 +347,29 @@ export function formatRuntimeIdentityLine(input: {
   return `Current runtime: harness=${harness} machine=${machineName} activeAccount=${account}`;
 }
 
-export function resolveCoordinatorRuntimeIdentity(
+interface CoordinatorRuntimeInfo {
+  readonly harness: string;
+  readonly vendor: AccountVendor | null;
+  readonly machine: string;
+  readonly activeAccount: string;
+}
+
+export function resolveCoordinatorRuntimeInfo(
   db: Pick<Db, 'select'>,
   teamId: string,
   opts: { readonly runtime?: string | null } = {},
-): string {
+): CoordinatorRuntimeInfo {
   const profile = coordinatorProfile(db, teamId);
-  const harness =
+  const rawHarness =
     opts.runtime ??
     (profile?.provider != null
       ? (harnessRuntimeForTeamProvider(db, teamId, profile.provider) ?? null)
       : null);
+  const harness = sanitizeIdentityToken(rawHarness, 'unknown');
+  const vendor =
+    rawHarness !== null && rawHarness !== undefined
+      ? accountVendorOfHarnessRuntime(rawHarness as HarnessRuntime)
+      : null;
 
   const machines = db
     .select({
@@ -372,22 +389,34 @@ export function resolveCoordinatorRuntimeIdentity(
     machines[0];
 
   let activeLabel: string | null = null;
-  if (preferredMachine !== undefined) {
-    const accounts = parseStoredCapabilities(preferredMachine.capabilities)?.accounts ?? {};
-    for (const pool of Object.values(accounts)) {
-      if (!pool?.activeAccountId) continue;
+  if (preferredMachine !== undefined && vendor !== null) {
+    const pool = parseStoredCapabilities(preferredMachine.capabilities)?.accounts?.[vendor];
+    if (pool?.activeAccountId) {
       const found = pool.accounts.find((entry) => entry.id === pool.activeAccountId);
       if (found) {
-        activeLabel = accountDisplayLabel(found);
-        break;
+        activeLabel = sanitizeIdentityToken(accountDisplayLabel(found), 'none');
       }
     }
   }
 
-  return formatRuntimeIdentityLine({
+  return {
     harness,
-    machine: preferredMachine?.name ?? preferredMachine?.id ?? 'local',
+    vendor,
+    machine: sanitizeIdentityToken(preferredMachine?.name ?? preferredMachine?.id, 'local'),
     activeAccount: activeLabel ?? 'none',
+  };
+}
+
+export function resolveCoordinatorRuntimeIdentity(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  opts: { readonly runtime?: string | null } = {},
+): string {
+  const info = resolveCoordinatorRuntimeInfo(db, teamId, opts);
+  return formatRuntimeIdentityLine({
+    harness: info.harness,
+    machine: info.machine,
+    activeAccount: info.activeAccount,
   });
 }
 

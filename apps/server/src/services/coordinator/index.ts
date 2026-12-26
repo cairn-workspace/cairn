@@ -118,6 +118,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   const registry =
     options.oarRegistry ??
     createCoordinatorRuntimeRegistry({
+      ...(machine.homeDir !== undefined ? { homeDir: machine.homeDir } : {}),
       ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
     });
   const stateMachine = options.stateMachine ?? new ProviderCredentialStateMachine(db);

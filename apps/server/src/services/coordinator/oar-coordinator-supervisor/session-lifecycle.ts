@@ -18,7 +18,11 @@ import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
 import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worker-dispatch.js';
 import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
 import { readAgentToolGroups } from '../agent-settings-control-plane.js';
-import { activateCoordinatorAccount, selectCoordinatorAccount } from '../coordinator-account.js';
+import {
+  activateCoordinatorAccount,
+  assertCoordinatorAccountLaunchEnv,
+  selectCoordinatorAccount,
+} from '../coordinator-account.js';
 import { ensureCoordinatorWorkspace } from '../coordinator-workspace.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
@@ -120,6 +124,7 @@ export async function checkReadiness(
   const account = selectCoordinatorAccount(
     {
       db: state.deps.db,
+      ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
       ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
     },
     { teamId: input.teamId, runtime: input.runtime, model },
@@ -138,7 +143,9 @@ export async function checkReadiness(
       registry: state.registry,
       cwd: state.deps.defaultCwd ?? ensureCoordinatorWorkspace(state.deps.streamsDir, 'readiness'),
       model,
-      ...(account.kind === 'selected' ? { accountEnv: account.env } : {}),
+      ...(account.kind === 'selected'
+        ? { accountEnv: assertCoordinatorAccountLaunchEnv(account) }
+        : {}),
       mcpServers: mount.mcpServers,
     });
   } finally {
@@ -155,6 +162,7 @@ export function selectAccount(
   const selection = selectCoordinatorAccount(
     {
       db: state.deps.db,
+      ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
       ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
     },
     { teamId, runtime, model },
@@ -382,6 +390,7 @@ export async function openManagedSession(
           ...syncCoordinatorPiAgentDir({
             db: state.deps.db,
             box: state.deps.box,
+            ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
             ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
             teamId: input.teamId,
             allowedProviderIds: coordinatorPiProviderIds(
@@ -450,7 +459,9 @@ export async function openManagedSession(
       ...(wireModel !== undefined ? { model: wireModel } : {}),
       ...(input.effort !== undefined ? { effort: input.effort } : {}),
       ...(piEnv !== undefined ? { env: piEnv } : {}),
-      ...(account.kind === 'selected' ? { accountEnv: account.env } : {}),
+      ...(account.kind === 'selected'
+        ? { accountEnv: assertCoordinatorAccountLaunchEnv(account) }
+        : {}),
       ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
       mcpServers: mcpMount.mcpServers,
       ...(state.deps.keepaliveTtlMs !== undefined
@@ -560,6 +571,7 @@ export function resolveFreshSessionCredentials(
       ...syncCoordinatorPiAgentDir({
         db: state.deps.db,
         box: state.deps.box,
+        ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
         ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
         teamId: managed.teamId,
         allowedProviderIds: coordinatorPiProviderIds(
@@ -580,7 +592,7 @@ export function resolveFreshSessionCredentials(
     account = selectAccount(state, managed.teamId, managed.runtime, managed.model);
     if (account.kind === 'selected') {
       accountId = account.account.id;
-      accountEnv = account.env;
+      accountEnv = assertCoordinatorAccountLaunchEnv(account);
       recordSessionAccount(state, managed.sessionId, account.account.id);
     }
   }
