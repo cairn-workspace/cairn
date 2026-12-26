@@ -13,14 +13,7 @@ import {
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Db } from '../../db/client.js';
-import {
-  chiefMessage,
-  chiefThread,
-  coordinatorInput,
-  project,
-  todo,
-  user,
-} from '../../db/schema.js';
+import { chiefMessage, coordinatorInput, project, todo, user } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
 import type { ConnectorBrokerDeps } from '../integrations/connector-broker.js';
@@ -28,14 +21,12 @@ import { coordinatorMachineNames } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { VapidKeys } from '../notifications/push.js';
 import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
-import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
 import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import {
-  isOwnerChiefMessageRow,
   isThreadAuthorizedAttachment,
   ownerAuthorizedAttachmentIdsInText,
 } from './coordinator-attachment-tool.js';
@@ -431,67 +422,6 @@ export function threadAuthorizedAttachmentIdsInText(
     }
   }
   return [...matched];
-}
-
-export function resolveSteerOwnerAttachments(
-  deps: CoordinatorMcpDeps,
-  text: string,
-  targetSessionId: string,
-): { readonly text: string; readonly grantAttachmentIds: readonly string[] } {
-  const threadId = deps.threadId;
-  if (!threadId) return { text, grantAttachmentIds: [] };
-  const alreadyGranted = new Set<string>(
-    deps.store.readSessionMetadata(targetSessionId)?.grantedAttachmentIds ?? [],
-  );
-  const granted = new Set<string>(threadAuthorizedAttachmentIdsInText(deps, text));
-  const ownerIds = currentTurnOwnerMessageIds(deps, threadId);
-  const missingTokens: string[] = [];
-  if (ownerIds.length > 0) {
-    const thread = deps.db
-      .select({ id: chiefThread.id })
-      .from(chiefThread)
-      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, deps.teamId)))
-      .get();
-    if (thread !== undefined) {
-      const rows = deps.db
-        .select({
-          id: chiefMessage.id,
-          role: chiefMessage.role,
-          content: chiefMessage.content,
-          origin: chiefMessage.origin,
-          sentByAgent: chiefMessage.sentByAgent,
-        })
-        .from(chiefMessage)
-        .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, [...ownerIds])))
-        .all();
-      const rowById = new Map(rows.map((row) => [row.id, row]));
-      for (const messageId of ownerIds) {
-        const row = rowById.get(messageId);
-        if (row === undefined) continue;
-        let ownerText: string;
-        if (row.role === 'user') {
-          if (!isOwnerChiefMessageRow(row)) continue;
-          ownerText = extractChiefMessageText(row.content, '');
-        } else if (row.role === 'assistant' && row.sentByAgent !== true) {
-          const card = askQuestionContentOf(row.content);
-          if (card === null || card.status !== 'answered' || card.answeredBy === 'coordinator') {
-            continue;
-          }
-          ownerText = oarQuestionOwnerAnswerTexts(card).join('\n');
-        } else {
-          continue;
-        }
-        for (const [id, token] of attachmentTokenByIdInOwnerText(ownerText, deps.teamId)) {
-          if (granted.has(id) || alreadyGranted.has(id)) continue;
-          granted.add(id);
-          missingTokens.push(token);
-        }
-      }
-    }
-  }
-  const relayedText =
-    missingTokens.length > 0 ? `${text.trimEnd()}\n\n${missingTokens.join('\n')}` : text;
-  return { text: relayedText, grantAttachmentIds: [...granted] };
 }
 
 export function resolveTeamTodoRow(db: Db, teamId: string, ref: string) {

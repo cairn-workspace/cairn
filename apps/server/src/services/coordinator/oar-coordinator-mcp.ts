@@ -235,21 +235,27 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.steerTask,
       description:
-        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over dispatch_task whenever the owner adds requirements, corrects direction, or follows up on that already active/in-flight task). Open separate or post-landing deliverables via `dispatch_task` instead.',
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over dispatch_task whenever the owner adds requirements, corrects direction, or follows up on that already active/in-flight task). Owner messages from the current turn (or explicit ownerMessageIds) are copied verbatim to the Worker, and your text is labelled separately as a Coordinator note. Open separate or post-landing deliverables via `dispatch_task` instead.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: { type: 'string' },
           todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          ownerMessageIds: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+            description:
+              'Optional owner message IDs from this conversation to copy verbatim to the Worker. When omitted, the server copies the current turn’s owner messages automatically.',
+          },
           text: {
             type: 'string',
             description:
-              'Instruction or owner follow-up text. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
+              'Coordinator note or instruction for the Worker (labelled separately from the owner’s verbatim words). When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
         },
-        required: ['text'],
+        required: [],
         additionalProperties: false,
       },
       invoke: (args) => handleSteerTask(deps, dispatchRuntime, args),

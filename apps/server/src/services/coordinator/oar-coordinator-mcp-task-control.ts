@@ -1,4 +1,4 @@
-import { serverText } from '@cairn/shared';
+import { renderCoordinatorSteerMessage, serverText } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -20,10 +20,11 @@ import {
   type CoordinatorMcpDeps,
   resolveCoordinatorMachineName,
   resolveCoordinatorUser,
-  resolveSteerOwnerAttachments,
   sessionOrTodo,
   str,
+  threadAuthorizedAttachmentIdsInText,
 } from './oar-coordinator-mcp-validation.js';
+import { resolveSteerOwnerMessages } from './owner-messages.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
 
 export interface CoordinatorDispatchRuntime {
@@ -126,7 +127,9 @@ export async function handleSteerTask(
 ) {
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
   const text = str(args, 'text');
-  if (!text) throw new HttpError(400, 'steer_task requires text');
+  const hasExplicitOwnerIds =
+    Array.isArray(args.ownerMessageIds) && args.ownerMessageIds.length > 0;
+  if (!text && !hasExplicitOwnerIds) throw new HttpError(400, 'steer_task requires text');
   const target = sessionOrTodo(args);
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'steer_task');
   const row = deps.db
@@ -141,18 +144,27 @@ export async function handleSteerTask(
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
   }
-  const steerForward = resolveSteerOwnerAttachments(deps, text, targetSessionId);
+  const ownerSteer = resolveSteerOwnerMessages(deps, args.ownerMessageIds, targetSessionId);
+  const relayedText = renderCoordinatorSteerMessage({
+    ownerMessages: ownerSteer.ownerTexts,
+    coordinatorNote: text,
+  });
+  if (relayedText === '') throw new HttpError(400, 'steer_task requires text');
+  const grantAttachmentIds = [
+    ...new Set([
+      ...(text !== undefined ? threadAuthorizedAttachmentIdsInText(deps, text) : []),
+      ...ownerSteer.grantAttachmentIds,
+    ]),
+  ];
   const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
     dispatchDeps,
     targetSessionId,
-    { text: steerForward.text, clientMessageId: inputClientMessageId },
+    { text: relayedText, clientMessageId: inputClientMessageId },
     {
       origin: 'coordinator',
-      ...(steerForward.grantAttachmentIds.length > 0
-        ? { grantAttachmentIds: steerForward.grantAttachmentIds }
-        : {}),
+      ...(grantAttachmentIds.length > 0 ? { grantAttachmentIds } : {}),
     },
   );
   const freshRow = deps.db
