@@ -9,7 +9,7 @@ import {
   projectCreateCardOf,
   secretCardOf,
 } from '@cairn/shared';
-import { and, asc, desc, eq, isNotNull, isNull, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, like, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
 import { taskLink } from '../coordinator/helpers.js';
@@ -19,6 +19,7 @@ const RUNNING_TASKS_MAX = 8;
 const WATCHES_MAX = 8;
 const QUESTIONS_MAX = 4;
 const QUESTION_SCAN_ROWS = 200;
+const EARLIER_SUMMARIES_MAX_CHARS = 8_000;
 
 export interface CompactionEvidence {
   threadId: string;
@@ -239,4 +240,59 @@ export function saveCompactionSummary(
     .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.id, markerId)))
     .run();
   return true;
+}
+
+function earlierSummaryText(summary: CompactionSummary): string {
+  const list = (title: string, items: readonly string[]): string[] =>
+    items.length === 0 ? [] : [`${title}:`, ...items.map((item) => `- ${item}`)];
+  return [
+    ...(summary.lead === '' ? [] : [summary.lead]),
+    ...list('Decisions', summary.decisions),
+    ...list('Still open', summary.pending),
+    ...list(
+      'Tasks',
+      summary.tasks.map((task) => {
+        const name =
+          typeof task.todoId === 'string' ? taskLink(task.todoId, task.title) : task.title;
+        return task.note === undefined ? name : `${name}: ${task.note}`;
+      }),
+    ),
+    ...list(
+      'What happened',
+      summary.narrative.map((item) =>
+        item.label === undefined ? item.text : `${item.label}: ${item.text}`,
+      ),
+    ),
+    ...list('Files and findings', summary.clues),
+  ].join('\n');
+}
+
+export function earlierSummariesBlock(db: Db, threadId: string): string | null {
+  const rows = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        eq(chiefMessage.role, 'system'),
+        like(chiefMessage.id, `${compactionMarkerId(threadId, '')}%`),
+      ),
+    )
+    .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+    .all();
+  const newestFirst: string[] = [];
+  let room = EARLIER_SUMMARIES_MAX_CHARS;
+  for (const row of rows) {
+    const summary = compactionMarkerOf(row.content)?.summary;
+    if (summary === undefined) continue;
+    const text = earlierSummaryText(summary);
+    if (text === '') continue;
+    if (text.length > room) {
+      if (newestFirst.length === 0) newestFirst.push(`${text.slice(0, room - 1)}…`);
+      break;
+    }
+    newestFirst.push(text);
+    room -= text.length;
+  }
+  return newestFirst.length === 0 ? null : newestFirst.reverse().join('\n\n');
 }
