@@ -214,6 +214,20 @@ export class OarStreamStore implements RecordStream {
       .get();
   }
 
+  replaceDispatchedSession(replacedId: string, replacementId: string): void {
+    const replaced = this.requireSession(replacedId);
+    this.deps.db.transaction((tx) => {
+      tx.update(session)
+        .set({ dispatchClientMessageId: null })
+        .where(eq(session.id, replacedId))
+        .run();
+      tx.update(session)
+        .set({ dispatchClientMessageId: replaced.dispatchClientMessageId })
+        .where(eq(session.id, replacementId))
+        .run();
+    });
+  }
+
   async listSessions(input: ListOarSessionsInput): Promise<SessionRow[]> {
     const filters = [eq(session.teamId, input.teamId)];
     if (input.kind !== undefined) filters.push(eq(session.kind, input.kind));

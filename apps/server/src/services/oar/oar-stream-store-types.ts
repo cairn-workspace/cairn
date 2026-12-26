@@ -129,6 +129,7 @@ export interface ListOarSessionsInput {
  * it never consumes an epoch-local `oarSeq`.
  */
 export const oarSessionStreamMetadataSchema = z.object({
+  handoffOwed: z.boolean().optional(),
   prompt: z.string().optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
   projectFolder: recordId.optional(),

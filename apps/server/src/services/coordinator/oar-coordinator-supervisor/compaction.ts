@@ -31,6 +31,7 @@ import {
   clearBackgroundCompactionTimer,
   clearIdleCompactionTimer,
   openFreshManagedLiveSession,
+  oweHandoff,
   reopenFreshSession,
   resolveFreshSessionCredentials,
 } from './session-lifecycle.js';
@@ -142,6 +143,7 @@ export function applyReadyShadowSwap(
   }
   const prepared = slot.prepared;
   const oldLive = managed.live;
+  state.deps.store.replaceDispatchedSession(managed.sessionId, prepared.live.sessionId);
   managed.live = prepared.live;
   managed.sessionId = prepared.live.sessionId;
   managed.pendingSystemPreamble = prepared.pendingSystemPreamble;
@@ -155,7 +157,7 @@ export function applyReadyShadowSwap(
   managed.lastTurnCacheRead = 0;
   managed.lastTurnCacheWrite = 0;
   managed.lastTurnCacheWrite1h = 0;
-  managed.pendingHandoff = true;
+  oweHandoff(state, managed);
   managed.pendingShadowIncrementalTurns = [...slot.incrementalTurns];
   managed.shadowCompaction = null;
   if (prepared.memoryPrefixKey !== undefined) {
@@ -553,7 +555,6 @@ export async function compactIdleThread(
   managed.lastTurnCacheRead = 0;
   managed.lastTurnCacheWrite = 0;
   managed.lastTurnCacheWrite1h = 0;
-  managed.pendingHandoff = true;
   recordCompactionAndSchedule(state, managed, trigger);
   return {
     route: 'handoff',

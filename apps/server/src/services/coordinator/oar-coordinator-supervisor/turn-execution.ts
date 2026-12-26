@@ -33,7 +33,7 @@ import {
   recordCoordinatorProviderFailure,
 } from '../oar-coordinator-runtime.js';
 import { restrictedTurnKind } from '../report-turn.js';
-import { threadAccountId } from '../thread-account.js';
+import { noteHandoffOwed, threadAccountId } from '../thread-account.js';
 import { classifyTtftBucket } from '../ttft-metrics.js';
 import {
   applyReadyShadowSwap,
@@ -619,7 +619,6 @@ export async function executeTurn(
         ? formatCoalescedUserMessages([promptText, ...coldOpenSteerNotes])
         : promptText;
     const isHandoff = managed.pendingHandoff;
-    managed.pendingHandoff = false;
     const initial = composeTurnPrompt(state, managed, combinedPromptText, {
       isHandoff,
       includeMemoryTail: true,
@@ -637,6 +636,10 @@ export async function executeTurn(
       }
       publishActivity('awaiting_model');
       const outcome = await managed.live.prompt(nextPrompt);
+      if (outcome.kind !== 'rejected') {
+        managed.pendingHandoff = false;
+        noteHandoffOwed(state.deps.store, managed.sessionId, false);
+      }
       if (outcome.kind !== 'rejected' && input.messageId !== undefined) {
         const stepIdForSteer = input.messageId;
         queueMicrotask(() => {

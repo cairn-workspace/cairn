@@ -72,3 +72,14 @@ export function bindTeamThreadsToAccount(
     writeSessionAccount(deps.store, row.id, { accountId: input.accountId });
   }
 }
+
+export function handoffOwed(store: OarStreamStore, sessionId: string): boolean {
+  return store.readSessionMetadata(sessionId)?.handoffOwed === true;
+}
+
+export function noteHandoffOwed(store: OarStreamStore, sessionId: string, owed: boolean): void {
+  const meta = store.readSessionMetadata(sessionId) ?? {};
+  if ((meta.handoffOwed === true) === owed) return;
+  const { handoffOwed: _, ...rest } = meta;
+  store.writeSessionMetadata(sessionId, owed ? { ...rest, handoffOwed: true } : rest);
+}

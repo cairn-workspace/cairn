@@ -44,7 +44,13 @@ import {
   openCoordinatorOarSession,
 } from '../oar-coordinator-runtime.js';
 import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-compaction.js';
-import { bindThreadAccount, boundThreadAccount, threadAccountId } from '../thread-account.js';
+import {
+  bindThreadAccount,
+  boundThreadAccount,
+  handoffOwed,
+  noteHandoffOwed,
+  threadAccountId,
+} from '../thread-account.js';
 import {
   formatToolsChangedNotice,
   freezeMemoryPrefix,
@@ -290,10 +296,7 @@ async function switchSessionForTurn(
     managed.shadowCompaction = null;
   }
   if (change.effort !== undefined) managed.effort = change.effort;
-  if (otherAcpAgent) {
-    await reopenFreshSession(state, managed);
-    managed.pendingHandoff = true;
-  }
+  if (otherAcpAgent) await reopenFreshSession(state, managed);
 }
 
 export async function ensureManagedSession(
@@ -555,6 +558,9 @@ export async function openManagedSession(
     if (previousToolSnapshot === null) {
       writeToolSnapshot(snapshotFile, currentToolSnapshot);
     }
+    if (live.recoveredFreshNative === true || runtimeSwitched) {
+      noteHandoffOwed(state.deps.store, sessionId, true);
+    }
     const activeManaged: ManagedThreadSession = {
       teamId: input.teamId,
       threadId: input.threadId,
@@ -580,7 +586,7 @@ export async function openManagedSession(
       idleCompactTimer: null,
       backgroundCompactTimer: null,
       live,
-      pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
+      pendingHandoff: handoffOwed(state.deps.store, sessionId),
       pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
       pendingToolsChangedNotice,
       currentToolSnapshot,
@@ -713,6 +719,11 @@ export async function openFreshManagedLiveSession(
   });
 }
 
+export function oweHandoff(state: SupervisorState, managed: ManagedThreadSession): void {
+  managed.pendingHandoff = true;
+  noteHandoffOwed(state.deps.store, managed.sessionId, true);
+}
+
 export async function reopenFreshSession(
   state: SupervisorState,
   managed: ManagedThreadSession,
@@ -752,6 +763,7 @@ export async function reopenFreshSession(
   }
   managed.pendingSystemPreamble = systemPreambleOf(managed.live, appendSystemPrompt);
   managed.compactDue = false;
+  oweHandoff(state, managed);
 }
 export async function disposeThreadSession(
   state: SupervisorState,
