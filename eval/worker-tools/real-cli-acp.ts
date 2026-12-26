@@ -90,7 +90,7 @@ export function createDefaultEvalAcpRuntime(bin = resolveDoubaoBin()): AcpSessio
         id: DOUBAO_ACP_AGENT_ID,
         name: 'Doubao',
         command: bin,
-        args: ['acp'],
+        args: ['acp', 'serve'],
       },
     ],
     permissionPolicy: 'allow_once',
