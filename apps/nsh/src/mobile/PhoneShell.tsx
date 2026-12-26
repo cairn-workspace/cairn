@@ -10,6 +10,7 @@ import { withLatinSpaces } from "../lib/task-standing";
 import { rightTabs, settingsOpen } from "../store/app-store";
 import { PhoneBack, TopBar } from "../ui/top-bar";
 import { PhoneHome } from "./PhoneHome";
+import { PhoneMake } from "./PhoneMake";
 import { PhoneSessionsSheet } from "./PhoneSessionsSheet";
 import { PhoneTabDock } from "./PhoneTabDock";
 import { followRoutes, followStore, goBack, phoneNav, type PhoneRoute } from "./phone-nav";
@@ -42,6 +43,7 @@ function Page(props: { route: PhoneRoute }) {
       </>
     );
   }
+  if (route.name === "make") return <PhoneMake />;
   if (route.name === "conversation") return <ConversationPane />;
   if (route.name === "panel") return <PanelPage tabId={route.tabId} />;
   return <PhoneSettingsSection section={route.section} />;
@@ -55,7 +57,7 @@ export function PhoneShell() {
       <NavStack state={phoneNav} class="flex-1" onChange={(e) => followRoutes(e.routes)}>
         {(route) => (
           <NavPage headerVisible={false}>
-            <PhoneBack.Provider value={route.name === "home" ? null : { label: t("phone.back"), go: goBack }}>
+            <PhoneBack.Provider value={route.name === "home" || route.name === "make" ? null : { label: t("phone.back"), go: goBack }}>
               <View class="flex-1" style={{ paddingBottom: "env(keyboard-inset-height)" }}>
                 <Page route={route} />
               </View>
