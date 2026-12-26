@@ -42,6 +42,7 @@ import {
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
 import { createMobileBridge } from './mobile/mobile-bridge.js';
+import { mobileRuntime } from './mobile/mobile-runtime-adapters.js';
 import {
   formatOarGithubPrepareError,
   type OarSessionGitCredential,
@@ -125,7 +126,9 @@ export async function connectOarMachineRunner(
   const { desktop, speech } = await loadOptionalRunnerCapabilities(options, () =>
     triggerPresenceIfConnected(),
   );
-  const mobileBridge = options.mobileBridge ?? createMobileBridge({ adapters: {} });
+  const mobileBridge =
+    options.mobileBridge ??
+    createMobileBridge({ adapters: mobileRuntime.createDefaultMobileAdapters() });
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
 
   const accounts =
