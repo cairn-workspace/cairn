@@ -16,6 +16,7 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
   type AccountQuotaScope,
@@ -101,13 +102,28 @@ function isRunnerAccountVendor(vendor: AccountVendor): vendor is OarRunnerAccoun
 }
 
 function accountLaunchEnv(
-  dataDir: string | undefined,
+  homeDir: string | undefined,
   vendor: AccountVendor,
-  accountId: string,
+  account: MachineAccountEntry,
 ): Record<string, string> {
-  if (dataDir === undefined || !isRunnerAccountVendor(vendor)) return {};
-  if (!existsSync(accountDirFor(dataDir, vendor, accountId))) return {};
-  return accountEnvFor(dataDir, vendor, accountId);
+  if (!isRunnerAccountVendor(vendor)) return {};
+  if (account.hostLogin === true) return {};
+  if (homeDir === undefined) {
+    throw new HttpError(
+      500,
+      `Refusing to launch isolated ${vendor} account "${account.id}" without homeDir (no fallback to host keyring).`,
+      'isolated_account_dir_missing',
+    );
+  }
+  const accountDir = accountDirFor(homeDir, vendor, account.id);
+  if (!existsSync(accountDir)) {
+    throw new HttpError(
+      500,
+      `Isolated ${vendor} account directory is missing for "${account.id}" at ${accountDir}; refusing to fall back to host keyring.`,
+      'isolated_account_dir_missing',
+    );
+  }
+  return accountEnvFor(homeDir, vendor, account.id);
 }
 
 function isCoordinatorLaunchable(
@@ -121,15 +137,26 @@ function isCoordinatorLaunchable(
   );
 }
 
-export function selectCoordinatorAccount(
-  deps: { readonly db: Db; readonly dataDir?: string },
+export type CoordinatorAccountPoolSelection =
+  | { readonly kind: 'unmanaged' }
+  | Omit<CoordinatorAccountSelectionSelected, 'env'>
+  | {
+      readonly kind: 'exhausted';
+      readonly machineId: string;
+      readonly vendor: AccountVendor;
+      readonly retryAt: number | null;
+      readonly pausedAlternatives: boolean;
+    };
+
+export function selectCoordinatorAccountPool(
+  deps: { readonly db: Db },
   input: {
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
     readonly model?: string | undefined;
     readonly now?: number;
   },
-): CoordinatorAccountSelection {
+): CoordinatorAccountPoolSelection {
   const vendor = accountVendorOfHarnessRuntime(input.runtime);
   if (vendor === null) return { kind: 'unmanaged' };
   const row = localMachineRow(deps.db, input.teamId, vendor);
@@ -165,7 +192,23 @@ export function selectCoordinatorAccount(
     vendor,
     account,
     activeAccountId: pool.activeAccountId,
-    env: accountLaunchEnv(deps.dataDir, vendor, account.id),
+  };
+}
+
+export function selectCoordinatorAccount(
+  deps: { readonly db: Db; readonly homeDir?: string; readonly dataDir?: string },
+  input: {
+    readonly teamId: string;
+    readonly runtime: HarnessRuntime;
+    readonly model?: string | undefined;
+    readonly now?: number;
+  },
+): CoordinatorAccountSelection {
+  const pool = selectCoordinatorAccountPool({ db: deps.db }, input);
+  if (pool.kind !== 'selected') return pool;
+  return {
+    ...pool,
+    env: accountLaunchEnv(deps.homeDir, pool.vendor, pool.account),
   };
 }
 

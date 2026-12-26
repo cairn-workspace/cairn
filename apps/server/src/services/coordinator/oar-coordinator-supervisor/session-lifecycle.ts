@@ -89,6 +89,7 @@ export function mountMcpServers(
     ...(state.deps.githubAppIdentity !== undefined
       ? { githubAppIdentity: state.deps.githubAppIdentity }
       : {}),
+    ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
     ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
     ...(state.deps.skillsDir !== undefined ? { skillsDir: state.deps.skillsDir } : {}),
     attachmentsDir: state.deps.attachmentsDir,
@@ -120,6 +121,7 @@ export async function checkReadiness(
   const account = selectCoordinatorAccount(
     {
       db: state.deps.db,
+      ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
       ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
     },
     { teamId: input.teamId, runtime: input.runtime, model },
@@ -155,6 +157,7 @@ export function selectAccount(
   const selection = selectCoordinatorAccount(
     {
       db: state.deps.db,
+      ...(state.deps.homeDir !== undefined ? { homeDir: state.deps.homeDir } : {}),
       ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
     },
     { teamId, runtime, model },
