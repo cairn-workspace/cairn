@@ -385,7 +385,17 @@ export {
   disconnectComputer,
   launchComputerScreen,
   openMobileLiveTab,
+  openTaskApp,
 } from "./app-store/panels";
+export {
+  actOnApp,
+  appNoteId,
+  fixApp,
+  followTaskApps,
+  runsHere,
+  taskAppOf,
+  tryApp,
+} from "./app-store/task-apps";
 export {
   addNote,
   annotating,

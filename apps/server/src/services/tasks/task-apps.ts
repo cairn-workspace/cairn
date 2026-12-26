@@ -56,12 +56,6 @@ export function offerTaskApp(
   input: { todoId: string; machineId: string; sessionId: string; offer: TaskAppOffer },
 ): TaskApp {
   const before = appOf(deps, input.todoId);
-  const same =
-    before !== null &&
-    before.machineId === input.machineId &&
-    before.cwd === input.offer.cwd &&
-    before.command === input.offer.command &&
-    before.setup === input.offer.setup;
   const live = before !== null && isTaskAppLive(before.status);
   if (before !== null && live && before.machineId !== input.machineId) {
     deps.machineHub.sendToMachine(before.machineId, {
@@ -77,13 +71,8 @@ export function offerTaskApp(
     offeredAt: nowMs(),
     startedAt: before?.startedAt ?? null,
   };
-  if (before !== null && live && same) {
-    saveApp(deps, input.todoId, { ...before, ...app, status: before.status });
-  } else if (before?.status === 'fixing' || live) {
-    startApp(deps, input.todoId, app);
-  } else {
-    saveApp(deps, input.todoId, app);
-  }
+  if (live || before?.status === 'fixing') startApp(deps, input.todoId, app);
+  else saveApp(deps, input.todoId, app);
   return appOf(deps, input.todoId) ?? app;
 }
 

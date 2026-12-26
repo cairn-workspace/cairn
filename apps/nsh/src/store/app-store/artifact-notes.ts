@@ -3,6 +3,7 @@ import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/at
 import { type ArtifactOfAttachment, artifactScopeOf } from "../../../../../packages/shared/src/records/artifact";
 import { type ArtifactNoteAnchor, type ArtifactNoteRecord, artifactNoteToken } from "../../../../../packages/shared/src/records/artifact-note";
 import { createArtifactNote, deleteArtifactNote, fetchArtifactNotes, fetchArtifactOf, fetchDesignPages, updateArtifactNote, uploadAttachment } from "../../api/cairn-client";
+import { todoOfAppNoteScope } from "../../../../../packages/shared/src/records/task-app";
 import type { CairnArtifact, HostConfig, PendingAttachment } from "../../api/types";
 import { t } from "../../i18n";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -10,8 +11,8 @@ import { notePhrase } from "../../lib/note-phrase";
 import { showToast } from "../../lib/toast";
 import { dataUrlToPngBytes } from "../../lib/usage-share-card";
 import { offlineOutbox, setOutboxWithdrawnCallback } from "./outbox";
-import { artifactSubtitle, mediaViewer, openArtifact, pageHtml, replaceOutputPreview } from "./panels";
-import { activeRightTabId, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightOpen, rightTabs, withHost } from "./state";
+import { artifactSubtitle, mediaViewer, openArtifact, openTaskApp, pageHtml, replaceOutputPreview } from "./panels";
+import { activeRightTabId, activeTodos, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightOpen, rightTabs, withHost } from "./state";
 
 export interface NoteTarget {
   scopeKey: string;
@@ -35,7 +36,15 @@ const left = signal<readonly string[]>([]);
 const SAVING = "saving:";
 let made = 0;
 
-export const noteTargetOf = (attachmentId: string): NoteTarget | null => targets()[attachmentId] ?? null;
+export const noteTargetOf = (attachmentId: string): NoteTarget | null => {
+  const appTodo = todoOfAppNoteScope(attachmentId);
+  if (appTodo === null) return targets()[attachmentId] ?? null;
+  const app = activeTodos().find((todo) => todo.id === appTodo)?.app;
+  return app ? { scopeKey: attachmentId, fileName: app.name, seq: 0, latest: 0 } : null;
+};
+
+const isAbout = (note: Pick<ArtifactNoteRecord, "scopeKey" | "fileName">, target: NoteTarget): boolean =>
+  note.scopeKey === target.scopeKey && (todoOfAppNoteScope(note.scopeKey) !== null || note.fileName === target.fileName);
 
 export const markSurface = (attachmentId: string, ready: boolean) =>
   readySurfaces.update((all) => (ready ? [...new Set([...all, attachmentId])] : all.filter((id) => id !== attachmentId)));
@@ -49,7 +58,7 @@ const targetFrom = (found: ArtifactOfAttachment): NoteTarget => ({
 
 export async function findNoteTarget(attachmentId: string): Promise<void> {
   const host = hostConfig();
-  if (!host || attachmentId === "" || attachmentId in targets()) return;
+  if (!host || attachmentId === "" || todoOfAppNoteScope(attachmentId) !== null || attachmentId in targets()) return;
   try {
     const artifact = await fetchArtifactOf(host, attachmentId);
     const found = artifact.kind === "page" || artifact.kind === "image" ? targetFrom(artifact) : null;
@@ -65,14 +74,14 @@ const statusOf = (note: Drafted): ArtifactNoteRecord["status"] => (note.status =
 
 export const notesOn = (target: NoteTarget): Drafted[] =>
   artifactNotes()
-    .filter((note) => note.scopeKey === target.scopeKey && note.fileName === target.fileName)
+    .filter((note) => isAbout(note, target))
     .map((note) => ({ ...note, status: statusOf(note) }));
 
 const waitsHere = (note: Drafted): boolean => {
   if (statusOf(note) !== "draft") return false;
   const view = activeView();
   if (note.home) return note.home === draftScopeForView(view);
-  return note.scopeKey === (view.kind === "worker" ? view.todoId : `thread:${currentConversationId()}`);
+  return (todoOfAppNoteScope(note.scopeKey) ?? note.scopeKey) === (view.kind === "worker" ? view.todoId : `thread:${currentConversationId()}`);
 };
 
 export const nextNoteNumber = (target: NoteTarget): number =>
@@ -198,7 +207,7 @@ export async function addNote(target: NoteTarget, input: { anchor: ArtifactNoteA
     id: `${SAVING}${made}`,
     scopeKey: target.scopeKey,
     fileName: target.fileName,
-    versionLabel: `v${target.seq}`,
+    versionLabel: target.seq > 0 ? `v${target.seq}` : null,
     n: nextNoteNumber(target),
     anchor: input.anchor,
     body: input.body,
@@ -279,9 +288,18 @@ export async function openNote(id: string): Promise<void> {
   const note = artifactNotes().find((candidate) => candidate.id === id);
   const host = hostConfig();
   if (!note || !host) return;
+  const appTodo = todoOfAppNoteScope(note.scopeKey);
+  if (appTodo !== null) {
+    batch(() => {
+      openTaskApp(appTodo);
+      annotating.set(note.scopeKey);
+      noteToOpen.set(id);
+    });
+    return;
+  }
   const shows = (attachmentId: string) => {
     const target = noteTargetOf(attachmentId);
-    return target?.scopeKey === note.scopeKey && target.fileName === note.fileName;
+    return target !== null && isAbout(note, target);
   };
   const tab = rightTabs().find((candidate) => candidate.outputItem && shows(candidate.outputItem.artifact.attachmentId));
   if (tab?.outputItem) {

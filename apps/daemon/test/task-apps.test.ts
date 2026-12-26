@@ -125,7 +125,7 @@ describe('TaskApps', () => {
   test('a crash after it ran turns into a failure', async () => {
     await manager.start(event());
     process.kill((await pids())[0] as number, 'SIGKILL');
-    await vi.waitFor(() => expect(last()?.status).toBe('failed'), { timeout: 5_000 });
+    await vi.waitFor(() => expect(last()?.failure?.kind).toBe('crashed'), { timeout: 5_000 });
   });
 
   test('dispose and a reclaimed worktree both end the processes', async () => {

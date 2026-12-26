@@ -13,7 +13,7 @@ export type PhoneRoute =
 const HOME: PhoneRoute = { name: "home" };
 const CONVERSATION: PhoneRoute = { name: "conversation" };
 const SETTINGS: PhoneRoute = { name: "settings" };
-const CLOSES_WITH_ITS_PAGE: ReadonlySet<RightPanelTabKind> = new Set(["task-thread", "output-preview", "computer-live", "terminal", "new-tab"]);
+const CLOSES_WITH_ITS_PAGE: ReadonlySet<RightPanelTabKind> = new Set(["task-thread", "output-preview", "app", "computer-live", "terminal", "new-tab"]);
 
 export const phoneNav = createNavStack<PhoneRoute>([HOME]);
 

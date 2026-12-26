@@ -208,7 +208,7 @@ export class TaskApps {
     app.state = { status: 'running', port: ports.base };
     this.tell(app);
     void running.exited.then(() => {
-      if (this.current(app)) void this.fail(app, 'exited');
+      if (this.current(app)) void this.fail(app, 'crashed');
     });
   }
 

@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { session as sessionTable, todo } from '../src/db/schema.js';
+import { artifactNote, session as sessionTable, todo } from '../src/db/schema.js';
 import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
 import { settleFixedTaskApp } from '../src/services/tasks/task-apps.js';
 import {
@@ -180,13 +180,43 @@ describe('the web app of a task', () => {
     expect(app()).toMatchObject({ status: 'failed', failure });
   });
 
-  test('offering the same running app leaves it running', async () => {
+  test('offering a running app again restarts it', async () => {
     await offerApp();
     await act('start');
     await report({ status: 'running', port: 41_000 });
     await offerApp();
-    expect(app()).toMatchObject({ status: 'running', port: 41_000 });
-    expect(sentTypes()).toEqual(['machine.app.start']);
+    expect(app().status).toBe('starting');
+    expect(sentTypes()).toEqual(['machine.app.start', 'machine.app.start']);
+  });
+
+  test('a note on the app is kept for its task and handled once the task answered', async () => {
+    const note = {
+      scopeKey: `app:${todoId}`,
+      fileName: 'Shop',
+      versionLabel: null,
+      n: 1,
+      anchor: { kind: 'point', x: 0.5, y: 0.5 },
+      body: 'Bigger total',
+      token: `![Note 1](attachment:${s.team.id}/crop.png)`,
+      route: { kind: 'composer' },
+    };
+    const notes = `/api/teams/${s.team.id}/artifact-notes`;
+    expect((await req(s.app, 'POST', notes, note)).status).toBe(404);
+    await offerApp();
+    const made = await req(s.app, 'POST', notes, note);
+    expect(made.status).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    const status = async () =>
+      ((await (await req(s.app, 'GET', notes)).json()) as { status: string }[])[0]?.status;
+    expect(await status()).toBe('draft');
+    s.db.update(artifactNote).set({ sentAt: 10 }).where(eq(artifactNote.id, id)).run();
+    expect(await status()).toBe('sent');
+    s.db
+      .update(sessionTable)
+      .set({ status: 'completed', updatedAt: 20 })
+      .where(eq(sessionTable.id, workerId))
+      .run();
+    expect(await status()).toBe('handled');
   });
 
   test('archiving the task stops the app', async () => {

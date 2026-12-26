@@ -11,6 +11,7 @@ import {
   outputPreviewLinkFromMessage,
   PAGE_HEIGHT_BRIDGE,
 } from "../lib/output-preview";
+import { APP_LINK_BRIDGE } from "../lib/task-app";
 import { widgetDocument } from "../lib/widget";
 import { openDiagram, openWidget, showToast, widgetHeights } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
@@ -19,7 +20,8 @@ import { Skeleton } from "../ui/loading";
 
 export function PageView(props: {
   testID: string;
-  html: string;
+  html?: string;
+  url?: string;
   scrollable?: boolean;
   onHeight?: (height: number) => void;
   onLoad?: () => void;
@@ -32,11 +34,10 @@ export function PageView(props: {
     <View class={`flex-1 ${props.bare ? "" : "bg-white"}`}>
       <WebView
         testID={props.testID}
-        html={outputPreviewDocument(props.html)}
-        allowNavigation={[]}
+        {...(props.url !== undefined ? { src: props.url, allowNavigation: ["localhost"] } : { html: outputPreviewDocument(props.html ?? ""), allowNavigation: [] })}
         incognito
         scrollable={props.scrollable}
-        injectedJavaScriptBeforeContentLoaded={OUTPUT_PREVIEW_BRIDGE}
+        injectedJavaScriptBeforeContentLoaded={props.url !== undefined ? OUTPUT_PREVIEW_BRIDGE + APP_LINK_BRIDGE : OUTPUT_PREVIEW_BRIDGE}
         injectedJavaScript={props.annotatable ? ANNOTATE_LAYER : props.onHeight ? PAGE_HEIGHT_BRIDGE : undefined}
         ref={(page: WebViewRef) => props.pageRef?.(page)}
         onLoad={() => props.onLoad?.()}

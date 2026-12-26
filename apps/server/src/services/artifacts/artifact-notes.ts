@@ -5,11 +5,13 @@ import {
   type ArtifactNoteUpdate,
   isImageAttachmentExt,
   parseAttachmentTokenLines,
+  taskAppNoteScope,
+  todoOfAppNoteScope,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, max } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { teamUserWhere } from '../../db/owner-where.js';
-import { artifactNote, designVersion } from '../../db/schema.js';
+import { artifactNote, designVersion, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 
@@ -50,7 +52,49 @@ function latestDeliveries(db: Db, teamId: string, scopeKeys: string[]): Map<stri
     )
     .groupBy(designVersion.scopeKey)
     .all();
-  return new Map(rows.map((row) => [row.scopeKey, row.at ?? 0]));
+  return new Map([
+    ...rows.map((row): [string, number] => [row.scopeKey, row.at ?? 0]),
+    ...finishedAppTurns(db, teamId, scopeKeys),
+  ]);
+}
+
+function finishedAppTurns(db: Db, teamId: string, scopeKeys: string[]): [string, number][] {
+  const todoIds = scopeKeys.flatMap((key) => todoOfAppNoteScope(key) ?? []);
+  if (todoIds.length === 0) return [];
+  return db
+    .select({ todoId: todo.id, at: session.updatedAt })
+    .from(todo)
+    .innerJoin(session, eq(session.id, todo.latestBuildId))
+    .where(and(eq(todo.teamId, teamId), inArray(todo.id, todoIds), eq(session.status, 'completed')))
+    .all()
+    .map((row) => [taskAppNoteScope(row.todoId), row.at]);
+}
+
+function noteSubjectExists(
+  db: Db,
+  teamId: string,
+  input: Pick<ArtifactNoteCreate, 'scopeKey' | 'fileName'>,
+): boolean {
+  const appTodo = todoOfAppNoteScope(input.scopeKey);
+  const found =
+    appTodo !== null
+      ? db
+          .select({ id: todo.id })
+          .from(todo)
+          .where(and(eq(todo.teamId, teamId), eq(todo.id, appTodo), isNotNull(todo.app)))
+          .get()
+      : db
+          .select({ id: designVersion.id })
+          .from(designVersion)
+          .where(
+            and(
+              eq(designVersion.teamId, teamId),
+              eq(designVersion.scopeKey, input.scopeKey),
+              eq(designVersion.fileName, input.fileName),
+            ),
+          )
+          .get();
+  return found !== undefined;
 }
 
 function recordOf(row: NoteRow, deliveredAt: number | undefined): ArtifactNoteRecord {
@@ -109,18 +153,9 @@ export function createArtifactNote(
   now: number = nowMs(),
 ): ArtifactNoteRecord {
   const attachmentKey = imageKeyOf(owner.teamId, input.token);
-  const page = db
-    .select({ id: designVersion.id })
-    .from(designVersion)
-    .where(
-      and(
-        eq(designVersion.teamId, owner.teamId),
-        eq(designVersion.scopeKey, input.scopeKey),
-        eq(designVersion.fileName, input.fileName),
-      ),
-    )
-    .get();
-  if (page === undefined) throw new HttpError(404, `artifact ${input.fileName}`);
+  if (!noteSubjectExists(db, owner.teamId, input)) {
+    throw new HttpError(404, `artifact ${input.fileName}`);
+  }
   const row: NoteRow = {
     id: newRecordId(),
     ...owner,

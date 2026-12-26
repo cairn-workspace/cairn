@@ -387,7 +387,7 @@ export function AppBrandTile(props: {
         />
       </If>
       <If when={!registryEntry() && !canUseRemoteLogo()}>
-        <Text class="text-[11px] font-semibold text-muted-foreground">
+        <Text class="font-semibold text-muted-foreground" style={{ fontSize: Math.round(box() * 0.37) }}>
           {monogramOf(props.name ?? props.slug)}
         </Text>
       </If>

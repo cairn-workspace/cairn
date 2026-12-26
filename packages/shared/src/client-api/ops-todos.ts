@@ -70,7 +70,7 @@ export const TODO_AND_PROJECT_API_OPS: readonly CairnApiOpDef[] = [
     buildBody: (input) => ({ action: String(input.act ?? '') }),
   },
   {
-    id: 'todos.appOutput',
+    id: 'todos.app-output',
     domain: 'todos',
     action: 'app-output',
     method: 'GET',

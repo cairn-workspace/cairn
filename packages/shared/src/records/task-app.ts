@@ -30,7 +30,7 @@ export const taskAppStepSchema = z.enum(['setup', 'start', 'open']);
 export type TaskAppStep = z.infer<typeof taskAppStepSchema>;
 
 export const taskAppFailureSchema = z.object({
-  kind: z.enum(['exited', 'timeout', 'setup']),
+  kind: z.enum(['setup', 'exited', 'timeout', 'crashed']),
   reason: z.string().max(TASK_APP_LINE_MAX).nullable(),
   output: z.array(z.string().max(TASK_APP_LINE_MAX)).max(TASK_APP_OUTPUT_LINES),
 });
@@ -74,6 +74,13 @@ export const taskAppOutputSchema = z.object({
   lines: z.array(z.string().max(TASK_APP_LINE_MAX)).max(TASK_APP_OUTPUT_LINES),
 });
 export type TaskAppOutput = z.infer<typeof taskAppOutputSchema>;
+
+const NOTE_SCOPE = 'app:';
+
+export const taskAppNoteScope = (todoId: string): string => `${NOTE_SCOPE}${todoId}`;
+
+export const todoOfAppNoteScope = (scopeKey: string): string | null =>
+  scopeKey.startsWith(NOTE_SCOPE) ? scopeKey.slice(NOTE_SCOPE.length) : null;
 
 export const isTaskAppLive = (status: TaskAppStatus): boolean =>
   status === 'starting' || status === 'running';
