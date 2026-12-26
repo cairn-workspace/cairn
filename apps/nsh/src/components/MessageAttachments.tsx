@@ -12,7 +12,7 @@ import { type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
 import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
-import { MessageActions } from "../ui/copy-button";
+import { CopyButton, MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
@@ -630,6 +630,7 @@ export function UserBubble(props: {
   text: string;
   at?: string | number | null;
   findKey?: string;
+  origin?: { label: string; testID?: string; onPress?: () => void } | null;
   queued?: boolean;
   queuedId?: string;
   offlineStatus?: OutboxItemStatus;
@@ -721,7 +722,46 @@ export function UserBubble(props: {
           </If>
         </View>
       </If>
-      <If when={!props.hideFooter && !props.queued && !props.offlineStatus && parts().text.length > 0}>
+      <If when={!props.hideFooter && !props.queued && !props.offlineStatus ? props.origin : null}>
+        {(origin) => (
+          <View class="h-6 flex-row items-center gap-1 -mb-2 pr-1">
+            <If when={parts().text.length > 0}>
+              <CopyButton
+                testID="copy-message"
+                text={() => mentionsAsText(parts().text)}
+                label={traceText().copyMessage}
+                copiedLabel={traceText().copied}
+                revealOnHover
+              />
+            </If>
+            <If
+              when={origin().onPress}
+              else={
+                <View testID={origin().testID ?? "coordinator-message-origin"} class="flex-row items-center gap-1 px-1.5 py-0.5">
+                  <Icon name="message" size={12} tone="muted" />
+                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {origin().label}
+                  </Text>
+                </View>
+              }
+            >
+              {(onPress) => (
+                <Button
+                  testID={origin().testID ?? "task-origin-link"}
+                  onPress={onPress()}
+                  class="flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                >
+                  <Icon name="message" size={12} tone="muted" />
+                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {origin().label}
+                  </Text>
+                </Button>
+              )}
+            </If>
+          </View>
+        )}
+      </If>
+      <If when={!props.origin && !props.hideFooter && !props.queued && !props.offlineStatus && parts().text.length > 0}>
         <MessageActions
           testID="copy-message"
           text={() => mentionsAsText(parts().text)}

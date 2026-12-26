@@ -21,21 +21,6 @@ export interface BtwSideQuestionResult {
   usage?: BtwSideQuestionUsage;
 }
 
-export interface TaskThreadRecapRecord {
-  todoId: string;
-  sleeping: boolean;
-  sessionStatus: string | null;
-  phase: string;
-  summary: string;
-  goal: string;
-  state: string;
-  nextStep: string;
-  wordCount: number;
-  source: "oar_records" | "db_messages" | "todo_only";
-  cached: boolean;
-  updatedAt: number;
-}
-
 export function askOarBtw(
   host: HostConfig,
   sessionId: string,
@@ -59,11 +44,4 @@ export function askTodoBtw(
   question: string,
 ): Promise<BtwSideQuestionResult> {
   return nshApiClient(host).todos.btw<BtwSideQuestionResult>(todoId, question);
-}
-
-export function fetchTodoRecap(
-  host: HostConfig,
-  todoId: string,
-): Promise<TaskThreadRecapRecord> {
-  return nshApiClient(host).todos.recap<TaskThreadRecapRecord>(todoId);
 }

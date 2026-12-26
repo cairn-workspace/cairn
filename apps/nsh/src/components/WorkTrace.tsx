@@ -1,7 +1,6 @@
 import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { holdTraceScroll } from "../lib/trace-scroll-hold";
-import { t } from "../i18n";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, stepDuration, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
@@ -17,6 +16,7 @@ import { MEASURE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 import { isRememberedStep } from "../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
+import { StepExpandCard } from "./StepExpandCard";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
 
@@ -174,7 +174,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   const shown = (text: string) => (expanded() ? text : preview(text));
   const failed = () => s().status === "failed";
   return (
-    <View testID="work-tool-card" class="ml-6 rounded-[10px] bg-foreground/[0.055] p-1.5 gap-1.5">
+    <StepExpandCard testID="work-tool-card">
       <If when={Boolean(input())}>
         <View class="group flex-row items-start gap-2 rounded-md bg-background/55 pl-3 pr-1.5 py-1.5">
           <View class="flex-1 min-w-0 py-0.5">
@@ -218,7 +218,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
           <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
         </Button>
       </If>
-    </View>
+    </StepExpandCard>
   );
 }
 
@@ -293,7 +293,7 @@ function ImageStepGrid(props: { paths: string[] }) {
           return (
             <Button
               testID={`trace-image-tile-${name()}`}
-              accessibilityLabel={t("workTrace.viewImage", { name: name() })}
+              accessibilityLabel={traceText().viewImage(name())}
               onPress={() => void openAttachment(localImage(rawPath(), `trace:${rawPath()}`), attachments())}
               style={{ borderCurve: "continuous", width: 120 }}
               class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] active:opacity-85"
@@ -355,11 +355,11 @@ function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopp
       <If when={allImgs().length >= 2}>
         <View class="gap-1.5">
           <View class="flex-row items-center gap-1.5">
-            <Icon name="image" size={15} tone="muted" />
+            <Icon name="image" size={16} tone="muted" />
             <Text class={`${TYPE.trace} text-muted-foreground`}>
               {deduped() > 0
-                ? t("workTrace.viewedImagesDeduped", { total: allImgs().length, hidden: shownImgs().length })
-                : t("workTrace.viewedImages", { total: allImgs().length })}
+                ? traceText().viewedImagesDeduped(allImgs().length, shownImgs().length)
+                : traceText().viewedImages(allImgs().length)}
             </Text>
           </View>
           <If when={shownImgs().length > 0}>
@@ -496,7 +496,7 @@ export function TraceReconnecting() {
 
 export function CheckoutBranchRow(props: { branch: string }) {
   return (
-    <View testID="task-checkout-branch" class="flex-row items-center gap-2 py-1">
+    <View testID="task-checkout-branch" class="flex-row items-center gap-2 py-2">
       <Icon name="git-branch" size={16} tone="muted" />
       <Text class={`${TYPE.trace} text-muted-foreground shrink-0`}>{traceText().workingDirCreated}</Text>
       <Text class={`${TYPE.trace} font-mono text-muted-foreground/75 shrink`} style={{ numberOfLines: 1 }}>

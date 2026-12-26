@@ -134,8 +134,4 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "skills.loading": "Loading skills…",
   "skills.countSuffix": "{count} skill(s)",
   "skills.copyAll": "Copy all",
-
-  "workTrace.viewImage": "View {name}",
-  "workTrace.viewedImages": "Viewed {total} image(s)",
-  "workTrace.viewedImagesDeduped": "Viewed {total} image(s) ({hidden} not shown inline)",
 };

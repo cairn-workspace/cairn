@@ -10,8 +10,8 @@ import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import type { WorkStep } from "../lib/work-trace";
 import { loadMemories, memories, removeMemory, traceLocale } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
-import { Icon } from "../ui/icons";
 import { TYPE } from "../ui/typography-tokens";
+import { StepExpandCard } from "./StepExpandCard";
 
 async function undoRememberedMemory(meta: RememberedMemoryMeta): Promise<boolean> {
   let targetId = resolveRememberedMemoryId(meta, memories());
@@ -48,7 +48,7 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
 
   return (
     <View testID="work-remembered-row" class="w-full">
-      <View class="flex-row items-center gap-2 py-2">
+      <View class="self-start max-w-full flex-row items-center gap-2 py-2">
         <Button
           testID="work-remembered-toggle"
           accessibilityState={{ expanded: open() }}
@@ -56,11 +56,8 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
             holdTraceScroll();
             open.update((v) => !v);
           }}
-          class="group min-w-0 flex-1 flex-row items-center gap-2 -ml-2 pl-2"
+          class="group min-w-0 shrink flex-row items-center gap-2 -ml-2 pl-2"
         >
-          <View class="shrink-0">
-            <Icon name="sparkles" size={16} tone="muted" />
-          </View>
           <Text
             testID="work-remembered-label"
             class={`${TYPE.trace} shrink-0 ${undone() ? "text-muted-foreground/55 line-through" : "text-muted-foreground group-hover:text-foreground"}`}
@@ -88,10 +85,9 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
             testID="work-remembered-undo"
             disabled={undoing()}
             onPress={handleUndo}
-            style={{ borderCurve: "continuous" }}
-            class="shrink-0 rounded-md border-[0.5px] border-hairline bg-foreground/[0.04] px-2.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+            class="shrink-0 py-0.5 active:opacity-70"
           >
-            <Text class="text-[12px] font-medium text-foreground/80">
+            <Text class="text-[12px] text-muted-foreground underline hover:text-foreground">
               {undoing() ? text().rememberedUndoing : text().rememberedUndo}
             </Text>
           </Button>
@@ -99,7 +95,7 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
         <If when={undone()}>
           <Text
             testID="work-remembered-undone"
-            class="shrink-0 px-2 py-0.5 text-[12px] text-muted-foreground/65"
+            class="shrink-0 py-0.5 text-[12px] text-muted-foreground/65"
           >
             {text().rememberedUndone}
           </Text>
@@ -110,16 +106,18 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
         open={open()}
         reveal
         content={
-          <View class="ml-6 mb-2 rounded-[10px] bg-foreground/[0.055] px-3 py-2 gap-1">
-            <If when={Boolean(meta()?.path)}>
-              <Text class="font-mono text-[11px] text-muted-foreground/75" style={{ numberOfLines: 1 }}>
-                {meta()?.path}
+          <StepExpandCard testID="work-remembered-card" indent={false} class="mb-2">
+            <View class="rounded-md bg-background/55 px-3 py-1.5 gap-1">
+              <If when={Boolean(meta()?.path)}>
+                <Text class="font-mono text-[12px] text-muted-foreground/75" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
+                  {meta()?.path}
+                </Text>
+              </If>
+              <Text class="text-[13px] leading-[20px] text-foreground">
+                {meta()?.preview || s().input || s().detail}
               </Text>
-            </If>
-            <Text class="text-[13px] leading-[20px] text-muted-foreground">
-              {meta()?.preview || s().input || s().detail}
-            </Text>
-          </View>
+            </View>
+          </StepExpandCard>
         }
       >
         <View />

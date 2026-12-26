@@ -37,6 +37,8 @@ Invariants for `apps/server` (SQLite + Drizzle control plane). Update this file 
 - `retryFailedChiefTurns` retries failed Coordinator turns in place while preserving worker files, reports, questions, and replies (`coordinator-outage-worker-items.test.ts`).
 - `hasActiveTurn` keeps a single owner from cold-open through `InterruptBatch` abort-and-replacement steer (`coordinator-cold-open-and-interrupt-steer.test.ts`).
 - `coordinatorRuntimeBlock` classifies missing/signed-out Coordinator runtimes (driving pick-time outage, parked turns via `sweepCoordinatorQuotaRetries` / `parkOnBlock`, and `installMissingCoordinatorRuntime`) without replacing the owner's model pick (`docs/tla/runtime/CoordinatorSignInWait.tla`, `coordinator-runtime-sign-in.test.ts`). Readiness checks and turns share `prepareCoordinatorNativeOpen` and `createSessionMcpServer` (`coordinator-model-test-readiness.test.ts`).
+- Coordinator account isolation resolves `<CAIRN_HOME>/accounts/<vendor>/<accountId>` strictly from `config.homeDir` (never `dataDir`) and fails closed without host env fallback (`docs/tla/runtime/CoordinatorAccountIsolation.tla`, `coordinator-account-isolation.test.ts`).
+- Coordinator Model/Effort switching serializes latest-wins via OAR `session.configure`, validates and switches before updating SQLite (`409` only on real `inFlight`), and bounds cold `session/resume` (`docs/tla/runtime/CoordinatorModelSwitch.tla`, `coordinator-hot-switch.test.ts`).
 
 ## Coordinator machine names
 

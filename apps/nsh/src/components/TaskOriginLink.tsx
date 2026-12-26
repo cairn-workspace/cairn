@@ -1,40 +1,26 @@
-import { Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import type { TaskOrigin } from "../lib/task-origin";
 import { selectView } from "../store/app-store";
-import { Icon } from "../ui/icons";
 import { UserBubble } from "./MessageAttachments";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { CheckoutBranchRow, traceText } from "./WorkTrace";
 
-export function TaskOriginLink(props: { origin: TaskOrigin }) {
-  return (
-    <View class="items-end pt-1">
-      <Button
-        testID="task-origin-link"
-        onPress={() => selectView(props.origin.view)}
-        class="flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-      >
-        <Icon name="arrow-left" size={12} tone="muted" />
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {traceText().fromConversation(props.origin.title)}
-        </Text>
-      </Button>
-    </View>
-  );
+export function taskOriginProps(origin: TaskOrigin | null) {
+  if (!origin) return null;
+  return {
+    label: traceText().fromConversation(origin.title),
+    testID: "task-origin-link",
+    onPress: () => selectView(origin.view),
+  };
 }
 
 export function TaskFirstRequestMeta(props: {
-  origin: () => TaskOrigin | null;
   branch: () => string | null;
   show: () => boolean;
 }) {
   return (
-    <>
-      <If when={props.show() ? props.origin() : null}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
-      <If when={props.show() ? props.branch() : null}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
-    </>
+    <If when={props.show() ? props.branch() : null}>{(branch) => <CheckoutBranchRow branch={branch()} />}</If>
   );
 }
 
@@ -70,9 +56,8 @@ export function TaskBeforeLogSection(props: {
       <View testID="task-before-log" class="w-full gap-6">
         <If when={props.request()}>
           {(request) => (
-            <View class="w-full items-end gap-1">
-              <UserBubble text={request()} />
-              <If when={props.origin()}>{(origin) => <TaskOriginLink origin={origin()} />}</If>
+            <View class="w-full items-end">
+              <UserBubble text={request()} origin={taskOriginProps(props.origin())} />
             </View>
           )}
         </If>

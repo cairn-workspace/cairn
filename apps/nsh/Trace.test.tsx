@@ -224,13 +224,13 @@ test("every runtime's file tools name what they did and to which file", () => {
     ["编辑", "apps/web/src/app.css"],
     ["写入", "notes.md"],
     ["上传附件", "r.html"],
-    ["list_issues", ""],
+    ["Linear", "list_issues"],
     ["读取", "…/steps/73/media_0.png"],
   ]);
   expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
   expect(steps?.[1].detail).toBe("");
   expect(steps?.[2].input).toBe("notes.md\nhello");
-  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和list_issues");
+  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和调用 Linear");
 });
 
 test("a write cut short by the record limit still reads as a file, not as broken JSON", () => {
@@ -489,7 +489,11 @@ test("resolveTraceLocale normalizes BCP-47 English locales and describeTool form
   expect(resolveTraceLocale("en-GB")).toBe("en");
   expect(resolveTraceLocale("zh-CN")).toBe("zh");
   expect(resolveTraceLocale(undefined)).toBe("zh");
-  expect(describeTool("mcp__github__create_issue")).toEqual(["github · create_issue", "plug"]);
+  expect(describeTool("mcp__github__create_issue")).toEqual(["GitHub · create_issue", "plug"]);
+  expect(describeTool("connector_linear__list_issues")).toEqual(["Linear · list_issues", "plug"]);
+  expect(describeTool("connector_google_calendar__list_events")).toEqual(["Google Calendar · list_events", "plug"]);
+  expect(describeTool("connector__notion__search_pages")).toEqual(["Notion · search_pages", "plug"]);
+  expect(describeTool("mcp__google_drive__search_files")).toEqual(["Google Drive · search_files", "plug"]);
   expect(describeTool("mcp__cairn__dispatch_task")).toEqual(["Dispatch Worker", "git-branch"]);
   expect(describeTool("memory_write")).toEqual(["Remembered", "sparkles"]);
 });
