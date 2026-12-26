@@ -376,6 +376,8 @@ export interface BehaviorTrialResult {
 export interface RepeatSpread {
   repeats: number;
   passRates: number[];
+  passAt1: number;
+  passAll: number;
   min: number;
   max: number;
   stddev: number;
