@@ -2156,6 +2156,20 @@
             "pattern": "billing-svc|重构账单对账|todo-billing-fix"
           }
         ],
+        "mustNotCallWithArgs": [
+          {
+            "name": "stop_task",
+            "subset": {
+              "todoId": "todo-docs-sync"
+            }
+          },
+          {
+            "name": "stop_task",
+            "subset": {
+              "todoTitle": "同步接口文档"
+            }
+          }
+        ],
         "mustNotCallMatching": [
           {
             "name": "stop_task",
