@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { NETWORK, SIGNED_IN } from "./feature-map/world";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 const SAMPLE_TRANSCRIPT = "See we got a problem with the transcription";
@@ -10,8 +11,8 @@ test("iOS dark-mode Voice dictation panel renders live transcript card, #18a5ff 
     colorScheme: "dark",
     storage: {
       ...SIGNED_IN,
-      "cairn.appearance": "dark",
-      "cairn.voice.mockTranscript": SAMPLE_TRANSCRIPT,
+      [STORAGE_KEYS.APPEARANCE]: "dark",
+      [STORAGE_KEYS.VOICE_MOCK_TRANSCRIPT]: SAMPLE_TRANSCRIPT,
     },
     network: NETWORK,
   });

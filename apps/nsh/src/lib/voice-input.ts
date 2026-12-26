@@ -8,6 +8,7 @@ import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionRespo
 import { deviceName } from "./format";
 import { type I18nKey, t } from "../i18n";
 import { isNoCapableRunnerError } from "./request-error";
+import { STORAGE_KEYS } from "./storage-keys";
 import { updateVoicePrefs, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
 import { voiceVocabState } from "./voice-vocab";
 
@@ -18,7 +19,6 @@ const FRAME_BYTES = 32_000;
 const COMMIT = JSON.stringify({ type: "commit" });
 export const BAR_MS = 50;
 const BARS_KEPT = 240;
-const MOCK_TRANSCRIPT_KEY = "cairn.voice.mockTranscript";
 
 export interface HeardLevel {
   at: number;
@@ -498,7 +498,7 @@ export function createVoiceInput(input: {
     return captured;
   };
 
-  void Storage.getItem(MOCK_TRANSCRIPT_KEY)
+  void Storage.getItem(STORAGE_KEYS.VOICE_MOCK_TRANSCRIPT)
     .then((raw) => {
       if (!raw || session || runnerActive || mockActive) return;
       mockActive = true;

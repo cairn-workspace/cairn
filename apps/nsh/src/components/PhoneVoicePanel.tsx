@@ -5,6 +5,7 @@ import type { VoiceInput } from "../lib/voice-input";
 import { pickAndUploadFiles } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
+import { PHONE_VOICE_PRIMARY_BG } from "../ui/surface-tokens";
 
 export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }) {
   const finishing = () => props.voice.phase() === "finishing";
@@ -17,27 +18,24 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
       <View
         testID="phone-voice-transcript-card"
         style={{
-          backgroundColor: "#202020",
           borderRadius: 20,
           borderCurve: "continuous",
-          borderWidth: 0.5,
-          borderColor: "#ffffff14",
           minHeight: 76,
         }}
-        class="w-full justify-center px-4 py-3.5"
+        class="w-full justify-center border border-border bg-card px-4 py-3.5"
       >
         <If
           when={hasWords()}
           else={
-            <Text class="text-[16px] leading-[22px] text-[#98989f]">
+            <Text class="text-[16px] leading-[22px] text-muted-foreground">
               {t("voiceControls.listeningPrompt")}
             </Text>
           }
         >
-          <Text class="text-[16px] leading-[22px] text-[#fdfaf7]">
+          <Text class="text-[16px] leading-[22px] text-foreground">
             {stable()}
             <If when={tentative().length > 0}>
-              <Text class="text-[#98989f]">{stable().length > 0 ? ` ${tentative()}` : tentative()}</Text>
+              <Text class="text-muted-foreground">{stable().length > 0 ? ` ${tentative()}` : tentative()}</Text>
             </If>
           </Text>
         </If>
@@ -48,8 +46,8 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           testID="phone-voice-plus"
           accessibilityLabel={t("voiceControls.attachLabel")}
           onPress={() => void pickAndUploadFiles()}
-          style={{ width: 48, height: 48, borderRadius: 999, backgroundColor: "#282828" }}
-          class="shrink-0 items-center justify-center active:opacity-75"
+          style={{ width: 48, height: 48, borderRadius: 999 }}
+          class="shrink-0 items-center justify-center bg-muted active:opacity-75"
         >
           <Icon name="plus" size={20} tone="fg" />
         </Button>
@@ -59,7 +57,7 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           accessibilityLabel={finishing() ? t("voiceControls.finishing") : t("voiceControls.doneDictating")}
           disabled={finishing()}
           onPress={props.voice.finish}
-          style={{ height: 48, borderRadius: 999, backgroundColor: "#18a5ff" }}
+          style={{ height: 48, borderRadius: 999, backgroundColor: PHONE_VOICE_PRIMARY_BG }}
           class="min-w-0 flex-1 flex-row items-center justify-center gap-2 px-5 active:opacity-80"
         >
           <If when={finishing()}>
@@ -75,8 +73,8 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           accessibilityLabel={t("voiceControls.stopSend")}
           disabled={finishing()}
           onPress={props.onSend}
-          style={{ width: 48, height: 48, borderRadius: 999, backgroundColor: "#fdfaf7" }}
-          class="shrink-0 items-center justify-center active:opacity-80"
+          style={{ width: 48, height: 48, borderRadius: 999 }}
+          class="shrink-0 items-center justify-center bg-primary active:opacity-80"
         >
           <Icon name="arrow-up" size={20} tone="primary-fg" />
         </Button>
@@ -90,7 +88,7 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           style={{ minHeight: 44, minWidth: 88 }}
           class="items-center justify-center rounded-full px-4 active:opacity-70"
         >
-          <Text class="text-[15px] font-medium text-[#b5b5ba]">
+          <Text class="text-[15px] font-medium text-muted-foreground">
             {t("voiceControls.cancel")}
           </Text>
         </Button>
