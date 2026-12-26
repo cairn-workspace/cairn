@@ -20,6 +20,53 @@ function resolveServerErrorEventFile(): string | null {
   return null;
 }
 
+const STRUCTURED_CONTEXT_KEYS = ['threadId', 'sessionId', 'todoId', 'teamId', 'projectId'] as const;
+
+function extractErrorDetail(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.message === 'string' && obj.message.trim().length > 0) {
+    const message = obj.message.trim();
+    const prefix =
+      typeof obj.code === 'string' && obj.code.trim().length > 0 && !message.includes(obj.code)
+        ? obj.code.trim()
+        : typeof obj.name === 'string' &&
+            obj.name.trim().length > 0 &&
+            obj.name !== 'Error' &&
+            !message.includes(obj.name)
+          ? obj.name.trim()
+          : '';
+    return prefix ? `${prefix}: ${message}` : message;
+  }
+  const serialized = JSON.stringify(value);
+  return serialized && serialized !== '{}' ? serialized.slice(0, 400) : null;
+}
+
+function formatStructuredLogMessage(parsed: Record<string, unknown>): string {
+  const base = typeof parsed.msg === 'string' ? parsed.msg.trim() : '';
+  const detail = extractErrorDetail(parsed.error) ?? extractErrorDetail(parsed.err);
+  const contextParts: string[] = [];
+  for (const key of STRUCTURED_CONTEXT_KEYS) {
+    const val = parsed[key];
+    if (typeof val === 'string' && val.trim().length > 0) {
+      contextParts.push(`${key}=${val.trim()}`);
+    }
+  }
+  const context = contextParts.join(' ');
+  let message = base || detail || JSON.stringify(parsed).slice(0, 600);
+  if (base && detail && !base.includes(detail)) {
+    message = `${base}: ${detail}`;
+  }
+  if (context && !message.includes(context)) {
+    message = `${message} [${context}]`;
+  }
+  return message.slice(0, 1200);
+}
+
 function forwardServerLogEvent(
   parsed: Record<string, unknown>,
   eventFile: string | null,
@@ -28,19 +75,14 @@ function forwardServerLogEvent(
   const numericLevel = typeof parsed.level === 'number' ? parsed.level : 30;
   if (numericLevel < 40) return;
   const level = numericLevel >= 50 ? 'error' : 'warn';
-  const msg =
-    typeof parsed.msg === 'string' && parsed.msg.trim().length > 0
-      ? parsed.msg.trim()
-      : typeof parsed.err === 'string'
-        ? parsed.err
-        : JSON.stringify(parsed.err ?? parsed).slice(0, 600);
+  const msg = formatStructuredLogMessage(parsed);
   const at = new Date().toISOString();
   const component = typeof parsed.component === 'string' ? parsed.component : undefined;
   diagnostics.recordError({
     at,
     source: 'logger',
     level,
-    message: msg.slice(0, 1200),
+    message: msg,
     ...(component !== undefined ? { component } : {}),
   });
   if (!eventFile) return;
@@ -52,7 +94,7 @@ function forwardServerLogEvent(
       source: 'server',
       level,
       prefix: component ?? null,
-      message: msg.slice(0, 1200),
+      message: msg,
     };
     appendFileSync(eventFile, `${JSON.stringify(record)}\n`);
   } catch (err) {

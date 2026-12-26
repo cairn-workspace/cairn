@@ -54,7 +54,9 @@ export async function cairnFetch<T>(
   path: string,
   init?: { method?: string; body?: unknown; headers?: Record<string, string> },
 ): Promise<T> {
-  const url = `${host.url.replace(/\/+$/, "")}${path}`;
+  const base = typeof host.url === "string" ? host.url.trim().replace(/\/+$/, "") : "";
+  if (!/^https?:\/\//i.test(base)) throw unreachableError(path);
+  const url = `${base}${path}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${host.token}`,
     Accept: "application/json",

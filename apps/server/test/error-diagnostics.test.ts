@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { expect, test } from 'vitest';
 import { createErrorDiagnosticsRing } from '../src/lib/error-diagnostics.js';
@@ -128,4 +131,66 @@ test('createServerLogger forwards redacted warn and error events into the diagno
   expect(snap.errors[1]?.level).toBe('warn');
   expect(snap.errors[1]?.component).toBe('git-sync');
   expect(snap.errors[1]?.message).not.toContain(OWNER);
+});
+
+test('createServerLogger preserves redacted error, err, and context ids in diagnostics and structured-errors.jsonl', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-logger-struct-'));
+  const eventLog = join(dir, 'structured-errors.jsonl');
+  const prevEnv = process.env.CAIRN_SERVER_ERROR_EVENT_LOG;
+  process.env.CAIRN_SERVER_ERROR_EVENT_LOG = eventLog;
+  try {
+    const diagnostics = createErrorDiagnosticsRing({ secrets: [OWNER] });
+    const sink = new Writable({
+      write(_chunk, _enc, cb) {
+        cb();
+      },
+    });
+    const logger = createServerLogger([OWNER], { level: 'info' }, sink, diagnostics);
+
+    logger.warn(
+      { threadId: 'chief-a', error: `Isolated account dir missing (${OWNER})` },
+      'coordinator thread prewarm failed',
+    );
+    logger.error(
+      { threadId: 'chief-b', err: new Error(`ACP exit 1 token=${OWNER}`) },
+      'coordinator turn failed',
+    );
+
+    const snap = diagnostics.snapshot({ limit: 10 });
+    expect(snap.errors).toHaveLength(2);
+    const diagTurn = snap.errors[0];
+    const diagPrewarm = snap.errors[1];
+    expect(diagPrewarm?.message).toContain('coordinator thread prewarm failed');
+    expect(diagPrewarm?.message).toContain('Isolated account dir missing');
+    expect(diagPrewarm?.message).toContain('threadId=chief-a');
+    expect(diagPrewarm?.message).not.toContain('chief-b');
+    expect(diagPrewarm?.message).not.toContain(OWNER);
+    expect(diagTurn?.message).toContain('coordinator turn failed');
+    expect(diagTurn?.message).toContain('ACP exit 1');
+    expect(diagTurn?.message).toContain('threadId=chief-b');
+    expect(diagTurn?.message).not.toContain('chief-a');
+    expect(diagTurn?.message).not.toContain(OWNER);
+
+    const lines = readFileSync(eventLog, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { level: string; message: string });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.level).toBe('warn');
+    expect(lines[0]?.message).toContain('coordinator thread prewarm failed');
+    expect(lines[0]?.message).toContain('Isolated account dir missing');
+    expect(lines[0]?.message).toContain('threadId=chief-a');
+    expect(lines[0]?.message).not.toContain('chief-b');
+    expect(lines[0]?.message).not.toContain(OWNER);
+    expect(lines[1]?.level).toBe('error');
+    expect(lines[1]?.message).toContain('coordinator turn failed');
+    expect(lines[1]?.message).toContain('ACP exit 1');
+    expect(lines[1]?.message).toContain('threadId=chief-b');
+    expect(lines[1]?.message).not.toContain('chief-a');
+    expect(lines[1]?.message).not.toContain(OWNER);
+  } finally {
+    if (prevEnv === undefined) delete process.env.CAIRN_SERVER_ERROR_EVENT_LOG;
+    else process.env.CAIRN_SERVER_ERROR_EVENT_LOG = prevEnv;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

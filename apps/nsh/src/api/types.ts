@@ -61,6 +61,16 @@ export interface HostConfig {
   runsTasksHere?: boolean;
 }
 
+export interface SavedThisComputerEntry {
+  id: "this-computer";
+  name: string;
+  url: null;
+  token: "this-computer";
+  source: "this-computer";
+}
+
+export type SavedHostEntry = HostConfig | SavedThisComputerEntry;
+
 export interface CairnUser {
   id?: string;
   name?: string | null;
