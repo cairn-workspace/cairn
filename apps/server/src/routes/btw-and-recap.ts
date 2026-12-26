@@ -73,10 +73,12 @@ export function createBtwAndRecapRoutes(ctx: AppContext) {
       return c.json(res);
     })
     .get('/api/todos/:id/recap', (c) => {
+      const acceptLanguage = c.req.header('accept-language');
       const recap = getTaskThreadRecap(
         { db: ctx.db, store: oarStreamStoreOf(ctx) },
         ctx.team.id,
         c.req.param('id'),
+        acceptLanguage !== undefined ? { acceptLanguage } : undefined,
       );
       return c.json(recap);
     });

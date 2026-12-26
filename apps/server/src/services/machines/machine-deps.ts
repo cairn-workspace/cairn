@@ -60,6 +60,7 @@ export interface MachineDeps extends CommitEffects {
   workspacesDir?: string | undefined;
   attachmentsDir: string;
   skillsDir: string;
+  homeDir?: string | undefined;
   dataDir?: string | undefined;
   convHub?: ConversationStreamHub;
   githubFetch?: FetchLike;

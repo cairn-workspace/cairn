@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   AvailableInstallation,
@@ -170,6 +171,7 @@ function seedAntigravityMachine(server: ReturnType<typeof bootServer>) {
       },
     },
   };
+  mkdirSync(join(server.dataDir, 'accounts', 'antigravity', 'acct-agy-1'), { recursive: true });
   server.db
     .update(machine)
     .set({ kind: 'local', online: true, lastSeenAt: now, capabilities })

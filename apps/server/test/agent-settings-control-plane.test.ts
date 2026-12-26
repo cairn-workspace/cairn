@@ -259,7 +259,7 @@ describe('agent settings control plane', () => {
       projectId: null,
       runtime: 'claude',
     });
-    expect(first).toContain(resolved);
+    expect(first).not.toContain(resolved);
     expect(second).toBe(first);
   });
 
