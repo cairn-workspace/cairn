@@ -15,6 +15,7 @@ import {
   artifacts,
   currentConversationId,
   hostConfig,
+  loadArtifactsForActiveView,
   openArtifact,
   openTaskApp,
   openTaskTab,
@@ -150,28 +151,41 @@ async function runDownload(rawFilename: string, rawContent: string) {
   }
 }
 
-function runOpenPreview(rawTarget: string) {
+function findPreviewTarget(target: string): { kind: "artifact"; artifact: ReturnType<typeof artifacts>[number] } | { kind: "app"; todoId: string } | null {
+  const artifact = artifacts().find((item) => item.id === target || item.attachmentId === target || item.fileName === target);
+  if (artifact) return { kind: "artifact", artifact };
+  const outputArtifact = outputs()
+    .flatMap((entry) => (entry.artifact ? [entry.artifact] : []))
+    .find((item) => item.id === target || item.attachmentId === target || item.fileName === target);
+  if (outputArtifact) return { kind: "artifact", artifact: outputArtifact };
+  const appTodo = activeTodos().find((todo) => todo.app && (todo.id === target || todo.app.name === target));
+  if (appTodo) return { kind: "app", todoId: appTodo.id };
+  return null;
+}
+
+async function runOpenPreview(rawTarget: string) {
   const target = rawTarget.trim();
   if (!target || hasControlChars(target)) {
     showToast(t("replyUi.previewUnavailable"), { tone: "error" });
     return;
   }
-  const artifact = artifacts().find((item) => item.id === target || item.attachmentId === target || item.fileName === target);
-  if (artifact) {
-    void openArtifact(artifact);
+  const immediate = findPreviewTarget(target);
+  if (immediate) {
+    if (immediate.kind === "artifact") void openArtifact(immediate.artifact);
+    else openTaskApp(immediate.todoId);
     return;
   }
-  const outputArtifact = outputs()
-    .flatMap((entry) => (entry.artifact ? [entry.artifact] : []))
-    .find((item) => item.id === target || item.attachmentId === target || item.fileName === target);
-  if (outputArtifact) {
-    void openArtifact(outputArtifact);
-    return;
-  }
-  const appTodo = activeTodos().find((todo) => todo.app && (todo.id === target || todo.app.name === target));
-  if (appTodo) {
-    openTaskApp(appTodo.id);
-    return;
+  const host = hostConfig();
+  const view = activeView();
+  if (host) {
+    await loadArtifactsForActiveView();
+    if (hostConfig() !== host || activeView() !== view) return;
+    const loaded = findPreviewTarget(target);
+    if (loaded) {
+      if (loaded.kind === "artifact") void openArtifact(loaded.artifact);
+      else openTaskApp(loaded.todoId);
+      return;
+    }
   }
   showToast(t("replyUi.previewUnavailable"), { tone: "error" });
 }
@@ -212,7 +226,7 @@ export function createReplyUiActions(draft: (text: string) => void, opts?: { msg
       if (safe) showToast(safe.message, { tone: safe.tone });
     },
     openPreview: (target: string) => {
-      runOpenPreview(target);
+      void runOpenPreview(target);
     },
   };
 }

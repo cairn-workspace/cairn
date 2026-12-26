@@ -65,6 +65,7 @@ export function enqueueOfflineMessage(input: {
   scope: OutboxScope;
   content: string;
   arrival?: MessageArrival;
+  replyUiContext?: string;
   createdAt?: number;
   noteIds?: readonly string[];
 }): OfflineOutboxItem {
@@ -77,6 +78,7 @@ export function enqueueOfflineMessage(input: {
     scope: input.scope,
     content: input.content,
     ...(input.arrival ? { arrival: input.arrival } : {}),
+    ...(input.replyUiContext ? { replyUiContext: input.replyUiContext } : {}),
     ...(input.noteIds && input.noteIds.length > 0 ? { noteIds: [...input.noteIds] } : {}),
     createdAt: input.createdAt ?? Date.now(),
     status: "offline",
@@ -129,6 +131,7 @@ async function deliverOutboxItem(host: HostConfig, item: OfflineOutboxItem): Pro
     clientMessageId: item.clientMessageId,
     projectId: item.scope.projectId,
     ...(item.arrival ? { arrival: item.arrival } : {}),
+    ...(item.replyUiContext ? { replyUiContext: item.replyUiContext } : {}),
   };
   if (item.scope.conversationId) {
     await sendConversationMessage(host, item.scope.conversationId, message);

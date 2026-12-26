@@ -96,6 +96,7 @@ interface OutgoingMessage {
   clientMessageId: string;
   projectId?: string | null;
   arrival?: MessageArrival;
+  replyUiContext?: string;
 }
 
 export function steerChiefMessage(

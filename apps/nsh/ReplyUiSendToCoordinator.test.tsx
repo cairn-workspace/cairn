@@ -2,32 +2,34 @@ import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "./src/lib/storage-keys";
 import { open } from "./test/open-app";
 
-const REPLY_CONTENT = `按 7 个算，调整后可以直接发给总管：
+const REPLY_CONTENT = `当前为推荐生产配置，你可以先调整参数，再点按钮或直接追问：
 
 <script>
-const [n, setN] = useState(7);
-const [mode, setMode] = useState("烤箱");
-const grams = (g) => Math.round((g * n) / 3);
+const [replicas, setReplicas] = useState(3);
+const [multiAz, setMultiAz] = useState(true);
+const [region, setRegion] = useState("ap-east-1");
+const estMonthly = () => replicas * (multiAz ? 120 : 75) + (region === "eu-central-1" ? 40 : 0);
 </script>
-<Card title="贝果配方">
-  <Counter label="做几个" value={n} min={1} max={24} onChange={setN} />
-  <Choice options={["烤箱", "空气炸锅"]} value={mode} onChange={setMode} />
-  <Table columns={["材料", "用量"]} rows={[["高筋面粉", \`\${grams(225)} g\`], ["水", \`\${grams(135)} ml\`]]} />
+<Card title="生产部署配置">
+  <Counter label="副本数" value={replicas} min={2} max={16} onChange={setReplicas} />
+  <Switch label="多可用区容灾" checked={multiAz} onChange={setMultiAz} />
+  <Choice options={["ap-east-1", "us-west-2", "eu-central-1"]} value={region} onChange={setRegion} />
+  <Table columns={["指标", "估算"]} rows={[["节点数量", \`\${replicas} 个\`], ["预计月费", \`$\${estMonthly()}\`]]} />
 </Card>
 
 <Row justify="end" gap="small">
-  <Button variant="ghost" onClick={() => setN(7)}>重置</Button>
-  <Button onClick={() => cairn.draft("按 " + n + " 个换成全麦配方")}>填入草稿</Button>
-  <Button variant="primary" onPress={() => cairn.send("按 " + n + " 个、用" + mode + "换成全麦配方")}>直接发送</Button>
+  <Button variant="ghost" onClick={() => { setReplicas(3); setMultiAz(true); setRegion("ap-east-1"); }}>重置</Button>
+  <Button onClick={() => cairn.draft("按 " + replicas + " 副本、" + (multiAz ? "多可用区" : "单可用区") + "、" + region + " 评估风险")}>填入草稿</Button>
+  <Button variant="primary" onClick={() => cairn.send("按 " + replicas + " 副本、" + (multiAz ? "多可用区" : "单可用区") + "、" + region + " 生成迁移脚本")}>按当前配置生成迁移脚本</Button>
 </Row>`;
 
-test("ReplyUi delivers selected state to Coordinator via both cairn.send and single-turn composer backflow", async () => {
+test("ReplyUi delivers selected state to Coordinator via cairn.send and hidden single-turn replyUiContext metadata", async () => {
   const sentBodies: Array<Record<string, unknown>> = [];
   const serverMessages: Array<{ id: string; role: string; content: string; createdAt: number }> = [
     {
       id: "m-1",
       role: "user",
-      content: "帮我算一个可交互的贝果配方",
+      content: "给我一张可交互的生产部署配置卡",
       createdAt: Date.now() - 100_000,
     },
     {
@@ -79,6 +81,7 @@ test("ReplyUi delivers selected state to Coordinator via both cairn.send and sin
         const body = (typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {})) as Record<string, unknown>;
         sentBodies.push(body);
         const content = String(body.content ?? "");
+        const hiddenCtx = typeof body.replyUiContext === "string" ? body.replyUiContext : "";
         const seq = sentBodies.length;
         const userMsg = {
           id: `u-${seq}`,
@@ -89,7 +92,9 @@ test("ReplyUi delivers selected state to Coordinator via both cairn.send and sin
         const replyMsg = {
           id: `a-${seq}`,
           role: "assistant",
-          content: `总管已收到：${content}`,
+          content: hiddenCtx
+            ? `已通过隐藏字段收到配置（${hiddenCtx.replace("[ReplyUi state: ", "").replace("]", "")}）`
+            : `总管已收到：${content}`,
           createdAt: Date.now() + 1,
         };
         serverMessages.push(userMsg, replyMsg);
@@ -101,29 +106,39 @@ test("ReplyUi delivers selected state to Coordinator via both cairn.send and sin
     },
   });
 
-  await app.waitFor("reply-button-直接发送");
-  await app.press("reply-counter-more");
-  await app.waitFor("600 g");
-  await app.press("reply-choice-空气炸锅");
-
-  await app.press("reply-button-直接发送");
+  await app.waitFor("reply-button-按当前配置生成迁移脚本");
+  await app.press("reply-choice-us-west-2");
+  await app.press("reply-button-按当前配置生成迁移脚本");
   await app.waitUntil(() => sentBodies.length === 1);
-  expect(sentBodies[0]?.content).toBe("按 8 个、用空气炸锅换成全麦配方");
-  await app.waitFor("总管已收到：按 8 个、用空气炸锅换成全麦配方");
+  expect(sentBodies[0]?.content).toBe("按 3 副本、多可用区、us-west-2 生成迁移脚本");
+  expect(sentBodies[0]?.replyUiContext).toBeUndefined();
+  await app.waitFor("总管已收到：按 3 副本、多可用区、us-west-2 生成迁移脚本");
 
+  // Modify multiple controls, then ask an open-ended question in the composer.
+  // User bubble stays clean prose; edited controls ride in hidden replyUiContext.
   await app.press("reply-counter-more");
-  await app.waitFor("675 g");
+  await app.waitFor("4 个");
+  await app.press("reply-choice-eu-central-1");
   await app.waitFor("composer-input");
-  await app.type("composer-input", "按新数量生成采购清单");
+  await app.type("composer-input", "帮我估算这套配置的月度费用和 failover 方案");
   await app.keyboard.press("enter");
   await app.waitUntil(() => sentBodies.length === 2);
-  expect(String(sentBodies[1]?.content)).toContain("按新数量生成采购清单");
-  expect(String(sentBodies[1]?.content)).toContain("[ReplyUi state: n=9]");
-  await app.waitFor("总管已收到：按新数量生成采购清单");
+  expect(sentBodies[1]?.content).toBe("帮我估算这套配置的月度费用和 failover 方案");
+  expect(String(sentBodies[1]?.content)).not.toContain("[ReplyUi state:");
+  expect(String(sentBodies[1]?.replyUiContext ?? "")).toContain("[ReplyUi state:");
+  expect(String(sentBodies[1]?.replyUiContext ?? "")).toContain("replicas=4");
+  expect(String(sentBodies[1]?.replyUiContext ?? "")).toContain("region=eu-central-1");
+  await app.waitUntil(() =>
+    app.texts().some((line) => line.includes("已通过隐藏字段收到配置") && line.includes("replicas=4")),
+  );
+  // Confirm no visible element anywhere leaks "[ReplyUi state:" while the user bubble stays clean!
+  expect(app.texts().some((line) => line.includes("[ReplyUi state:"))).toBe(false);
+  expect(app.texts()).toContain("帮我估算这套配置的月度费用和 failover 方案");
 
-  await app.type("composer-input", "顺便发一份英文版");
+  // Follow-up turn must NOT carry stale replyUiContext.
+  await app.type("composer-input", "顺便附一份回滚步骤");
   await app.keyboard.press("enter");
   await app.waitUntil(() => sentBodies.length === 3);
-  expect(String(sentBodies[2]?.content)).toBe("顺便发一份英文版");
-  expect(String(sentBodies[2]?.content)).not.toContain("[ReplyUi state:");
+  expect(sentBodies[2]?.content).toBe("顺便附一份回滚步骤");
+  expect(sentBodies[2]?.replyUiContext).toBeUndefined();
 });

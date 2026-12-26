@@ -73,19 +73,23 @@ export function QueuedOarInputsList<T extends { clientMessageId: string; text: s
   onWithdraw: (id: string) => void;
 }) {
   return (
-    <Each of={props.items()} key={(q) => q.clientMessageId}>
-      {(q) => (
-        <View class="items-end">
-          <UserBubble
-            text={q().text}
-            at={q().at}
-            queued
-            queuedId={q().clientMessageId}
-            onSendNow={() => props.onSendNow(q())}
-            onWithdraw={() => props.onWithdraw(q().clientMessageId)}
-          />
-        </View>
-      )}
-    </Each>
+    <If when={props.items().length > 0}>
+      <View class="w-full gap-4">
+        <Each of={props.items()} key={(q) => q.clientMessageId}>
+          {(q) => (
+            <View class="items-end">
+              <UserBubble
+                text={q().text}
+                at={q().at}
+                queued
+                queuedId={q().clientMessageId}
+                onSendNow={() => props.onSendNow(q())}
+                onWithdraw={() => props.onWithdraw(q().clientMessageId)}
+              />
+            </View>
+          )}
+        </Each>
+      </View>
+    </If>
   );
 }
