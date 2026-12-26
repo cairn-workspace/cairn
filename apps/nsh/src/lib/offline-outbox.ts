@@ -16,6 +16,7 @@ export interface OfflineOutboxItem {
   scope: OutboxScope;
   content: string;
   arrival?: MessageArrival;
+  replyUiContext?: string;
   createdAt: number;
   status: OutboxItemStatus;
   error?: string | null;

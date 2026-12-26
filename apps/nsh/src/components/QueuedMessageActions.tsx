@@ -1,7 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
-import { FILL } from "../ui/surface-tokens";
 
 export function SendQueuedNow(props: {
   queuedId?: string;
@@ -14,7 +13,7 @@ export function SendQueuedNow(props: {
   const text = () => props.label ?? t("attachments.sendNow");
   const disabled = () => Boolean(props.disabled) || busy();
   return (
-    <View class="-mb-2 flex-row pr-2">
+    <View class="flex-row justify-end pr-1.5 pt-0.5">
       <Button
         testID={props.testID ?? (props.queuedId ? `queued-send-now-${props.queuedId}` : "queued-send-now")}
         accessibilityLabel={text()}
@@ -24,9 +23,9 @@ export function SendQueuedNow(props: {
           busy.set(true);
           void Promise.resolve(props.onSend()).finally(() => busy.set(false));
         }}
-        class={`group/send h-6 justify-center rounded-full px-2.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+        class="group/send py-0.5"
       >
-        <Text class="text-[14px] text-foreground/35 group-hover/send:text-foreground">{text()}</Text>
+        <Text class="text-[13px] font-normal text-foreground/45 group-hover/send:text-foreground/80 group-active/send:text-foreground">{text()}</Text>
       </Button>
     </View>
   );
