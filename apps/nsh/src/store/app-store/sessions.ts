@@ -16,7 +16,7 @@ import { enqueueOfflineMessage, flushOfflineOutboxForHost, hydrateOfflineOutbox,
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
@@ -203,6 +203,12 @@ const activeFetchBuffers = new Set<{ convId: string; items: CairnMessage[] }>();
 
 const lastLiveWriteByConv = new Map<string, number>();
 
+const bootstrapEtagByHost = new Map<string, string>();
+
+let bootstrapFlight: Promise<void> | null = null;
+
+let bootstrapAgain = false;
+
 const tombstonesByConv = new Map<string, Set<string>>();
 
 function noteLiveWrite(convId: string) {
@@ -278,13 +284,39 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
   }
 }
 
+async function settleBootstrapFlight() {
+  if (bootstrapFlight === null) return;
+  bootstrapAgain = true;
+  await bootstrapFlight;
+}
+
+function startBootstrapFlight(host: HostConfig) {
+  const flight = (async () => {
+    do {
+      bootstrapAgain = false;
+      const cacheKey = hostCacheKey(host);
+      const snapshot = await fetchBootstrapIfChanged(host, bootstrapEtagByHost.get(cacheKey) ?? null);
+      if (snapshot.status === "unchanged") continue;
+      if (snapshot.etag !== null) bootstrapEtagByHost.set(cacheKey, snapshot.etag);
+      setWorkspaceData(snapshot.data);
+      writeCachedBootstrap(cacheKey, snapshot.data);
+    } while (bootstrapAgain);
+  })();
+  bootstrapFlight = flight.finally(() => {
+    bootstrapFlight = null;
+  });
+  return bootstrapFlight;
+}
+
 export async function refreshBootstrapQuiet() {
   const host = hostConfig();
   if (!host) return;
   try {
-    const data = await fetchBootstrap(host);
-    setWorkspaceData(data);
-    writeCachedBootstrap(hostCacheKey(host), data);
+    if (bootstrapFlight !== null) {
+      await settleBootstrapFlight();
+      return;
+    }
+    await startBootstrapFlight(host);
   } catch {
   }
 }
@@ -709,7 +741,8 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
   hostSwitchError.set(null);
   try {
     const resolved = target.source === "this-computer" ? await startThisComputer() : target;
-    await fetchBootstrap(resolved);
+    await settleBootstrapFlight();
+    await fetchBootstrapIfChanged(resolved, null);
     const toStore = target.source === "this-computer" ? savedThisComputer : resolved;
     await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
@@ -1013,7 +1046,10 @@ async function connect(chosen?: HostConfig) {
         void loadCurrentMessages();
       }
     }
-    const data = await fetchBootstrap(host);
+    await settleBootstrapFlight();
+    const loaded = await fetchBootstrapIfChanged(host, null);
+    const data = loaded.data;
+    if (loaded.etag !== null) bootstrapEtagByHost.set(cacheKey, loaded.etag);
     stopRetrying();
     if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
     writeCachedBootstrap(cacheKey, data);

@@ -277,6 +277,7 @@ function summarizeMachineCapabilities(
     ...(capabilities.workspaceDisk !== undefined
       ? { workspaceDisk: capabilities.workspaceDisk }
       : {}),
+    ...(capabilities.accounts !== undefined ? { accounts: capabilities.accounts } : {}),
     mcpServers: [],
     skills: [],
   };
