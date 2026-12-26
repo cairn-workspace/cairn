@@ -10,10 +10,11 @@ on:
       - 'scripts/testing/install-nsh.mjs'
       - '.github/actions/nsh-rust-cache/**'
       - '.github/workflows/nsh-cache.yml'
+      - 'scripts/ops/quality/trim-caches.mjs'
   pull_request:
     paths: *inputs
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,7 +25,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  trim:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Delete caches nothing will read again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ops/quality/trim-caches.mjs --delete
   warm:
+    needs: trim
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
