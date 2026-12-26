@@ -42,11 +42,33 @@ export function enqueueMutationItem(
   const createdAt = input.createdAt ?? Date.now();
 
   if (input.op.kind === "rename-todo") {
-    const idx = items.findIndex(
-      (i) => i.hostKey === input.hostKey && i.scopeKey === scopeKey && i.status === "pending" && i.op.kind === "rename-todo",
-    );
-    if (idx >= 0) {
-      return items.map((item, i) => (i === idx ? { ...item, op: input.op, createdAt, error: null } : item));
+    let lastIdx = -1;
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const candidate = items[i];
+      if (
+        candidate &&
+        candidate.hostKey === input.hostKey &&
+        candidate.scopeKey === scopeKey &&
+        candidate.status === "pending" &&
+        candidate.op.kind === "rename-todo"
+      ) {
+        lastIdx = i;
+        break;
+      }
+    }
+    if (lastIdx >= 0) {
+      return items.flatMap((item, i) => {
+        if (i === lastIdx) return [{ ...item, op: input.op, createdAt, error: null }];
+        if (
+          item.hostKey === input.hostKey &&
+          item.scopeKey === scopeKey &&
+          item.status === "pending" &&
+          item.op.kind === "rename-todo"
+        ) {
+          return [];
+        }
+        return [item];
+      });
     }
   }
 
@@ -119,14 +141,12 @@ export interface DrainMutationOutboxOptions {
 }
 
 export async function drainMutationOutboxQueue(opts: DrainMutationOutboxOptions): Promise<void> {
-  const candidates = opts
-    .getItems()
-    .filter((item) => item.hostKey === opts.hostKey && item.status === "pending")
-    .sort((a, b) => a.createdAt - b.createdAt);
-
-  for (const candidate of candidates) {
-    const current = opts.getItems().find((i) => i.id === candidate.id);
-    if (!current || current.status !== "pending") continue;
+  while (true) {
+    const current = opts
+      .getItems()
+      .filter((item) => item.hostKey === opts.hostKey && item.status === "pending")
+      .sort((a, b) => a.createdAt - b.createdAt)[0];
+    if (!current) break;
 
     opts.setItems(opts.getItems().map((i) => (i.id === current.id ? { ...i, status: "sending", error: null } : i)));
 
