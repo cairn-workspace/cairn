@@ -51,23 +51,24 @@ function hasNonEmptySpec(todo: Pick<CairnTodo, "spec"> | null | undefined): bool
   return typeof todo?.spec === "string" && todo.spec.length > 0;
 }
 
+function specStillCurrent(cached: Pick<CairnTodo, "v">, incoming: Pick<CairnTodo, "v">): boolean {
+  if (typeof incoming.v !== "number") return true;
+  return cached.v === incoming.v;
+}
+
 export function preserveBootstrapHydratedDetails(
   current: CairnBootstrap | null | undefined,
   incoming: CairnBootstrap,
 ): CairnBootstrap {
   if (!current || current.todos.length === 0 || incoming.todos.length === 0) return incoming;
-  const specById = new Map<string, string>();
-  for (const todo of current.todos) {
-    if (hasNonEmptySpec(todo)) specById.set(todo.id, todo.spec as string);
-  }
-  if (specById.size === 0) return incoming;
+  const currentById = new Map(current.todos.map((todo) => [todo.id, todo]));
   let changed = false;
   const nextTodos = incoming.todos.map((todo) => {
     if (hasNonEmptySpec(todo)) return todo;
-    const savedSpec = specById.get(todo.id);
-    if (!savedSpec) return todo;
+    const saved = currentById.get(todo.id);
+    if (!saved || !hasNonEmptySpec(saved) || !specStillCurrent(saved, todo)) return todo;
     changed = true;
-    return { ...todo, spec: savedSpec };
+    return { ...todo, spec: saved.spec as string };
   });
   return changed ? { ...incoming, todos: nextTodos } : incoming;
 }
@@ -117,6 +118,15 @@ async function writeCachedTodoDetail(
   await updateLruIndex(todoIndexKeyOf(hostKey), todo.id, MAX_CACHED_TODO_DETAILS, (id) => todoItemKeyOf(hostKey, id), storage);
 }
 
+export async function persistTodoDetail(
+  hostKey: string,
+  todo: CairnTodo,
+  storage: CacheStorageAdapter = Storage,
+): Promise<void> {
+  if (!hasNonEmptySpec(todo)) return;
+  await writeCachedTodoDetail(hostKey, todo, storage);
+}
+
 async function mergeBootstrapWithTodoCache(
   hostKey: string,
   bootstrap: CairnBootstrap,
@@ -125,6 +135,7 @@ async function mergeBootstrapWithTodoCache(
   const index = await readJson<string[]>(todoIndexKeyOf(hostKey), storage);
   if (!index || index.length === 0) return bootstrap;
   const cachedIds = new Set(index);
+  const incomingById = new Map(bootstrap.todos.map((todo) => [todo.id, todo]));
   const missingSpecIds = bootstrap.todos
     .filter((todo) => !hasNonEmptySpec(todo) && cachedIds.has(todo.id))
     .map((todo) => todo.id);
@@ -132,7 +143,10 @@ async function mergeBootstrapWithTodoCache(
   const loaded = await Promise.all(missingSpecIds.map((id) => readCachedTodoDetail(hostKey, id, storage)));
   const specById = new Map<string, string>();
   for (const todo of loaded) {
-    if (todo && hasNonEmptySpec(todo)) specById.set(todo.id, todo.spec as string);
+    const incoming = todo ? incomingById.get(todo.id) : undefined;
+    if (todo && incoming && hasNonEmptySpec(todo) && specStillCurrent(todo, incoming)) {
+      specById.set(todo.id, todo.spec as string);
+    }
   }
   if (specById.size === 0) return bootstrap;
   return {
