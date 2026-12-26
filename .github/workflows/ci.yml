@@ -28,6 +28,7 @@ jobs:
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
       heavy: ${{ steps.classify.outputs.heavy }}
       ops-tests: ${{ steps.classify.outputs.ops-tests }}
+      tla-tlc: ${{ steps.classify.outputs.tla-tlc }}
       native-client: ${{ steps.classify.outputs.native-client }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,6 +97,11 @@ jobs:
             ops_tests=true
           fi
 
+          tla_tlc=false
+          if printf '%s\n' "$changed" | grep -qE '^(docs/tla/|scripts/gates/tla-tlc-check\.|\.github/workflows/ci\.yml$)'; then
+            tla_tlc=true
+          fi
+
           printf 'has-code=%s\n' "$has_code" >> "$GITHUB_OUTPUT"
           printf 'has-docs=%s\n' "$has_docs" >> "$GITHUB_OUTPUT"
           printf 'base-sha=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
@@ -103,6 +109,7 @@ jobs:
           printf 'needs-integration=%s\n' "$needs_integration" >> "$GITHUB_OUTPUT"
           printf 'heavy=%s\n' "$heavy" >> "$GITHUB_OUTPUT"
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
+          printf 'tla-tlc=%s\n' "$tla_tlc" >> "$GITHUB_OUTPUT"
           printf 'native-client=%s\n' "$native_client" >> "$GITHUB_OUTPUT"
 
   verify-core:
@@ -161,7 +168,7 @@ jobs:
       - name: Backend acceptance CLI-only gate
         run: node --test scripts/gates/backend-cli-acceptance-gate.test.mjs
       - name: TLA+ runtime inventory gate
-        run: node --test scripts/gates/tla-inventory-gate.test.mjs
+        run: node --test scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs
       - name: Native client desktop picture decoder
         run: node --test scripts/testing/nsh-desktop-screen.test.mjs
       - name: Native client visual evidence gate
@@ -261,7 +268,7 @@ jobs:
       - name: Production operations tests
         run: node --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
-        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/hold-label-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
+        run: node --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/test-habits-ratchet.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/large-blob-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/pr-size-split-gate.test.mjs scripts/gates/nsh-visual-evidence-gate.test.mjs scripts/gates/backend-layer3-evidence-gate.test.mjs scripts/gates/prompt-approval-gate.test.mjs scripts/gates/prompt-injection-boundary-gate.test.mjs scripts/gates/hold-label-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs scripts/gates/backend-cli-acceptance-gate.test.mjs scripts/testing/nsh-test-shard.test.mjs scripts/testing/vitest-balanced-shard.test.mjs scripts/ops/quality/ci-perf-audit.test.mjs scripts/ops/quality/trim-caches.test.mjs
 
   vitest-light:
     needs: changes
@@ -361,8 +368,22 @@ jobs:
         if: matrix.shard == 1
         run: node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native first-run
 
+  tla-tlc:
+    needs: changes
+    if: needs.changes.outputs.tla-tlc == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Run TLC baseline and Mut checks
+        run: node scripts/gates/tla-tlc-check.mjs --download --jar "$RUNNER_TEMP/tla2tools-v1.7.4.jar" --concurrency 4
+
   check:
-    needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, pack-smoke, native-client]
+    needs: [changes, verify-core, ops-tests, tla-tlc, vitest-light, vitest-integration, pack-smoke, native-client]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -371,6 +392,7 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           VERIFY_CORE_RESULT: ${{ needs.verify-core.result }}
           OPS_TESTS_RESULT: ${{ needs.ops-tests.result }}
+          TLA_TLC_RESULT: ${{ needs.tla-tlc.result }}
           VITEST_LIGHT_RESULT: ${{ needs.vitest-light.result }}
           VITEST_INTEGRATION_RESULT: ${{ needs.vitest-integration.result }}
           PACK_SMOKE_RESULT: ${{ needs.pack-smoke.result }}
@@ -380,6 +402,7 @@ jobs:
           HAS_CODE: ${{ needs.changes.outputs.has-code }}
           NEEDS_INTEGRATION: ${{ needs.changes.outputs.needs-integration }}
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
+          TLA_TLC_ENABLED: ${{ needs.changes.outputs.tla-tlc }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           [ "$CHANGES_RESULT" = success ]
@@ -393,6 +416,7 @@ jobs:
           [ "$VERIFY_CORE_RESULT" = success ]
           case "$NATIVE_CLIENT_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
+          case "$TLA_TLC_RESULT/$TLA_TLC_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           if [ "$EVENT_NAME" = pull_request ]; then
             case "$VITEST_LIGHT_RESULT/$VITEST_LIGHT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
             for result in "$VITEST_INTEGRATION_RESULT" "$PACK_SMOKE_RESULT"; do
