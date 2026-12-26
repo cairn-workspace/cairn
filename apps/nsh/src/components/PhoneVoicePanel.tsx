@@ -5,7 +5,7 @@ import type { VoiceInput } from "../lib/voice-input";
 import { pickAndUploadFiles } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
-import { PHONE_VOICE_PRIMARY_BG } from "../ui/surface-tokens";
+import { PHONE_HIG_DARK, PHONE_VOICE_PRIMARY_BG } from "../ui/surface-tokens";
 
 export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }) {
   const dark = () => colorScheme() === "dark";
@@ -22,9 +22,9 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
           borderRadius: 20,
           borderCurve: "continuous",
           minHeight: 76,
-          backgroundColor: dark() ? "#1C1C1E" : undefined,
+          backgroundColor: dark() ? PHONE_HIG_DARK.card : undefined,
           borderWidth: 0.5,
-          borderColor: dark() ? "rgba(255,255,255,0.12)" : undefined,
+          borderColor: dark() ? PHONE_HIG_DARK.hairline : undefined,
         }}
         class="w-full justify-center border border-border bg-card px-4 py-3.5"
       >
