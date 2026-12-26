@@ -247,3 +247,149 @@ test("computes synchronized takeover geometry across narrow and wide sizes and k
   await app.waitFor("mobile-bezel-canvas");
   expect(app.shows("mobile-live-backdrop")).toBe(true);
 });
+
+test("streams live SSE frames, acquires/releases control lock with 409 rollback, and forwards toolbar + normalized tap input without bridgePending", async () => {
+  const opened: Array<Record<string, unknown>> = [];
+  const controls: Array<{ method: string; body: Record<string, unknown> }> = [];
+  const inputs: Array<Record<string, unknown>> = [];
+  let rejectControl = false;
+
+  const samplePngBase64 = SAMPLE_FRAME_URI.replace("data:image/png;base64,", "");
+  const sseBody = `event: frame\ndata: ${JSON.stringify({
+    sessionId: "sess-live-1",
+    seq: 1,
+    codec: "png",
+    width: 390,
+    height: 844,
+    timestampMs: Date.now(),
+    keyframe: true,
+    dataBase64: samplePngBase64,
+  })}\n\n`;
+
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.LEGACY_ONBOARDED]: "1", [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", baseBranch: "main" }],
+          chiefThreads: [{ id: "c1", projectId: null, title: "Main" }],
+          todos: [],
+          machines: [DESKTOP_MAC, IOS_SIMULATOR],
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m-mac" } },
+      "GET *api/computers*": { status: 200, body: { computers: [] } },
+      "POST *api/mobile/sessions": (req) => {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {})) as Record<string, unknown>;
+        opened.push(body);
+        return {
+          status: 201,
+          body: {
+            sessionId: "sess-live-1",
+            teamId: "team-demo",
+            machineId: body.machineId,
+            deviceId: body.deviceId,
+            deviceKind: body.deviceKind,
+            backend: "mobile-mcp-simctl",
+            lock: { holder: null, holderId: null, fence: 0, acquiredAt: null },
+            lastFrameSeq: 0,
+          },
+        };
+      },
+      "GET *api/mobile/sessions/sess-live-1/stream*": {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+        body: sseBody,
+      },
+      "POST *api/mobile/sessions/sess-live-1/control": (req) => {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {})) as Record<string, unknown>;
+        controls.push({ method: "POST", body });
+        if (rejectControl) {
+          return {
+            status: 409,
+            body: {
+              ok: false,
+              state: { holder: "human", holderId: "other-session", fence: 2, acquiredAt: Date.now() },
+            },
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            state: { holder: body.holder, holderId: body.holderId, fence: 1, acquiredAt: Date.now() },
+          },
+        };
+      },
+      "DELETE *api/mobile/sessions/sess-live-1/control": (req) => {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {})) as Record<string, unknown>;
+        controls.push({ method: "DELETE", body });
+        return {
+          status: 200,
+          body: { ok: true, state: { holder: null, holderId: null, fence: 1, acquiredAt: null } },
+        };
+      },
+      "POST *api/mobile/sessions/sess-live-1/input": (req) => {
+        const body = (typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {})) as Record<string, unknown>;
+        inputs.push(body);
+        return {
+          status: 200,
+          body: { ok: true, state: { holder: "human", holderId: body.holderId, fence: 1, acquiredAt: Date.now() } },
+        };
+      },
+      "DELETE *api/mobile/sessions/sess-live-1": { status: 204, body: "" },
+    },
+  });
+
+  await app.waitFor("project-open-p1");
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("mobile-device-row-m-ios-sim");
+  await app.press("mobile-device-row-m-ios-sim");
+
+  await app.waitUntil(() => opened.length === 1);
+  expect(opened[0]?.deviceKind).toBe("ios-simulator");
+  await app.waitFor("mobile-live-frame");
+  expect(app.shows("mobile-standby-screen")).toBe(false);
+  await app.screenshot("dist/nsh-screenshots/01-mobile-live-stream-light.png").catch(() => undefined);
+
+  await app.press("mobile-live-takeover-overlay");
+  await app.waitUntil(() => controls.some((c) => c.method === "POST" && c.body.holder === "human"));
+  await app.waitFor("mobile-screen-touch-surface");
+
+  await app.press("mobile-action-home");
+  await app.waitUntil(() => inputs.some((i) => (i.command as { kind?: string })?.kind === "home"));
+  expect(app.texts().some((line) => line.includes("等待设备实时桥接接入"))).toBe(false);
+
+  await app.press("mobile-action-back");
+  await app.waitUntil(() => inputs.some((i) => (i.command as { kind?: string })?.kind === "back"));
+
+  await app.press("mobile-action-screenshot");
+  await app.waitUntil(() => inputs.some((i) => (i.command as { kind?: string })?.kind === "screenshot"));
+
+  await app.press("mobile-screen-touch-surface", { position: { x: 40, y: 80 } });
+  await app.waitUntil(() => inputs.some((i) => (i.command as { kind?: string })?.kind === "tap"));
+  const tapCmd = inputs.find((i) => (i.command as { kind?: string })?.kind === "tap")?.command as { x: number; y: number };
+  expect(tapCmd.x).toBeGreaterThanOrEqual(0);
+  expect(tapCmd.x).toBeLessThanOrEqual(1);
+  expect(tapCmd.y).toBeGreaterThanOrEqual(0);
+  expect(tapCmd.y).toBeLessThanOrEqual(1);
+  await app.screenshot("dist/nsh-screenshots/02-mobile-live-takeover-light.png").catch(() => undefined);
+
+  await app.press("mobile-live-seat-cairn");
+  await app.waitUntil(() => controls.some((c) => c.method === "DELETE"));
+  await app.waitFor("mobile-live-takeover-overlay");
+
+  rejectControl = true;
+  await app.press("mobile-live-takeover-overlay");
+  await app.waitFor("设备正被其他会话占用，无法接管");
+  await app.waitFor("mobile-live-takeover-overlay");
+});

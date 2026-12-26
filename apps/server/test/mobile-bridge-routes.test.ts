@@ -96,4 +96,43 @@ describe('mobile bridge HTTP and SSE routes (#7227)', () => {
     const goneRes = await req(s.app, 'GET', `/api/mobile/sessions/${opened.sessionId}`);
     expect(goneRes.status).toBe(404);
   });
+  test('forwards input commands while enforcing control lock ownership', async () => {
+    const s = bootServer();
+    const openRes = await req(s.app, 'POST', '/api/mobile/sessions', {
+      machineId: 'm-1',
+      deviceId: 'udid-2',
+      deviceKind: 'ios-simulator',
+    });
+    const opened = (await openRes.json()) as { sessionId: string };
+
+    const acqRes = await req(s.app, 'POST', `/api/mobile/sessions/${opened.sessionId}/control`, {
+      holder: 'human',
+      holderId: 'owner-1',
+    });
+    expect(acqRes.status).toBe(200);
+
+    const okInput = await req(s.app, 'POST', `/api/mobile/sessions/${opened.sessionId}/input`, {
+      holder: 'human',
+      holderId: 'owner-1',
+      command: { kind: 'tap', x: 0.5, y: 0.25 },
+    });
+    expect(okInput.status).toBe(200);
+    const okBody = (await okInput.json()) as { ok: boolean };
+    expect(okBody.ok).toBe(true);
+
+    const conflictInput = await req(
+      s.app,
+      'POST',
+      `/api/mobile/sessions/${opened.sessionId}/input`,
+      {
+        holder: 'agent',
+        holderId: 'agent-1',
+        command: { kind: 'home' },
+      },
+    );
+    expect(conflictInput.status).toBe(409);
+    const conflictBody = (await conflictInput.json()) as { ok: boolean; reason: string };
+    expect(conflictBody.ok).toBe(false);
+    expect(conflictBody.reason).toBe('control_conflict');
+  });
 });

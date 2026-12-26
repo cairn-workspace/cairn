@@ -1,6 +1,7 @@
 import {
   mobileControlHolderSchema,
   mobileDeviceKindSchema,
+  mobileInputCommandSchema,
   mobileStreamFrameSchema,
 } from '@cairn/shared';
 import { Hono } from 'hono';
@@ -28,6 +29,12 @@ const acquireControlBodySchema = z.object({
 const releaseControlBodySchema = z.object({
   holder: mobileControlHolderSchema,
   holderId: z.string().min(1),
+});
+
+const forwardInputBodySchema = z.object({
+  holder: mobileControlHolderSchema,
+  holderId: z.string().min(1),
+  command: mobileInputCommandSchema,
 });
 
 function bridgeOf(ctx: AppContext): MobileBridgeService {
@@ -93,6 +100,18 @@ export function createMobileRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       const state = bridge.releaseControl(session.sessionId, body.holder, body.holderId);
       return c.json({ ok: true, state });
+    })
+    .post('/api/mobile/sessions/:sessionId/input', zodJson(forwardInputBodySchema), async (c) => {
+      const bridge = bridgeOf(ctx);
+      const session = requireTeamSession(bridge, c.req.param('sessionId'), ctx.team.id);
+      const body = c.req.valid('json');
+      const result = await bridge.forwardInput(
+        session.sessionId,
+        body.holder,
+        body.holderId,
+        body.command,
+      );
+      return c.json(result, result.ok ? 200 : 409);
     })
     .post('/api/mobile/sessions/:sessionId/frames', zodJson(mobileStreamFrameSchema), (c) => {
       const bridge = bridgeOf(ctx);

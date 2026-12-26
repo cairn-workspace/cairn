@@ -26,7 +26,8 @@ export interface MobileLiveViewProps {
   device: MobileDeviceTarget;
   initialControl?: MobileControlHolder;
   onAction?: (action: MobileToolbarAction) => void;
-  onControlChange?: (holder: MobileControlHolder) => void;
+  onControlChange?: (holder: MobileControlHolder) => void | Promise<boolean>;
+  onTap?: (x: number, y: number) => void;
 }
 
 function actionLabel(action: MobileToolbarAction): string {
@@ -51,6 +52,7 @@ export function MobileLiveView(props: MobileLiveViewProps) {
   const moved = signal(untracked(controlling) ? TAKEOVER_MS : 0);
   let frame: number | undefined;
   let last = 0;
+  let lastTapPos: { x: number; y: number } | null = null;
 
   const step = () => {
     frame = undefined;
@@ -87,7 +89,12 @@ export function MobileLiveView(props: MobileLiveViewProps) {
   const setControl = (next: boolean) => {
     if (controlling() === next) return;
     controlling.set(next);
-    props.onControlChange?.(next ? "human" : "agent");
+    const result = props.onControlChange?.(next ? "human" : "agent");
+    if (result && typeof (result as Promise<boolean>).then === "function") {
+      void (result as Promise<boolean>).then((accepted) => {
+        if (accepted === false && controlling() === next) controlling.set(!next);
+      });
+    }
   };
 
   const triggerAction = (action: MobileToolbarAction) => {
@@ -300,6 +307,26 @@ export function MobileLiveView(props: MobileLiveViewProps) {
               accessibilityLabel={t("takeover.overlayLabel")}
               onPress={() => setControl(true)}
               class="absolute inset-0"
+            >
+              <View class="flex-1" />
+            </Button>
+          </If>
+
+          <If when={controlling() && Boolean(props.onTap)}>
+            <Button
+              testID="mobile-screen-touch-surface"
+              accessibilityLabel={props.device.name}
+              class="absolute inset-0"
+              onMouseUp={(e) => {
+                const sw = Math.max(1, stage().screen.w);
+                const sh = Math.max(1, stage().screen.h);
+                lastTapPos = { x: clamp(e.position.x / sw, 0, 1), y: clamp(e.position.y / sh, 0, 1) };
+              }}
+              onPress={() => {
+                const pos = lastTapPos ?? { x: 0.5, y: 0.5 };
+                lastTapPos = null;
+                props.onTap?.(pos.x, pos.y);
+              }}
             >
               <View class="flex-1" />
             </Button>
