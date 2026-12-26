@@ -63,6 +63,11 @@ export function hasGitEntry(dir: string): boolean {
   return existsSync(join(dir, '.git'));
 }
 
+export function resolveRepoMetadataDir(dir: string): string {
+  const gitDir = join(dir, '.git');
+  return existsSync(gitDir) ? gitDir : dir;
+}
+
 export function hasGitRepoOrBare(dir: string): boolean {
   return hasGitEntry(dir) || isBareish(dir);
 }

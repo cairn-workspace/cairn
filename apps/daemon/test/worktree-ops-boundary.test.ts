@@ -14,11 +14,7 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
   {
     id: 'raw-git-worktree-command',
     pattern: /['"]worktree['"]\s*,/,
-    allowlist: new Set([
-      'git/inspect.ts',
-      'git/worktree.ts',
-      'runtime/oar/helper-crew/git-workspace.ts',
-    ]),
+    allowlist: new Set(['git/inspect.ts', 'git/worktree.ts']),
   },
   {
     id: 'raw-git-dir-plumbing',
@@ -28,22 +24,16 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
   {
     id: 'raw-dot-git-path-probe',
     pattern: /join\([^)]*['"]\.git['"]\)/,
-    allowlist: new Set([
-      'workspace/paths.ts',
-      'backend/repo-cache-backfill.ts',
-      'runtime/oar/helper-crew/git-workspace.ts',
-    ]),
+    allowlist: new Set(['workspace/paths.ts']),
   },
   {
     id: 'raw-dot-git-literal',
     pattern: /['"]\.git['"]/,
     allowlist: new Set([
       'workspace/paths.ts',
-      'backend/repo-cache-backfill.ts',
       'workspace-include.ts',
       'skills-mcp-sync/skills-directory.ts',
       'skills-mcp-sync/fs-and-hash.ts',
-      'runtime/oar/helper-crew/git-workspace.ts',
     ]),
   },
   {
