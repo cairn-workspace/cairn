@@ -3,10 +3,12 @@ import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnMessage, CairnTodo } from "../api/types";
+import type { TurnErrorSource } from "../../../../packages/shared/src/turn-error-copy";
 import {
   extractRunnerOfflineNotice,
   formatMessageTime,
   formatRelativeAge,
+  providerName,
   turnFailureOf,
   turnFailureText,
 } from "../lib/format";
@@ -29,7 +31,7 @@ import {
   settledQuestions,
 } from "../store/app-store";
 import { openTask } from "../ui/task-menu";
-import { MessageActions } from "../ui/copy-button";
+import { CopyButton, MessageActions } from "../ui/copy-button";
 import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
@@ -304,38 +306,89 @@ export function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
   );
 }
 
+function turnFailureMeta(facts: TurnErrorSource): string {
+  const parts: string[] = [];
+  if (facts.provider) parts.push(providerName(facts.provider));
+  if (facts.model) parts.push(facts.model);
+  if (typeof facts.elapsedMs === "number" && facts.elapsedMs > 0) {
+    parts.push(t("convParts.elapsedSeconds", { seconds: Math.max(1, Math.round(facts.elapsedMs / 1000)) }));
+  }
+  return parts.join(" · ");
+}
+
+function turnFailureDiagnostic(facts: TurnErrorSource): string {
+  const meta = turnFailureMeta(facts);
+  return meta ? `${meta}\n${facts.message}` : facts.message;
+}
+
 export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; onSwapModel: () => void }) {
+  const detailOpen = signal(false);
   const view = () => {
     const facts = turnFailureOf(props.message.content);
-    return facts ? turnFailureText(facts) : null;
+    return facts ? { facts, ...turnFailureText(facts) } : null;
   };
   return (
     <If when={view()}>
-      {(v) => (
-        <View class="w-full gap-1">
-          <EventDivider testID="turn-failure">
-            <Text class="shrink text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {v().title}
-            </Text>
-            <If when={props.latest}>
-              <If when={v().swap}>
-                <DividerAction testID="turn-failure-swap" label={t("convParts.swapModel")} onPress={props.onSwapModel} />
+      {(v) => {
+        const meta = () => turnFailureMeta(v().facts);
+        const hasDetail = () => Boolean(v().facts.message);
+        return (
+          <View class="w-full gap-2">
+            <EventDivider testID="turn-failure">
+              <Text class="shrink text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {v().title}
+              </Text>
+              <If when={hasDetail()}>
+                <DividerAction
+                  testID="turn-failure-detail"
+                  label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
+                  onPress={() => detailOpen.update((open) => !open)}
+                />
               </If>
-              <DividerAction
-                testID="turn-failure-retry"
-                label={retryingTurn() ? t("convParts.retrying") : t("convParts.retry")}
-                disabled={retryingTurn()}
-                onPress={() => void retryLastTurn()}
-              />
+              <If when={props.latest}>
+                <If when={v().swap}>
+                  <DividerAction testID="turn-failure-swap" label={t("convParts.swapModel")} onPress={props.onSwapModel} />
+                </If>
+                <DividerAction
+                  testID="turn-failure-retry"
+                  label={retryingTurn() ? t("convParts.retrying") : t("convParts.retry")}
+                  disabled={retryingTurn()}
+                  onPress={() => void retryLastTurn()}
+                />
+              </If>
+            </EventDivider>
+            <If when={detailOpen() && hasDetail()}>
+              <View
+                testID="turn-failure-detail-card"
+                class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-2"
+              >
+                <View class="flex-row items-center justify-between gap-2">
+                  <Text
+                    testID="turn-failure-detail-meta"
+                    class="min-w-0 flex-1 text-[12px] text-muted-foreground"
+                    style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+                  >
+                    {meta() || t("convParts.diagnosticTitle")}
+                  </Text>
+                  <CopyButton
+                    testID="turn-failure-copy"
+                    text={() => turnFailureDiagnostic(v().facts)}
+                    label={t("convParts.copy")}
+                    copiedLabel={t("convParts.copied")}
+                  />
+                </View>
+                <Text
+                  testID="turn-failure-detail-message"
+                  class="font-mono text-[12px] leading-[18px] text-muted-foreground"
+                  style={{ userSelect: "text" }}
+                >
+                  {v().facts.message}
+                </Text>
+              </View>
             </If>
-          </EventDivider>
-          <If when={v().why}>
-            <Text class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground">
-              {v().why}
-            </Text>
-          </If>
-        </View>
-      )}
+          </View>
+        );
+      }}
     </If>
   );
 }

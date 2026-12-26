@@ -19,7 +19,6 @@ import { FavoriteStar } from "./FavoriteStar";
 export { effortDisplayLabel };
 
 const MODEL_LABEL_MAX_PX = 180;
-const UNREPORTED = "default";
 
 function ModelRow(props: {
   testID: string;
@@ -66,12 +65,11 @@ function EffortRail(props: {
   onSelect: (level: string | null) => void;
 }) {
   let lastWheelAt = 0;
-  const stops = () => (props.byDefault || props.levels.length === 0 ? props.levels : [UNREPORTED, ...props.levels]);
-  const activeStop = () => props.active ?? props.byDefault ?? UNREPORTED;
+  const stops = () => props.levels;
+  const activeStop = () => props.active ?? props.byDefault ?? "";
 
   const selectStop = (stop: string) => {
-    const next = stop === UNREPORTED ? null : stop;
-    if (next !== props.active) props.onSelect(next);
+    if (stop !== props.active) props.onSelect(stop);
   };
 
   const stepBy = (delta: number) => {
@@ -107,7 +105,7 @@ function EffortRail(props: {
             value={activeStop()}
             options={stops().map((stop) => ({
               id: stop,
-              label: effortDisplayLabel(stop === UNREPORTED ? null : stop),
+              label: effortDisplayLabel(stop),
               testID: `effort-option-${stop}`,
               about: props.details?.find((one) => one.id === stop)?.description,
             }))}
@@ -339,7 +337,7 @@ export function ModelPickerControl(props: {
                 accessibilityLabel={[
                   t("modelPicker.switchLabel"),
                   props.selectedLabel,
-                  !props.unset && offersEffort() && effortDisplayLabel(effort()),
+                  !props.unset && offersEffort() && effort() ? effortDisplayLabel(effort()) : "",
                 ]
                   .filter(Boolean)
                   .join(t("core.commaSep"))}
@@ -358,7 +356,7 @@ export function ModelPickerControl(props: {
                 >
                   {props.selectedLabel}
                 </Text>
-                <If when={!props.unset && offersEffort()}>
+                <If when={!props.unset && offersEffort() && Boolean(effort())}>
                   <Text class="shrink-0 text-[13px] text-muted-foreground">{effortDisplayLabel(effort())}</Text>
                 </If>
                 <If when={fast() && props.selectedTier === fast()?.id}>

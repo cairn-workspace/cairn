@@ -72,6 +72,7 @@ import {
   loadSidebarListPrefs,
   loadServerAccounts,
   loadZoom,
+  loadLastSettingsSection,
   loadProjectOrder,
   goBack,
   goForward,
@@ -155,6 +156,7 @@ function Workspace() {
   void loadZoom();
   void loadLook();
   void loadSidebarListPrefs();
+  void loadLastSettingsSection();
   void loadVoicePrefs();
   void loadVoiceVocab();
   void loadNotificationPrefs();
