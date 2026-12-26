@@ -30,7 +30,7 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
   await app.waitFor("phone-make-row-art-doc-1");
   await app.waitFor("phone-make-row-art-code-1");
 
-  const shot = Boolean(process.env.NSH_SHOT_DIR || process.env.CAIRN_SHOT_DIR);
+  const shot = app.host !== "headless";
   if (shot) {
     await app.wait(250);
     await app.screenshot("dist/nsh-screenshots/phone-make-dark.png");
