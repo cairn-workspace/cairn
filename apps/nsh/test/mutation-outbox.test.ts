@@ -145,6 +145,7 @@ describe("mutation-outbox", () => {
       let seq = 0;
 
       const applyOp = (store: Map<string, { title: string; archived: boolean }>, op: MutationOp) => {
+        if (op.kind === "answer-approval" || op.kind === "reorder-providers") return;
         const cur = store.get(op.todoId)!;
         if (op.kind === "rename-todo") store.set(op.todoId, { ...cur, title: op.title });
         else if (op.kind === "archive-todo") store.set(op.todoId, { ...cur, archived: true });
@@ -198,5 +199,69 @@ describe("mutation-outbox", () => {
       expect(serverState.get("t1")).toEqual(localState.get("t1"));
       expect(serverState.get("t2")).toEqual(localState.get("t2"));
     }
+  });
+  test("coalesces rapid reorder-providers and answer-approval mutations per scope and retries after 502", async () => {
+    const hostKey = "http://h1";
+    let queue: MutationOutboxItem[] = [];
+    queue = enqueueMutationItem(queue, {
+      id: "r1",
+      hostKey,
+      op: { kind: "reorder-providers", teamId: "team-1", order: ["a", "b", "c"] },
+      createdAt: 10,
+    });
+    queue = enqueueMutationItem(queue, {
+      id: "r2",
+      hostKey,
+      op: { kind: "reorder-providers", teamId: "team-1", order: ["c", "a", "b"] },
+      createdAt: 20,
+    });
+    queue = enqueueMutationItem(queue, {
+      id: "a1",
+      hostKey,
+      op: { kind: "answer-approval", sessionId: "s1", requestId: "req-1", optionId: "deny" },
+      createdAt: 30,
+    });
+    queue = enqueueMutationItem(queue, {
+      id: "a2",
+      hostKey,
+      op: { kind: "answer-approval", sessionId: "s1", requestId: "req-1", optionId: "allow" },
+      createdAt: 40,
+    });
+
+    expect(queue.length).toBe(2);
+    expect(queue[0]?.op).toEqual({ kind: "reorder-providers", teamId: "team-1", order: ["c", "a", "b"] });
+    expect(queue[1]?.op).toEqual({ kind: "answer-approval", sessionId: "s1", requestId: "req-1", optionId: "allow" });
+
+    let attempts = 0;
+    const delivered: MutationOp[] = [];
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => queue,
+      setItems: (next) => {
+        queue = next;
+      },
+      sendItem: async (item) => {
+        attempts += 1;
+        if (attempts === 1) throw new RequestError(502, "Bad Gateway");
+        delivered.push(item.op);
+      },
+    });
+    expect(queue.length).toBe(2);
+
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => queue,
+      setItems: (next) => {
+        queue = next;
+      },
+      sendItem: async (item) => {
+        delivered.push(item.op);
+      },
+    });
+    expect(queue).toEqual([]);
+    expect(delivered).toEqual([
+      { kind: "reorder-providers", teamId: "team-1", order: ["c", "a", "b"] },
+      { kind: "answer-approval", sessionId: "s1", requestId: "req-1", optionId: "allow" },
+    ]);
   });
 });

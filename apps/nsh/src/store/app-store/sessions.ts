@@ -30,7 +30,7 @@ import {
   reconcileFetchedSnapshot,
   reconcileServerAck,
 } from "../../lib/thread-ledger";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, todoDetails, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, providerOrderOverride, settledQuestions } from "./state";
 import { currentPresenceClientId, notePresenceActivity, resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
@@ -1132,6 +1132,19 @@ async function connect(chosen?: SavedHostEntry) {
     setMutationOutboxCallbacks({
       onFlushed: () => scheduleBootstrapRefresh(),
       onFailed: (item, err) => {
+        if (item.op.kind === "answer-approval") {
+          const left = new Map(settledQuestions());
+          left.delete(item.op.requestId);
+          settledQuestions.set(left);
+          showToast(t("approval.failed"), { tone: "error" });
+          return;
+        }
+        if (item.op.kind === "reorder-providers") {
+          providerOrderOverride.set(null);
+          showToast(t("storeModels.reorderFailed"), { tone: "error" });
+          void refreshBootstrapQuiet();
+          return;
+        }
         showToast(
           item.op.kind === "rename-todo"
             ? t("ui.taskMenu.renameFailed")
