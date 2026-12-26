@@ -1357,6 +1357,10 @@ export function ConversationPane() {
             <If
               when={isPhone && voice.active() && !talk.active()}
               else={
+            <View
+              class="w-full"
+              style={isPhone && suggestions.activeKey() === "command" ? { borderRadius: 22, borderCurve: "continuous", borderWidth: 1, borderColor: "rgba(214, 104, 72, 0.5)" } : undefined}
+            >
             <SharedComposerShell
               testID="composer-bar"
               inputTestID="composer-input"
@@ -1377,7 +1381,6 @@ export function ConversationPane() {
               busy={sendingMessage()}
               running={isRunningNow()}
               singleRow={composerSingleRow()}
-              slashActive={suggestions.activeKey() === "command"}
               hideSend={question() !== null}
               stopLabel={t("convPane.stopRun")}
               onSend={() => void sendDraft()}
@@ -1412,6 +1415,7 @@ export function ConversationPane() {
                 </If>
               }
             />
+            </View>
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
