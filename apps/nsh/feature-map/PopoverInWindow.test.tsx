@@ -60,3 +60,13 @@ test("with less motion the menu goes in one frame", async () => {
   expect(app.shows("place-popover-window")).toBe(false);
   expect(app.shows("growing-glass")).toBe(false);
 });
+
+test("the rows show only once the glass under them is drawn", async () => {
+  const app = await visit(machines, { platform: "windows", clock: {} });
+  const seen = () => app.viewStyle("place-popover-window")!.effectiveOpacity;
+  await app.clock!.runFor(1000);
+  expect(seen()).toBe(0);
+  await app.nativeEvent("growing-glass", "ready");
+  await app.clock!.runFor(600);
+  expect(seen()).toBe(1);
+});

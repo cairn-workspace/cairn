@@ -5,6 +5,7 @@ import { GLASS_PANE } from "./surface-tokens";
 export const InPopupWindow = context(false);
 
 const refused = signal(false);
+export const glassRefused = (): boolean => refused();
 
 export function GlassFill(props: { corner: number; pressable?: boolean; frosted?: boolean }) {
   if (GLASS_PANE.system) return null;
@@ -45,7 +46,7 @@ const GLASS_REACH = 56;
 
 const MENU_LENS = { frost: 7.5, bend: 36, band: 22 };
 
-export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: number; grown: AnimatedNode }) {
+export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: number; grown: AnimatedNode; onReady: () => void }) {
   const reach = () => {
     const left = Math.min(props.button.origin.x, props.menu.origin.x) - GLASS_REACH;
     const top = Math.min(props.button.origin.y, props.menu.origin.y) - GLASS_REACH;
@@ -70,6 +71,7 @@ export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: numb
             shadow: colorScheme() === "dark" ? 0.45 : 0.12,
             grown: props.grown,
           }}
+          onReady={props.onReady}
           onError={() => refused.set(true)}
           style={{ position: "absolute", ...reach(), pointerEvents: "none" }}
         />
@@ -78,6 +80,20 @@ export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: numb
       <View
         class="absolute bg-glass-fill"
         style={[GLASS_PANE.frosted, { left: props.menu.origin.x, top: props.menu.origin.y, width: props.menu.size.width, height: props.menu.size.height, borderRadius: props.corner, pointerEvents: "none" }]}
+      />
+    </If>
+  );
+}
+
+export function WarmGlass() {
+  if (GLASS_PANE.system) return null;
+  return (
+    <If when={!refused()}>
+      <Shader
+        source={GROWING_GLASS}
+        uniforms={{ ...GLASS_PANE.lens.light, ...MENU_LENS, button: [-99, -99, 1, 1], menu: [-99, -99, 1, 1], corner: 0, shadow: 0, grown: 0 }}
+        onError={() => refused.set(true)}
+        style={{ position: "absolute", left: 0, top: 0, width: 1, height: 1, pointerEvents: "none" }}
       />
     </If>
   );

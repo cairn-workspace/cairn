@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { isPhone } from "../lib/phone";
 import { hostWindow } from "./host-window";
 import { computeAnchoredOrigin, FloatingSurface, OnGlass, POPOVER_VIEWPORT_MARGIN, type PopoverProps, PopoverWindow } from "./floating-primitives";
-import { GrowingGlass, InPopupWindow } from "./glass-fill";
+import { glassRefused, GrowingGlass, InPopupWindow, WarmGlass } from "./glass-fill";
 import { PhoneSheet } from "./phone-sheet";
 
 interface Shown {
@@ -33,6 +33,7 @@ export function PopoverRoot(props: { children?: JSX.Element }) {
   return (
     <LayerOfWindow.Provider value={{ window: hostWindow().id, shown: layer }}>
       {props.children}
+      <WarmGlass />
       <If when={layer()}>{(shown) => <PopoverLayer shown={shown()} />}</If>
     </LayerOfWindow.Provider>
   );
@@ -64,12 +65,13 @@ function PopoverLayer(props: { shown: Shown }) {
   };
   const placed = computed(() => menu() !== null && Boolean(props.shown.anchor()));
   const grown = props.shown.grown;
+  const drawn = signal(false);
   effect(() => {
-    if (!placed() || props.shown.leaving()) return;
+    if (!placed() || props.shown.leaving() || !(drawn() || glassRefused())) return;
     if (reduceMotion()) grown.set(1);
     else void grown.timing(1, { duration: GROW_MS, easing: GROWING });
   });
-  const contents = grown.interpolate({ inputRange: [0, 0.9, 1, 2], outputRange: [0, 0, 1, 1] });
+  const contents = grown.interpolate({ inputRange: [0, 0.94, 1, 2], outputRange: [0, 0, 1, 1] });
   const settle = grown.interpolate({ inputRange: [0, 1, 2], outputRange: [0.9, 1, 1.06] });
   cleanup(keymap.bind({ escape: () => props.shown.close() }, { when: "always", overFocused: true }));
   return (
@@ -82,7 +84,7 @@ function PopoverLayer(props: { shown: Shown }) {
         class="absolute inset-0"
       />
       <If when={placed()}>
-        <GrowingGlass button={props.shown.anchor()!} menu={menu()!} corner={POPOVER_CORNER} grown={grown} />
+        <GrowingGlass button={props.shown.anchor()!} menu={menu()!} corner={POPOVER_CORNER} grown={grown} onReady={() => drawn.set(true)} />
       </If>
       <View style={{ position: "absolute", left: origin()?.x ?? 0, top: origin()?.y ?? 0, opacity: contents, transform: [{ scale: settle }], transformOrigin: "top" }}>
         <FloatingSurface
