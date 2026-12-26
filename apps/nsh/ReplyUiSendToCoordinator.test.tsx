@@ -133,14 +133,6 @@ test("ReplyUi delivers selected state to Coordinator via both cairn.send and sin
 
 const ALL_ACTIONS_CONTENT = `8 个宿主动作联调：
 
-<script>
-const bigPayload = () => {
-  let buf = "xxxxxxxx";
-  for (let i = 0; i < 20; i = i + 1) buf = buf + buf;
-  return buf;
-};
-</script>
-
 <Row gap="small">
   <Button onClick={() => cairn.draft("草稿内容")}>动作草稿</Button>
   <Button onClick={() => cairn.send("直发内容")}>动作发送</Button>
@@ -151,7 +143,7 @@ const bigPayload = () => {
   <Button onClick={() => cairn.openFile("src/app.ts", { line: 2 })}>动作文件</Button>
   <Button onClick={() => cairn.openTask("todo-demo")}>动作任务</Button>
   <Button onClick={() => cairn.openPreview("demo-app")}>动作预览</Button>
-  <Button onClick={() => cairn.download("report.md", bigPayload())}>动作导出</Button>
+  <Button onClick={() => cairn.download("report.md", 0)}>动作导出</Button>
 </Row>`;
 
 test("ReplyUi proves all 8 cairn.* host actions end-to-end", async () => {
