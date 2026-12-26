@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,6 +10,10 @@ import { requireStack } from './stack-record.mjs';
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 const VALID_TARGETS = new Set(['macos', 'headless']);
 const VALID_SCHEMES = new Set(['light', 'dark']);
+const VALID_WALK_STAGES = new Set(['reply', 'tools', 'tasks']);
+const DEFAULT_WALK_STAGES = ['reply', 'tools', 'tasks'];
+const DEFAULT_WAIT_TIMEOUT_MS = 120_000;
+const MIN_WAIT_TIMEOUT_MS = 1000;
 const SCRATCH_HOST_TOKEN = 'verify-cairn-scratch';
 
 export const LIVE_SCREENS = {
@@ -32,6 +36,9 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
   let scheme = 'light';
   let screens = ['coordinator'];
   let dryRun = false;
+  let send = null;
+  let walk = null;
+  let waitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS;
 
   for (const arg of argv) {
     if (arg === '--foreground' || arg.startsWith('--foreground=')) {
@@ -74,10 +81,48 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
       screens = parsed;
       continue;
     }
+    if (arg.startsWith('--send=')) {
+      const value = arg.slice('--send='.length).trim();
+      if (value.length === 0) {
+        throw new Error('--send requires a non-empty message');
+      }
+      send = value;
+      continue;
+    }
+    if (arg.startsWith('--walk=')) {
+      const parsed = arg
+        .slice('--walk='.length)
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parsed.length === 0) {
+        throw new Error('--walk requires at least one stage (reply, tools, tasks)');
+      }
+      for (const stage of parsed) {
+        if (!VALID_WALK_STAGES.has(stage)) {
+          throw new Error(
+            `unknown --walk stage "${stage}" (expected one of: ${DEFAULT_WALK_STAGES.join(', ')})`,
+          );
+        }
+      }
+      walk = parsed;
+      continue;
+    }
+    if (arg.startsWith('--wait-timeout-ms=')) {
+      const parsed = Number(arg.slice('--wait-timeout-ms='.length));
+      if (!Number.isInteger(parsed) || parsed < MIN_WAIT_TIMEOUT_MS) {
+        throw new Error(
+          `invalid --wait-timeout-ms "${arg.slice('--wait-timeout-ms='.length)}" (expected integer >= ${MIN_WAIT_TIMEOUT_MS})`,
+        );
+      }
+      waitTimeoutMs = parsed;
+      continue;
+    }
     throw new Error(`unknown argument "${arg}"`);
   }
 
-  return { target, scheme, screens, dryRun };
+  const resolvedWalk = walk ?? (send !== null ? [...DEFAULT_WALK_STAGES] : []);
+  return { target, scheme, screens, dryRun, send, walk: resolvedWalk, waitTimeoutMs };
 }
 
 export function buildNshTestArgs({ testRelPath, target }) {
@@ -90,12 +135,99 @@ export function buildNshTestArgs({ testRelPath, target }) {
   return ['test', testRelPath];
 }
 
+function buildAgentWalkBlock({
+  expectedUrl,
+  hostValue,
+  standIns,
+  evidenceDir,
+  scheme,
+  captureScreenshots,
+  send,
+  walk,
+  waitTimeoutMs,
+}) {
+  const resultPath = join(evidenceDir, 'agent-walk-result.json');
+  const afterReplyShot = join(evidenceDir, `agent-after-reply-${scheme}.png`);
+  const settledShot = join(evidenceDir, `agent-settled-${scheme}.png`);
+  const testTimeoutMs = waitTimeoutMs + 30_000;
+  const captureReplyLine = captureScreenshots
+    ? `  await app.wait(500);\n  const replyShot = await app.window("main").screenshot(${JSON.stringify(afterReplyShot)});\n  expect(replyShot.byteLength).toBeGreaterThan(1024);\n  screenshots.push(${JSON.stringify(`agent-after-reply-${scheme}.png`)});`
+    : '';
+  const captureSettledLine = captureScreenshots
+    ? `  await app.wait(500);\n  const settledShot = await app.window("main").screenshot(${JSON.stringify(settledShot)});\n  expect(settledShot.byteLength).toBeGreaterThan(1024);\n  screenshots.push(${JSON.stringify(`agent-settled-${scheme}.png`)});`
+    : '';
+
+  return `test(${JSON.stringify(`live agent walk (${scheme})`)}, async () => {
+  const screenshots: string[] = [];
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    colorScheme: ${JSON.stringify(scheme)},
+    network: "live",
+${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },
+  });
+  await app.waitFor("nav-coordinator");
+  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));
+  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");
+  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});
+  await app.press("nav-coordinator");
+  await app.waitFor("composer-input");
+  await app.type("composer-input", ${JSON.stringify(send)});
+  await app.press("composer-send-btn");
+
+  const stages = new Set(${JSON.stringify(walk)});
+  let seenTools = false;
+  let seenTasks = false;
+  const sampleActivity = () => {
+    if (app.shows("work-tool-row") || app.shows("work-tool-card")) seenTools = true;
+    if (app.shows("task-group") || app.shows("task-pages") || app.shows("task-origin-link")) seenTasks = true;
+  };
+
+  await app.waitUntil(
+    () => {
+      sampleActivity();
+      return app.shows("assistant-bubble") || app.shows("live-reply") || seenTools || seenTasks;
+    },
+    { timeout: ${waitTimeoutMs} },
+  );
+${captureReplyLine}
+
+  await app.waitUntil(
+    () => {
+      sampleActivity();
+      return !app.shows("composer-stop-btn") && (app.shows("assistant-bubble") || seenTools || seenTasks);
+    },
+    { timeout: ${waitTimeoutMs} },
+  );
+  sampleActivity();
+${captureSettledLine}
+
+  const walkResult = {
+    message: ${JSON.stringify(send)},
+    walk: ${JSON.stringify(walk)},
+    replyVisible: app.shows("assistant-bubble") || app.shows("live-reply"),
+    toolsVisible: seenTools,
+    tasksVisible: seenTasks,
+    settled: !app.shows("composer-stop-btn"),
+    screenshots,
+    textSample: app.texts().slice(-20),
+  };
+  writeFileSync(${JSON.stringify(resultPath)}, JSON.stringify(walkResult, null, 2) + "\\n");
+  if (stages.has("reply")) expect(walkResult.replyVisible).toBe(true);
+  expect(walkResult.settled).toBe(true);
+}, ${testTimeoutMs});`;
+}
+
 export function buildLiveHarnessSource({
   apiUrl,
   evidenceDir,
   scheme = 'light',
   screens = ['coordinator'],
   captureScreenshots = true,
+  send = null,
+  walk = [],
+  waitTimeoutMs = DEFAULT_WAIT_TIMEOUT_MS,
 }) {
   const expectedUrl = apiUrl.replace(/\/+$/, '');
   const hostValue = JSON.stringify({
@@ -103,8 +235,24 @@ export function buildLiveHarnessSource({
     token: SCRATCH_HOST_TOKEN,
     name: 'verify-cairn',
   });
-  const screenSpecs = screens.map((id) => LIVE_SCREENS[id]);
   const standIns = captureScreenshots ? '' : '    modules: { os: { homedir: () => "/nobody" } },\n';
+
+  if (send !== null) {
+    const walkBlock = buildAgentWalkBlock({
+      expectedUrl,
+      hostValue,
+      standIns,
+      evidenceDir,
+      scheme,
+      captureScreenshots,
+      send,
+      walk: walk.length > 0 ? walk : DEFAULT_WALK_STAGES,
+      waitTimeoutMs,
+    });
+    return `import { writeFileSync } from "node:fs";\nimport { expect, open, test } from "nsh/test";\n\n${walkBlock}\n`;
+  }
+
+  const screenSpecs = screens.map((id) => LIVE_SCREENS[id]);
   const testBlocks = screenSpecs.map((spec) => {
     const enterLines = spec.enter
       .map((step) =>
@@ -156,6 +304,9 @@ function main() {
           target: opts.target,
           scheme: opts.scheme,
           screens: opts.screens,
+          send: opts.send,
+          walk: opts.walk,
+          waitTimeoutMs: opts.waitTimeoutMs,
           captureScreenshots,
           nshArgs,
           evidenceDir,
@@ -176,6 +327,9 @@ function main() {
       scheme: opts.scheme,
       screens: opts.screens,
       captureScreenshots,
+      send: opts.send,
+      walk: opts.walk,
+      waitTimeoutMs: opts.waitTimeoutMs,
     }),
   );
 
@@ -194,9 +348,21 @@ function main() {
     rmSync(testFile, { force: true });
   }
 
-  const screenshots = captureScreenshots
-    ? opts.screens.map((id) => `${id}-${opts.scheme}.png`)
-    : [];
+  let walkResult = null;
+  const walkResultPath = join(evidenceDir, 'agent-walk-result.json');
+  if (existsSync(walkResultPath)) {
+    try {
+      walkResult = JSON.parse(readFileSync(walkResultPath, 'utf8'));
+    } catch {}
+  }
+
+  const screenshots =
+    opts.send !== null
+      ? (walkResult?.screenshots ?? [])
+      : captureScreenshots
+        ? opts.screens.map((id) => `${id}-${opts.scheme}.png`)
+        : [];
+
   writeFileSync(
     join(evidenceDir, 'nsh-live-summary.json'),
     `${JSON.stringify(
@@ -205,6 +371,9 @@ function main() {
         target: opts.target,
         scheme: opts.scheme,
         screens: opts.screens,
+        send: opts.send,
+        walk: opts.walk,
+        walkResult,
         screenshots,
         exitCode: status,
       },

@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../../../../scripts/testing/heavy-slots.mjs';
 import { spawnOwned } from '../../../../scripts/testing/owned-process.mjs';
 import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
+import { buildDaemonEnv, hasReadyHostLogin, parseLaunchOptions } from './launch-options.mjs';
 import {
   allocateStackPort,
   callerRoot,
@@ -36,8 +38,16 @@ const RUN_DIR = runDirOf(ROOT, process.env);
 const HOME_DIR = join(RUN_DIR, 'home');
 const DAEMON_HOME = join(RUN_DIR, 'daemon-home');
 const SKILLS_DIR = join(HOME_DIR, 'skills');
-const REAL_MAC_RUNNER =
-  process.argv.includes('--real-mac-runner') || process.env.VERIFY_REAL_MAC_RUNNER === '1';
+let LAUNCH_OPTS;
+try {
+  LAUNCH_OPTS = parseLaunchOptions(process.argv.slice(2), process.env);
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
+const WITH_RUNNER = LAUNCH_OPTS.withRunner;
+const HOST_LOGIN = LAUNCH_OPTS.hostLogin;
+const REAL_AGENT = LAUNCH_OPTS.realAgent;
 const rawIdleMs = Number(process.env.VERIFY_IDLE_TIMEOUT_MS ?? '300000');
 const IDLE_TIMEOUT_MS = Number.isFinite(rawIdleMs) && rawIdleMs >= 0 ? rawIdleMs : 300_000;
 const rawMaxAgeMs = Number(process.env.VERIFY_MAX_AGE_MS ?? '900000');
@@ -208,7 +218,7 @@ async function main() {
   const bail = async (msg) => {
     console.error(msg);
     console.error(`--- server.log 尾 ---\n${tailOf('server.log')}`);
-    if (REAL_MAC_RUNNER) {
+    if (WITH_RUNNER) {
       console.error(`--- daemon.log 尾 ---\n${tailOf('daemon.log')}`);
       console.error(`--- daemon-home/daemon.log 尾 ---\n${tailOf('daemon-home/daemon.log')}`);
     }
@@ -255,7 +265,8 @@ async function main() {
   await waitReady(`${apiBase}/api/user/me`, 'server', 90_000);
   teamId = await waitForTeamId(apiBase, 30_000);
 
-  if (REAL_MAC_RUNNER) {
+  let hostLoginReady = false;
+  if (WITH_RUNNER) {
     const { enrollVerifyMachine, writeDaemonMachineJson } = await import('./enroll-machine.mjs');
     const machineName = `verify-mac-${stackId.slice(0, 8)}`;
     const enrolled = await enrollVerifyMachine(apiBase, {
@@ -269,17 +280,14 @@ async function main() {
       serverUrl: apiBase,
     });
     const daemonLog = openSync(join(RUN_DIR, 'daemon.log'), 'a');
-    const daemonEnv = {
-      ...process.env,
-      CAIRN_HOME: DAEMON_HOME,
-      CAIRN_AGENT_IMPORT_HOME: HOME_DIR,
-      PI_CODING_AGENT_DIR: join(DAEMON_HOME, 'homes', 'pi'),
-      NO_PROXY: '*',
-      [STACK_ID_ENV]: stackId,
-    };
-    for (const key of ['http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']) {
-      delete daemonEnv[key];
-    }
+    const daemonEnv = buildDaemonEnv(process.env, {
+      daemonHome: DAEMON_HOME,
+      homeDir: HOME_DIR,
+      stackId,
+      hostLogin: HOST_LOGIN,
+      hostHome: homedir(),
+      stackIdEnv: STACK_ID_ENV,
+    });
     daemon = spawnOwned(
       'pnpm',
       [
@@ -341,7 +349,26 @@ async function main() {
       } catch {}
       await sleep(300);
     }
-    if (!connected) await bail(`real-mac-runner ${machineName} did not reach online+hubConnected within 75s`);
+    if (!connected) await bail(`runner ${machineName} did not reach online+hubConnected within 75s`);
+    if (HOST_LOGIN) {
+      const loginDeadline = Date.now() + 30_000;
+      while (Date.now() < loginDeadline) {
+        if (earlyExit !== null) await bail(`${earlyExit} exited while waiting for host login`);
+        try {
+          const res = await fetch(`${apiBase}/api/teams/${teamId}/settings/agent-snapshot`, {
+            signal: AbortSignal.timeout(2000),
+          });
+          if (res.ok && hasReadyHostLogin(await res.json())) {
+            hostLoginReady = true;
+            break;
+          }
+        } catch {}
+        await sleep(500);
+      }
+      if (!hostLoginReady) {
+        console.error('warning: --host-login requested, but no ready host login appeared within 30s');
+      }
+    }
     daemonInfo = {
       daemonHome: DAEMON_HOME,
       daemonPid: daemon.child.pid,
@@ -364,6 +391,9 @@ async function main() {
         skillsDir: SKILLS_DIR,
         supervisorPid: process.pid,
         serverPid: server.child.pid,
+        realAgent: REAL_AGENT,
+        hostLogin: HOST_LOGIN,
+        ...(HOST_LOGIN ? { hostLoginReady } : {}),
         ...(daemonInfo ?? {}),
         startedAt: new Date().toISOString(),
       },
