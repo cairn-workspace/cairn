@@ -588,6 +588,41 @@ describe('worker artifact DEBUGTRACE self-check', () => {
     expect(capturedPrompts.at(-1)).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=ok（无附件）`);
   });
 
+  test('formatTurnPrompt requires live tool inspection before <noop/> on automation_wake', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    seedThread(s, 'thread-wake-check-tools');
+    const streamsDir = join(s.homeDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const capturedPrompts: string[] = [];
+    const registry = createCoordinatorRuntimeRegistry({
+      overrides: { pi: makeFakeEchoRuntime(capturedPrompts) },
+    });
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId: 'thread-wake-check-tools',
+      kind: 'automation_wake',
+      prompt: '定期巡检团队任务和最近运行记录',
+    });
+    const prompt = capturedPrompts.at(-1) ?? '';
+    expect(prompt).toContain('[automation_wake]');
+    expect(prompt).toContain('Before deciding to stay silent');
+    expect(prompt).toContain('list_tasks');
+    expect(prompt).toContain('reply with exact `<noop/>`');
+    expect(prompt).toContain('declarative sentences');
+  });
+
   test('redacts secrets and strips brackets/newlines in artifact names and reply snippets', () => {
     const result = evaluateWorkerArtifactCheck({
       title: '目录重组',
