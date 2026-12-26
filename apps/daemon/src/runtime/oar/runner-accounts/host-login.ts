@@ -10,6 +10,7 @@ import {
 } from '@cairn/oar-runtime';
 import {
   ACCOUNT_VENDOR_NAMES,
+  type AccountState,
   accountVendorSignsInOncePerRunner,
   isRunnerOnlyAccountVendor,
   type MachineAccountEntry,
@@ -35,12 +36,14 @@ import {
 import {
   HOST_LOGIN_RETRY_DELAYS_MS,
   type HostLoginProbeResult,
+  type ProbedUsageRecord,
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   type RunnerAccountVendor,
   type StoredAccountMeta,
   type StoredVendorState,
 } from './types.js';
+import { cloneUsage } from './usage-record.js';
 
 const HOST_INSTALL_DISCOVERY_TIMEOUT_MS = 4_000;
 const HOST_LOGIN_DISCOVERY_TIMEOUT_MS = 5_000;
@@ -73,6 +76,8 @@ export interface HostLoginContext {
   readonly hostLoginSeenOut: Set<RunnerAccountVendor>;
   readonly hostLoginLogged: Map<RunnerAccountVendor, string>;
   readonly hostMigrated: Set<RunnerAccountVendor>;
+  readonly lastProbedStates?: ReadonlyMap<string, AccountState>;
+  readonly lastProbedUsage?: ReadonlyMap<string, ProbedUsageRecord>;
   listVendorAccounts(vendor: RunnerAccountVendor): StoredAccountMeta[];
   setActive(vendor: RunnerAccountVendor, accountId: string): boolean;
   resetAccountProbeCache(vendor: RunnerAccountVendor, accountId: string): void;
@@ -464,6 +469,52 @@ export async function importVendorHostLogin(
   return accountId;
 }
 
+function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
+  if (ctx.onVendorSnapshot === undefined) return;
+  for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    const cur = ctx.vendors[vendor];
+    if (cur.order.length === 0) continue;
+    const entries: MachineAccountEntry[] = cur.order
+      .map((id) => cur.accounts[id])
+      .filter((meta): meta is StoredAccountMeta => meta !== undefined)
+      .map((meta) => {
+        const accountKey = `${vendor}:${meta.id}`;
+        const identity = meta.lastIdentity;
+        const state: AccountState =
+          meta.suspended !== undefined
+            ? 'suspended'
+            : (ctx.lastProbedStates?.get(accountKey) ??
+              (meta.lastIdentity !== undefined ? 'signed-in' : 'unknown'));
+        const cachedUsage = ctx.lastProbedUsage?.get(accountKey)?.usage;
+        return {
+          id: meta.id,
+          label: meta.label,
+          ...(identity !== undefined ? { identity } : {}),
+          state,
+          ...(meta.suspended?.appealUrl !== undefined
+            ? { appealUrl: meta.suspended.appealUrl }
+            : {}),
+          ...(meta.system === true || accountVendorSignsInOncePerRunner(vendor)
+            ? { hostLogin: true as const }
+            : {}),
+          ...(meta.lastPlan !== undefined ? { plan: meta.lastPlan } : {}),
+          ...(cachedUsage !== undefined ? { usage: cloneUsage(cachedUsage) } : {}),
+          paused: meta.paused,
+          ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
+          ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+          ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
+          ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+        };
+      });
+    if (entries.length === 0) continue;
+    ctx.onVendorSnapshot(vendor, {
+      activeAccountId: cur.activeAccountId,
+      accounts: entries,
+      canSignIn: typeof ctx.runtimes[vendor].login === 'function',
+    });
+  }
+}
+
 export async function buildAccountsSnapshot(
   ctx: HostLoginContext,
 ): Promise<MachineAccountsCapabilities> {
@@ -475,6 +526,8 @@ export async function buildAccountsSnapshot(
     disableHostProbes: ctx.disableHostProbes,
     platform: ctx.platform,
   });
+
+  seedPersistedVendorSnapshots(ctx);
 
   if (!ctx.disableHostProbes) {
     hydrateFastHostLogins({

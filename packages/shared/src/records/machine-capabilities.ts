@@ -777,6 +777,9 @@ function mergeReportedAccountEntry(
     ...base,
     ...hold,
     ...(groupHolds !== undefined ? { groupHolds } : {}),
+    ...(base.usage === undefined && previous.usage !== undefined && base.state !== 'suspended'
+      ? { usage: previous.usage }
+      : {}),
   };
   if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
     return { ...merged, state: 'limited' };
@@ -790,7 +793,7 @@ function mergeReportedAccounts(
   now: number,
 ): MachineAccountsCapabilities | undefined {
   if (previous === undefined || reported === undefined) return reported;
-  const next: MachineAccountsCapabilities = { ...reported };
+  const next: MachineAccountsCapabilities = { ...previous, ...reported };
   for (const vendor of ACCOUNT_VENDORS) {
     const repSlot = reported[vendor];
     const prevSlot = previous[vendor];

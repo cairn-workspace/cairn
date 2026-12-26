@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import { t } from "../i18n";
-import { isBootstrapPending, resolveMachineCollectionState, type CollectionState } from "../lib/async-list-state";
-import { bootstrapData, connectionState, hostTrayState, localHostBridgeActive } from "../store/app-store";
+import { isBootstrapPending, resolveMachineCollectionState, resolveModelsCollectionState, type CollectionState } from "../lib/async-list-state";
+import { bootstrapData, connectionState, hostTrayState, localHostBridgeActive, SERVER_HOST_ID } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MacButton, SettingsGroup } from "../ui/primitives";
@@ -18,6 +18,18 @@ export function machineCollectionState(count: number): CollectionState {
     localBridgeActive: localHostBridgeActive(),
     localRunnerState: hostTrayState()?.runner ?? null,
     count,
+  });
+}
+
+export function modelsCollectionState(sourcesCount: number): CollectionState {
+  const machines = (bootstrapData()?.machines ?? []).filter((m) => m.id !== SERVER_HOST_ID);
+  return resolveModelsCollectionState({
+    connectionState: connectionState(),
+    hasBootstrap: bootstrapData() !== null,
+    localBridgeActive: localHostBridgeActive(),
+    localRunnerState: hostTrayState()?.runner ?? null,
+    machines,
+    sourcesCount,
   });
 }
 
