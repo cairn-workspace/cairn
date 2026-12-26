@@ -179,3 +179,15 @@ index 3491189..abb0f27 100644
          exposure: "direct",
      };
  }
+diff --git a/dist/runtimes/antigravity/quota.js b/dist/runtimes/antigravity/quota.js
+--- a/dist/runtimes/antigravity/quota.js
++++ b/dist/runtimes/antigravity/quota.js
+@@ -2,7 +2,7 @@
+ import { utcInstantFromDate } from "../../shared/instant.js";
+ // [rec] agy 1.5.12/1.5.13 Gemini individual-quota notice and countdown
+ // (experiments/antigravity-prompt-usage/README.md). Prompt errors may wrap it.
+-const QUOTA = /Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
++const QUOTA = /(?:Individual quota reached\. Please|Third-party quota reached\. Please switch to Gemini models or) upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
+ const METADATA_FRAMES = new Set([
+     "session_info_update",
+     "config_option_update",
