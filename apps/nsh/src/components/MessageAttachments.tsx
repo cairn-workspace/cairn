@@ -537,12 +537,27 @@ export function QuoteBlock(props: { text: string; lines?: number }) {
   );
 }
 
+export function OutputFile(props: { output: Output; width: number }) {
+  const item = () => props.output.item!;
+  return (
+    <View style={{ width: props.width }}>
+      <FileCard
+        testID={`artifact-${props.output.key}`}
+        label={props.output.name}
+        ext={/\.([a-z0-9]+)$/i.exec(props.output.name)?.[1]?.toLowerCase() ?? ""}
+        align="fill"
+        onOpen={() => openAttachment(item())}
+      />
+    </View>
+  );
+}
+
 export function FileCard(props: {
   testID: string;
   label: string;
   ext: string;
   detail?: string;
-  align?: "start" | "end";
+  align?: "start" | "end" | "fill";
   onOpen: () => Promise<void>;
 }) {
   const opening = signal(false);
@@ -558,7 +573,7 @@ export function FileCard(props: {
       accessibilityLabel={t("attachments.openNamed", { label: props.label })}
       onPress={() => void open()}
       style={{ borderRadius: 12, borderCurve: "continuous" }}
-      class={`max-w-full ${props.align === "end" ? "self-end" : "self-start"} ${FILE_TILE}`}
+      class={`max-w-full ${props.align === "fill" ? "w-full" : props.align === "end" ? "self-end" : "self-start"} ${FILE_TILE}`}
     >
       <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? t("attachments.opening") : (props.detail ?? fileTypeName(props.ext))} />
     </Button>

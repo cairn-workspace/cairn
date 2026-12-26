@@ -33,7 +33,7 @@ import { currentPresenceClientId, notePresenceActivity, resetLocalHostState, sta
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel, syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
-import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
+import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { openOnboarding, readOnboardingDue, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
@@ -621,7 +621,6 @@ function showView(view: ActiveView) {
   batch(() => {
     activeView.set(view);
     resetWorkerRecordState();
-    outputType.set("all");
     closeWorkerStream();
     closeCoordinatorStream();
     closeHelper();

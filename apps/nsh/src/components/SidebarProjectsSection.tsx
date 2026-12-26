@@ -6,11 +6,6 @@ import {
   listMoveTargetGroups,
 } from "../../../../packages/shared/src/sidebar-groups";
 import {
-  filterSidebarTodos,
-  groupSidebarTodosByStatus,
-  type SidebarTaskState,
-} from "../lib/sidebar-list-options";
-import {
   activeTaskTodo,
   activeTodos,
   activeView,
@@ -36,7 +31,6 @@ import {
   startEditingGroup,
   startEditingProject,
   isTodoManualUnread,
-  sidebarListOptions,
   tasksBySection,
   todoSection,
   todosForProject,
@@ -346,93 +340,9 @@ export function SidebarProjectsSection() {
     );
   };
 
-  const statusHeading = (id: SidebarTaskState): string => {
-    switch (id) {
-      case "needs_input":
-        return t("sidebarOptions.stateNeedsInput");
-      case "working":
-        return t("sidebarOptions.stateWorking");
-      case "failed":
-        return t("sidebarOptions.stateFailed");
-      case "up_next":
-        return t("sidebarOptions.stateUpNext");
-      case "resolved":
-        return t("sidebarOptions.stateResolved");
-    }
-  };
-
-  const filteredTodos = () => filterSidebarTodos(activeTodos(), sidebarListOptions(), todoSection);
-  const statusBuckets = () => groupSidebarTodosByStatus(filteredTodos(), todoSection);
-  const visibleGroups = () => {
-    const projectFilter = sidebarListOptions().projectId;
-    if (!projectFilter) return groupedProjects();
-    return groupedProjects()
-      .map((g) => ({ ...g, projects: g.projects.filter((p) => p.id === projectFilter) }))
-      .filter((g) => g.projects.length > 0);
-  };
-
   return (
     <View class="gap-1">
-      <If when={sidebarListOptions().groupBy === "status"}>
-        <Each of={statusBuckets()} key={(b) => b.id}>
-          {(bucket) => (
-            <View testID={`sidebar-status-group-${bucket().id}`} class="gap-0.5">
-              <View class="flex-row items-center justify-between px-2.5 py-1">
-                <Text class="text-[13px] text-muted-foreground">{statusHeading(bucket().id)}</Text>
-                <Text class="font-mono text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                  {bucket().items.length}
-                </Text>
-              </View>
-              <Each of={bucket().items} key={(w) => w.id}>
-                {(w, idx) => (
-                  <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
-                    <BranchLineRow
-                      todo={w()}
-                      testID={`worker-row-${w().id}`}
-                      isLast={idx() === bucket().items.length - 1}
-                      title={withLatinSpaces(w().title)}
-                      active={activeTaskTodo()?.id === w().id}
-                      unread={isTodoManualUnread(w().id)}
-                      unreadTestID={`worker-unread-dot-${w().id}`}
-                      onPress={() => openTask(w())}
-                      onContextMenu={(e) => openTaskMenu(w(), e)}
-                    />
-                  </EntityHover>
-                )}
-              </Each>
-            </View>
-          )}
-        </Each>
-        <If when={statusBuckets().length === 0}>
-          <EmptyLine testID="sidebar-empty-filtered" text={t("sidebarOptions.emptyFiltered")} class="px-3 py-2" />
-        </If>
-      </If>
-      <If when={sidebarListOptions().groupBy === "none"}>
-        <View testID="sidebar-flat-task-list" class="gap-0.5">
-          <Each of={filteredTodos()} key={(w) => w.id}>
-            {(w, idx) => (
-              <EntityHover entity={{ kind: "todo", id: w().id, label: w().title }} placement="right">
-                <BranchLineRow
-                  todo={w()}
-                  testID={`worker-row-${w().id}`}
-                  isLast={idx() === filteredTodos().length - 1}
-                  title={withLatinSpaces(w().title)}
-                  active={activeTaskTodo()?.id === w().id}
-                  unread={isTodoManualUnread(w().id)}
-                  unreadTestID={`worker-unread-dot-${w().id}`}
-                  onPress={() => openTask(w())}
-                  onContextMenu={(e) => openTaskMenu(w(), e)}
-                />
-              </EntityHover>
-            )}
-          </Each>
-          <If when={filteredTodos().length === 0}>
-            <EmptyLine testID="sidebar-empty-filtered" text={t("sidebarOptions.emptyFiltered")} class="px-3 py-2" />
-          </If>
-        </View>
-      </If>
-      <If when={sidebarListOptions().groupBy === "project"}>
-        <Each of={visibleGroups()} key={(g) => g.name}>
+      <Each of={groupedProjects()} key={(g) => g.name}>
       {(group) => {
         const gFolded = () => Boolean(foldedGroups()[group().name]);
         const isEditing = () => editingGroupName() === group().name;
@@ -504,8 +414,7 @@ export function SidebarProjectsSection() {
           </View>
         );
       }}
-        </Each>
-      </If>
+      </Each>
     </View>
   );
 }
