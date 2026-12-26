@@ -16858,6 +16858,15 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/artifacts",
   },
   {
+    "method": "POST",
+    "note": "start, keep, stop or hand back the web app the task offered",
+    "path": "/api/todos/{id}/app",
+  },
+  {
+    "method": "GET",
+    "path": "/api/todos/{id}/app/output",
+  },
+  {
     "method": "GET",
     "note": "artifacts of the task with their kind: current version, version count, live share token; shareOrigin is the relay origin or null",
     "path": "/api/todos/{id}/design",
