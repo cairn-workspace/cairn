@@ -10,6 +10,15 @@ import type { StepSkillInjection } from '../step-groups/skill-injection.js';
 
 export const STEER_WITHDRAW_HOLD = 'steer_withdraw';
 
+export function formatCoalescedUserMessages(messages: readonly string[]): string {
+  const items = messages.map((text) => text.trim()).filter((text) => text.length > 0);
+  if (items.length <= 1) return items[0] ?? messages[0] ?? '';
+  return (
+    `[The user sent ${items.length} consecutive messages before your reply. Address all of them together in a single reply.]\n\n` +
+    items.map((text, idx) => `${idx + 1}. ${text}`).join('\n\n')
+  );
+}
+
 export interface StoppedTurn {
   stepId: string;
   requestIds: string[];

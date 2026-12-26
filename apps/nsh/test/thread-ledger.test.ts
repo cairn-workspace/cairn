@@ -3,7 +3,9 @@ import type { CairnMessage } from "../src/api/types";
 import {
   appendOptimisticMessage,
   applyIncomingStreamMessage,
+  isLocalPartialMessage,
   isOptimisticMessage,
+  LOCAL_PARTIAL_PREFIX,
   messageSendKey,
   reconcileFetchedSnapshot,
   reconcileServerAck,
@@ -137,4 +139,57 @@ test("legacy stream arrival without clientMessageId consumes only the first matc
   const incomingWithoutCid = msg("srv-1", "user", "continue");
   const after = applyIncomingStreamMessage([opt1, opt2], incomingWithoutCid);
   expect(after.map((m) => m.id)).toEqual(["local-c2", "srv-1"]);
+});
+
+function msgAt(id: string, role: string, text: string, createdAt: number, clientMessageId?: string): CairnMessage {
+  return {
+    id,
+    role,
+    content: [{ type: "text", text }],
+    createdAt,
+    ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+  };
+}
+
+test("mid-stream local-partial placeholder is replaced above the interrupt user message when sealed reply arrives", () => {
+  const user1 = msgAt("srv-u1", "user", "write a 300-word essay", 100);
+  const partial = msgAt(`${LOCAL_PARTIAL_PREFIX}cid-2`, "assistant", "First half of the essay.", 199);
+  const optUser2 = msgAt("local-cid-2", "user", "test", 200, "cid-2");
+  expect(isLocalPartialMessage(partial)).toBe(true);
+  expect(isLocalPartialMessage(optUser2)).toBe(false);
+
+  const sealed = msgAt("chief-msg-steer-1", "assistant", "First half of the essay.", 199);
+  const afterSeal = applyIncomingStreamMessage([user1, partial, optUser2], sealed);
+  expect(afterSeal.map((m) => m.id)).toEqual(["srv-u1", "chief-msg-steer-1", "local-cid-2"]);
+
+  const srvUser2 = msgAt("srv-u2", "user", "test", 201, "cid-2");
+  const afterAck = reconcileServerAck(afterSeal, "local-cid-2", srvUser2);
+  expect(afterAck.map((m) => m.id)).toEqual(["srv-u1", "chief-msg-steer-1", "srv-u2"]);
+
+  const afterFetch = reconcileFetchedSnapshot(afterAck, [user1, sealed, srvUser2], [], {
+    pageSize: 50,
+    fetchStartedAt: 250,
+    lastLiveWriteAt: 201,
+  });
+  expect(afterFetch.map((m) => m.id)).toEqual(["srv-u1", "chief-msg-steer-1", "srv-u2"]);
+});
+
+test("out-of-order SSE assistant message inserts chronologically instead of appending at tail", () => {
+  const user1 = msgAt("srv-u1", "user", "write essay", 100);
+  const user2 = msgAt("srv-u2", "user", "test", 200, "cid-2");
+  const sealed = msgAt("chief-msg-steer-2", "assistant", "Partial essay.", 199);
+  const after = applyIncomingStreamMessage([user1, user2], sealed);
+  expect(after.map((m) => m.id)).toEqual(["srv-u1", "chief-msg-steer-2", "srv-u2"]);
+});
+
+test("reconcileFetchedSnapshot drops stale local-partial placeholders when server snapshot arrives", () => {
+  const user1 = msgAt("srv-u1", "user", "write essay", 100);
+  const partial = msgAt(`${LOCAL_PARTIAL_PREFIX}cid-3`, "assistant", "Partial.", 199);
+  const user2 = msgAt("srv-u2", "user", "test", 200, "cid-3");
+  const merged = reconcileFetchedSnapshot([user1, partial, user2], [user1, user2], [], {
+    pageSize: 50,
+    fetchStartedAt: 300,
+    lastLiveWriteAt: 100,
+  });
+  expect(merged.map((m) => m.id)).toEqual(["srv-u1", "srv-u2"]);
 });
