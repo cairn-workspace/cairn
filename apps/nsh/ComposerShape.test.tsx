@@ -128,6 +128,6 @@ test("center pane transitions between 38px pill and two-row rectangle when windo
   await app.setViewport(920, 820);
   await app.waitUntil(() => (app.layout("composer-bar")?.height ?? 0) > 60);
 
-  await app.setViewport(1340, 820);
+  await app.setViewport(1280, 820);
   await app.waitUntil(() => Math.round(app.layout("composer-bar")?.height ?? 0) === 38);
 });
