@@ -1,8 +1,9 @@
-import { mkdir, readFile, stat, writeFile } from "fs/promises";
+import { lstat, mkdir, readFile, readlink, stat, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { Clipboard } from "nsh";
 import { Share } from "nsh-extra";
 import { pickSavePath } from "nsh/desktop";
+import { fetchWorkspaceMessageFile } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { isPhone } from "../phone";
 import { showToast } from "../toast";
@@ -12,6 +13,8 @@ import {
   activeTodos,
   activeView,
   artifacts,
+  currentConversationId,
+  hostConfig,
   openArtifact,
   openTaskApp,
   openTaskTab,
@@ -23,14 +26,16 @@ import {
   hasControlChars,
   MAX_PREVIEW_FILE_BYTES,
   normalizeLineRange,
+  normalizeServerWorkspacePath,
   type OpenFileOptions,
   type ReplyHostActions,
   type ReplyToastTone,
-  resolveWorkspaceFilePath,
+  resolveWorkspaceFileWithRealpath,
   sanitizeDownloadInput,
   sanitizeToastInput,
   workspaceFilePreviewHtml,
 } from "./host-actions";
+import { LIVE_REPLY } from "./memory";
 
 function currentWorkspaceRoots(): string[] {
   const roots: string[] = [];
@@ -52,27 +57,65 @@ function currentWorkspaceRoots(): string[] {
   return roots;
 }
 
-async function runOpenWorkspaceFile(rawPath: string, options?: OpenFileOptions) {
-  const resolved = resolveWorkspaceFilePath(rawPath, currentWorkspaceRoots());
+function showWorkspaceFilePreview(id: string, displayPath: string, content: string, options?: OpenFileOptions) {
+  const range = normalizeLineRange(options);
+  const title = displayPath.split("/").at(-1) || displayPath;
+  const subtitle = range
+    ? `${displayPath}:${range.line}${range.endLine && range.endLine !== range.line ? `-${range.endLine}` : ""}`
+    : displayPath;
+  openWorkspaceFilePreview(id, title, subtitle, workspaceFilePreviewHtml(content, range));
+}
+
+async function runOpenWorkspaceFile(rawPath: string, options?: OpenFileOptions, msgId?: string) {
+  const host = hostConfig();
+  const convId = currentConversationId();
+  const view = activeView();
+  const serverPath = normalizeServerWorkspacePath(rawPath);
+
+  if (host && convId && msgId && msgId !== LIVE_REPLY && serverPath) {
+    const remote = await fetchWorkspaceMessageFile(host, convId, msgId, serverPath);
+    if (hostConfig() !== host || activeView() !== view) return;
+    if (remote.status === "ok") {
+      if (remote.text.includes("\u0000")) {
+        showToast(t("replyUi.fileUnavailable"), { tone: "error" });
+        return;
+      }
+      showWorkspaceFilePreview(`workspace-file:${convId}:${msgId}:${serverPath}`, serverPath, remote.text, options);
+      return;
+    }
+    if (remote.status === "offline" && host.source !== "this-computer" && !host.runsTasksHere) {
+      showToast(t("replyUi.fileUnavailable"), { tone: "error" });
+      return;
+    }
+  }
+
+  // Only fall back to local filesystem reads when running locally (or no remote host),
+  // resolving across every workspace root and verifying canonical realpath containment.
+  const allowLocalRead = !host || host.source === "this-computer" || Boolean(host.runsTasksHere);
+  if (!allowLocalRead) {
+    showToast(t("replyUi.fileUnavailable"), { tone: "error" });
+    return;
+  }
+
+  const resolved = await resolveWorkspaceFileWithRealpath(rawPath, currentWorkspaceRoots(), { lstat, readlink });
+  if (hostConfig() !== host || activeView() !== view) return;
   if (!resolved) {
     showToast(t("replyUi.fileUnavailable"), { tone: "error" });
     return;
   }
   try {
-    const info = await stat(resolved);
+    const info = await stat(resolved.path);
     if (!info.isFile() || info.size > MAX_PREVIEW_FILE_BYTES) {
       showToast(t("replyUi.fileUnavailable"), { tone: "error" });
       return;
     }
-    const content = await readFile(resolved, "utf8");
+    const content = await readFile(resolved.path, "utf8");
+    if (hostConfig() !== host || activeView() !== view) return;
     if (content.includes("\u0000")) {
       showToast(t("replyUi.fileUnavailable"), { tone: "error" });
       return;
     }
-    const range = normalizeLineRange(options);
-    const title = resolved.split("/").at(-1) || resolved;
-    const subtitle = range ? `${rawPath.trim()}:${range.line}${range.endLine && range.endLine !== range.line ? `-${range.endLine}` : ""}` : rawPath.trim();
-    openWorkspaceFilePreview(resolved, title, subtitle, workspaceFilePreviewHtml(content, range));
+    showWorkspaceFilePreview(resolved.path, rawPath.trim(), content, options);
   } catch {
     showToast(t("replyUi.fileUnavailable"), { tone: "error" });
   }
@@ -133,7 +176,7 @@ function runOpenPreview(rawTarget: string) {
   showToast(t("replyUi.previewUnavailable"), { tone: "error" });
 }
 
-export function createReplyUiActions(draft: (text: string) => void): ReplyHostActions {
+export function createReplyUiActions(draft: (text: string) => void, opts?: { msgId?: string }): ReplyHostActions {
   return {
     draft,
     send: (text: string) => {
@@ -146,7 +189,7 @@ export function createReplyUiActions(draft: (text: string) => void): ReplyHostAc
       showToast(t("replyUi.copied"), { tone: "ok" });
     },
     openFile: (path: string, options?: OpenFileOptions) => {
-      void runOpenWorkspaceFile(path, options);
+      void runOpenWorkspaceFile(path, options, opts?.msgId);
     },
     openTask: (todoId: string) => {
       const id = todoId.trim();
