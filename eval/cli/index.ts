@@ -1067,6 +1067,20 @@ function runBehaviorViaSubprocess(opts: {
   return normalizeBehaviorReport(raw, opts.suiteName, gitHeadSha());
 }
 
+export function readRunnerOutputOrThrow(
+  suiteName: string,
+  status: number | null,
+  signal: NodeJS.Signals | null,
+  tmpOut: string,
+): unknown {
+  const validExit = status === 0 || status === 1;
+  if (signal !== null || !validExit || !existsSync(tmpOut)) {
+    const why = signal !== null ? `signal ${signal}` : `status ${status}`;
+    throw new Error(`${suiteName} runner exited ${why}`);
+  }
+  return JSON.parse(readFileSync(tmpOut, 'utf8'));
+}
+
 function runSimpleSuiteViaSubprocess(
   suiteName: SimpleEvalSuiteName,
   model: string | undefined,
@@ -1098,10 +1112,9 @@ function runSimpleSuiteViaSubprocess(
     stdio: ['ignore', 'pipe', 'inherit'],
     env: invocation.env,
   });
-  if (r.status !== 0 || !existsSync(tmpOut)) {
-    throw new Error(`${suiteName} runner exited ${r.status}`);
-  }
-  const raw = JSON.parse(readFileSync(tmpOut, 'utf8'));
+  const raw = readRunnerOutputOrThrow(suiteName, r.status, r.signal, tmpOut) as Parameters<
+    typeof normalizeSuiteResults
+  >[0];
   return normalizeSuiteResults(raw, suiteName, gitHeadSha());
 }
 

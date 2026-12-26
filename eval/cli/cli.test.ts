@@ -17,6 +17,7 @@ import {
   normalizeBehaviorReport,
   normalizeSuiteResults,
   parseCsvIds,
+  readRunnerOutputOrThrow,
   runCoreSuites,
 } from './index.js';
 
@@ -974,6 +975,26 @@ describe('cairn eval CLI', () => {
         passAll: 0.667,
         flakyCount: 1,
       });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('readRunnerOutputOrThrow preserves output on exit 1 capability FAIL and fails closed otherwise', () => {
+    const tmp = mkdtempSync('/tmp/cairn-eval-exit-code-');
+    try {
+      const outPath = join(tmp, 'runner.json');
+      const payload = { model: 'test/m1', results: [{ caseId: 'c1', passed: false }] };
+      writeFileSync(outPath, JSON.stringify(payload));
+      expect(readRunnerOutputOrThrow('connectors-mcp', 0, null, outPath)).toEqual(payload);
+      expect(readRunnerOutputOrThrow('connectors-mcp', 1, null, outPath)).toEqual(payload);
+      expect(() => readRunnerOutputOrThrow('connectors-mcp', 2, null, outPath)).toThrow(/status 2/);
+      expect(() => readRunnerOutputOrThrow('connectors-mcp', 1, 'SIGTERM', outPath)).toThrow(
+        /signal SIGTERM/,
+      );
+      expect(() =>
+        readRunnerOutputOrThrow('connectors-mcp', 1, null, join(tmp, 'missing.json')),
+      ).toThrow(/status 1/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
