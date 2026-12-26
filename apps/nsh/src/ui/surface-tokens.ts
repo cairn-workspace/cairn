@@ -221,7 +221,15 @@ export const THEME_PREVIEW_LOOKS = {
   light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
   dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
 } as const;
-const PHONE_TAB_DOCK_COLORS = {
+export const PHONE_HIG_DARK = {
+  canvas: "#000000",
+  card: "#1C1C1E",
+  elevated: "#2C2C2E",
+  grabber: "#5A5A5E",
+  hairline: "rgba(255,255,255,0.12)",
+} as const;
+
+export const PHONE_TAB_DOCK_COLORS = {
   light: {
     canvas: "#ffffff",
     dockBg: "#f3f2f1f2",
@@ -232,13 +240,13 @@ const PHONE_TAB_DOCK_COLORS = {
     composeBorder: "#00000014",
   },
   dark: {
-    canvas: "#080808",
-    dockBg: "#181818",
-    dockBorder: "#ffffff14",
-    activePillBg: "#333333",
-    activePillBorder: "#ffffff12",
-    composeBg: "#181818",
-    composeBorder: "#ffffff14",
+    canvas: "#000000",
+    dockBg: "#1C1C1E",
+    dockBorder: "#ffffff18",
+    activePillBg: "#2C2C2E",
+    activePillBorder: "#ffffff1a",
+    composeBg: "#1C1C1E",
+    composeBorder: "#ffffff18",
   },
 } as const;
 

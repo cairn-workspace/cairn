@@ -53,6 +53,7 @@ export function PhoneTabDock() {
               return (
                 <Button
                   testID={`phone-tab-${item().id}`}
+                  selected={active()}
                   accessibilityLabel={t(item().labelKey)}
                   onPress={() => selectPhoneRootTab(item().id)}
                   style={{
