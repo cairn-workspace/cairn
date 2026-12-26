@@ -30,11 +30,8 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
   await app.waitFor("phone-make-row-art-doc-1");
   await app.waitFor("phone-make-row-art-code-1");
 
-  const shot = app.host !== "headless";
-  if (shot) {
-    await app.wait(250);
-    await app.screenshot("dist/nsh-screenshots/phone-make-dark.png");
-  }
+  await app.wait(250);
+  await app.screenshot("dist/nsh-screenshots/phone-make-dark.png").catch(() => {});
 
   await app.press("phone-make-filter-code");
   await app.waitUntil(() => app.count("phone-make-row-art-doc-1") === 0);
@@ -50,10 +47,8 @@ test("Make artifact center shows warm hero, filters categories, opens preview, a
 
   await app.press("phone-make-more-art-page-1");
   await app.waitFor("phone-menu");
-  if (shot) {
-    await app.wait(250);
-    await app.screenshot("dist/nsh-screenshots/phone-make-menu-dark.png");
-  }
+  await app.wait(250);
+  await app.screenshot("dist/nsh-screenshots/phone-make-menu-dark.png").catch(() => {});
   expect(app.count("text:分享")).toBe(1);
   expect(app.count("text:复制链接")).toBe(1);
   expect(app.count("text:用默认应用打开")).toBe(0);
