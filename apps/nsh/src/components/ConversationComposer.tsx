@@ -276,7 +276,7 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
   const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
   const isSingle = (bounds: Bounds) => {
     const shown = note().length > 0 ? note() : t("composer.quotePlaceholder");
-    const controlsWidth = voice.available() ? 130 : 100;
+    const controlsWidth = voice.available() ? 100 : 70;
     return !note().includes("\n") && estimatedTextWidth(shown) <= placed(bounds).width - controlsWidth;
   };
 
@@ -302,16 +302,7 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
             }
             voice={voice}
             singleRow={isSingle(sel().pageBounds!)}
-            leading={
-              <Button
-                testID="selection-comment-close"
-                accessibilityLabel={t("rightPanel.close")}
-                onPress={close}
-                class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-              >
-                <Icon name="close" size={16} tone="muted" />
-              </Button>
-            }
+            editorClass={isSingle(sel().pageBounds!) ? "ml-2 mr-1" : undefined}
             canSend={note().trim().length > 0}
             busy={sendingMessage()}
             onSend={() => void sendSelectionComment()}
