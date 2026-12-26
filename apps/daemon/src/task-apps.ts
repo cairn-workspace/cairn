@@ -16,6 +16,7 @@ import {
 } from '@cairn/shared';
 import { childEnv } from './child-env.js';
 import { ProcessTree, StepReaper } from './process-tree.js';
+import { readAppIcon } from './task-app-icon.js';
 import { type WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
 const APP_TREE_ENV = 'CAIRN_APP_TREE';
@@ -63,7 +64,7 @@ interface RunningProcess {
 interface LiveApp {
   readonly event: MachineAppStartEvent;
   readonly output: Output;
-  state: Pick<TaskAppReport, 'status' | 'step' | 'port' | 'failure'>;
+  state: Pick<TaskAppReport, 'status' | 'step' | 'port' | 'failure' | 'icon'>;
   process: RunningProcess | null;
   idle: NodeJS.Timeout | null;
   stopping: Promise<void> | null;
@@ -219,6 +220,10 @@ export class TaskApps {
     void running.exited.then(() => {
       if (this.current(app)) void this.fail(app, 'crashed');
     });
+    const icon = await readAppIcon(ports.base);
+    if (icon === undefined || !this.current(app) || app.state.status !== 'running') return;
+    app.state = { ...app.state, icon };
+    this.tell(app);
   }
 
   private spawn(app: LiveApp, command: string, ports: NodeJS.ProcessEnv): RunningProcess {

@@ -122,6 +122,19 @@ describe('the web app of a task', () => {
     },
   );
 
+  test('the icon of the app stays after a stop and when it is offered again', async () => {
+    const icon = 'data:image/png;base64,aWNvbg==';
+    await offerApp();
+    await act('start');
+    await report({ status: 'running', port: 41_000 });
+    expect(app().icon).toBeUndefined();
+    await report({ status: 'running', port: 41_000, icon });
+    await act('stop');
+    expect(app()).toMatchObject({ status: 'stopped', icon });
+    await offerApp();
+    expect(app()).toMatchObject({ status: 'ready', icon });
+  });
+
   test('a late report of an earlier start or after a stop changes nothing', async () => {
     await offerApp();
     await act('start');

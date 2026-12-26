@@ -84,6 +84,17 @@ describe('TaskApps', () => {
     expect(manager.liveCount).toBe(0);
   });
 
+  test('reports the icon of the app once it runs', async () => {
+    const icon = 'data:image/svg+xml;base64,PHN2Zy8+';
+    writeFileSync(
+      join(dir, 'server.cjs'),
+      SERVER.replace("'hello'", `'<link rel="icon" href="${icon}">'`),
+    );
+    await manager.start(event());
+    await vi.waitFor(() => expect(last()).toMatchObject({ status: 'running', icon }));
+    await manager.stop('t1');
+  });
+
   test('a start command that breaks reports the reason and the last lines', async () => {
     await manager.start(event({ command: 'echo "Error: no such table: orders" >&2; exit 1' }));
     await vi.waitFor(() => expect(last()?.status).toBe('failed'));

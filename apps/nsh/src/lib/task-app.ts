@@ -1,6 +1,17 @@
 import { PREVIEW_OPEN_LINK_TYPE } from "../../../../packages/shared/src/srcdoc-html";
 import type { TaskApp, TaskAppFailure } from "../../../../packages/shared/src/records/task-app";
 import { t } from "../i18n";
+import { PROJECT_COLOR_NAMES, type ProjectColorName } from "./project-colors";
+
+const TILE_COLORS = PROJECT_COLOR_NAMES.filter((name) => name !== "gray");
+
+export function taskAppColor(name: string): ProjectColorName {
+  let sum = 0;
+  for (const letter of name) sum = (sum * 31 + (letter.codePointAt(0) ?? 0)) >>> 0;
+  return TILE_COLORS[sum % TILE_COLORS.length] ?? "slate";
+}
+
+export const taskAppLetter = (name: string): string => ([...name.trim()][0] ?? "?").toUpperCase();
 
 export const appUrl = (port: number): string => `http://localhost:${port}/`;
 

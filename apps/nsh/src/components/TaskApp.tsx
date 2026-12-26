@@ -1,13 +1,14 @@
-import { cleanup, effect, type JSX, openUrl, signal, Text, untracked, View, type WebViewRef } from "nsh";
+import { cleanup, effect, Image, type JSX, openUrl, signal, Text, untracked, View, type WebViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { isTaskAppLive, type TaskApp, type TaskAppStep } from "../../../../packages/shared/src/records/task-app";
 import { fetchTodoAppOutput } from "../api/cairn-client";
 import { t } from "../i18n";
-import { appUrl, taskAppLine, taskAppReason, taskAppTitle } from "../lib/task-app";
+import { PROJECT_COLOR_VALUES } from "../lib/project-colors";
+import { appUrl, taskAppColor, taskAppLetter, taskAppLine, taskAppReason, taskAppTitle } from "../lib/task-app";
 import { actOnApp, annotating, appNoteId, bootstrapData, fixApp, hostConfig, openTaskApp, runsHere, showToast, taskAppOf, tryApp } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
-import { AppBrandTile, Icon } from "../ui/icons";
+import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { AppScroll } from "../ui/app-scroll";
 import { CARD_ROW } from "../ui/notice-card";
@@ -22,7 +23,27 @@ const STEPS: readonly TaskAppStep[] = ["setup", "start", "open"];
 const elsewhere = (app: TaskApp): string | null =>
   runsHere(app) ? null : (bootstrapData()?.machines.find((machine) => machine.id === app.machineId)?.name ?? t("taskApp.anotherComputer"));
 
-const Tile = (props: { app: TaskApp; size: number }) => <AppBrandTile slug={`task-app-${props.app.name}`} name={props.app.name} size={props.size} />;
+function Tile(props: { app: TaskApp; size: number }) {
+  const unreadable = signal<string | null>(null);
+  const icon = () => (props.app.icon && props.app.icon !== unreadable() ? props.app.icon : null);
+  const shape = () => ({ width: props.size, height: props.size, borderRadius: Math.round(props.size * 0.26), borderCurve: "continuous" as const });
+  return (
+    <If
+      when={icon()}
+      else={
+        <View testID="task-app-letter" class="shrink-0 items-center justify-center" style={{ ...shape(), backgroundColor: PROJECT_COLOR_VALUES[taskAppColor(props.app.name)].light }}>
+          <Text class="font-semibold text-white" style={{ fontSize: Math.round(props.size * 0.5) }}>{taskAppLetter(props.app.name)}</Text>
+        </View>
+      }
+    >
+      {(src) => (
+        <View testID="task-app-icon" class="shrink-0 overflow-hidden border-[0.5px] border-hairline bg-white" style={shape()}>
+          <Image src={src()} onError={() => unreadable.set(src())} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+        </View>
+      )}
+    </If>
+  );
+}
 
 export function TaskAppCard(props: { todoId: string; width?: number }) {
   return (

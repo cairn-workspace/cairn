@@ -99,3 +99,13 @@ test("a start the server refuses leaves the button in place", async () => {
   await app.waitFor("task-app-act-t-merge");
   expect(saw.actions).toEqual(["start"]);
 });
+
+test("the card wears the app's own icon, or a coloured letter until there is one", async () => {
+  const icon = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="red"/></svg>')}`;
+  const bare = await boot(READY);
+  await bare.app.waitFor("task-app-letter");
+  expect(await bare.app.count("task-app-icon")).toBe(0);
+  const own = await boot({ status: "stopped", icon });
+  await own.app.waitFor("task-app-icon");
+  expect(await own.app.count("task-app-letter")).toBe(0);
+});

@@ -12427,6 +12427,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       ],
                       "type": "object",
                     },
+                    "icon": {
+                      "maxLength": 24000,
+                      "pattern": "^data:image\\/(?:svg\\+xml|png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$",
+                      "type": "string",
+                    },
                     "machineId": {
                       "type": "string",
                     },
@@ -27617,6 +27622,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                 "output",
               ],
               "type": "object",
+            },
+            "icon": {
+              "maxLength": 24000,
+              "pattern": "^data:image\\/(?:svg\\+xml|png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$",
+              "type": "string",
             },
             "machineId": {
               "type": "string",

@@ -70,6 +70,7 @@ export function offerTaskApp(
     sessionId: input.sessionId,
     offeredAt: nowMs(),
     startedAt: before?.startedAt ?? null,
+    ...(before?.icon === undefined ? {} : { icon: before.icon }),
   };
   if (live || before?.status === 'fixing') startApp(deps, input.todoId, app);
   else saveApp(deps, input.todoId, app);

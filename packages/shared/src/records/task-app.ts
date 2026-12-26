@@ -4,7 +4,19 @@ import { epochMs, recordId } from './common.js';
 export const TASK_APP_IDLE_MS = 30 * 60_000;
 export const TASK_APP_OUTPUT_LINES = 40;
 export const TASK_APP_LINE_MAX = 300;
+export const TASK_APP_ICON_MAX = 24_000;
+export const TASK_APP_ICON_TYPES = [
+  'image/svg+xml',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const;
 const COMMAND_MAX = 2000;
+
+export const taskAppIconSchema = z
+  .string()
+  .max(TASK_APP_ICON_MAX)
+  .regex(/^data:image\/(?:svg\+xml|png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/);
 
 export const taskAppOfferSchema = z.object({
   name: z.string().trim().min(1).max(60),
@@ -41,6 +53,7 @@ const taskAppStateShape = {
   step: taskAppStepSchema.optional(),
   port: z.number().int().min(1).max(65_535).optional(),
   failure: taskAppFailureSchema.optional(),
+  icon: taskAppIconSchema.optional(),
 };
 
 export const taskAppSchema = taskAppOfferSchema.extend({
