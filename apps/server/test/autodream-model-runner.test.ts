@@ -271,6 +271,8 @@ describe('AutoDream coordinator model runner & async team background wiring (#59
     expect(prompt).toContain('2026-12-21');
     expect(prompt).toContain('- keep me');
     expect(prompt).toContain('MEMORY.md');
+    expect(prompt).toContain('never adds a new claim');
+    expect(prompt).toContain('hedged line into a firm one');
   });
 
   test('server entrypoint wires async AutoDream background tick with coordinator model resolver', () => {

@@ -9,16 +9,17 @@ import {
 import type { WorkStep } from "../src/lib/work-trace";
 
 test("maps memory_write and save_memory to Remembered with sparkles icon", () => {
-  expect(describeTool("memory_write")).toEqual(["Remembered", "sparkles"]);
-  expect(describeTool("save_memory")).toEqual(["Remembered", "sparkles"]);
-  expect(toolTitle("Remembered", "zh")).toBe("记住了");
-  expect(toolTitle("Remembered", "en")).toBe("Remembered");
+  expect(describeTool("memory_write")).toEqual({ tool: "remember", title: "Remembered", icon: "sparkles" });
+  expect(describeTool("save_memory")).toEqual({ tool: "remember", title: "Remembered", icon: "sparkles" });
+  expect(toolTitle(describeTool("memory_write"), "zh")).toBe("记住了");
+  expect(toolTitle(describeTool("memory_write"), "en")).toBe("Remembered");
 });
 
 test("extracts memoryId, path, and single-line preview from a completed memory_write step", () => {
   const step: WorkStep = {
     key: "m1",
     kind: "tool",
+    tool: "remember",
     title: "Remembered",
     command: "memory/preferences.md",
     input: JSON.stringify({
@@ -48,6 +49,7 @@ test("excludes delete operations and failed or running steps from undoable remem
   const deleted: WorkStep = {
     key: "m2",
     kind: "tool",
+    tool: "remember",
     title: "Remembered",
     input: JSON.stringify({ op: "delete", path: "memory/old.md" }),
     detail: JSON.stringify({ path: "memory/old.md", deleted: true }),
@@ -57,6 +59,7 @@ test("excludes delete operations and failed or running steps from undoable remem
   const running: WorkStep = {
     key: "m3",
     kind: "tool",
+    tool: "remember",
     title: "Remembered",
     input: JSON.stringify({ op: "create", path: "memory/a.md", text: "hi" }),
     detail: "",
@@ -66,6 +69,7 @@ test("excludes delete operations and failed or running steps from undoable remem
   const failed: WorkStep = {
     key: "m4",
     kind: "tool",
+    tool: "remember",
     title: "Remembered",
     input: JSON.stringify({ op: "create", path: "memory/a.md", text: "hi" }),
     detail: "error",

@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from "../lib/storage-keys";
 import { Clipboard, colorScheme, Scroll, signal, Storage, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Share } from "nsh-extra";
@@ -27,7 +28,7 @@ import { SkeletonRows } from "../ui/loading";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { goBack } from "./phone-nav";
 
-const HERO_DISMISSED_KEY = "cairn.phoneMake.heroDismissed";
+const HERO_DISMISSED_KEY = STORAGE_KEYS.PHONE_MAKE_HERO_DISMISSED;
 const TOUCH_PX = 44;
 
 const CATEGORIES: readonly {

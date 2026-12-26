@@ -1,7 +1,7 @@
 import { batch, cleanup, effect, untracked } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { RightPanelTabKind, SettingsSectionId } from "../api/types";
-import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, rightOpen, rightTabs, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
+import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, type PhoneRootTab, phoneRootTab, rightOpen, rightTabs, setPhoneRootTab, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
 
 export type PhoneRoute =
   | { name: "home" }
@@ -26,6 +26,11 @@ export const openPhoneMake = () => {
   phoneNav.push(MAKE);
 };
 
+export function selectPhoneRootTab(tab: PhoneRootTab) {
+  setPhoneRootTab(tab);
+  if (phoneNav.routes().length > 1) phoneNav.setRoutes([HOME]);
+}
+
 const isPanel = (route: PhoneRoute) => route.name === "panel";
 let shownTabs: string[] = [];
 
@@ -48,7 +53,10 @@ export function followRoutes(routes: readonly PhoneRoute[]) {
 
 export function followStore() {
   cleanup(() => {
-    if (untracked(needsPairing)) phoneNav.setRoutes([HOME]);
+    if (untracked(needsPairing)) {
+      phoneRootTab.set("chat");
+      phoneNav.setRoutes([HOME]);
+    }
   });
   let lastView = untracked(viewRequest);
   effect(() => {

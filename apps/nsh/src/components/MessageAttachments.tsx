@@ -537,6 +537,18 @@ export function QuoteBlock(props: { text: string; lines?: number }) {
   );
 }
 
+export function ArtifactFileCard(props: { artifact: import("../api/types").CairnArtifact; testID?: string }) {
+  return (
+    <FileCard
+      testID={props.testID ?? `artifact-${props.artifact.id}`}
+      label={props.artifact.fileName}
+      ext={/\.([a-z0-9]+)$/i.exec(props.artifact.fileName)?.[1]?.toLowerCase() ?? ""}
+      align="fill"
+      onOpen={() => openArtifact(props.artifact)}
+    />
+  );
+}
+
 export function OutputFile(props: { output: Output; width: number }) {
   const item = () => props.output.item!;
   return (

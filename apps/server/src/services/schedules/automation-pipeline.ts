@@ -742,19 +742,18 @@ export function settleAutomationRun(
 
 export function pauseAutomationsOnHumanTakeover(
   db: Db,
-  input: { teamId: string; chiefThreadId?: string; todoId?: string },
+  input: { teamId: string; todoId: string },
 ): { paused: number; scheduleIds: string[] } {
-  const target =
-    input.chiefThreadId !== undefined
-      ? eq(schedule.chiefThreadId, input.chiefThreadId)
-      : input.todoId !== undefined
-        ? eq(schedule.todoId, input.todoId)
-        : undefined;
-  if (target === undefined) return { paused: 0, scheduleIds: [] };
   const rows = db
     .select()
     .from(schedule)
-    .where(and(eq(schedule.teamId, input.teamId), eq(schedule.enabled, true), target))
+    .where(
+      and(
+        eq(schedule.teamId, input.teamId),
+        eq(schedule.enabled, true),
+        eq(schedule.todoId, input.todoId),
+      ),
+    )
     .all();
   const at = nowMs();
   for (const row of rows) {

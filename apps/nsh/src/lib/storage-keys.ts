@@ -28,6 +28,7 @@ export const STORAGE_KEYS = {
   VOICE_LEARNED_VOCAB: "cairn.voice.learned-vocab.v1",
   DRAFT_PREFIX: "cairn.draft.v1.",
   MANUAL_UNREAD_TODOS: "cairn.sidebar.manual-unread.v1",
+  PHONE_MAKE_HERO_DISMISSED: "cairn.phoneMake.heroDismissed",
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];

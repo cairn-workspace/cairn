@@ -61,6 +61,7 @@ import { coordinatorRoute } from './coordinator-route.js';
 import { stepScopeProject } from './coordinator-rows.js';
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
 import { recordChiefStop, steeredMessageScopes } from './coordinator-turns.js';
+import { ownerTextOf } from './owner-messages.js';
 import { requeueMissedWorkerWakes } from './retry.js';
 import { finishChiefTurn, notifyChiefTurn, promoteSilentResultReply } from './service.js';
 
@@ -280,20 +281,6 @@ function scriptLanguageOf(words: string): string | null {
   const han = counts.get('Chinese') ?? 0;
   if (kana > 0 && kana * 2 > han) best = ['Japanese', kana];
   return best[1] / letters >= REPLY_LANGUAGE_MIN_SHARE ? best[0] : REPLY_LANGUAGE_GENERIC;
-}
-
-export function ownerTextOf(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((block) =>
-        block !== null && typeof block === 'object' && 'text' in block
-          ? String((block as { text: unknown }).text)
-          : '',
-      )
-      .join('\n');
-  }
-  return '';
 }
 
 const OWNER_LOOKBACK_ROWS = 10;
