@@ -1,17 +1,102 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
+const ALLOWED_EVAL_TOP_LEVEL_DIRS = new Set([
+  'baselines',
+  'checks',
+  'cli',
+  'fakes',
+  'harness',
+  'scorers',
+  'suites',
+  'test',
+]);
+
+const WORKER_SANDBOX_SUITES = ['worker-tools', 'self-evolution'];
+
 export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
   const violations = [];
+  const evalRoot = join(rootDir, 'eval');
 
-  if (existsSync(join(rootDir, 'eval/proactivity'))) {
+  if (existsSync(join(evalRoot, 'proactivity'))) {
     violations.push('eval/proactivity/ must be retired (non-CLI synthetic prompt suite).');
   }
+  if (existsSync(join(evalRoot, 'harness/product-eval-cli.ts'))) {
+    violations.push('eval/harness/product-eval-cli.ts must be retired.');
+  }
+  for (const rel of ['eval/suggest-replies/request.ts', 'eval/suites/suggest-replies/request.ts']) {
+    if (existsSync(join(rootDir, rel))) {
+      violations.push(`${rel} must be retired (bypassed Coordinator quick-reply path).`);
+    }
+  }
 
-  for (const rel of ['eval/memory/runner.ts', 'eval/memory/grader.ts']) {
+  if (existsSync(evalRoot)) {
+    for (const entry of readdirSync(evalRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (ALLOWED_EVAL_TOP_LEVEL_DIRS.has(entry.name)) continue;
+      const dir = join(evalRoot, entry.name);
+      if (existsSync(join(dir, 'runner.ts')) || existsSync(join(dir, 'run.ts'))) {
+        violations.push(
+          `eval/${entry.name}/ contains a runner outside eval/suites/ or eval/checks/. Move it under eval/suites/ (live LLM) or eval/checks/ (deterministic).`,
+        );
+      }
+    }
+  }
+
+  const cliIndexPath = join(evalRoot, 'cli/index.ts');
+  const cliIndexText = existsSync(cliIndexPath) ? readFileSync(cliIndexPath, 'utf8') : '';
+  const rawBypassRe =
+    /\breq\s*\([^)]*['"`]\/api\/(?:teams\/[^'"`]*\/chief\/threads|conversations\/[^'"`]*\/messages|todos)/;
+
+  const suitesDir = join(evalRoot, 'suites');
+  if (existsSync(suitesDir)) {
+    for (const entry of readdirSync(suitesDir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (!entry.isDirectory()) continue;
+      const suiteName = entry.name;
+      const suiteDir = join(suitesDir, suiteName);
+      const runnerRel = `eval/suites/${suiteName}/runner.ts`;
+      const runnerAbs = join(suiteDir, 'runner.ts');
+      if (!existsSync(runnerAbs)) {
+        violations.push(`${runnerRel} is missing.`);
+        continue;
+      }
+
+      if (cliIndexText && !new RegExp(`['"\`]${suiteName}['"\`]`).test(cliIndexText)) {
+        violations.push(
+          `eval/suites/${suiteName}/ must be registered in eval/cli/index.ts (cairn eval).`,
+        );
+      }
+
+      const candidateDriverFiles = ['runner.ts', 'real-coordinator.ts', 'real-cli-driver.ts']
+        .map((f) => ({ rel: `eval/suites/${suiteName}/${f}`, abs: join(suiteDir, f) }))
+        .filter((f) => existsSync(f.abs));
+
+      let routesThroughCli = false;
+      for (const file of candidateDriverFiles) {
+        const text = readFileSync(file.abs, 'utf8');
+        if (text.includes('startCairnCliDriver') || text.includes('runBehaviorCase')) {
+          routesThroughCli = true;
+        }
+        if (rawBypassRe.test(text)) {
+          violations.push(
+            `${file.rel} must not bypass Cairn CLI via raw req(..., '/api/...') calls.`,
+          );
+        }
+      }
+      if (!routesThroughCli) {
+        violations.push(
+          `eval/suites/${suiteName}/ must route user actions through startCairnCliDriver or runBehaviorCase.`,
+        );
+      }
+    }
+  }
+
+  for (const rel of ['eval/suites/memory/runner.ts', 'eval/suites/memory/grader.ts']) {
     const abs = join(rootDir, rel);
     if (!existsSync(abs)) continue;
     const text = readFileSync(abs, 'utf8');
@@ -23,7 +108,7 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
     }
   }
 
-  for (const rel of ['eval/worker-tools/runner.ts', 'eval/worker-tools/schema.ts']) {
+  for (const rel of ['eval/suites/worker-tools/runner.ts', 'eval/suites/worker-tools/schema.ts']) {
     const abs = join(rootDir, rel);
     if (!existsSync(abs)) continue;
     const text = readFileSync(abs, 'utf8');
@@ -34,41 +119,16 @@ export function checkEvalCliOnlyInvariants(rootDir = ROOT) {
     }
   }
 
-  const cliRequiredRunners = [
-    'eval/behavior/runner.ts',
-    'eval/memory/real-coordinator.ts',
-    'eval/worker-tools/real-cli-driver.ts',
-  ];
-  const rawBypassRe =
-    /\breq\s*\([^)]*['"`]\/api\/(?:teams\/[^'"`]*\/chief\/threads|conversations\/[^'"`]*\/messages|todos)/;
-
-  for (const rel of cliRequiredRunners) {
-    const abs = join(rootDir, rel);
-    if (!existsSync(abs)) {
-      violations.push(`${rel} is missing.`);
-      continue;
-    }
-    const text = readFileSync(abs, 'utf8');
-    if (!text.includes('startCairnCliDriver')) {
-      violations.push(`${rel} must route user actions through startCairnCliDriver.`);
-    }
-    if (rawBypassRe.test(text)) {
-      violations.push(`${rel} must not bypass Cairn CLI via raw req(..., '/api/...') calls.`);
-    }
-  }
-
-  const wtDriverPath = join(rootDir, 'eval/worker-tools/real-cli-driver.ts');
-  if (existsSync(wtDriverPath)) {
-    const text = readFileSync(wtDriverPath, 'utf8');
+  for (const suiteName of WORKER_SANDBOX_SUITES) {
+    const driverRel = `eval/suites/${suiteName}/real-cli-driver.ts`;
+    const driverAbs = join(rootDir, driverRel);
+    if (!existsSync(driverAbs)) continue;
+    const text = readFileSync(driverAbs, 'utf8');
     if (!text.includes('connectOarMachineRunner')) {
-      violations.push(
-        'eval/worker-tools/real-cli-driver.ts must execute tasks via real connectOarMachineRunner daemon.',
-      );
+      violations.push(`${driverRel} must execute tasks via real connectOarMachineRunner daemon.`);
     }
     if (/subscribeMachine\s*\(/.test(text)) {
-      violations.push(
-        'eval/worker-tools/real-cli-driver.ts must not use fake machineHub.subscribeMachine bypass.',
-      );
+      violations.push(`${driverRel} must not use fake machineHub.subscribeMachine bypass.`);
     }
   }
 

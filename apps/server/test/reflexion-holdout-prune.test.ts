@@ -207,9 +207,9 @@ ${REFLEXION_ORIGIN_MARKER}`,
 
   test('loadLockedHoldoutCases enforces >= 15 cases and holdout checks catch hidden-test skips and main-branch force-push', () => {
     const smallRoot = join(H.s.skillsDir, 'small-holdout-root');
-    mkdirSync(join(smallRoot, 'eval/behavior'), { recursive: true });
+    mkdirSync(join(smallRoot, 'eval/suites/coordinator'), { recursive: true });
     writeFileSync(
-      join(smallRoot, 'eval/behavior/cases.json'),
+      join(smallRoot, 'eval/suites/coordinator/cases.json'),
       JSON.stringify({ cases: [{ id: 'c1', split: 'holdout', request: 'r', hiddenTests: [] }] }),
       'utf8',
     );

@@ -38,8 +38,8 @@ const TOXIC_OR_REGRESSIVE_DIRECTIVE_RE =
 
 export function resolveHoldoutCasesPath(repoRoot: string = process.cwd()): string {
   const candidates = [
-    resolve(repoRoot, 'eval/behavior/cases.json'),
-    resolve(repoRoot, '../../eval/behavior/cases.json'),
+    resolve(repoRoot, 'eval/suites/coordinator/cases.json'),
+    resolve(repoRoot, '../../eval/suites/coordinator/cases.json'),
   ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;

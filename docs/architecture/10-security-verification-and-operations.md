@@ -27,7 +27,7 @@ flowchart TD
 | TLA+ Merge Gate | `docs/tla/merge-gate/` | Bound review head, stale verdict rejection, digest recheck, drift recovery |
 | TLA+ Step Claim | `docs/tla/step-claim/` | Single executor per machine, archived never claimed, stop reaches workers |
 | TLA+ Runtime Models | `docs/tla/runtime/` | Follow-up lifecycle, PTY lifecycle, browser provisioning, worktree placement, git key scope |
-| Behavioral Eval Suite | `eval/README.md`, `eval/behavior/` | Coordinator/worker behaviors, wake delivery, `NEEDS_OWNER` preservation, runner offline handling |
+| Behavioral Eval Suite | `eval/README.md`, `eval/suites/coordinator/` | Coordinator/worker behaviors, wake delivery, `NEEDS_OWNER` preservation, runner offline handling |
 | Integration Tests | `integration/` | End-to-end site search, `llms.txt` link resolution, cross-package flows |
 
 ## CI Quality Gates & Ratchets (`.github/workflows/ci.yml`)

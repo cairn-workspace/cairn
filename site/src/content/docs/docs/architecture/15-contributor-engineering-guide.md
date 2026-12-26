@@ -33,7 +33,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 | `pnpm lint` | Run Biome CI formatting and lint checks |
 | `pnpm test` | Run the Vitest test suite |
 | `pnpm test:changed` | Run only tests affected by the current git diff (`scripts/testing/test-changed.mjs`) |
-| `pnpm cairn-eval` | Run offline Coordinator and worker behavior evaluations |
+| `pnpm cairn eval` | Run Coordinator and worker behavior evaluations |
 | `pnpm prepush` | Execute pre-push validation checks (`scripts/release/prepush.mjs`) |
 
 ## Test Taxonomy

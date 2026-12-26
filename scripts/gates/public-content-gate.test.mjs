@@ -545,7 +545,10 @@ function foldSimpleJsLiterals(source) {
 
 test('gate files and legacy eval fixtures contain zero raw or concatenated personal PII', () => {
   const root = join(import.meta.dirname, '../..');
-  for (const rel of ['eval/memory/cases.json', 'scripts/testing/nsh-first-ten-minutes.test.mjs']) {
+  for (const rel of [
+    'eval/suites/memory/cases.json',
+    'scripts/testing/nsh-first-ten-minutes.test.mjs',
+  ]) {
     const content = readFileSync(join(root, rel), 'utf8');
     const piiHits = fileViolations(rel, content).filter((hit) => hit.kind === 'personal-pii');
     assert.deepEqual(piiHits, [], rel);

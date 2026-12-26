@@ -30,7 +30,7 @@ flowchart TD
 | TLA+ 合并门禁 | `docs/tla/merge-gate/` | 绑定评审 HEAD、过期判定拒绝、摘要复核与漂移恢复 |
 | TLA+ 任务抢占 | `docs/tla/step-claim/` | 单机单执行者、归档不可领、停止必达 Worker |
 | TLA+ 运行时模型 | `docs/tla/runtime/` | 追问生命周期、PTY、浏览器制备、Worktree 放置与 Git 密钥范围 |
-| 行为评估集 | `eval/README.md`、`eval/behavior/` | Coordinator/Worker 行为、唤醒投递、`NEEDS_OWNER` 保护与离线处理 |
+| 行为评估集 | `eval/README.md`、`eval/suites/coordinator/` | Coordinator/Worker 行为、唤醒投递、`NEEDS_OWNER` 保护与离线处理 |
 | 集成测试 | `integration/` | 站内搜索、`llms.txt` 全链接 HTTP 200 校验与跨包链路 |
 
 ## 核心 CI 棘轮门禁（`.github/workflows/ci.yml`）
