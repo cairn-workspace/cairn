@@ -93,6 +93,18 @@ async function answers(port: number): Promise<boolean> {
   }
 }
 
+async function within<T>(work: Promise<T>, ms: number): Promise<T | 'timeout'> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), ms);
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class TaskApps {
   private readonly apps = new Map<string, LiveApp>();
   private readonly owner: string;
@@ -186,10 +198,7 @@ export class TaskApps {
       this.step(app, 'setup');
       const installing = this.spawn(app, setup, env);
       app.process = installing;
-      const code = await Promise.race([
-        installing.exited,
-        sleep(SETUP_TIMEOUT_MS).then(() => 'timeout' as const),
-      ]);
+      const code = await within(installing.exited, SETUP_TIMEOUT_MS);
       if (!this.current(app)) return;
       if (code !== 0) return this.fail(app, 'setup');
     }

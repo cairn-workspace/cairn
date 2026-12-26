@@ -162,4 +162,23 @@ describe('TaskApps', () => {
     await manager.start(event({ cwd: join(dir, 'nope') }));
     await vi.waitFor(() => expect(last()?.status).toBe('gone'));
   });
+
+  test('leaves no timer that would keep a quitting runner alive', async () => {
+    const held = new Set<unknown>();
+    const set = globalThis.setTimeout;
+    const clear = globalThis.clearTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms = 0) => {
+      const timer = set(run, ms);
+      if (ms > 60_000) held.add(timer);
+      return timer;
+    }) as typeof setTimeout);
+    vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
+      held.delete(timer);
+      clear(timer);
+    });
+    await manager.start(event({ setup: 'echo installed' }));
+    await manager.dispose();
+    vi.restoreAllMocks();
+    expect(held.size).toBe(0);
+  });
 });

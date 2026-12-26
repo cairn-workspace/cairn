@@ -12393,9 +12393,10 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "properties": {
                         "kind": {
                           "enum": [
+                            "setup",
                             "exited",
                             "timeout",
-                            "setup",
+                            "crashed",
                           ],
                           "type": "string",
                         },
@@ -27574,9 +27575,10 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
               "properties": {
                 "kind": {
                   "enum": [
+                    "setup",
                     "exited",
                     "timeout",
-                    "setup",
+                    "crashed",
                   ],
                   "type": "string",
                 },
