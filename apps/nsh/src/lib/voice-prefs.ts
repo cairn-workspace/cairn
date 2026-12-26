@@ -1,9 +1,12 @@
 import { signal, Storage } from "nsh";
-import type { VoiceCloudTtsProvider, VoiceEnginePref, VoiceLanguagePref } from "../../../../packages/shared/src/protocol/voice-wire";
-import { VOICE_CLOUD_TTS_PROVIDERS } from "../../../../packages/shared/src/protocol/voice-wire";
+import { VOICE_CLOUD_TTS_PROVIDERS, type VoiceCloudTtsProvider } from "../../../../packages/shared/src/protocol/voice-wire";
 import { t } from "../i18n";
 import { STORAGE_KEYS } from "./storage-keys";
 
+export const VOICE_PREFS_STORE = STORAGE_KEYS.VOICE_PREFS;
+
+export type VoiceEnginePref = "auto" | "system" | (string & {});
+export type VoiceLanguagePref = "zh-CN" | "en-US";
 export type VoiceTriggerMode = "both" | "click" | "hold";
 export type LocalSpeaker = `local:${string}`;
 export type SpeakerPref = "auto" | "system" | VoiceCloudTtsProvider | LocalSpeaker;
@@ -34,12 +37,11 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
 };
 
 export const VOICE_LANGUAGE_LABELS: Record<VoiceLanguagePref, string> = {
-  "zh-CN": "中文",
+  get "zh-CN"() { return t("voicePrefs.lang.zh"); },
   "en-US": "English",
-  auto: "自动",
 };
 
-export const VOICE_LANGUAGE_ORDER: readonly VoiceLanguagePref[] = ["zh-CN", "en-US", "auto"];
+export const VOICE_LANGUAGE_ORDER: readonly VoiceLanguagePref[] = ["zh-CN", "en-US"];
 
 export const VOICE_TRIGGER_LABELS: Record<VoiceTriggerMode, string> = {
   get both() { return t("voicePrefs.trigger.both"); },
@@ -56,30 +58,33 @@ export const TALK_MODE_LABELS: Record<TalkMode, string> = {
 
 export const TALK_MODE_ORDER: readonly TalkMode[] = ["open", "hold"];
 
-const NAMED_SPEAKERS: readonly string[] = ["auto", "system", ...VOICE_CLOUD_TTS_PROVIDERS];
+const NAMED: readonly string[] = ["auto", "system", ...VOICE_CLOUD_TTS_PROVIDERS];
 const isSpeaker = (value: unknown): value is SpeakerPref =>
-  typeof value === "string" && (NAMED_SPEAKERS.includes(value) || localModelOf(value) !== null);
+  typeof value === "string" && (NAMED.includes(value) || localModelOf(value) !== null);
 
 function parseVoices(raw: unknown): VoicePrefs["voices"] {
   if (!raw || typeof raw !== "object") return {};
   return Object.fromEntries(
-    Object.entries(raw).filter(([speaker, voice]) => isSpeaker(speaker) && typeof voice === "string" && Boolean(voice)),
+    Object.entries(raw).filter(([speaker, voice]) => isSpeaker(speaker) && typeof voice === "string" && voice),
   );
 }
 
 export function parseVoicePrefs(raw: string | null): VoicePrefs {
   if (!raw) return { ...DEFAULT_VOICE_PREFS };
   try {
-    const data = JSON.parse(raw) as Partial<VoicePrefs>;
-    const engine: VoiceEnginePref =
-      data.engine === "local" || data.engine === "native" || data.engine === "auto" ? data.engine : DEFAULT_VOICE_PREFS.engine;
-    const language: VoiceLanguagePref =
-      data.language === "zh-CN" || data.language === "en-US" || data.language === "auto"
-        ? data.language
+    const data = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!data || typeof data !== "object") return { ...DEFAULT_VOICE_PREFS };
+    const engine =
+      typeof data.engine === "string" && data.engine
+        ? data.engine
+        : DEFAULT_VOICE_PREFS.engine;
+    const language =
+      typeof data.language === "string" && data.language in VOICE_LANGUAGE_LABELS
+        ? (data.language as VoiceLanguagePref)
         : DEFAULT_VOICE_PREFS.language;
-    const triggerMode: VoiceTriggerMode =
-      data.triggerMode === "both" || data.triggerMode === "click" || data.triggerMode === "hold"
-        ? data.triggerMode
+    const triggerMode =
+      typeof data.triggerMode === "string" && data.triggerMode in VOICE_TRIGGER_LABELS
+        ? (data.triggerMode as VoiceTriggerMode)
         : DEFAULT_VOICE_PREFS.triggerMode;
     const soundCue = typeof data.soundCue === "boolean" ? data.soundCue : DEFAULT_VOICE_PREFS.soundCue;
     const sounds = typeof data.sounds === "boolean" ? data.sounds : DEFAULT_VOICE_PREFS.sounds;
@@ -92,20 +97,14 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
 }
 
 export const voicePrefs = signal<VoicePrefs>({ ...DEFAULT_VOICE_PREFS });
-let loaded = false;
 
-export async function loadVoicePrefs(): Promise<VoicePrefs> {
-  if (loaded) return voicePrefs();
-  loaded = true;
-  const raw = await Storage.getItem(STORAGE_KEYS.VOICE_PREFS).catch(() => null);
-  const parsed = parseVoicePrefs(raw);
-  voicePrefs.set(parsed);
-  return parsed;
+export async function loadVoicePrefs(): Promise<void> {
+  const raw = await Storage.getItem(VOICE_PREFS_STORE).catch(() => null);
+  voicePrefs.set(parseVoicePrefs(raw));
 }
 
-export function updateVoicePrefs(patch: Partial<VoicePrefs>): VoicePrefs {
+export function updateVoicePrefs(patch: Partial<VoicePrefs>): void {
   const next: VoicePrefs = { ...voicePrefs(), ...patch };
   voicePrefs.set(next);
-  void Storage.setItem(STORAGE_KEYS.VOICE_PREFS, JSON.stringify(next)).catch(() => {});
-  return next;
+  void Storage.setItem(VOICE_PREFS_STORE, JSON.stringify(next)).catch(() => {});
 }
