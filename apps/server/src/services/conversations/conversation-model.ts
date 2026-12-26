@@ -142,7 +142,7 @@ export function threadModel(
   };
 }
 
-export function validateThreadModel(
+function validateThreadModel(
   deps: Pick<ChiefDeps, 'db'>,
   teamId: string,
   threadId: string,

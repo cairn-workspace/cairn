@@ -105,7 +105,7 @@ function createConfigureOnlyRuntime(opts?: {
             await opts.holdTurnGate.promise;
           }
           emit([
-            { kind: 'assistant_text', delta: `reply:${liveModel}:${liveEffort}` } as never,
+            { kind: 'text_delta', text: `reply:${liveModel}:${liveEffort}` } as never,
             { kind: 'turn_ended', outcome: { kind: 'completed' } } as never,
           ]);
           return accepted();
@@ -240,28 +240,6 @@ describe('Coordinator live hot-switch, coalescing, split-brain guard, resume tim
     expect(turn1.runEpoch).toBe(1);
     expect(scripted.sessions()).toBe(1);
 
-    const modelSwitch = await supervisor.switchModelOrEffort(threadId, {
-      model: 'gemini-3.8-pro',
-    });
-    expect(modelSwitch).toEqual({ ok: true, mode: 'hot_switch' });
-    expect(scripted.sessions()).toBe(1);
-    expect(scripted.configures).toEqual([{ model: 'gemini-3.8-pro' }]);
-
-    const effortSwitch = await supervisor.switchModelOrEffort(threadId, {
-      model: 'gemini-3.8-pro',
-      effort: 'high',
-    });
-    expect(effortSwitch).toEqual({ ok: true, mode: 'hot_switch' });
-    expect(scripted.sessions()).toBe(1);
-    expect(scripted.configures).toEqual([{ model: 'gemini-3.8-pro' }, { effort: 'high' }]);
-
-    const noopSwitch = await supervisor.switchModelOrEffort(threadId, {
-      model: 'gemini-3.8-pro',
-      effort: 'high',
-    });
-    expect(noopSwitch).toEqual({ ok: true, mode: 'unchanged' });
-    expect(scripted.configures).toHaveLength(2);
-
     const turn2 = await supervisor.runTurn({
       teamId: server.team.id,
       threadId,
@@ -274,10 +252,12 @@ describe('Coordinator live hot-switch, coalescing, split-brain guard, resume tim
     });
     expect(turn2.status).toBe('completed');
     expect(turn2.runEpoch).toBe(1);
+    expect(turn2.assistantText).toContain('reply:gemini-3.8-pro:high');
+    expect(scripted.configures).toEqual([{ model: 'gemini-3.8-pro', effort: 'high' }]);
     expect(scripted.sessions()).toBe(1);
   });
 
-  test('concurrent rapid PUT model switches while idle all return 200 and converge to High', async () => {
+  test('flicking through models leaves the session alone; the next message runs on the last pick', async () => {
     const server = bootServer({ authToken: null });
     disposables.push(() => server.dispose());
     seedAntigravityMachine(server);
@@ -323,14 +303,15 @@ describe('Coordinator live hot-switch, coalescing, split-brain guard, resume tim
     const responses = await Promise.all([pLow, pMedium, pHigh]);
     expect(responses.map((r) => r.status)).toEqual([200, 200, 200]);
 
-    expect(scripted.liveEffort()).toBe('high');
-    expect(scripted.configures.map((c) => c.effort)).toEqual(['low', 'high']);
+    expect(scripted.configures).toEqual([]);
+    expect(scripted.liveEffort()).toBe('minimal');
+    expect(scripted.disposedCount()).toBe(0);
 
     const row = server.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
     expect(row?.modelChoice?.thinkingLevel).toBe('high');
   });
 
-  test('real inFlight turn returns 409 and leaves SQLite chief_thread.modelChoice unchanged', async () => {
+  test('a pick during an answer is kept for the next message, also when that one already waits', async () => {
     const server = bootServer({ authToken: null });
     disposables.push(() => server.dispose());
     seedAntigravityMachine(server);
@@ -393,13 +374,25 @@ describe('Coordinator live hot-switch, coalescing, split-brain guard, resume tim
         model: { provider: 'antigravity', modelId: 'gemini-3.8-pro', thinkingLevel: 'high' },
       },
     );
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(200);
+    expect(scripted.configures).toEqual([]);
+
+    const waiting = supervisor.runTurn({
+      teamId: server.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'next',
+      messageId: 'msg-busy-2',
+      runtime: 'antigravity',
+      model: 'gemini-3.8-pro',
+      effort: 'high',
+    });
+    releaseTurn();
+    expect((await turnPromise).assistantText).toContain('reply:gemini-3.8-flash:low');
+    expect((await waiting).assistantText).toContain('reply:gemini-3.8-pro:high');
 
     const row = server.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-    expect(row?.modelChoice).toEqual(initialChoice);
-
-    releaseTurn();
-    await turnPromise;
+    expect(row?.modelChoice?.modelId).toBe('gemini-3.8-pro');
   });
 
   test('boot-guard does not warn when a local machine has a usable Antigravity account', () => {

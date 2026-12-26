@@ -1,7 +1,6 @@
-import { join } from 'node:path';
 import { type MachineCapabilities, newChiefThreadId } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import {
   chiefMessage,
   chiefThread,
@@ -13,10 +12,8 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () => {
@@ -88,67 +85,18 @@ describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () 
       })
       .run();
 
-    const supervisor = new OarCoordinatorSupervisor({
-      box: s.secretBox,
-      db: s.db,
-      store: oarStreamStoreOf(s.ctx),
-      streamsDir: join(s.homeDir, 'streams'),
-      attachmentsDir: s.attachmentsDir,
-      dataDir: s.dataDir,
-      machineHub: s.machineHub,
-    });
-    vi.spyOn(supervisor, 'hasSession').mockImplementation((tid) => tid === threadId);
-    const switchModelOrEffort = vi
-      .spyOn(supervisor, 'switchModelOrEffort')
-      .mockResolvedValue({ ok: true, mode: 'cold_reopen' });
-    s.ctx.oarCoordinatorSupervisor = supervisor;
-
-    const nativeRes = await req(
-      s.app,
-      'PUT',
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/model`,
-      {
-        model: { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: 'high' },
-      },
-    );
-    expect(nativeRes.status).toBe(200);
-    expect(await nativeRes.json()).toMatchObject({ switchMode: 'cold_reopen' });
-    expect(switchModelOrEffort).toHaveBeenCalledWith(threadId, {
-      runtime: 'codebuddy',
-      model: 'hy4flash-free',
-      effort: 'high',
-    });
-
-    switchModelOrEffort.mockClear();
-
-    const piRes = await req(
-      s.app,
-      'PUT',
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/model`,
-      {
-        model: { provider: 'relay-acp', modelId: 'gpt-custom', thinkingLevel: null },
-      },
-    );
-    expect(piRes.status).toBe(200);
-    expect(await piRes.json()).toMatchObject({ switchMode: 'cold_reopen' });
-    expect(switchModelOrEffort).toHaveBeenCalledWith(threadId, {
-      runtime: 'pi',
-      model: 'relay-acp/gpt-custom',
-    });
-
-    switchModelOrEffort.mockClear();
-
-    const resetRes = await req(
-      s.app,
-      'PUT',
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/model`,
-      { model: null },
-    );
-    expect(resetRes.status).toBe(200);
-    expect(switchModelOrEffort).toHaveBeenCalledWith(threadId, {
-      runtime: 'pi',
-      model: 'relay-acp/gpt-custom',
-    });
+    const url = `/api/teams/${s.team.id}/chief/threads/${threadId}/model`;
+    const saved = () =>
+      s.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get()?.modelChoice;
+    for (const model of [
+      { provider: 'codebuddy', modelId: 'hy4flash-free', thinkingLevel: 'high' },
+      { provider: 'relay-acp', modelId: 'gpt-custom', thinkingLevel: null },
+    ]) {
+      expect((await req(s.app, 'PUT', url, { model })).status).toBe(200);
+      expect(saved()).toMatchObject(model);
+    }
+    expect((await req(s.app, 'PUT', url, { model: null })).status).toBe(200);
+    expect(saved()).toBeNull();
   });
 });
 

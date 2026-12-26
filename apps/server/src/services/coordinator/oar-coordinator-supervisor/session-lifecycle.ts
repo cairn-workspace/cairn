@@ -5,6 +5,7 @@ import {
   type AccountVendor,
   canonicalHarnessWireModel,
   type MachineAccountEntry,
+  parseAcpWireModel,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
@@ -39,6 +40,7 @@ import type { ExtractedProviderFailure } from '../oar-coordinator-runtime.js';
 import {
   type CoordinatorHarnessRuntime,
   checkCoordinatorNativeOpen,
+  type LiveCoordinatorSession,
   openCoordinatorOarSession,
 } from '../oar-coordinator-runtime.js';
 import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-compaction.js';
@@ -248,6 +250,52 @@ export function sessionFingerprints(
   return { credentialFingerprint, toolsFingerprint };
 }
 
+async function configureLiveSession(
+  live: LiveCoordinatorSession,
+  change: { readonly model?: string; readonly effort?: string },
+): Promise<boolean> {
+  try {
+    if (live.configure) return (await live.configure(change)).kind === 'accepted';
+    if (change.model !== undefined) {
+      if (!live.setModel || (await live.setModel(change.model)).kind !== 'accepted') return false;
+    }
+    if (change.effort !== undefined) {
+      if (!live.setEffort || (await live.setEffort(change.effort)).kind !== 'accepted')
+        return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function switchSessionForTurn(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+  change: { readonly model?: string; readonly effort?: string },
+): Promise<void> {
+  const otherAcpAgent =
+    change.model !== undefined &&
+    managed.runtime === 'acp' &&
+    parseAcpWireModel(managed.model)?.agentId !== parseAcpWireModel(change.model)?.agentId;
+  const switched = !otherAcpAgent && (await configureLiveSession(managed.live, change));
+  if (state.threads.get(managed.threadId) !== managed) return;
+  if (!switched && !otherAcpAgent) {
+    await disposeThreadSession(state, managed.threadId);
+    return;
+  }
+  if (change.model !== undefined) {
+    managed.model = change.model;
+    abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
+    managed.shadowCompaction = null;
+  }
+  if (change.effort !== undefined) managed.effort = change.effort;
+  if (otherAcpAgent) {
+    await reopenFreshSession(state, managed);
+    managed.pendingHandoff = true;
+  }
+}
+
 export async function ensureManagedSession(
   state: SupervisorState,
   input: {
@@ -289,41 +337,23 @@ export async function ensureManagedSession(
       account,
     );
     if (existing) {
-      const runtimeOrModelOrCredChanged =
+      if (
         existing.runtime !== runtime ||
-        (wireModel !== undefined && existing.model !== wireModel) ||
-        existing.credentialFingerprint !== credentialFingerprint;
-      if (runtimeOrModelOrCredChanged) {
+        existing.credentialFingerprint !== credentialFingerprint ||
+        (input.effort === null && existing.effort !== undefined)
+      ) {
         await disposeThreadSession(state, input.threadId);
         continue;
       }
-      if (input.effort === null) {
-        if (existing.effort !== undefined) {
-          await disposeThreadSession(state, input.threadId);
-          continue;
-        }
-      } else if (input.effort !== undefined && existing.effort !== input.effort) {
-        if (existing.live.setEffort) {
-          let accepted = false;
-          try {
-            const outcome = await existing.live.setEffort(input.effort);
-            accepted = outcome.kind === 'accepted';
-          } catch {
-            accepted = false;
-          }
-          if (state.threads.get(input.threadId) !== existing) {
-            continue;
-          }
-          if (accepted) {
-            existing.effort = input.effort;
-          } else {
-            await disposeThreadSession(state, input.threadId);
-            continue;
-          }
-        } else {
-          await disposeThreadSession(state, input.threadId);
-          continue;
-        }
+      const change = {
+        ...(wireModel !== undefined && existing.model !== wireModel ? { model: wireModel } : {}),
+        ...(typeof input.effort === 'string' && existing.effort !== input.effort
+          ? { effort: input.effort }
+          : {}),
+      };
+      if (change.model !== undefined || change.effort !== undefined) {
+        await switchSessionForTurn(state, existing, change);
+        continue;
       }
       if (existing.toolsFingerprint !== toolsFingerprint) {
         const runtimeImpl = state.registry.get(existing.runtime);
@@ -565,8 +595,6 @@ export async function openManagedSession(
       inFlight: null,
       queue: [],
       processingQueue: false,
-      switchInProgress: false,
-      pendingSwitch: null,
       steerDeliveries: Promise.resolve(),
     };
     state.threads.set(input.threadId, activeManaged);
