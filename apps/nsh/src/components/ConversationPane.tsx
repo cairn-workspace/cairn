@@ -174,6 +174,7 @@ import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { ReportedTaskGroup } from "./ReportedTaskGroup";
 import { TaskGroup } from "./TaskGroup";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "./TaskOriginLink";
+import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { SharedComposerShell } from "./SharedComposerShell";
 import { effortDisplayLabel } from "./ModelPickerControl";
 import { VoiceFallbackNotice } from "./VoiceControls";
@@ -1348,6 +1349,9 @@ export function ConversationPane() {
                 </Reveal>
               )}
             </If>
+            <If
+              when={isPhone && voice.active() && !talk.active()}
+              else={
             <SharedComposerShell
               testID="composer-bar"
               inputTestID="composer-input"
@@ -1402,6 +1406,10 @@ export function ConversationPane() {
                 </If>
               }
             />
+              }
+            >
+              <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
+            </If>
           </View>
         </View>
       </If>
