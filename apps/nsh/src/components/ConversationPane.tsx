@@ -37,6 +37,7 @@ import { parseSideChatCommand } from "../lib/btw-command";
 import { composerNeedsTwoRows, mainComposerControlsWidth } from "../lib/composer-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
+import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
 import { codeCardOf, isCardMessage } from "../lib/code-card";
 import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
@@ -667,7 +668,9 @@ export function ConversationPane() {
     }
     const lastVoice = voice.consumeLastVoiceText();
     if (lastVoice) learnCorrections(lastVoice, words);
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const replyState = consumeDirtyReplyContext(currentDraftScope());
+    const baseBody = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
+    const body = replyState ? `${baseBody}\n\n${replyState}` : baseBody;
     const defaultArrival: MessageArrival = activeView().kind === "worker" ? "steer" : "interrupt";
     const arrival: MessageArrival | undefined = isRunningNow() ? (mode ?? defaultArrival) : undefined;
     pinned = true;

@@ -152,6 +152,13 @@ export const enUSMachinesSection: Record<keyof typeof zhCNMachinesSection, strin
   "replyUi.imageFallback": "Image",
   "replyUi.generatingLabel": "Generating",
   "replyUi.generating": "Generating…",
+  "replyUi.copied": "Copied",
+  "replyUi.exported": "Saved {name}",
+  "replyUi.exportTitle": "Save file",
+  "replyUi.fileUnavailable": "File is outside the current workspace or unavailable",
+  "replyUi.taskUnavailable": "Task not found",
+  "replyUi.previewUnavailable": "Preview not found",
+  "replyUi.downloadTooLarge": "File exceeds the 5 MiB export limit",
 
   "searchPalette.rightTabs": "Right panel tabs",
   "searchPalette.tabKeyword": "Tab {index}",

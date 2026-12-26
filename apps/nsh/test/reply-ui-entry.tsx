@@ -24,7 +24,17 @@ const grams = (g) => Math.round((g * n) / 3);
 <Steps><Step title="揉面">揉 10 分钟</Step><Step title="发酵">发 1 小时</Step></Steps>
 <Checkbox label="买酵母" />
 <Diff before="周二开放" after="周四开放" />
-<Button onClick={() => ask("换成全麦")}>换成全麦</Button>
+<Row justify="between">
+  <Row gap="small">
+    <Button variant="ghost" size="small" icon="copy" onClick={() => cairn.copy(n + " 个贝果")}>复制</Button>
+    <Button variant="ghost" size="small" icon="file" onClick={() => cairn.toast("打开配方 (" + n + ")", "info")}>查看文件</Button>
+  </Row>
+  <Row justify="end" gap="small">
+    <Button variant="ghost" onClick={() => setN(7)}>重置</Button>
+    <Button onClick={() => cairn.draft("按 " + n + " 个换成全麦")}>填入草稿</Button>
+    <Button variant="primary" onClick={() => cairn.toast("已发送 " + n + " 个", "ok")}>直接发送</Button>
+  </Row>
+</Row>
 `,
 ];
 
