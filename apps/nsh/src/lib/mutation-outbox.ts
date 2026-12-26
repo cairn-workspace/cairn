@@ -6,6 +6,8 @@ export type MutationOp =
   | { kind: "rename-todo"; todoId: string; title: string }
   | { kind: "archive-todo"; todoId: string }
   | { kind: "unarchive-todo"; todoId: string }
+  | { kind: "answer-approval"; sessionId: string; requestId: string; optionId: string }
+  | { kind: "reorder-providers"; teamId: string; order: string[] }
   | { kind: "rename-project"; projectId: string; name: string }
   | { kind: "move-project-group"; projectId: string; group: string | null };
 
@@ -29,6 +31,8 @@ export interface MutationStorageAdapter {
 const MAX_MUTATION_OUTBOX_ITEMS = 100;
 
 export function mutationScopeKey(op: MutationOp): string {
+  if (op.kind === "answer-approval") return `approval:${op.sessionId}:${op.requestId}`;
+  if (op.kind === "reorder-providers") return `providers:order:${op.teamId}`;
   if (op.kind === "rename-project" || op.kind === "move-project-group") {
     return `project:${op.projectId}`;
   }
@@ -48,6 +52,8 @@ export function enqueueMutationItem(
 
   if (
     input.op.kind === "rename-todo" ||
+    input.op.kind === "reorder-providers" ||
+    input.op.kind === "answer-approval" ||
     input.op.kind === "rename-project" ||
     input.op.kind === "move-project-group"
   ) {
