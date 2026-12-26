@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { is } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
@@ -56,7 +55,7 @@ test.each(['fresh', 'empty upgrade', 'configured upgrade'])(
     const directory = makeTestTempDir('cairn-retirement-');
     const sqlite = new Database(join(directory, 'test.sqlite'));
     sqlite.pragma('foreign_keys = ON');
-    const db = drizzle(sqlite);
+    const db = drizzle(sqlite, { schema });
     try {
       if (mode !== 'fresh') {
         migrateUpTo(sqlite, directory, '0139_correction_classification');

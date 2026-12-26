@@ -650,7 +650,7 @@ describe('F17 / F18 / F19 gate rows are deleted only with the build', () => {
     const sqlite = new Database(':memory:');
     sqlite.pragma('foreign_keys = ON');
     allowStepWrites(sqlite);
-    const db = drizzle(sqlite);
+    const db = drizzle(sqlite, { schema });
     migrate(db, { migrationsFolder: migrationsUpTo(journal, index + 1) });
     const a = seedBuild(sqlite, seedTeam(sqlite), 'a');
     seedGateRows(sqlite, a.build, a.step, { policy: '{}' });
