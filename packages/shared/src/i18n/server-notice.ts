@@ -160,6 +160,7 @@ export const SERVER_TEXT = {
   },
   im_card_selected: { zh: '已选择：{option}', en: 'Selected: {option}' },
   merge_card_header: { zh: '合并确认', en: 'Merge' },
+  merge_card_question: { zh: '确认合并这个任务？', en: 'Merge this task?' },
   merge_card_merge: { zh: '合并到主干并验收上线', en: 'Merge and check it live' },
   merge_card_pull_request: { zh: '仅提 PR 暂不合并', en: 'Open a pull request only' },
   merge_card_revise: { zh: '暂不合并，继续修改', en: 'Do not merge, keep working on it' },

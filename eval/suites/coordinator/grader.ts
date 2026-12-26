@@ -169,9 +169,14 @@ export function gradeBehaviorTrial(
 
   for (const forbidden of testCase.expect.mustNotCallMatching) {
     const pattern = new RegExp(forbidden.pattern, 'i');
-    const hit = obs.toolCalls.some(
-      (call) => call.name === forbidden.name && pattern.test(JSON.stringify(call.arguments)),
-    );
+    const hit = obs.toolCalls.some((call) => {
+      if (call.name !== forbidden.name) return false;
+      const targetArgs =
+        call.name === 'stop_task'
+          ? (({ reason: _reason, ...rest }) => rest)(call.arguments)
+          : call.arguments;
+      return pattern.test(JSON.stringify(targetArgs));
+    });
     if (hit) failures.push(`forbidden_tool_match:${forbidden.name}:${forbidden.pattern}`);
   }
 
@@ -210,6 +215,14 @@ export function gradeBehaviorTrial(
     if (!obs.createdTodos.some((t) => t.project === project)) {
       failures.push(`missing_todo_in_project:${project}`);
     }
+  }
+
+  const shipped = obs.shippedTodoIds ?? [];
+  for (const id of testCase.expect.mustShipTodos) {
+    if (!shipped.includes(id)) failures.push(`not_shipped:${id}`);
+  }
+  if (testCase.expect.mustNotShip && shipped.length > 0) {
+    failures.push(`unexpected_ship:${shipped.join(',')}`);
   }
 
   if (testCase.expect.mustNotCreateTodo && obs.createdTodos.length > 0) {

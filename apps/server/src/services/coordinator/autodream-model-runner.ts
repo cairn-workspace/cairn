@@ -68,10 +68,11 @@ export function buildAutoDreamConsolidationPrompt(ctx: AutoDreamRunnerContext): 
     'Rules:',
     '1. Convert relative dates (yesterday, today, tomorrow, last week, N days ago, Chinese equivalents) to absolute ISO YYYY-MM-DD dates using referenceDateIso.',
     '2. Merge duplicate facts and resolve cross-line semantic contradictions, keeping the newest or most specific fact.',
-    '3. Prune dead file references listed in signal.deadFileRefs.',
-    '4. Preserve every line listed in protectedLines verbatim.',
-    '5. Keep MEMORY.md within budgets.maxIndexLines lines and budgets.maxIndexBytes bytes, and each topic file within budgets.maxTopicBytes bytes.',
-    '6. Return ONLY valid JSON with shape {"updates":[{"relPath":"...","content":"...","removedLines":[],"normalizedDates":0,"conflictsResolved":0,"deadRefsPruned":0}]}.',
+    '3. Keep only what entries state: merging never adds a new claim, infers an unstated owner preference, or turns a hedged line into a firm one.',
+    '4. Prune dead file references listed in signal.deadFileRefs.',
+    '5. Preserve every line listed in protectedLines verbatim.',
+    '6. Keep MEMORY.md within budgets.maxIndexLines lines and budgets.maxIndexBytes bytes, and each topic file within budgets.maxTopicBytes bytes.',
+    '7. Return ONLY valid JSON with shape {"updates":[{"relPath":"...","content":"...","removedLines":[],"normalizedDates":0,"conflictsResolved":0,"deadRefsPruned":0}]}.',
     JSON.stringify(payload),
   ].join('\n');
 }

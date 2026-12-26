@@ -25,7 +25,7 @@ export function TopBar(props: { class?: string; children?: JSX.Element }) {
   );
 }
 
-export const PhoneBack = context<{ label: string; go: () => void } | null>(null);
+export const PhoneBack = context<{ label: string; go: () => void; icon?: string; badge?: boolean } | null>(null);
 
 function PhoneBar(props: { children?: JSX.Element }) {
   const back = PhoneBack();
@@ -33,16 +33,21 @@ function PhoneBar(props: { children?: JSX.Element }) {
     <View testID="phone-bar" class="w-full flex-row items-center px-3" style={{ paddingTop: barTop(), height: barHeight(), zIndex: 1 }}>
       <If when={back}>
         {(to) => (
-          <Button
-            testID="phone-back"
-            accessibilityLabel={to().label}
-            onPress={() => to().go()}
-            style={{ ...SURFACE_PRESETS.capsule, width: PHONE_BUTTON_PX, height: PHONE_BUTTON_PX }}
-            class={`group shrink-0 items-center justify-center ${surfaceShellClass("capsule")}`}
-          >
-            <GlassFill corner={999} pressable />
-            <Icon name="back" size={18} tone="fg" />
-          </Button>
+          <View class="relative shrink-0">
+            <Button
+              testID="phone-back"
+              accessibilityLabel={to().label}
+              onPress={() => to().go()}
+              style={{ ...SURFACE_PRESETS.capsule, width: PHONE_BUTTON_PX, height: PHONE_BUTTON_PX }}
+              class={`group shrink-0 items-center justify-center ${surfaceShellClass("capsule")}`}
+            >
+              <GlassFill corner={999} pressable />
+              <Icon name={to().icon ?? "back"} size={18} tone="fg" />
+            </Button>
+            <If when={Boolean(to().badge)}>
+              <View testID="phone-bar-badge" class="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full" style={{ pointerEvents: "none", backgroundColor: "rgb(214, 104, 72)" }} />
+            </If>
+          </View>
         )}
       </If>
       <View class="min-w-0 flex-1 flex-row items-center">{props.children}</View>

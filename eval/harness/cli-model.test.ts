@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import {
+  DEFAULT_DOUBAO_EVAL_EFFORT,
   isClaudeModelSpec,
   isDoubaoModelSpec,
   parseClaudeJsonOutput,
   parseDoubaoJsonOutput,
   resolveDoubaoBin,
+  resolveDoubaoEffort,
 } from './cli-model.js';
 
 describe('cli-model helper', () => {
@@ -136,5 +138,22 @@ describe('cli-model helper', () => {
       /invalid JSON output/,
     );
     expect(() => parseDoubaoJsonOutput('')).toThrow(/invalid JSON output/);
+  });
+
+  test('resolveDoubaoEffort defaults to medium, respects env/explicit, and omits on default', () => {
+    const prev = process.env.CAIRN_EVAL_DOUBAO_EFFORT;
+    try {
+      delete process.env.CAIRN_EVAL_DOUBAO_EFFORT;
+      expect(DEFAULT_DOUBAO_EVAL_EFFORT).toBe('medium');
+      expect(resolveDoubaoEffort()).toBe('medium');
+      expect(resolveDoubaoEffort('low')).toBe('low');
+      expect(resolveDoubaoEffort('default')).toBeUndefined();
+      expect(resolveDoubaoEffort('')).toBeUndefined();
+      process.env.CAIRN_EVAL_DOUBAO_EFFORT = 'high';
+      expect(resolveDoubaoEffort()).toBe('high');
+    } finally {
+      if (prev === undefined) delete process.env.CAIRN_EVAL_DOUBAO_EFFORT;
+      else process.env.CAIRN_EVAL_DOUBAO_EFFORT = prev;
+    }
   });
 });

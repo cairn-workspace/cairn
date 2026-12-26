@@ -714,7 +714,7 @@ export async function handleAutomations(
 }
 export async function handleAskUser(
   deps: CoordinatorMcpDeps,
-  runtime: CoordinatorQueryRuntime,
+  runtime: Pick<CoordinatorQueryRuntime, 'dispatchDeps'>,
   args: Record<string, unknown>,
 ) {
   const questions = parseWith(

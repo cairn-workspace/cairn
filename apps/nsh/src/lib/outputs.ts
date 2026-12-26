@@ -59,3 +59,70 @@ export function collectOutputs(pages: readonly CairnArtifact[], replies: readonl
     }
   return [...found.values()];
 }
+
+export type MakeCategory = "all" | "pages" | "docs" | "code";
+
+export interface MakeArtifactItem {
+  key: string;
+  title: string;
+  category: Exclude<MakeCategory, "all">;
+  badge: string;
+  meta: string;
+  output: Output;
+}
+
+const CODE_EXTS = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rs", "go", "json", "css", "scss", "sh", "bash", "zsh", "sql", "skill", "yaml", "yml", "toml", "xml", "swift", "kt", "java", "c", "cpp", "h"]);
+const DOC_EXTS = new Set(["md", "mdx", "txt", "pdf", "doc", "docx", "rtf", "csv", "xls", "xlsx", "ppt", "pptx"]);
+
+function extOfName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+function classifyMakeCategory(output: Output): Exclude<MakeCategory, "all"> {
+  if (output.type === "app") return "pages";
+  const ext = output.item && output.item.kind === "file" ? output.item.ext.toLowerCase() : extOfName(output.name);
+  if (CODE_EXTS.has(ext)) return "code";
+  if (DOC_EXTS.has(ext)) return "docs";
+  if (output.type === "page") return "pages";
+  return "docs";
+}
+
+function formatOutputBadge(output: Output): string {
+  if (output.type === "app") return t("phoneMake.badge.app");
+  if (output.type === "image") return t("phoneMake.badge.image");
+  if (output.type === "video") return t("phoneMake.badge.video");
+  const ext = output.item && output.item.kind === "file" ? output.item.ext.toLowerCase() : extOfName(output.name);
+  if (ext === "html" || ext === "htm") return t("phoneMake.badge.webPage");
+  if (ext === "md" || ext === "mdx") return "MD";
+  if (ext === "skill") return "SKILL";
+  if (CODE_EXTS.has(ext)) return ext.toUpperCase();
+  if (output.type === "page") return t("phoneMake.badge.webPage");
+  return ext ? ext.toUpperCase() : t("phoneMake.badge.file");
+}
+
+export function buildMakeItems(items: readonly Output[]): MakeArtifactItem[] {
+  return items.map((output) => {
+    const badge = formatOutputBadge(output);
+    const meta = output.artifact && output.artifact.seq > 0
+      ? t("phoneMake.meta.version", { seq: output.artifact.seq })
+      : t("phoneMake.meta.recent");
+    return {
+      key: output.key,
+      title: output.name,
+      category: classifyMakeCategory(output),
+      badge,
+      meta,
+      output,
+    };
+  });
+}
+
+export function filterMakeItems(items: readonly MakeArtifactItem[], category: MakeCategory, query = ""): MakeArtifactItem[] {
+  const needle = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (category !== "all" && item.category !== category) return false;
+    if (!needle) return true;
+    return item.title.toLowerCase().includes(needle) || item.badge.toLowerCase().includes(needle);
+  });
+}

@@ -1,3 +1,4 @@
+import { serverText } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -12,10 +13,13 @@ import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-ship.js';
 import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
+import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
+import { handleAskUser } from './oar-coordinator-mcp-query.js';
 import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
   resolveCoordinatorMachineName,
+  resolveCoordinatorUser,
   resolveSteerOwnerAttachments,
   sessionOrTodo,
   str,
@@ -132,11 +136,27 @@ export async function handleSteerTask(
     .get();
   if (!row) throw notFound(`OAR session ${targetSessionId}`);
   const clientMessageId = str(args, 'clientMessageId');
+  const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
   }
-  const steerForward = resolveSteerOwnerAttachments(deps, text, targetSessionId);
+  let explicitOwnerMessageIds: string[] | undefined;
+  if (args.ownerMessageIds !== undefined) {
+    if (
+      !Array.isArray(args.ownerMessageIds) ||
+      args.ownerMessageIds.some((id) => typeof id !== 'string' || id.trim() === '')
+    ) {
+      throw new HttpError(400, 'ownerMessageIds must be an array of non-empty message ids');
+    }
+    explicitOwnerMessageIds = args.ownerMessageIds.map((id) => id.trim());
+  }
+  const steerForward = resolveSteerOwnerAttachments(
+    deps,
+    text,
+    targetSessionId,
+    explicitOwnerMessageIds,
+  );
   const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
@@ -165,6 +185,9 @@ export async function handleSteerTask(
       ),
     )
     .get();
+  if (mergeRequest !== null) {
+    recordMergeRequest(deps, { todoId: target.todoId, sessionId: targetSessionId }, mergeRequest);
+  }
   reopenSteeredTodo(targetSessionId);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId, target.todoId);
   const machineId = freshRow?.machineId ?? row.machineId;
@@ -220,7 +243,26 @@ export async function handleShipTask(
   const { dispatchDeps, reopenSteeredTodo } = runtime;
   const targetSessionId = str(args, 'sessionId');
   if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
-  const result = startOarSessionShip(dispatchDeps, targetSessionId);
+  const ownerMessageId = mergeAuthority(deps, args, targetSessionId);
+  if (ownerMessageId === null) {
+    const locale = resolveCoordinatorUser(deps).locale ?? 'zh';
+    const card = await handleAskUser(
+      deps,
+      { dispatchDeps },
+      {
+        mergeSessionId: targetSessionId,
+        questions: [
+          {
+            header: serverText(locale, 'merge_card_header'),
+            question: serverText(locale, 'merge_card_question'),
+            options: [],
+          },
+        ],
+      },
+    );
+    return { confirmationRequired: true, ...card };
+  }
+  const result = startOarSessionShip(dispatchDeps, targetSessionId, { ownerMessageId });
   if (!result.queued) reopenSteeredTodo(targetSessionId);
   restoreChiefWatchForWorkerSession(
     { db: deps.db },

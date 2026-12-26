@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from '../attachment-token.js';
 import { parseReplyQuotes, replyQuoteSources } from '../reply-quote.js';
 import { epochMs } from './common.js';
-import { fenceIssueText, neutralizeIssueAttachmentTokens } from './issue-fence.js';
+import { fenceIssueText, LINE_BREAKS, neutralizeIssueAttachmentTokens } from './issue-fence.js';
 
 export const taskDecisionSchema = z.object({
   requestId: z.string(),
@@ -134,8 +134,36 @@ const COORDINATOR_BRIEFING_CLOSE = '[End of Coordinator briefing]';
 const FORWARDED_ATTACHMENT_LINE =
   /^ {0,3}(?:!?\[[^\]\n]*\]\(attachment:[^)\s]+\)|attachment:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+\.[a-z0-9]{1,10})?)\s*$/;
 
+const FORMAT_CHARS = /\p{Cf}/gu;
+const RESERVED_MARKER_PREFIXES = [
+  FORWARDED_OWNER_OPEN,
+  FORWARDED_OWNER_CLOSE,
+  OWNER_ATTACHMENTS_MARKER,
+  COORDINATOR_CONTEXT_OPEN,
+  COORDINATOR_CONTEXT_CLOSE,
+  COORDINATOR_BRIEFING_OPEN_PREFIX,
+  COORDINATOR_BRIEFING_CLOSE,
+  '[Shared Read-Only Helper Constraint]',
+] as const;
+
+function sanitizeCoordinatorMarkerLines(text: string): string {
+  return text
+    .replace(LINE_BREAKS, '\n')
+    .split('\n')
+    .map((line) => {
+      const normalized = line.replace(FORMAT_CHARS, '').trimStart();
+      const lower = normalized.toLowerCase();
+      const forged = RESERVED_MARKER_PREFIXES.some((prefix) =>
+        lower.startsWith(prefix.toLowerCase()),
+      );
+      return forged ? `> ${line}` : line;
+    })
+    .join('\n');
+}
+
 function quoteOwnerSegmentText(text: string): string {
   const quoted = text
+    .replace(LINE_BREAKS, '\n')
     .split('\n')
     .map((line) => (ATTACHMENT_TOKEN_LINE.test(line) ? line : `> ${line}`.trimEnd()))
     .join('\n');
@@ -338,7 +366,7 @@ function renderTaskSegmentsAndBriefing(
   flush();
   if (request.briefing !== undefined)
     parts.push(
-      `[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(request.briefing)}\n[End of Coordinator briefing]`,
+      `[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${sanitizeCoordinatorMarkerLines(neutralizeIssueAttachmentTokens(request.briefing))}\n[End of Coordinator briefing]`,
     );
   return parts.join('\n\n');
 }
@@ -351,6 +379,30 @@ export function renderForwardedWorkerPrompt(
   request: Pick<TaskRequest, 'segments' | 'briefing'>,
 ): string {
   return renderTaskSegmentsAndBriefing(request, true);
+}
+
+export function renderForwardedSteerText(input: {
+  readonly ownerMessages: readonly string[];
+  readonly coordinatorNote?: string | undefined;
+}): string {
+  const parts: string[] = [];
+  for (const raw of input.ownerMessages) {
+    const trimmed = raw.trim();
+    if (trimmed === '') continue;
+    parts.push(quoteOwnerSegmentText(renderReplyText(trimmed)));
+  }
+  const note = input.coordinatorNote?.trim() ?? '';
+  if (parts.length === 0) {
+    return input.coordinatorNote !== undefined
+      ? sanitizeCoordinatorMarkerLines(input.coordinatorNote)
+      : '';
+  }
+  if (note !== '') {
+    parts.push(
+      `[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${sanitizeCoordinatorMarkerLines(note)}\n[End of Coordinator briefing]`,
+    );
+  }
+  return parts.join('\n\n');
 }
 
 export function segmentKey(source: TaskSegmentSource): string {

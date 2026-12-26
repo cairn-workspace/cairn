@@ -217,6 +217,14 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
   );
 }
 
+export function openOutput(output: Output) {
+  if (output.artifact) {
+    void openArtifact(output.artifact);
+    return;
+  }
+  if (output.item) void openAttachment(output.item);
+}
+
 export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
   const opening = signal(false);
   const height = () => Math.round(props.width * 0.62);
@@ -534,6 +542,18 @@ export function QuoteBlock(props: { text: string; lines?: number }) {
         {props.text}
       </Text>
     </View>
+  );
+}
+
+export function ArtifactFileCard(props: { artifact: import("../api/types").CairnArtifact; testID?: string }) {
+  return (
+    <FileCard
+      testID={props.testID ?? `artifact-${props.artifact.id}`}
+      label={props.artifact.fileName}
+      ext={/\.([a-z0-9]+)$/i.exec(props.artifact.fileName)?.[1]?.toLowerCase() ?? ""}
+      align="fill"
+      onOpen={() => openArtifact(props.artifact)}
+    />
   );
 }
 
