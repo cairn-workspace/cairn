@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { isPhone } from "../lib/phone";
 import { hostWindow } from "./host-window";
 import { computeAnchoredOrigin, FloatingSurface, OnGlass, POPOVER_VIEWPORT_MARGIN, type PopoverProps, PopoverWindow } from "./floating-primitives";
-import { GlassTrial, GrowingGlass, growsAsGlass, InPopupWindow } from "./glass-fill";
+import { GrowingGlass, growsAsGlass, InPopupWindow } from "./glass-fill";
 import { PhoneSheet } from "./phone-sheet";
 
 interface Shown {
@@ -56,7 +56,6 @@ export function PopoverRoot(props: { children?: JSX.Element }) {
   const layer: Layer = { window: hostWindow().id, shown: signal<Shown | null>(null), leaving: signal(false), grown: createAnimatedValue(0) };
   const room = signal<Bounds["size"] | undefined>(undefined);
   const drawn = signal(false);
-  const tried = signal(false);
   const inWindow = platform.os !== "macos" && !isPhone;
   const menu = computed(() => {
     const shown = layer.shown();
@@ -65,14 +64,11 @@ export function PopoverRoot(props: { children?: JSX.Element }) {
   });
   return (
     <LayerOfWindow.Provider value={layer}>
-      <If when={inWindow}>
-        <GlassTrial onDone={() => tried.set(true)} />
-      </If>
       {props.children}
       <If when={layer.shown()}>{(shown) => <Outside shown={shown()} leaving={layer.leaving()} onRoom={(size) => room.set(size)} />}</If>
       <If when={inWindow}>
         <GrowingGlass button={menu() ? layer.shown()!.anchor()! : null} menu={menu()} corner={POPOVER_CORNER} grown={layer.grown} onReady={() => drawn.set(true)}>
-          <If when={layer.shown()}>{(shown) => <Rows shown={shown()} layer={layer} menu={menu()} onGlass={(drawn() && tried()) || !growsAsGlass()} />}</If>
+          <If when={layer.shown()}>{(shown) => <Rows shown={shown()} layer={layer} menu={menu()} onGlass={drawn() || !growsAsGlass()} />}</If>
         </GrowingGlass>
       </If>
     </LayerOfWindow.Provider>

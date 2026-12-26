@@ -15,7 +15,7 @@ async function take(app: App, step: Step): Promise<void> {
   return app.type(step.into, step.type);
 }
 
-export async function visit(feature: Feature, { colorScheme, platform = "macos", network = {}, clock, reducedMotion }: Pick<OpenOptions, "clock" | "reducedMotion"> & { colorScheme?: "light" | "dark"; platform?: "macos" | "windows"; network?: Exclude<OpenOptions["network"], "live" | null | undefined> } = {}): Promise<App> {
+export async function visit(feature: Feature, { colorScheme, platform = "macos", network = {}, clock, reducedMotion, modules }: Pick<OpenOptions, "clock" | "reducedMotion" | "modules"> & { colorScheme?: "light" | "dark"; platform?: "macos" | "windows"; network?: Exclude<OpenOptions["network"], "live" | null | undefined> } = {}): Promise<App> {
   const path = pathTo(feature.id);
   const start = path[0]!.start;
   const given = path.map((stop) => stop.given).find(Boolean);
@@ -33,7 +33,7 @@ export async function visit(feature: Feature, { colorScheme, platform = "macos",
       : {
           storage: { ...SIGNED_IN, ...situation.storage },
           network: { ...NETWORK, ...situation.network, ...network },
-          modules: situation.modules,
+          modules: { ...situation.modules, ...modules, "cairn/native": { "Graphics.hasCard": true, ...situation.modules?.["cairn/native"], ...modules?.["cairn/native"] } },
         }),
     colorScheme,
     clock,
