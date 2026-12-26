@@ -14369,6 +14369,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
           "maxLength": 1000,
           "type": "string",
         },
+        "identity": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
         "loginId": {
           "maxLength": 64,
           "minLength": 1,

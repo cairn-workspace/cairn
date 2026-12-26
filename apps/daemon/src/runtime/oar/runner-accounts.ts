@@ -233,7 +233,12 @@ export class RunnerAccountsManager {
       .filter((m): m is StoredAccountMeta => m !== undefined);
   }
 
-  ensureAccount(vendor: RunnerAccountVendor, accountId: string, label?: string): StoredAccountMeta {
+  ensureAccount(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    label?: string,
+    known?: { readonly identity?: string; readonly plan?: string },
+  ): StoredAccountMeta {
     const cur = this.vendors[vendor];
     const existing = cur.accounts[accountId];
     if (existing !== undefined) {
@@ -250,6 +255,8 @@ export class RunnerAccountsManager {
       id: accountId,
       label: label?.trim() || accountId,
       paused: false,
+      ...(known?.identity !== undefined ? { lastIdentity: known.identity } : {}),
+      ...(known?.plan !== undefined ? { lastPlan: known.plan } : {}),
     };
     this.vendors[vendor] = {
       ...cur,
@@ -727,7 +734,7 @@ export class RunnerAccountsManager {
       pendingSignOuts: this.pendingSignOuts,
       accountEnvOptions: () => this.accountEnvOptions(),
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
-      ensureAccount: (v, id, label) => this.ensureAccount(v, id, label),
+      ensureAccount: (v, id, label, known) => this.ensureAccount(v, id, label, known),
       listVendorAccounts: (v) => this.listVendorAccounts(v),
       deleteAccount: (v, id, opts) => this.deleteAccount(v, id, opts),
       clearSuspension: (v, id) => this.clearSuspension(v, id),

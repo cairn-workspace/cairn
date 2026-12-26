@@ -6,6 +6,7 @@ import {
   antigravityOwnStoreDir,
   createAntigravityOwnStore,
   ensureStandardCliPathsInEnv,
+  probeAntigravityLocalEmail,
   type ScanLoginInteraction,
 } from '@cairn/oar-runtime';
 import {
@@ -42,7 +43,12 @@ export interface LoginFlowContext {
   readonly pendingSignOuts: Map<RunnerAccountVendor, Promise<unknown>>;
   accountEnvOptions(): AccountEnvOptions | undefined;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
-  ensureAccount(vendor: RunnerAccountVendor, accountId: string, label?: string): StoredAccountMeta;
+  ensureAccount(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    label?: string,
+    known?: { readonly identity?: string; readonly plan?: string },
+  ): StoredAccountMeta;
   listVendorAccounts(vendor: RunnerAccountVendor): StoredAccountMeta[];
   deleteAccount(
     vendor: RunnerAccountVendor,
@@ -308,10 +314,19 @@ export async function startRunnerLogin(
       ctx.resetAccountProbeCache(vendor, targetAccountId);
       let probed: HostLoginProbeResult | undefined;
       if (isFresh && vendor === 'antigravity') {
-        probed = await ctx.probeHostLogin(vendor, inst, {
-          env: loginEnv,
-          scopeKey: `account:${targetAccountId}`,
-        });
+        const localEmail =
+          result.account !== undefined ? probeAntigravityLocalEmail(loginEnv) : undefined;
+        probed =
+          localEmail !== undefined
+            ? {
+                loggedIn: true,
+                identity: localEmail,
+                ...(result.account?.plan !== undefined ? { plan: result.account.plan } : {}),
+              }
+            : await ctx.probeHostLogin(vendor, inst, {
+                env: loginEnv,
+                scopeKey: `account:${targetAccountId}`,
+              });
         const verification = findAntigravityVerificationFailure(
           antigravityOwnStoreDir(accountDirFor(ctx.home, vendor, targetAccountId)),
           probed.detail,
@@ -344,21 +359,26 @@ export async function startRunnerLogin(
           return;
         }
       }
+      const identity = result.account?.email?.trim() || probed?.identity?.trim() || undefined;
+      const plan = result.account?.plan?.trim() || probed?.plan?.trim() || undefined;
+      const named = identity !== undefined ? { identity: identity.slice(0, 200) } : {};
       const resolvedLabel =
         label?.trim() ||
-        result.account?.email?.trim() ||
-        probed?.identity?.trim() ||
+        identity ||
         (accountVendorSignsInOncePerRunner(vendor) ? ACCOUNT_VENDOR_NAMES[vendor] : undefined);
       const twinId = isFresh
         ? await ctx.signedInTwinOf(vendor, targetAccountId, result, inst, probed)
         : null;
       if (twinId !== null) {
         cleanupFreshDir();
-        await emit({ loginId, vendor, state: 'completed', accountId: twinId });
+        await emit({ loginId, vendor, state: 'completed', accountId: twinId, ...named });
         return;
       }
       if (isFresh) {
-        ctx.ensureAccount(vendor, targetAccountId, resolvedLabel);
+        ctx.ensureAccount(vendor, targetAccountId, resolvedLabel, {
+          ...named,
+          ...(plan !== undefined ? { plan } : {}),
+        });
       } else {
         const cur = ctx.vendors[vendor];
         const existing = cur.accounts[targetAccountId];
@@ -386,6 +406,7 @@ export async function startRunnerLogin(
         vendor,
         state: 'completed',
         accountId: targetAccountId,
+        ...named,
       });
     } else if (result.kind === 'cancelled' || controller.signal.aborted) {
       cleanupFreshDir();
@@ -425,18 +446,23 @@ export async function findSignedInTwin(
   installation: unknown,
   prefetchedProbe?: HostLoginProbeResult,
 ): Promise<string | null> {
-  const probed =
-    prefetchedProbe ??
-    (await ctx.probeHostLogin(vendor, installation, {
+  let probed = prefetchedProbe;
+  const probe = async (): Promise<HostLoginProbeResult> => {
+    probed ??= await ctx.probeHostLogin(vendor, installation, {
       env: ctx.accountCliEnv(vendor, freshId),
       scopeKey: `account:${freshId}`,
-    }));
+    });
+    return probed;
+  };
   const signedIn = result.kind === 'logged_in' ? result.account : undefined;
-  const identity = signedIn?.email?.trim() || probed.identity;
+  const identity = signedIn?.email?.trim() || (await probe()).identity;
   if (identity === undefined || identity.trim() === '') return null;
-  const plan = signedIn?.plan?.trim() || probed.plan;
   const targetKey = accountIdentityKey({ id: '', identity, label: identity });
   for (const meta of ctx.listVendorAccounts(vendor)) {
+    const known = meta.lastIdentity?.trim();
+    if (known && accountIdentityKey({ id: meta.id, identity: known, label: known }) !== targetKey) {
+      continue;
+    }
     const entry = await ctx.probeAccount(vendor, meta, installation);
     if (entry.state !== 'signed-in' && entry.state !== 'limited') continue;
     const held = entry.identity ?? meta.lastIdentity ?? meta.label;
@@ -450,6 +476,7 @@ export async function findSignedInTwin(
       continue;
     }
     const heldPlan = entry.plan ?? meta.lastPlan;
+    const plan = signedIn?.plan?.trim() || (await probe()).plan;
     if (plan !== undefined && heldPlan !== undefined && plan !== heldPlan) continue;
     return meta.id;
   }
