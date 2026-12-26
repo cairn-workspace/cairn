@@ -244,7 +244,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           text: {
             type: 'string',
             description:
-              'Instruction or owner follow-up text. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
+              'Coordinator note or factual clues for the Worker. When the owner sent message(s) in this turn (or via ownerMessageIds), the server forwards the owner’s words verbatim and labels this text separately as the Coordinator’s note. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
+          },
+          ownerMessageIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
