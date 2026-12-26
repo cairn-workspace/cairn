@@ -159,6 +159,37 @@ describe('relay-worker hardening', () => {
     room.webSocketMessage(hostWs as never, 'frame-3');
     assert.equal(clientWs.closed?.code, 1013);
   });
+
+  it('serves service identity and limits on / and /health', async () => {
+    const env = { LOCATION_HINT: 'auto', RESUME_GRACE_S: '30', RELAY_ROOMS: {} };
+    for (const path of ['/', '/health']) {
+      const res = await worker.fetch(new Request(`https://relay.cairne.org${path}`), env as never);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as {
+        ok: boolean;
+        service: string;
+        limits: { maxFrameBytes: number; maxPeersPerRoom: number };
+      };
+      assert.equal(body.ok, true);
+      assert.equal(body.service, 'cairn-e2ee-relay');
+      assert.equal(body.limits.maxPeersPerRoom, 16);
+      assert.equal(body.limits.maxFrameBytes, 131_072);
+    }
+  });
+
+  it('rejects WebSocket upgrade with 429 once a room reaches MAX_PEERS_PER_ROOM', async () => {
+    const state = new FakeState();
+    for (let i = 0; i < 16; i += 1) {
+      state.acceptWebSocket(new FakeSocket(), [i % 2 === 0 ? 'host' : 'client']);
+    }
+    const room = new RelayRoom(state as never);
+    const res = await room.fetch(
+      new Request('https://relay.cairne.org/v1/rooms/full-room?role=client', {
+        headers: { Upgrade: 'websocket' },
+      }),
+    );
+    assert.equal(res.status, 429);
+  });
 });
 
 describe('standalone Node relay server', () => {
