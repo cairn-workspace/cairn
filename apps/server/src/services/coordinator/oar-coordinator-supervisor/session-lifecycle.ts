@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { RawEvent } from '@cairn/oar-runtime';
-import { canonicalHarnessWireModel } from '@cairn/shared';
+import {
+  type AccountVendor,
+  canonicalHarnessWireModel,
+  type MachineAccountEntry,
+} from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
@@ -22,6 +26,7 @@ import {
   assertCoordinatorAccountLaunchEnv,
   selectCoordinatorAccount,
 } from '../coordinator-account.js';
+import { noteThreadAccountMoved } from '../coordinator-account-switch.js';
 import { ensureCoordinatorWorkspace } from '../coordinator-workspace.js';
 import {
   COORDINATOR_CORE_TOOL_NAMES,
@@ -37,7 +42,7 @@ import {
   openCoordinatorOarSession,
 } from '../oar-coordinator-runtime.js';
 import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-compaction.js';
-import { bindThreadAccount, threadAccountId } from '../thread-account.js';
+import { bindThreadAccount, boundThreadAccount, threadAccountId } from '../thread-account.js';
 import {
   formatToolsChangedNotice,
   freezeMemoryPrefix,
@@ -169,6 +174,44 @@ export function selectAccount(
       runtime,
       model,
       boundAccountId: threadAccountId(state.deps.store, thread),
+    },
+  );
+}
+
+export function moveThreadToAccount(
+  state: SupervisorState,
+  thread: { readonly teamId: string; readonly threadId: string },
+  input: {
+    readonly vendor: AccountVendor;
+    readonly account: MachineAccountEntry;
+    readonly model: string | undefined;
+    readonly sessionId: string;
+  },
+): void {
+  const before = boundThreadAccount(state.deps.store, thread);
+  bindThreadAccount(
+    state.deps.store,
+    thread,
+    { accountId: input.account.id, model: input.model },
+    input.sessionId,
+  );
+  if (before.accountId === undefined || before.accountId === input.account.id) return;
+  if (before.model !== input.model) return;
+  const { hub, user } = state.deps;
+  if (hub === undefined || user === undefined) return;
+  noteThreadAccountMoved(
+    {
+      db: state.deps.db,
+      hub,
+      machineHub: state.deps.machineHub,
+      user,
+      ...(state.deps.logger !== undefined ? { logger: state.deps.logger } : {}),
+    },
+    {
+      ...thread,
+      vendor: input.vendor,
+      fromAccountId: before.accountId,
+      nextAccount: input.account,
     },
   );
 }
@@ -390,7 +433,11 @@ export async function openManagedSession(
         }
       : undefined;
   if (account.kind === 'selected') {
-    bindThreadAccount(state.deps.store, input, account.account.id, sessionId);
+    moveThreadToAccount(
+      state,
+      { teamId: input.teamId, threadId: input.threadId },
+      { vendor: account.vendor, account: account.account, model: wireModel, sessionId },
+    );
   }
   if (!created.created && created.session.parentChiefThreadId === null) {
     state.deps.db
@@ -582,7 +629,16 @@ export function resolveFreshSessionCredentials(
     if (account.kind === 'selected') {
       accountId = account.account.id;
       accountEnv = assertCoordinatorAccountLaunchEnv(account);
-      bindThreadAccount(state.deps.store, managed, account.account.id, managed.sessionId);
+      moveThreadToAccount(
+        state,
+        { teamId: managed.teamId, threadId: managed.threadId },
+        {
+          vendor: account.vendor,
+          account: account.account,
+          model: managed.model,
+          sessionId: managed.sessionId,
+        },
+      );
     }
   }
   const credentialFingerprint = sessionFingerprints(

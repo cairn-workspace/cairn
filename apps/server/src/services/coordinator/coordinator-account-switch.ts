@@ -1,6 +1,8 @@
 import {
+  type AccountVendor,
   accountVendorOfHarnessRuntime,
   type HarnessRuntime,
+  type MachineAccountEntry,
   parseStoredCapabilities,
   type UserRecord,
 } from '@cairn/shared';
@@ -21,18 +23,60 @@ import {
 import { earliestResumeAt, localMachineRow } from './coordinator-account.js';
 
 export type CoordinatorQuotaSettlement =
-  | { readonly kind: 'switched'; readonly toAccountId: string }
+  | {
+      readonly kind: 'switched';
+      readonly vendor: AccountVendor;
+      readonly account: MachineAccountEntry;
+    }
   | {
       readonly kind: 'exhausted';
       readonly retryAt: number | null;
       readonly pausedAlternatives: boolean;
     };
 
-export function settleCoordinatorQuotaFailure(
-  ctx: AccountSwitchHost & {
-    user: UserRecord;
-    logger?: Pick<Logger, 'warn'>;
+type NoticeContext = AccountSwitchHost & {
+  user: UserRecord;
+  logger?: Pick<Logger, 'warn'>;
+};
+
+export function noteThreadAccountMoved(
+  ctx: NoticeContext,
+  input: {
+    readonly teamId: string;
+    readonly threadId: string;
+    readonly vendor: AccountVendor;
+    readonly fromAccountId: string;
+    readonly nextAccount: MachineAccountEntry;
   },
+): void {
+  const row = localMachineRow(ctx.db, input.teamId, input.vendor);
+  if (row === undefined) return;
+  const from = parseStoredCapabilities(row.capabilities)?.accounts?.[input.vendor]?.accounts.find(
+    (entry) => entry.id === input.fromAccountId,
+  );
+  if (from === undefined) return;
+  try {
+    writeCoordinatorAccountSwitchedNotice(ctx, {
+      teamId: input.teamId,
+      threadId: input.threadId,
+      machineId: row.id,
+      machineName: machineRowDisplayName(row),
+      vendor: input.vendor,
+      fromLabel: from.label || from.id,
+      toLabel: input.nextAccount.label || input.nextAccount.id,
+      automatic: true,
+      moved: 0,
+      fromAccountId: input.fromAccountId,
+      machineRow: row,
+      nextAccount: input.nextAccount,
+    });
+  } catch (err) {
+    ctx.logger?.warn({ err, machineId: row.id }, 'failed to write account_switched notice');
+  }
+}
+
+export function settleCoordinatorQuotaFailure(
+  ctx: AccountSwitchHost,
   input: {
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
@@ -90,23 +134,5 @@ export function settleCoordinatorQuotaFailure(
       ),
     };
   }
-  try {
-    const fromLabel = pool.accounts.find((a) => a.id === input.fromAccountId)?.label;
-    writeCoordinatorAccountSwitchedNotice(ctx, {
-      teamId: input.teamId,
-      machineId: row.id,
-      machineName: machineRowDisplayName(row),
-      vendor,
-      fromLabel: fromLabel ?? input.fromAccountId,
-      toLabel: nextAccount.label || nextAccount.id,
-      automatic: true,
-      moved: 0,
-      fromAccountId: input.fromAccountId,
-      machineRow: row,
-      nextAccount,
-    });
-  } catch (err) {
-    ctx.logger?.warn({ err, machineId: row.id }, 'failed to write account_switched notice');
-  }
-  return { kind: 'switched', toAccountId: nextAccount.id };
+  return { kind: 'switched', vendor, account: nextAccount };
 }

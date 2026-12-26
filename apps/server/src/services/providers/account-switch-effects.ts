@@ -171,6 +171,7 @@ export function writeCoordinatorAccountSwitchedNotice(
   ctx: Pick<AccountSwitchHost, 'db' | 'hub'> & { user: UserRecord },
   input: {
     teamId: string;
+    threadId?: string;
     machineId: string;
     machineName: string;
     vendor: AccountVendor;
@@ -206,13 +207,17 @@ export function writeCoordinatorAccountSwitchedNotice(
     moved: input.moved,
     ...(recap !== undefined ? { recap } : {}),
   });
-  const chief = ensureChief({ db: ctx.db, user: ctx.user, hub: ctx.hub }, input.teamId);
-  const thread = coordinatorThreadRow({ db: ctx.db, user: ctx.user, hub: ctx.hub }, chief);
+  const threadId =
+    input.threadId ??
+    coordinatorThreadRow(
+      { db: ctx.db, user: ctx.user, hub: ctx.hub },
+      ensureChief({ db: ctx.db, user: ctx.user, hub: ctx.hub }, input.teamId),
+    ).id;
   ctx.db
     .insert(chiefMessage)
     .values({
       id: `account-switched-${newRecordId()}`,
-      threadId: thread.id,
+      threadId,
       role: 'system',
       content: JSON.stringify(content),
       createdAt: nowMs(),
