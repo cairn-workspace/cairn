@@ -180,6 +180,12 @@ export function stepDuration(durationMs: number | undefined, locale: TraceLocale
   return text.minutes(Math.floor(sec / 60), sec % 60);
 }
 
+const LONG_STEP_MS = 3000;
+
+export function longStepDuration(step: WorkStep, locale: TraceLocale): string {
+  return (step.durationMs ?? 0) >= LONG_STEP_MS ? stepDuration(step.durationMs, locale) : "";
+}
+
 function mixedClause(
   title: string,
   count: number,

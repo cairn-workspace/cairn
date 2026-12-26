@@ -490,6 +490,26 @@ export function describeTool(name: string): [string, WorkStepIcon] {
   return [resolved.title, resolved.icon];
 }
 
+const CHANGES_SOMETHING = new Set([
+  "Write",
+  "Edit",
+  "Attach File",
+  "Dispatch Worker",
+  "Steer Task",
+  "Ship Task",
+  "Stop Task",
+  "Archive Tasks",
+  "Restore Tasks",
+  "Create Project",
+  "Update Project",
+  "Set Automations",
+  "Send Later",
+]);
+
+export function stepMark(step: { title: string; icon: WorkStepIcon }): WorkStepIcon | null {
+  return step.icon === "plug" || CHANGES_SOMETHING.has(step.title) ? step.icon : null;
+}
+
 export function taskCheckoutBranch(records: OarStreamRecord[]): string | null {
   for (const rec of records) {
     if (rec.kind !== "tool") continue;
