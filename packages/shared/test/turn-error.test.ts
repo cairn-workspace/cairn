@@ -47,6 +47,11 @@ describe('turnErrorKind names the failure from the stored raw text', () => {
     ['Coordinator turn ended: interrupted "generation, 3 times"', 'interrupted'],
     ['daemon journal lost across restart', 'interrupted'],
     ['executor lost', 'interrupted'],
+    ['The Antigravity process serving this session exited unexpectedly', 'interrupted'],
+    [
+      'Failed to start a Antigravity process: initialize: worker exited (code -32603)',
+      'interrupted',
+    ],
     [
       'doubao ACP exited (3): auth_unavailable: 运行时与共享服务断开连接，任务已停止。请重试\n',
       'interrupted',

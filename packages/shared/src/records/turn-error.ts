@@ -39,7 +39,7 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
   ],
   [
     'interrupted',
-    /\b(interrupted|restart_limit|faulted|orphaned|(?<!connection[ _])reset)\b|journal lost|server restarted|stream disconnected|executor lost/i,
+    /\b(interrupted|restart_limit|faulted|orphaned|(?<!connection[ _])reset)\b|journal lost|server restarted|stream disconnected|executor lost|exited unexpectedly|worker exited/i,
   ],
   ['turn-limit', /\bturn_limit\b/i],
   ['runtime-update', RUNTIME_UPDATE_REQUIRED_RE],
