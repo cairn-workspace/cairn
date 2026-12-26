@@ -761,7 +761,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 }
 
 const TAB_ICON_ONLY_PX = 32;
-const TAB_LABEL_MIN_PX = 88;
+const TAB_LABEL_MIN_PX = 104;
 const TOOLBAR_ACTIONS_PX = 70;
 const TOOLBAR_ACTION_PX = 28;
 
@@ -856,30 +856,15 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         accessibilityLabel={tabTitle()}
         onPress={() => activateRightTab(props.tab.id)}
         class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
-          props.iconOnly ? "px-0" : "gap-1 px-2.5"
+          props.iconOnly ? "px-0" : "gap-1 px-6"
         } ${dimmedBehind()}`}
       >
-        <View class="h-[18px] w-[18px] shrink-0 items-center justify-center">
-          <View testID={`right-tab-icon-${props.tab.id}`} class={props.iconOnly ? "" : "group-hover:opacity-0"}>
-            <If when={hasEngineMark(taskRuntime())}>
-              <EngineMark runtime={taskRuntime()} size={14} />
-            </If>
-            <If when={!hasEngineMark(taskRuntime())}>
-              <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
-            </If>
-          </View>
-          <If when={!props.iconOnly}>
-            <Button
-              testID={`right-close-tab-${props.tab.id}`}
-              accessibilityLabel={t("rightPanel.closeNamed", { title: tabTitle() })}
-              onPress={() => closeRightTab(props.tab.id)}
-              style={{ position: "absolute", left: 0, top: 0 }}
-              class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
-            >
-              <Icon name="close" size={12} tone="muted" />
-            </Button>
-          </If>
-        </View>
+        <If when={hasEngineMark(taskRuntime())}>
+          <EngineMark runtime={taskRuntime()} size={14} />
+        </If>
+        <If when={!hasEngineMark(taskRuntime())}>
+          <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
+        </If>
         <If when={!props.iconOnly}>
           <Text
             class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
@@ -889,6 +874,17 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           </Text>
         </If>
       </Button>
+      <If when={!props.iconOnly}>
+        <Button
+          testID={`right-close-tab-${props.tab.id}`}
+          accessibilityLabel={t("rightPanel.closeNamed", { title: tabTitle() })}
+          onPress={() => closeRightTab(props.tab.id)}
+          style={{ position: "absolute", left: 5, top: 5 }}
+          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
+        >
+          <Icon name="close" size={12} tone="muted" />
+        </Button>
+      </If>
       <If when={props.divider}>
         <View class="h-3.5 w-px bg-foreground/[0.12]" style={{ position: "absolute", right: -1, top: 7, pointerEvents: "none" }} />
       </If>
