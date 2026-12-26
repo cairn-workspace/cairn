@@ -23,6 +23,7 @@ Run `node .claude/skills/verify-cairn/scripts/vp.mjs --help` for full option det
 
 ```sh
 node .claude/skills/verify-cairn/scripts/launch.mjs                       # start isolated stack (fresh DB; run in background)
+node .claude/skills/verify-cairn/scripts/launch.mjs --real-agent          # same, plus a runner and this computer's Claude login (spends real usage)
 node .claude/skills/verify-cairn/scripts/doctor.mjs                       # read-only health check (/api/user/me, /api/teams, /api/projects)
 node .claude/skills/verify-cairn/scripts/vp.mjs list [feature]            # list registered cases and preconditions
 node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live     # drive native apps/nsh against isolated stack (Light-mode AppKit shots on macOS)

@@ -10,6 +10,7 @@ import { requireStack } from './stack-record.mjs';
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 const VALID_TARGETS = new Set(['macos', 'headless']);
 const VALID_SCHEMES = new Set(['light', 'dark']);
+const AGENT_WAIT_MS = 300_000;
 const SCRATCH_HOST_TOKEN = 'verify-cairn-scratch';
 
 export const LIVE_SCREENS = {
@@ -32,6 +33,8 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
   let scheme = 'light';
   let screens = ['coordinator'];
   let dryRun = false;
+  let ask = null;
+  let steps = [];
 
   for (const arg of argv) {
     if (arg === '--foreground' || arg.startsWith('--foreground=')) {
@@ -53,6 +56,22 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
       if (!VALID_SCHEMES.has(scheme)) {
         throw new Error(`invalid --scheme "${scheme}" (expected light or dark)`);
       }
+      continue;
+    }
+    if (arg.startsWith('--ask=')) {
+      ask = arg.slice('--ask='.length).trim();
+      if (!ask) throw new Error('--ask requires the message to send');
+      continue;
+    }
+    if (arg.startsWith('--steps=')) {
+      steps = arg
+        .slice('--steps='.length)
+        .split(',')
+        .map((step) => {
+          const [, kind, target] = /^(wait|press):(.+)$/.exec(step.trim()) ?? [];
+          if (!kind) throw new Error(`invalid step "${step}" (expected wait:<testID> or press:<testID>, or text:<words> for the testID)`);
+          return { kind, target };
+        });
       continue;
     }
     if (arg.startsWith('--screens=')) {
@@ -77,7 +96,9 @@ export function parseDriveNshArgs(argv, { platform = process.platform } = {}) {
     throw new Error(`unknown argument "${arg}"`);
   }
 
-  return { target, scheme, screens, dryRun };
+  if (steps.length > 0 && !ask) throw new Error('--steps follows --ask');
+  if (ask && target !== 'macos') throw new Error('--ask needs --target=macos: the headless host has no live stream');
+  return { target, scheme, screens, dryRun, ask, steps };
 }
 
 export function buildNshTestArgs({ testRelPath, target }) {
@@ -96,6 +117,8 @@ export function buildLiveHarnessSource({
   scheme = 'light',
   screens = ['coordinator'],
   captureScreenshots = true,
+  ask = null,
+  steps = [],
 }) {
   const expectedUrl = apiUrl.replace(/\/+$/, '');
   const hostValue = JSON.stringify({
@@ -105,6 +128,22 @@ export function buildLiveHarnessSource({
   });
   const screenSpecs = screens.map((id) => LIVE_SCREENS[id]);
   const standIns = captureScreenshots ? '' : '    modules: { os: { homedir: () => "/nobody" } },\n';
+  const askLines = (spec) => {
+    if (!ask || spec.id !== 'coordinator') return '';
+    const picture = (name) =>
+      `  await app.wait(700);\n  await app.window("main").screenshot(${JSON.stringify(join(evidenceDir, `${name}-${scheme}.png`))});`;
+    return [
+      `  await app.type("composer-input", ${JSON.stringify(ask)});`,
+      '  await app.keyboard.press("Enter");',
+      `  await app.waitFor("assistant-bubble", { timeout: ${AGENT_WAIT_MS} });`,
+      picture('ask-0-reply'),
+      ...steps.flatMap(({ kind, target }, index) => [
+        `  await app.waitFor(${JSON.stringify(target)}, { timeout: ${AGENT_WAIT_MS} });`,
+        ...(kind === 'press' ? [`  await app.press(${JSON.stringify(target)});`] : []),
+        picture(`ask-${index + 1}-${kind}-${target.replace(/[^\w-]+/g, '_')}`),
+      ]),
+    ].join('\n');
+  };
   const testBlocks = screenSpecs.map((spec) => {
     const enterLines = spec.enter
       .map((step) =>
@@ -119,7 +158,7 @@ export function buildLiveHarnessSource({
     const shotLines = captureScreenshots
       ? `  await app.wait(700);\n  const shotPath = ${JSON.stringify(join(evidenceDir, `${spec.id}-${scheme}.png`))};\n  const picture = await app.window(${JSON.stringify(spec.window)}).screenshot(shotPath);\n  expect(picture.byteLength).toBeGreaterThan(1024);`
       : '';
-    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },\n  });\n  await app.waitFor("nav-coordinator");\n  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));\n  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");\n  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n});`;
+    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },\n  });\n  await app.waitFor("nav-coordinator");\n  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));\n  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");\n  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n${askLines(spec)}\n}${ask ? `, ${AGENT_WAIT_MS * (steps.length + 2)}` : ''});`;
   });
 
   return `import { expect, open, test } from "nsh/test";\n\n${testBlocks.join('\n\n')}\n`;
@@ -134,6 +173,8 @@ export function resolveNshBinary() {
 function main() {
   const opts = parseDriveNshArgs(process.argv.slice(2));
   const stack = requireStack({ scriptRoot: SCRIPT_ROOT });
+  if (opts.ask && !stack.record.realAgent)
+    throw new Error('--ask needs a real agent: vp.mjs cleanup, then vp.mjs launch --real-agent');
   const appDir = join(stack.root, 'apps', 'nsh');
   if (!existsSync(join(appDir, 'App.tsx'))) {
     console.error(`drive-nsh-live: apps/nsh/App.tsx not found in ${stack.root}`);
@@ -176,6 +217,8 @@ function main() {
       scheme: opts.scheme,
       screens: opts.screens,
       captureScreenshots,
+      ask: opts.ask,
+      steps: opts.steps,
     }),
   );
 
@@ -206,6 +249,9 @@ function main() {
         scheme: opts.scheme,
         screens: opts.screens,
         screenshots,
+        ask: opts.ask,
+        steps: opts.steps,
+        agent: opts.ask ? stack.record.realAgent : null,
         exitCode: status,
       },
       null,

@@ -12,6 +12,7 @@ Live-stack verification for the native `apps/nsh` client against the isolated `v
 - Driving (`vp.mjs list nsh-native` lists the case):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live`: run the default Coordinator Light-mode live check against the isolated stack.
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native live -- --screens=coordinator,settings`: drive both Coordinator and Settings windows.
+  - `vp.mjs launch --real-agent`, then `vp.mjs drive nsh-native live -- --ask="<message>" --steps=wait:<testID>,press:<testID>`: send a real agent a message from the main window, wait for its reply, then walk the steps, one picture after each. A step waits up to 5 minutes; `text:<words>` stands in for a testID that carries an id.
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive nsh-native first-run`: no launch needed; one picture per step in real windows.
 - Static/mocked page catalog: `node scripts/testing/nsh-feature-map.mjs list|show <id>|shots <id> --light`.
 - Windows: the `nsh-windows-look` check of a pull request shows the pages it changes on a real desktop, before and after, with a film. `gh run download <run> -n windows-look`, look at them, put them in the report. Other pages: `gh workflow run nsh-windows-look.yml --ref <branch> -f pages="<id> <id>"`.
@@ -28,6 +29,7 @@ Options passed after `--`:
 - `--target=macos|headless` (defaults to `macos` on macOS, `headless` on Linux). `--foreground` is explicitly rejected so checks never steal desktop focus.
 - `--scheme=light|dark` (defaults to `light` for AppKit Light-mode verification).
 - `--screens=coordinator,settings` (comma-separated screen IDs from `LIVE_SCREENS`).
+- `--ask=<message>` and `--steps=<wait|press>:<testID>,…` (real windows on a `--real-agent` stack only).
 - `--dry-run` (prints the resolved stack URL, `nsh` command, and evidence directory without launching `nsh`).
 
 Outputs in the evidence directory: `<screen>-<scheme>.png` (real native AppKit screenshots when `--target=macos`) and `nsh-live-summary.json`.

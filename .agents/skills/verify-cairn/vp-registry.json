@@ -185,7 +185,7 @@
           ],
           "status": "current",
           "purpose": "Drives native apps/nsh against the isolated live backend via nsh test --target macos (without --foreground) using testID selectors and captures real AppKit Light-mode screenshots.",
-          "usage": "[-- --target=macos|headless --scheme=light|dark --screens=coordinator,settings]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+          "usage": "[-- --target=macos|headless --scheme=light|dark --screens=coordinator,settings --ask=<message> --steps=wait:<testID>,press:<testID>]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
         },
         "first-run": {
           "script": ".claude/skills/verify-cairn/scripts/drive-nsh-first-run.mjs",

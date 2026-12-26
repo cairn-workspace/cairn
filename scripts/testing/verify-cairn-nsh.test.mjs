@@ -127,6 +127,40 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     assert.match(source, /expect\([^)]*hostUrl[^)]*\)\.toBe\("http:\/\/127\.0\.0\.1:41234"\)/);
   });
 
+  it('sends a real agent a request in the main window and walks the steps after its reply', async () => {
+    const mod = await import(DRIVER_PATH);
+    const mac = { platform: 'darwin' };
+    const { ask, steps } = mod.parseDriveNshArgs(
+      ['--ask=做个小应用', '--steps=wait:task-app-icon, press:text:试用'],
+      mac,
+    );
+    assert.equal(ask, '做个小应用');
+    assert.deepEqual(steps, [
+      { kind: 'wait', target: 'task-app-icon' },
+      { kind: 'press', target: 'text:试用' },
+    ]);
+    assert.throws(() => mod.parseDriveNshArgs(['--steps=wait:x'], mac), /--ask/);
+    assert.throws(() => mod.parseDriveNshArgs(['--ask=x', '--steps=look:x'], mac), /invalid step/);
+    assert.throws(() => mod.parseDriveNshArgs(['--ask=x'], { platform: 'linux' }), /headless/);
+
+    const source = mod.buildLiveHarnessSource({
+      apiUrl: 'http://127.0.0.1:41234',
+      evidenceDir: '/tmp/evidence-out',
+      ask,
+      steps,
+    });
+    const places = [
+      'app.type("composer-input", "做个小应用")',
+      'waitFor("assistant-bubble"',
+      'waitFor("task-app-icon"',
+      'press("text:试用")',
+    ].map((part) => source.indexOf(part));
+    assert.ok(
+      places.every((at, index) => at > (places[index - 1] ?? 0)),
+      places.join(),
+    );
+  });
+
   it('runs through the .claude/skills link that vp.mjs drives it by', () => {
     const registry = JSON.parse(readFileSync(join(SKILL_DIR, 'vp-registry.json'), 'utf8'));
     for (const [name, entry] of Object.entries(registry.features['nsh-native'].cases)) {
