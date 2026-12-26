@@ -1,3 +1,4 @@
+import { lstatSync, mkdirSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,6 +39,24 @@ export function parseLaunchOptions(argv = [], env = {}) {
   }
 
   return { realAgent, withRunner, hostLogin };
+}
+
+export function stackHomes(runDir, realAgent) {
+  const homeDir = join(runDir, 'home');
+  return { homeDir, daemonHome: realAgent ? homeDir : join(runDir, 'daemon-home') };
+}
+
+export function testAccountsDir(env = {}, hostHome = homedir()) {
+  return env.VERIFY_ACCOUNTS_DIR ?? join(hostHome, '.cairn-verify', 'accounts');
+}
+
+export function linkTestAccounts(homeDir, accountsDir) {
+  mkdirSync(accountsDir, { recursive: true, mode: 0o700 });
+  mkdirSync(homeDir, { recursive: true });
+  const link = join(homeDir, 'accounts');
+  if (lstatSync(link, { throwIfNoEntry: false }) === undefined) {
+    symlinkSync(accountsDir, link, process.platform === 'win32' ? 'junction' : 'dir');
+  }
 }
 
 export function buildDaemonEnv(
