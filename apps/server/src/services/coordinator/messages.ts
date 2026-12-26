@@ -24,7 +24,6 @@ import {
   replayAfterConflict,
 } from '../conversations/client-message.js';
 import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
-import { pauseAutomationsOnHumanTakeover } from '../schedules/automation-pipeline.js';
 import { isValidTimezone } from '../schedules/schedules.js';
 import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {
@@ -228,10 +227,6 @@ export function submitChiefMessage(
           teamId,
           threadId: threadRow.id,
           now,
-        });
-        pauseAutomationsOnHumanTakeover(deps.db, {
-          teamId,
-          chiefThreadId: threadRow.id,
         });
       }
       const closed =

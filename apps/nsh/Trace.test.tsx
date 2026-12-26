@@ -6,9 +6,7 @@ import { shellTokens } from "./src/lib/shell-tokens";
 import { splitReply } from "./src/lib/message-attachments";
 import {
   childrenOf,
-  cutRecordsOf,
   describeTool,
-  fullStepText,
   extractMessageWorkSteps,
   groupOarRecords,
   placeCoordinatorWork,
@@ -521,17 +519,4 @@ test("every tool Cairn has reads as words in both languages", () => {
   expect(unread).toEqual([]);
   expect(activityLabel({ phase: "tool", tool: "open_thread" }, "zh")).toBe("新建对话");
   expect(activityLabel({ phase: "tool", tool: "ask_user" }, "zh")).toBe("");
-});
-
-test("a step remembers which record its cut text came from, until a whole one replaces it", () => {
-  const cut = { __cairnTruncated: true, __cairnOriginalChars: 9000 };
-  const at = (globalSeq: number, payload: Record<string, unknown>) => ({
-    sessionId: "w", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind: "tool" as const, payload: { callId: "c", tool: "Bash", ...payload },
-  });
-  const begun = at(1, { stage: "started", input: { command: "make" } });
-  const partial = at(2, { stage: "updated", output: "a…", ...cut });
-  const stepOf = (...records: ReturnType<typeof at>[]) => groupOarRecords(records)[0]!.steps![0]!;
-  expect(cutRecordsOf(stepOf(begun, partial))).toEqual([{ sessionId: "w", globalSeq: 2, chars: 9000 }]);
-  expect(cutRecordsOf(stepOf(begun, partial, at(3, { stage: "ended", output: "whole" })))).toEqual([]);
-  expect(fullStepText(stepOf(begun, partial), [at(2, { stage: "updated", output: "all of it" })])).toMatchObject({ command: "make", detail: "all of it" });
 });

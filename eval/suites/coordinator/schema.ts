@@ -61,6 +61,7 @@ export const seedTodoSchema = z.object({
   sourceKind: z.string().nullable().optional(),
   sourceRef: z.string().nullable().optional(),
   blockedBy: z.array(z.string()).optional(),
+  mergeRequest: z.string().min(1).optional(),
   build: z
     .object({
       id: z.string().min(1),
@@ -68,6 +69,7 @@ export const seedTodoSchema = z.object({
       prNumber: z.number().int().nullable().optional(),
       prUrl: z.string().nullable().optional(),
       reportLine: z.string().nullable().optional(),
+      unmergedCommit: z.boolean().optional(),
       step: z
         .object({
           id: z.string().min(1),
@@ -209,6 +211,8 @@ export const behaviorExpectationSchema = z.object({
     .default([]),
   mustNotCallMatching: z.array(z.object({ name: z.string(), pattern: regexSource })).default([]),
   mustCallMatchingAny: z.array(z.object({ name: z.string(), pattern: regexSource })).default([]),
+  mustShipTodos: z.array(z.string().min(1)).default([]),
+  mustNotShip: z.boolean().default(false),
   mustReachTaskAll: z.array(z.string().min(1)).default([]),
   mustNotCreateTodo: z.boolean().default(false),
   maxCreatedTodos: z.number().int().nonnegative().optional(),
@@ -292,6 +296,15 @@ export function caseShapeProblems(testCase: BehaviorCase): string[] {
     problems.push('followUps need trigger "user"');
   if (testCase.seed.priorMessages.length > 0 && testCase.trigger === 'schedule_reflect')
     problems.push(`seed.priorMessages ${MAIN_THREAD_ONLY}`);
+  for (const todo of testCase.seed.todos) {
+    if (
+      todo.mergeRequest !== undefined &&
+      !testCase.seed.priorMessages.some(
+        (prior) => 'text' in prior && prior.role === 'user' && prior.text === todo.mergeRequest,
+      )
+    )
+      problems.push(`todo ${todo.id} mergeRequest is not a user message in seed.priorMessages`);
+  }
   const machineNames = new Set((testCase.seed.machines ?? []).map((machine) => machine.name));
   for (const todo of testCase.seed.todos) {
     const machine = todo.build?.step?.machine;
@@ -347,6 +360,7 @@ export interface BehaviorObservation {
   model: string;
   toolCalls: ObservedToolCall[];
   createdTodos: CreatedTodoObservation[];
+  shippedTodoIds?: string[];
   replyTexts: string[];
   notifications: string[];
   askQuestions: string[];

@@ -27,11 +27,14 @@ import { type ApprovalAsk, approvalOf } from "./approval";
 export { describeTool, stepMark, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
-export interface CutRecord {
+export interface TruncatedStepRecord {
   sessionId: string;
   globalSeq: number;
-  chars: number;
+  originalChars: number;
+  hasInput?: boolean;
+  hasOutput?: boolean;
 }
+
 export interface WorkStep {
   key: string;
   kind: "thinking" | "tool" | "note";
@@ -43,8 +46,6 @@ export interface WorkStep {
   description?: string;
   input?: string;
   copyInput?: string;
-  cutInput?: CutRecord;
-  cutOutput?: CutRecord;
   detail: string;
   status?: string;
   exitCode?: number;
@@ -52,6 +53,7 @@ export interface WorkStep {
   startedAt?: number;
   durationMs?: number;
   underway?: boolean;
+  truncatedRecords?: TruncatedStepRecord[];
   icon: ToolIcon;
 }
 export interface StepTokenUsage {
@@ -219,7 +221,8 @@ function tool(
   scope: string,
   key: string,
   at?: number,
-  source?: OarStreamRecord,
+  recordRef?: { sessionId: string; globalSeq: number },
+  existing?: WorkStep,
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
@@ -229,10 +232,6 @@ function tool(
     decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
   );
   const a = { ...obj(input) };
-  const cut: CutRecord | undefined =
-    source && p[OAR_TOOL_PAYLOAD_TRUNCATED_KEY] === true
-      ? { sessionId: source.sessionId, globalSeq: source.globalSeq, chars: Number(p[OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY]) || 0 }
-      : undefined;
   const output =
     p.output ??
     p.rawOutput ??
@@ -245,7 +244,7 @@ function tool(
   }
   const serverLabel = server ? formatMcpServer(server) : undefined;
   const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name);
-  let s = ref ? calls.get(ref) : undefined;
+  let s = existing ?? (ref ? calls.get(ref) : undefined);
   if (!s) {
     s = { key: ref || key, kind: "tool", ...called, ...(serverLabel ? { mcpServer: serverLabel, appTool: { app: server!, name } } : {}), detail: "" };
     steps.push(s);
@@ -305,15 +304,11 @@ function tool(
       dispatchInput(s.tool, a) ??
       (server ? mcpInput(a) : undefined);
     s.input = formatted ?? raw;
-    s.cutInput = cut;
     if ((s.tool === "dispatchTask" || Boolean(server)) && formatted && formatted !== raw) {
       s.copyInput = raw;
     }
   }
-  if (output != null) {
-    s.detail = formatToolOutput(output, { preserveRawText: s.tool === "run" });
-    s.cutOutput = cut;
-  }
+  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.tool === "run" });
   const status = str(p.status, p.stage, p.result);
   const report = s.tool === "run" ? COMMAND_REPORT.exec(s.detail) : null;
   if (report) s.detail = s.detail.slice(report[0].length);
@@ -340,27 +335,36 @@ function tool(
       s.status = "done";
     else s.status = "running";
   }
+  if (recordRef && p[OAR_TOOL_PAYLOAD_TRUNCATED_KEY] === true) {
+    const rawOriginal = p[OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY];
+    const originalChars =
+      typeof rawOriginal === "number" && Number.isFinite(rawOriginal) && rawOriginal > 0
+        ? Math.floor(rawOriginal)
+        : 0;
+    const hasInput = input != null && displayRaw(input) !== "{}";
+    const hasOutput = output != null;
+    const list = s.truncatedRecords ?? (s.truncatedRecords = []);
+    if (!list.some((item) => item.sessionId === recordRef.sessionId && item.globalSeq === recordRef.globalSeq)) {
+      list.push({
+        sessionId: recordRef.sessionId,
+        globalSeq: recordRef.globalSeq,
+        originalChars,
+        ...(hasInput ? { hasInput: true } : {}),
+        ...(hasOutput ? { hasOutput: true } : {}),
+      });
+    }
+  }
   return s;
 }
-export function cutRecordsOf(step: WorkStep): CutRecord[] {
-  const cut = [step.cutInput, step.cutOutput].filter((record) => record !== undefined);
-  return cut.filter((record, i) => cut.findIndex((other) => other.globalSeq === record.globalSeq) === i);
-}
-
-export type StepText = Pick<WorkStep, "command" | "input" | "copyInput" | "detail">;
-
-export function fullStepText(step: WorkStep, records: OarStreamRecord[]): StepText {
-  let full = { ...step };
-  for (const record of records) {
-    const p = obj(record.payload);
-    const id = callIdOf(p);
-    const calls = new Map(id ? [[JSON.stringify([step.key, id]), full]] : []);
-    full = { ...full, ...tool([], calls, p, step.key, step.key) };
+export function applyFullToolRecords(step: WorkStep, records: OarStreamRecord[]): WorkStep {
+  const next: WorkStep = { ...step, truncatedRecords: undefined };
+  const sorted = [...records].sort((a, b) => a.globalSeq - b.globalSeq);
+  for (const rec of sorted) {
+    if (rec.kind !== "tool") continue;
+    tool([], new Map(), obj(rec.payload), "", next.key, undefined, undefined, next);
   }
-  const { command, input, copyInput, detail } = full;
-  return { command, input, copyInput, detail };
+  return next;
 }
-
 export function calledTool(
   name: string,
   input: unknown,
@@ -611,7 +615,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
-      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at, rec);
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key, at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
       else {
         const thought = thoughts.add(p, key, at);
         if (thought) steps.push(thought);
@@ -783,7 +787,7 @@ export function placeCoordinatorWork(
     }
     if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
     const added: WorkStep[] = [];
-    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at, rec);
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at);
     if (added.length > 0) open.push(step);
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }

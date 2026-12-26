@@ -32,8 +32,8 @@ export function connectedApps(): ConnectedApp[] {
 export function withAppToolTitle(step: WorkStep): WorkStep {
   const called = step.appTool;
   if (!called) return step;
-  const title = connectedApps().find((app) => app.slug === called.app.toLowerCase())?.toolTitles[called.name];
-  return title ? { ...step, command: title } : step;
+  const titles = connectedApps().find((app) => app.slug === called.app.toLowerCase())?.toolTitles ?? {};
+  return Object.hasOwn(titles, called.name) ? { ...step, command: titles[called.name] } : step;
 }
 
 export const appNeedsLogin = (app: ConnectedApp) => app.status === "needs_auth" || app.status === "revoked";

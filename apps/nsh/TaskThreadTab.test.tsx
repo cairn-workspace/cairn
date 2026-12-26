@@ -202,50 +202,6 @@ test("a long task keeps its state and its menu in reach at the end of the record
   expect(menu.y + menu.height).toBeLessThan(tab.y + tab.height + 1);
 });
 
-const CUT_LOG = `${"✓ 登录用例 ".repeat(200)}…`;
-const FULL_LOG = `${"✓ 登录用例 \n".repeat(3000)}最后一行：全部通过`;
-const FULL_COMMAND = `pnpm test ${"login ".repeat(1200)}--last-flag`;
-const cutCall = (payload: Record<string, unknown>) => rec("oar-t1", 3, "tool", { callId: "c1", stage: "ended", result: "ok", tool: "Bash", ...payload });
-
-test("a step whose text was cut says so, loads all of it on request, and copies all of it", async () => {
-  let reads = 0;
-  const shortened = page(
-    rec("oar-t1", 1, "user", { text: "跑登录测试" }),
-    rec("oar-t1", 2, "tool", { callId: "c1", stage: "started", tool: "Bash", input: { command: "pnpm test" } }),
-    cutCall({ input: { command: `${FULL_COMMAND.slice(0, 4096)}…` }, output: CUT_LOG, __cairnTruncated: true, __cairnOriginalChars: 38_000 }),
-    rec("oar-t1", 4, "assistant", { text: "都过了。" }),
-  );
-  const app = await start({
-    "GET *api/oar/sessions/oar-t1/records*": (req) => {
-      if (!/records\/3$/.test(req.url)) return shortened;
-      reads++;
-      return reads === 1 ? { status: 503, body: { error: "busy" } } : { status: 200, body: { record: cutCall({ input: { command: FULL_COMMAND }, output: FULL_LOG }) } };
-    },
-  });
-  await app.waitFor("started-task-t1");
-  await app.press("started-task-t1");
-  await app.waitFor("都过了。");
-  await app.press("trace-turn");
-  await app.waitFor("work-tool-row");
-  await app.press("work-tool-row");
-  await app.waitFor("work-tool-card");
-  expect(app.texts().join(" ")).toContain("38,000");
-  expect(reads).toBe(0);
-
-  await app.press("work-tool-expand");
-  await app.waitUntil(() => app.texts().join(" ").includes("全文加载失败"));
-  expect(app.texts().join(" ")).not.toContain("最后一行：全部通过");
-
-  await app.press("work-tool-expand");
-  await app.waitUntil(() => app.texts().join(" ").includes("最后一行：全部通过"));
-  expect(app.texts().join(" ")).not.toContain("38,000");
-
-  await app.press("copy-step-input");
-  await app.waitFor("copy-step-input-done");
-  expect(app.clipboard()).toBe(FULL_COMMAND);
-  expect(reads).toBe(2);
-});
-
 test("a step in a connected app has the app's own title for it, else its name in words, and keeps the raw name inside", async () => {
   const call = (seq: number, tool: string) => rec("oar-t1", seq, "tool", { callId: `c${seq}`, stage: "ended", result: "ok", tool, input: { q: "x" }, output: "ok" });
   const app = await start({

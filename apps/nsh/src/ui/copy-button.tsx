@@ -19,13 +19,8 @@ export function CopyButton(props: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
   const copy = async () => {
-    let text: string;
-    try {
-      text = await props.text();
-    } catch {
-      return;
-    }
-    if ((await Clipboard.writeText(text)) === "failed") return;
+    const value = await props.text();
+    if ((await Clipboard.writeText(value)) === "failed") return;
     copied.set(true);
     clearTimeout(timer);
     timer = setTimeout(() => copied.set(false), COPIED_MS);
