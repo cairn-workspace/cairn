@@ -3,13 +3,14 @@ import {
   type PatchProjectBody,
   patchProjectBodySchema,
   type SecretBox,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { toProjectRecord } from '../projects/git.js';
 import { createProject, updateProject } from '../projects/projects.js';
-import type { ConversationStreamHub } from '../system/events.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 
 export const COORDINATOR_REGULAR_PROJECT_FIELDS = [
   'name',
@@ -43,6 +44,7 @@ export interface CoordinatorUpdateProjectDeps {
   readonly teamId: string;
   readonly secretBox: SecretBox;
   readonly convHub?: ConversationStreamHub;
+  readonly hub?: TeamStreamHub;
   readonly dataDir?: string;
   readonly reposDir?: string;
   readonly attachmentsDir: string;
@@ -139,12 +141,17 @@ export async function invokeCoordinatorUpdateProject(
   if (updated === null) {
     return { ok: false, error: `Project "${row.id}" was not found.` };
   }
+  announceProject(deps, row.id);
 
   return {
     ok: true,
     project: toProjectRecord(updated, undefined),
     settingsUrl: projectSettingsHref(updated.id),
   };
+}
+
+function announceProject(deps: CoordinatorUpdateProjectDeps, projectId: string): void {
+  deps.hub?.publish(deps.teamId, () => ({ type: SSE_EVENT_TYPES.projectUpdated, projectId }));
 }
 
 export async function invokeCoordinatorCreateProject(
@@ -184,6 +191,7 @@ export async function invokeCoordinatorCreateProject(
     },
     { name: parsed.data.name, teamId: deps.teamId },
   );
+  announceProject(deps, created.id);
 
   return {
     ok: true,
