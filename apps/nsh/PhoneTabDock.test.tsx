@@ -5,7 +5,7 @@ import { NETWORK, SIGNED_IN } from "./feature-map/world";
 test("iOS dark mode renders pure-black canvas and 3-segment capsule dock across Chat, Tasks, and Make", async () => {
   const app = await open("./App.tsx", {
     platform: "ios",
-    storage: { ...SIGNED_IN, [STORAGE_KEYS.appearance]: "dark" },
+    storage: { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" },
     network: NETWORK,
   });
   await app.waitFor("phone-tab-dock");

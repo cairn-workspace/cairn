@@ -5,7 +5,7 @@ import { NETWORK, SIGNED_IN, SITUATIONS } from "./feature-map/world";
 async function phone(extra: { signedOut?: boolean; dark?: boolean } = {}): Promise<App> {
   const app = await open("./App.tsx", {
     platform: "ios",
-    storage: extra.signedOut ? {} : extra.dark ? { ...SIGNED_IN, [STORAGE_KEYS.appearance]: "dark" } : SIGNED_IN,
+    storage: extra.signedOut ? {} : extra.dark ? { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" } : SIGNED_IN,
     network: extra.signedOut ? { ...NETWORK, "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } } } : NETWORK,
     modules: extra.signedOut ? { os: { homedir: () => "/nobody" } } : undefined,
   });
