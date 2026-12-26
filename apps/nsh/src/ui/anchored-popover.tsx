@@ -109,7 +109,7 @@ function Rows(props: { shown: Shown; layer: Layer; menu: Bounds | null; onGlass:
     <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: !ready() ? 0 : growsAsGlass() ? contents : 1, transform: [{ scale: settle }], transformOrigin: "top", pointerEvents: leaving() ? "none" : "auto" }}>
       <FloatingSurface
         preset="popover"
-        bare
+        bare={growsAsGlass()}
         testID={popover().testID}
         width={popover().width}
         fixedHeight={popover().fixedHeight}

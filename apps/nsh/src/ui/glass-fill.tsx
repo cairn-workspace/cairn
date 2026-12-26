@@ -51,7 +51,7 @@ const AWAY: [number, number, number, number] = [-999, -999, 1, 1];
 const SMOOTH_MS = 50;
 const slow = signal(false);
 
-export const judgeGlass = (drawnIn: number[]): void => slow.set(Math.min(...drawnIn) > SMOOTH_MS);
+export const judgeGlass = (drawnIn: number[]): void => slow.set([...drawnIn].sort((a, b) => a - b)[drawnIn.length >> 1]! > SMOOTH_MS);
 export const growsAsGlass = (): boolean => !glassRefused() && !slow();
 
 export function GlassTrial(props: { onDone: () => void }) {
@@ -118,14 +118,6 @@ export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null
         </Shader>
       }
     >
-      <If when={props.menu}>
-        {(menu) => (
-          <View
-            class="absolute bg-glass-fill"
-            style={[GLASS_PANE.frosted, { left: menu().origin.x, top: menu().origin.y, width: menu().size.width, height: menu().size.height, borderRadius: props.corner, pointerEvents: "none" }]}
-          />
-        )}
-      </If>
       {props.children}
     </If>
   );

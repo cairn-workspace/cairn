@@ -2,7 +2,7 @@ import { mount, Text, View } from "nsh";
 import { NativePopover, PopoverRoot } from "../src/ui/anchored-popover";
 import { judgeGlass } from "../src/ui/glass-fill";
 
-judgeGlass([310, 290, 300]);
+judgeGlass([367, 37, 344]);
 
 mount(() => (
   <PopoverRoot>
