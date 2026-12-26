@@ -124,5 +124,6 @@ test('the only migrations that drop a table other tables still reference', () =>
     '0236_chubby_boom_boom drops im_connection',
     '0314_artifact_scope_threads drops design_version',
     '0319_wave2_pruning_and_orca_gems drops mail_account',
+    '0371_todo_project_id_nullable drops todo',
   ]);
 });

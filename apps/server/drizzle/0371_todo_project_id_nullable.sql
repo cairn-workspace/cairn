@@ -47,4 +47,23 @@ PRAGMA foreign_keys=ON;--> statement-breakpoint
 CREATE INDEX `todo_phase_idx` ON `todo` (`phase`);--> statement-breakpoint
 CREATE INDEX `todo_teamId_archivedAt_idx` ON `todo` (`teamId`,`archivedAt`);--> statement-breakpoint
 CREATE INDEX `todo_latestBuildId_idx` ON `todo` (`latestBuildId`);--> statement-breakpoint
-CREATE INDEX `todo_projectId_idx` ON `todo` (`projectId`);
+CREATE INDEX `todo_projectId_idx` ON `todo` (`projectId`);--> statement-breakpoint
+CREATE TRIGGER `todo_run_on_todo_insert` AFTER INSERT ON `todo`
+WHEN NEW.`latestBuildId` IS NOT NULL
+BEGIN
+  INSERT INTO `todo_run` (`todoId`, `runId`, `createdAt`)
+  SELECT NEW.`id`, NEW.`latestBuildId`, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM `todo_run` WHERE `todoId` = NEW.`id` AND `runId` = NEW.`latestBuildId`
+  );
+END;
+--> statement-breakpoint
+CREATE TRIGGER `todo_run_on_todo_relink` AFTER UPDATE OF `latestBuildId` ON `todo`
+WHEN NEW.`latestBuildId` IS NOT NULL
+BEGIN
+  INSERT INTO `todo_run` (`todoId`, `runId`, `createdAt`)
+  SELECT NEW.`id`, NEW.`latestBuildId`, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM `todo_run` WHERE `todoId` = NEW.`id` AND `runId` = NEW.`latestBuildId`
+  );
+END;
