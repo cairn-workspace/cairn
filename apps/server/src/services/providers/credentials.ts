@@ -93,6 +93,7 @@ export function resolveGitAuth(db: Db, secretHash: Buffer): ResolvedGitAuth | nu
       .get();
     if (
       scoped === undefined ||
+      scoped.projectId === null ||
       row.claimGeneration === null ||
       row.claimGeneration !== scoped.runEpoch ||
       !['opening', 'active', 'warm_idle'].includes(scoped.status)

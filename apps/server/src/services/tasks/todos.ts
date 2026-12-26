@@ -230,7 +230,7 @@ export function createAutonomousTodo(
   deps: TodoDeps,
   input: {
     teamId: string;
-    projectId: string;
+    projectId: string | null;
     title: string;
     spec: string;
     githubLabelIds?: string[];
@@ -252,7 +252,7 @@ export function createAutonomousTodo(
 ): TodoRecord {
   const { db, hub } = deps;
   const githubLabelIds = [...new Set(input.githubLabelIds ?? [])];
-  assertGithubLabelsInProject(db, input.projectId, githubLabelIds);
+  if (input.projectId !== null) assertGithubLabelsInProject(db, input.projectId, githubLabelIds);
   assertCreatableRouteOverride(db, input.teamId, input.routeOverride);
   const seqRow = db
     .select({ n: max(todo.seqNum) })
@@ -265,7 +265,9 @@ export function createAutonomousTodo(
     .from(todo)
     .where(
       and(
-        eq(todo.projectId, input.projectId),
+        input.projectId === null
+          ? and(eq(todo.teamId, input.teamId), isNull(todo.projectId))
+          : eq(todo.projectId, input.projectId),
         inArray(todo.phase, ['todo', 'queued']),
         isNull(todo.archivedAt),
       ),
@@ -389,8 +391,9 @@ export function updateAutonomousTodo(
     patch.projectId !== undefined && patch.projectId !== row.projectId
       ? planProjectMove(deps, row, patch.projectId)
       : null;
-  if (githubLabelIds !== undefined)
-    assertGithubLabelsInProject(db, move?.sets.projectId ?? row.projectId, githubLabelIds);
+  const targetProjectId = move?.sets.projectId ?? row.projectId;
+  if (githubLabelIds !== undefined && targetProjectId !== null)
+    assertGithubLabelsInProject(db, targetProjectId, githubLabelIds);
   if (move !== null) Object.assign(sets, move.sets);
   if (githubLabelIds !== undefined || move !== null) {
     const nextLabels = githubLabelIds ?? (move !== null ? [] : todoGithubLabelIds(db, id));

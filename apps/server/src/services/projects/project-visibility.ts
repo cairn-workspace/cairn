@@ -40,11 +40,14 @@ export function activeNotificationProject(db: Db): SQL | undefined {
             eq(todo.id, notification.entityId),
             or(
               isNotNull(todo.archivedAt),
-              notExists(
-                db
-                  .select({ one: sql`1` })
-                  .from(project)
-                  .where(and(eq(project.id, todo.projectId), isNull(project.archivedAt))),
+              and(
+                isNotNull(todo.projectId),
+                notExists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(project)
+                    .where(and(eq(project.id, todo.projectId), isNull(project.archivedAt))),
+                ),
               ),
             ),
           ),

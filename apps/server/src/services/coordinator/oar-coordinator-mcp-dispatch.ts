@@ -148,7 +148,7 @@ export async function handleDispatchTask(
         model: ownerModel,
         prompt: resolved.storedPrompt,
         title: title ?? lineageTodoRow.title,
-        projectId: str(args, 'projectId') ?? lineageTodoRow.projectId,
+        projectId: str(args, 'projectId') ?? lineageTodoRow.projectId ?? undefined,
         origin: resolved.origin,
         sourceTodoId: lineageTodoRow.id,
         decisions: resolved.inheritedDecisions,

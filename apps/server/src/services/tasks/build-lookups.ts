@@ -6,7 +6,7 @@ export const INFO_CARD_MERGE_REFUSAL = uiText('zh', 'gate.merge_refusal.info_car
 
 export function githubPrOf(
   deps: BuildDeps,
-  todoRow: { projectId: string; teamId: string },
+  todoRow: { projectId: string | null; teamId: string },
   prNumber: number | null,
 ): { repoRef: GithubRepoRef; prNumber: number } | null {
   if (prNumber === null) return null;

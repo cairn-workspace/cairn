@@ -117,7 +117,7 @@ export type TodoExecution = z.infer<typeof todoExecutionSchema>;
 export const todoRecordSchema = z.object({
   id: recordId,
   teamId: recordId,
-  projectId: recordId,
+  projectId: recordId.nullable(),
   title: z.string(),
   spec: z.string(),
   phase: phaseSchema,

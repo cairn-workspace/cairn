@@ -115,12 +115,12 @@ function selectTaskRows(db: Db, where: SQL, limit: number): RunListRow[] {
     })
     .from(build)
     .innerJoin(todo, eq(todo.id, build.todoId))
-    .innerJoin(project, eq(project.id, todo.projectId))
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(where)
     .orderBy(desc(build.createdAt), desc(build.id))
     .limit(limit)
     .all()
-    .map((row) => taskRowOf(db, row));
+    .map((row) => taskRowOf(db, { ...row, source: row.source ?? '' }));
 }
 
 function taskRows(

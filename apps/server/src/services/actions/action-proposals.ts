@@ -166,7 +166,7 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
       archivedAt: project.archivedAt,
     })
     .from(todo)
-    .innerJoin(project, eq(project.id, todo.projectId))
+    .leftJoin(project, eq(project.id, todo.projectId))
     .where(and(inArray(todo.id, bound.todoIds), eq(todo.teamId, row.teamId)))
     .all();
   for (const current of present) {

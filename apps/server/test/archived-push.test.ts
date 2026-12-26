@@ -152,7 +152,7 @@ test('archived PR review entries create neither a push claim nor a digest entry'
   s.db
     .update(project)
     .set({ repoKind: 'github', githubRepo: 'owner/repository' })
-    .where(eq(project.id, s.record.projectId))
+    .where(eq(project.id, s.record.projectId!))
     .run();
   expect((await req(s.app, 'POST', `/api/todos/${s.record.id}/archive`)).status).toBe(200);
   setTodoPhase(s.svc, s.record.id, 'done');
@@ -205,7 +205,7 @@ test('digest sweep retains active task events while dropping archived ones', asy
   const s = await world();
   const active = createTodo(s.svc, {
     teamId: s.team.id,
-    projectId: s.record.projectId,
+    projectId: s.record.projectId!,
     title: 'Active task',
     spec: '',
     createdBy: s.user.id,

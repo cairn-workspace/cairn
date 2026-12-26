@@ -14,7 +14,7 @@ export type MachineRuntime = ModelSourceRuntime;
 export const machineRunningThreadSchema = z.object({
   threadId: recordId,
   title: z.string(),
-  projectId: recordId,
+  projectId: recordId.nullable(),
   startedAt: epochMs,
   lastProgressAt: epochMs.optional(),
 });
@@ -23,7 +23,7 @@ export type MachineRunningThread = z.infer<typeof machineRunningThreadSchema>;
 export const machineQueuedThreadSchema = z.object({
   threadId: recordId,
   title: z.string(),
-  projectId: recordId,
+  projectId: recordId.nullable(),
   reason: z.enum(['quota', 'waiting']),
   retryAt: epochMs.nullable(),
 });

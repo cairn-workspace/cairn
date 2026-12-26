@@ -28,7 +28,7 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
     throw conflict(t('http.todo.orchestrate_phase', { phase: record.phase }));
   }
   const channel =
-    pickedProjectOf(deps.db, record.teamId, record.projectId) !== null
+    record.projectId !== null && pickedProjectOf(deps.db, record.teamId, record.projectId) !== null
       ? existingProjectChannelThread(deps, record.teamId, record.projectId)
       : null;
   const pinnedMachineId = record.routeOverride?.machineId;

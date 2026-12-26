@@ -7,7 +7,7 @@ export const handoffOpenTodoSchema = z.object({
   seqNum: z.number().int().nonnegative(),
   title: z.string().min(1),
   phase: z.string().min(1),
-  projectId: z.string().min(1),
+  projectId: z.string().min(1).nullable(),
 });
 export type HandoffOpenTodo = z.infer<typeof handoffOpenTodoSchema>;
 

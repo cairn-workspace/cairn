@@ -85,15 +85,18 @@ export function rewatchCreatingThread(deps: ChiefDeps, record: TodoRecord): void
   const threadRow = threadId === null ? undefined : getChiefThread(deps, threadId);
   if (threadId === null || threadRow === undefined || threadRow.archivedAt !== null) return;
   const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
-  const projectRow = deps.db
-    .select({ name: project.name })
-    .from(project)
-    .where(eq(project.id, record.projectId))
-    .get();
-  if (chiefRow === undefined || projectRow === undefined) return;
+  const projectRow =
+    record.projectId === null
+      ? undefined
+      : deps.db
+          .select({ name: project.name })
+          .from(project)
+          .where(eq(project.id, record.projectId))
+          .get();
+  if (chiefRow === undefined || (record.projectId !== null && projectRow === undefined)) return;
   appendChiefWatch(deps, chiefRow, {
     todo: record,
-    projectName: projectRow.name,
+    projectName: projectRow?.name ?? '',
     threadId,
   });
 }

@@ -6,8 +6,9 @@ import { HttpError, taskArchived } from '../../lib/errors.js';
 export function assertProjectWritable(
   db: Pick<Db, 'select'>,
   teamId: string,
-  projectId: string,
+  projectId: string | null,
 ): void {
+  if (projectId === null) return;
   const row = db
     .select({ archivedAt: project.archivedAt })
     .from(project)
@@ -19,7 +20,7 @@ export function assertProjectWritable(
 
 export function assertTodoWritable(
   db: Db,
-  todo: { teamId: string; projectId: string; archivedAt?: number | null | undefined },
+  todo: { teamId: string; projectId: string | null; archivedAt?: number | null | undefined },
 ): void {
   assertProjectWritable(db, todo.teamId, todo.projectId);
   if (todo.archivedAt != null) throw taskArchived();
