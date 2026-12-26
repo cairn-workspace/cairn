@@ -66,8 +66,9 @@ function PopoverLayer(props: { shown: Shown }) {
   const placed = computed(() => menu() !== null && Boolean(props.shown.anchor()));
   const grown = props.shown.grown;
   const drawn = signal(false);
+  const onGlass = () => drawn() || glassRefused();
   effect(() => {
-    if (!placed() || props.shown.leaving() || !(drawn() || glassRefused())) return;
+    if (!placed() || props.shown.leaving() || !onGlass()) return;
     if (reduceMotion()) grown.set(1);
     else void grown.timing(1, { duration: GROW_MS, easing: GROWING });
   });
@@ -86,7 +87,7 @@ function PopoverLayer(props: { shown: Shown }) {
       <If when={placed()}>
         <GrowingGlass button={props.shown.anchor()!} menu={menu()!} corner={POPOVER_CORNER} grown={grown} onReady={() => drawn.set(true)} />
       </If>
-      <View style={{ position: "absolute", left: origin()?.x ?? 0, top: origin()?.y ?? 0, opacity: contents, transform: [{ scale: settle }], transformOrigin: "top" }}>
+      <View style={{ position: "absolute", left: origin()?.x ?? 0, top: origin()?.y ?? 0, opacity: onGlass() ? contents : 0, transform: [{ scale: settle }], transformOrigin: "top" }}>
         <FloatingSurface
           preset="popover"
           bare

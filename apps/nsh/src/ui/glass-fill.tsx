@@ -1,11 +1,11 @@
-import { type AnimatedNode, type Bounds, colorScheme, context, Shader, signal, View } from "nsh";
+import { type AnimatedNode, type Bounds, colorScheme, context, Shader, shadersAvailable, signal, View } from "nsh";
 import { GROWING_GLASS, LIQUID_GLASS } from "./liquid-glass";
 import { GLASS_PANE } from "./surface-tokens";
 
 export const InPopupWindow = context(false);
 
 const refused = signal(false);
-export const glassRefused = (): boolean => refused();
+export const glassRefused = (): boolean => refused() || !shadersAvailable();
 
 export function GlassFill(props: { corner: number; pressable?: boolean; frosted?: boolean }) {
   if (GLASS_PANE.system) return null;
@@ -18,7 +18,7 @@ export function GlassFill(props: { corner: number; pressable?: boolean; frosted?
         when={popup}
         else={
           <If
-            when={refused() || props.frosted}
+            when={glassRefused() || props.frosted}
             else={
               <Shader
                 source={LIQUID_GLASS}
@@ -57,7 +57,7 @@ export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: numb
   const within = (box: Bounds): [number, number, number, number] => [box.origin.x - reach().left, box.origin.y - reach().top, box.size.width, box.size.height];
   return (
     <If
-      when={refused()}
+      when={glassRefused()}
       else={
         <Shader
           testID="growing-glass"
@@ -88,7 +88,7 @@ export function GrowingGlass(props: { button: Bounds; menu: Bounds; corner: numb
 export function WarmGlass() {
   if (GLASS_PANE.system) return null;
   return (
-    <If when={!refused()}>
+    <If when={!glassRefused()}>
       <Shader
         source={GROWING_GLASS}
         uniforms={{ ...GLASS_PANE.lens.light, ...MENU_LENS, button: [-99, -99, 1, 1], menu: [-99, -99, 1, 1], corner: 0, shadow: 0, grown: 0 }}
