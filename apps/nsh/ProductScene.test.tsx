@@ -28,9 +28,8 @@ test("a thought stays where it was once it is over", async () => {
   expect(said()).toContain("思考中");
   for (let at = B.closing + 500; at < B.answered + 1000; at += 400) {
     await app.wait(400);
-    expect(/思考中|思考了/.test(said())).toBe(true);
+    expect(/思考中|思考了|用时/.test(said())).toBe(true);
   }
-  expect(said()).toContain("思考了");
   expect(said()).toContain("用时");
 });
 

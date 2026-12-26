@@ -29,6 +29,8 @@ test("expanding dispatch_task card keeps row anchored with compact readable summ
     height: 600,
   });
 
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
   await app.waitFor("work-tool-row");
   await app.wait(900);
 

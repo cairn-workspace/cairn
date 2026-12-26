@@ -164,7 +164,7 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/TaskThreadTab.tsx", "src/components/TaskPages.tsx", "src/components/TaskThreadBanners.tsx", "src/components/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
-    id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-group" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
+    id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
     use: "Pressing a step shows its command, output or diff; pressing again closes it.", code: ["src/components/WorkTrace.tsx"],
   },
   {

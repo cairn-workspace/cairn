@@ -89,6 +89,9 @@ test("an open worker keeps updating without a reload and settles when its turn e
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("目录已核对");
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
+  await app.waitFor("work-tool-row");
   expect(app.shows("work-tool-row")).toBe(true);
   expect(reads).toBe(1);
   expect(seen.length).toBe(1);
@@ -436,6 +439,8 @@ test("copying turns the button into a checkmark for a moment and shows a glass t
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
+  await app.waitFor("trace-turn");
+  await app.press("trace-turn");
   await app.press("work-tool-row");
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");
@@ -649,7 +654,7 @@ test("a project conversation shows its own model and context, not the Coordinato
 const LIVE = "GET *api/oar/sessions/oar-1/events*";
 const RECORDS = "GET *api/oar/sessions/oar-1/records*";
 
-test("a lone thought is one row that opens to the reasoning, without a turn around it", async () => {
+test("a lone thought settles under its turn time and opens to the reasoning", async () => {
   const app = await start({
     [RECORDS]: page(
       rec("oar-1", 1, "user", { control: "prompt", text: "停哪一个？" }),
@@ -661,9 +666,11 @@ test("a lone thought is one row that opens to the reasoning, without a turn arou
     [LIVE]: sse([]),
   });
   await app.press("worker-row-t1");
-  await app.waitFor("work-thought-row");
-  expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Thought for 4s"]);
+  await app.waitFor("trace-turn");
+  expect(app.texts().some((t) => /^Worked for \d+s$/.test(t))).toBe(true);
   expect(app.shows("work-thought-text")).toBe(false);
+  await app.press("trace-turn");
+  await app.waitFor("work-thought-row");
   await app.press("work-thought-row");
   await app.waitFor("work-thought-text");
   expect(app.texts().join(" ")).toContain("两个线程重复了，先问再停。");
@@ -705,6 +712,7 @@ test("a running thought names what it is about and settles into its time", async
   });
   await app.press("worker-row-t1");
   await app.waitFor("Thinking: Checking the sign-in flow");
-  await app.waitFor("Thought for 3s");
+  await app.waitFor("trace-turn");
+  expect(app.texts().some((t) => /^Worked for \d+s$/.test(t))).toBe(true);
   expect(app.shows("Thinking: Checking the sign-in flow")).toBe(false);
 });
