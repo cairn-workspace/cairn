@@ -559,7 +559,7 @@ export function normalizeSuiteResults(
       quadrant?: string;
       passed: boolean;
       verdict?: EvalVerdict;
-      infraError?: boolean;
+      infraError?: boolean | string;
       reasons?: string[];
       outcomeReasons?: string[];
       trajectoryReasons?: string[];
@@ -571,12 +571,11 @@ export function normalizeSuiteResults(
   gitSha: string,
 ): EvalRunReport {
   const cases: EvalCaseOutcome[] = (raw.results ?? []).map((r) => {
-    const verdict: EvalVerdict =
-      r.verdict === 'INFRA_ERROR' || r.infraError === true
-        ? 'INFRA_ERROR'
-        : r.passed
-          ? 'PASS'
-          : 'FAIL';
+    const hasInfraError =
+      r.verdict === 'INFRA_ERROR' ||
+      r.infraError === true ||
+      (typeof r.infraError === 'string' && r.infraError.trim() !== '');
+    const verdict: EvalVerdict = hasInfraError ? 'INFRA_ERROR' : r.passed ? 'PASS' : 'FAIL';
     const reasons = r.reasons ?? [...(r.outcomeReasons ?? []), ...(r.trajectoryReasons ?? [])];
     const wallMs = r.wallMs ?? r.durationMs;
     return {

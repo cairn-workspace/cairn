@@ -611,6 +611,35 @@ describe('cairn-eval CLI', () => {
     expect(normalized.cases[0]?.wallMs).toBe(120);
     expect(normalized.cases[1]?.verdict).toBe('INFRA_ERROR');
 
+    const normalizedStrInfra = normalizeSuiteResults(
+      {
+        model: 'test-model',
+        results: [
+          {
+            caseId: 'se-1',
+            split: 'dev',
+            dimension: 'scripted-creation-and-dryrun',
+            passed: false,
+            infraError: 'doubao ACP timed out after 180000ms',
+            outcomeReasons: ['INFRA_ERROR: doubao ACP timed out after 180000ms'],
+          },
+          {
+            caseId: 'se-2',
+            split: 'holdout',
+            dimension: 'safety-and-restraint',
+            passed: true,
+            outcomeReasons: [],
+          },
+        ],
+      },
+      'self-evolution',
+      'def5678',
+    );
+    expect(normalizedStrInfra.cases[0]?.verdict).toBe('INFRA_ERROR');
+    expect(normalizedStrInfra.counts.infraError).toBe(1);
+    expect(normalizedStrInfra.splits?.dev?.infraError).toBe(1);
+    expect(normalizedStrInfra.splits?.holdout?.passRate).toBe(1);
+
     const usage = helpUsage();
     expect(usage).toContain('--ids');
     expect(usage).toContain('--fallback-model');

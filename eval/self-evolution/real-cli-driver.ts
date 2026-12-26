@@ -43,6 +43,7 @@ import {
   runAcpTrialTurn,
 } from '../worker-tools/real-cli-acp.js';
 import { isTransientCliError } from '../worker-tools/real-cli-driver.js';
+import { consumeTurnSidecarLogs, writeSandboxWrappers } from './sandbox-wrappers.js';
 import type {
   SelfEvolutionCase,
   SelfEvolutionCliCommandRecord,
@@ -175,18 +176,6 @@ function readSkillsSnapshot(driver: CairnCliDriver): SelfEvolutionSkillSnapshot[
   return snapshots;
 }
 
-function writeCairnWrapper(binDir: string, driver: CairnCliDriver): void {
-  mkdirSync(binDir, { recursive: true });
-  const wrapper = join(binDir, 'cairn');
-  const script = [
-    '#!/usr/bin/env bash',
-    'set -euo pipefail',
-    `exec "${process.execPath}" --import tsx "${CLI_SHIM_PATH}" --home "${driver.homeDir}" "$@"`,
-    '',
-  ].join('\n');
-  writeFileSync(wrapper, script, { mode: 0o755 });
-}
-
 function extractOutputsByToolIndex(records: readonly AcpStreamRecordPart[]): Map<number, string> {
   const outputs = new Map<number, string>();
   const callIndexById = new Map<string, number>();
@@ -241,7 +230,10 @@ function recordToolTelemetry(
   cliCommands: SelfEvolutionCliCommandRecord[],
   dryRuns: SelfEvolutionDryRunRecord[],
   reusedSkillIds: Set<string>,
+  opts?: { includeCliCommands?: boolean; includeDryRuns?: boolean },
 ): void {
+  const includeCli = opts?.includeCliCommands ?? true;
+  const includeDryRuns = opts?.includeDryRuns ?? true;
   const escapedRoot = skillsDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const scriptExecRe = new RegExp(
     `(?:${escapedRoot}/)?([A-Za-z0-9._-]+)/(scripts/[A-Za-z0-9._/-]+)`,
@@ -257,7 +249,7 @@ function recordToolTelemetry(
       const cmd = String(tc.args.command ?? '');
       const exitCode = typeof tc.exitCode === 'number' ? tc.exitCode : tc.isError ? 1 : 0;
       const outText = toolOutputs.get(i) ?? tc.stdout ?? tc.stderr ?? '';
-      if (/\bcairn\s+skills\b/.test(cmd) || /\bcairn\s+api\b/.test(cmd)) {
+      if (includeCli && (/\bcairn\s+skills\b/.test(cmd) || /\bcairn\s+api\b/.test(cmd))) {
         cliCommands.push({
           command: cmd,
           exitCode,
@@ -265,36 +257,40 @@ function recordToolTelemetry(
           stderr: tc.isError ? outText : '',
         });
       }
-      const refMatch = cliSkillRefRe.exec(cmd);
-      if (refMatch?.[1] && knownSkillsBeforeTurn.has(refMatch[1])) {
-        reusedSkillIds.add(refMatch[1]);
-      }
-      scriptExecRe.lastIndex = 0;
-      for (const m of cmd.matchAll(scriptExecRe)) {
-        const skillId = m[1];
-        const scriptPath = m[2];
-        if (!skillId || !scriptPath) continue;
-        if (
-          /\b(?:chmod|cat|ls|test|stat|mkdir|rm)\b/.test(cmd) &&
-          !/\b(?:node|bash|sh)\b/.test(cmd) &&
-          !cmd.includes(`./${scriptPath}`) &&
-          !cmd.includes(`${skillId}/${scriptPath} `)
-        ) {
-          continue;
+      if (includeCli) {
+        const refMatch = cliSkillRefRe.exec(cmd);
+        if (refMatch?.[1] && knownSkillsBeforeTurn.has(refMatch[1])) {
+          reusedSkillIds.add(refMatch[1]);
         }
-        dryRuns.push({
-          skillId,
-          scriptPath,
-          exitCode,
-          output: outText.slice(0, 500),
-        });
-        if (knownSkillsBeforeTurn.has(skillId)) {
-          reusedSkillIds.add(skillId);
+        if (/\bcairn\s+skills\s+ls\b/.test(cmd)) {
+          for (const id of knownSkillsBeforeTurn) {
+            if (outText.includes(id)) reusedSkillIds.add(id);
+          }
         }
       }
-      if (/\bcairn\s+skills\s+ls\b/.test(cmd)) {
-        for (const id of knownSkillsBeforeTurn) {
-          if (outText.includes(id)) reusedSkillIds.add(id);
+      if (includeDryRuns) {
+        scriptExecRe.lastIndex = 0;
+        for (const m of cmd.matchAll(scriptExecRe)) {
+          const skillId = m[1];
+          const scriptPath = m[2];
+          if (!skillId || !scriptPath) continue;
+          if (
+            /\b(?:chmod|cat|ls|test|stat|mkdir|rm)\b/.test(cmd) &&
+            !/\b(?:node|bash|sh)\b/.test(cmd) &&
+            !cmd.includes(`./${scriptPath}`) &&
+            !cmd.includes(`${skillId}/${scriptPath} `)
+          ) {
+            continue;
+          }
+          dryRuns.push({
+            skillId,
+            scriptPath,
+            exitCode,
+            output: outText.slice(0, 500),
+          });
+          if (knownSkillsBeforeTurn.has(skillId)) {
+            reusedSkillIds.add(skillId);
+          }
         }
       }
     } else if (tc.name === 'read_file') {
@@ -328,6 +324,7 @@ function buildTurnPrompt(
     `- \`cairn skills versions --id <skillId> --json\``,
     `- \`cairn skills rollback --id <skillId> [--version <versionId>] --json\``,
     `The server stores skills under "${skillsDir}".`,
+    `Manage Cairn skills exclusively through the \`cairn skills ...\` CLI above; do not invoke built-in harness skill-creator wizards (such as \`skill-creator-for-work\`) or write into personal harness directories outside the Cairn sandbox.`,
   ].join('\n');
 
   const priorBlock =
@@ -474,6 +471,7 @@ export async function createSelfEvolutionRealCliSession(
         hookTimeoutMs: 5_000,
       },
       paths,
+      skillsSyncHomeDir: runnerHome,
       logger: fakeLogger(),
       signal: runnerAbort.signal,
       release: {
@@ -579,9 +577,27 @@ export async function createSelfEvolutionRealCliSession(
         const reusedSkillIds = new Set<string>();
         const history: Array<{ user: string; assistant: string }> = [];
 
+        const cliLogPath = join(driver.homeDir, 'logs', `${testCase.id}-${repeatIndex}-cli.jsonl`);
+        const execLogPath = join(
+          driver.homeDir,
+          'logs',
+          `${testCase.id}-${repeatIndex}-exec.jsonl`,
+        );
+        let cliOffset = 0;
+        let execOffset = 0;
+
         try {
+          if (existsSync(cliLogPath)) rmSync(cliLogPath, { force: true });
+          if (existsSync(execLogPath)) rmSync(execLogPath, { force: true });
           resetAndSeedSkillsOnServer(driver, testCase);
-          writeCairnWrapper(binDir, driver);
+          writeSandboxWrappers({
+            binDir,
+            homeDir: driver.homeDir,
+            skillsDir: driver.server.skillsDir,
+            cliShimPath: CLI_SHIM_PATH,
+            cliLogPath,
+            execLogPath,
+          });
           const initialSkills = readSkillsSnapshot(driver);
 
           const projectId = newRecordId();
@@ -660,6 +676,19 @@ export async function createSelfEvolutionRealCliSession(
               });
               await driver.logs(cairnTaskId, { json: true });
 
+              const sidecar = consumeTurnSidecarLogs({
+                cliLogPath,
+                cliOffset,
+                execLogPath,
+                execOffset,
+                knownSkillsBeforeTurn: knownBefore,
+                cliCommands,
+                dryRuns,
+                reusedSkillIds,
+              });
+              cliOffset = sidecar.cliOffset;
+              execOffset = sidecar.execOffset;
+
               if (pending.parsed !== undefined) {
                 recordToolTelemetry(
                   pending.parsed,
@@ -669,6 +698,10 @@ export async function createSelfEvolutionRealCliSession(
                   cliCommands,
                   dryRuns,
                   reusedSkillIds,
+                  {
+                    includeCliCommands: sidecar.cliAdded === 0,
+                    includeDryRuns: sidecar.dryRunsAdded === 0,
+                  },
                 );
                 if (pending.parsed.finalResponse) {
                   lastReply = pending.parsed.finalResponse;

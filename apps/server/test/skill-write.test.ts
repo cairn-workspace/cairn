@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { MAX_SKILL_FILE_BYTES, MAX_SKILL_TOTAL_BYTES, skillRecordSchema } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -20,11 +28,13 @@ function skillMd(name: string, description: string): string {
   return `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n步骤…\n`;
 }
 
+type SkillTestFile = { path: string; content: string; executable?: boolean };
+
 function createBody(
   name: string,
   description: string,
-  extra: { path: string; content: string }[] = [],
-): { name: string; description: string; files: { path: string; content: string }[] } {
+  extra: SkillTestFile[] = [],
+): { name: string; description: string; files: SkillTestFile[] } {
   return {
     name,
     description,
@@ -442,4 +452,120 @@ describe('the REST write surface (POST /api/skills + PUT teams/{id}/skills/{sid}
       s.dispose();
     }
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'E1: explicit executable: true sets 0o755 on create and preserves it on PUT update',
+    async () => {
+      const skillsDir = makeRoot();
+      const s = bootServer({ skillsDir });
+      try {
+        const created = await req(
+          s.app,
+          'POST',
+          '/api/skills',
+          createBody('exec-explicit', '显式可执行位', [
+            { path: 'bin/tool', content: '#!/usr/bin/env sh\necho hi\n', executable: true },
+          ]),
+        );
+        expect(created.status).toBe(201);
+        expect(statSync(join(skillsDir, 'exec-explicit', 'bin/tool')).mode & 0o777).toBe(0o755);
+
+        const updated = await req(
+          s.app,
+          'PUT',
+          `/api/teams/${s.team.id}/skills/exec-explicit`,
+          createBody('exec-explicit', '显式可执行位', [
+            { path: 'bin/tool', content: 'echo updated\n', executable: true },
+          ]),
+        );
+        expect(updated.status).toBe(200);
+        expect(statSync(join(skillsDir, 'exec-explicit', 'bin/tool')).mode & 0o777).toBe(0o755);
+      } finally {
+        s.dispose();
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'E2: scripts/* and shebang files auto-chmod 0o755 when executable is omitted; docs stay 0o644',
+    async () => {
+      const skillsDir = makeRoot();
+      const s = bootServer({ skillsDir });
+      try {
+        const created = await req(
+          s.app,
+          'POST',
+          '/api/skills',
+          createBody('exec-auto', '自动可执行位', [
+            { path: 'scripts/clean.mjs', content: 'console.log("clean");\n' },
+            { path: 'helpers/run', content: '#!/usr/bin/env bash\necho run\n' },
+            { path: 'scripts/README.md', content: '# docs\n' },
+          ]),
+        );
+        expect(created.status).toBe(201);
+        expect(statSync(join(skillsDir, 'exec-auto', 'scripts/clean.mjs')).mode & 0o777).toBe(
+          0o755,
+        );
+        expect(statSync(join(skillsDir, 'exec-auto', 'helpers/run')).mode & 0o777).toBe(0o755);
+        expect(statSync(join(skillsDir, 'exec-auto', 'SKILL.md')).mode & 0o777).toBe(0o644);
+        expect(statSync(join(skillsDir, 'exec-auto', 'scripts/README.md')).mode & 0o777).toBe(
+          0o644,
+        );
+      } finally {
+        s.dispose();
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'E3: explicit executable: false forces 0o644 on create and PUT update even for scripts with shebang',
+    async () => {
+      const skillsDir = makeRoot();
+      const s = bootServer({ skillsDir });
+      try {
+        const created = await req(
+          s.app,
+          'POST',
+          '/api/skills',
+          createBody('exec-false', '显式关闭可执行位', [
+            {
+              path: 'scripts/helper.mjs',
+              content: '#!/usr/bin/env node\nconsole.log("hi");\n',
+              executable: false,
+            },
+            {
+              path: 'scripts/toggle.mjs',
+              content: '#!/usr/bin/env node\nconsole.log("on");\n',
+            },
+          ]),
+        );
+        expect(created.status).toBe(201);
+        expect(statSync(join(skillsDir, 'exec-false', 'scripts/helper.mjs')).mode & 0o777).toBe(
+          0o644,
+        );
+        expect(statSync(join(skillsDir, 'exec-false', 'scripts/toggle.mjs')).mode & 0o777).toBe(
+          0o755,
+        );
+
+        const updated = await req(
+          s.app,
+          'PUT',
+          `/api/teams/${s.team.id}/skills/exec-false`,
+          createBody('exec-false', '显式关闭可执行位', [
+            {
+              path: 'scripts/toggle.mjs',
+              content: '#!/usr/bin/env node\nconsole.log("off");\n',
+              executable: false,
+            },
+          ]),
+        );
+        expect(updated.status).toBe(200);
+        expect(statSync(join(skillsDir, 'exec-false', 'scripts/toggle.mjs')).mode & 0o777).toBe(
+          0o644,
+        );
+      } finally {
+        s.dispose();
+      }
+    },
+  );
 });
