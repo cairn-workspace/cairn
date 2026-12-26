@@ -352,15 +352,15 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     ).toBe(WORKER_COMPACT_AT);
   });
 
-  test('Wave 3 evaluatePreTtlIdleCompaction only enables on 1h TTL + >=200K context + warm cacheRead > 0 (~54m)', () => {
-    expect(PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS).toBe(200_000);
+  test('Wave 3 evaluatePreTtlIdleCompaction only enables on 1h TTL + >=60K context + warm cacheRead > 0 (~54m)', () => {
+    expect(PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS).toBe(60_000);
     expect(PRE_TTL_IDLE_COMPACT_LEAD_MS).toBe(6 * 60_000);
 
     expect(
       evaluatePreTtlIdleCompaction({
         ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 220_000,
-        cacheRead: 120_000,
+        contextTokens: 60_000,
+        cacheRead: 40_000,
       }),
     ).toEqual({
       eligible: true,
@@ -395,8 +395,8 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     expect(
       evaluatePreTtlIdleCompaction({
         ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 199_999,
-        cacheRead: 120_000,
+        contextTokens: 59_999,
+        cacheRead: 40_000,
       }),
     ).toEqual({
       eligible: false,
