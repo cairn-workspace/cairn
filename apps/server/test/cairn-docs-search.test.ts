@@ -110,7 +110,6 @@ describe('cairn_docs_search', () => {
     const tool = tools.find((entry) => entry.name === TOOL_NAMES.cairnDocsSearch);
     expect(tool).toBeDefined();
     expect(tool?.name).toBe('cairn_docs_search');
-    expect(tool?.alwaysLoad).toBe(false);
 
     const result = (await tool?.invoke({
       query: 'install desktop app',

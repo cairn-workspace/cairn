@@ -118,7 +118,7 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
     expect(restoredRow?.archivedAt).toBeNull();
   });
 
-  test('limits Tier-1 alwaysLoad Coordinator tools to the core ask/routing/memory/attachment tools', async () => {
+  test('loads every built-in Coordinator tool from the start', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     insertMachine(s, {
@@ -150,38 +150,7 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
     });
-    const alwaysLoaded = tools
-      .filter((t) => t.alwaysLoad === true)
-      .map((t) => t.name)
-      .sort();
-    expect(alwaysLoaded).toEqual([
-      'ask_user',
-      'create_project',
-      'dispatch_task',
-      'inspect_task',
-      'list_tasks',
-      'memory_search',
-      'memory_write',
-      'read_attachment',
-      'search_history',
-      'ship_task',
-      'steer_task',
-      'stop_task',
-    ]);
-    for (const deferredName of [
-      'archive_tasks',
-      'unarchive_tasks',
-      'list_models',
-      'request_secret',
-      'request_project_code',
-      'find_thread',
-      'read_thread',
-      'automations',
-    ]) {
-      const tool = tools.find((t) => t.name === deferredName);
-      expect(tool).toBeDefined();
-      expect(tool?.alwaysLoad).toBe(false);
-    }
+    expect(tools.filter((t) => t.alwaysLoad !== true).map((t) => t.name)).toEqual([]);
     expect(tools.some((t) => t.name === 'attach_file' || t.name === 'create_skill')).toBe(false);
     expect(tools.some((t) => t.name.startsWith('machine_'))).toBe(false);
   });

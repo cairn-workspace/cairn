@@ -508,7 +508,6 @@ export function buildAgentSettingsControlPlaneTools(
   return [
     {
       name: SETTINGS_SNAPSHOT_TOOL_NAME,
-      alwaysLoad: false,
       description:
         'Read-only desensitized snapshot of team agent tool permissions, active runtime/account, backup pool metadata, and quota summary. Never returns API keys, tokens, cookies, or secrets.',
       inputSchema: {

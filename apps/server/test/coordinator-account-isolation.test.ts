@@ -18,10 +18,7 @@ import {
   selectCoordinatorAccount,
 } from '../src/services/coordinator/coordinator-account.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
-import {
-  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
-  COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import {
   composeTurnPrompt,
@@ -334,7 +331,6 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
 
     expect('getRuntimeInfo' in TOOL_NAMES).toBe(false);
     expect(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).not.toContain('get_runtime_info');
-    expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('get_runtime_info')).toBe(false);
 
     const loader = defaultAppendSystemPromptLoader(s.db, s.dataDir, undefined);
     const prompt = await loader({

@@ -1012,4 +1012,17 @@ describe('P1-1 mcp-tool-economy tokenizer, BM25F scoring, and descriptor formatt
       expect(searchDesc).toContain(name);
     }
   });
+
+  test('buildEconomyToolsList adds no search tool when every tool is always loaded', () => {
+    const schema = { type: 'object', properties: {} };
+    const names = Array.from({ length: 30 }, (_, idx) => `builtin_tool_${idx}`);
+    const result = buildEconomyToolsList({
+      permittedTools: names.map((name) => ({ name, alwaysLoad: true, inputSchema: schema })),
+      clientName: 'agy',
+      economy: { enabled: true },
+      queryResultTool: { name: QUERY_RESULT_TOOL_NAME, alwaysLoad: true, inputSchema: schema },
+      hasStoredResults: false,
+    });
+    expect(result.map((tool) => tool.name)).toEqual([...names, QUERY_RESULT_TOOL_NAME]);
+  });
 });

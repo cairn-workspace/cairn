@@ -37,7 +37,6 @@ import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-si
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import {
   buildCoordinatorMcpTools,
-  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
   resolveCairnOarMcpBridgeScript,
@@ -338,7 +337,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
 
     expect(result.status).toBe('completed');
-    expect(result.assistantText).toBe('ack:Check status');
+    expect(result.assistantText).toMatch(/^ack:\[Runtime context\] .+\n\nCheck status$/);
     expect(fake.openedOptions[0]?.appendSystemPrompt).toBe(
       'Team memory: always verify migrations.',
     );
@@ -490,10 +489,8 @@ describe('OAR Coordinator Supervisor', () => {
 
     const listed = (await client.request('tools/list')) as { tools: Array<{ name: string }> };
     const names = listed.tools.map((t) => t.name);
-    for (const alwaysName of COORDINATOR_ALWAYS_LOAD_TOOL_NAMES) {
-      expect(names).toContain(alwaysName);
-    }
-    expect(names).toContain('mcp_search_tools');
+    for (const name of COORDINATOR_CORE_TOOL_NAMES) expect(names).toContain(name);
+    expect(names).not.toContain('mcp_search_tools');
     expect(names).not.toContain('machine_browser_navigate');
     expect(names).not.toContain('attach_file');
     expect(names).not.toContain('create_skill');

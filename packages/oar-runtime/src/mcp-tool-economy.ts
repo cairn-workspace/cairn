@@ -361,11 +361,14 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
   }
 
   const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
-  if (input.permittedTools.length > maxDirectTools || serializedBytes >= maxDirectSchemaBytes) {
+  const deferredTools = input.permittedTools.filter((tool) => tool.alwaysLoad !== true);
+  if (
+    deferredTools.length > 0 &&
+    (input.permittedTools.length > maxDirectTools || serializedBytes >= maxDirectSchemaBytes)
+  ) {
     const alwaysLoadTools = input.permittedTools
       .filter((tool) => tool.alwaysLoad === true)
       .map((tool) => formatToolDescriptor(tool, false));
-    const deferredTools = input.permittedTools.filter((tool) => tool.alwaysLoad !== true);
     return [
       ...alwaysLoadTools,
       buildSearchToolsDescriptor(deferredTools),

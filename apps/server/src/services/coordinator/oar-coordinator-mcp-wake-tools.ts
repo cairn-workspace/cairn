@@ -36,7 +36,6 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
   return [
     {
       name: TOOL_NAMES.sendLater,
-      alwaysLoad: false,
       description:
         'Schedule a one-shot Automation that wakes this Coordinator thread (or a specified targetThreadId/todoId) once at a future time with the provided note, then disables itself.',
       inputSchema: {
@@ -79,7 +78,6 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
     },
     {
       name: TOOL_NAMES.subscribePr,
-      alwaysLoad: false,
       description:
         'Subscribe this Coordinator thread (or a specified targetThreadId/todoId) to a GitHub pull_request merged webhook event via Cairn event triggers and disable automatically after firing once.',
       inputSchema: {
@@ -149,7 +147,6 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
     },
     {
       name: TOOL_NAMES.watchUrl,
-      alwaysLoad: false,
       description:
         'Create a one-shot webhook inbox URL backed by Cairn webhook schedules. Returns the one-time webhookUrl and id; when an external service POSTs to it (or timeoutSeconds elapses), this Coordinator thread (or targetThreadId/todoId) wakes with the bounded payload wrapped as untrusted data and the watch disables itself.',
       inputSchema: {
@@ -193,7 +190,6 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): readonly HostToo
     },
     {
       name: TOOL_NAMES.unwatchUrl,
-      alwaysLoad: false,
       description:
         'Cancel an active watch_url webhook inbox by watchId so future POSTs are rejected with 401 and never wake.',
       inputSchema: {

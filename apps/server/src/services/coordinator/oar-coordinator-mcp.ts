@@ -117,21 +117,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.attachment,
 ] as const;
 
-export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'ask_user',
-  'dispatch_task',
-  'steer_task',
-  'ship_task',
-  'stop_task',
-  'inspect_task',
-  'list_tasks',
-  'search_history',
-  'memory_search',
-  'memory_write',
-  'read_attachment',
-  TOOL_NAMES.createProject,
-]);
-
 export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
   return [...COORDINATOR_CORE_TOOL_NAMES];
 }
@@ -548,12 +533,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
   });
 
-  const tieredCore = coreTools.map((tool) => ({
-    ...tool,
-    alwaysLoad: COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has(tool.name),
-  }));
-  return [
-    ...tieredCore,
+  const builtInTools = [
+    ...coreTools,
     ...coordinatorActionTools(deps),
     ...coordinatorWakeTools(deps),
     searchHistoryTool(deps),
@@ -561,8 +542,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     findThreadTool(deps),
     readThreadTool(deps),
     ...buildAgentSettingsControlPlaneTools(deps),
-    ...connectorTools,
-  ]
+  ].map((tool) => ({ ...tool, alwaysLoad: true }));
+  return [...builtInTools, ...connectorTools]
     .filter((tool) => !FORBIDDEN_COORDINATOR_TOOL_NAMES.has(tool.name))
     .map((tool) =>
       tool.name === 'dispatch_task'

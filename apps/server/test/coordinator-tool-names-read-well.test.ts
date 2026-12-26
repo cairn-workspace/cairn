@@ -1,9 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import {
-  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
-  COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 
 test('every Coordinator tool has a readable name in the work log', () => {
   const labels = readFileSync(
@@ -12,7 +9,9 @@ test('every Coordinator tool has a readable name in the work log', () => {
   );
   const names = new Set<string>([
     ...COORDINATOR_CORE_TOOL_NAMES,
-    ...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
+    'search_history',
+    'find_thread',
+    'read_thread',
   ]);
   expect([...names].filter((name) => !labels.includes(`case "${name}":`))).toEqual([]);
 });
