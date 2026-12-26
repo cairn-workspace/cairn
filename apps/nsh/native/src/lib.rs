@@ -1,5 +1,6 @@
 use nsh_core::prelude::*;
 
+mod echo_windows;
 mod local_host;
 mod microphone;
 mod system_voice;
