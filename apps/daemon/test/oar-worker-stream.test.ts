@@ -813,7 +813,10 @@ describe('foreground machine authentication', () => {
     ]);
     expect(
       calls.filter(
-        (path) => path !== '/api/machine/presence' && path !== '/api/machine/machine-1/worktrees',
+        (path) =>
+          path !== '/api/machine/presence' &&
+          path !== '/api/machine/apps' &&
+          path !== '/api/machine/machine-1/worktrees',
       ),
     ).toEqual([
       '/api/machine/credential/bind',
@@ -1222,6 +1225,18 @@ describe('foreground OAR machine presence heartbeat', () => {
       onCleanBrokenSymlinks: () => {
         handled.push('machine.sync.clean_broken_symlinks');
       },
+      onAppStart: (event) => {
+        handled.push(event.type);
+      },
+      onAppStop: (event) => {
+        handled.push(event.type);
+      },
+      onAppKeep: (event) => {
+        handled.push(event.type);
+      },
+      onAppOutput: (event) => {
+        handled.push(event.type);
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1458,6 +1473,20 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.disk.cleanup',
         requestId: 'req_disk_clean_012345',
         groups: ['worktrees', 'logs'],
+      },
+      'machine.app.start': {
+        type: 'machine.app.start',
+        todoId: 't1',
+        sessionId: 's1',
+        startedAt: 1,
+        app: { name: 'Shop', command: 'pnpm dev', cwd: '/w' },
+      },
+      'machine.app.stop': { type: 'machine.app.stop', todoId: 't1' },
+      'machine.app.keep': { type: 'machine.app.keep', todoId: 't1' },
+      'machine.app.output': {
+        type: 'machine.app.output',
+        requestId: 'req_app_output_012345',
+        todoId: 't1',
       },
     };
 

@@ -20,14 +20,13 @@ export interface WorkspacePortAllocatorOptions {
 }
 
 const LISTEN_ADDRESSES = ['::', '0.0.0.0', '::1', '127.0.0.1'] as const;
-const ADDRESS_MISSING = new Set(['EAFNOSUPPORT', 'EADDRNOTAVAIL']);
 
 function canListen(port: number, host: string): Promise<boolean> {
   return new Promise((resolve) => {
     const server = createServer();
     server.unref();
     server.once('error', (error: NodeJS.ErrnoException) =>
-      resolve(ADDRESS_MISSING.has(error.code ?? '')),
+      resolve(error.code === 'EAFNOSUPPORT' || error.code === 'EADDRNOTAVAIL'),
     );
     server.once('listening', () => {
       server.close(() => resolve(true));
