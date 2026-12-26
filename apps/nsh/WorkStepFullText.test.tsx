@@ -3,6 +3,7 @@ import {
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
 } from "../../packages/shared/src/records/stream";
+import type { OarStreamRecord } from "./src/api/types";
 import { open } from "./test/open-app";
 import { clearFullStepCache, stepTruncationSummary } from "./src/lib/step-full-text";
 import { applyFullToolRecords, groupOarRecords } from "./src/lib/work-trace";
@@ -29,7 +30,12 @@ const BOOTSTRAP = {
   coordinatorChief: { threadId: "coord-1", chief: {} },
 };
 
-const rec = (sessionId: string, globalSeq: number, kind: string, payload: Record<string, unknown>) => ({
+const rec = (
+  sessionId: string,
+  globalSeq: number,
+  kind: OarStreamRecord["kind"],
+  payload: Record<string, unknown>,
+): OarStreamRecord => ({
   sessionId,
   runEpoch: 1,
   oarSeq: globalSeq,
