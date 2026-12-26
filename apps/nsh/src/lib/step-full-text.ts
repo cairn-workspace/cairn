@@ -21,7 +21,7 @@ function stripTrailingEllipsis(text: string): string {
 }
 
 export function stepInputText(step: WorkStep): string {
-  const shell = step.title === "Run Command";
+  const shell = step.tool === "run" || step.title === "Run Command";
   return (shell ? step.command : step.input || step.command) ?? "";
 }
 

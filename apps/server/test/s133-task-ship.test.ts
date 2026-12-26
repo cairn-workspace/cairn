@@ -4,7 +4,15 @@ import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION, SYSTEM_INPUT } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
-import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  machine,
+  oarSessionFollowup,
+  project,
+  session,
+  team,
+  todo,
+} from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
@@ -2057,12 +2065,25 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         status: 'completed',
       });
 
+      srv.db
+        .insert(chiefMessage)
+        .values({
+          id: 'msg-coord-ship-1',
+          threadId,
+          role: 'user',
+          content: 'merge it',
+          origin: 'user',
+          createdAt: at,
+        })
+        .run();
       const shipTool = testCoordinatorMcpTool(srv, 'ship_task', {
         threadId,
         sessionId: 'coord-sess-ship-1',
+        turnOwnerMessageIds: () => ['msg-coord-ship-1'],
       });
       const res = (await shipTool.invoke({
         sessionId: 'sess_coord_ship_00000001',
+        ownerQuote: 'merge it',
       })) as { ok: boolean; shipId: string; sessionId: string };
 
       expect(res.ok).toBe(true);
@@ -2232,12 +2253,25 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
 
       unsubscribe();
 
+      srv.db
+        .insert(chiefMessage)
+        .values({
+          id: 'msg-coord-ship-offline',
+          threadId,
+          role: 'user',
+          content: 'merge when online',
+          origin: 'user',
+          createdAt: at,
+        })
+        .run();
       const shipTool = testCoordinatorMcpTool(srv, 'ship_task', {
         threadId,
         sessionId: 'coord-sess-ship-offline',
+        turnOwnerMessageIds: () => ['msg-coord-ship-offline'],
       });
       const res = (await shipTool.invoke({
         sessionId: 'sess_coord_ship_offline',
+        ownerQuote: 'merge when online',
       })) as { ok: boolean; shipId: string; sessionId: string; queued: boolean };
 
       expect(res).toMatchObject({ ok: true, queued: true });

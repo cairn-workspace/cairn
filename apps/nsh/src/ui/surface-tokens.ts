@@ -220,3 +220,29 @@ export const THEME_PREVIEW_LOOKS = {
   light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
   dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
 } as const;
+const PHONE_TAB_DOCK_COLORS = {
+  light: {
+    canvas: "#ffffff",
+    dockBg: "#f3f2f1f2",
+    dockBorder: "#00000014",
+    activePillBg: "#ffffff",
+    activePillBorder: "#00000010",
+    composeBg: "#f3f2f1f2",
+    composeBorder: "#00000014",
+  },
+  dark: {
+    canvas: "#080808",
+    dockBg: "#181818",
+    dockBorder: "#ffffff14",
+    activePillBg: "#333333",
+    activePillBorder: "#ffffff12",
+    composeBg: "#181818",
+    composeBorder: "#ffffff14",
+  },
+} as const;
+
+export const phoneTabDockPalette = () =>
+  PHONE_TAB_DOCK_COLORS[colorScheme() === "dark" ? "dark" : "light"];
+
+export const phoneCanvasStyle = (): ViewStyle =>
+  isPhone && colorScheme() === "dark" ? { backgroundColor: PHONE_TAB_DOCK_COLORS.dark.canvas } : {};
