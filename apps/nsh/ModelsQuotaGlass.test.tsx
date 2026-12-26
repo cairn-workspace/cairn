@@ -241,11 +241,12 @@ test("models header refresh button, glass search, decimal quota, and relative co
   await app.wait(300);
 
   const initialTexts = app.texts().join(" ");
-  expect(initialTexts).toContain("剩 41.7%");
-  expect(initialTexts).toContain("剩 84.4%");
-  expect(initialTexts).toContain("剩 47.8%");
-  expect(initialTexts).toContain("剩 96.8%");
-  expect(initialTexts).toContain("剩 100%");
+  expect(initialTexts).toContain("41.7%");
+  expect(initialTexts).not.toContain("剩 41.7%");
+  expect(initialTexts).toContain("84.4%");
+  expect(initialTexts).toContain("47.8%");
+  expect(initialTexts).toContain("96.8%");
+  expect(initialTexts).toContain("100%");
   expect(initialTexts).not.toContain("100.0%");
   expect(initialTexts).not.toContain("1月1日");
   expect(initialTexts).toContain("5天12时");
@@ -255,7 +256,7 @@ test("models header refresh button, glass search, decimal quota, and relative co
   await capture(app.window("settings"), "01-models-header-collapsed.png");
 
   await app.press("models-refresh");
-  await app.waitUntil(() => refreshCalls === 1 && app.texts().join(" ").includes("剩 40.9%"));
+  await app.waitUntil(() => refreshCalls === 1 && app.texts().join(" ").includes("40.9%"));
   expect(refreshCalls).toBe(1);
 
   await app.press("models-search-open");
