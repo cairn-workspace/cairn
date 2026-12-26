@@ -210,6 +210,31 @@ test("modelMetaOf resolves provider aliases and case-insensitive provider keys",
   expect(modelMetaOf({ provider: "unknown", modelId: "claude-sonnet-4-6" })).toBeNull();
 });
 
+test("chooseConversationModel auto-selects default effort when caller passes null", async () => {
+  const { chooseConversationModel, bootstrapData, selectedModelChoice, selectedThinkingLevel } = await import("./src/store/app-store");
+  bootstrapData.set({
+    teamId: "team-demo",
+    user: { id: "u1", name: "Alex" },
+    projects: [],
+    todos: [],
+    machines: [],
+    chiefThreads: [],
+    modelSources: {
+      sources: [
+        {
+          provider: "openai",
+          providerLabel: "OpenAI",
+          runnable: true,
+          models: [{ id: "gpt-5-codex", name: "GPT-5 Codex", thinkingLevels: ["low", "medium", "high"] }],
+        },
+      ],
+    },
+  } as never);
+  await chooseConversationModel("openai", "gpt-5-codex", "GPT-5 Codex", null);
+  expect(selectedModelChoice()?.thinkingLevel).toBe("high");
+  expect(selectedThinkingLevel()).toBe("high");
+});
+
 test("a model without reported levels offers none", async () => {
   const app = await effortsOf({});
   expect(app.shows("effort-fixed")).toBe(true);

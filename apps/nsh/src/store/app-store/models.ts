@@ -9,7 +9,7 @@ import {
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
-import { phaseTone, providerName } from "../../lib/format";
+import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
@@ -441,7 +441,11 @@ function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | nu
   if (isNonRunnableModelSource(provider, catalog)) return null;
   const known = findCatalogMeta(catalog, provider, modelId);
   const label = known?.label ?? (ref ? null : (top?.label ?? top?.name)) ?? catalogLabel(provider, modelId);
-  const thinkingLevel = (ref ? thread?.choice?.thinkingLevel : top?.thinkingLevel) ?? null;
+  const rawLevel = (ref ? thread?.choice?.thinkingLevel : top?.thinkingLevel) ?? null;
+  const thinkingLevel =
+    rawLevel && (!known?.thinkingLevels?.length || known.thinkingLevels.includes(rawLevel))
+      ? rawLevel
+      : defaultEffortFor(known?.thinkingLevels, known?.thinkingDefault);
   return { provider, modelId, label, thinkingLevel, serviceTier: thread?.choice?.serviceTier ?? null };
 }
 
@@ -592,7 +596,11 @@ export async function chooseConversationModel(
   thinkingLevel?: string | null,
   serviceTier: string | null = null,
 ) {
-  const level = thinkingLevel ?? null;
+  const meta = findCatalogMeta(modelCatalog(), provider, modelId);
+  const level =
+    thinkingLevel && (!meta?.thinkingLevels?.length || meta.thinkingLevels.includes(thinkingLevel))
+      ? thinkingLevel
+      : defaultEffortFor(meta?.thinkingLevels, meta?.thinkingDefault);
   const previous = selectedModelChoice();
   const modelChanged = !previous || previous.provider !== provider || previous.modelId !== modelId;
   const chosen = { provider, modelId, label, thinkingLevel: level, serviceTier };
