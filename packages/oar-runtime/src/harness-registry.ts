@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { CredentialStore } from '@botiverse/oar';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { readCodebuddyAccountUsage } from './codebuddy-usage.js';
@@ -35,21 +36,36 @@ import {
 
 type StaticHarnessRuntime = Exclude<OarManagedHarnessRuntime, 'pi'>;
 
-const antigravityPerAccountRuntime: Runtime = {
-  ...antigravityRuntime,
-  credentials: {
-    ...antigravityRuntime.credentials,
-    stores: [
-      { kind: 'keychain' },
-      {
-        kind: 'file',
-        directoryEnv: 'GEMINI_HOME',
-        defaultDirectory: '.gemini',
-        path: 'antigravity-cli/antigravity-oauth-token',
-      },
-    ],
-  },
-};
+export const OAR_CREDENTIAL_STORE_PATCHES: Readonly<
+  Partial<Record<StaticHarnessRuntime, readonly CredentialStore[]>>
+> = Object.freeze({
+  antigravity: Object.freeze([
+    Object.freeze({ kind: 'keychain' as const }),
+    Object.freeze({
+      kind: 'file' as const,
+      directoryEnv: 'GEMINI_HOME',
+      defaultDirectory: '.gemini',
+      path: 'antigravity-cli/antigravity-oauth-token',
+    }),
+  ]),
+});
+
+function withCredentialStorePatch(id: StaticHarnessRuntime, runtime: Runtime): Runtime {
+  const stores = OAR_CREDENTIAL_STORE_PATCHES[id];
+  if (stores === undefined) return runtime;
+  return {
+    ...runtime,
+    credentials: {
+      ...runtime.credentials,
+      stores,
+    },
+  };
+}
+
+const antigravityPerAccountRuntime: Runtime = withCredentialStorePatch(
+  'antigravity',
+  antigravityRuntime,
+);
 
 const codebuddyWithUsageRuntime: Runtime = {
   ...codebuddyRuntime,

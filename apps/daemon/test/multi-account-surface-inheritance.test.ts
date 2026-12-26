@@ -1,7 +1,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { accountDirFor, OAR_HARNESS_CONFIG_LOCATIONS } from '@cairn/oar-runtime';
+import {
+  accountDirFor,
+  OAR_HARNESS_CONFIG_LOCATIONS,
+  vendorHasAccountDirectoryEnv,
+} from '@cairn/oar-runtime';
 import { OAR_HARNESS_ACCOUNT_VENDORS, type OarHarnessAccountVendor } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
@@ -115,14 +119,38 @@ function resolveEffectiveSurface(
         instructionPaths: [join(base, 'AGENTS.md')],
       };
     }
-    case 'cursor':
-    case 'qwen':
-    case 'kimi':
-    case 'minimax-code':
-    case 'qoder':
+    case 'qwen': {
+      const base = env.QWEN_HOME ?? join(fakeHostHome, '.qwen');
+      return {
+        skillDirs: [join(base, 'skills')],
+        instructionPaths: [join(base, 'AGENTS.md')],
+      };
+    }
+    case 'kimi': {
+      const base = env.KIMI_CODE_HOME ?? join(fakeHostHome, '.kimi-code');
+      return {
+        skillDirs: [join(base, 'skills')],
+        instructionPaths: [join(base, 'AGENTS.md')],
+      };
+    }
+    case 'qoder': {
+      const base = env.QODER_HOME ?? join(fakeHostHome, '.qoder');
+      return {
+        skillDirs: [join(base, 'skills')],
+        instructionPaths: [join(base, 'AGENTS.md')],
+      };
+    }
     case 'factory': {
-      const configRoot = env.XDG_CONFIG_HOME ?? join(fakeHostHome, '.config');
-      const base = join(configRoot, vendor);
+      const homeBase = env.FACTORY_HOME_OVERRIDE ?? fakeHostHome;
+      const base = join(homeBase, '.factory');
+      return {
+        skillDirs: [join(base, 'skills')],
+        instructionPaths: [join(base, 'AGENTS.md')],
+      };
+    }
+    case 'cursor':
+    case 'minimax-code': {
+      const base = join(fakeHostHome, vendor === 'cursor' ? '.cursor' : '.minimax');
       return {
         skillDirs: [join(base, 'skills')],
         instructionPaths: [join(base, 'AGENTS.md')],
@@ -355,7 +383,7 @@ function readHostCredentialTarget(
 }
 
 describe('multi-account surface inheritance across all runner account vendors', () => {
-  for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
+  for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS.filter(vendorHasAccountDirectoryEnv)) {
     test(`${vendor}: isolates credentials while inheriting skills, global instructions, shared history, and safe deletion across re-converge`, async () => {
       const fakeHostHome = createFakeHostHome();
       const runnerHome = join(fakeHostHome, '.cairn');
@@ -500,7 +528,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
       hostHome: fakeHostHome,
       disableHostProbes: true,
     });
-    for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
+    for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS.filter(vendorHasAccountDirectoryEnv)) {
       mgr.ensureAccount(vendor, 'acct_early', 'Early');
     }
 
@@ -524,7 +552,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
       },
     });
 
-    for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
+    for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS.filter(vendorHasAccountDirectoryEnv)) {
       const launch = mgr.resolveLaunchEnv(vendor, 'acct_early');
       const surface = resolveEffectiveSurface(
         vendor,
@@ -603,7 +631,7 @@ describe('multi-account surface inheritance across all runner account vendors', 
     ).toBe(true);
   });
 
-  test('doubao keeps one host sign-in: its account has no isolated directory env or surface', () => {
+  test('vendors without a directoryEnv keep one host sign-in with no isolated directory env or surface', () => {
     const fakeHostHome = createFakeHostHome();
     const runnerHome = join(fakeHostHome, '.cairn');
     const mgr = new RunnerAccountsManager({
@@ -611,9 +639,13 @@ describe('multi-account surface inheritance across all runner account vendors', 
       hostHome: fakeHostHome,
       disableHostProbes: true,
     });
-    mgr.ensureAccount('doubao', 'acct_1', 'Doubao');
-    expect(mgr.resolveLaunchEnv('doubao', 'acct_1')?.env).toEqual({});
-    expect(existsSync(join(accountDirFor(runnerHome, 'doubao', 'acct_1'), 'data'))).toBe(false);
+    for (const vendor of ['doubao', 'cursor', 'minimax-code'] as const) {
+      mgr.ensureAccount(vendor, 'acct_1', vendor);
+      expect(mgr.resolveLaunchEnv(vendor, 'acct_1')?.env, vendor).toEqual({});
+      expect(existsSync(join(accountDirFor(runnerHome, vendor, 'acct_1'), 'data')), vendor).toBe(
+        false,
+      );
+    }
   });
 });
 

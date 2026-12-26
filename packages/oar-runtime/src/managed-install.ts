@@ -29,6 +29,7 @@ import {
   reportedThinking,
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
+import { probeEnvScopeKeyFromEnv } from './account-directory-env.js';
 import { augmentPathEnv } from './acp/platform.js';
 import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
@@ -383,14 +384,7 @@ export async function probeManagedRuntime(
   const envScopeSource = isolatedEnv ?? opts?.env;
   const envScopeKey =
     isolatedEnv !== undefined || opts?.env !== undefined
-      ? `env:${
-          readEnvValue(envScopeSource ?? {}, 'XDG_DATA_HOME', platform) ??
-          readEnvValue(envScopeSource ?? {}, 'CLAUDE_CONFIG_DIR', platform) ??
-          readEnvValue(envScopeSource ?? {}, 'CODEX_HOME', platform) ??
-          readEnvValue(envScopeSource ?? {}, 'GEMINI_HOME', platform) ??
-          readEnvValue(envScopeSource ?? {}, 'CODEBUDDY_CONFIG_DIR', platform) ??
-          'custom'
-        }`
+      ? probeEnvScopeKeyFromEnv(envScopeSource ?? {}, runtime, platform)
       : undefined;
 
   let authState: OarRuntimeAuthState = 'unsupported';

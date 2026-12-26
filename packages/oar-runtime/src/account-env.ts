@@ -13,6 +13,18 @@ import { dirname, join, resolve, sep } from 'node:path';
 import type { OarRunnerAccountVendor } from '@cairn/shared';
 import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
+import {
+  accountDirectoryEnvFor,
+  primaryStoreDotDirFor,
+  XDG_DIRECTORY_ENVS,
+} from './account-directory-env.js';
+
+export {
+  accountDirectoryEnvFor,
+  accountDirectoryEnvKeysFor,
+  probeEnvScopeKeyFromEnv,
+  vendorHasAccountDirectoryEnv,
+} from './account-directory-env.js';
 
 function errorCodeOf(err: unknown): string | undefined {
   if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
@@ -452,83 +464,80 @@ function ensureInheritedSurfaceLinksInternal(
 ): void {
   const dir = accountDirFor(home, vendor, accountId);
   ensureDir0700(dir);
+  const primaryEnv = accountDirectoryEnvFor(vendor);
+  if (primaryEnv === null) return;
   const { effectiveHostHome, withinHostHome } = resolveHostContext(home, options);
 
-  switch (vendor) {
-    case 'claude': {
-      const projectsTarget = withinHostHome
-        ? join(effectiveHostHome, '.claude', 'projects')
-        : join(home, 'accounts', 'claude', '_shared', 'projects');
-      linkSharedHistorySubdir(projectsTarget, join(dir, 'projects'));
-      if (withinHostHome) {
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
-            join(effectiveHostHome, '.claude', 'skills'),
-          ],
-          join(dir, 'skills'),
-          'dir',
-        );
-        linkFirstExisting(
-          [
-            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
-            join(effectiveHostHome, '.claude', 'CLAUDE.md'),
-          ],
-          join(dir, 'CLAUDE.md'),
-          'file',
-        );
-      }
-      return;
+  if (vendor === 'claude') {
+    const projectsTarget = withinHostHome
+      ? join(effectiveHostHome, '.claude', 'projects')
+      : join(home, 'accounts', 'claude', '_shared', 'projects');
+    linkSharedHistorySubdir(projectsTarget, join(dir, 'projects'));
+    if (withinHostHome) {
+      linkFirstExisting(
+        [
+          join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
+          join(effectiveHostHome, '.claude', 'skills'),
+        ],
+        join(dir, 'skills'),
+        'dir',
+      );
+      linkFirstExisting(
+        [
+          join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
+          join(effectiveHostHome, '.claude', 'CLAUDE.md'),
+        ],
+        join(dir, 'CLAUDE.md'),
+        'file',
+      );
     }
-    case 'codex': {
-      const sessionsTarget = withinHostHome
-        ? join(effectiveHostHome, '.codex', 'sessions')
-        : join(home, 'accounts', 'codex', '_shared', 'sessions');
-      linkSharedHistorySubdir(sessionsTarget, join(dir, 'sessions'));
-      if (withinHostHome) linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.codex');
-      return;
+    return;
+  }
+  if (vendor === 'codex') {
+    const sessionsTarget = withinHostHome
+      ? join(effectiveHostHome, '.codex', 'sessions')
+      : join(home, 'accounts', 'codex', '_shared', 'sessions');
+    linkSharedHistorySubdir(sessionsTarget, join(dir, 'sessions'));
+    if (withinHostHome) linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.codex');
+    return;
+  }
+  if (vendor === 'antigravity') {
+    const store = antigravityOwnStoreDir(dir);
+    if (existsSync(store)) {
+      syncAntigravityStoreSurface(
+        home,
+        store,
+        effectiveHostHome,
+        withinHostHome,
+        linkAntigravityConversations,
+      );
     }
-    case 'antigravity': {
-      const store = antigravityOwnStoreDir(dir);
-      if (existsSync(store)) {
-        syncAntigravityStoreSurface(
-          home,
-          store,
-          effectiveHostHome,
-          withinHostHome,
-          linkAntigravityConversations,
-        );
-      }
-      return;
+    return;
+  }
+  if (XDG_DIRECTORY_ENVS.has(primaryEnv)) {
+    const dataDir = join(dir, 'data');
+    const stateDir = join(dir, 'state');
+    const configDir = join(dir, 'config');
+    ensureDir0700(dataDir);
+    ensureDir0700(stateDir);
+    ensureDir0700(configDir);
+    if (vendor !== 'devin' && withinHostHome) {
+      const vendorConfigDir = join(configDir, vendor);
+      ensureDir0700(vendorConfigDir);
+      linkDotDirSkillsAndAgents(effectiveHostHome, vendorConfigDir, join('.config', vendor));
     }
-    case 'doubao':
-      return;
-    case 'grok': {
-      if (withinHostHome) linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.grok');
-      return;
-    }
-    case 'codebuddy': {
-      if (withinHostHome) {
-        linkDotDirSkillsAndAgents(effectiveHostHome, dir, '.codebuddy');
-        const hostMcpJson = join(effectiveHostHome, '.codebuddy', 'mcp.json');
-        if (existsSync(hostMcpJson)) ensureSymlink(hostMcpJson, join(dir, 'mcp.json'), 'file');
-      }
-      return;
-    }
-    default: {
-      const dataDir = join(dir, 'data');
-      const stateDir = join(dir, 'state');
-      const configDir = join(dir, 'config');
-      ensureDir0700(dataDir);
-      ensureDir0700(stateDir);
-      ensureDir0700(configDir);
-      if (vendor !== 'devin' && withinHostHome) {
-        const vendorConfigDir = join(configDir, vendor);
-        ensureDir0700(vendorConfigDir);
-        linkDotDirSkillsAndAgents(effectiveHostHome, vendorConfigDir, join('.config', vendor));
-      }
-      return;
-    }
+    return;
+  }
+  if (!withinHostHome) return;
+  const dotDir = primaryStoreDotDirFor(vendor);
+  if (dotDir !== null) {
+    const targetDir = dotDir.nestedUnderAccountDir ? join(dir, dotDir.hostDotDir) : dir;
+    if (dotDir.nestedUnderAccountDir) ensureDir0700(targetDir);
+    linkDotDirSkillsAndAgents(effectiveHostHome, targetDir, dotDir.hostDotDir);
+  }
+  if (vendor === 'codebuddy') {
+    const hostMcpJson = join(effectiveHostHome, '.codebuddy', 'mcp.json');
+    if (existsSync(hostMcpJson)) ensureSymlink(hostMcpJson, join(dir, 'mcp.json'), 'file');
   }
 }
 
@@ -579,46 +588,37 @@ function resolveAccountEnv(
     options,
     linkAntigravityConversations,
   );
-  switch (vendor) {
-    case 'claude':
-      stripClaudeAccountMcp(dir);
-      return { CLAUDE_CONFIG_DIR: dir };
-    case 'codex':
-      stripCodexAccountMcp(dir);
-      return { CODEX_HOME: dir };
-    case 'antigravity': {
-      const store = antigravityOwnStoreDir(dir);
-      if (!existsSync(store)) {
-        createAntigravityOwnStore(home, accountId, options);
-        if (linkAntigravityConversations) {
-          const { effectiveHostHome, withinHostHome } = resolveHostContext(home, options);
-          syncAntigravityStoreSurface(home, store, effectiveHostHome, withinHostHome, true);
-        }
+  const primaryEnv = accountDirectoryEnvFor(vendor);
+  if (primaryEnv === null) return {};
+  if (vendor === 'antigravity') {
+    const store = antigravityOwnStoreDir(dir);
+    if (!existsSync(store)) {
+      createAntigravityOwnStore(home, accountId, options);
+      if (linkAntigravityConversations) {
+        const { effectiveHostHome, withinHostHome } = resolveHostContext(home, options);
+        syncAntigravityStoreSurface(home, store, effectiveHostHome, withinHostHome, true);
       }
-      return {
-        GEMINI_HOME: store,
-        HOME: dirname(store),
-        AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
-      };
     }
-    case 'codebuddy':
-      return { CODEBUDDY_CONFIG_DIR: dir };
-    case 'doubao':
-      return {};
-    case 'grok':
-      return { GROK_HOME: dir };
-    default: {
-      const dataDir = join(dir, 'data');
-      const stateDir = join(dir, 'state');
-      const configDir = join(dir, 'config');
-      if (vendor === 'opencode') stripOpenCodeAccountMcp(join(configDir, 'opencode'));
-      return {
-        XDG_DATA_HOME: dataDir,
-        XDG_STATE_HOME: stateDir,
-        XDG_CONFIG_HOME: configDir,
-      };
-    }
+    return {
+      [primaryEnv]: store,
+      HOME: dirname(store),
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+    };
   }
+  if (XDG_DIRECTORY_ENVS.has(primaryEnv)) {
+    const dataDir = join(dir, 'data');
+    const stateDir = join(dir, 'state');
+    const configDir = join(dir, 'config');
+    if (vendor === 'opencode') stripOpenCodeAccountMcp(join(configDir, 'opencode'));
+    return {
+      XDG_DATA_HOME: dataDir,
+      XDG_STATE_HOME: stateDir,
+      XDG_CONFIG_HOME: configDir,
+    };
+  }
+  if (vendor === 'claude') stripClaudeAccountMcp(dir);
+  if (vendor === 'codex') stripCodexAccountMcp(dir);
+  return { [primaryEnv]: dir };
 }
 
 export function accountProbeEnvFor(

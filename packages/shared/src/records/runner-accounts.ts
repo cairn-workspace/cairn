@@ -43,6 +43,8 @@ export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
 export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[] = [
   'codebuddy',
   'doubao',
+  'cursor',
+  'minimax-code',
 ];
 
 export function accountVendorSignsInOncePerRunner(vendor: string): boolean {

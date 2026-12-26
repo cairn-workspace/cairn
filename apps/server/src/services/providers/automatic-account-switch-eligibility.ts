@@ -1,3 +1,4 @@
+import { accountDirectoryEnvKeysFor } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
@@ -56,26 +57,6 @@ const NON_SUBSCRIPTION_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readon
   qoder: ['QODER_API_KEY'],
   'z-ai': ['ZAI_API_KEY', 'ZHIPU_API_KEY'],
   factory: ['FACTORY_API_KEY'],
-};
-
-const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readonly string[]>> = {
-  claude: ['CLAUDE_CONFIG_DIR'],
-  codex: ['CODEX_HOME'],
-  devin: ['XDG_DATA_HOME', 'XDG_STATE_HOME'],
-  opencode: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'OPENCODE_CONFIG_DIR'],
-  antigravity: ['GEMINI_HOME'],
-  codebuddy: ['CODEBUDDY_CONFIG_DIR'],
-  xai: [],
-  grok: ['GROK_HOME'],
-  copilot: [],
-  doubao: [],
-  cursor: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
-  qwen: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
-  kimi: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
-  'minimax-code': ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
-  qoder: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
-  'z-ai': [],
-  factory: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME'],
 };
 
 const NON_SUBSCRIPTION_PLAN_RE = /^(?:api[_-]?key|metered|payg)$/i;
@@ -139,7 +120,7 @@ export function evaluateSessionAccountSwitchEligibility(
     return { ok: false, reason: 'non-subscription' };
   }
 
-  for (const dirKey of PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR[input.vendor]) {
+  for (const dirKey of accountDirectoryEnvKeysFor(input.vendor)) {
     const val = grantedEnv[dirKey];
     if (typeof val === 'string' && val.trim() !== '') {
       return { ok: false, reason: 'history-cannot-move' };
