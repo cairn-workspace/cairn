@@ -2,6 +2,7 @@ import { effect, type JSX, signal, untracked, View, type ViewRef } from "nsh";
 import { Button, type RichEditorPastedFiles } from "nsh/base";
 import { t } from "../i18n";
 import type { VoiceConversation } from "../lib/voice-conversation";
+import { isPhone } from "../lib/phone";
 import type { VoiceInput } from "../lib/voice-input";
 import { dimmedBehind } from "../ui/app-focus";
 import { ComposerEditor, type ComposerEditorSession } from "../ui/composer-editor";
@@ -9,6 +10,7 @@ import { FloatingSurface } from "../ui/floating-primitives";
 import { SendArrow } from "../ui/icons";
 import { type RoundAction, RoundButton } from "../ui/round-button";
 import { glassOverPage } from "../ui/surface-tokens";
+import { PhoneVoicePanel } from "./PhoneVoicePanel";
 import { TalkGlow, TalkMicButton, UnderVoice, VoiceButton, VoiceControls, VoiceStrip } from "./VoiceControls";
 
 function SendButton(props: { testID: string; enabled: boolean; busy: boolean; onPress: () => void }) {
@@ -162,6 +164,9 @@ export function SharedComposerShell(props: {
 
   return (
     <View class={props.width ? undefined : "w-full"} onLayout={(e) => surfaceWidth.set(e.bounds.size.width)}>
+      <If
+        when={isPhone && Boolean(props.voice?.active()) && !talking()}
+        else={
       <FloatingSurface
         preset="composer"
         testID={props.testID}
@@ -209,6 +214,10 @@ export function SharedComposerShell(props: {
           )}
         </View>
       </FloatingSurface>
+        }
+      >
+        <PhoneVoicePanel voice={props.voice!} onSend={() => props.voice!.finishAndSend(() => props.onSend())} />
+      </If>
     </View>
   );
 }
