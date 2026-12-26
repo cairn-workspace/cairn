@@ -64,17 +64,27 @@ test("the model picker opens as a sheet", async () => {
   await app.waitFor("model-picker-browser");
 });
 
-test("settings open as a list and each section as its own page", async () => {
+test("settings open as a sheet and each section as its own page", async () => {
   const app = await phone();
   await app.press("open-settings-btn");
   await app.waitFor("phone-settings");
-  for (const id of ["general", "projects", "usage", "models", "machines", "voice", "automations", "skills", "git", "apps", "web-search", "im", "remote", "secrets"]) {
+  for (const id of ["general", "projects", "usage", "models", "machines", "skills", "apps"]) {
+    await app.press(`settings-nav-${id}`);
+    await app.waitFor(`phone-settings-${id}`);
+    await app.press("phone-back");
+    await app.waitUntil(() => app.count(`phone-settings-${id}`) === 0);
+  }
+  await app.press("settings-nav-advanced");
+  await app.waitFor("phone-settings-advanced");
+  for (const id of ["voice", "automations", "git", "web-search", "im", "remote", "secrets"]) {
     await app.press(`settings-nav-${id}`);
     await app.waitFor(`phone-settings-${id}`);
     await app.press("phone-back");
     await app.waitUntil(() => app.count(`phone-settings-${id}`) === 0);
   }
   await app.press("phone-back");
+  await app.waitUntil(() => app.count("phone-settings-advanced") === 0);
+  await app.press("phone-settings-done");
   await app.waitUntil(() => app.count("phone-settings") === 0);
 });
 
