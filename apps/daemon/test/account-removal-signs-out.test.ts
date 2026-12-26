@@ -211,7 +211,46 @@ describe('removing an account', () => {
     },
   );
 
-  test('removed from this runner only, the terminal login Cairn imported still signs that runner out', async () => {
+  test.each(['claude', 'antigravity', 'codex'] as const)(
+    'removed from this runner only, an imported %s terminal login is removed from Cairn without signing out the host CLI',
+    async (vendor) => {
+      const home = tempDir();
+      mkdirSync(join(home, 'accounts'), { recursive: true });
+      writeFileSync(
+        join(home, 'accounts', 'state.json'),
+        JSON.stringify({
+          version: 1,
+          vendors: {
+            [vendor]: {
+              activeAccountId: 'acct_host',
+              order: ['acct_host'],
+              accounts: {
+                acct_host: {
+                  id: 'acct_host',
+                  label: 'me@example.com',
+                  paused: false,
+                  system: true,
+                },
+              },
+              importedSystemLogin: true,
+            },
+          },
+        }),
+      );
+      const logout = vi.fn(async (): Promise<LogoutResult> => ({ kind: 'logged_out' }));
+      const mgr = new RunnerAccountsManager({
+        home,
+        runtimes: onlyVendor(vendor, { ...NOT_INSTALLED, ...installed(vendor), logout }),
+      });
+
+      await mgr.deleteAccount(vendor, 'acct_host');
+
+      expect(logout).not.toHaveBeenCalled();
+      expect(mgr.listVendorAccounts(vendor)).toEqual([]);
+    },
+  );
+
+  test('removed with everywhere: true, an imported claude terminal login signs out through its runtime logout', async () => {
     const home = tempDir();
     mkdirSync(join(home, 'accounts'), { recursive: true });
     writeFileSync(
@@ -236,7 +275,7 @@ describe('removing an account', () => {
       runtimes: onlyVendor('claude', { ...NOT_INSTALLED, ...installed('claude'), logout }),
     });
 
-    await mgr.deleteAccount('claude', 'acct_host');
+    await mgr.deleteAccount('claude', 'acct_host', { everywhere: true });
 
     expect(logout).toHaveBeenCalledTimes(1);
     expect(mgr.listVendorAccounts('claude')).toEqual([]);

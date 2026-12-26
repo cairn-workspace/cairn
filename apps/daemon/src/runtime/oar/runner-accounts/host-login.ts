@@ -152,7 +152,7 @@ export function adoptVendorAccountAsSystemLogin(
 export async function migrateVendorCopiesToSystemLogin(
   ctx: HostLoginContext,
   vendor: RunnerAccountVendor,
-  installation: unknown,
+  _installation: unknown,
 ): Promise<void> {
   if (ctx.hostMigrated.has(vendor)) return;
   ctx.hostMigrated.add(vendor);
@@ -160,13 +160,6 @@ export async function migrateVendorCopiesToSystemLogin(
   for (const meta of accounts) {
     if (meta.system === true) removeAccountDirInsideStore(ctx.home, vendor, meta.id);
   }
-  const copies = accounts.filter((m) => m.system !== true);
-  if (copies.length === 0) return;
-  const host = await ctx.probeHostLogin(vendor, installation);
-  if (!host.loggedIn) return;
-  if (accounts.some((m) => m.system === true)) return;
-  const copy = copies.find((meta) => isHostLogin(vendor, host.identity, meta));
-  if (copy !== undefined) ctx.adoptAccountAsSystemLogin(vendor, copy.id);
 }
 
 export async function probeVendorHostLogin(

@@ -324,6 +324,14 @@ function AccountRow(props: {
                 </Text>
               )}
             </If>
+            <If when={props.account.hostLogin === true}>
+              <Text
+                testID={`account-host-badge-${props.account.id}`}
+                class="shrink-0 rounded-[5px] bg-foreground/[0.06] px-1.5 py-[1px] text-[11px] text-muted-foreground"
+              >
+                {t("models.hostLoginBadge")}
+              </Text>
+            </If>
           </View>
           <If when={trouble() || (!info().supportsQuota && quotas().length === 0)}>
             <Text
