@@ -76,6 +76,8 @@ const search = (value: string) => {
 export const REPLY_MARKDOWN = { preserveLineBreaks: true } as const;
 
 const MENTION = "mention";
+const CELL_PADDING_PX = 24;
+type PlacedMention = Mention & { columns?: number };
 
 function inlinePlainText(inlines: readonly TextViewInline[]): string {
   return inlines
@@ -110,12 +112,14 @@ function inlinePlainText(inlines: readonly TextViewInline[]): string {
     .join("");
 }
 
-function mapInline(inline: TextViewInline): TextViewInline {
+const mapInlines = (content: TextViewInline[], columns = 1) => content.map((inline) => mapInline(inline, columns));
+
+function mapInline(inline: TextViewInline, columns: number): TextViewInline {
   switch (inline.type) {
     case "link": {
       const mention = parseMentionLink(inline.url, inlinePlainText(inline.content));
       if (mention) {
-        return { type: "custom", name: MENTION, text: `@${mention.label}`, data: mention };
+        return { type: "custom", name: MENTION, text: `@${mention.label}`, data: { ...mention, columns } satisfies PlacedMention };
       }
       return inline;
     }
@@ -126,10 +130,10 @@ function mapInline(inline: TextViewInline): TextViewInline {
     case "superscript":
     case "subscript":
     case "small":
-      return { ...inline, content: inline.content.map(mapInline) };
+      return { ...inline, content: mapInlines(inline.content, columns) };
     case "highlight":
     case "textStyle":
-      return { ...inline, content: inline.content.map(mapInline) };
+      return { ...inline, content: mapInlines(inline.content, columns) };
     default:
       return inline;
   }
@@ -139,7 +143,7 @@ function mapBlock(block: TextViewBlock): TextViewBlock {
   switch (block.type) {
     case "paragraph":
     case "heading":
-      return { ...block, content: block.content.map(mapInline) };
+      return { ...block, content: mapInlines(block.content) };
     case "blockquote":
       return { ...block, children: block.children.map(mapBlock) };
     case "list":
@@ -150,14 +154,14 @@ function mapBlock(block: TextViewBlock): TextViewBlock {
     case "details":
       return {
         ...block,
-        summary: block.summary.map(mapInline),
+        summary: mapInlines(block.summary),
         children: block.children.map(mapBlock),
       };
     case "table":
       return {
         ...block,
-        head: block.head.map((cell) => ({ ...cell, content: cell.content.map(mapInline) })),
-        rows: block.rows?.map((row) => row.map((cell) => ({ ...cell, content: cell.content.map(mapInline) }))),
+        head: block.head.map((cell) => ({ ...cell, content: mapInlines(cell.content, block.head.length) })),
+        rows: block.rows?.map((row) => row.map((cell) => ({ ...cell, content: mapInlines(cell.content, block.head.length) }))),
       };
     default:
       return block;
@@ -227,11 +231,14 @@ function documentOf(text: string): TextViewDocument {
   return { blocks: [{ type: "paragraph", content }] };
 }
 
-const customNode = (node: TextViewCustomNode, reports?: ReadonlyMap<string, ThreadReportItem>, todos?: readonly CairnTodo[]) => {
+const customNode = (node: TextViewCustomNode, width: () => number, reports?: ReadonlyMap<string, ThreadReportItem>, todos?: readonly CairnTodo[]) => {
   if (node.name !== MENTION) return null;
-  const mention = node.data as Mention;
+  const mention = node.data as PlacedMention;
+  const columns = mention.columns ?? 1;
+  const room = () => (width() > 0 ? Math.floor(width() / columns) - (columns > 1 ? CELL_PADDING_PX : 0) : undefined);
   return (
     <SentMention
+      maxWidth={room()}
       mention={mention}
       report={mention.kind === "todo" ? reports?.get(mention.id) : undefined}
       todos={todos}
@@ -269,8 +276,9 @@ export function FindableText(
   cleanup(() => {
     if (props.findKey) views.delete(props.findKey);
   });
+  const width = signal(0);
   return (
-    <View>
+    <View onLayout={(e) => width.set(e.bounds.size.width)}>
       <If when={simple()}>
         <Text class={`${props.class} ${TEXT_SELECTION_CLASS}`} style={textSelectionStyle()}>{props.plain}</Text>
       </If>
@@ -280,7 +288,7 @@ export function FindableText(
             if (props.findKey) views.set(props.findKey, view);
           }}
           document={doc()}
-          renderCustom={(node) => customNode(node, props.reports, props.todos)}
+          renderCustom={(node) => customNode(node, width, props.reports, props.todos)}
           options={props.options}
           links={props.links}
           selectable={props.selectable}
