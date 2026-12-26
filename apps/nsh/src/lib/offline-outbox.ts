@@ -149,19 +149,17 @@ export interface DrainOutboxOptions {
 }
 
 export async function drainOutboxQueue(opts: DrainOutboxOptions): Promise<void> {
-  const candidates = opts
-    .getItems()
-    .filter(
-      (item) =>
-        item.hostKey === opts.hostKey &&
-        item.status === "offline" &&
-        (!opts.onlyClientMessageId || item.clientMessageId === opts.onlyClientMessageId),
-    )
-    .sort((a, b) => a.createdAt - b.createdAt);
-
-  for (const candidate of candidates) {
-    const current = opts.getItems().find((i) => i.clientMessageId === candidate.clientMessageId);
-    if (!current || current.status !== "offline") continue;
+  while (true) {
+    const current = opts
+      .getItems()
+      .filter(
+        (item) =>
+          item.hostKey === opts.hostKey &&
+          item.status === "offline" &&
+          (!opts.onlyClientMessageId || item.clientMessageId === opts.onlyClientMessageId),
+      )
+      .sort((a, b) => a.createdAt - b.createdAt)[0];
+    if (!current) break;
 
     opts.setItems(
       opts.getItems().map((i) =>
