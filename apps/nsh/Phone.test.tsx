@@ -1,11 +1,12 @@
 import { type App, expect, open, test } from "nsh/test";
 import { NETWORK, SIGNED_IN, SITUATIONS } from "./feature-map/world";
+import { STORAGE_KEYS } from "./src/lib/storage-keys";
 
 async function phone(extra: { signedOut?: boolean; dark?: boolean } = {}): Promise<App> {
   const storage = extra.signedOut
     ? {}
     : extra.dark
-      ? { ...SIGNED_IN, "cairn.appearance": "dark" }
+      ? { ...SIGNED_IN, [STORAGE_KEYS.APPEARANCE]: "dark" }
       : SIGNED_IN;
   const app = await open("./App.tsx", {
     platform: "ios",

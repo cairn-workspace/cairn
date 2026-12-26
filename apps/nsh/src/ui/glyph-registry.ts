@@ -175,5 +175,5 @@ export const GLYPHS: Record<string, string> = {
   "folder-open": "<g transform=\"scale(0.6666666666666666)\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"></path></g>",
   "send": "<g transform=\"scale(0.6666666666666666)\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"></path><path d=\"m21.854 2.147-10.94 10.939\"></path></g>",
   "plus-20": "<path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-width=\"1.2\" d=\"M8 2.6v10.8M13.4 8H2.6\"></path>",
-  "menu-lines": "<path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-width=\"1.6\" d=\"M2.5 5.5h11M2.5 10.5h11\"></path>"
+  "menu-lines": "<path stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M2.5 5.5h11M2.5 10.5h11\"></path>"
 };
