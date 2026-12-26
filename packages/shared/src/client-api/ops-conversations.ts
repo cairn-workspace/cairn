@@ -78,6 +78,12 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
         type: 'string',
         description: 'Optional IANA timezone override',
       },
+      replyUiContext: {
+        in: 'body',
+        type: 'string',
+        description:
+          'Optional single-turn ReplyUi dirty state context injected into the Coordinator prompt only.',
+      },
     },
     buildPath: (input) =>
       `/api/conversations/${enc(input.conversationId, 'conversationId')}/messages`,
@@ -91,6 +97,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
           ...(typeof input.projectId === 'string' ? { projectId: input.projectId } : {}),
           ...(input.arrival !== undefined ? { arrival: input.arrival } : {}),
           ...(typeof input.tz === 'string' ? { tz: input.tz } : {}),
+          ...(typeof input.replyUiContext === 'string'
+            ? { replyUiContext: input.replyUiContext }
+            : {}),
         },
         ctx,
       ),
@@ -167,6 +176,12 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
         type: 'string',
         description: 'Optional IANA timezone override',
       },
+      replyUiContext: {
+        in: 'body',
+        type: 'string',
+        description:
+          'Optional single-turn ReplyUi dirty state context injected into the Coordinator prompt only.',
+      },
     },
     buildPath: (input) => `/api/teams/${enc(input.teamId, 'teamId')}/chief/threads`,
     buildBody: (input, ctx) =>
@@ -179,6 +194,9 @@ export const CONVERSATION_API_OPS: readonly CairnApiOpDef[] = [
           ...(typeof input.projectId === 'string' ? { projectId: input.projectId } : {}),
           ...(input.arrival !== undefined ? { arrival: input.arrival } : {}),
           ...(typeof input.tz === 'string' ? { tz: input.tz } : {}),
+          ...(typeof input.replyUiContext === 'string'
+            ? { replyUiContext: input.replyUiContext }
+            : {}),
         },
         ctx,
       ),
