@@ -151,7 +151,7 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     });
     const places = [
       'app.type("composer-input", "做个小应用")',
-      'waitFor("assistant-bubble"',
+      'waitFor("assistant-bubble >> nth="',
       'waitFor("task-app-icon"',
       'press("text:试用")',
     ].map((part) => source.indexOf(part));

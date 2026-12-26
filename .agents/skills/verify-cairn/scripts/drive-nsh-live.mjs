@@ -150,9 +150,10 @@ export function buildLiveHarnessSource({
     const picture = (name) =>
       `  await app.wait(700);\n  await app.window("main").screenshot(${JSON.stringify(join(evidenceDir, `${name}-${scheme}.png`))});`;
     return [
+      '  const replies = app.count("assistant-bubble");',
       `  await app.type("composer-input", ${JSON.stringify(ask)});`,
       '  await app.keyboard.press("Enter");',
-      `  await app.waitFor("assistant-bubble", { timeout: ${AGENT_WAIT_MS} });`,
+      `  await app.waitFor("assistant-bubble >> nth=" + replies, { timeout: ${AGENT_WAIT_MS} });`,
       picture('ask-0-reply'),
       ...steps.flatMap(({ kind, target }, index) => [
         `  await app.waitFor(${JSON.stringify(target)}, { timeout: ${AGENT_WAIT_MS} });`,

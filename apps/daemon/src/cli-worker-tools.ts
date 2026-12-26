@@ -452,7 +452,7 @@ export function createOarHostTools(
       name: TOOL_NAMES.offerApp,
       alwaysLoad: true,
       description:
-        'Call this when you built or changed a web app that has to be started before it can be opened (a dev server or a server-rendered app), once it works. The owner gets a card with a Try button right below the reply that reports your work; Cairn then starts the app itself from this worktree and shows it. `command` runs in a shell in `dir` (default: the worktree), must keep running, and must serve HTTP on $PORT, which Cairn sets, e.g. `pnpm dev --port $PORT`. `setup` installs what is missing and may be left out. Call it again after you fix a failed start, change how the app starts, or change something a running app shows only after a restart. Do not call it for a single HTML file; attach that with attach_file.',
+        'Call this when you built or changed a web app that has to be started before it can be opened (a dev server or a server-rendered app), once it works. The owner gets a card with a button to try it, labelled in their language, right below the reply that reports your work; Cairn then starts the app itself from this worktree and shows it. `command` runs in a shell in `dir` (default: the worktree), must keep running, and must serve HTTP on $PORT, which Cairn sets, e.g. `pnpm dev --port $PORT`. `setup` installs what is missing and may be left out. Call it again after you fix a failed start, change how the app starts, or change something a running app shows only after a restart. Do not call it for a single HTML file; attach that with attach_file.',
       inputSchema: {
         type: 'object',
         properties: {
