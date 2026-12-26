@@ -76,6 +76,7 @@ export interface ChiefSendBody {
   clientMessageId?: string | undefined;
   tz?: string | undefined;
   arrival?: MessageArrival | undefined;
+  replyUiContext?: string | undefined;
 }
 
 export interface ChiefSendResult {
@@ -241,8 +242,12 @@ export function submitChiefMessage(
         closed.length === 0
           ? ''
           : agentQuestionsClosedByMessage(closed.map((question) => question.question));
+      const replyUiSuffix = body.replyUiContext ? `\n\n${body.replyUiContext}` : '';
       enqueueChiefStep(deps, threadRow.id, {
-        prompt: promptWithPickedProject(picked, `${directNote ?? ''}${closedNote}${body.content}`),
+        prompt: promptWithPickedProject(
+          picked,
+          `${directNote ?? ''}${closedNote}${body.content}${replyUiSuffix}`,
+        ),
         trigger: 'user',
         id: message.id,
         ownerMessageIds: opts.ownerWords === false ? [] : [message.id],

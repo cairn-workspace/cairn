@@ -280,6 +280,7 @@ export const chiefSendMessageBodySchema = z.object({
   clientMessageId: nonBlankText.max(200),
   tz: nonBlankText.max(64).optional(),
   arrival: messageArrivalSchema.optional(),
+  replyUiContext: nonBlankText.max(600).optional(),
 });
 export type ChiefSendMessageBody = z.infer<typeof chiefSendMessageBodySchema>;
 
