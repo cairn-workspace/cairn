@@ -1,7 +1,7 @@
 import { effect, signal, untracked } from "nsh";
 import { hostCacheKey, readOpenTask, writeOpenTask } from "../../lib/offline-cache";
 import { activeRightTabObj, openTaskTab } from "./panels";
-import { activeTodos, bootstrapData, hostConfig, rightOpen } from "./state";
+import { activeTodos, bootstrapData, hostConfig, rightOpen, selectedHost } from "./state";
 
 function openTaskTabTodoId(): string | null {
   if (!rightOpen()) return null;
@@ -14,7 +14,7 @@ export function keepOpenTask() {
   let restoring = "";
   const restored = signal("");
   effect(() => {
-    const host = hostConfig();
+    const host = selectedHost() ?? hostConfig();
     if (!host || !bootstrapData()) return;
     const key = hostCacheKey(host);
     if (restored() === key) return writeOpenTask(key, openTaskTabTodoId());
