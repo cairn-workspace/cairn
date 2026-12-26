@@ -39,7 +39,7 @@ import { mentionsAsText } from "../lib/mentions";
 import { drawnPagesOf } from "../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
-import { codeCardOf, isCardMessage } from "../lib/code-card";
+import { codeCardOf, isCardMessage, projectCreateCardOf } from "../lib/code-card";
 import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
 import { takeoverCardOf } from "../lib/takeover-card";
 import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
@@ -162,6 +162,7 @@ import {
   type QuestionSession,
 } from "./QuestionPanel";
 import { CodeCard } from "./CodeCard";
+import { CreateProjectCard } from "./CreateProjectCard";
 import { handKeyToCard, SecretCard } from "./SecretCard";
 import { TakeoverCard } from "./TakeoverCard";
 import { StartPage, startLift } from "./StartPage";
@@ -1138,6 +1139,7 @@ export function ConversationPane() {
                       </If>
                       <If when={takeoverCard()}>{(card) => <TakeoverCard card={card()} />}</If>
                       <If when={isUser() ? null : codeCardOf(msg().content)}>{(card) => <CodeCard card={card()} />}</If>
+                      <If when={isUser() ? null : projectCreateCardOf(msg().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
                       <If when={!isUser() && !isCardMessage(msg().content) && !takeoverCard() && text().length > 0}>
                         <View
                           class="w-full"

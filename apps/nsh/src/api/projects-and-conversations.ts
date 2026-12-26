@@ -2,6 +2,7 @@ import { attachmentPath } from "../../../../packages/shared/src/client-api/index
 import type { ArtifactOfAttachment } from "../../../../packages/shared/src/records/artifact";
 import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/records/artifact-note";
 import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
+import type { ProjectCreateAnswer } from "../../../../packages/shared/src/protocol/project-create-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
 import type { QuestionAnswer } from "../lib/pending-question";
 import { type ComposerDraftSnapshot, parseComposerDraftSnapshot } from "../lib/composer-drafts";
@@ -163,6 +164,10 @@ export function answerSecretRequest(host: HostConfig, teamId: string, answer: Se
 
 export function answerCodeRequest(host: HostConfig, teamId: string, answer: CodeRequestAnswer): Promise<unknown> {
   return nshApiClient(host).chief.answerCode(teamId, answer);
+}
+
+export function answerProjectCreateRequest(host: HostConfig, teamId: string, answer: ProjectCreateAnswer): Promise<unknown> {
+  return nshApiClient(host).chief.answerProjectCreate(teamId, answer);
 }
 
 export function createProject(
