@@ -1,6 +1,7 @@
 export { showToast, toastMessage } from "../lib/toast";
 export {
   hostConfig,
+  selectedHost,
   savedHosts,
   switchingHostId,
   hostSwitchError,

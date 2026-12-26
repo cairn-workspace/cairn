@@ -9,6 +9,7 @@ import {
   createCairnApiClient,
 } from "../../../../packages/shared/src/client-api/index";
 import { requestError, unreachableError } from "../lib/request-error";
+import { isReadyHostConfig } from "./types";
 import type { CairnBootstrap, CairnTodo, HostConfig, TranscribeSessionResponse } from "./types";
 
 interface RawHostFile {
@@ -54,7 +55,10 @@ export async function cairnFetch<T>(
   path: string,
   init?: { method?: string; body?: unknown; headers?: Record<string, string> },
 ): Promise<T> {
-  const url = `${host.url.replace(/\/+$/, "")}${path}`;
+  if (!isReadyHostConfig(host)) {
+    throw unreachableError(path);
+  }
+  const url = `${host.url.trim().replace(/\/+$/, "")}${path}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${host.token}`,
     Accept: "application/json",
