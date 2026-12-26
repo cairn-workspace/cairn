@@ -6,7 +6,7 @@ import { HttpError, notFound } from '../../lib/errors.js';
 
 const MIN_UNPRIVILEGED_PORT = 1024;
 const MAX_PORT = 65_535;
-const STRIPPED_REQUEST_HEADERS = new Set([
+const STRIPPED_REQUEST_HEADERS: readonly string[] = [
   'authorization',
   'cookie',
   'host',
@@ -18,7 +18,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   'trailer',
   'transfer-encoding',
   'upgrade',
-]);
+];
 
 export interface RemoteTaskAppProxyRequest {
   todoId: string;
@@ -141,7 +141,7 @@ function sanitizePreviewSubpath(rawSubpath: string, search: string): string {
 function buildSanitizedHeaders(incoming: Headers): Headers {
   const out = new Headers();
   incoming.forEach((value, key) => {
-    if (!STRIPPED_REQUEST_HEADERS.has(key.toLowerCase())) {
+    if (!STRIPPED_REQUEST_HEADERS.includes(key.toLowerCase())) {
       out.set(key, value);
     }
   });

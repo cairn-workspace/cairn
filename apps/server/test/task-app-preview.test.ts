@@ -32,8 +32,8 @@ async function startLocalEchoServer(): Promise<{
       res.end();
       return;
     }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(`<h1>hello:${req.url}</h1>`);
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end(req.url === '/hello' ? 'hello:/hello' : 'ok');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   disposables.push(
@@ -200,7 +200,7 @@ describe('cross-machine task app preview security boundary', () => {
       headers: { ...ownerHeaders, cookie: 'cairn_session=secret-cookie' },
     });
     expect(res.status).toBe(200);
-    expect(await res.text()).toBe('<h1>hello:/hello</h1>');
+    expect(await res.text()).toBe('hello:/hello');
     expect(echo.seenHeaders[0]?.authorization).toBeUndefined();
     expect(echo.seenHeaders[0]?.cookie).toBeUndefined();
 
