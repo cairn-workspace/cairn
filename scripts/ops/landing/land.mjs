@@ -155,7 +155,7 @@ export function emptyCommitsAhead({
 }
 
 const PULL_REQUEST_QUERY =
-  'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state url isInMergeQueue autoMergeRequest{enabledAt} mergeCommit{oid}}}}';
+  'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state url mergeable isInMergeQueue autoMergeRequest{enabledAt} mergeCommit{oid}}}}';
 
 export const PR_FOOTER = '🤖 Generated with [Claude Code](https://claude.com/claude-code)';
 
@@ -235,6 +235,7 @@ export function readPullRequest({ repo, number, ghJson }) {
     state: pr.state,
     url: pr.url,
     inQueue: pr.isInMergeQueue === true,
+    conflicts: pr.mergeable === 'CONFLICTING',
     autoMerge: pr.autoMergeRequest != null,
     mergeCommit: pr.mergeCommit?.oid ?? null,
   };
@@ -308,6 +309,8 @@ export function landThroughMergeQueue({
     if (pr.state === 'MERGED') return { landed: true, number, branch, mainSha: pr.mergeCommit };
     if (pr.state === 'CLOSED')
       return { landed: false, number, branch, reason: 'closed', url: pr.url };
+    if (pr.conflicts && !pr.inQueue)
+      return { landed: false, number, branch, reason: 'conflict', url: pr.url };
     idle = pr.autoMerge || pr.inQueue ? 0 : idle + 1;
     if (idle >= 3) return { landed: false, number, branch, reason: 'left-queue', url: pr.url };
     if (now() > deadline) return { landed: false, number, branch, reason: 'timeout', url: pr.url };
@@ -435,6 +438,7 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   if (!outcome.landed) {
     const why = {
       closed: 'was closed without merging',
+      conflict: 'conflicts with main; rebase the lane on origin/main, then run land again',
       'left-queue':
         'left the merge queue (a failed check or a conflict with main); read the pull request, fix it in the lane, then run land again',
       timeout: `is still waiting after ${waitMinutes} minutes; run land again to keep waiting`,

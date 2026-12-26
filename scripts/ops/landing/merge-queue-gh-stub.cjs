@@ -36,7 +36,7 @@ function handle(args, { prs, bare }) {
   if (args[0] === 'pr' && args[1] === 'merge') {
     const all = readPrs(prs);
     const pr = all.find((entry) => entry.number === Number(args[2]));
-    if (!process.env.STUB_QUEUE_KICKS) {
+    if (!process.env.STUB_QUEUE_KICKS && !process.env.STUB_CONFLICT) {
       const git = (...gitArgs) =>
         execFileSync('git', ['--git-dir', bare, ...gitArgs], {
           encoding: 'utf8',
@@ -59,7 +59,8 @@ function handle(args, { prs, bare }) {
               state: pr.merged ? 'MERGED' : 'OPEN',
               url: `https://github.com/example/repo/pull/${number}`,
               isInMergeQueue: false,
-              autoMergeRequest: null,
+              autoMergeRequest: process.env.STUB_CONFLICT ? { enabledAt: 'now' } : null,
+              mergeable: process.env.STUB_CONFLICT ? 'CONFLICTING' : 'MERGEABLE',
               mergeCommit: pr.merged ? { oid: pr.merged } : null,
             },
           },
