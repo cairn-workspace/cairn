@@ -120,7 +120,7 @@ export async function fetchBootstrapIfChanged(
 }
 
 export function fetchTodoDetail(host: HostConfig, todoId: string): Promise<CairnTodo> {
-  return cairnFetch<CairnTodo>(host, `/api/todos/${encodeURIComponent(todoId)}`);
+  return nshApiClient(host).todos.get<CairnTodo>(todoId);
 }
 
 export function requestTranscribeSession(
