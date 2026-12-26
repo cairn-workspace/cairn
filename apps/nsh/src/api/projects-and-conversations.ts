@@ -304,6 +304,43 @@ export async function fetchAttachmentBytes(host: HostConfig, attachmentId: strin
   return new Uint8Array(await (await fetchAttachment(host, attachmentId)).arrayBuffer());
 }
 
+export type WorkspaceMessageFileResponse =
+  | { status: "ok"; text: string }
+  | { status: "gone" | "unsupported" | "unavailable" | "offline" };
+
+export async function fetchWorkspaceMessageFile(
+  host: HostConfig,
+  conversationId: string,
+  messageId: string,
+  path: string,
+): Promise<WorkspaceMessageFileResponse> {
+  const url = `${host.url.replace(/\/+$/, "")}/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/file`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${host.token}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ path }),
+  }).catch(() => null);
+  if (!res) return { status: "offline" };
+  try {
+    const data = (await res.json()) as { status?: string; text?: unknown };
+    if (res.ok && data.status === "ok" && typeof data.text === "string") {
+      return { status: "ok", text: data.text };
+    }
+    if (data.status === "gone" || data.status === "unsupported" || data.status === "offline") {
+      return { status: data.status };
+    }
+    return { status: "unavailable" };
+  } catch {
+    return {
+      status: res.status === 404 ? "gone" : res.status === 415 ? "unsupported" : res.status === 503 ? "offline" : "unavailable",
+    };
+  }
+}
+
 export function sendTodoMessage(host: HostConfig, todoId: string, content: string, clientMessageId?: string): Promise<unknown> {
   return nshApiClient(host).todos.send(todoId, content, clientMessageId);
 }

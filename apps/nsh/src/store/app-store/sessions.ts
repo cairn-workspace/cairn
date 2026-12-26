@@ -40,6 +40,8 @@ import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } 
 import { notesLeft, removeNote, retryNote } from "./artifact-notes";
 import { showWorkspace } from "./workspace-moves";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
+import { draftScopeForView } from "../../lib/composer-drafts";
+import { advanceLatestAssistantMessage, onSessionSwitch } from "../../lib/reply-ui/memory";
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
@@ -535,6 +537,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
         const incomingText = extractMessageText(incoming.content);
         messages.update((prev) => applyIncomingStreamMessage(prev, incoming, tombstonesFor(conversationId)));
         if (incoming.role === "assistant" && incomingText.trim().length > 0) {
+          advanceLatestAssistantMessage(draftScopeForView(activeView()), incoming.id);
           liveActivity.set("");
           liveStreamThinking.set(false);
           liveStreamText.set("");
@@ -619,6 +622,7 @@ export function selectView(view: ActiveView) {
 }
 
 function showView(view: ActiveView) {
+  onSessionSwitch(draftScopeForView(view));
   batch(() => {
     activeView.set(view);
     resetWorkerRecordState();
@@ -909,6 +913,7 @@ export async function signOutHost() {
   closeCoordinatorStream();
   closeHelper();
   disposeAllTaskThreads();
+  onSessionSwitch(null);
   batch(() => {
     hostConfig.set(null);
     serverAccounts.set(null);
