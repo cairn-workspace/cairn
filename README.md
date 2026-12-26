@@ -117,33 +117,14 @@ See [docs/getting-started.md](./docs/getting-started.md) for Linux service setup
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    subgraph Clients["Clients & Channels"]
-        direction LR
-        MAC["macOS App<br/>apps/nsh"]
-        WIN["Windows App<br/>apps/nsh"]
-        CHAT["WeChat · Slack · Tailscale"]
-    end
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg">
+    <img alt="Cairn architecture connecting clients and channels, the control plane (apps/server), outbound-only execution runners (apps/daemon), and external services" src="docs/assets/architecture-en-light.svg" width="688">
+  </picture>
+</div>
 
-    subgraph Server["Control Plane · apps/server"]
-        direction LR
-        API["Hono REST & SSE"]
-        COORD["Coordinator · Memory · Approvals"]
-        DB[("SQLite + Drizzle ORM")]
-        API --- COORD --- DB
-    end
-
-    subgraph Runners["Execution Runners · apps/daemon"]
-        direction LR
-        R1["Mac Runner<br/>Claude Code · Codex · Antigravity"]
-        R2["Linux Runner<br/>OpenCode · Pi · Devin · ACP"]
-        R3["Windows Runner<br/>Isolated Git Worktrees"]
-    end
-
-    Clients -->|"HTTPS / SSE"| Server
-    Runners -->|"Outbound WebSocket"| Server
-```
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full codemap, dependency direction, and deep-dive guides.
 
 ## First Task in 3 Minutes
 
