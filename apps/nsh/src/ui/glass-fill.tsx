@@ -1,4 +1,4 @@
-import { type AnimatedNode, type Bounds, colorScheme, context, Shader, shadersAvailable, signal, View } from "nsh";
+import { type AnimatedNode, type Bounds, colorScheme, context, type JSX, Shader, shadersAvailable, signal, View } from "nsh";
 import { GROWING_GLASS, LIQUID_GLASS } from "./liquid-glass";
 import { GLASS_PANE } from "./surface-tokens";
 
@@ -82,7 +82,7 @@ export function GlassTrial(props: { onDone: () => void }) {
   );
 }
 
-export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null; corner: number; grown: AnimatedNode; onReady: () => void }) {
+export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null; corner: number; grown: AnimatedNode; onReady: () => void; children?: JSX.Element }) {
   if (GLASS_PANE.system) return null;
   const reach = () => {
     const { button, menu } = props;
@@ -112,8 +112,10 @@ export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null
           }}
           onReady={props.onReady}
           onError={() => refused.set(true)}
-          style={{ position: "absolute", ...reach(), pointerEvents: "none" }}
-        />
+          style={{ position: "absolute", ...reach(), pointerEvents: props.menu ? "box-none" : "none" }}
+        >
+          <View style={{ position: "absolute", left: -reach().left, top: -reach().top, pointerEvents: "box-none" }}>{props.children}</View>
+        </Shader>
       }
     >
       <If when={props.menu}>
@@ -124,6 +126,7 @@ export function GrowingGlass(props: { button: Bounds | null; menu: Bounds | null
           />
         )}
       </If>
+      {props.children}
     </If>
   );
 }

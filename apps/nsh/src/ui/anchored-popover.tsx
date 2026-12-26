@@ -69,17 +69,32 @@ export function PopoverRoot(props: { children?: JSX.Element }) {
         <GlassTrial onDone={() => tried.set(true)} />
       </If>
       {props.children}
+      <If when={layer.shown()}>{(shown) => <Outside shown={shown()} leaving={layer.leaving()} onRoom={(size) => room.set(size)} />}</If>
       <If when={inWindow}>
-        <GrowingGlass button={menu() ? layer.shown()!.anchor()! : null} menu={menu()} corner={POPOVER_CORNER} grown={layer.grown} onReady={() => drawn.set(true)} />
-      </If>
-      <If when={layer.shown()}>
-        {(shown) => <PopoverLayer shown={shown()} layer={layer} menu={menu()} onGlass={(drawn() && tried()) || !growsAsGlass()} onRoom={(size) => room.set(size)} />}
+        <GrowingGlass button={menu() ? layer.shown()!.anchor()! : null} menu={menu()} corner={POPOVER_CORNER} grown={layer.grown} onReady={() => drawn.set(true)}>
+          <If when={layer.shown()}>{(shown) => <Rows shown={shown()} layer={layer} menu={menu()} onGlass={(drawn() && tried()) || !growsAsGlass()} />}</If>
+        </GrowingGlass>
       </If>
     </LayerOfWindow.Provider>
   );
 }
 
-function PopoverLayer(props: { shown: Shown; layer: Layer; menu: Bounds | null; onGlass: boolean; onRoom: (size: Bounds["size"]) => void }) {
+function Outside(props: { shown: Shown; leaving: boolean; onRoom: (size: Bounds["size"]) => void }) {
+  cleanup(keymap.bind({ escape: () => props.shown.close() }, { when: "always", overFocused: true }));
+  return (
+    <View class="absolute inset-0" style={{ pointerEvents: props.leaving ? "none" : "auto" }} onLayout={(e) => props.onRoom(e.bounds.size)}>
+      <Button
+        testID="popover-outside"
+        focusable={false}
+        accessibilityElementsHidden
+        onPressDown={() => !props.shown.popover.holdOpen && props.shown.close()}
+        class="absolute inset-0"
+      />
+    </View>
+  );
+}
+
+function Rows(props: { shown: Shown; layer: Layer; menu: Bounds | null; onGlass: boolean }) {
   const popover = () => props.shown.popover;
   const { grown, leaving } = props.layer;
   const ready = computed(() => props.menu !== null && props.onGlass);
@@ -90,28 +105,18 @@ function PopoverLayer(props: { shown: Shown; layer: Layer; menu: Bounds | null; 
   });
   const contents = grown.interpolate({ inputRange: [0, 0.94, 1, 2], outputRange: [0, 0, 1, 1] });
   const settle = grown.interpolate({ inputRange: [0, 1, 2], outputRange: [0.9, 1, 1.06] });
-  cleanup(keymap.bind({ escape: () => props.shown.close() }, { when: "always", overFocused: true }));
   return (
-    <View class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "auto" }} onLayout={(e) => props.onRoom(e.bounds.size)}>
-      <Button
-        testID="popover-outside"
-        focusable={false}
-        accessibilityElementsHidden
-        onPressDown={() => !popover().holdOpen && props.shown.close()}
-        class="absolute inset-0"
-      />
-      <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: !ready() ? 0 : growsAsGlass() ? contents : 1, transform: [{ scale: settle }], transformOrigin: "top" }}>
-        <FloatingSurface
-          preset="popover"
-          bare
-          testID={popover().testID}
-          width={popover().width}
-          fixedHeight={popover().fixedHeight}
-          onLayout={(e) => props.shown.height.set(e.bounds.size.height)}
-        >
-          <OnGlass.Provider value={false}>{popover().children}</OnGlass.Provider>
-        </FloatingSurface>
-      </View>
+    <View style={{ position: "absolute", left: props.menu?.origin.x ?? 0, top: props.menu?.origin.y ?? 0, opacity: !ready() ? 0 : growsAsGlass() ? contents : 1, transform: [{ scale: settle }], transformOrigin: "top", pointerEvents: leaving() ? "none" : "auto" }}>
+      <FloatingSurface
+        preset="popover"
+        bare
+        testID={popover().testID}
+        width={popover().width}
+        fixedHeight={popover().fixedHeight}
+        onLayout={(e) => props.shown.height.set(e.bounds.size.height)}
+      >
+        <OnGlass.Provider value={false}>{popover().children}</OnGlass.Provider>
+      </FloatingSurface>
     </View>
   );
 }
