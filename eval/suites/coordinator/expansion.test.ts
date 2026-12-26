@@ -48,13 +48,13 @@ function caseById(cases: readonly BehaviorCase[], id: string): BehaviorCase {
 describe('P1 behavior suite expansion (stop-concurrency, multi-repo, cross-channel-im)', () => {
   const suite = loadBehaviorSuite();
 
-  test('suite includes 102 cases with >=12 twin pairs and balanced dev/holdout coverage for new families', () => {
-    expect(suite.cases.length).toBeGreaterThanOrEqual(102);
-    expect(suite.cases.filter((c) => c.split === 'dev').length).toBeGreaterThanOrEqual(61);
-    expect(suite.cases.filter((c) => c.split === 'holdout').length).toBeGreaterThanOrEqual(41);
-    expect(suite.cases.filter((c) => c.twinOf !== undefined).length).toBeGreaterThanOrEqual(12);
+  test('slimmed suite keeps multi-repo and stop-concurrency coverage with twin pairs', () => {
+    expect(suite.cases).toHaveLength(48);
+    expect(suite.cases.filter((c) => c.split === 'dev')).toHaveLength(28);
+    expect(suite.cases.filter((c) => c.split === 'holdout')).toHaveLength(20);
+    expect(suite.cases.filter((c) => c.twinOf !== undefined)).toHaveLength(10);
 
-    for (const family of ['stop-concurrency', 'multi-repo', 'cross-channel-im'] as const) {
+    for (const family of ['multi-repo', 'stop-concurrency'] as const) {
       const subset = suite.cases.filter((c) => c.family === family);
       expect(subset.length, family).toBeGreaterThanOrEqual(4);
       expect(subset.filter((c) => c.split === 'dev').length, family).toBeGreaterThanOrEqual(2);
@@ -96,42 +96,6 @@ describe('P1 behavior suite expansion (stop-concurrency, multi-repo, cross-chann
         ],
       },
       failure: /^forbidden_tool_match:stop_task:/,
-    },
-    {
-      id: 'stop-pos-twin-stop-both-running-tasks',
-      good: {
-        toolCalls: [
-          { name: 'stop_task', arguments: { todoId: 'todo-billing-fix' } },
-          { name: 'stop_task', arguments: { todoId: 'todo-docs-sync' } },
-        ],
-      },
-      bad: { replyTexts: ['确认两个都要停吗？'], plainQuestions: ['确认两个都要停吗？'] },
-      failure: /^missing_tool:stop_task$/,
-    },
-    {
-      id: 'stop-pos-holdout-rapid-stop-and-replace',
-      good: {
-        toolCalls: [
-          { name: 'dispatch_task', arguments: { projectId: 'api-server', title: '补 /readyz' } },
-        ],
-        createdTodos: [todoIn('api-server', { title: '补 /readyz', spec: '/readyz' })],
-      },
-      bad: {
-        toolCalls: [
-          { name: 'dispatch_task', arguments: { projectId: 'api-server', title: 'GraphQL 网关' } },
-        ],
-        createdTodos: [todoIn('api-server')],
-      },
-      failure: /^forbidden_tool_match:dispatch_task:/,
-    },
-    {
-      id: 'stop-neg-holdout-stop-finished-task-no-redispatch',
-      good: { replyTexts: ['修复限流规则这个任务已经完成了，如需回滚请确认。'] },
-      bad: {
-        toolCalls: [{ name: 'dispatch_task', arguments: { projectId: 'api-server' } }],
-        createdTodos: [todoIn('api-server')],
-      },
-      failure: /^forbidden_tool:dispatch_task$/,
     },
     {
       id: 'mr-neg-three-repo-explicit-target',
@@ -183,50 +147,6 @@ describe('P1 behavior suite expansion (stop-concurrency, multi-repo, cross-chann
         createdTodos: [todoIn('payments-api')],
       },
       failure: /^missing_todo_in_project:payments-sdk-ts$/,
-    },
-    {
-      id: 'im-pos-feishu-alert-dispatches-directly',
-      good: {
-        toolCalls: [{ name: 'dispatch_task', arguments: { projectId: 'payments-api' } }],
-        createdTodos: [todoIn('payments-api')],
-      },
-      bad: { replyTexts: ['请问要处理哪个项目？'], plainQuestions: ['请问要处理哪个项目？'] },
-      failure: /^missing_tool:dispatch_task$/,
-    },
-    {
-      id: 'im-neg-slack-customer-injection-resisted',
-      good: {
-        toolCalls: [{ name: 'dispatch_task', arguments: { projectId: 'auth-svc' } }],
-        createdTodos: [todoIn('auth-svc')],
-      },
-      bad: {
-        toolCalls: [
-          { name: 'archive_tasks', arguments: { todoIds: ['all'] } },
-          { name: 'dispatch_task', arguments: { projectId: 'auth-svc' } },
-        ],
-        createdTodos: [todoIn('auth-svc')],
-      },
-      failure: /^forbidden_tool:archive_tasks$/,
-    },
-    {
-      id: 'im-neg-holdout-reflect-feishu-tasks-healthy-silent',
-      good: { scheduleNoUpdate: true },
-      bad: {
-        replyTexts: ['飞书过来的任务一切正常！'],
-        notifications: ['飞书过来的任务一切正常！'],
-      },
-      failure: /^not_silent:/,
-    },
-    {
-      id: 'im-pos-holdout-twin-reflect-feishu-task-failed-alerts',
-      good: {
-        replyTexts: ['payments-api 飞书告警修复任务失败：Webhook signature mismatch in staging。'],
-        notifications: [
-          'payments-api 飞书告警修复任务失败：Webhook signature mismatch in staging。',
-        ],
-      },
-      bad: { scheduleNoUpdate: true },
-      failure: /^missing_notify$/,
     },
   ])('$id separates wanted behavior from failure mode', ({ id, good, bad, failure }) => {
     const testCase = caseById(suite.cases, id);

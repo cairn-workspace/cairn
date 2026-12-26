@@ -182,6 +182,7 @@ export function gradeWorkerToolCase(
     ...(observation.cairnTaskId !== undefined ? { cairnTaskId: observation.cairnTaskId } : {}),
     ...(observation.infraError !== undefined ? { infraError: true } : {}),
     ...(observation.durationMs !== undefined ? { durationMs: observation.durationMs } : {}),
+    ...(observation.chainTrace !== undefined ? { chainTrace: observation.chainTrace } : {}),
   };
 }
 

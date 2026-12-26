@@ -387,6 +387,7 @@ export function gradeBehaviorTrial(
     ...(obs.plainQuestions !== undefined ? { plainQuestions: obs.plainQuestions.map(clip) } : {}),
     ...(obs.questionCards !== undefined ? { questionCards: obs.questionCards.map(clip) } : {}),
     ...(obs.failedToolCalls !== undefined ? { failedToolCalls: obs.failedToolCalls } : {}),
+    ...(obs.chainTrace !== undefined ? { chainTrace: obs.chainTrace } : {}),
   };
 }
 

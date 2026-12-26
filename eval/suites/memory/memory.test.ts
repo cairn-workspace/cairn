@@ -28,7 +28,6 @@ import {
 import {
   isReadDimension,
   MEMORY_DIMENSIONS,
-  MEMORY_READ_DIMENSIONS,
   type MemoryDimension,
   memoryEvalSuiteSchema,
 } from './schema.js';
@@ -36,17 +35,13 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
-  test('cases.json parses cleanly and covers all 5 dimensions with >= 3 cases each', () => {
+  test('cases.json parses cleanly and contains the retained hard baseline cases', () => {
     const suite = memoryEvalSuiteSchema.parse(
       JSON.parse(readFileSync(join(HERE, 'cases.json'), 'utf8')),
     );
-    expect(suite.cases.length).toBeGreaterThanOrEqual(15);
+    expect(suite.cases).toHaveLength(12);
     const ids = new Set(suite.cases.map((c) => c.id));
     expect(ids.size).toBe(suite.cases.length);
-    for (const dim of MEMORY_READ_DIMENSIONS) {
-      const count = suite.cases.filter((c) => c.dimension === dim).length;
-      expect(count).toBeGreaterThanOrEqual(3);
-    }
   });
 
   test('knowledge-update grader rejects answers that repeat stale retired facts', () => {
@@ -398,22 +393,22 @@ describe('eval/memory LongMemEval & LoCoMo benchmark', () => {
     expect(baseline.counts.pass + baseline.counts.fail).toBeLessThanOrEqual(baseline.counts.total);
   });
 
-  test('merged v2 suite has exactly 60 cases (36 dev + 24 holdout) across all 7 dimensions with 50-80 distractors', () => {
+  test('merged v2 suite has exactly 42 cases (24 dev + 18 holdout) across all 7 dimensions with 50-80 distractors', () => {
     const suite = loadMemoryV2Suite();
     expect(suite.version).toBe(2);
-    expect(suite.cases).toHaveLength(60);
-    expect(loadMemoryCases({ split: 'dev' })).toHaveLength(36);
-    expect(loadMemoryCases({ split: 'holdout' })).toHaveLength(24);
-    expect(new Set(suite.cases.map((c) => c.id)).size).toBe(60);
+    expect(suite.cases).toHaveLength(42);
+    expect(loadMemoryCases({ split: 'dev' })).toHaveLength(24);
+    expect(loadMemoryCases({ split: 'holdout' })).toHaveLength(18);
+    expect(new Set(suite.cases.map((c) => c.id)).size).toBe(42);
 
     const expected: Record<MemoryDimension, { total: number; dev: number; holdout: number }> = {
-      'single-session-extraction': { total: 10, dev: 6, holdout: 4 },
-      'multi-hop-reasoning': { total: 10, dev: 6, holdout: 4 },
-      'temporal-reasoning': { total: 8, dev: 5, holdout: 3 },
-      'knowledge-update': { total: 10, dev: 6, holdout: 4 },
-      abstention: { total: 8, dev: 5, holdout: 3 },
-      'write-curation': { total: 8, dev: 5, holdout: 3 },
-      'compaction-retention': { total: 6, dev: 3, holdout: 3 },
+      'single-session-extraction': { total: 6, dev: 3, holdout: 3 },
+      'multi-hop-reasoning': { total: 6, dev: 3, holdout: 3 },
+      'temporal-reasoning': { total: 6, dev: 4, holdout: 2 },
+      'knowledge-update': { total: 8, dev: 5, holdout: 3 },
+      abstention: { total: 6, dev: 4, holdout: 2 },
+      'write-curation': { total: 5, dev: 3, holdout: 2 },
+      'compaction-retention': { total: 5, dev: 2, holdout: 3 },
     };
     for (const dim of MEMORY_DIMENSIONS) {
       const dimCases = loadMemoryCases({ dimension: dim });

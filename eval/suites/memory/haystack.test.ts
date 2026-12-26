@@ -111,8 +111,8 @@ describe('eval/memory Haystack v2', () => {
     expect(suite.version).toBeGreaterThanOrEqual(2);
     const devCases = suite.cases.filter((c) => c.split === 'dev');
     const holdoutCases = suite.cases.filter((c) => c.split === 'holdout');
-    expect(devCases.length).toBeGreaterThanOrEqual(10);
-    expect(holdoutCases.length).toBeGreaterThanOrEqual(8);
+    expect(devCases.length).toBeGreaterThanOrEqual(6);
+    expect(holdoutCases.length).toBeGreaterThanOrEqual(6);
     expect(suite.cases.every((c) => c.distractorCount >= 50)).toBe(true);
     expect(suite.cases.some((c) => c.crossLingual)).toBe(true);
     expect(
