@@ -1,6 +1,7 @@
 import { batch, cleanup, effect, untracked } from "nsh";
 import { createNavStack } from "nsh/base";
 import type { RightPanelTabKind, SettingsSectionId } from "../api/types";
+import { isAdvancedSettingsSection } from "../lib/settings-nav";
 import { activeRightTabId, activateRightTab, closeRightTab, needsPairing, type PhoneRootTab, phoneRootTab, rightOpen, rightTabs, setPhoneRootTab, settingsOpen, settingsRequest, viewRequest } from "../store/app-store";
 
 export type PhoneRoute =
@@ -8,13 +9,11 @@ export type PhoneRoute =
   | { name: "make" }
   | { name: "conversation" }
   | { name: "panel"; tabId: string }
-  | { name: "settings" }
   | { name: "settings-section"; section: SettingsSectionId };
 
 const HOME: PhoneRoute = { name: "home" };
 const MAKE: PhoneRoute = { name: "make" };
 const CONVERSATION: PhoneRoute = { name: "conversation" };
-const SETTINGS: PhoneRoute = { name: "settings" };
 const CLOSES_WITH_ITS_PAGE: ReadonlySet<RightPanelTabKind> = new Set(["task-thread", "output-preview", "app", "computer-live", "terminal", "new-tab"]);
 
 export const phoneNav = createNavStack<PhoneRoute>([HOME]);
@@ -47,13 +46,13 @@ export function followRoutes(routes: readonly PhoneRoute[]) {
     }
     rightOpen.set(false);
     if (top?.name === "panel") activateRightTab(top.tabId);
-    settingsOpen.set(routes.some((route) => route.name === "settings"));
   });
 }
 
 export function followStore() {
   cleanup(() => {
     if (untracked(needsPairing)) {
+      settingsOpen.set(false);
       phoneRootTab.set("chat");
       phoneNav.setRoutes([HOME]);
     }
@@ -63,7 +62,10 @@ export function followStore() {
     const request = viewRequest();
     if (!request || request === lastView) return;
     lastView = request;
-    untracked(() => phoneNav.setRoutes([HOME, CONVERSATION]));
+    untracked(() => {
+      settingsOpen.set(false);
+      phoneNav.setRoutes([HOME, CONVERSATION]);
+    });
   });
   effect(() => {
     const tabs = rightTabs();
@@ -85,9 +87,19 @@ export function followStore() {
     if (!request || request === lastSettings) return;
     lastSettings = request;
     untracked(() => {
-      const at = phoneNav.routes().findIndex((route) => route.name === "settings");
-      const base = at < 0 ? [...phoneNav.routes(), SETTINGS] : phoneNav.routes().slice(0, at + 1);
-      phoneNav.setRoutes(request.section ? [...base, { name: "settings-section", section: request.section }] : base);
+      const routes = phoneNav.routes();
+      const base = routes.filter((route) => route.name !== "settings-section");
+      if (!request.section) {
+        if (base.length < routes.length) phoneNav.setRoutes(base);
+        return;
+      }
+      if (isAdvancedSettingsSection(request.section)) {
+        const hasAdvanced = routes.some((route) => route.name === "settings-section" && route.section === "advanced");
+        const prefix = hasAdvanced ? [...base, { name: "settings-section" as const, section: "advanced" as const }] : base;
+        phoneNav.setRoutes([...prefix, { name: "settings-section", section: request.section }]);
+        return;
+      }
+      phoneNav.setRoutes([...base, { name: "settings-section", section: request.section }]);
     });
   });
 }

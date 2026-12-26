@@ -38,6 +38,11 @@ export const enUSMobile: Record<keyof typeof zhCNMobile, string> = {
   "phoneMake.emptyTitle": "No matching artifacts",
   "phoneMake.emptyDetail": "Interactive pages, docs, and code generated in your chats appear here.",
   "phoneMake.emptyReset": "Show all",
+  "phoneTasks.title": "Tasks",
+  "phoneTasks.sessions": "Sessions & search",
+  "phoneTasks.newTask": "New task",
+  "phoneTasks.loading": "Loading tasks",
+  "phoneTasks.empty": "No active tasks yet",
 
   "phoneSessions.title": "Sessions",
   "phoneSessions.close": "Close sessions",

@@ -4,6 +4,7 @@ import {
   buildVoiceModeSystemPromptOverlay,
   REPLY_UI_VS_HTML_PROMPT,
   redactSecrets,
+  STEP_DESCRIPTION_PROMPT,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
@@ -473,7 +474,7 @@ export function defaultAppendSystemPromptLoader(
     if (machinesSection !== '') {
       sections.push(machinesSection);
     }
-    sections.push(REPLY_UI_VS_HTML_PROMPT);
+    sections.push(REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT);
     sections.push(MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT);
     if (voiceOverlay !== null) {
       sections.push(voiceOverlay);

@@ -465,6 +465,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/mobile/PhoneShell.tsx", "src/mobile/PhoneHome.tsx", "src/mobile/PhoneTabDock.tsx", "src/mobile/phone-nav.ts"],
   },
   {
+    id: "phone-tasks", title: "手机 → Tasks", on: "phone", after: "phone-home", enter: [{ press: "phone-tab-tasks" }], shows: "phone-tasks", also: ["phone-tasks-title", "phone-tasks-actions", "phone-tasks-new"],
+    use: "Standalone Tasks top-level tab with centered title, dual action capsule, grouped task stream, and dark skeleton rows.",
+    code: ["src/mobile/PhoneTasks.tsx", "src/ui/loading.tsx", "src/mobile/PhoneHome.tsx"],
+  },
+  {
     id: "phone-make", title: "手机 → Make 产物中心", on: "phone", after: "phone-home", enter: [{ press: "nav-make" }], shows: "phone-make", also: ["phone-make-hero", "phone-make-filters", "phone-make-list"],
     use: "Cross-session artifact and output center with dismissible warm Hero card, category pills, featured card, and action sheet.",
     code: ["src/mobile/PhoneMake.tsx", "src/lib/outputs.ts", "src/mobile/phone-nav.ts"],

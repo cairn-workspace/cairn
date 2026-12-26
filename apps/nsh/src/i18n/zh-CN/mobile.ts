@@ -36,6 +36,11 @@ export const zhCNMobile = {
   "phoneMake.emptyTitle": "暂无匹配的产物",
   "phoneMake.emptyDetail": "在对话中生成页面、文档或代码后，会汇总显示在这里。",
   "phoneMake.emptyReset": "查看全部",
+  "phoneTasks.title": "任务",
+  "phoneTasks.sessions": "会话与搜索",
+  "phoneTasks.newTask": "新建任务",
+  "phoneTasks.loading": "加载任务中",
+  "phoneTasks.empty": "暂无进行中的任务",
 
   "phoneSessions.title": "Sessions",
   "phoneSessions.close": "关闭会话",
