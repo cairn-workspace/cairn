@@ -229,6 +229,7 @@ export {
   SERVER_HOST_ID,
   serverAccountHost,
   loadServerAccounts,
+  refreshAllAccountLogins,
   switchMachineAccount,
   removeMachine,
   checkMachineRuntimeUpdates,

@@ -5,6 +5,7 @@ import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { t } from "../i18n";
 import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
+import { NativeTooltip } from "../ui/native-tooltip";
 import {
   beginAccountLogin,
   bootstrapData,
@@ -114,10 +115,23 @@ export function QuotaRow(props: { line: QuotaLine; barWidth?: number }) {
           class={`h-1.5 rounded-full ${props.line.left < 15 ? "bg-status-waiting" : "bg-primary"}`}
         />
       </View>
-      <Text class="w-14 text-right font-mono text-[11px] text-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
-        {t("accountParts.quotaLeft", { left: props.line.left })}
+      <Text class="w-[66px] shrink-0 text-right font-mono text-[11px] text-foreground" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
+        {t("accountParts.quotaLeft", { left: props.line.leftText })}
       </Text>
-      <Text class="w-9 text-right font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.line.reset}</Text>
+      <View class="w-[58px] shrink-0 items-end justify-center">
+        <If when={props.line.reset}>
+          {(resetText) => (
+            <NativeTooltip text={props.line.resetTitle} disabled={!props.line.resetTitle}>
+              <Text
+                class="text-right font-mono text-[11px] text-muted-foreground"
+                style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+              >
+                {resetText()}
+              </Text>
+            </NativeTooltip>
+          )}
+        </If>
+      </View>
     </View>
   );
 }

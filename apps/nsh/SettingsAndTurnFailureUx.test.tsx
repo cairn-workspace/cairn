@@ -162,8 +162,9 @@ test("effort rail hides fake default stop and trigger omits Default label when t
   expect(triggerText).not.toMatch(/默认|Default/);
 });
 
-test("quota reset date uses unambiguous localized month and day", () => {
-  const jan2 = new Date(2027, 0, 2, 10, 0).toISOString();
+test("quota reset countdown uses two-unit relative duration with absolute tooltip and filters epoch", () => {
+  const now = new Date(2026, 11, 26, 14, 0).getTime();
+  const in5d12h = new Date(now + (5 * 24 + 12) * 3_600_000).toISOString();
   const sample = {
     id: "acc-1",
     usage: {
@@ -173,16 +174,27 @@ test("quota reset date uses unambiguous localized month and day", () => {
           name: "weekly",
           durationMs: 604_800_000,
           usedPercent: 40,
-          resetsAt: jan2,
+          resetsAt: in5d12h,
+        },
+        {
+          id: "epoch",
+          name: "weekly",
+          durationMs: 604_800_000,
+          usedPercent: 0,
+          resetsAt: "1970-01-01T00:00:00Z",
         },
       ],
     },
   };
   setLocale("zh-CN");
-  expect(quotaLines(sample)[0]?.reset).toBe("1月2日");
+  expect(quotaLines(sample, now)[0]?.reset).toBe("5天12时");
+  expect(quotaLines(sample, now)[0]?.resetTitle).toBe("周五 02:00 刷新");
+  expect(quotaLines(sample, now)[1]?.reset).toBe("");
   setLocale("en-US");
   try {
-    expect(quotaLines(sample)[0]?.reset).toBe("Jan 2");
+    expect(quotaLines(sample, now)[0]?.reset).toBe("5d 12h");
+    expect(quotaLines(sample, now)[0]?.resetTitle).toBe("Resets Fri 02:00");
+    expect(quotaLines(sample, now)[1]?.reset).toBe("");
   } finally {
     setLocale("zh-CN");
   }

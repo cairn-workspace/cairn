@@ -58,6 +58,7 @@ export const zhCNApiStoreA = {
   "storeWeb.connectedTitle": "{label} 连接正常",
 
   "storeMachines.cairnServer": "Cairn 服务器",
+  "storeMachines.refreshAccountsFailed": "刷新账号与额度失败",
   "storeMachines.switchFailed": "账号切换失败",
   "storeMachines.switchAfterStep": "正在运行的 {busy} 个任务做完当前这一步后，会换到 {label}",
   "storeMachines.newAccount": "新账号",

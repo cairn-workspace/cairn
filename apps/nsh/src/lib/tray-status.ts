@@ -8,7 +8,7 @@ import {
   quotaLines,
   sourceOfVendor,
 } from "./accounts";
-import { deviceName, nbUnit, providerName } from "./format";
+import { deviceName, formatQuotaPercent, nbUnit, providerName } from "./format";
 import { linuxDistroLabel } from "./system-icons";
 
 export type TrayStatusTone = "running" | "waiting" | "error" | "neutral";
@@ -62,7 +62,7 @@ function accountStatusOf(account: MachineAccountEntry): { tone: TrayStatusTone; 
   const lines = quotaLines(account);
   if (lines.length > 0) {
     const minLeft = Math.min(...lines.map((l) => l.left));
-    return { tone: minLeft < 15 ? "waiting" : "running", statusText: t("trayStatus.leftPct", { pct: minLeft }) };
+    return { tone: minLeft < 15 ? "waiting" : "running", statusText: t("trayStatus.leftPct", { pct: formatQuotaPercent(minLeft) }) };
   }
   return { tone: "running", statusText: t("trayStatus.ok") };
 }
