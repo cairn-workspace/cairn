@@ -215,7 +215,7 @@ export function formatTurnPrompt(input: CoordinatorTurnInput): string {
     case 'ask_user_followup':
       return `[ask_user_followup]\n${input.prompt}`;
     case 'automation_wake':
-      return `[automation_wake]\n${input.prompt}\n(If there is nothing actionable to report to the user, reply with exact \`<noop/>\`. When reporting an alert or status, use crisp declarative sentences only—never append trailing offer questions like "需要我…吗？" or "要我…吗？" unless an explicit owner decision is required.)`;
+      return `[automation_wake]\n${input.prompt}\n(Before reporting or reminding, check the current state first: if the condition is already resolved, say so and name what you checked; if you cannot reach the source, say what you could not check and do not present old state as current. If there is nothing actionable to report to the user, reply with exact \`<noop/>\`. When reporting an alert or status, use crisp declarative sentences only—never append trailing offer questions like "需要我…吗？" or "要我…吗？" unless an explicit owner decision is required.)`;
   }
 }
 

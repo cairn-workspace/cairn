@@ -2055,6 +2055,9 @@ describe('OAR Coordinator Supervisor', () => {
     expect(prompts[0]).toContain('[automation_wake]');
     expect(prompts[0]).toContain('reply with exact `<noop/>`');
     expect(prompts[0]).toContain('declarative sentences');
+    expect(prompts[0]).toContain('current state');
+    expect(prompts[0]).toContain('already resolved');
+    expect(prompts[0]).toContain('could not check');
     expect(
       s.db
         .select()
