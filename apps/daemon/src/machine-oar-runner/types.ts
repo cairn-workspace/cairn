@@ -102,6 +102,7 @@ export interface OarMachineRunnerHandle {
 export interface CachedAccountProber {
   readonly probe: (onLateResolve?: () => void) => Promise<MachineCapabilities['accounts']>;
   readonly markDirty: () => void;
+  readonly syncObserved?: () => void;
 }
 
 export interface DispatcherRef {

@@ -58,6 +58,7 @@ export interface RunnerStreamHandlers {
   readonly ptySessions: PtySessionManager;
   readonly workspaceFiles: WorkspaceFileService;
   readonly presentFreshAccounts: () => void;
+  readonly presentObservedAccounts: () => void;
   readonly refreshWorktrees: () => void;
   readonly isControlRelayActive: () => boolean;
   readonly isRelaysIdle: () => boolean;
@@ -163,6 +164,24 @@ export function createRunnerStreamHandlers(options: {
   const presentFreshAccounts = (): void => {
     options.accountProber.markDirty();
     options.presence.triggerPresenceIfConnected();
+  };
+
+  let observedPresenceTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearObservedPresenceTimer = (): void => {
+    if (observedPresenceTimer !== undefined) {
+      clearTimeout(observedPresenceTimer);
+      observedPresenceTimer = undefined;
+    }
+  };
+  options.signal.addEventListener('abort', clearObservedPresenceTimer, { once: true });
+  const presentObservedAccounts = (): void => {
+    options.accountProber.syncObserved?.();
+    if (observedPresenceTimer !== undefined) return;
+    observedPresenceTimer = setTimeout(() => {
+      observedPresenceTimer = undefined;
+      options.presence.triggerPresenceIfConnected();
+    }, 1_500);
+    observedPresenceTimer.unref?.();
   };
 
   const applyAccountChange = (
@@ -809,6 +828,7 @@ export function createRunnerStreamHandlers(options: {
     ptySessions,
     workspaceFiles,
     presentFreshAccounts,
+    presentObservedAccounts,
     refreshWorktrees: worktreeReporter.refresh,
     isControlRelayActive: () => activeControlRelays > 0,
     isRelaysIdle: () =>

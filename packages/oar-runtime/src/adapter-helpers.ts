@@ -1,3 +1,4 @@
+import type { RawEvent } from '@botiverse/oar';
 import {
   BUILTIN_MANAGED_BROWSER_TOOL_NAMES,
   builtinMcpConflictKind,
@@ -150,6 +151,7 @@ export interface OarWorkerAdapterOptions {
   readonly onMcpStartupFailure?: (failures: ReadonlyMap<string, McpStartupStatus>) => void;
   readonly stallAfterMs?: number;
   readonly onStall?: (info: StallInfo) => void;
+  readonly onRawEvent?: (record: RawEvent) => void;
   readonly voyagePath?: string;
 }
 
