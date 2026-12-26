@@ -156,25 +156,28 @@ describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
       .sort();
     expect(alwaysLoaded).toEqual([
       'ask_user',
-      'automations',
       'create_project',
       'dispatch_task',
-      'find_thread',
-      'get_runtime_info',
       'inspect_task',
       'list_tasks',
       'memory_search',
       'memory_write',
       'read_attachment',
-      'read_thread',
-      'request_project_code',
-      'request_secret',
       'search_history',
       'ship_task',
       'steer_task',
       'stop_task',
     ]);
-    for (const deferredName of ['archive_tasks', 'unarchive_tasks', 'list_models']) {
+    for (const deferredName of [
+      'archive_tasks',
+      'unarchive_tasks',
+      'list_models',
+      'request_secret',
+      'request_project_code',
+      'find_thread',
+      'read_thread',
+      'automations',
+    ]) {
       const tool = tools.find((t) => t.name === deferredName);
       expect(tool).toBeDefined();
       expect(tool?.alwaysLoad).toBe(false);

@@ -6,7 +6,7 @@ import { findThread, readThread } from './thread-search-index.js';
 export function findThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
     name: TOOL_NAMES.findThread,
-    alwaysLoad: true,
+    alwaysLoad: false,
     description:
       'Search historical chief and worker threads by keywords, touched file, projectId, or scope.',
     inputSchema: {
@@ -40,7 +40,7 @@ export function findThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
 export function readThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
     name: TOOL_NAMES.readThread,
-    alwaysLoad: true,
+    alwaysLoad: false,
     description: 'Read paginated messages from a historical chief or worker thread by threadId.',
     inputSchema: {
       type: 'object',

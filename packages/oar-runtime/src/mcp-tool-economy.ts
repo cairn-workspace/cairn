@@ -236,9 +236,7 @@ export function summarizeDeferredToolNamespaces(
   }
   if (machineCount > 0) parts.push(`machine_* (${machineCount})`);
   const sortedStandalone = standalone.sort((a, b) => a.localeCompare(b));
-  const shown = sortedStandalone.slice(0, 12);
-  parts.push(...shown);
-  if (sortedStandalone.length > 12) parts.push(`+${sortedStandalone.length - 12} more`);
+  parts.push(...sortedStandalone);
   return parts.join(', ');
 }
 

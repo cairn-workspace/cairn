@@ -42,7 +42,6 @@ import {
   handleAskUser,
   handleAutomations,
   handleCreateProject,
-  handleGetRuntimeInfo,
   handleInspectTask,
   handleListMachines,
   handleListModels,
@@ -106,7 +105,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.unarchiveTodos,
   TOOL_NAMES.listModels,
   TOOL_NAMES.listMachines,
-  TOOL_NAMES.getRuntimeInfo,
   TOOL_NAMES.createProject,
   TOOL_NAMES.updateProject,
   TOOL_NAMES.memorySearch,
@@ -121,8 +119,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
 
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
-  'request_secret',
-  'request_project_code',
   'dispatch_task',
   'steer_task',
   'ship_task',
@@ -130,14 +126,10 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'inspect_task',
   'list_tasks',
   'search_history',
-  'find_thread',
-  'read_thread',
   'memory_search',
   'memory_write',
-  'automations',
   'read_attachment',
   TOOL_NAMES.createProject,
-  TOOL_NAMES.getRuntimeInfo,
 ]);
 
 export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
@@ -415,17 +407,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         additionalProperties: false,
       },
       invoke: (args) => handleListMachines(deps, args),
-    },
-    {
-      name: TOOL_NAMES.getRuntimeInfo,
-      description:
-        'Read-only sanitized runtime identity for the active Coordinator harness (harness, vendor, execution machine, and active account label without secrets or tokens).',
-      inputSchema: {
-        type: 'object',
-        properties: {},
-        additionalProperties: false,
-      },
-      invoke: () => handleGetRuntimeInfo(deps),
     },
     {
       name: TOOL_NAMES.createProject,

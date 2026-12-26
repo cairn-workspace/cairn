@@ -623,6 +623,7 @@ export async function openManagedSession(
       pendingHandoff: owedHandoff(state.deps.store, sessionId),
       pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
       pendingToolsChangedNotice,
+      lastDeliveredRuntimeIdentity: null,
       currentToolSnapshot,
       compactDue: false,
       shadowCompactDue: false,

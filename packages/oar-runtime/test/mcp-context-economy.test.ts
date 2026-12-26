@@ -985,4 +985,31 @@ describe('P1-1 mcp-tool-economy tokenizer, BM25F scoring, and descriptor formatt
     expect(searchDesc).toContain('create_skill');
     expect(searchDesc).toContain('archive_tasks');
   });
+
+  test('buildEconomyToolsList lists all standalone deferred tools without a 12-item truncation cap', () => {
+    const schema = { type: 'object', properties: {} };
+    const standaloneNames = Array.from(
+      { length: 18 },
+      (_, idx) => `builtin_tool_${String(idx + 1).padStart(2, '0')}`,
+    );
+    const result = buildEconomyToolsList({
+      permittedTools: [
+        { name: 'dispatch_task', alwaysLoad: true, inputSchema: schema },
+        ...standaloneNames.map((name) => ({ name, alwaysLoad: false, inputSchema: schema })),
+        { name: 'connector_github__get_issue', alwaysLoad: false, inputSchema: schema },
+        { name: 'machine_list_windows', alwaysLoad: false, inputSchema: schema },
+      ],
+      clientName: 'agy',
+      economy: { enabled: true, maxDirectTools: 1 },
+      queryResultTool: { name: QUERY_RESULT_TOOL_NAME, alwaysLoad: true, inputSchema: schema },
+      hasStoredResults: false,
+    });
+    const searchDesc = result.find((t) => t.name === MCP_SEARCH_TOOLS_NAME)?.description ?? '';
+    expect(searchDesc).not.toMatch(/\+\d+ more/);
+    expect(searchDesc).toContain('connector_github__* (1)');
+    expect(searchDesc).toContain('machine_* (1)');
+    for (const name of standaloneNames) {
+      expect(searchDesc).toContain(name);
+    }
+  });
 });

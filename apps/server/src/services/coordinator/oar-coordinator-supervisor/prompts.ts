@@ -36,6 +36,7 @@ import {
 } from '../../oar/worker-artifact-check.js';
 import { formatTopModelsPromptSection } from '../../providers/top-models.js';
 import { buildCoordinatorShipPromptSection } from '../../tasks/task-ship.js';
+import { resolveCoordinatorRuntimeIdentity } from '../agent-settings-control-plane.js';
 import type { LiveCoordinatorSession } from '../oar-coordinator-runtime.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
 import { formatShadowIncrementalTurns } from '../shadow-compaction.js';
@@ -528,10 +529,15 @@ export function composeTurnPrompt(
   managed: ManagedThreadSession,
   promptText: string,
   opts: { handoff: { readonly since: number | null } | null; includeMemoryTail: boolean },
-): { text: string; memoryCurrent: MemoryPromptEntry[] | null } {
+): {
+  text: string;
+  memoryCurrent: MemoryPromptEntry[] | null;
+  runtimeIdentity: string | null;
+} {
   let body = promptText;
   if (opts.handoff !== null) {
     state.reanchorTracker.reset(managed.threadId);
+    managed.lastDeliveredRuntimeIdentity = null;
     const baseHandoff = buildColdStartHandoff(
       state.deps.db,
       managed.teamId,
@@ -568,6 +574,18 @@ export function composeTurnPrompt(
   if (memoryTail !== null) parts.push(memoryTail.text);
   const subdirDeltas = state.subdirAgentsTracker.drainTailDeltas(managed.threadId);
   if (subdirDeltas.length > 0) parts.push(...subdirDeltas);
+  const currentRuntimeIdentity = resolveCoordinatorRuntimeIdentity(state.deps.db, managed.teamId, {
+    runtime: managed.runtime,
+  });
+  const runtimeIdentity =
+    currentRuntimeIdentity !== managed.lastDeliveredRuntimeIdentity ? currentRuntimeIdentity : null;
+  if (runtimeIdentity !== null) {
+    parts.push(`[Runtime context] ${runtimeIdentity}`);
+  }
   parts.push(body);
-  return { text: parts.join('\n\n'), memoryCurrent: memoryTail?.current ?? null };
+  return {
+    text: parts.join('\n\n'),
+    memoryCurrent: memoryTail?.current ?? null,
+    runtimeIdentity,
+  };
 }
