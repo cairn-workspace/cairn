@@ -259,16 +259,6 @@ export function SelectionCommentOverlay(props: { area: { left: number; width: nu
           placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
           busy={sendingMessage()}
           voice={voice}
-          leading={
-            <Button
-              testID="selection-comment-close"
-              accessibilityLabel={t("rightPanel.close")}
-              onPress={close}
-              class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-            >
-              <Icon name="close" size={16} tone="muted" />
-            </Button>
-          }
           onSend={() => void sendSelectionComment()}
           onClose={close}
         />
