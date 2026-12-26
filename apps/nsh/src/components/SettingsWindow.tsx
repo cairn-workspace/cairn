@@ -78,6 +78,7 @@ import {
   unlockError,
   unlockStatus,
   loadSettingsSection,
+  refreshAllAccountLogins,
   notificationPermission,
   openNotificationSettings,
   setBackgroundNotifications,
@@ -1233,6 +1234,17 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
 };
 
 const createProjectInSettings = signal(false);
+const refreshingModels = signal(false);
+
+const refreshModels = async () => {
+  if (refreshingModels()) return;
+  refreshingModels.set(true);
+  try {
+    await refreshAllAccountLogins();
+  } finally {
+    refreshingModels.set(false);
+  }
+};
 
 export function PageActions(props: { section: SettingsSectionId }) {
   const plainGitPage = () => props.section === "git" && !worktreesOpen();
@@ -1243,6 +1255,15 @@ export function PageActions(props: { section: SettingsSectionId }) {
   };
   return (
     <View class="flex-row items-center gap-1.5">
+      <If when={props.section === "models"}>
+        <GlassCircleButton
+          testID="models-refresh"
+          icon="refresh"
+          accessibilityLabel={t("settings.action.refreshModels")}
+          loading={refreshingModels()}
+          onPress={() => void refreshModels()}
+        />
+      </If>
       <If when={hint()}>
         {(text) => (
           <HeaderSearch

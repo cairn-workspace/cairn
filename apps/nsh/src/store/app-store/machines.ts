@@ -7,7 +7,7 @@ import { pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
-import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
+import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 import { updateTaskThreadSession } from "./task-threads";
@@ -39,6 +39,13 @@ const refreshAccounts = async (hostId: string) => {
   }
   await sessionBridge.refreshBootstrapQuiet();
 };
+
+export async function refreshAllAccountLogins(): Promise<boolean> {
+  return withHost(t("storeMachines.refreshAccountsFailed"), async (host, teamId) => {
+    await refreshAccountLogins(host, teamId);
+    await Promise.all([loadServerAccounts(), sessionBridge.refreshBootstrapQuiet()]);
+  });
+}
 
 export async function switchMachineAccount(hostId: string, vendor: string, accountId: string, label?: string): Promise<boolean> {
   return withHost(t("storeMachines.switchFailed"), async (host, teamId) => {

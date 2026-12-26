@@ -166,6 +166,10 @@ export function accountLimitResetPath(
   return `/api/teams/${enc(teamId, 'teamId')}/machines/${enc(machineId, 'machineId')}/accounts/${enc(vendor, 'vendor')}/${enc(accountId, 'accountId')}/limit-reset`;
 }
 
+export function accountLoginsRefreshPath(teamId: string): string {
+  return `/api/teams/${enc(teamId, 'teamId')}/account-logins/refresh`;
+}
+
 export function oarApprovalPath(sessionId: string, requestId: string): string {
   return `/api/oar/sessions/${enc(sessionId, 'sessionId')}/approvals/${enc(requestId, 'requestId')}`;
 }

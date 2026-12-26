@@ -472,6 +472,53 @@ export function formatResetMoment(ts?: string | number | null, now: number = Dat
   return d.toDateString() === new Date(now).toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 }
 
+export function formatQuotaPercent(value: number): string {
+  const clamped = Math.max(0, Math.min(100, value));
+  const rounded = Math.round(clamped * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+export function formatQuotaResetCountdown(iso?: string | null, now: number = Date.now()): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const diffMs = ms - now;
+  if (diffMs <= 0) return t("format.resetNow");
+  const days = Math.floor(diffMs / DAY_MS);
+  const hours = Math.floor((diffMs % DAY_MS) / HOUR_MS);
+  const minutes = Math.floor((diffMs % HOUR_MS) / MINUTE_MS);
+  if (days === 1 && hours === 0) return t("format.durationHours", { count: 24 });
+  if (days > 0) {
+    return hours > 0
+      ? t("format.durationDaysHours", { days, hours })
+      : t("format.durationDays", { count: days });
+  }
+  if (hours > 0) {
+    return minutes > 0
+      ? t("format.durationHoursMinutes", { hours, minutes })
+      : t("format.durationHours", { count: hours });
+  }
+  return t("format.durationMinutes", { count: Math.max(1, minutes) });
+}
+
+export function formatQuotaResetAbsolute(iso?: string | null, now: number = Date.now()): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms <= 0 || ms <= now) return "";
+  const at = new Date(ms);
+  const time = formatTimeShort(ms);
+  const dayDiff = Math.round((startOfDay(at) - startOfDay(new Date(now))) / DAY_MS);
+  if (dayDiff <= 0) return t("format.resetsAtTime", { time });
+  if (dayDiff <= 6) {
+    return t("format.resetsAtWeekday", { weekday: t(WEEKDAY_KEYS[at.getDay()]!), time });
+  }
+  return t("format.resetsAtDate", { date: formatMonthDay(at), time });
+}
+
 export function formatCompactTokens(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "0";
   if (n < 1000) return String(Math.round(n));

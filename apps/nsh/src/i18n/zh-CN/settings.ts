@@ -246,6 +246,7 @@ export const zhCNSettings = {
   "settings.search.models": "搜索模型或服务商",
   "settings.search.secrets": "搜索密钥名称",
   "settings.action.newProject": "新建项目",
+  "settings.action.refreshModels": "刷新账号与额度",
   "settings.action.newAutomation": "新建自动化",
   "settings.action.newSecret": "新增密钥",
   "settings.action.addDevice": "添加设备",

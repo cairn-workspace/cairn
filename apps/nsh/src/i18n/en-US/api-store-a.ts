@@ -60,6 +60,7 @@ export const enUSApiStoreA: Record<keyof typeof zhCNApiStoreA, string> = {
   "storeWeb.connectedTitle": "{label} connected",
 
   "storeMachines.cairnServer": "Cairn Server",
+  "storeMachines.refreshAccountsFailed": "Failed to refresh accounts and quotas",
   "storeMachines.switchFailed": "Account switch failed",
   "storeMachines.switchAfterStep": "{busy} running task(s) will switch to {label} after the current step",
   "storeMachines.newAccount": "the new account",
