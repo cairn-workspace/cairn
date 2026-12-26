@@ -164,6 +164,7 @@ for (const platform of ["macos", "windows"] as const) {
       },
     });
     await app.wait(6000);
+    await app.waitUntil(() => calls.installs > 0);
     expect(calls.downloads).toBe(1);
     expect(calls.installs).toBe(1);
   });
