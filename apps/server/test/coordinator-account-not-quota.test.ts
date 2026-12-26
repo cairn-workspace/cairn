@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { MachineAccountEntry } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { selectCoordinatorAccount } from '../src/services/coordinator/coordinator-account.js';
@@ -23,6 +25,9 @@ function seedCodebuddy(accounts: MachineAccountEntry[]): TestServer {
       accounts: { codebuddy: { activeAccountId: accounts[0]?.id ?? null, accounts } },
     },
   });
+  for (const entry of accounts) {
+    mkdirSync(join(s.homeDir, 'accounts', 'codebuddy', entry.id), { recursive: true });
+  }
   return s;
 }
 
@@ -32,7 +37,7 @@ function codebuddy(extra: Partial<MachineAccountEntry>): MachineAccountEntry {
 
 function select(s: TestServer, model: string, now: number) {
   return selectCoordinatorAccount(
-    { db: s.db, dataDir: s.dataDir },
+    { db: s.db, homeDir: s.homeDir, dataDir: s.dataDir },
     { teamId: s.team.id, runtime: 'codebuddy', model, now },
   );
 }

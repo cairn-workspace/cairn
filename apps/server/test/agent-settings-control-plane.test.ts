@@ -7,8 +7,6 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
   buildAgentSettingsControlPlaneTools,
   dispatchAgentToolOp,
-  formatRuntimeIdentityLine,
-  resolveCoordinatorRuntimeIdentity,
   SETTINGS_SNAPSHOT_TOOL_NAME,
   updateAgentToolGroups,
 } from '../src/services/coordinator/agent-settings-control-plane.js';
@@ -197,7 +195,7 @@ describe('agent settings control plane', () => {
     });
   });
 
-  test('runtime identity helper is 1-line and prompt-cache-safe in defaultAppendSystemPromptLoader', async () => {
+  test('defaultAppendSystemPromptLoader omits volatile activeAccount identity and stays prompt-cache-safe', async () => {
     const s = startServer();
     s.db
       .insert(machine)
@@ -230,22 +228,6 @@ describe('agent settings control plane', () => {
       })
       .run();
 
-    const formatted = formatRuntimeIdentityLine({
-      harness: 'claude',
-      machine: 'studio-mini',
-      activeAccount: 'studio@example.com',
-    });
-    expect(formatted).toBe(
-      'Current runtime: harness=claude machine=studio-mini activeAccount=studio@example.com',
-    );
-    expect(formatted).not.toContain('\n');
-
-    const resolved = resolveCoordinatorRuntimeIdentity(s.db, s.team.id, { runtime: 'claude' });
-    expect(resolved).toBe(
-      'Current runtime: harness=claude machine=studio-mini activeAccount=studio@example.com',
-    );
-    expect(resolved).not.toContain('47');
-
     const loader = defaultAppendSystemPromptLoader(s.db);
     const first = await loader({
       teamId: s.team.id,
@@ -259,7 +241,9 @@ describe('agent settings control plane', () => {
       projectId: null,
       runtime: 'claude',
     });
-    expect(first).toContain(resolved);
+    expect(first).not.toContain('Current runtime:');
+    expect(first).not.toContain('activeAccount=');
+    expect(first).not.toContain('studio@example.com');
     expect(second).toBe(first);
   });
 

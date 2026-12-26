@@ -53,7 +53,7 @@ function seedLocalMachine(
     },
   });
   for (const entry of accounts) {
-    mkdirSync(join(s.dataDir, 'accounts', 'antigravity', entry.id, '.gemini'), {
+    mkdirSync(join(s.homeDir, 'accounts', 'antigravity', entry.id, '.gemini'), {
       recursive: true,
     });
   }
@@ -180,6 +180,7 @@ function supervisorFor(s: TestServer, runtime: Runtime) {
     machineHub: s.machineHub,
     hub: s.hub,
     user: s.user,
+    homeDir: s.homeDir,
     dataDir: s.dataDir,
     registry: createCoordinatorRuntimeRegistry({ overrides: { antigravity: runtime } }),
     loadAppendSystemPrompt: () => null,
@@ -222,7 +223,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     expect(result.status).toBe('completed');
     expect(store.readSessionMetadata(result.sessionId)?.accountId).toBe('acct-b');
     expect(fake.opened[0]?.env?.GEMINI_HOME).toBe(
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
+      join(s.homeDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
     );
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
     expect(row?.capabilities?.accounts?.antigravity?.activeAccountId).toBe('acct-b');
@@ -248,8 +249,8 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     expect(result.assistantText).toBe('done');
     expect(fake.prompts).toHaveLength(2);
     expect(fake.opened.map((o) => o.env?.GEMINI_HOME)).toEqual([
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-a', '.gemini'),
-      join(s.dataDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
+      join(s.homeDir, 'accounts', 'antigravity', 'acct-a', '.gemini'),
+      join(s.homeDir, 'accounts', 'antigravity', 'acct-b', '.gemini'),
     ]);
     expect(store.readSessionMetadata(result.sessionId)?.accountId).toBe('acct-b');
     expect(frames).toContainEqual(
@@ -386,7 +387,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
     const s = boot(true);
     const now = Date.now();
     seedLocalMachine(s, [prodShapedAccount(now)], 'acct_645c7cfe660a');
-    const deps = { db: s.db, dataDir: s.dataDir };
+    const deps = { db: s.db, homeDir: s.homeDir, dataDir: s.dataDir };
     const team = { teamId: s.team.id, runtime: 'antigravity' as const, now };
 
     expect(selectCoordinatorAccount(deps, { ...team, model: 'gemini-4-hydrogen' }).kind).toBe(
@@ -451,7 +452,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
       },
     );
 
-    const deps = { db: s.db, dataDir: s.dataDir };
+    const deps = { db: s.db, homeDir: s.homeDir, dataDir: s.dataDir };
     const team = { teamId: s.team.id, runtime: 'antigravity' as const, now };
     expect(selectCoordinatorAccount(deps, { ...team, model: 'gemini-4-hydrogen' }).kind).toBe(
       'selected',
@@ -486,7 +487,7 @@ describe('Coordinator runs on a Cairn-managed account', () => {
       },
     );
 
-    const deps = { db: s.db, dataDir: s.dataDir };
+    const deps = { db: s.db, homeDir: s.homeDir, dataDir: s.dataDir };
     expect(
       selectCoordinatorAccount(deps, {
         teamId: s.team.id,
