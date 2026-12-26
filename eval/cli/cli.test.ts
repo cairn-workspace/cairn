@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { renderHtmlReport } from './html-report.js';
 import {
+  assertSimpleSuiteSubprocessResult,
   buildAuditReport,
   buildBehaviorInvocation,
   buildSimpleSuiteInvocation,
@@ -974,6 +975,66 @@ describe('cairn eval CLI', () => {
         passAll: 0.667,
         flakyCount: 1,
       });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('assertSimpleSuiteSubprocessResult (#7361)', () => {
+  test('accepts status 0 and status 1 without signal when tmpOut exists on disk', () => {
+    const tmp = mkdtempSync('/tmp/cairn-eval-simple-exit-');
+    try {
+      const tmpOut = join(tmp, 'out.json');
+      writeFileSync(tmpOut, JSON.stringify({ cases: [{ id: 'c1', verdict: 'FAIL' }] }));
+      expect(() =>
+        assertSimpleSuiteSubprocessResult('connectors-mcp', tmpOut, { status: 0, signal: null }),
+      ).not.toThrow();
+      expect(() =>
+        assertSimpleSuiteSubprocessResult('connectors-mcp', tmpOut, { status: 1, signal: null }),
+      ).not.toThrow();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('fails closed on missing output, termination signals, or exit codes >= 2', () => {
+    const tmp = mkdtempSync('/tmp/cairn-eval-simple-exit-');
+    try {
+      const missingOut = join(tmp, 'missing.json');
+      const presentOut = join(tmp, 'present.json');
+      writeFileSync(presentOut, '{}');
+
+      expect(() =>
+        assertSimpleSuiteSubprocessResult('suggest-replies', missingOut, {
+          status: 0,
+          signal: null,
+        }),
+      ).toThrow();
+      expect(() =>
+        assertSimpleSuiteSubprocessResult('suggest-replies', missingOut, {
+          status: 1,
+          signal: null,
+        }),
+      ).toThrow();
+      expect(() =>
+        assertSimpleSuiteSubprocessResult('delivery-and-channels', presentOut, {
+          status: 2,
+          signal: null,
+        }),
+      ).toThrow();
+      expect(() =>
+        assertSimpleSuiteSubprocessResult('delivery-and-channels', presentOut, {
+          status: null,
+          signal: 'SIGTERM',
+        }),
+      ).toThrow();
+      expect(() =>
+        assertSimpleSuiteSubprocessResult('delivery-and-channels', presentOut, {
+          status: 1,
+          signal: 'SIGKILL',
+        }),
+      ).toThrow();
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
