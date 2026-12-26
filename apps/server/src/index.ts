@@ -19,6 +19,7 @@ import {
   loadConfig,
   logTokenAuthStartup,
   reposDirOf,
+  resolveRelayUrl,
   warnInsecureBind,
 } from './config.js';
 import type { AppContext } from './context.js';
@@ -97,6 +98,12 @@ import {
   createStreamTicketBook,
   revokeAllExternalBrowserSessions,
 } from './services/machines/browser-session.js';
+import {
+  createE2eeRelayBridge,
+  loadOrCreateRelayKeyPair,
+  relayKeyPathOf,
+  relayRoomIdOf,
+} from './services/machines/e2ee-relay-bridge.js';
 import { MachineWakeHub } from './services/machines/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines/machines.js';
 import { manualShellsOf } from './services/machines/manual-shell-gateway.js';
@@ -657,6 +664,14 @@ const transcribeGateway = transcribeGatewayOf({
 transcribeGateway.attach(server);
 const mobileBridge = createMobileBridgeService();
 ctx.mobileBridge = mobileBridge;
+const relayBridge = createE2eeRelayBridge({
+  relayUrl: resolveRelayUrl(),
+  roomId: relayRoomIdOf(environmentId),
+  keyPair: loadOrCreateRelayKeyPair(relayKeyPathOf(config.dataDir)),
+  handler: (req) => Promise.resolve(app.fetch(req)),
+});
+ctx.relayBridge = relayBridge;
+relayBridge.start();
 const offMobileMachineDisconnect = machineHub.onDisconnect((machineId) => {
   mobileBridge.closeMachineSessions(machineId);
 });
@@ -734,6 +749,7 @@ async function shutdown(): Promise<void> {
       transcribeGateway.close();
       offMobileMachineDisconnect();
       mobileBridge.close();
+      relayBridge.stop();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },
