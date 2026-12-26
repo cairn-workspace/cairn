@@ -35,6 +35,7 @@ import { TeamStreamHub } from '../system/events.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
 import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
+import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
@@ -832,6 +833,10 @@ export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<strin
 export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
   const card = postCodeCard(...cardPlace(deps, REQUEST_CODE_TOOL, args));
   return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
+}
+
+export async function handleGetRuntimeInfo(deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'>) {
+  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId);
 }
 
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {

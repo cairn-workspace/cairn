@@ -34,6 +34,7 @@ export interface CoordinatorAccountSelectionSelected {
   readonly account: MachineAccountEntry;
   readonly activeAccountId: string | null;
   readonly env: Readonly<Record<string, string>>;
+  readonly missingAccountDir?: string;
 }
 
 export type CoordinatorAccountSelection =
@@ -101,13 +102,28 @@ function isRunnerAccountVendor(vendor: AccountVendor): vendor is OarRunnerAccoun
 }
 
 function accountLaunchEnv(
-  dataDir: string | undefined,
+  accountsHome: string | undefined,
   vendor: AccountVendor,
-  accountId: string,
-): Record<string, string> {
-  if (dataDir === undefined || !isRunnerAccountVendor(vendor)) return {};
-  if (!existsSync(accountDirFor(dataDir, vendor, accountId))) return {};
-  return accountEnvFor(dataDir, vendor, accountId);
+  account: MachineAccountEntry,
+): { readonly env: Record<string, string>; readonly missingAccountDir?: string } {
+  if (accountsHome === undefined || !isRunnerAccountVendor(vendor) || account.hostLogin === true) {
+    return { env: {} };
+  }
+  const dir = accountDirFor(accountsHome, vendor, account.id);
+  if (!existsSync(dir)) return { env: {}, missingAccountDir: dir };
+  return { env: accountEnvFor(accountsHome, vendor, account.id) };
+}
+
+export function assertCoordinatorAccountLaunchEnv(
+  selection: CoordinatorAccountSelection,
+): Readonly<Record<string, string>> | undefined {
+  if (selection.kind !== 'selected') return undefined;
+  if (selection.missingAccountDir !== undefined) {
+    throw new Error(
+      `Isolated account directory missing for ${selection.vendor}/${selection.account.id} at ${selection.missingAccountDir}; refusing to fall back to host credentials`,
+    );
+  }
+  return selection.env;
 }
 
 function isCoordinatorLaunchable(
@@ -122,7 +138,7 @@ function isCoordinatorLaunchable(
 }
 
 export function selectCoordinatorAccount(
-  deps: { readonly db: Db; readonly dataDir?: string },
+  deps: { readonly db: Db; readonly homeDir?: string; readonly dataDir?: string },
   input: {
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
@@ -159,13 +175,17 @@ export function selectCoordinatorAccount(
       ),
     };
   }
+  const resolvedEnv = accountLaunchEnv(deps.homeDir ?? deps.dataDir, vendor, account);
   return {
     kind: 'selected',
     machineId: row.id,
     vendor,
     account,
     activeAccountId: pool.activeAccountId,
-    env: accountLaunchEnv(deps.dataDir, vendor, account.id),
+    env: resolvedEnv.env,
+    ...(resolvedEnv.missingAccountDir !== undefined
+      ? { missingAccountDir: resolvedEnv.missingAccountDir }
+      : {}),
   };
 }
 
