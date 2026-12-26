@@ -761,7 +761,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 }
 
 const TAB_ICON_ONLY_PX = 32;
-const TAB_LABEL_MIN_PX = 88;
+const TAB_LABEL_MIN_PX = 104;
 const TOOLBAR_ACTIONS_PX = 70;
 const TOOLBAR_ACTION_PX = 28;
 
@@ -856,7 +856,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         accessibilityLabel={tabTitle()}
         onPress={() => activateRightTab(props.tab.id)}
         class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
-          props.iconOnly ? "px-0" : "gap-1 px-2.5 group-hover:pl-6"
+          props.iconOnly ? "px-0" : "gap-1 px-6"
         } ${dimmedBehind()}`}
       >
         <If when={hasEngineMark(taskRuntime())}>
