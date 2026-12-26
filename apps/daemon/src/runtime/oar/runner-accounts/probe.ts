@@ -22,6 +22,14 @@ import {
 import { heldAccountState } from './held-state.js';
 import { parseProbedLimitResets } from './limit-reset.js';
 import { logOnChange, probeCause } from './probe-log.js';
+import {
+  computeRateLimitBackoffMs,
+  isRateLimitProbeError,
+  mergeActiveProbeWindows,
+  parseRetryAfterMs,
+  shouldRunActiveUsageProbe,
+  type UsageBackoffEntry,
+} from './quota-refresh-policy.js';
 import { accountDisplayName, accountIdIdentityOf, withoutLastIdentity } from './storage.js';
 import type {
   ProbedUsageRecord,
@@ -145,6 +153,9 @@ export interface ProbeAccountContext {
   readonly lastProbedStates: Map<string, AccountState>;
   readonly lastLoggedStates: Map<string, string>;
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
+  readonly lastObservedQuotaAt?: Map<string, number>;
+  readonly usageBackoff?: Map<string, UsageBackoffEntry>;
+  readonly lastUsageProbeAt?: Map<string, number>;
   readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
   saveState(): void;
@@ -220,19 +231,38 @@ export async function probeRunnerAccount(
     probeFailures.push(error);
     throw error;
   };
-  const usagePromise =
-    instAvailable && typeof runtime.accountUsage === 'function'
-      ? withTimeout(
-          (
-            runtime.accountUsage as unknown as (
-              installation: unknown,
-              opts?: { env?: Record<string, string>; timeoutMs?: number },
-            ) => Promise<unknown>
-          )(inst, { env: probeEnv, timeoutMs: ctx.usageProbeTimeoutMs }).catch(noteFailure),
-          ctx.usageProbeTimeoutMs,
-          null,
-        )
-      : Promise.resolve(null);
+  const usageProbeStartedAt = ctx.now();
+  const cachedUsageRecord = ctx.lastProbedUsage.get(accountKey);
+  const currentBackoff = ctx.usageBackoff?.get(accountKey);
+  const runUsageProbe =
+    instAvailable &&
+    typeof runtime.accountUsage === 'function' &&
+    shouldRunActiveUsageProbe({
+      vendor,
+      nowMs: usageProbeStartedAt,
+      lastProbedAt: ctx.lastUsageProbeAt?.get(accountKey),
+      cachedWindows: cachedUsageRecord?.usage.windows,
+      backoffUntil: currentBackoff?.untilMs,
+    });
+  let usageRateLimitedError: unknown = null;
+  const usagePromise = runUsageProbe
+    ? withTimeout(
+        (
+          runtime.accountUsage as unknown as (
+            installation: unknown,
+            opts?: { env?: Record<string, string>; timeoutMs?: number },
+          ) => Promise<unknown>
+        )(inst, { env: probeEnv, timeoutMs: ctx.usageProbeTimeoutMs }).catch((error: unknown) => {
+          if (isRateLimitProbeError(error)) {
+            usageRateLimitedError = error;
+            return null;
+          }
+          return noteFailure(error);
+        }),
+        ctx.usageProbeTimeoutMs,
+        null,
+      )
+    : Promise.resolve(null);
 
   const [authRaw, usageRaw] = await Promise.all([authPromise, usagePromise]);
   const nowMs = ctx.now();
@@ -629,21 +659,44 @@ export async function probeRunnerAccount(
 
   if (identity === undefined) identity = idIdentity;
 
+  if (currentProbe && runUsageProbe) {
+    if (usageRateLimitedError !== null) {
+      const prevLevel = ctx.usageBackoff?.get(accountKey)?.level ?? 0;
+      const nextLevel = Math.min(4, prevLevel + 1);
+      const delayMs = computeRateLimitBackoffMs(nextLevel, {
+        retryAfterMs: parseRetryAfterMs(usageRateLimitedError, nowMs),
+      });
+      ctx.usageBackoff?.set(accountKey, { level: nextLevel, untilMs: nowMs + delayMs });
+    } else if (probedWindows !== undefined && probedWindows.length > 0) {
+      ctx.lastUsageProbeAt?.set(accountKey, nowMs);
+      const prevBackoff = ctx.usageBackoff?.get(accountKey);
+      if (prevBackoff !== undefined) {
+        const nextLevel = Math.max(0, prevBackoff.level - 1);
+        if (nextLevel === 0) ctx.usageBackoff?.delete(accountKey);
+        else ctx.usageBackoff?.set(accountKey, { level: nextLevel, untilMs: 0 });
+      }
+    }
+  }
+
   let usage: MachineAccountUsage | undefined;
   if (probedWindows !== undefined && probedWindows.length > 0) {
+    const previous =
+      currentProbe && !identityChanged ? ctx.lastProbedUsage.get(accountKey) : undefined;
+    const effectiveWindows = mergeActiveProbeWindows(previous?.usage.windows, probedWindows, {
+      probeStartedAt: usageProbeStartedAt,
+      lastObservedAt: ctx.lastObservedQuotaAt?.get(accountKey),
+    });
     const fingerprint = canonicalUsageFingerprint({
-      windows: probedWindows,
+      windows: effectiveWindows,
       state,
       plan,
       identity,
     });
-    const previous =
-      currentProbe && !identityChanged ? ctx.lastProbedUsage.get(accountKey) : undefined;
     if (previous !== undefined && previous.fingerprint === fingerprint) {
       usage = cloneUsage(previous.usage);
     } else {
       const fresh: MachineAccountUsage = {
-        windows: probedWindows,
+        windows: effectiveWindows,
         updatedAt: Number.isFinite(nowMs) ? Math.max(0, Math.trunc(nowMs)) : 0,
       };
       if (currentProbe) {

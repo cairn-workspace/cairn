@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type { AvailableInstallation } from '@botiverse/oar';
+import type { ObservedQuotaUpdate } from '@cairn/oar-runtime';
 import {
   type AccountEnvOptions,
   accountDirFor,
@@ -71,6 +72,10 @@ import {
 } from './runner-accounts/probe.js';
 import { ProgressiveVendorCache } from './runner-accounts/progressive-cache.js';
 import {
+  mergeObservedUsageWindows,
+  type UsageBackoffEntry,
+} from './runner-accounts/quota-refresh-policy.js';
+import {
   ACCOUNT_ID_PATTERN,
   baseVendorProbeEnv,
   loadPersistedVendors,
@@ -96,6 +101,7 @@ import {
   type StoredAccountMeta,
   type StoredVendorState,
 } from './runner-accounts/types.js';
+import { canonicalUsageFingerprint, cloneUsage } from './runner-accounts/usage-record.js';
 
 export {
   AccountStillSignedInError,
@@ -146,6 +152,9 @@ export class RunnerAccountsManager {
   private readonly lastLoggedStates = new Map<string, string>();
   private readonly log: ((line: string) => void) | undefined;
   private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
+  private readonly lastObservedQuotaAt = new Map<string, number>();
+  private readonly usageBackoff = new Map<string, UsageBackoffEntry>();
+  private readonly lastUsageProbeAt = new Map<string, number>();
   private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
@@ -311,6 +320,9 @@ export class RunnerAccountsManager {
     const accountKey = `${vendor}:${accountId}`;
     this.accountGenerations.set(accountKey, (this.accountGenerations.get(accountKey) ?? 0) + 1);
     this.lastProbedUsage.delete(accountKey);
+    this.lastObservedQuotaAt.delete(accountKey);
+    this.usageBackoff.delete(accountKey);
+    this.lastUsageProbeAt.delete(accountKey);
     this.lastProbedStates.delete(accountKey);
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     if (vendor === 'antigravity') {
@@ -682,6 +694,9 @@ export class RunnerAccountsManager {
       lastProbedStates: this.lastProbedStates,
       lastLoggedStates: this.lastLoggedStates,
       lastProbedUsage: this.lastProbedUsage,
+      lastObservedQuotaAt: this.lastObservedQuotaAt,
+      usageBackoff: this.usageBackoff,
+      lastUsageProbeAt: this.lastUsageProbeAt,
       antigravityPlanCache: this.antigravityPlanCache,
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
       saveState: () => this.saveState(),
@@ -812,6 +827,36 @@ export class RunnerAccountsManager {
       input,
     );
   }
+  observeLiveQuota(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    update: ObservedQuotaUpdate,
+  ): boolean {
+    const meta = this.vendors[vendor].accounts[accountId];
+    if (meta === undefined || update.windows.length === 0) return false;
+    const accountKey = `${vendor}:${accountId}`;
+    const prev = this.lastProbedUsage.get(accountKey);
+    const merged = mergeObservedUsageWindows(prev?.usage.windows ?? [], update.windows);
+    const state = this.lastProbedStates.get(accountKey) ?? 'signed-in';
+    const fingerprint = canonicalUsageFingerprint({
+      windows: merged,
+      state,
+      plan: meta.lastPlan,
+      identity: meta.lastIdentity,
+    });
+    const nextUsage = { windows: merged, updatedAt: Math.max(0, Math.trunc(update.observedAt)) };
+    this.lastObservedQuotaAt.set(accountKey, update.observedAt);
+    this.lastProbedUsage.set(accountKey, { fingerprint, usage: cloneUsage(nextUsage) });
+    const currentSnap = this.progressive.snapshot()[vendor];
+    if (currentSnap !== undefined) {
+      const updatedAccounts = currentSnap.accounts.map((entry) =>
+        entry.id === accountId ? { ...entry, usage: cloneUsage(nextUsage) } : entry,
+      );
+      this.progressive.record(vendor, { ...currentSnap, accounts: updatedAccounts });
+    }
+    return prev === undefined || prev.fingerprint !== fingerprint;
+  }
+
   cachedSnapshot = (): MachineAccountsCapabilities => this.progressive.snapshot();
   snapshot(): Promise<MachineAccountsCapabilities> {
     return this.progressive.run(() => buildAccountsSnapshot(this.hostLoginContext()));

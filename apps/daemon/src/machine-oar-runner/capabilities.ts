@@ -15,6 +15,7 @@ import {
   type OarPresenceCapabilities,
   withOarPresenceProbeGrace,
 } from '../runtime/oar/presence-capabilities.js';
+import { vendorUsageTtlMs } from '../runtime/oar/runner-accounts/quota-refresh-policy.js';
 import type { CachedAccountProber, OarRunnerRelease } from './types.js';
 
 const ACCOUNT_REFRESH_MS = 10 * 60_000;
@@ -24,13 +25,19 @@ const OS_DISTRIBUTION_PATTERN = /^[a-z0-9._-]+$/;
 export function nextAccountRefreshAt(
   accounts: MachineCapabilities['accounts'] | undefined,
   now: number,
-  refreshMs: number = ACCOUNT_REFRESH_MS,
+  refreshMs?: number,
 ): number {
-  let next = now + refreshMs;
+  const entries = Object.entries(accounts ?? {});
+  let next =
+    refreshMs !== undefined
+      ? now + refreshMs
+      : entries.length > 0
+        ? Math.min(...entries.map(([vendorName]) => now + vendorUsageTtlMs(vendorName)))
+        : now + ACCOUNT_REFRESH_MS;
   const consider = (at: number | undefined): void => {
     if (typeof at === 'number' && at > now) next = Math.min(next, at + ACCOUNT_RESET_SETTLE_MS);
   };
-  for (const vendor of Object.values(accounts ?? {})) {
+  for (const [, vendor] of entries) {
     for (const entry of vendor?.accounts ?? []) {
       consider(entry.limitedUntil);
       consider(entry.cooldownUntil);
