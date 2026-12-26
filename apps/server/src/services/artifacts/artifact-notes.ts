@@ -36,21 +36,35 @@ function imageKeyOf(teamId: string, token: string): string {
   return ref.key;
 }
 
-function latestDeliveries(db: Db, teamId: string, scopeKeys: string[]): Map<string, number> {
-  if (scopeKeys.length === 0) return new Map();
+function deliveryKey(scopeKey: string, fileName: string): string {
+  return `${scopeKey}\0${fileName}`;
+}
+
+function latestDeliveries(
+  db: Db,
+  teamId: string,
+  scopeKeys: string[],
+  fileNames: string[],
+): Map<string, number> {
+  if (scopeKeys.length === 0 || fileNames.length === 0) return new Map();
   const rows = db
-    .select({ scopeKey: designVersion.scopeKey, at: max(designVersion.createdAt) })
+    .select({
+      scopeKey: designVersion.scopeKey,
+      fileName: designVersion.fileName,
+      at: max(designVersion.createdAt),
+    })
     .from(designVersion)
     .where(
       and(
         eq(designVersion.teamId, teamId),
         eq(designVersion.source, 'agent'),
         inArray(designVersion.scopeKey, scopeKeys),
+        inArray(designVersion.fileName, fileNames),
       ),
     )
-    .groupBy(designVersion.scopeKey)
+    .groupBy(designVersion.scopeKey, designVersion.fileName)
     .all();
-  return new Map(rows.map((row) => [row.scopeKey, row.at ?? 0]));
+  return new Map(rows.map((row) => [deliveryKey(row.scopeKey, row.fileName), row.at ?? 0]));
 }
 
 function recordOf(row: NoteRow, deliveredAt: number | undefined): ArtifactNoteRecord {
@@ -93,10 +107,16 @@ export function listArtifactNotes(
     .where(and(...predicates))
     .orderBy(asc(artifactNote.createdAt))
     .all();
-  const delivered = latestDeliveries(db, owner.teamId, [
-    ...new Set(rows.filter((row) => row.sentAt !== null).map((row) => row.scopeKey)),
-  ]);
-  const records = rows.map((row) => recordOf(row, delivered.get(row.scopeKey)));
+  const sentRows = rows.filter((row) => row.sentAt !== null);
+  const delivered = latestDeliveries(
+    db,
+    owner.teamId,
+    [...new Set(sentRows.map((row) => row.scopeKey))],
+    [...new Set(sentRows.map((row) => row.fileName))],
+  );
+  const records = rows.map((row) =>
+    recordOf(row, delivered.get(deliveryKey(row.scopeKey, row.fileName))),
+  );
   return filter?.status !== undefined
     ? records.filter((record) => record.status === filter.status)
     : records;
