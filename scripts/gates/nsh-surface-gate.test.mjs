@@ -459,3 +459,31 @@ test('preset="composer" is owned exclusively by SharedComposerShell', () => {
     .map((filePath) => relative(APP, filePath));
   assert.deepEqual(owners, ['src/components/SharedComposerShell.tsx']);
 });
+
+function isMonochromeHex(hex) {
+  if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) return false;
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
+  return Math.max(r, g, b) - Math.min(r, g, b) <= 8;
+}
+
+test('tokens.json defines monochrome selection color for light and dark and no raw selection overrides exist', () => {
+  const tokens = JSON.parse(readFileSync(join(APP, 'tokens.json'), 'utf8'));
+  const light = tokens?.cssVars?.light?.selection;
+  const dark = tokens?.cssVars?.dark?.selection;
+  assert.equal(isMonochromeHex('#ff000044'), false);
+  assert.equal(isMonochromeHex('#3b82f6'), false);
+  assert.ok(isMonochromeHex(light), `expected monochrome light selection token, got ${light}`);
+  assert.ok(isMonochromeHex(dark), `expected monochrome dark selection token, got ${dark}`);
+  const violations = sources(join(APP, 'src'))
+    .map((filePath) => [relative(APP, filePath), readFileSync(filePath, 'utf8')])
+    .filter(([rel]) => rel !== 'src/ui/surface-tokens.ts')
+    .flatMap(([rel, text]) => {
+      const hits = [];
+      if (/selection:bg-(?!selection\b)/.test(text)) hits.push(`${rel}: raw selection:bg-*`);
+      if (/selectionColor\s*:\s*["']#/.test(text)) hits.push(`${rel}: hardcoded selectionColor`);
+      return hits;
+    });
+  assert.deepEqual(violations, []);
+});

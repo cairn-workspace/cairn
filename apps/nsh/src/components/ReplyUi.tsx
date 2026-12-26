@@ -11,7 +11,7 @@ import { Icon } from "../ui/icons";
 import { SegmentedControl } from "../ui/option-row";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
-import { FILL, HOVER_FADE, READING } from "../ui/surface-tokens";
+import { FILL, HOVER_FADE, READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { TABULAR_STYLE, TYPE } from "../ui/typography-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText } from "../ui/loading";
@@ -39,7 +39,7 @@ const TONE_FILLS: Record<string, string> = {
 const toneOf = (view: UiView) => ({ green: "good", success: "good", yellow: "warning", red: "bad", error: "bad" })[view.words("tone")] ?? view.words("tone");
 
 function Words(props: { text: string; class?: string; style?: TextStyle }) {
-  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} class={`${READING} text-foreground ${props.class ?? ""}`} style={props.style} />;
+  return <TextView markdown={props.text} links="open" selectable styles={buildReplyMarkdownStyles(token("border"))} class={`${READING} ${TEXT_SELECTION_CLASS} text-foreground ${props.class ?? ""}`} style={props.style} />;
 }
 
 function Items(props: { items: UiItem[]; inRow?: boolean }) {
@@ -120,7 +120,7 @@ const PlainText: Part = (props) => {
       links="open"
       selectable
       styles={buildReplyMarkdownStyles(token("border"))}
-      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
+      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${READING} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${TEXT_SELECTION_CLASS} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
     />
   );
 };

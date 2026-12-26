@@ -28,6 +28,7 @@ import {
 import { AppScroll } from "../ui/app-scroll";
 import { AppSheet } from "../ui/app-sheet";
 import { Icon } from "../ui/icons";
+import { TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { Spinner } from "../ui/loading";
 import { NoticePill } from "../ui/notice-pill";
 import { TooltipZoom } from "../ui/native-tooltip";
@@ -111,7 +112,7 @@ export function ReleaseNotesBody(props: {
                         <TextView
                           selectable
                           markdown={formatReleaseNoteItemMarkdown(item())}
-                          class="min-w-0 flex-1 text-[13px] leading-[20px] text-foreground"
+                          class={`min-w-0 flex-1 text-[13px] leading-[20px] text-foreground ${TEXT_SELECTION_CLASS}`}
                         />
                       </View>
                     )}

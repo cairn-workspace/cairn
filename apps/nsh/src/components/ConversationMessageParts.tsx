@@ -46,7 +46,7 @@ import { QuestionInConversation } from "./QuestionPanel";
 import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
-import { READING } from "../ui/surface-tokens";
+import { READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 
 const textViewMenu = () => [
   { id: "copy", label: t("convParts.copy") },
@@ -97,7 +97,7 @@ function ReplyText(props: {
   );
 }
 
-const REPLY_TEXT = `${READING} text-foreground/85`;
+const REPLY_TEXT = `${READING} ${TEXT_SELECTION_CLASS} text-foreground/85`;
 
 export const drawnPages = signal<ReadonlySet<string>>(new Set());
 
@@ -245,13 +245,28 @@ export function AssistantReply(props: {
   );
 }
 
-export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage; drawnPages?: ReadonlySet<string> }) {
+export function OarRecordRow(props: {
+  item: TraceItem;
+  dedupImageNames?: ReadonlySet<string>;
+  tokenUsage?: StepTokenUsage;
+  drawnPages?: ReadonlySet<string>;
+  groupedPrev?: boolean;
+  groupedNext?: boolean;
+  hideFooter?: boolean;
+}) {
   const it = () => props.item;
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble text={it().text} at={it().at} findKey={it().key} />
+        <UserBubble
+          text={it().text}
+          at={it().at}
+          findKey={it().key}
+          groupedPrev={props.groupedPrev}
+          groupedNext={props.groupedNext}
+          hideFooter={props.hideFooter}
+        />
       </If>
 
       <If when={it().kind === "work"}>

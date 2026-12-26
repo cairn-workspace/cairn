@@ -10,7 +10,7 @@ import { Icon } from "../ui/icons";
 import { SentMention } from "../ui/mention-chip";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { GlassFill } from "../ui/glass-fill";
-import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { FILL, SURFACE_PRESETS, surfaceShellClass, TEXT_SELECTION_CLASS, textSelectionStyle } from "../ui/surface-tokens";
 import { buildReplyMarkdownStyles } from "../ui/reply-markdown-styles";
 import { barHeight } from "../lib/phone";
 
@@ -33,6 +33,8 @@ const hits = computed(() => (open() ? hitsIn(blocksOf()(), query()) : []));
 const current = () => hits()[Math.min(index(), hits().length - 1)] ?? null;
 
 export const findBarRoom = () => (searched() ? BAR_PX + BAR_GAP_PX : 0);
+
+export const isFindOpen = () => open();
 
 const revealCurrent = () => {
   const hit = current();
@@ -270,7 +272,7 @@ export function FindableText(
   return (
     <View>
       <If when={simple()}>
-        <Text class={props.class}>{props.plain}</Text>
+        <Text class={`${props.class} ${TEXT_SELECTION_CLASS}`} style={textSelectionStyle()}>{props.plain}</Text>
       </If>
       <If when={!simple()}>
         <TextView
@@ -287,7 +289,7 @@ export function FindableText(
           searchMatches={own()}
           currentSearchMatch={at()}
           styles={buildReplyMarkdownStyles(token("border"), matchStyles())}
-          class={props.class}
+          class={`${props.class} ${TEXT_SELECTION_CLASS}`}
         />
       </If>
     </View>
@@ -348,7 +350,7 @@ function FindBar(props: { onClose: () => void }) {
         onChange={(e) => search(e.value)}
         onSubmit={() => stepFind(1)}
         submitBehavior="submit"
-        class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+        class={`h-6 min-w-0 flex-1 text-[13px] text-foreground ${TEXT_SELECTION_CLASS}`}
       />
       <Text testID="find-count" class="shrink-0 font-mono text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
       <View class="shrink-0 flex-row items-center">

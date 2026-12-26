@@ -51,6 +51,16 @@ export function focusComposer() {
   composerSession?.editor.focus();
 }
 
+export function isComposerFocused(): boolean {
+  return Boolean(composerSession?.editor.isFocused);
+}
+
+export function appendToComposer(text: string) {
+  if (!composerSession || !text) return;
+  composerSession.setText(`${composerSession.text()}${text}`);
+  composerSession.editor.focus();
+}
+
 export function draftInComposer(text: string) {
   composerSession?.setText(text);
   composerSession?.editor.focus();

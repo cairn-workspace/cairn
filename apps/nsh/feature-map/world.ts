@@ -246,9 +246,9 @@ const overlay = loading() ? "auto" : "none";
 const COORDINATOR = [
   said("u0", "user", "昨晚的测试怎么样？", 50 * MIN),
   said("a0", "assistant", "312 项通过，2 项没过，都在结账流程，卡在付款页超时。", 49 * MIN),
-  said("u1", "user", "Safari 里登录按钮点不动，修一下。顺便给搜索结果加上高亮。\n\n![login.png](attachment:team-demo/shot-1.png)", 30 * MIN),
-  dispatched("t-merge", "修复 Safari 里点不动的登录按钮", 29 * MIN),
-  dispatched("t-run", "给搜索结果加上高亮", 28 * MIN),
+  said("u1", "user", "Safari 里登录按钮点不动，修一下。顺便给搜索结果加上高亮。\n\n![login.png](attachment:team-demo/shot-1.png)", 13 * MIN),
+  dispatched("t-merge", "修复 Safari 里点不动的登录按钮", 12 * MIN),
+  dispatched("t-run", "给搜索结果加上高亮", 11 * MIN),
   said("a1", "assistant", ANSWER, 10 * MIN),
 ];
 

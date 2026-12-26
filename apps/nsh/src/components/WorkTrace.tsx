@@ -11,7 +11,7 @@ import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
-import { READING } from "../ui/surface-tokens";
+import { READING, TEXT_SELECTION_CLASS } from "../ui/surface-tokens";
 import { MEASURE, TYPE } from "../ui/typography-tokens";
 import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
 import { isRememberedStep } from "../lib/remembered-memory";
@@ -98,7 +98,7 @@ function ThoughtRow(props: { step: WorkStep }) {
             markdown={words()}
             selectable
             options={{ streaming: s().underway === true }}
-            class="ml-4 mr-4 flex-1 text-[13px] text-muted-foreground leading-[20px]"
+            class={`ml-4 mr-4 flex-1 text-[13px] text-muted-foreground leading-[20px] ${TEXT_SELECTION_CLASS}`}
           />
         </View>
       }
