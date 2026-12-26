@@ -117,33 +117,14 @@ Linux 常驻与 Docker 部署详见 [docs/getting-started.md](./docs/getting-sta
 
 ## 架构
 
-```mermaid
-flowchart TB
-    subgraph Clients["客户端与消息通道"]
-        direction LR
-        MAC["macOS 客户端<br/>apps/nsh"]
-        WIN["Windows 客户端<br/>apps/nsh"]
-        CHAT["微信 · Slack · Tailscale"]
-    end
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-zh-dark.svg">
+    <img alt="Cairn 架构图：客户端与接入层、控制面（apps/server）、只出站执行面（apps/daemon）与外部服务" src="docs/assets/architecture-zh-light.svg" width="643">
+  </picture>
+</div>
 
-    subgraph Server["控制平面 · apps/server"]
-        direction LR
-        API["Hono REST & SSE"]
-        COORD["Coordinator · 记忆 · 审批"]
-        DB[("SQLite + Drizzle ORM")]
-        API --- COORD --- DB
-    end
-
-    subgraph Runners["执行机 · apps/daemon"]
-        direction LR
-        R1["Mac Runner<br/>Claude Code · Codex · Antigravity"]
-        R2["Linux Runner<br/>OpenCode · Pi · Devin · ACP"]
-        R3["Windows Runner<br/>独立 Git Worktree"]
-    end
-
-    Clients -->|"HTTPS / SSE"| Server
-    Runners -->|"主动出站 WebSocket"| Server
-```
+完整的模块地图、依赖方向与深入设计文档见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ## 三分钟跑起第一件事
 
