@@ -1,4 +1,5 @@
-import { type LayoutAnimationConfig, LayoutAnimation, platform } from "nsh";
+import { type LayoutAnimationConfig, platform } from "nsh";
+import { animateLayout } from "../lib/animate-layout";
 import { Microphone } from "cairn/native";
 
 export const IOS_KEYBOARD_SPRING_MS = 250;
@@ -172,5 +173,5 @@ export function computeKeyboardSpringSync(
 
 export function configureKeyboardSpringAnimation(sync: KeyboardSpringSyncState): void {
   if (!sync.animate) return;
-  LayoutAnimation.configureNext({ ...IOS_KEYBOARD_SPRING_CONFIG, duration: sync.durationMs });
+  animateLayout("keyboard", sync.durationMs);
 }
