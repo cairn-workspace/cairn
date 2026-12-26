@@ -57,6 +57,9 @@ jobs:
       - name: Run Biome autofix
         if: steps.app-check.outputs.configured == 'true'
         run: pnpm exec biome check --write .
+      - name: Regenerate native UI index
+        if: steps.app-check.outputs.configured == 'true'
+        run: node apps/nsh/scripts/generate-ui-index.mjs
       - name: Commit and push Biome fixups
         if: steps.app-check.outputs.configured == 'true'
         env:

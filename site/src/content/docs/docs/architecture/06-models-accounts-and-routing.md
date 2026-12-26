@@ -130,4 +130,3 @@ When the server machine also runs local harnesses or signs in through OAuth/devi
 - [02. Coordinator, Tasks & Helper Orchestration](/docs/architecture/02-coordinator-and-tasks/)
 - [04. Daemon Runners & Worktree Workspaces](/docs/architecture/04-daemon-runners-and-workspaces/)
 - [11. Agent ADE Architecture Comparison](/docs/architecture/11-agent-ade-comparison/)
-- [ADR-0005: @cairn/shared as the Single Source of Truth](/docs/adr/0005-shared-single-source-of-truth/)

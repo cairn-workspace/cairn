@@ -58,7 +58,6 @@ Every structural invariant is guarded mechanically in `.github/workflows/ci.yml`
 | `scripts/gates/file-lines-ratchet.mjs` | Advisory large-file reminder at 1200 lines (no baseline JSON) |
 | `scripts/gates/type-escape-ratchet.mjs` | Blocks new unsafe type escapes (`scripts/gates/type-escape-baseline.json`) |
 | `scripts/gates/public-content-gate.mjs` | Blocks private quota disclosures, identifiers, and sensitive strings in diffs and commit messages |
-| `scripts/gates/docs-path-gate.mjs` | Verifies every backticked repo path, retired URL check, EN/ZH parity, sync, and `pele` Mermaid syntax |
 | `scripts/gates/site-config-gate.test.mjs` | Locks `site/`, READMEs, and deploy workflow to `packages/shared/src/data/site-config.json` |
 | `scripts/gates/nsh-surface-gate.test.mjs` | Guards native client surface contracts |
 | `scripts/gates/issue-ref-gate.mjs` | Requires pull requests to reference a tracking issue |
@@ -73,11 +72,10 @@ Every structural invariant is guarded mechanically in `.github/workflows/ci.yml`
 1. **Isolated worktree**: Never edit the clean main checkout directly; create a feature branch inside a dedicated worktree and remove it after merge.
 2. **Merge queue only**: Direct pushes to `main` are blocked. Queue changes via `node scripts/ops/landing/land.mjs` (full procedure in `docs/ops/landing.md`).
 3. **Verify the merged change**: merging deploys no server, so check it on an isolated stack at the merge commit; for `site/` changes verify `site-deploy.yml`.
-4. **Update living docs in the same PR**: Run `node scripts/docs/sync-site-architecture.mjs` after editing `docs/architecture/` or `docs/adr/`, and always add matching Chinese pages under `site/src/content/docs/zh-cn/`.
+4. **Update living docs in the same PR**: Run `node scripts/docs/sync-site-architecture.mjs` after editing `docs/architecture/`, and always add matching Chinese pages under `site/src/content/docs/zh-cn/`.
 
 ## Related Documents
 
 - [01. System Overview & Deployment Topology](/docs/architecture/01-system-overview/)
 - [10. Security, Formal Verification & Operations](/docs/architecture/10-security-verification-and-operations/)
 - [12. Protocol Contracts, Wire Schemas & Performance Budgets](/docs/architecture/12-protocol-contracts-and-schemas/)
-- [ADR-0005: @cairn/shared as the Single Source of Truth](/docs/adr/0005-shared-single-source-of-truth/)

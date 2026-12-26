@@ -62,7 +62,3 @@ flowchart TD
 ## Related decisions
 
 - [06. Models, Accounts, Quota & Routing](/docs/architecture/06-models-accounts-and-routing/)
-- [ADR-0001: Stay on Git Worktrees + CoW Instead of LayerFS](/docs/adr/0001-git-worktree-and-cow-over-layerfs/)
-- [ADR-0002: Isolate @botiverse/oar Behind One Runtime Seam](/docs/adr/0002-single-oar-runtime-boundary/)
-- [ADR-0004: Outbound-Only Runner WebSocket Protocol](/docs/adr/0004-outbound-only-runner-websocket/)
-- [ADR-0007: Commit-Bound Merge Confirmation Card Over Auto-Ship](/docs/adr/0007-confirmed-merge-card-over-auto-ship/)

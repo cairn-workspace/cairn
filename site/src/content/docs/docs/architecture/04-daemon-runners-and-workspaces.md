@@ -48,6 +48,4 @@ Every run gets an isolated directory under `<CAIRN_HOME>/workspaces/<conversatio
 
 ## Related Decisions
 
-- [ADR-0001: Stay on Git Worktrees + CoW Instead of LayerFS](/docs/adr/0001-git-worktree-and-cow-over-layerfs/)
-- [ADR-0004: Outbound-Only Runner WebSocket Protocol](/docs/adr/0004-outbound-only-runner-websocket/)
 - [05. OAR Runtime & Harness Boundary](/docs/architecture/05-oar-runtime-and-harnesses/)

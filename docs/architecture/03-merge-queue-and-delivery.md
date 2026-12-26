@@ -51,6 +51,4 @@ sequenceDiagram
 
 ## Related Decisions
 
-- [ADR-0007: Commit-Bound Merge Confirmation Card Over Auto-Ship](../adr/0007-confirmed-merge-card-over-auto-ship.md)
-- [ADR-0008: TLA+ Models & Ratchet CI Gates](../adr/0008-formal-tla-and-ratchet-ci-gates.md)
 - [Landing runbook](../ops/landing.md)
