@@ -17,9 +17,9 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, parseExternalMcpName, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
+import { describeTool, formatMcpServer, parseExternalMcpName, stepMark, taskCheckoutBranch, type WorkStepIcon } from "./work-trace-tools";
 import { type ApprovalAsk, approvalOf } from "./approval";
-export { describeTool, taskCheckoutBranch };
+export { describeTool, stepMark, taskCheckoutBranch };
 
 type Data = Record<string, unknown>;
 export interface WorkStep {

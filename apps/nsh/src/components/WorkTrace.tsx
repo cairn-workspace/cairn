@@ -3,8 +3,8 @@ import { animateLayout } from "../lib/animate-layout";
 import { holdTraceScroll } from "../lib/trace-scroll-hold";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
-import { groupTitle, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
-import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
+import { groupTitle, longStepDuration, stepDuration, stepLine, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { stepImagePath, stepMark, type TraceItem, type WorkStep } from "../lib/work-trace";
 import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
@@ -209,6 +209,11 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
           {shown(output()) || traceText().noOutput}
         </Text>
       </If>
+      <If when={!props.running && Boolean(stepDuration(s().durationMs, traceLocale()))}>
+        <Text testID="work-tool-exact-duration" class="px-2 pb-1 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>
+          {traceText().workedFor(stepDuration(s().durationMs, traceLocale()))}
+        </Text>
+      </If>
       <If when={long()}>
         <Button
           onPress={() => {
@@ -240,7 +245,13 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       }}
       content={<StepCard step={s()} running={running()} />}
     >
-      <Icon name={s().icon} size={16} tone="muted" />
+      <If when={stepMark(s())}>
+        {(mark) => (
+          <View testID="work-tool-mark">
+            <Icon name={mark()} size={16} tone="muted" />
+          </View>
+        )}
+      </If>
       <If when={Boolean(s().description)}>
         <Text testID="work-tool-description" class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
           {s().description}
@@ -260,9 +271,9 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
           </Text>
         </If>
       </If>
-      <If when={Boolean(stepDuration(s().durationMs, traceLocale()))}>
+      <If when={Boolean(longStepDuration(s(), traceLocale()))}>
         <Text testID="work-tool-duration" class="font-mono text-[12px] text-muted-foreground/70 shrink-0" style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}>
-          {stepDuration(s().durationMs, traceLocale())}
+          {longStepDuration(s(), traceLocale())}
         </Text>
       </If>
       <If when={s().status === "failed"}>

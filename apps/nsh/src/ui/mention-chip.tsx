@@ -54,6 +54,7 @@ export function SentMention(props: { mention: Mention; report?: ThreadReportItem
         accessibilityLabel={props.mention.label}
         disabled={!open()}
         onPress={() => open()?.()}
+        style={{ cursor: "default" }}
         class={`rounded-[5px] ${open() ? "hover:opacity-75 active:opacity-60" : ""}`}
       >
         <MentionChip testID="sent-mention" maxWidth={props.maxWidth} mention={props.mention} report={props.report} todos={props.todos} />

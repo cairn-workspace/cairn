@@ -5,8 +5,8 @@ import type { CairnMessage, OarStreamRecord } from "./src/api/types";
 import { isPureSystemNoise } from "./src/lib/format";
 import { placeReportedTasks } from "./src/lib/reported-tasks";
 import { taskOriginConversation } from "./src/lib/task-origin";
-import { groupTitle, reportedBackHeading, stepDuration } from "./src/lib/trace-text";
-import { groupOarRecords, taskCheckoutBranch, type WorkStep } from "./src/lib/work-trace";
+import { groupTitle, longStepDuration, reportedBackHeading, stepDuration } from "./src/lib/trace-text";
+import { describeTool, groupOarRecords, stepMark, taskCheckoutBranch, type WorkStep } from "./src/lib/work-trace";
 import { open } from "./test/open-app";
 
 async function maybeShoot(app: Awaited<ReturnType<typeof open>>, name: string) {
@@ -208,7 +208,10 @@ test("conversation renders reported-back task cards and pressing opens the task 
   await app.waitFor("work-thought-row");
   expect(app.shows("work-thought-icon")).toBe(false);
   await app.waitFor("work-tool-description");
-  await app.waitFor("work-tool-duration");
+  expect(app.shows("work-tool-duration")).toBe(false);
+  expect(app.shows("work-tool-mark")).toBe(false);
+  await app.press("work-tool-row >> nth=0");
+  await app.waitFor("work-tool-exact-duration");
   const expandedTexts = app.texts().join(" ");
   expect(expandedTexts).toContain("Inspect parser grammar");
   expect(expandedTexts).toContain("2s");
@@ -300,4 +303,18 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
 
   await app.press("task-origin-breadcrumb");
   await app.waitFor("reported-tasks-heading");
+});
+
+test("only a step that changed something or used another app has an icon, only a long one its time", () => {
+  const marked = (name: string) => {
+    const [title, icon] = describeTool(name);
+    return stepMark({ title, icon });
+  };
+  for (const name of ["read_file", "run_command", "search_web", "list_tasks", "inspect_task", "memory_search"]) expect(marked(name)).toBe(null);
+  expect(marked("edit_file")).toBe("file");
+  expect(marked("dispatch_task")).toBe("git-branch");
+  expect(marked("mcp__github__create_issue")).toBe("plug");
+  const step = { key: "a", kind: "tool", title: "Read", detail: "", icon: "file" } as const;
+  expect(longStepDuration({ ...step, durationMs: 2999 }, "zh")).toBe("");
+  expect(longStepDuration({ ...step, durationMs: 5000 }, "en")).toBe("5s");
 });
