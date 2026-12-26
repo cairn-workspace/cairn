@@ -17,6 +17,7 @@ import {
   type OarRunnerAccountVendor,
   type QuotaGroupHolds,
 } from '@cairn/shared';
+import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import type { SessionlessRuntime } from '../sessionless.js';
 
 export type RunnerAccountRuntime = SessionlessRuntime &
@@ -76,6 +77,7 @@ export interface RunnerAccountsManagerOptions {
   readonly platform?: NodeJS.Platform;
   readonly now?: () => number;
   readonly log?: (line: string) => void;
+  readonly catalogCache?: ProviderCatalogCache;
 }
 
 export const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;

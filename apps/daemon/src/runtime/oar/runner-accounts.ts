@@ -41,6 +41,7 @@ import {
   type SyncableVendor,
   writeSecretInsideAccount,
 } from './account-sync-material.js';
+import type { ProviderCatalogCache } from './provider-catalog-cache.js';
 import {
   adoptVendorAccountAsSystemLogin,
   buildAccountsSnapshot,
@@ -63,6 +64,10 @@ import {
   type LoginFlowContext,
   startRunnerLogin,
 } from './runner-accounts/login.js';
+import {
+  type AntigravityModelProbeCache,
+  clearAntigravityModelProbeCache,
+} from './runner-accounts/model-probe-cache.js';
 import {
   devinCredentialsPathForEnv,
   holdsDevinCliKey,
@@ -160,6 +165,8 @@ export class RunnerAccountsManager {
   private readonly rateLimitTracker = new QuotaRateLimitTracker();
   private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
+  private readonly antigravityModelProbeCache: AntigravityModelProbeCache = new Map();
+  private readonly catalogCache: ProviderCatalogCache | undefined;
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
   constructor(options: RunnerAccountsManagerOptions) {
@@ -172,6 +179,7 @@ export class RunnerAccountsManager {
     this.usageProbeTimeoutMs = options.usageProbeTimeoutMs ?? DEFAULT_USAGE_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
     this.log = options.log;
+    this.catalogCache = options.catalogCache;
     this.probeOpencodeAuth =
       options.probeOpencodeAuth ??
       ((installation, env) =>
@@ -353,6 +361,7 @@ export class RunnerAccountsManager {
       for (const key of [...this.antigravityPlanCache.keys()]) {
         if (key.startsWith(prefix)) this.antigravityPlanCache.delete(key);
       }
+      clearAntigravityModelProbeCache(this.antigravityModelProbeCache, accountId);
     }
   }
 
@@ -719,6 +728,8 @@ export class RunnerAccountsManager {
       lastProbedUsage: this.lastProbedUsage,
       rateLimitTracker: this.rateLimitTracker,
       antigravityPlanCache: this.antigravityPlanCache,
+      antigravityModelProbeCache: this.antigravityModelProbeCache,
+      catalogCache: this.catalogCache,
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
       saveState: () => this.saveState(),
     };

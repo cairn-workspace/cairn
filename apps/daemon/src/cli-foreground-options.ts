@@ -148,16 +148,17 @@ export function foregroundRunnerOptions(
       ),
   });
   const acpRuntime = createHomeAcpRuntime(input.paths.home);
-  const accounts = new RunnerAccountsManager({
-    home: input.paths.home,
-    log: (line) => input.logger.machine(line),
-    ...(input.probeCapabilities !== undefined ? { disableHostProbes: true } : {}),
-  });
-  const runtimeBinaries = new Map<string, string>();
   const catalogCache = createProviderCatalogCache({
     filePath: join(input.paths.home, 'provider-catalog-cache.json'),
     log: (line) => input.logger.machine(line),
   });
+  const accounts = new RunnerAccountsManager({
+    home: input.paths.home,
+    log: (line) => input.logger.machine(line),
+    catalogCache,
+    ...(input.probeCapabilities !== undefined ? { disableHostProbes: true } : {}),
+  });
+  const runtimeBinaries = new Map<string, string>();
   const envForManagedRuntime = (runtimeId: string) =>
     isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined;
   const recordInstallation = (

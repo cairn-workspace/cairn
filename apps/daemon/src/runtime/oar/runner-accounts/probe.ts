@@ -19,8 +19,10 @@ import {
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
 } from '@cairn/shared';
+import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import { heldAccountState } from './held-state.js';
 import { parseProbedLimitResets } from './limit-reset.js';
+import { type AntigravityModelProbeCache, probeAccountModels } from './model-probe-cache.js';
 import { logOnChange, probeCause } from './probe-log.js';
 import {
   extractRetryAfterMs,
@@ -158,6 +160,8 @@ export interface ProbeAccountContext {
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
   readonly rateLimitTracker?: QuotaRateLimitTracker;
   readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
+  readonly antigravityModelProbeCache?: AntigravityModelProbeCache;
+  readonly catalogCache?: ProviderCatalogCache;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
   saveState(): void;
 }
@@ -481,54 +485,28 @@ export async function probeRunnerAccount(
     reason = 'limited';
   }
 
-  const listModelsFn = runtime.listModels;
-  if (state === 'signed-in' && availableInst !== null && typeof listModelsFn === 'function') {
-    const modelsRaw = await withTimeout(
-      singleFlightRuntimeProbe(
-        runtime,
-        'listModels',
-        () =>
-          listModelsFn.call(runtime, availableInst, {
-            env: probeEnv,
-            timeoutMs: ctx.probeTimeoutMs,
-          }),
-        { scopeKey: `account:${meta.id}`, maxInFlightMs: ctx.probeTimeoutMs },
-      ).catch((error: unknown) => {
-        probeFailures.push(error);
-        return isAuthRejection(error) ? { kind: 'unauthorized' as const } : null;
-      }),
-      ctx.probeTimeoutMs,
-      null,
-    );
-    if (modelsRaw !== null && modelsRaw !== undefined) {
-      if (Array.isArray(modelsRaw)) {
-        if (modelsRaw.length === 0) {
-          state = 'signed-out';
-          reason = 'empty-models';
-        }
-      } else if (typeof modelsRaw === 'object' && 'kind' in modelsRaw) {
-        const res = modelsRaw as { kind?: unknown; models?: unknown };
-        if (res.kind === 'ok' && Array.isArray(res.models)) {
-          if (res.models.length === 0) {
-            state = 'signed-out';
-            reason = 'empty-models';
-          }
-        } else if (res.kind === 'error') {
-          state = 'unknown';
-          reason = failureReason(new Error(JSON.stringify(res)));
-          probeFailures.push(JSON.stringify(res));
-        } else if (
-          res.kind === 'auth_required' ||
-          res.kind === 'unauthorized' ||
-          res.kind === 'unauthenticated'
-        ) {
-          state = 'signed-out';
-          reason = 'auth-rejected';
-          probeFailures.push(JSON.stringify(res));
-        }
-      }
-    }
-  }
+  const modelProbe = await probeAccountModels({
+    vendor,
+    accountId: meta.id,
+    identity,
+    forceRefresh,
+    earlyIdentityChanged,
+    runtime,
+    availableInst,
+    probeEnv,
+    probeTimeoutMs: ctx.probeTimeoutMs,
+    catalogCache: ctx.catalogCache,
+    modelProbeCache: ctx.antigravityModelProbeCache,
+    isCurrentProbe,
+    state,
+    reason,
+    probeFailures,
+    withTimeout,
+    isAuthRejection,
+    failureReason,
+  });
+  state = modelProbe.state;
+  reason = modelProbe.reason;
 
   const held = heldAccountState({
     probed: state,
