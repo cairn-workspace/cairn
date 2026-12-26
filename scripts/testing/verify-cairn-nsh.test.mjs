@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const SKILL_DIR = join(ROOT, '.agents', 'skills', 'verify-cairn');
@@ -160,6 +161,30 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
 });
 
 describe('verify-cairn real-agent source-build walk (#7283)', () => {
+  it('a real-agent stack shares one home like the app and keeps its test accounts between runs', async () => {
+    const launch = await import(join(SKILL_DIR, 'scripts', 'launch-options.mjs'));
+    const shared = launch.stackHomes('/tmp/run', true);
+    assert.equal(shared.daemonHome, shared.homeDir);
+    const split = launch.stackHomes('/tmp/run', false);
+    assert.notEqual(split.daemonHome, split.homeDir);
+    assert.equal(launch.testAccountsDir({}, '/Users/alice'), '/Users/alice/.cairn-verify/accounts');
+
+    const dir = makeTestTempDir('verify-accounts-');
+    try {
+      const accounts = join(dir, 'kept');
+      const run = join(dir, 'run');
+      launch.linkTestAccounts(join(run, 'home'), accounts);
+      mkdirSync(join(run, 'home', 'accounts', 'codex'), { recursive: true });
+      writeFileSync(join(run, 'home', 'accounts', 'state.json'), '{}');
+      rmSync(run, { recursive: true, force: true });
+      launch.linkTestAccounts(join(run, 'home'), accounts);
+      assert.equal(existsSync(join(run, 'home', 'accounts', 'state.json')), true);
+      assert.equal(existsSync(join(run, 'home', 'accounts', 'codex')), true);
+    } finally {
+      releaseTestTempDir(dir);
+    }
+  });
+
   it('supports --real-agent / --with-runner / --host-login in launch-options.mjs and wires host home import', async () => {
     const launch = await import(join(SKILL_DIR, 'scripts', 'launch-options.mjs'));
     const defaults = launch.parseLaunchOptions([], {});
