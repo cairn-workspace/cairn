@@ -9,7 +9,7 @@ import { draftScopeForView } from "../../lib/composer-drafts";
 import { notePhrase } from "../../lib/note-phrase";
 import { showToast } from "../../lib/toast";
 import { dataUrlToPngBytes } from "../../lib/usage-share-card";
-import { offlineOutbox } from "./outbox";
+import { offlineOutbox, setOutboxWithdrawnCallback } from "./outbox";
 import { artifactSubtitle, mediaViewer, openArtifact, pageHtml, replaceOutputPreview } from "./panels";
 import { activeRightTabId, activeView, bootstrapData, currentConversationId, errorText, hostConfig, pendingAttachments, rightOpen, rightTabs, withHost } from "./state";
 
@@ -156,6 +156,9 @@ async function showVersion(host: HostConfig, tabId: string, page: CairnArtifact,
 }
 
 export function followArtifactNotes() {
+  setOutboxWithdrawnCallback((item) => {
+    if (item.noteIds?.length) restoreNotes(item.noteIds);
+  });
   effect(() => {
     const host = hostConfig();
     const teamId = bootstrapData()?.teamId;
@@ -264,6 +267,12 @@ export function notesLeft(ids: readonly string[]) {
     left.update((before) => [...new Set([...before, ...ids])]);
     annotating.set(null);
   });
+}
+
+function restoreNotes(ids: readonly string[]) {
+  if (ids.length === 0) return;
+  const set = new Set(ids);
+  left.update((before) => before.filter((id) => !set.has(id)));
 }
 
 export async function openNote(id: string): Promise<void> {
