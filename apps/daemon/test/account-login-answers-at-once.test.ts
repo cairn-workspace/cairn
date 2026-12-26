@@ -16,7 +16,7 @@ function tempDir(): string {
   return dir;
 }
 
-function antigravityRunner(options?: { omitLoginAccount?: boolean }) {
+function antigravityRunner() {
   const checks: string[] = [];
   let next = '';
   const mgr = new RunnerAccountsManager({
@@ -41,9 +41,7 @@ function antigravityRunner(options?: { omitLoginAccount?: boolean }) {
             join(cli, 'antigravity-oauth-token-unified'),
             JSON.stringify({ id_token_email: next }),
           );
-          return options?.omitLoginAccount
-            ? { kind: 'logged_in' }
-            : { kind: 'logged_in', account: { plan: 'Google AI Pro' } };
+          return { kind: 'logged_in', account: { plan: 'Google AI Pro' } };
         },
       } as never,
     },
@@ -95,17 +93,5 @@ describe('an account sign-in answers as soon as the account is known', () => {
       [],
     );
     expect(mgr.listVendorAccounts('antigravity')).toHaveLength(2);
-  });
-
-  test('skips host probe when OAR login returns logged_in without account but local store has email', async () => {
-    const { mgr, signIn } = antigravityRunner({ omitLoginAccount: true });
-
-    const first = await signIn('local-only@example.com');
-
-    expect(first.done).toMatchObject({ state: 'completed', identity: 'local-only@example.com' });
-    expect(first.checks).toEqual([]);
-    expect(mgr.listVendorAccounts('antigravity')).toMatchObject([
-      { lastIdentity: 'local-only@example.com' },
-    ]);
   });
 });
