@@ -7,9 +7,11 @@ import {
   type MobileControlLockState,
   type MobileDeviceKind,
   type MobileHostCapabilities,
+  type MobileInputCommand,
   type MobileStreamFrame,
   mobileBackendForDeviceKind,
   mobileHostCapabilitiesSchema,
+  mobileInputCommandSchema,
   mobileStreamFrameSchema,
   releaseMobileControlLock,
 } from '@cairn/shared';
@@ -36,7 +38,10 @@ interface InternalServerSession extends MobileServerSession {
   subscribers: Set<(frame: MobileStreamFrame) => void>;
 }
 
-export function createMobileBridgeService(options?: { now?: () => number }) {
+export function createMobileBridgeService(options?: {
+  now?: () => number;
+  onInput?: (session: MobileServerSession, input: MobileInputCommand) => void | Promise<void>;
+}) {
   const now = options?.now ?? (() => Date.now());
   const capabilitiesByMachine = new Map<string, MobileHostCapabilities>();
   const sessions = new Map<string, InternalServerSession>();
@@ -123,6 +128,27 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
     return { ...session.lock };
   }
 
+  async function forwardInput(
+    sessionId: string,
+    holder: MobileControlHolder,
+    holderId: string,
+    rawCommand: MobileInputCommand,
+  ): Promise<{ ok: boolean; reason?: 'control_conflict'; state: MobileControlLockState }> {
+    const session = sessions.get(sessionId);
+    if (!session) throw new Error(`mobile session ${sessionId} not found`);
+    const command = mobileInputCommandSchema.parse(rawCommand);
+    if (
+      session.lock.holder !== null &&
+      (session.lock.holder !== holder || session.lock.holderId !== holderId)
+    ) {
+      return { ok: false, reason: 'control_conflict', state: { ...session.lock } };
+    }
+    if (options?.onInput) {
+      await options.onInput(toPublic(session), command);
+    }
+    return { ok: true, state: { ...session.lock } };
+  }
+
   function closeSession(sessionId: string): void {
     const session = sessions.get(sessionId);
     if (!session) return;
@@ -167,6 +193,7 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
     pushFrame,
     acquireControl,
     releaseControl,
+    forwardInput,
     closeSession,
     closeMachineSessions,
     close,

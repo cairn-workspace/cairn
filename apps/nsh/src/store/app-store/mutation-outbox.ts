@@ -1,5 +1,5 @@
 import { signal } from "nsh";
-import { archiveTodo, newClientMessageId, renameTodo, unarchiveTodo } from "../../api/cairn-client";
+import { answerApproval, archiveTodo, newClientMessageId, patchProject, renameTodo, saveProviderOrder, unarchiveTodo } from "../../api/cairn-client";
 import type { HostConfig } from "../../api/types";
 import { hostCacheKey } from "../../lib/offline-cache";
 import {
@@ -11,7 +11,7 @@ import {
   reconcileMutationOutboxAfterRestart,
   writeMutationOutbox,
 } from "../../lib/mutation-outbox";
-import { bootstrapData } from "./state";
+import { bootstrapData, providerOrderOverride } from "./state";
 
 const mutationOutbox = signal<MutationOutboxItem[]>([]);
 
@@ -44,8 +44,32 @@ export async function hydrateMutationOutbox(): Promise<void> {
 }
 
 export function applyOptimisticTodoPatch(op: MutationOp): void {
+  if (op.kind === "answer-approval") return;
+  if (op.kind === "reorder-providers") {
+    providerOrderOverride.set([...op.order]);
+    bootstrapData.update((boot) =>
+      boot
+        ? {
+            ...boot,
+            providerOrder: [...op.order],
+            providers: boot.providers
+              ? { ...boot.providers, providerOrder: [...op.order], order: [...op.order] }
+              : boot.providers,
+          }
+        : boot,
+    );
+    return;
+  }
   bootstrapData.update((boot) => {
     if (!boot) return boot;
+    if (op.kind === "rename-project" || op.kind === "move-project-group") {
+      const projects = boot.projects.map((project) => {
+        if (project.id !== op.projectId) return project;
+        if (op.kind === "rename-project") return { ...project, name: op.name };
+        return { ...project, group: op.group };
+      });
+      return { ...boot, projects };
+    }
     const todos = boot.todos.map((todo) => {
       if (todo.id !== op.todoId) return todo;
       if (op.kind === "rename-todo") return { ...todo, title: op.title };
@@ -73,8 +97,16 @@ async function deliverMutationItem(host: HostConfig, item: MutationOutboxItem): 
     await renameTodo(host, item.op.todoId, item.op.title);
   } else if (item.op.kind === "archive-todo") {
     await archiveTodo(host, item.op.todoId);
-  } else {
+  } else if (item.op.kind === "unarchive-todo") {
     await unarchiveTodo(host, item.op.todoId);
+  } else if (item.op.kind === "answer-approval") {
+    await answerApproval(host, item.op.sessionId, item.op.requestId, { kind: "option", optionId: item.op.optionId });
+  } else if (item.op.kind === "reorder-providers") {
+    await saveProviderOrder(host, item.op.teamId, item.op.order);
+  } else if (item.op.kind === "rename-project") {
+    await patchProject(host, item.op.projectId, { name: item.op.name });
+  } else {
+    await patchProject(host, item.op.projectId, { group: item.op.group });
   }
   onMutationFlushed?.(item);
 }

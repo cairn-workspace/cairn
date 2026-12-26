@@ -289,6 +289,13 @@ export const DOUBAO_SHIM_RETRY_SUFFIX = [
   'Now output ONLY ONE valid JSON object for the next assistant step.',
 ].join('\n');
 
+export const DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX = [
+  '',
+  '[Protocol correction]: Your previous response contained malformed or truncated JSON.',
+  'Output ONLY ONE strictly valid JSON object with properly escaped strings, matching {"tool_calls":[{"name":"<exact name>","arguments":{...}}],"content":null} or {"tool_calls":[],"content":"<reply>"}.',
+  'Do NOT wrap the JSON in markdown fences or add any text outside the JSON object.',
+].join('\n');
+
 const TOOL_CONFUSION_PATTERNS: readonly RegExp[] = [
   /(?:任务|派发|查询|巡检|停止|列表|系统).{0,10}(?:工具|命令|列表).{0,12}(?:未|没|没有|不能|无法).{0,6}(?:加载|读取|获取|连接|使用|可用)/,
   /(?:工具|命令).{0,10}(?:当前|暂时|这一轮|目前)?(?:不可用|未加载|没能加载|无法加载|未连接)/,
@@ -327,6 +334,20 @@ export function isShimToolConfusionHallucination(
   if (TOOL_CONFUSION_PATTERNS.some((pattern) => pattern.test(content))) return true;
   if (QUESTION_REPLY_PATTERN.test(content)) return false;
   return PHANTOM_ACTION_PATTERNS.some((pattern) => pattern.test(content));
+}
+
+export function shouldRetryDoubaoShimTurn(
+  parsed: ParsedModelTurn,
+  request: OpenAiRequest,
+): boolean {
+  if (parsed.brokenEnvelope === true) return true;
+  return isShimToolConfusionHallucination(parsed, request);
+}
+
+export function doubaoShimRetrySuffix(parsed: ParsedModelTurn): string {
+  return parsed.brokenEnvelope === true
+    ? DOUBAO_SHIM_BROKEN_ENVELOPE_RETRY_SUFFIX
+    : DOUBAO_SHIM_RETRY_SUFFIX;
 }
 
 async function runClaudeWithModel(
@@ -435,18 +456,25 @@ async function runDoubaoWithModel(
       ...(abandoned !== undefined ? { signal: abandoned } : {}),
     });
     const firstParsed = extractFirstJson(first.text);
-    if (!isShimToolConfusionHallucination(firstParsed, request)) {
+    if (!shouldRetryDoubaoShimTurn(firstParsed, request)) {
       return { parsed: firstParsed, usage: first.usage };
     }
     const retry = await runDoubaoPrompt({
       modelSpec,
-      prompt: `${prompt}${DOUBAO_SHIM_RETRY_SUFFIX}`,
+      prompt: `${prompt}${doubaoShimRetrySuffix(firstParsed)}`,
       systemPrompt: DOUBAO_SHIM_SYSTEM_PROMPT,
       cwd: shimDir,
       timeoutMs: MODEL_CALL_TIMEOUT_MS,
       ...(abandoned !== undefined ? { signal: abandoned } : {}),
     });
-    return { parsed: extractFirstJson(retry.text), usage: retry.usage };
+    return {
+      parsed: extractFirstJson(retry.text),
+      usage: {
+        prompt: first.usage.prompt + retry.usage.prompt,
+        completion: first.usage.completion + retry.usage.completion,
+        cached: first.usage.cached + retry.usage.cached,
+      },
+    };
   } finally {
     slotLease.release();
   }

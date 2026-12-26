@@ -28,14 +28,22 @@ export interface PageAnnotationState {
 }
 
 export type PageAnnotationEvent =
+  | { kind: "ready"; generation?: number }
+  | { kind: "failed"; reason: string; generation?: number }
   | { kind: "pick"; id: string; anchor: ArtifactNoteAnchor; rect: PageRect }
   | { kind: "crop"; id: string; dataUrl: string }
   | { kind: "open"; id: string; rect: PageRect }
   | { kind: "moved"; rect: PageRect }
   | { kind: "leave" };
 
+export const ANNOTATION_HANDSHAKE_TIMEOUT_MS = 2_500;
+
 export function annotationStateMessage(state: PageAnnotationState): string {
   return JSON.stringify({ type: ANNOTATE, state });
+}
+
+export function annotationHandshakeMessage(generation: number): string {
+  return JSON.stringify({ type: ANNOTATE, kind: "probe", generation });
 }
 
 const numbers = (value: unknown, keys: readonly string[]): value is Record<string, number> =>
@@ -74,6 +82,12 @@ export function annotationEvent(data: string): PageAnnotationEvent | null {
     return null;
   }
   if (raw.type !== ANNOTATE) return null;
+  const generation = typeof raw.generation === "number" && Number.isInteger(raw.generation) && raw.generation >= 0 ? raw.generation : undefined;
+  if (raw.kind === "ready") return generation === undefined ? { kind: "ready" } : { kind: "ready", generation };
+  if (raw.kind === "failed") {
+    const reason = text(raw.reason, 80) || "init";
+    return generation === undefined ? { kind: "failed", reason } : { kind: "failed", reason, generation };
+  }
   if (raw.kind === "leave") return { kind: "leave" };
   const rect = numbers(raw.rect, ["x", "y", "width", "height"]) ? (raw.rect as unknown as PageRect) : null;
   if (raw.kind === "moved" && rect) return { kind: "moved", rect };
@@ -106,21 +120,31 @@ const LAYER_STYLE = `
 
 export const ANNOTATE_LAYER = `(function(){
   var T = ${JSON.stringify(ANNOTATE)};
-  if (window.__cairnAnnotate) return;
-  window.__cairnAnnotate = true;
-  var st = { on: false, picking: null, editing: null, reveal: null, pins: [], words: { roles: {}, block: '', sent: '', handled: '' } };
-  var picture = document.querySelector('img[data-cairn-picture]');
-  var hover = null, picks = {}, placed = {}, pageState = [], held = false, drag = null, tipFor = null, seen = {}, seq = 0, waiting = false, again = false, scrolled = false;
-  var host = document.createElement('cairn-annotate');
-  var root = host.attachShadow({ mode: 'open' });
-  var style = document.createElement('style');
-  style.textContent = ${JSON.stringify(LAYER_STYLE)};
-  root.appendChild(style);
-  var stage = document.createElement('div');
-  root.appendChild(stage);
-  document.documentElement.appendChild(host);
-
   function say(message){ message.type = T; try { window.nsh.postMessage(JSON.stringify(message)); } catch (_) {} }
+  if (window.__cairnAnnotate) { say({ kind: 'ready' }); return; }
+  if (window.__cairnAnnotateFailed) { say({ kind: 'failed', reason: window.__cairnAnnotateFailed }); return; }
+  var st = { on: false, picking: null, editing: null, reveal: null, pins: [], words: { roles: {}, block: '', sent: '', handled: '' } };
+  var picture, host, root, style, stage;
+  var hover = null, picks = {}, placed = {}, pageState = [], held = false, drag = null, tipFor = null, seen = {}, seq = 0, waiting = false, again = false, scrolled = false;
+  try {
+    if (!document || !document.documentElement) throw new Error('missing-root');
+    picture = document.querySelector('img[data-cairn-picture]');
+    host = document.createElement('cairn-annotate');
+    if (typeof host.attachShadow !== 'function') throw new Error('no-shadow-dom');
+    root = host.attachShadow({ mode: 'open' });
+    style = document.createElement('style');
+    style.textContent = ${JSON.stringify(LAYER_STYLE)};
+    root.appendChild(style);
+    stage = document.createElement('div');
+    root.appendChild(stage);
+    document.documentElement.appendChild(host);
+    window.__cairnAnnotate = true;
+  } catch (err) {
+    var reason = err && err.name ? String(err.name) : 'init';
+    window.__cairnAnnotateFailed = reason;
+    say({ kind: 'failed', reason: reason });
+    return;
+  }
   function active(){ return st.on && !held; }
   function rectOf(r){ return { x: r.x, y: r.y, width: r.width, height: r.height }; }
   function pictureRect(a){
@@ -356,6 +380,10 @@ export const ANNOTATE_LAYER = `(function(){
     var d = ev.data;
     if (typeof d === 'string') { try { d = JSON.parse(d); } catch (_) { return; } }
     if (!d) return;
+    if (d.type === T && d.kind === 'probe') {
+      say(typeof d.generation === 'number' ? { kind: 'ready', generation: d.generation } : { kind: 'ready' });
+      return;
+    }
     if (d.type === T && d.state) {
       st = d.state;
       if (!st.on) { hover = null; drag = null; letGo(); }
@@ -387,4 +415,7 @@ export const ANNOTATE_LAYER = `(function(){
     if (d.type === 'od:preview-scroll') locate();
   });
   window.addEventListener('resize', locate);
+  window.addEventListener('popstate', locate);
+  window.addEventListener('hashchange', locate);
+  say({ kind: 'ready' });
 })();`;

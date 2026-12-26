@@ -75,7 +75,7 @@ import {
   toggleRightPanel,
 } from "../store/app-store";
 import { ComputerLive } from "./ComputerLive";
-import { MobileLiveView } from "./MobileLiveView";
+import { MobileLiveTab } from "./MobileLiveTab";
 import { OutputCard, OutputFile } from "./MessageAttachments";
 import { AnnotatedPage } from "./AnnotatedPage";
 import { appMenu, TaskAppCard, TaskAppTab } from "./TaskApp";
@@ -1047,7 +1047,7 @@ export function RightPanel() {
           {(tab) => <RightTabBody tab={tab()} />}
         </Each>
         <Each of={kindIs("mobile-live") && activeTab()?.mobileDevice ? [activeTab()!] : []} key={(t) => t.id}>
-          {(tab) => <MobileLiveView device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
+          {(tab) => <MobileLiveTab device={tab().mobileDevice!} initialControl={tab().mobileInitialControl} />}
         </Each>
         <Each of={terminals()} key={(t) => t.id}>
           {(tab) => (

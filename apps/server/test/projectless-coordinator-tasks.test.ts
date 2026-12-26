@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { notification, project, todo } from '../src/db/schema.js';
+import { COORDINATOR_ALWAYS_LOAD_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
@@ -92,4 +93,46 @@ test('0-project team creates projectless coordinator tasks without auto-creating
   expect(getTodo(s.svc, savedB.id)?.archivedAt).toBeNull();
   expect(getTodo(s.svc, savedB.id)?.projectId).toBeNull();
   expect(s.db.select().from(project).all()).toHaveLength(0);
+});
+
+test('a task that names no project stays out of the projects the team already has', () => {
+  const s = bootServer();
+  const deps = makeMcpDeps(s);
+  const now = Date.now();
+  s.db
+    .insert(project)
+    .values({
+      id: 'p-shop',
+      teamId: s.team.id,
+      name: 'Shop',
+      createdAt: now,
+      updatedAt: now,
+    } as never)
+    .run();
+
+  const started = linkWorkerTodoAndWatch(deps, {
+    workerSessionId: 'worker-sess-none',
+    prompt: 'What is the weather like in Lisbon?',
+    title: 'Weather',
+    projectId: undefined,
+  });
+  const saved = recordTodoWithoutStarting(deps, {
+    prompt: 'Compare two phones',
+    title: 'Phones',
+    projectId: undefined,
+  });
+  const named = linkWorkerTodoAndWatch(deps, {
+    workerSessionId: 'worker-sess-shop',
+    prompt: 'Fix the cart',
+    title: 'Cart',
+    projectId: 'p-shop',
+  });
+
+  expect(started?.projectId).toBeNull();
+  expect(saved.projectId).toBeNull();
+  expect(named?.projectId).toBe('p-shop');
+});
+
+test('the Coordinator sees create_project without searching for it', () => {
+  expect(COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has('create_project')).toBe(true);
 });

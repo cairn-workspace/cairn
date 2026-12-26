@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   type Dirent,
-  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -15,6 +14,8 @@ import {
 } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { worktreeAddBranchArgs, worktreeRemoveForceArgs } from '../../../git/worktree.js';
+import { hasGitEntry } from '../../../workspace/paths.js';
 import type {
   CapturedPathSnapshot,
   GitExec,
@@ -276,7 +277,7 @@ export function snapshotsDiffer(baseline: GitSnapshot, after: GitSnapshot): bool
 }
 
 export async function isOwnGitWorktreeRoot(gitExec: GitExec, cwd: string): Promise<boolean> {
-  if (!existsSync(path.join(cwd, '.git'))) return false;
+  if (!hasGitEntry(cwd)) return false;
   const topRes = await gitExec(['rev-parse', '--show-toplevel'], cwd);
   if (!topRes.ok) return false;
   try {
@@ -434,10 +435,7 @@ export async function createHelperWorktree(
   const branch = `cairn/helper/${id}`;
   const worktreePath = path.join(worktreeRoot, id);
   await mkdir(worktreeRoot, { recursive: true });
-  const addRes = await gitExec(
-    ['worktree', 'add', '-b', branch, worktreePath, baseHead],
-    parentCwd,
-  );
+  const addRes = await gitExec(worktreeAddBranchArgs(branch, worktreePath, baseHead), parentCwd);
   if (!addRes.ok) {
     return {
       ok: false,
@@ -454,7 +452,7 @@ export async function cleanupHelperWorktree(
   branch: string,
   deleteBranch: boolean,
 ): Promise<void> {
-  await gitExec(['worktree', 'remove', '--force', worktreePath], parentCwd);
+  await gitExec(worktreeRemoveForceArgs(worktreePath), parentCwd);
   if (deleteBranch) {
     await gitExec(['branch', '-D', branch], parentCwd);
   }

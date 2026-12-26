@@ -1,7 +1,6 @@
-import { answerApproval } from "../../api/oar-and-streams";
-import { t } from "../../i18n";
 import type { QuestionAnswer } from "../../lib/pending-question";
-import { settledQuestions, withHost } from "./state";
+import { enqueueOptimisticMutation } from "./mutation-outbox";
+import { hostConfig, settledQuestions } from "./state";
 
 export async function answerTaskApproval(
   sessionId: string,
@@ -9,11 +8,8 @@ export async function answerTaskApproval(
   optionId: string,
   answers: readonly QuestionAnswer[],
 ) {
+  const host = hostConfig();
+  if (!host) return;
   settledQuestions.set(new Map(settledQuestions()).set(requestId, { answers }));
-  if (await withHost(t("approval.failed"), (host) => answerApproval(host, sessionId, requestId, { kind: "option", optionId }))) {
-    return;
-  }
-  const left = new Map(settledQuestions());
-  left.delete(requestId);
-  settledQuestions.set(left);
+  enqueueOptimisticMutation(host, { kind: "answer-approval", sessionId, requestId, optionId });
 }

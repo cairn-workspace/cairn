@@ -9,6 +9,12 @@ export interface BehaviorComparison {
   overallDelta: number;
   devDelta: number;
   holdoutDelta: number;
+  baselinePassAt1: number;
+  candidatePassAt1: number;
+  passAt1Delta: number;
+  baselinePassAll: number;
+  candidatePassAll: number;
+  passAllDelta: number;
   clarifyRecallDelta: number;
   falseAskDelta: number;
   reflectSilenceDelta: number;
@@ -69,6 +75,12 @@ export function compareBehaviorRuns(
   const overallDelta = round3(c.overallPassRate - b.overallPassRate);
   const devDelta = round3(c.devPassRate - b.devPassRate);
   const holdoutDelta = round3(c.holdoutPassRate - b.holdoutPassRate);
+  const baselinePassAt1 = round3(b.spread?.passAt1 ?? b.overallPassRate);
+  const candidatePassAt1 = round3(c.spread?.passAt1 ?? c.overallPassRate);
+  const passAt1Delta = round3(candidatePassAt1 - baselinePassAt1);
+  const baselinePassAll = round3(b.spread?.passAll ?? b.overallPassRate);
+  const candidatePassAll = round3(c.spread?.passAll ?? c.overallPassRate);
+  const passAllDelta = round3(candidatePassAll - baselinePassAll);
   const clarifyRecallDelta = round3(c.clarifyRecall - b.clarifyRecall);
   const falseAskDelta = round3(c.falseAskRate - b.falseAskRate);
   const reflectSilenceDelta = round3(c.reflectSilenceRate - b.reflectSilenceRate);
@@ -139,6 +151,12 @@ export function compareBehaviorRuns(
     overallDelta,
     devDelta,
     holdoutDelta,
+    baselinePassAt1,
+    candidatePassAt1,
+    passAt1Delta,
+    baselinePassAll,
+    candidatePassAll,
+    passAllDelta,
     clarifyRecallDelta,
     falseAskDelta,
     reflectSilenceDelta,

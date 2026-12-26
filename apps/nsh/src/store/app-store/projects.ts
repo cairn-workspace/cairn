@@ -13,6 +13,7 @@ import { batch, signal, Storage } from "nsh";
 import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
 import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge, foldedGroups } from "./state";
+import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {
@@ -121,10 +122,7 @@ export function moveSidebarProject(projectId: string, target: { group: string; b
   void Storage.setItem(SIDEBAR_PROJECT_ORDER_KEY, JSON.stringify(flat)).catch(() => {});
   const host = hostConfig();
   if (fromGroup === target.group || !host) return;
-  patchProject(host, projectId, { group: nextGroup }).catch(() => {
-    setProjectGroupLocally(projectId, fromGroup === DEFAULT_PROJECT_GROUP ? null : fromGroup);
-    showToast(t("storeProjects.moveFailed"));
-  });
+  enqueueOptimisticMutation(host, { kind: "move-project-group", projectId, group: nextGroup });
 }
 
 function setProjectGroupLocally(projectId: string, group: string | null) {
@@ -151,18 +149,13 @@ export async function renameSidebarProject(projectId: string, nextName: string):
   if (!project) return false;
   const trimmed = normalizeInlineRename(nextName, project.name);
   if (!trimmed) return false;
-  const previousName = project.name;
-  setProjectNameLocally(projectId, trimmed);
   const host = hostConfig();
-  if (!host) return true;
-  try {
-    await patchProject(host, projectId, { name: trimmed });
+  if (!host) {
+    setProjectNameLocally(projectId, trimmed);
     return true;
-  } catch {
-    setProjectNameLocally(projectId, previousName);
-    showToast(t("storeProjects.renameFailed"));
-    return false;
   }
+  enqueueOptimisticMutation(host, { kind: "rename-project", projectId, name: trimmed });
+  return true;
 }
 
 export function createSidebarGroupForProject(projectId: string): string | null {
@@ -197,17 +190,10 @@ export async function renameSidebarGroup(oldGroup: string, nextGroup: string): P
   });
   const host = hostConfig();
   if (!host) return true;
-  try {
-    await Promise.all(plan.projectIds.map((id) => patchProject(host, id, { group: plan.nextGroup })));
-    return true;
-  } catch {
-    batch(() => {
-      setProjectsGroupLocally(plan.projectIds, plan.oldGroup);
-      foldedGroups.set(previousFolded);
-    });
-    showToast(t("storeProjects.renameGroupFailed"));
-    return false;
+  for (const id of plan.projectIds) {
+    enqueueOptimisticMutation(host, { kind: "move-project-group", projectId: id, group: plan.nextGroup });
   }
+  return true;
 }
 
 export async function dissolveSidebarGroup(groupName: string): Promise<boolean> {
@@ -226,17 +212,10 @@ export async function dissolveSidebarGroup(groupName: string): Promise<boolean> 
   });
   const host = hostConfig();
   if (!host) return true;
-  try {
-    await Promise.all(plan.projectIds.map((id) => patchProject(host, id, { group: null })));
-    return true;
-  } catch {
-    batch(() => {
-      setProjectsGroupLocally(plan.projectIds, plan.groupName);
-      foldedGroups.set(previousFolded);
-    });
-    showToast(t("storeProjects.dissolveGroupFailed"));
-    return false;
+  for (const id of plan.projectIds) {
+    enqueueOptimisticMutation(host, { kind: "move-project-group", projectId: id, group: null });
   }
+  return true;
 }
 
 export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {

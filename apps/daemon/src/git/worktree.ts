@@ -28,6 +28,18 @@ export function bindGitWorktreeDispatch(target: WorktreeDispatch): void {
   worktreeDispatch = target;
 }
 
+export function worktreeAddBranchArgs(
+  branch: string,
+  dir: string,
+  base: string,
+): readonly string[] {
+  return ['worktree', 'add', '-b', branch, dir, base];
+}
+
+export function worktreeRemoveForceArgs(dir: string): readonly string[] {
+  return ['worktree', 'remove', '--force', dir];
+}
+
 export const gitWorktreePrim = {
   async clone(
     url: string,
@@ -156,7 +168,7 @@ export const gitWorktreePrim = {
   ): Promise<void> {
     const args =
       base !== null
-        ? ['worktree', 'add', '-b', branch, dir, base]
+        ? [...worktreeAddBranchArgs(branch, dir, base)]
         : ['worktree', 'add', dir, branch];
     await runGitOk(args, { cwd: repoDir, timeoutMs: CHECKOUT_TIMEOUT_MS });
   },

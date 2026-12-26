@@ -298,6 +298,12 @@ describe("outbox-interleaving (Layer 2 seeded property + multi-entity sibling co
       ]);
 
       const applyOp = (store: Map<string, TodoState>, hostKey: string, op: MutationOp) => {
+        if (
+          op.kind === "answer-approval" ||
+          op.kind === "reorder-providers" ||
+          op.kind === "rename-project" ||
+          op.kind === "move-project-group"
+        ) return;
         const key = `${hostKey}:${op.todoId}`;
         const cur = store.get(key)!;
         if (op.kind === "rename-todo") store.set(key, { ...cur, title: op.title });
@@ -368,7 +374,8 @@ describe("outbox-interleaving (Layer 2 seeded property + multi-entity sibling co
               },
             });
             seq += 1;
-            const todoId = headA.op.todoId;
+            if (headA.op.kind === "answer-approval" || headA.op.kind === "reorder-providers") { gate.resolve(); await draining; continue; }
+            const todoId = headA.op.kind === "rename-project" || headA.op.kind === "move-project-group" ? "t1" : headA.op.todoId;
             const renameOp: MutationOp = { kind: "rename-todo", todoId, title: `Mid-${seq}` };
             applyOp(local, HOST_A, renameOp);
             queue = enqueueMutationItem(queue, { id: `m-${seed}-${seq}`, hostKey: HOST_A, op: renameOp, createdAt: clock });
