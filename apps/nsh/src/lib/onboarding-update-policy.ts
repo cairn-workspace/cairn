@@ -13,14 +13,19 @@ export function parseRequiredMinVersion(notes?: string | null): string | null {
   return match ? match[1] : null;
 }
 
-export function isVersionBelowMinimum(current: string, minRequired?: string | null): boolean {
-  const cur = parseSemver3(current);
-  const req = parseSemver3(minRequired);
-  if (!cur || !req) return false;
+export function compareSemverVersions(a: string | null | undefined, b: string | null | undefined): number | null {
+  const va = parseSemver3(a);
+  const vb = parseSemver3(b);
+  if (!va || !vb) return null;
   for (let i = 0; i < 3; i += 1) {
-    if (cur[i] !== req[i]) return cur[i] < req[i];
+    if (va[i] !== vb[i]) return va[i] < vb[i] ? -1 : 1;
   }
-  return false;
+  return 0;
+}
+
+export function isVersionBelowMinimum(current: string, minRequired?: string | null): boolean {
+  const cmp = compareSemverVersions(current, minRequired);
+  return cmp !== null && cmp < 0;
 }
 
 export type OnboardingUpdateMode = "hidden" | "mandatory-banner" | "post-onboarding-ready";
