@@ -22,6 +22,7 @@ export const STORAGE_KEYS = {
   CACHE_TODO_DETAIL_ITEM_PREFIX: "cairn.cache.todo-detail.v2.",
   ARTIFACT_NOTE_DRAFTS_PREFIX: "cairn.artifact-notes.drafts.v1.",
   OFFLINE_OUTBOX: "cairn.offline-outbox.v1",
+  MUTATION_OUTBOX: "cairn.mutation-outbox.v1",
   WIDGET_HEIGHTS: "cairn.widget-heights",
   VOICE_PREFS: "cairn.voice.prefs.v1",
   VOICE_LEARNED_VOCAB: "cairn.voice.learned-vocab.v1",

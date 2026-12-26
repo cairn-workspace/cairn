@@ -13,10 +13,11 @@ import { deliverNativeNotification, extractNotificationDelivery, type Notificati
 import { clearHostCache, hostCacheKey, preserveBootstrapHydratedDetails, readCachedBootstrap, readCachedMessages, readSavedActiveView, reconcileActiveView, writeCachedBootstrap, writeCachedMessages, writeSavedActiveView } from "../../lib/offline-cache";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { clearHostOutbox, enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope, hydrateOfflineOutbox, setOutboxFlushedCallback } from "./outbox";
+import { enqueueOptimisticMutation, flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerSecretRequest, cancelChiefQuestion, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrapIfChanged, fetchMessages, fetchOarSession, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, reportNotificationDeliveryFailed, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, HostConfig, MessageArrival, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
@@ -43,16 +44,11 @@ const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
 const FOLLOW_RETRY_MS = 2_000;
 
-async function restoreTodo(todoId: string, title: string) {
+function restoreTodo(todoId: string, title: string) {
   const host = hostConfig();
   if (!host) return;
-  try {
-    await unarchiveTodo(host, todoId);
-    showToast(t("storeSessions.restored", { title }), { tone: "ok" });
-    await refreshBootstrapQuiet();
-  } catch (err) {
-    showToast(t("storeSessions.restoreFailed", { title, message: errorText(err) }), { tone: "error" });
-  }
+  enqueueOptimisticMutation(host, { kind: "unarchive-todo", todoId });
+  showToast(t("storeSessions.restored", { title }), { tone: "ok" });
 }
 
 export async function runTodoAction(
@@ -64,11 +60,12 @@ export async function runTodoAction(
   try {
     if (action === "archive") {
       const title = activeTodos().find((todo) => todo.id === todoId)?.title ?? t("storeSessions.taskFallback");
-      await archiveTodo(host, todoId);
+      enqueueOptimisticMutation(host, { kind: "archive-todo", todoId });
       closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
-      showToast(t("storeSessions.archived", { title }), { tone: "ok", action: { label: t("storeProjSet.undo"), testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
+      showToast(t("storeSessions.archived", { title }), { tone: "ok", action: { label: t("storeProjSet.undo"), testID: "task-archive-undo", onPress: () => restoreTodo(todoId, title) } });
+      return;
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
@@ -506,6 +503,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       streamConnectionId = connId;
       void syncFollowedConversation(undefined, { catchUp: true });
       void flushOfflineOutboxForHost(host);
+      void flushMutationOutboxForHost(host);
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
       reloadErroredTaskThreads(openTaskTabIds());
     },
@@ -1037,6 +1035,7 @@ async function connect(chosen?: HostConfig) {
     }
     hostConfig.set(cfg);
     void hydrateOfflineOutbox();
+    void hydrateMutationOutbox();
     const host = cfg;
     const cacheKey = hostCacheKey(host);
     if (!bootstrapData()) {
@@ -1086,6 +1085,19 @@ async function connect(chosen?: HostConfig) {
       }
     });
     void flushOfflineOutboxForHost(cfg);
+    setMutationOutboxCallbacks({
+      onFlushed: () => scheduleBootstrapRefresh(),
+      onFailed: (item, err) => {
+        showToast(
+          item.op.kind === "rename-todo"
+            ? t("ui.taskMenu.renameFailed")
+            : t("storeSessions.actionFailed", { message: errorText(err) }),
+          { tone: "error" },
+        );
+        void refreshBootstrapQuiet();
+      },
+    });
+    void flushMutationOutboxForHost(cfg);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
     if (host.source === "this-computer" || host.runsTasksHere) {

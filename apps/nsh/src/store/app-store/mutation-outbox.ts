@@ -1,0 +1,101 @@
+import { signal } from "nsh";
+import { archiveTodo, newClientMessageId, renameTodo, unarchiveTodo } from "../../api/cairn-client";
+import type { HostConfig } from "../../api/types";
+import { hostCacheKey } from "../../lib/offline-cache";
+import {
+  drainMutationOutboxQueue,
+  enqueueMutationItem,
+  type MutationOp,
+  type MutationOutboxItem,
+  readMutationOutbox,
+  reconcileMutationOutboxAfterRestart,
+  writeMutationOutbox,
+} from "../../lib/mutation-outbox";
+import { bootstrapData } from "./state";
+
+const mutationOutbox = signal<MutationOutboxItem[]>([]);
+
+let hydrated = false;
+const activeFlushes = new Map<string, Promise<void>>();
+let onMutationFlushed: ((item: MutationOutboxItem) => void) | null = null;
+let onMutationFailed: ((item: MutationOutboxItem, err: unknown) => void) | null = null;
+
+export function setMutationOutboxCallbacks(callbacks: {
+  onFlushed?: (item: MutationOutboxItem) => void;
+  onFailed?: (item: MutationOutboxItem, err: unknown) => void;
+}) {
+  onMutationFlushed = callbacks.onFlushed ?? null;
+  onMutationFailed = callbacks.onFailed ?? null;
+}
+
+function updateMutationOutbox(next: MutationOutboxItem[]) {
+  mutationOutbox.set(next);
+  void writeMutationOutbox(next);
+}
+
+export async function hydrateMutationOutbox(): Promise<void> {
+  if (hydrated) return;
+  hydrated = true;
+  const loaded = reconcileMutationOutboxAfterRestart(await readMutationOutbox());
+  if (loaded.length > 0) {
+    const existingIds = new Set(mutationOutbox().map((i) => i.id));
+    mutationOutbox.set([...loaded.filter((i) => !existingIds.has(i.id)), ...mutationOutbox()]);
+  }
+}
+
+export function applyOptimisticTodoPatch(op: MutationOp): void {
+  bootstrapData.update((boot) => {
+    if (!boot) return boot;
+    const todos = boot.todos.map((todo) => {
+      if (todo.id !== op.todoId) return todo;
+      if (op.kind === "rename-todo") return { ...todo, title: op.title };
+      if (op.kind === "archive-todo") return { ...todo, archivedAt: Date.now() };
+      return { ...todo, archivedAt: null };
+    });
+    return { ...boot, todos };
+  });
+}
+
+export function enqueueOptimisticMutation(host: HostConfig, op: MutationOp): void {
+  applyOptimisticTodoPatch(op);
+  const hostKey = hostCacheKey(host);
+  const next = enqueueMutationItem(mutationOutbox(), {
+    id: newClientMessageId(),
+    hostKey,
+    op,
+  });
+  updateMutationOutbox(next);
+  void flushMutationOutboxForHost(host);
+}
+
+async function deliverMutationItem(host: HostConfig, item: MutationOutboxItem): Promise<void> {
+  if (item.op.kind === "rename-todo") {
+    await renameTodo(host, item.op.todoId, item.op.title);
+  } else if (item.op.kind === "archive-todo") {
+    await archiveTodo(host, item.op.todoId);
+  } else {
+    await unarchiveTodo(host, item.op.todoId);
+  }
+  onMutationFlushed?.(item);
+}
+
+export function flushMutationOutboxForHost(host: HostConfig): Promise<void> {
+  const hostKey = hostCacheKey(host);
+  const existing = activeFlushes.get(hostKey);
+  if (existing) return existing;
+  const run = Promise.resolve().then(async () => {
+    await hydrateMutationOutbox();
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => mutationOutbox(),
+      setItems: updateMutationOutbox,
+      sendItem: (item) => deliverMutationItem(host, item),
+      onPermanentFailure: (item, err) => onMutationFailed?.(item, err),
+    });
+  });
+  const tracked = run.finally(() => {
+    if (activeFlushes.get(hostKey) === tracked) activeFlushes.delete(hostKey);
+  });
+  activeFlushes.set(hostKey, tracked);
+  return tracked;
+}

@@ -1,0 +1,202 @@
+import { describe, expect, test } from "nsh/test";
+import {
+  drainMutationOutboxQueue,
+  enqueueMutationItem,
+  type MutationOp,
+  type MutationOutboxItem,
+  type MutationStorageAdapter,
+  mutationScopeKey,
+  readMutationOutbox,
+  reconcileMutationOutboxAfterRestart,
+  writeMutationOutbox,
+} from "../src/lib/mutation-outbox";
+import { RequestError, unreachableError } from "../src/lib/request-error";
+
+function createMemoryStorage(): MutationStorageAdapter {
+  const map = new Map<string, string>();
+  return {
+    getItem: async (key) => map.get(key) ?? null,
+    setItem: async (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+describe("mutation-outbox", () => {
+  test("coalesces pending renames and cancels opposing pending archive/unarchive ops", () => {
+    const hostKey = "https://host-a.test";
+    let items: MutationOutboxItem[] = [];
+    items = enqueueMutationItem(items, {
+      id: "m1",
+      hostKey,
+      op: { kind: "rename-todo", todoId: "t1", title: "First" },
+      createdAt: 100,
+    });
+    items = enqueueMutationItem(items, {
+      id: "m2",
+      hostKey,
+      op: { kind: "rename-todo", todoId: "t1", title: "Second" },
+      createdAt: 200,
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.op).toEqual({ kind: "rename-todo", todoId: "t1", title: "Second" });
+
+    items = enqueueMutationItem(items, {
+      id: "m3",
+      hostKey,
+      op: { kind: "archive-todo", todoId: "t1" },
+      createdAt: 300,
+    });
+    expect(items).toHaveLength(2);
+
+    items = enqueueMutationItem(items, {
+      id: "m4",
+      hostKey,
+      op: { kind: "unarchive-todo", todoId: "t1" },
+      createdAt: 400,
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.op).toEqual({ kind: "rename-todo", todoId: "t1", title: "Second" });
+  });
+
+  test("persists across restarts and resets in-flight sending items to pending", async () => {
+    const storage = createMemoryStorage();
+    const saved: MutationOutboxItem[] = [
+      {
+        id: "m1",
+        hostKey: "https://host-a.test",
+        scopeKey: mutationScopeKey({ kind: "rename-todo", todoId: "t1", title: "Renamed" }),
+        op: { kind: "rename-todo", todoId: "t1", title: "Renamed" },
+        createdAt: 100,
+        status: "sending",
+        error: null,
+      },
+    ];
+    await writeMutationOutbox(saved, storage);
+    const loaded = reconcileMutationOutboxAfterRestart(await readMutationOutbox(storage));
+    expect(loaded.map((i) => [i.id, i.status])).toEqual([["m1", "pending"]]);
+  });
+
+  test("drains FIFO, stops on retryable 502/offline errors, and invokes rollback on permanent 4xx", async () => {
+    const hostKey = "https://host-a.test";
+    let state: MutationOutboxItem[] = [];
+    state = enqueueMutationItem(state, {
+      id: "m1",
+      hostKey,
+      op: { kind: "rename-todo", todoId: "t1", title: "Bad" },
+      createdAt: 100,
+    });
+    state = enqueueMutationItem(state, {
+      id: "m2",
+      hostKey,
+      op: { kind: "archive-todo", todoId: "t2" },
+      createdAt: 200,
+    });
+    state = enqueueMutationItem(state, {
+      id: "m3",
+      hostKey,
+      op: { kind: "rename-todo", todoId: "t3", title: "Later" },
+      createdAt: 300,
+    });
+
+    const rolledBack: string[] = [];
+    const sent: string[] = [];
+    await drainMutationOutboxQueue({
+      hostKey,
+      getItems: () => state,
+      setItems: (next) => {
+        state = next;
+      },
+      sendItem: async (item) => {
+        sent.push(item.id);
+        if (item.id === "m1") throw new RequestError(403, "Forbidden");
+        if (item.id === "m2") throw new RequestError(502, "Bad Gateway");
+      },
+      onPermanentFailure: (item) => {
+        rolledBack.push(item.id);
+      },
+    });
+
+    expect(sent).toEqual(["m1", "m2"]);
+    expect(rolledBack).toEqual(["m1"]);
+    expect(state.map((i) => [i.id, i.status])).toEqual([
+      ["m2", "pending"],
+      ["m3", "pending"],
+    ]);
+  });
+
+  test("converges server state to local optimistic state across randomized offline/502/restart interleavings", async () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      let rng = seed * 2654435761;
+      const nextRand = () => {
+        rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+        return rng / 0x100000000;
+      };
+      const hostKey = "https://host-a.test";
+      const localState = new Map<string, { title: string; archived: boolean }>([
+        ["t1", { title: "Init 1", archived: false }],
+        ["t2", { title: "Init 2", archived: false }],
+      ]);
+      const serverState = new Map<string, { title: string; archived: boolean }>([
+        ["t1", { title: "Init 1", archived: false }],
+        ["t2", { title: "Init 2", archived: false }],
+      ]);
+      let queue: MutationOutboxItem[] = [];
+      let seq = 0;
+
+      const applyOp = (store: Map<string, { title: string; archived: boolean }>, op: MutationOp) => {
+        const cur = store.get(op.todoId)!;
+        if (op.kind === "rename-todo") store.set(op.todoId, { ...cur, title: op.title });
+        else if (op.kind === "archive-todo") store.set(op.todoId, { ...cur, archived: true });
+        else store.set(op.todoId, { ...cur, archived: false });
+      };
+
+      for (let step = 0; step < 25; step++) {
+        const roll = nextRand();
+        if (roll < 0.55) {
+          seq += 1;
+          const todoId = nextRand() < 0.5 ? "t1" : "t2";
+          const cur = localState.get(todoId)!;
+          let op: MutationOp;
+          const kindRoll = nextRand();
+          if (kindRoll < 0.5) op = { kind: "rename-todo", todoId, title: `Title-${seq}` };
+          else if (!cur.archived) op = { kind: "archive-todo", todoId };
+          else op = { kind: "unarchive-todo", todoId };
+          applyOp(localState, op);
+          queue = enqueueMutationItem(queue, { id: `m-${seed}-${seq}`, hostKey, op, createdAt: seq * 10 });
+        } else if (roll < 0.7) {
+          queue = reconcileMutationOutboxAfterRestart(queue);
+        } else {
+          const failRoll = nextRand();
+          await drainMutationOutboxQueue({
+            hostKey,
+            getItems: () => queue,
+            setItems: (next) => {
+              queue = next;
+            },
+            sendItem: async (item) => {
+              if (failRoll < 0.25) throw new RequestError(502, "Bad Gateway");
+              if (failRoll < 0.45) throw unreachableError(hostKey);
+              applyOp(serverState, item.op);
+            },
+          });
+        }
+      }
+
+      await drainMutationOutboxQueue({
+        hostKey,
+        getItems: () => queue,
+        setItems: (next) => {
+          queue = next;
+        },
+        sendItem: async (item) => {
+          applyOp(serverState, item.op);
+        },
+      });
+
+      expect(queue).toEqual([]);
+      expect(serverState.get("t1")).toEqual(localState.get("t1"));
+      expect(serverState.get("t2")).toEqual(localState.get("t2"));
+    }
+  });
+});
