@@ -197,6 +197,23 @@ export interface ManagedThreadSession {
   } | null;
   readonly queue: QueuedTurn[];
   processingQueue: boolean;
+  switchInProgress: boolean;
+  pendingSwitch: {
+    opts: {
+      readonly runtime?: CoordinatorHarnessRuntime;
+      readonly provider?: string;
+      readonly model?: string;
+      readonly effort?: string;
+    };
+    waiters: Array<{
+      resolve: (value: {
+        readonly ok: boolean;
+        readonly mode: 'hot_switch' | 'cold_reopen' | 'unchanged';
+        readonly reason?: string;
+      }) => void;
+      reject: (error: unknown) => void;
+    }>;
+  } | null;
   steerDeliveries: Promise<void>;
 }
 
