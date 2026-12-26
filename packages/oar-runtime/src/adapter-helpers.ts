@@ -324,10 +324,11 @@ export function classifyOarSessionError(error: unknown): OarSessionErrorClassifi
     };
   }
   if (error instanceof RuntimeFailureError) {
+    const reason = error.code ?? error.failure;
     return {
       code: 'runtime_failure',
-      reason: error.code ?? error.failure,
-      recoverableByColdOpen: false,
+      reason,
+      recoverableByColdOpen: reason === 'runtime_exited',
       message,
     };
   }

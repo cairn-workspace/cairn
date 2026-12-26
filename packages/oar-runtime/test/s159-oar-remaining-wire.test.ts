@@ -203,6 +203,18 @@ describe('s159 OAR remaining wire (O4/O5/O7/O9/R15/S3)', () => {
       reason: 'auth',
       recoverableByColdOpen: false,
     });
+
+    const exitedErr = classifyOarSessionError(
+      new RuntimeFailureError(
+        'runtime_exited',
+        'The Antigravity process serving this session exited unexpectedly',
+      ),
+    );
+    expect(exitedErr).toMatchObject({
+      code: 'runtime_failure',
+      reason: 'runtime_exited',
+      recoverableByColdOpen: true,
+    });
   });
 
   test('OarWorkerControl.withdraw delegates to session.withdraw(inputId) and maps clientMessageId', async () => {
