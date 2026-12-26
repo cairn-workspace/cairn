@@ -15,6 +15,7 @@ Starts an isolated server (free loopback port in `<worktree>/.claude/verify-run/
 - Always run scripts from the worktree being tested (`node <worktree>/.claude/skills/verify-cairn/scripts/...` with `VERIFY_REPO_ROOT=<worktree>`).
 - After server or runner edits, run `cleanup.mjs`, then `launch.mjs`.
 - Shared live-stack slot (`CAIRN_LIVE_STACK_SLOTS`); idle stacks stop after 5 min (`VERIFY_IDLE_TIMEOUT_MS`), max age 15 min, 60 min with `--real-agent` (`VERIFY_MAX_AGE_MS`).
+- `--real-agent` uses one home for server and runner, like the app, and links `~/.cairn-verify/accounts` (`VERIFY_ACCOUNTS_DIR`): accounts added there stay signed in for later runs. Sign-in is done once by the owner; an account change is verified on two accounts from it. Run one such stack at a time.
 - Read logs with `read_file`, not `tail`.
 
 ## Commands

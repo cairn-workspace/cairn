@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import {
   acquireSlot,
   leaseEnv,
@@ -13,7 +13,14 @@ import {
 } from '../../../../scripts/testing/heavy-slots.mjs';
 import { spawnOwned } from '../../../../scripts/testing/owned-process.mjs';
 import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
-import { buildDaemonEnv, hasReadyHostLogin, parseLaunchOptions } from './launch-options.mjs';
+import {
+  buildDaemonEnv,
+  hasReadyHostLogin,
+  linkTestAccounts,
+  parseLaunchOptions,
+  stackHomes,
+  testAccountsDir,
+} from './launch-options.mjs';
 import {
   allocateStackPort,
   callerRoot,
@@ -35,9 +42,6 @@ try {
 const ROOT = CALLER.root;
 const WORKTREE = CALLER.worktree;
 const RUN_DIR = runDirOf(ROOT, process.env);
-const HOME_DIR = join(RUN_DIR, 'home');
-const DAEMON_HOME = join(RUN_DIR, 'daemon-home');
-const SKILLS_DIR = join(HOME_DIR, 'skills');
 let LAUNCH_OPTS;
 try {
   LAUNCH_OPTS = parseLaunchOptions(process.argv.slice(2), process.env);
@@ -48,6 +52,8 @@ try {
 const WITH_RUNNER = LAUNCH_OPTS.withRunner;
 const HOST_LOGIN = LAUNCH_OPTS.hostLogin;
 const REAL_AGENT = LAUNCH_OPTS.realAgent;
+const { homeDir: HOME_DIR, daemonHome: DAEMON_HOME } = stackHomes(RUN_DIR, REAL_AGENT);
+const SKILLS_DIR = join(HOME_DIR, 'skills');
 const REAL_AGENT_ROUTE = { provider: 'claude-code', modelId: 'claude-sonnet-5-6' };
 const rawIdleMs = Number(process.env.VERIFY_IDLE_TIMEOUT_MS ?? '300000');
 const IDLE_TIMEOUT_MS = Number.isFinite(rawIdleMs) && rawIdleMs >= 0 ? rawIdleMs : 300_000;
@@ -158,6 +164,7 @@ async function main() {
   }
   rmSync(RUN_DIR, { recursive: true, force: true });
   mkdirSync(HOME_DIR, { recursive: true });
+  if (REAL_AGENT) linkTestAccounts(HOME_DIR, testAccountsDir(process.env));
   mkdirSync(SKILLS_DIR, { recursive: true });
 
   const serverLog = openSync(join(RUN_DIR, 'server.log'), 'a');
@@ -221,7 +228,8 @@ async function main() {
     console.error(`--- server.log 尾 ---\n${tailOf('server.log')}`);
     if (WITH_RUNNER) {
       console.error(`--- daemon.log 尾 ---\n${tailOf('daemon.log')}`);
-      console.error(`--- daemon-home/daemon.log 尾 ---\n${tailOf('daemon-home/daemon.log')}`);
+      const runnerLog = join(relative(RUN_DIR, DAEMON_HOME), 'daemon.log');
+      console.error(`--- ${runnerLog} 尾 ---\n${tailOf(runnerLog)}`);
     }
     await shutdown(1);
   };
