@@ -721,6 +721,25 @@ describe('oar zero-stale scan', () => {
     assert.deepEqual(warningKinds, ['agents-md-budget:AGENTS.md']);
   });
 
+  test('ignores git object ref:path specs in AGENTS.md while still catching missing paths', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-git-ref-scan-'));
+    try {
+      mkdirSync(join(dir, 'docs'), { recursive: true });
+      writeFileSync(join(dir, 'docs', 'ok.md'), '# ok\n');
+      writeFileSync(
+        join(dir, 'AGENTS.md'),
+        'Read `origin/main:AGENTS.md`, `HEAD:docs/ok.md`, and `docs/missing.md`.\n',
+      );
+      const { body } = json(dir, ['--strict']);
+      const paths = body.pathIntegrity.violations
+        .filter((v) => v.kind === 'agents-md-path')
+        .map((v) => v.path);
+      assert.deepEqual(paths, ['docs/missing.md']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('the repository itself passes strict path integrity', () => {
     const repositoryRoot = resolve(import.meta.dirname, '../..');
     const { status, body } = json(repositoryRoot, ['--strict']);
