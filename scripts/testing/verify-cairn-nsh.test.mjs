@@ -123,8 +123,8 @@ describe('verify-cairn native apps/nsh migration (#6495)', () => {
     assert.ok(hostConfig.token.trim().length > 0, 'scratch host token must be non-empty');
 
     assert.match(source, /modules:\s*\{\s*os:\s*\{\s*homedir:\s*\(\)\s*=>\s*"\/nobody"\s*\}\s*\}/);
-    assert.match(source, /cairn\.cache\.bootstrap/);
-    assert.match(source, /expect\([^)]*hostUrl[^)]*\)\.toBe\("http:\/\/127\.0\.0\.1:41234"\)/);
+    assert.match(source, /readCachedBootstrap/);
+    assert.match(source, /await connected\(app, "http:\/\/127\.0\.0\.1:41234"\)/);
   });
 
   it('sends a real agent a request in the main window and walks the steps after its reply', async () => {

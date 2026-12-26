@@ -13,6 +13,23 @@ const VALID_SCHEMES = new Set(['light', 'dark']);
 const AGENT_WAIT_MS = 300_000;
 const SCRATCH_HOST_TOKEN = 'verify-cairn-scratch';
 
+const CONNECTED = `import { expect, open, test } from "nsh/test";
+import { readCachedBootstrap } from "./src/lib/offline-cache";
+
+async function connected(app, url) {
+  const saved = {
+    getItem: async (key) => app.storage()[key] ?? null,
+    setItem: async () => {},
+    removeItem: async () => {},
+  };
+  for (let tries = 0; tries < 100; tries += 1) {
+    if (await readCachedBootstrap(url, undefined, saved)) return;
+    await app.wait(100);
+  }
+  throw new Error("the window never got an answer from " + url);
+}
+`;
+
 export const LIVE_SCREENS = {
   coordinator: {
     id: 'coordinator',
@@ -158,10 +175,10 @@ export function buildLiveHarnessSource({
     const shotLines = captureScreenshots
       ? `  await app.wait(700);\n  const shotPath = ${JSON.stringify(join(evidenceDir, `${spec.id}-${scheme}.png`))};\n  const picture = await app.window(${JSON.stringify(spec.window)}).screenshot(shotPath);\n  expect(picture.byteLength).toBeGreaterThan(1024);`
       : '';
-    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },\n  });\n  await app.waitFor("nav-coordinator");\n  await app.waitUntil(() => Boolean(app.storage()["cairn.cache.bootstrap"]));\n  const connected = JSON.parse(app.storage()["cairn.cache.bootstrap"] ?? "{}");\n  expect(connected.hostUrl).toBe(${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n${askLines(spec)}\n}${ask ? `, ${AGENT_WAIT_MS * (steps.length + 2)}` : ''});`;
+    return `test(${JSON.stringify(`live ${spec.id} (${scheme})`)}, async () => {\n  const app = await open("./App.tsx", {\n    platform: "macos",\n    width: 1280,\n    height: 820,\n    colorScheme: ${JSON.stringify(scheme)},\n    network: "live",\n${standIns}    storage: { "cairn.host.v1": ${JSON.stringify(hostValue)}, "cairn.nsh.onboarding.done": "1" },\n  });\n  await app.waitFor("nav-coordinator");\n  await connected(app, ${JSON.stringify(expectedUrl)});\n${enterLines}\n${waitLines}\n${shotLines}\n${askLines(spec)}\n}${ask ? `, ${AGENT_WAIT_MS * (steps.length + 2)}` : ''});`;
   });
 
-  return `import { expect, open, test } from "nsh/test";\n\n${testBlocks.join('\n\n')}\n`;
+  return `${CONNECTED}\n${testBlocks.join('\n\n')}\n`;
 }
 
 export function resolveNshBinary() {

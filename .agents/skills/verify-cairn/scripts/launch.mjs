@@ -365,6 +365,7 @@ async function main() {
       };
       await send('POST', `/machines/${connected.id}/accounts/claude/login`, { mode: 'import' });
       await send('PATCH', '/routing-rules/coordinator', REAL_AGENT_ROUTE);
+      await send('POST', '/projects', { name: 'Verify' });
       daemonInfo.realAgent = REAL_AGENT_ROUTE;
     }
   }
