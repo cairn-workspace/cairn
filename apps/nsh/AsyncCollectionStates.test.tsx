@@ -155,6 +155,16 @@ test("resolveCollectionState and resolveMachineCollectionState separate loading,
       hasBootstrap: true,
       localBridgeActive: false,
       localRunnerState: null,
+      machines: [{ online: true }],
+      sourcesCount: 0,
+    }),
+  ).toBe("empty");
+  expect(
+    resolveModelsCollectionState({
+      connectionState: "connected",
+      hasBootstrap: true,
+      localBridgeActive: false,
+      localRunnerState: null,
       machines: [{ online: true, capabilities: { accounts: { claude: { accounts: [] } } } }],
       sourcesCount: 0,
     }),

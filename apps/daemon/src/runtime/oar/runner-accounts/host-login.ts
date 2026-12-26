@@ -479,7 +479,7 @@ function seedPersistedVendorSnapshots(ctx: HostLoginContext): void {
       .filter((meta): meta is StoredAccountMeta => meta !== undefined)
       .map((meta) => {
         const accountKey = `${vendor}:${meta.id}`;
-        const identity = meta.lastIdentity ?? accountIdIdentityOf(vendor, meta.id);
+        const identity = meta.lastIdentity;
         const state: AccountState =
           meta.suspended !== undefined
             ? 'suspended'

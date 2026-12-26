@@ -72,7 +72,14 @@ export function resolveModelsCollectionState(opts: {
     count: opts.machines.length,
   });
   if (machineState === "loading") return "loading";
-  if (opts.machines.some((m) => Boolean(m.online) && !hasMachineAccountsSnapshot(m.capabilities?.accounts))) {
+  if (
+    opts.machines.some(
+      (m) =>
+        Boolean(m.online) &&
+        ((opts.localRunnerState === "starting" && !hasMachineAccountsSnapshot(m.capabilities?.accounts)) ||
+          (m.capabilities !== undefined && m.capabilities !== null && !hasMachineAccountsSnapshot(m.capabilities.accounts))),
+    )
+  ) {
     return "loading";
   }
   return "empty";

@@ -271,13 +271,13 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
             mode === 'signed-out'
               ? { kind: 'logged_out', source: 'mock' }
               : { kind: 'logged_in', source: 'mock' },
-          accountUsage: async () => {
+          accountUsage: async (): Promise<AccountUsageSnapshot> => {
             if (mode === 'signed-out') {
-              return { kind: 'unavailable', reason: 'logged_out' };
+              return { kind: 'unavailable', reason: 'access_token_expired' };
             }
             if (mode === 'throw') throw new Error('network error');
             if (mode === 'unavailable') {
-              return { kind: 'unavailable', reason: 'timeout' };
+              return { kind: 'unavailable', reason: 'access_token_expired' };
             }
             if (mode === 'empty') {
               return { kind: 'available', rateLimited: false, windows: [] };
@@ -308,10 +308,12 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     mode = 'empty';
     expect((await mgr.snapshot()).claude?.accounts[0]?.usage?.updatedAt).toBe(t1);
 
+    await new Promise((resolve) => setTimeout(resolve, 250));
     clock += 10_000;
     mode = 'signed-out';
     expect((await mgr.snapshot()).claude?.accounts[0]?.usage).toBeUndefined();
 
+    await new Promise((resolve) => setTimeout(resolve, 250));
     clock += 10_000;
     const tRecovery = clock;
     mode = 'available';
@@ -1254,7 +1256,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
             mode === 'signed-out'
               ? { kind: 'logged_out', source: 'mock' }
               : { kind: 'logged_in', source: 'mock' },
-          accountUsage: async () =>
+          accountUsage: async (): Promise<AccountUsageSnapshot> =>
             mode === 'ok'
               ? {
                   kind: 'available',
@@ -1272,7 +1274,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
                     },
                   ],
                 }
-              : { kind: 'unavailable', reason: 'timeout' },
+              : { kind: 'unavailable', reason: 'access_token_expired' },
         }),
       },
     });
@@ -1289,6 +1291,7 @@ describe('RunnerAccountsManager usage.updatedAt timestamp stability', () => {
     expect(snap2.antigravity?.accounts[0]?.usage?.windows).toHaveLength(1);
     expect(snap2.antigravity?.accounts[0]?.usage?.updatedAt).toBe(1_700_000_000_000);
 
+    await new Promise((resolve) => setTimeout(resolve, 250));
     clock += 60_000;
     mode = 'signed-out';
     const snap3 = await mgr.snapshot();
