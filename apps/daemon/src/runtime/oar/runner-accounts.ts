@@ -938,8 +938,21 @@ export class RunnerAccountsManager {
     return true;
   }
 
-  cachedSnapshot = (): MachineAccountsCapabilities => this.progressive.snapshot();
-  snapshot(options?: AccountSnapshotOptions): Promise<MachineAccountsCapabilities> {
-    return this.progressive.run(() => buildAccountsSnapshot(this.hostLoginContext(), options));
+  private withActiveAccounts(snapshot: MachineAccountsCapabilities): MachineAccountsCapabilities {
+    return Object.fromEntries(
+      Object.entries(snapshot).map(([vendor, slot]) => [
+        vendor,
+        { ...slot, activeAccountId: this.vendors[vendor as RunnerAccountVendor].activeAccountId },
+      ]),
+    ) as MachineAccountsCapabilities;
+  }
+
+  cachedSnapshot = (): MachineAccountsCapabilities =>
+    this.withActiveAccounts(this.progressive.snapshot());
+
+  async snapshot(options?: AccountSnapshotOptions): Promise<MachineAccountsCapabilities> {
+    return this.withActiveAccounts(
+      await this.progressive.run(() => buildAccountsSnapshot(this.hostLoginContext(), options)),
+    );
   }
 }
