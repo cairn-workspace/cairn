@@ -721,6 +721,11 @@ export function normalizeSuiteResults(
   };
 }
 
+function readMetaNum(meta: Record<string, unknown> | undefined, key: string): number | undefined {
+  const value = meta?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
 export function compareReports(baseline: EvalRunReport, current: EvalRunReport) {
   const baseById = new Map<string, EvalVerdict>();
   for (const c of baseline.cases) baseById.set(c.id, c.verdict);
@@ -740,6 +745,13 @@ export function compareReports(baseline: EvalRunReport, current: EvalRunReport) 
     }
   }
 
+  const baselinePassAt1 = readMetaNum(baseline.meta, 'passAt1');
+  const currentPassAt1 = readMetaNum(current.meta, 'passAt1');
+  const baselinePassAll = readMetaNum(baseline.meta, 'passAll');
+  const currentPassAll = readMetaNum(current.meta, 'passAll');
+  const baselineRepeats = readMetaNum(baseline.meta, 'repeats');
+  const currentRepeats = readMetaNum(current.meta, 'repeats');
+
   return {
     schema: 'cairn-eval-compare/1',
     suite: current.suite,
@@ -748,6 +760,18 @@ export function compareReports(baseline: EvalRunReport, current: EvalRunReport) 
     baselinePassRate: baseline.counts.passRate,
     currentPassRate: current.counts.passRate,
     passRateDelta: Number((current.counts.passRate - baseline.counts.passRate).toFixed(4)),
+    ...(baselinePassAt1 !== undefined ? { baselinePassAt1 } : {}),
+    ...(currentPassAt1 !== undefined ? { currentPassAt1 } : {}),
+    ...(baselinePassAt1 !== undefined && currentPassAt1 !== undefined
+      ? { passAt1Delta: Number((currentPassAt1 - baselinePassAt1).toFixed(4)) }
+      : {}),
+    ...(baselinePassAll !== undefined ? { baselinePassAll } : {}),
+    ...(currentPassAll !== undefined ? { currentPassAll } : {}),
+    ...(baselinePassAll !== undefined && currentPassAll !== undefined
+      ? { passAllDelta: Number((currentPassAll - baselinePassAll).toFixed(4)) }
+      : {}),
+    ...(baselineRepeats !== undefined ? { baselineRepeats } : {}),
+    ...(currentRepeats !== undefined ? { currentRepeats } : {}),
     regressionsCount: regressions.length,
     improvementsCount: improvements.length,
     infraErrorsCount: infraErrors.length,
@@ -1629,12 +1653,13 @@ export function main(argv = process.argv.slice(2)): number {
     return report.counts.infraError > 0 && report.counts.pass + report.counts.fail === 0 ? 1 : 0;
   }
   if (cmd === 'baseline') {
-    mkdirSync(DEFAULT_BASELINES_DIR, { recursive: true });
+    const baselinesDir = process.env.CAIRN_EVAL_BASELINES_DIR || DEFAULT_BASELINES_DIR;
+    mkdirSync(baselinesDir, { recursive: true });
     if (sub === 'list') {
-      const files = readdirSync(DEFAULT_BASELINES_DIR)
+      const files = readdirSync(baselinesDir)
         .filter((f) => f.endsWith('.json'))
         .sort();
-      writeOut({ dir: DEFAULT_BASELINES_DIR, baselines: files }, flags.out);
+      writeOut({ dir: baselinesDir, baselines: files }, flags.out);
       return 0;
     }
     if (sub === 'capture') {
@@ -1648,9 +1673,18 @@ export function main(argv = process.argv.slice(2)): number {
         typeof flags.name === 'string' && flags.name
           ? flags.name.replace(/\.json$/, '')
           : run.suite;
-      const dest = join(DEFAULT_BASELINES_DIR, `${name}.json`);
+      const dest = join(baselinesDir, `${name}.json`);
       writeFileSync(dest, `${JSON.stringify(run, null, 2)}\n`);
-      writeOut({ ok: true, saved: dest, suite: run.suite, counts: run.counts }, flags.out);
+      writeOut(
+        {
+          ok: true,
+          saved: dest,
+          suite: run.suite,
+          counts: run.counts,
+          ...(run.meta ? { meta: run.meta } : {}),
+        },
+        flags.out,
+      );
       return 0;
     }
   }

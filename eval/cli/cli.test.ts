@@ -885,4 +885,97 @@ describe('cairn eval CLI', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test('compareReports, baseline capture, and renderHtmlReport surface pass@1 and pass^k metrics', () => {
+    const multiRepeatBase: EvalRunReport = {
+      schema: 'cairn-eval-run/1',
+      generatedAt: '2026-12-26T00:00:00Z',
+      gitSha: 'base11111',
+      suite: 'coordinator',
+      mode: 'live',
+      model: 'doubao/person-deepseek-v4-1-flash-261017',
+      counts: { total: 2, pass: 1, fail: 1, infraError: 0, inconclusive: 0, passRate: 0.5 },
+      cases: [
+        { id: 'c-a', verdict: 'PASS', reasons: [] },
+        { id: 'c-b', verdict: 'FAIL', reasons: ['missed'] },
+      ],
+      meta: { repeats: 3, passAt1: 0.667, passAll: 0.5, flakyCount: 1 },
+    };
+    const multiRepeatCurr: EvalRunReport = {
+      ...multiRepeatBase,
+      gitSha: 'curr22222',
+      counts: { total: 2, pass: 2, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+      cases: [
+        { id: 'c-a', verdict: 'PASS', reasons: [] },
+        { id: 'c-b', verdict: 'PASS', reasons: [] },
+      ],
+      meta: { repeats: 3, passAt1: 0.833, passAll: 0.667, flakyCount: 1 },
+    };
+    const siblingNoMeta: EvalRunReport = {
+      schema: 'cairn-eval-run/1',
+      generatedAt: '2026-12-26T00:00:00Z',
+      gitSha: 'sib33333',
+      suite: 'memory',
+      mode: 'live',
+      model: 'doubao/person-deepseek-v4-1-flash-261017',
+      counts: { total: 1, pass: 1, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+      cases: [{ id: 'm-a', verdict: 'PASS', reasons: [] }],
+    };
+
+    const cmpMulti = compareReports(multiRepeatBase, multiRepeatCurr);
+    expect(cmpMulti.baselinePassAt1).toBe(0.667);
+    expect(cmpMulti.currentPassAt1).toBe(0.833);
+    expect(cmpMulti.passAt1Delta).toBe(0.166);
+    expect(cmpMulti.baselinePassAll).toBe(0.5);
+    expect(cmpMulti.currentPassAll).toBe(0.667);
+    expect(cmpMulti.passAllDelta).toBe(0.167);
+    expect(cmpMulti.baselineRepeats).toBe(3);
+    expect(cmpMulti.currentRepeats).toBe(3);
+
+    const cmpSibling = compareReports(siblingNoMeta, siblingNoMeta);
+    expect('baselinePassAt1' in cmpSibling).toBe(false);
+    expect('passAt1Delta' in cmpSibling).toBe(false);
+    expect('baselinePassAll' in cmpSibling).toBe(false);
+    expect('passAllDelta' in cmpSibling).toBe(false);
+
+    const html = renderHtmlReport({
+      title: 'Multi-Repeat Baseline',
+      runs: [multiRepeatCurr, siblingNoMeta],
+      comparisons: [cmpMulti, cmpSibling],
+    });
+    expect(html).toContain('pass@1 83.3%');
+    expect(html).toContain('pass^3 66.7%');
+    expect(html).toContain('pass@1 66.7%');
+    expect(html).toContain('pass^3 50.0%');
+
+    const tmp = mkdtempSync('/tmp/cairn-eval-baseline-meta-');
+    try {
+      const runFile = join(tmp, 'run.json');
+      const outFile = join(tmp, 'capture-out.json');
+      writeFileSync(runFile, JSON.stringify(multiRepeatCurr));
+      const origDir = process.env.CAIRN_EVAL_BASELINES_DIR;
+      process.env.CAIRN_EVAL_BASELINES_DIR = tmp;
+      try {
+        expect(
+          main(['baseline', 'capture', '--run', runFile, '--name', 'coord-r3', '--out', outFile]),
+        ).toBe(0);
+      } finally {
+        if (origDir === undefined) delete process.env.CAIRN_EVAL_BASELINES_DIR;
+        else process.env.CAIRN_EVAL_BASELINES_DIR = origDir;
+      }
+      const captureOut = JSON.parse(readFileSync(outFile, 'utf8')) as {
+        ok: boolean;
+        meta?: Record<string, unknown>;
+      };
+      expect(captureOut.ok).toBe(true);
+      expect(captureOut.meta).toEqual({
+        repeats: 3,
+        passAt1: 0.833,
+        passAll: 0.667,
+        flakyCount: 1,
+      });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
