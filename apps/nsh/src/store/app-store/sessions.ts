@@ -35,6 +35,7 @@ import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outp
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { openOnboarding, readOnboardingDue, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+import { notesLeft, removeNote, retryNote } from "./artifact-notes";
 import { showWorkspace } from "./workspace-moves";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 
@@ -1185,6 +1186,7 @@ export async function loadCurrentMessages() {
 const pickedFiles = new Map<string, File>();
 
 export function removePendingAttachment(id: string) {
+  if (pendingAttachments().some((a) => a.id === id && a.note)) return void removeNote(id);
   pickedFiles.delete(id);
   pendingAttachments.update((prev) => prev.filter((a) => a.id !== id));
 }
@@ -1204,6 +1206,7 @@ async function uploadPickedFile(file: File) {
 }
 
 export async function retryPendingAttachment(id: string) {
+  if (pendingAttachments().some((a) => a.id === id && a.note)) return retryNote(id);
   const file = pickedFiles.get(id);
   if (file) await uploadPending(id, file);
 }
@@ -1314,6 +1317,13 @@ function patchChiefThreadPending(threadId: string, updater: (thread: CairnChiefT
 }
 
 export async function submitMessage(raw: string, arrival?: MessageArrival): Promise<boolean> {
+  const notes = pendingAttachments().flatMap((a) => (a.note ? [a.note.id] : []));
+  const sent = await deliverMessage(raw, arrival);
+  if (sent && notes.length > 0) notesLeft(notes);
+  return sent;
+}
+
+async function deliverMessage(raw: string, arrival?: MessageArrival): Promise<boolean> {
   const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
   const attTokens = readyAtts.map((a) => a.token!).join("\n");
   const trimmed = raw.trim();

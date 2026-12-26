@@ -46,7 +46,7 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
   await app.drag(`text:${REPLY_TEXT}`, { x: 80 });
   await app.waitFor("selection-comment-input");
   const pillHeight = app.layout("selection-comment")!.height;
-  expect(pillHeight).toBe(46);
+  expect(pillHeight).toBe(38);
 
   await app.keyboard.press("h");
   await app.keyboard.press("i");
@@ -57,8 +57,8 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
 
   await app.keyboard.press("shift+enter");
   await app.keyboard.press("2");
-  await app.waitUntil(() => (app.layout("selection-comment")?.height ?? 0) > 46);
-  expect(app.layout("selection-comment")!.height).toBeGreaterThan(46);
+  await app.waitUntil(() => (app.layout("selection-comment")?.height ?? 0) > 38);
+  expect(app.layout("selection-comment")!.height).toBeGreaterThan(38);
   await app.wait(150);
   await app.screenshot(`${shotDir}/02-selection-comment-multiline.png`).catch(() => undefined);
 

@@ -123,6 +123,10 @@ const GLASS: ViewStyle = hasGlass
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
+const PAGE_GLASS_TINT = { light: "#ffffff66", dark: "#1c1c1ed1" } as const;
+
+export const glassOverPage = (): ViewStyle => (hasGlass ? { glassTintColor: PAGE_GLASS_TINT[colorScheme() === "dark" ? "dark" : "light"] } : {});
+
 export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
   system: hasGlass,
   edge: GLASS_EDGE,

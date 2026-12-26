@@ -280,6 +280,42 @@ describe('artifact notes live on the server and follow the owner reply', () => {
     expect(await statuses(s)).toEqual({ 1: 'sent' });
   });
 
+  test.each([
+    ['a task thread', (todoId: string, _: string) => `/api/todos/${todoId}/messages`],
+    ['a running session', (_: string, sessionId: string) => `/api/oar/sessions/${sessionId}/input`],
+  ])('a note sent into %s counts as sent', async (_name, path) => {
+    const s = bootServer({ authToken: 'owner-tok' });
+    const { todoId, sessionId } = seedTask(s);
+    deliver(s, todoId, 'prototypes.html', 'proto-v1', nowMs() - 60_000);
+    const token = `![Note 1 · prototypes.html v1 · h1: tighter](attachment:${seedImage(s, 'note-crop-4', 'note-1.png')})`;
+    const pinned = await pinNote(s, {
+      scopeKey: todoId,
+      fileName: 'prototypes.html',
+      versionLabel: 'v1',
+      n: 1,
+      anchor: {
+        kind: 'element',
+        selector: 'h1',
+        elementId: '',
+        label: 'h1',
+        name: '',
+        text: 'Composer',
+        state: [],
+      },
+      body: 'tighter',
+      token,
+      route: { kind: 'composer' },
+    });
+    expect(pinned.status).toBe(201);
+    const sent = await s.app.request(path(todoId, sessionId), {
+      method: 'POST',
+      headers: OWNER,
+      body: JSON.stringify({ text: token, content: token, clientMessageId: 'note-worker-1' }),
+    });
+    expect(sent.status, await sent.clone().text()).toBeLessThan(300);
+    expect(await statuses(s)).toEqual({ 1: 'sent' });
+  });
+
   test('an unsent note can be deleted; a sent one stays as the record of what went out', async () => {
     const s = bootServer({ authToken: 'owner-tok' });
     const { todoId } = seedTask(s);

@@ -5,8 +5,27 @@ import type { VoiceInput } from "../lib/voice-input";
 import { dimmedBehind } from "../ui/app-focus";
 import { ComposerEditor, type ComposerEditorSession } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { SendButton } from "./ConversationComposer";
+import { SendArrow } from "../ui/icons";
+import { glassOverPage } from "../ui/surface-tokens";
 import { TtsToggleButton, UnderVoice, VoiceButton, VoiceControls } from "./VoiceControls";
+
+function SendButton(props: { testID: string; enabled: boolean; busy: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={t("composer.sendLabel")}
+      disabled={props.busy}
+      onPress={props.onPress}
+      class={`h-7 w-7 rounded-full items-center justify-center shrink-0 ${
+        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
+      }`}
+    >
+      <View class={props.enabled ? "" : "opacity-60"}>
+        <SendArrow tone={props.enabled ? "primary-fg" : "muted"} />
+      </View>
+    </Button>
+  );
+}
 
 export function SharedComposerShell(props: {
   testID: string;
@@ -41,6 +60,9 @@ export function SharedComposerShell(props: {
   editorClass?: string;
   controlsClass?: string;
   minHeight?: number;
+  width?: number;
+  overPage?: boolean;
+  autoFocus?: boolean;
 }) {
   const voiceBar = signal(false);
   effect(() => {
@@ -98,7 +120,8 @@ export function SharedComposerShell(props: {
       preset="composer"
       testID={props.testID}
       surfaceRef={props.surfaceRef}
-      style={isSingle() ? { borderRadius: 999 } : undefined}
+      width={props.width}
+      style={{ ...(isSingle() ? { borderRadius: 999 } : {}), ...(props.overPage ? glassOverPage() : {}) }}
       class={isSingle() ? "h-[38px] flex-row items-center gap-1 px-[5px]" : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"}
     >
       <If when={!isSingle()}>{props.header}</If>
@@ -110,6 +133,7 @@ export function SharedComposerShell(props: {
         session={props.session}
         placeholder={props.placeholder}
         minHeight={props.minHeight}
+        autoFocus={props.autoFocus}
         onPasteFiles={props.onPasteFiles ?? (() => {})}
         class={`${isSingle() ? "mx-1 min-w-0 flex-1" : "mx-2 mt-1"} ${dimmedBehind()} ${props.editorClass ?? ""}`}
       />

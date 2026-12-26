@@ -1,0 +1,51 @@
+import { type Bounds, cleanup, effect, type JSX, keymap, Overlay } from "nsh";
+import { anchorWithin } from "../lib/anchor-within";
+import { estimatedTextWidth } from "../lib/composer-layout";
+import type { ComposerEditorSession } from "../ui/composer-editor";
+import { SharedComposerShell } from "./SharedComposerShell";
+
+const WIDTH = 400;
+const SEND_ROOM = 64;
+const ACTION_ROOM = 30;
+
+export function InlineComposer(props: {
+  testID: string;
+  session: ComposerEditorSession;
+  at: Bounds;
+  area: { left: number; width: number };
+  placement: "top" | "bottom";
+  placeholder: string;
+  busy: boolean;
+  overPage?: boolean;
+  action?: JSX.Element;
+  onSend: () => void;
+  onClose: () => void;
+}) {
+  const placed = () => anchorWithin(props.at, WIDTH, props.area);
+  const words = () => props.session.text();
+  const singleRow = () =>
+    !words().includes("\n") &&
+    estimatedTextWidth(words() || props.placeholder) <= placed().width - SEND_ROOM - (props.action ? ACTION_ROOM : 0);
+  effect(() => {
+    cleanup(keymap.bind({ escape: () => props.onClose() }, { when: "always", overFocused: true }));
+  });
+  return (
+    <Overlay anchor={placed().anchor} placement={props.placement} offset={8} onCancel={() => props.onClose()}>
+      <SharedComposerShell
+        testID={props.testID}
+        inputTestID={`${props.testID}-input`}
+        sendTestID={`${props.testID}-send`}
+        session={props.session}
+        width={placed().width}
+        autoFocus
+        overPage={props.overPage}
+        placeholder={props.placeholder}
+        singleRow={singleRow()}
+        canSend={words().trim().length > 0}
+        busy={props.busy}
+        controls={props.action}
+        onSend={() => props.onSend()}
+      />
+    </Overlay>
+  );
+}
