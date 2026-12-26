@@ -20,6 +20,7 @@ import type { GithubConnectionDeviceAttempt } from './services/integrations/gith
 import type { GithubAppRegistration, McpOAuthState } from './services/integrations/mcp-servers.js';
 import type { SkillImportFetch } from './services/integrations/skill-import.js';
 import type { StreamTicketBook } from './services/machines/browser-session.js';
+import type { E2eeRelayBridge } from './services/machines/e2ee-relay-bridge.js';
 import type { EnrollmentEntry } from './services/machines/machine-enrollment.js';
 import type { MachineWakeHub } from './services/machines/machine-wake-hub.js';
 import type { ManualShellGateway } from './services/machines/manual-shell-gateway.js';
@@ -75,6 +76,7 @@ export interface AppContext {
   machineHub: MachineWakeHub;
   mobileBridge?: MobileBridgeService;
   proxyRemoteTaskApp?: RemoteTaskAppProxy;
+  relayBridge?: E2eeRelayBridge;
   runnerUpdateOrchestrator?: RunnerUpdateOrchestrator;
   convHub?: ConversationStreamHub;
   secretBox: KeySecretBox;

@@ -12,6 +12,7 @@ import {
   tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
+import { buildRelayPairingLink } from '@cairn/shared/e2ee-relay';
 import { Hono } from 'hono';
 import { resolveRelayUrl } from '../config.js';
 import type { AppContext } from '../context.js';
@@ -199,11 +200,29 @@ export function createRemoteRoutes(ctx: AppContext) {
       c.header('cache-control', 'no-store');
       const issued = issuePairingGrant(ctx.db);
       const relayUrl = resolveRelayUrl(process.env.CAIRN_RELAY_URL);
+      const bridge = ctx.relayBridge;
+      const relayMeta =
+        relayUrl !== undefined && bridge !== undefined
+          ? {
+              relayUrl,
+              roomId: bridge.roomId,
+              responderPublicKey: bridge.responderPublicKey,
+              pairingLink: buildRelayPairingLink({
+                relayUrl,
+                roomId: bridge.roomId,
+                responderPublicKey: bridge.responderPublicKey,
+                environmentId: r.environmentId,
+                code: issued.code,
+              }),
+            }
+          : relayUrl !== undefined
+            ? { relayUrl }
+            : { relayDisabled: true as const };
       return c.json(
         {
           ...issued,
           environmentId: r.environmentId,
-          ...(relayUrl ? { relayUrl } : {}),
+          ...relayMeta,
         },
         201,
       );
@@ -302,6 +321,7 @@ export function createRemoteRoutes(ctx: AppContext) {
       if (!revokePairedDevice(ctx.db, ctx.team.id, deviceId)) {
         throw new HttpError(404, 'device not found');
       }
+      ctx.relayBridge?.revokeActiveSessions(`device_revoked:${deviceId}`);
       return c.body(null, 204);
     });
 

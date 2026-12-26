@@ -182,10 +182,16 @@ export interface ManagedThreadSession {
     readonly maxSealedAt?: () => number | null;
     readonly noteMinNextCreatedAt?: (at: number) => void;
     readonly refreshActivity?: () => void;
-    readonly beginInterruptDelivery?: () => void;
+    readonly hasVisibleOutput?: () => boolean;
+    readonly unansweredUserPrompts?: () => readonly string[];
+    readonly beginInterruptDelivery?: (opts?: {
+      readonly cutsIn?: boolean;
+      readonly coalesceUnshown?: boolean;
+    }) => void;
     readonly endInterruptDelivery?: (outcome: {
       readonly landed: 'steered' | 'queued' | 'prompted' | 'rejected';
       readonly promptText?: string;
+      readonly coalescedPrompts?: readonly string[];
     }) => void;
   } | null;
   readonly queue: QueuedTurn[];
